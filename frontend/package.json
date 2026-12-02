@@ -111,7 +111,6 @@
   },
   "devDependencies": {
     "@material-symbols/svg-400": "0.49.0",
-    "@angular-devkit/build-angular": "^22.1.8",
     "@angular/build": "^22.0.1",
     "@angular/cli": "^22.0.1",
     "@angular/compiler-cli": "^22.0.1",
