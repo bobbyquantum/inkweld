@@ -215,6 +215,22 @@ describe('SnapshotsDialogComponent', () => {
     expect(component.loading()).toBe(false);
   });
 
+  it('should not ask for a new snapshot on open by default', () => {
+    expect(dialogMock.open).not.toHaveBeenCalled();
+  });
+
+  it('should ask for a new snapshot straight away when opened to take one', () => {
+    // The injected data is this same object.
+    mockDialogData.startWithCreate = true;
+    try {
+      const created = TestBed.createComponent(SnapshotsDialogComponent);
+      created.detectChanges();
+      expect(dialogMock.open).toHaveBeenCalledTimes(1);
+    } finally {
+      delete mockDialogData.startWithCreate;
+    }
+  });
+
   it('should open create snapshot dialog and handle cancel', async () => {
     dialogMock.open.mockReturnValue({
       afterClosed: () => of(null),

@@ -2,9 +2,15 @@ import { Schema } from 'prosemirror-model';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { describe, expect, it, vi } from 'vitest';
 
+import editorEn from '../../../../public/assets/i18n/en/editor.json';
 import {
+  EDITOR_SHORTCUT_KEYS,
+  EDITOR_SHORTCUTS,
+  editorShortcutLabelKey,
+} from './editor-shortcut-definitions';
+import {
+  buildEditorKeyBindings,
   createKeyboardShortcutsPlugin,
-  KEYBOARD_SHORTCUTS_LIST,
 } from './editor-shortcuts-plugin';
 
 // Create a minimal schema for testing with toDOM specs
@@ -238,54 +244,90 @@ describe('createKeyboardShortcutsPlugin', () => {
   });
 });
 
-describe('KEYBOARD_SHORTCUTS_LIST', () => {
-  it('should export a list of keyboard shortcuts', () => {
-    expect(KEYBOARD_SHORTCUTS_LIST).toBeDefined();
-    expect(Array.isArray(KEYBOARD_SHORTCUTS_LIST)).toBe(true);
-    expect(KEYBOARD_SHORTCUTS_LIST.length).toBeGreaterThan(0);
+/** The keys the editor bound before its shortcuts moved to shared definitions. */
+const KEYS_BOUND_WITHOUT_CALLBACKS = [
+  'Mod-b',
+  'Mod-i',
+  'Mod-u',
+  'Mod-Shift-x',
+  'Mod-e',
+  'Mod-1',
+  'Mod-2',
+  'Mod-3',
+  'Mod-4',
+  'Mod-5',
+  'Mod-6',
+  'Mod-0',
+  'Mod-Shift-7',
+  'Mod-Shift-8',
+  'Mod-Shift-9',
+  'Mod-Shift-h',
+  'Mod-\\',
+];
+const CALLBACK_KEYS = ['Mod-k', 'Mod-f', 'Mod-Shift-i', 'Mod-Alt-m'];
+
+describe('buildEditorKeyBindings', () => {
+  it('should bind the same keys as before without callbacks', () => {
+    const bindings = buildEditorKeyBindings(testSchema);
+    expect(Object.keys(bindings).sort()).toEqual(
+      [...KEYS_BOUND_WITHOUT_CALLBACKS].sort()
+    );
   });
 
-  it('should include essential formatting shortcuts', () => {
-    const actions = KEYBOARD_SHORTCUTS_LIST.map(s => s.action);
-    expect(actions).toContain('Bold');
-    expect(actions).toContain('Italic');
-    expect(actions).toContain('Underline');
-    expect(actions).toContain('Strikethrough');
-    expect(actions).toContain('Inline code');
+  it('should bind the callback keys when their callbacks are given', () => {
+    const options = {
+      onInsertLink: vi.fn(),
+      onOpenFind: vi.fn(),
+      onInsertImage: vi.fn(),
+      onAddComment: vi.fn(),
+    };
+    const bindings = buildEditorKeyBindings(testSchema, options);
+    expect(Object.keys(bindings).sort()).toEqual(
+      [...KEYS_BOUND_WITHOUT_CALLBACKS, ...CALLBACK_KEYS].sort()
+    );
+
+    const state = EditorState.create({ schema: testSchema });
+    expect(bindings['Mod-k'](state)).toBe(true);
+    expect(bindings['Mod-f'](state)).toBe(true);
+    expect(bindings['Mod-Shift-i'](state)).toBe(true);
+    expect(bindings['Mod-Alt-m'](state)).toBe(true);
+    expect(options.onInsertLink).toHaveBeenCalledOnce();
+    expect(options.onOpenFind).toHaveBeenCalledOnce();
+    expect(options.onInsertImage).toHaveBeenCalledOnce();
+    expect(options.onAddComment).toHaveBeenCalledOnce();
   });
 
-  it('should include heading shortcuts', () => {
-    const actions = KEYBOARD_SHORTCUTS_LIST.map(s => s.action);
-    expect(actions).toContain('Heading levels 1-6');
-    expect(actions).toContain('Paragraph (remove heading)');
+  it('should bind exactly the keys in EDITOR_SHORTCUTS when every callback is given', () => {
+    const bindings = buildEditorKeyBindings(testSchema, {
+      onInsertLink: vi.fn(),
+      onOpenFind: vi.fn(),
+      onInsertImage: vi.fn(),
+      onAddComment: vi.fn(),
+    });
+    expect(new Set(Object.keys(bindings))).toEqual(EDITOR_SHORTCUT_KEYS);
+  });
+});
+
+describe('EDITOR_SHORTCUTS', () => {
+  it('should have unique ids and keys', () => {
+    const ids = EDITOR_SHORTCUTS.map(s => s.id);
+    const keys = EDITOR_SHORTCUTS.map(s => s.key);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it('should include list and block shortcuts', () => {
-    const actions = KEYBOARD_SHORTCUTS_LIST.map(s => s.action);
-    expect(actions).toContain('Bullet list');
-    expect(actions).toContain('Numbered list');
-    expect(actions).toContain('Blockquote');
-  });
-
-  it('should include utility shortcuts', () => {
-    const actions = KEYBOARD_SHORTCUTS_LIST.map(s => s.action);
-    expect(actions).toContain('Insert link');
-    expect(actions).toContain('Horizontal rule');
-    expect(actions).toContain('Clear formatting');
-  });
-
-  it('should have valid key descriptions for all shortcuts', () => {
-    for (const shortcut of KEYBOARD_SHORTCUTS_LIST) {
-      expect(shortcut.keys).toBeDefined();
-      expect(shortcut.keys.length).toBeGreaterThan(0);
-      expect(shortcut.action).toBeDefined();
-      expect(shortcut.action.length).toBeGreaterThan(0);
-      // All shortcuts should include Ctrl/Cmd modifier
-      expect(shortcut.keys).toContain('Ctrl/Cmd');
+  it('should have an English label for every shortcut', () => {
+    const labels = editorEn.shortcuts as Record<string, string>;
+    for (const shortcut of EDITOR_SHORTCUTS) {
+      expect(editorShortcutLabelKey(shortcut.id)).toBe(
+        `editor.shortcuts.${shortcut.id}`
+      );
+      expect(labels[shortcut.id]).toBeTruthy();
     }
   });
 
-  it('should have 16 keyboard shortcuts defined', () => {
-    expect(KEYBOARD_SHORTCUTS_LIST).toHaveLength(16);
+  it('should list every key in EDITOR_SHORTCUT_KEYS', () => {
+    expect(EDITOR_SHORTCUT_KEYS.size).toBe(EDITOR_SHORTCUTS.length);
+    expect(EDITOR_SHORTCUT_KEYS.has('Mod-k')).toBe(true);
   });
 });

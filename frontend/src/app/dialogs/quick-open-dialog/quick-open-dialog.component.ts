@@ -1,4 +1,3 @@
-import { CommonModule } from '@angular/common';
 import {
   type AfterViewInit,
   ChangeDetectionStrategy,
@@ -11,40 +10,63 @@ import {
   ViewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatFormFieldModule } from '@angular/material/form-field';
+import {
+  MAT_DIALOG_DATA,
+  MatDialogModule,
+  MatDialogRef,
+} from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
-import { MatInputModule } from '@angular/material/input';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { ElementType } from '@inkweld/index';
+import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
+import { shortcutGroupTitleKey } from '@models/keyboard-shortcuts';
+import { highlightMatches } from '@utils/fuzzy-match';
 
 import {
+  type CommandMatch,
+  CommandRegistryService,
+} from '../../services/core/command-registry.service';
+import {
+  COMMAND_MODE_PREFIX,
+  type QuickOpenMode,
   type QuickOpenResult,
   QuickOpenService,
 } from '../../services/core/quick-open.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 
+/** Data passed to the quick open dialog. */
+export interface QuickOpenDialogData {
+  /** Mode to open in; defaults to files. */
+  mode?: QuickOpenMode;
+}
+
 /**
- * Quick open dialog for fast file navigation (Cmd/Ctrl + P).
+ * What the dialog closes with. Opening a file happens in the dialog; a command
+ * is run by `QuickOpenService` once the dialog has closed.
+ */
+export interface QuickOpenDialogResult {
+  element?: Element;
+  commandId?: string;
+}
+
+/**
+ * Quick open and command palette.
  *
- * Features:
- * - Fuzzy search across all project elements
- * - Recent files shown when no query
- * - Keyboard navigation (Arrow keys, Enter, Escape)
- * - Character highlighting for matches
+ * - Files mode (Cmd/Ctrl + P): fuzzy search across project elements, recent
+ *   files when the query is empty.
+ * - Commands mode: the query starts with `>` (Cmd/Ctrl + Shift + P and
+ *   Cmd/Ctrl + K open it that way). Outside a project it is the only mode.
+ * - The input is a combobox driving a listbox through
+ *   `aria-activedescendant`; arrow keys, Enter and Escape navigate.
  */
 @Component({
   selector: 'app-quick-open-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    CommonModule,
     MatDialogModule,
     MatButtonModule,
     MatIconModule,
-    MatFormFieldModule,
-    MatInputModule,
     MatTooltipModule,
     TranslocoModule,
   ],
@@ -52,40 +74,86 @@ import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding
   styleUrls: ['./quick-open-dialog.component.scss'],
 })
 export class QuickOpenDialogComponent implements AfterViewInit {
-  private readonly dialogRef = inject(MatDialogRef<QuickOpenDialogComponent>);
+  private readonly dialogRef = inject(
+    MatDialogRef<QuickOpenDialogComponent, QuickOpenDialogResult>
+  );
+  private readonly data = inject<QuickOpenDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly quickOpenService = inject(QuickOpenService);
+  private readonly commandRegistry = inject(CommandRegistryService);
   private readonly projectState = inject(ProjectStateService);
   private readonly worldbuildingService = inject(WorldbuildingService);
 
   @ViewChild('searchInput') searchInput!: ElementRef<HTMLInputElement>;
 
-  /** Current search query */
-  readonly searchQuery = signal('');
+  protected readonly listboxId = 'quick-open-listbox';
+  protected readonly commandPrefix = COMMAND_MODE_PREFIX;
+  protected readonly groupTitleKey = shortcutGroupTitleKey;
+
+  /** Current search query, including the `>` of commands mode */
+  readonly searchQuery = signal(
+    this.data?.mode === 'commands' ? COMMAND_MODE_PREFIX : ''
+  );
 
   /** Currently selected index in results */
   readonly selectedIndex = signal(0);
 
-  /** Search results */
-  readonly results = computed(() => {
-    return this.quickOpenService.search(this.searchQuery());
+  /** Files mode needs a project; without one the palette only has commands. */
+  readonly hasProject = computed(() => this.quickOpenService.hasProject());
+
+  readonly mode = computed<QuickOpenMode>(() =>
+    !this.hasProject() || this.searchQuery().startsWith(COMMAND_MODE_PREFIX)
+      ? 'commands'
+      : 'files'
+  );
+
+  /** The query without the `>` prefix. */
+  readonly commandQuery = computed(() => {
+    const query = this.searchQuery();
+    return query.startsWith(COMMAND_MODE_PREFIX)
+      ? query.slice(COMMAND_MODE_PREFIX.length)
+      : query;
   });
+
+  /** File results (files mode only) */
+  readonly results = computed<QuickOpenResult[]>(() =>
+    this.mode() === 'files'
+      ? this.quickOpenService.search(this.searchQuery())
+      : []
+  );
+
+  /** Command results (commands mode only) */
+  readonly commandResults = computed<CommandMatch[]>(() =>
+    this.mode() === 'commands'
+      ? this.commandRegistry.search(this.commandQuery())
+      : []
+  );
+
+  /** Number of options in the listbox, in either mode. */
+  readonly itemCount = computed(() =>
+    this.mode() === 'files'
+      ? this.results().length
+      : this.commandResults().length
+  );
 
   /** Whether we're showing recent files (no query) */
   readonly showingRecent = computed(() => {
     return !this.searchQuery().trim();
   });
 
-  /** Keyboard event listener reference */
+  /** Id of the selected option, for `aria-activedescendant`. */
+  readonly activeDescendant = computed(() =>
+    this.itemCount() > 0 ? this.optionId(this.selectedIndex()) : null
+  );
+
   @HostListener('document:keydown', ['$event'])
   onDocumentKeydown(event: KeyboardEvent): void {
     this.handleKeydown(event);
   }
 
   ngAfterViewInit(): void {
-    // Focus the search input
-    setTimeout(() => {
-      this.searchInput?.nativeElement?.focus();
-    });
+    setTimeout(() => this.focusInput());
   }
 
   /**
@@ -97,18 +165,30 @@ export class QuickOpenDialogComponent implements AfterViewInit {
   }
 
   /**
+   * Switch modes while open (e.g. Cmd/Ctrl + Shift + P pressed in files mode).
+   */
+  setMode(mode: QuickOpenMode): void {
+    if (mode === this.mode()) return;
+    this.onSearchChange(mode === 'commands' ? COMMAND_MODE_PREFIX : '');
+    this.focusInput();
+  }
+
+  /** DOM id of an option. */
+  optionId(index: number): string {
+    return `quick-open-option-${index}`;
+  }
+
+  /**
    * Handle keyboard navigation.
    */
   private handleKeydown(event: KeyboardEvent): void {
-    const results = this.results();
+    const count = this.itemCount();
 
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();
         event.stopPropagation();
-        this.selectedIndex.set(
-          Math.min(this.selectedIndex() + 1, results.length - 1)
-        );
+        this.selectedIndex.set(Math.min(this.selectedIndex() + 1, count - 1));
         this.scrollSelectedIntoView();
         break;
 
@@ -122,7 +202,7 @@ export class QuickOpenDialogComponent implements AfterViewInit {
       case 'Enter':
         event.preventDefault();
         event.stopPropagation();
-        this.selectResult(results[this.selectedIndex()]);
+        this.activateSelected();
         break;
 
       case 'Escape':
@@ -133,12 +213,27 @@ export class QuickOpenDialogComponent implements AfterViewInit {
     }
   }
 
+  private activateSelected(): void {
+    const index = this.selectedIndex();
+    if (this.mode() === 'files') {
+      this.selectResult(this.results()[index]);
+    } else {
+      this.selectCommand(this.commandResults()[index]);
+    }
+  }
+
+  private focusInput(): void {
+    this.searchInput?.nativeElement?.focus();
+  }
+
   /**
    * Scroll the selected item into view.
    */
   private scrollSelectedIntoView(): void {
     setTimeout(() => {
-      const selected = document.querySelector('.result-item.selected');
+      const selected = document.getElementById(
+        this.optionId(this.selectedIndex())
+      );
       selected?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     });
   }
@@ -149,11 +244,17 @@ export class QuickOpenDialogComponent implements AfterViewInit {
   selectResult(result: QuickOpenResult | undefined): void {
     if (!result) return;
 
-    // Open the document in the project
     this.projectState.openDocument(result.element);
+    this.dialogRef.close({ element: result.element });
+  }
 
-    // Close the dialog
-    this.dialogRef.close(result.element);
+  /**
+   * Choose a command. It runs after the dialog has closed; greyed-out
+   * commands do nothing.
+   */
+  selectCommand(match: CommandMatch | undefined): void {
+    if (!match?.enabled) return;
+    this.dialogRef.close({ commandId: match.command.id });
   }
 
   /**
@@ -162,6 +263,12 @@ export class QuickOpenDialogComponent implements AfterViewInit {
   onResultClick(result: QuickOpenResult, index: number): void {
     this.selectedIndex.set(index);
     this.selectResult(result);
+  }
+
+  /** Handle click on a command. */
+  onCommandClick(match: CommandMatch, index: number): void {
+    this.selectedIndex.set(index);
+    this.selectCommand(match);
   }
 
   /**
@@ -187,11 +294,6 @@ export class QuickOpenDialogComponent implements AfterViewInit {
       return 'category';
     }
 
-    // Items (documents) use description icon
-    if (elementType === ElementType.Item) {
-      return 'description';
-    }
-
     // Folders (shouldn't normally appear but handle anyway)
     if (elementType === ElementType.Folder) {
       return 'folder';
@@ -205,51 +307,12 @@ export class QuickOpenDialogComponent implements AfterViewInit {
    * Wraps matched characters in <mark> tags, grouping consecutive matches.
    */
   getHighlightedName(result: QuickOpenResult): string {
-    const name = result.element.name;
-    const positions = new Set(result.matchPositions);
-
-    if (positions.size === 0) {
-      return this.escapeHtml(name);
-    }
-
-    let html = '';
-    let inMark = false;
-
-    for (let i = 0; i < name.length; i++) {
-      const char = this.escapeHtml(name[i]);
-      const isMatch = positions.has(i);
-
-      if (isMatch && !inMark) {
-        // Start a new mark tag
-        html += '<mark>';
-        inMark = true;
-      } else if (!isMatch && inMark) {
-        // Close the mark tag
-        html += '</mark>';
-        inMark = false;
-      }
-
-      html += char;
-    }
-
-    // Close any remaining mark tag
-    if (inMark) {
-      html += '</mark>';
-    }
-
-    return html;
+    return highlightMatches(result.element.name, result.matchPositions);
   }
 
-  /**
-   * Escape HTML special characters.
-   */
-  private escapeHtml(str: string): string {
-    return str
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&#039;');
+  /** Highlighted label HTML for a command. */
+  getHighlightedLabel(match: CommandMatch): string {
+    return highlightMatches(match.label, match.matchPositions);
   }
 
   /**

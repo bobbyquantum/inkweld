@@ -1,15 +1,16 @@
 import { inject, Injectable, signal } from '@angular/core';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { type Element, ElementType } from '@inkweld/index';
+import { fuzzyMatch } from '@utils/fuzzy-match';
 
-import { QuickOpenDialogComponent } from '../../dialogs/quick-open-dialog/quick-open-dialog.component';
+import type {
+  QuickOpenDialogComponent,
+  QuickOpenDialogData,
+  QuickOpenDialogResult,
+} from '../../dialogs/quick-open-dialog/quick-open-dialog.component';
 import { ProjectStateService } from '../project/project-state.service';
 import { RecentFilesService } from '../project/recent-files.service';
-
-/** Navigator with User-Agent Client Hints (not yet in TS lib.dom) */
-interface NavigatorWithUAData extends Navigator {
-  userAgentData?: { platform: string };
-}
+import { CommandRegistryService } from './command-registry.service';
 
 /**
  * Result item from quick open search
@@ -26,14 +27,23 @@ export interface QuickOpenResult {
   isRecent: boolean;
 }
 
+/** What the quick open dialog searches: project files, or commands (`>`). */
+export type QuickOpenMode = 'files' | 'commands';
+
+/** Command context the project page enters while it is mounted. */
+export const PROJECT_COMMAND_CONTEXT = 'project';
+
+/** Prefix that switches the quick open dialog to commands, as in VS Code. */
+export const COMMAND_MODE_PREFIX = '>';
+
 /**
- * Service for quick file open functionality (Cmd/Ctrl + P).
+ * Quick open and the command palette, one dialog.
  *
- * Provides:
- * - Fuzzy search across project elements
- * - Recent files prioritization
- * - Keyboard shortcut registration
- * - Dialog management
+ * Files mode (Cmd/Ctrl + P) fuzzy-searches the project's elements, recent
+ * files first. Typing `>` (or opening it with Cmd/Ctrl + Shift + P or
+ * Cmd/Ctrl + K) switches to commands from `CommandRegistryService`. Outside a
+ * project it only offers commands. The shortcuts themselves are commands
+ * (see `GlobalCommandsService`), run by `GlobalShortcutService`.
  */
 @Injectable({
   providedIn: 'root',
@@ -42,79 +52,59 @@ export class QuickOpenService {
   private readonly dialog = inject(MatDialog);
   private readonly projectState = inject(ProjectStateService);
   private readonly recentFilesService = inject(RecentFilesService);
+  private readonly commandRegistry = inject(CommandRegistryService);
 
   /** Whether the quick open dialog is currently open */
   readonly isOpen = signal(false);
 
   /** Current dialog reference */
-  private dialogRef: MatDialogRef<QuickOpenDialogComponent> | null = null;
-
-  /** Keyboard event listener */
-  private keydownListener: ((e: KeyboardEvent) => void) | null = null;
-
-  /**
-   * Initialize the global keyboard shortcut listener.
-   * Should be called once during app initialization.
-   */
-  initialize(): void {
-    if (this.keydownListener) {
-      return; // Already initialized
-    }
-
-    this.keydownListener = (event: KeyboardEvent) => {
-      // Check for Cmd/Ctrl + P — detect Apple platforms the same way ProseMirror does.
-      // Prefer the modern User-Agent Client Hints API; fall back to the legacy
-      // navigator.userAgent string that remains supported across browsers.
-      const platform =
-        (navigator as NavigatorWithUAData).userAgentData?.platform ??
-        navigator.userAgent;
-      const isMac = /Mac|iP(hone|[oa]d)/i.test(platform);
-      const modifierKey = isMac ? event.metaKey : event.ctrlKey;
-
-      if (modifierKey && event.key.toLowerCase() === 'p') {
-        // Only open if we have a project loaded
-        if (this.projectState.project()) {
-          event.preventDefault();
-          event.stopPropagation();
-          this.open();
-        }
-      }
-    };
-
-    document.addEventListener('keydown', this.keydownListener, true);
-  }
+  private dialogRef: MatDialogRef<
+    QuickOpenDialogComponent,
+    QuickOpenDialogResult
+  > | null = null;
 
   /**
-   * Remove the global keyboard shortcut listener.
+   * Open the dialog in the given mode. When it is already open, switch it to
+   * that mode instead.
    */
-  destroy(): void {
-    if (this.keydownListener) {
-      document.removeEventListener('keydown', this.keydownListener, true);
-      this.keydownListener = null;
-    }
-  }
-
-  /**
-   * Open the quick open dialog.
-   */
-  open(): void {
+  async open(mode: QuickOpenMode = 'files'): Promise<void> {
     if (this.isOpen()) {
-      return; // Already open
+      this.dialogRef?.componentInstance?.setMode(mode);
+      return;
     }
 
     this.isOpen.set(true);
-    this.dialogRef = this.dialog.open(QuickOpenDialogComponent, {
-      width: '600px',
-      maxWidth: '90vw',
-      maxHeight: '80vh',
-      panelClass: 'quick-open-dialog',
-      autoFocus: 'dialog',
-      hasBackdrop: true,
-    });
+    try {
+      const { QuickOpenDialogComponent } =
+        await import('../../dialogs/quick-open-dialog/quick-open-dialog.component');
+      this.dialogRef = this.dialog.open<
+        QuickOpenDialogComponent,
+        QuickOpenDialogData,
+        QuickOpenDialogResult
+      >(QuickOpenDialogComponent, {
+        data: { mode },
+        width: '600px',
+        maxWidth: '90vw',
+        maxHeight: '80vh',
+        panelClass: 'quick-open-dialog',
+        autoFocus: 'dialog',
+        // Focus goes back where it was (the editor, a tree row) on close.
+        restoreFocus: true,
+        hasBackdrop: true,
+      });
+    } catch (error) {
+      this.isOpen.set(false);
+      throw error;
+    }
 
-    this.dialogRef.afterClosed().subscribe(() => {
+    this.dialogRef.afterClosed().subscribe(result => {
       this.isOpen.set(false);
       this.dialogRef = null;
+      // Run a chosen command once the palette is gone and focus is back, so
+      // a command that opens a dialog of its own restores focus correctly.
+      if (result?.commandId) {
+        this.commandRegistry.run(result.commandId, { recordRecent: true });
+      }
     });
   }
 
@@ -125,6 +115,17 @@ export class QuickOpenService {
     if (this.dialogRef) {
       this.dialogRef.close();
     }
+  }
+
+  /**
+   * Whether files mode is available: the project page is mounted (it enters
+   * the `project` command context) and its project has loaded.
+   */
+  hasProject(): boolean {
+    return (
+      this.commandRegistry.isInContext(PROJECT_COMMAND_CONTEXT) &&
+      !!this.projectState.project()
+    );
   }
 
   /**
@@ -237,73 +238,13 @@ export class QuickOpenService {
   }
 
   /**
-   * Fuzzy match a query against a target string.
-   *
-   * Uses a simple fuzzy matching algorithm that:
-   * - Matches characters in order (but not necessarily consecutive)
-   * - Prefers matches at word boundaries
-   * - Prefers consecutive matches
-   * - Prefers matches at the start of the string
-   *
-   * @param target - String to match against
-   * @param query - Search query
-   * @returns Match result with positions and score, or null if no match
+   * Fuzzy match a query against a target string (see `utils/fuzzy-match.ts`).
    */
-  private static readonly WORD_BOUNDARY_CHARS = new Set([' ', '/', '_', '-']);
-
   private fuzzyMatch(
     target: string,
     query: string
   ): { positions: number[]; score: number } | null {
-    const targetLower = target.toLowerCase();
-    const positions: number[] = [];
-    let score = 0;
-    let targetIndex = 0;
-    let prevMatchIndex = -1;
-
-    for (const queryChar of query) {
-      let found = false;
-
-      while (targetIndex < targetLower.length) {
-        if (targetLower[targetIndex] === queryChar) {
-          positions.push(targetIndex);
-          score += this.charMatchScore(target, targetIndex, prevMatchIndex);
-          prevMatchIndex = targetIndex;
-          targetIndex++;
-          found = true;
-          break;
-        }
-        targetIndex++;
-      }
-
-      if (!found) return null;
-    }
-
-    // Bonus for exact matches
-    if (targetLower === query) {
-      score += 100;
-    } else if (targetLower.startsWith(query)) {
-      score += 50;
-    }
-
-    return { positions, score };
-  }
-
-  private charMatchScore(
-    target: string,
-    index: number,
-    prevMatchIndex: number
-  ): number {
-    let s = Math.max(0, 10 - index); // Prefer matches closer to start
-    if (index === 0) {
-      s += 10;
-    } else if (QuickOpenService.WORD_BOUNDARY_CHARS.has(target[index - 1])) {
-      s += 8;
-    }
-    if (prevMatchIndex !== -1 && index === prevMatchIndex + 1) {
-      s += 5;
-    }
-    return s;
+    return fuzzyMatch(target, query);
   }
 
   /**

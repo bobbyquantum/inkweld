@@ -255,13 +255,30 @@
     "restore": "Restore Snapshot"
   },
   "quickOpen": {
-    "placeholder": "Search files by name...",
+    "placeholder": "Search files by name, or type > for commands",
     "searchAria": "Search files",
+    "commandPlaceholder": "Type a command…",
+    "commandSearchAria": "Search commands",
+    "filesList": "Files",
+    "commandsList": "Commands",
     "clearSearch": "Clear search",
     "recentFiles": "Recent Files",
     "recentlyOpened": "Recently opened",
     "noMatch": "No files match \"{{query}}\"",
-    "noDocuments": "No documents in project"
+    "noDocuments": "No documents in project",
+    "recentlyUsed": "Recently used",
+    "noCommandMatch": "No commands match \"{{query}}\"",
+    "noCommands": "No commands available here",
+    "commandsHint": "Commands",
+    "filesHint": "Delete > to search files"
+  },
+  "keyboardShortcuts": {
+    "title": "Keyboard shortcuts",
+    "filterPlaceholder": "Filter shortcuts",
+    "filterAria": "Filter keyboard shortcuts",
+    "editorNote": "Editor shortcuts apply while you type in a document and take precedence there, so Ctrl/Cmd + K inserts a link in the editor.",
+    "or": "or",
+    "noMatch": "No shortcuts match \"{{query}}\""
   },
   "projectSearch": {
     "placeholder": "Search in project…",

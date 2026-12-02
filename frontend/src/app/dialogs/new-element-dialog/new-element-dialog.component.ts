@@ -48,6 +48,8 @@ export interface NewElementDialogData {
   skipTypeSelection?: boolean;
   preselectedType?: ElementType;
   preselectedSchemaId?: string;
+  /** Preset of the preselected type, e.g. `scene` for a manuscript Item. */
+  preselectedPreset?: ElementPreset;
   /**
    * Only offer worldbuilding templates. Used when the dialog is opened from a
    * context that can only accept a worldbuilding element, such as the
@@ -326,6 +328,7 @@ export class NewElementDialogComponent {
     if (this.data?.skipTypeSelection && this.data?.preselectedType) {
       this.selectedType.set(this.data.preselectedType);
       this.selectedSchemaId.set(this.data.preselectedSchemaId);
+      this.selectedPreset.set(this.data.preselectedPreset);
       this.model.update(m => ({ ...m, type: this.data!.preselectedType! }));
       this.focusNameInput();
     }

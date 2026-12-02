@@ -174,6 +174,10 @@ export class UserMenuComponent implements OnInit {
     await this.dialogGateway.openProfileManagerDialog({ view: 'upgrade' });
   }
 
+  onShowKeyboardShortcuts(): void {
+    void this.dialogGateway.openKeyboardShortcutsDialog();
+  }
+
   onStartTutorial(): void {
     if (this.tutorialTour) {
       this.tutorialService.start(this.tutorialTour);

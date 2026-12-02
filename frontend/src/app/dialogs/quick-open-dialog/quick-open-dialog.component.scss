@@ -139,6 +139,33 @@
   }
 }
 
+// Command rows: greyed when the command can't run here
+.command-item {
+  &.disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  .command-shortcut {
+    display: flex;
+    flex-shrink: 0;
+    gap: 2px;
+  }
+}
+
+kbd {
+  display: inline-block;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-family: inherit;
+  line-height: 1.2;
+  color: var(--sys-on-surface-variant);
+  background-color: var(--sys-surface-container-high);
+  border: 1px solid var(--sys-outline-variant);
+  border-radius: 4px;
+  box-shadow: 0 1px 0 var(--sys-outline-variant);
+}
+
 // Empty state
 .empty-state {
   display: flex;
@@ -171,7 +198,8 @@
 
 .keyboard-hints {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   justify-content: center;
 
   .hint {
@@ -180,19 +208,6 @@
     gap: 4px;
     font-size: 11px;
     color: var(--sys-on-surface-variant);
-  }
-
-  kbd {
-    display: inline-block;
-    padding: 2px 6px;
-    font-size: 10px;
-    font-family: inherit;
-    line-height: 1.2;
-    color: var(--sys-on-surface-variant);
-    background-color: var(--sys-surface-container-high);
-    border: 1px solid var(--sys-outline-variant);
-    border-radius: 4px;
-    box-shadow: 0 1px 0 var(--sys-outline-variant);
   }
 }
 

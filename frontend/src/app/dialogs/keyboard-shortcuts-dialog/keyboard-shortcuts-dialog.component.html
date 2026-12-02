@@ -1,0 +1,77 @@
+<h2 mat-dialog-title class="shortcuts-title">
+  <mat-icon aria-hidden="true">keyboard</mat-icon>
+  {{ 'dialogs.keyboardShortcuts.title' | transloco }}
+</h2>
+
+<mat-dialog-content
+  class="shortcuts-content"
+  data-testid="keyboard-shortcuts-dialog">
+  <mat-form-field
+    appearance="outline"
+    class="filter-field"
+    subscriptSizing="dynamic">
+    <mat-icon matPrefix aria-hidden="true">search</mat-icon>
+    <input
+      matInput
+      type="search"
+      cdkFocusInitial
+      autocomplete="off"
+      [value]="filter()"
+      (input)="onFilterChange($any($event.target).value)"
+      [placeholder]="'dialogs.keyboardShortcuts.filterPlaceholder' | transloco"
+      [attr.aria-label]="'dialogs.keyboardShortcuts.filterAria' | transloco"
+      data-testid="keyboard-shortcuts-filter" />
+  </mat-form-field>
+
+  <p class="editor-note">
+    {{ 'dialogs.keyboardShortcuts.editorNote' | transloco }}
+  </p>
+
+  @for (group of filteredGroups(); track group.id) {
+    <section
+      class="shortcut-group"
+      [attr.aria-labelledby]="'shortcut-group-' + group.id"
+      [attr.data-testid]="'keyboard-shortcuts-group-' + group.id">
+      <h3 [id]="'shortcut-group-' + group.id">
+        {{ group.titleKey | transloco }}
+      </h3>
+      <dl>
+        @for (entry of group.entries; track entry.id) {
+          <div
+            class="shortcut-row"
+            [attr.data-testid]="'keyboard-shortcut-' + entry.id">
+            <dt>{{ entry.labelKey | transloco }}</dt>
+            <dd>
+              @for (key of entry.keys; track key; let last = $last) {
+                <span class="key-combo">
+                  @for (cap of keyCaps(key); track $index) {
+                    <kbd aria-hidden="true">{{ cap }}</kbd>
+                  }
+                  <span class="cdk-visually-hidden">{{ keyText(key) }}</span>
+                </span>
+                @if (!last) {
+                  <span class="key-or">{{
+                    'dialogs.keyboardShortcuts.or' | transloco
+                  }}</span>
+                }
+              }
+            </dd>
+          </div>
+        }
+      </dl>
+    </section>
+  } @empty {
+    <p class="empty-state" data-testid="keyboard-shortcuts-empty">
+      {{
+        'dialogs.keyboardShortcuts.noMatch'
+          | transloco: { query: filter().trim() }
+      }}
+    </p>
+  }
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button mat-dialog-close data-testid="keyboard-shortcuts-close">
+    {{ 'close' | transloco }}
+  </button>
+</mat-dialog-actions>

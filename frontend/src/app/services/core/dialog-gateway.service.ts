@@ -54,7 +54,10 @@ import type {
   MoveElementDialogData,
   MoveElementDialogResult,
 } from '../../dialogs/move-element-dialog/move-element-dialog.component';
-import type { NewElementDialogResult } from '../../dialogs/new-element-dialog/new-element-dialog.component';
+import type {
+  NewElementDialogData,
+  NewElementDialogResult,
+} from '../../dialogs/new-element-dialog/new-element-dialog.component';
 import type { ProfileAppearanceDialogData } from '../../dialogs/profile-appearance-dialog/profile-appearance-dialog.component';
 import type { ProfileManagerDialogData } from '../../dialogs/profile-manager-dialog/profile-manager-dialog.component';
 import type { RenameDialogData } from '../../dialogs/rename-dialog/rename-dialog.component';
@@ -90,6 +93,9 @@ import { ProjectActivationService } from '../local/project-activation.service';
 export class DialogGatewayService {
   private readonly dialog = inject(MatDialog);
   private readonly activationService = inject(ProjectActivationService);
+
+  /** Whether the keyboard shortcut sheet is open. */
+  private keyboardShortcutsOpen = false;
 
   /**
    * `disableClose` keeps a stray backdrop click from throwing away what the
@@ -162,7 +168,13 @@ export class DialogGatewayService {
     return (await firstValueFrom(dialogRef.afterClosed())) ?? null;
   }
 
-  async openNewElementDialog(): Promise<NewElementDialogResult | null> {
+  /**
+   * @param data Optional preselection, e.g. a scene or worldbuilding-only
+   *   picker for the command palette's "New …" commands.
+   */
+  async openNewElementDialog(
+    data?: NewElementDialogData
+  ): Promise<NewElementDialogResult | null> {
     const { NewElementDialogComponent } =
       await import('../../dialogs/new-element-dialog/new-element-dialog.component');
     const dialogRef = this.closeOnEscape(
@@ -170,9 +182,10 @@ export class DialogGatewayService {
         NewElementDialogComponent,
         {
           disableClose: true,
-          width: '800px',
+          width: data?.skipTypeSelection ? '500px' : '800px',
           maxWidth: '90vw',
           maxHeight: '90vh',
+          ...(data ? { data } : {}),
         }
       )
     );
@@ -557,6 +570,30 @@ export class DialogGatewayService {
       width: '550px',
       autoFocus: false,
     });
+  }
+
+  /**
+   * Open the keyboard shortcut sheet. Does nothing when it is already open.
+   */
+  async openKeyboardShortcutsDialog(): Promise<void> {
+    if (this.keyboardShortcutsOpen) return;
+    this.keyboardShortcutsOpen = true;
+    try {
+      const { KeyboardShortcutsDialogComponent } =
+        await import('../../dialogs/keyboard-shortcuts-dialog/keyboard-shortcuts-dialog.component');
+      const dialogRef = this.dialog.open<unknown, unknown, void>(
+        KeyboardShortcutsDialogComponent,
+        {
+          width: '640px',
+          maxWidth: '92vw',
+          maxHeight: '85vh',
+          restoreFocus: true,
+        }
+      );
+      await firstValueFrom(dialogRef.afterClosed());
+    } finally {
+      this.keyboardShortcutsOpen = false;
+    }
   }
 
   async openTemplateSnapshotsDialog(templateId: string): Promise<void> {

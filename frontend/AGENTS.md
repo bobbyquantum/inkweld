@@ -186,6 +186,10 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   backend `PROTOCOL_VERSION`, live Yjs sync; see `services/sync/AGENTS.md`,
   "Version gate") are separate. Docs: `docs/site/docs/developer/project-archives.md`.
 - **Markdown input rules** are opt-in (`components/editor-input-rules/AGENTS.md`).
+- **Commands and keyboard shortcuts** go through `CommandRegistryService`;
+  never add a raw global `keydown` listener for a shortcut
+  (`services/core/AGENTS.md`, "Commands, the command palette and keyboard
+  shortcuts").
 - **Read-only documents stay clickable.** ngx-editor's
   `NgxEditor__Content--Disabled` turns pointer events off, but that element
   is the editor's scroll container, so `document-element-editor-read-only.scss`
@@ -249,7 +253,7 @@ Settings appears once there is more than one language.
 
 | Area                                                                                                               | Notes                                             |
 | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
-| Profile-scoped storage, server profile ids, profile upgrades, project rename, APP_MODE, backgrounds, update dialog | `src/app/services/core/AGENTS.md`                 |
+| Profile-scoped storage, server profile ids, profile upgrades, project rename, APP_MODE, backgrounds, update dialog, commands and keyboard shortcuts | `src/app/services/core/AGENTS.md`                 |
 | Starting offline, bulk sync planner                                                                                | `src/app/services/sync/AGENTS.md`                 |
 | Canvas Yjs model                                                                                                   | `src/app/services/canvas/AGENTS.md`               |
 | Where the session token is sent, passkeys, policy acceptance                                                       | `src/app/services/auth/AGENTS.md`                 |

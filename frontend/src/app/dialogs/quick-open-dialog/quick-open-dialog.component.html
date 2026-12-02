@@ -1,18 +1,39 @@
-<div class="quick-open-container" data-testid="quick-open-dialog">
+<div
+  class="quick-open-container"
+  data-testid="quick-open-dialog"
+  [attr.data-mode]="mode()">
   <!-- Search Input -->
   <div class="search-wrapper">
-    <mat-icon class="search-icon">search</mat-icon>
+    <mat-icon class="search-icon" aria-hidden="true">{{
+      mode() === 'commands' ? 'chevron_right' : 'search'
+    }}</mat-icon>
     <input
       #searchInput
       type="text"
       id="quick-open-search-input"
       class="search-input"
+      role="combobox"
+      aria-autocomplete="list"
+      aria-expanded="true"
+      [attr.aria-controls]="listboxId"
+      [attr.aria-activedescendant]="activeDescendant()"
       [value]="searchQuery()"
       (input)="onSearchChange($any($event.target).value)"
-      [placeholder]="'dialogs.quickOpen.placeholder' | transloco"
+      [placeholder]="
+        (mode() === 'commands'
+          ? 'dialogs.quickOpen.commandPlaceholder'
+          : 'dialogs.quickOpen.placeholder'
+        ) | transloco
+      "
       autocomplete="off"
+      spellcheck="false"
       data-testid="quick-open-search"
-      [attr.aria-label]="'dialogs.quickOpen.searchAria' | transloco" />
+      [attr.aria-label]="
+        (mode() === 'commands'
+          ? 'dialogs.quickOpen.commandSearchAria'
+          : 'dialogs.quickOpen.searchAria'
+        ) | transloco
+      " />
     @if (searchQuery()) {
       <button
         mat-icon-button
@@ -29,64 +50,136 @@
   <div
     class="results-container"
     role="listbox"
+    [id]="listboxId"
+    [attr.aria-label]="
+      (mode() === 'commands'
+        ? 'dialogs.quickOpen.commandsList'
+        : 'dialogs.quickOpen.filesList'
+      ) | transloco
+    "
     data-testid="quick-open-results">
-    @if (showingRecent() && results().length > 0) {
-      <div class="results-header">
-        {{ 'dialogs.quickOpen.recentFiles' | transloco }}
-      </div>
-    }
+    @if (mode() === 'files') {
+      @if (showingRecent() && results().length > 0) {
+        <div class="results-header" aria-hidden="true">
+          {{ 'dialogs.quickOpen.recentFiles' | transloco }}
+        </div>
+      }
 
-    @for (
-      result of results();
-      track trackByElementId($index, result);
-      let i = $index
-    ) {
-      <div
-        class="result-item"
-        [class.selected]="i === selectedIndex()"
-        (click)="onResultClick(result, i)"
-        (keydown.enter)="onResultClick(result, i)"
-        (mouseenter)="onResultMouseEnter(i)"
-        role="option"
-        tabindex="0"
-        [attr.aria-selected]="i === selectedIndex()"
-        [attr.data-testid]="'quick-open-result-' + i">
-        <!-- Icon -->
-        <mat-icon class="result-icon">{{ getIcon(result) }}</mat-icon>
+      @for (
+        result of results();
+        track trackByElementId($index, result);
+        let i = $index
+      ) {
+        <div
+          class="result-item"
+          [id]="optionId(i)"
+          [class.selected]="i === selectedIndex()"
+          (click)="onResultClick(result, i)"
+          (keydown.enter)="onResultClick(result, i)"
+          (mouseenter)="onResultMouseEnter(i)"
+          role="option"
+          tabindex="-1"
+          [attr.aria-selected]="i === selectedIndex()"
+          [attr.data-testid]="'quick-open-result-' + i">
+          <!-- Icon -->
+          <mat-icon class="result-icon" aria-hidden="true">{{
+            getIcon(result)
+          }}</mat-icon>
 
-        <!-- Content -->
-        <div class="result-content">
-          <span
-            class="result-name"
-            [innerHTML]="getHighlightedName(result)"></span>
-          @if (result.path) {
-            <span class="result-path">{{ result.path }}</span>
+          <!-- Content -->
+          <div class="result-content">
+            <span
+              class="result-name"
+              [innerHTML]="getHighlightedName(result)"></span>
+            @if (result.path) {
+              <span class="result-path">{{ result.path }}</span>
+            }
+          </div>
+
+          <!-- Recent indicator -->
+          @if (result.isRecent && !showingRecent()) {
+            <mat-icon
+              class="recent-indicator"
+              [matTooltip]="'dialogs.quickOpen.recentlyOpened' | transloco"
+              >schedule</mat-icon
+            >
           }
         </div>
+      } @empty {
+        <div class="empty-state">
+          @if (searchQuery()) {
+            <mat-icon aria-hidden="true">search_off</mat-icon>
+            <p>
+              {{
+                'dialogs.quickOpen.noMatch'
+                  | transloco: { query: searchQuery() }
+              }}
+            </p>
+          } @else {
+            <mat-icon aria-hidden="true">folder_open</mat-icon>
+            <p>{{ 'dialogs.quickOpen.noDocuments' | transloco }}</p>
+          }
+        </div>
+      }
+    } @else {
+      @for (match of commandResults(); track match.command.id; let i = $index) {
+        <div
+          class="result-item command-item"
+          [id]="optionId(i)"
+          [class.selected]="i === selectedIndex()"
+          [class.disabled]="!match.enabled"
+          (click)="onCommandClick(match, i)"
+          (keydown.enter)="onCommandClick(match, i)"
+          (mouseenter)="onResultMouseEnter(i)"
+          role="option"
+          tabindex="-1"
+          [attr.aria-selected]="i === selectedIndex()"
+          [attr.aria-disabled]="!match.enabled"
+          [attr.data-testid]="'quick-open-command-' + match.command.id">
+          <mat-icon class="result-icon" aria-hidden="true">{{
+            match.command.icon ?? 'bolt'
+          }}</mat-icon>
 
-        <!-- Recent indicator -->
-        @if (result.isRecent && !showingRecent()) {
-          <mat-icon
-            class="recent-indicator"
-            [matTooltip]="'dialogs.quickOpen.recentlyOpened' | transloco"
-            >schedule</mat-icon
-          >
-        }
-      </div>
-    } @empty {
-      <div class="empty-state">
-        @if (searchQuery()) {
-          <mat-icon>search_off</mat-icon>
+          <div class="result-content">
+            <span
+              class="result-name"
+              [innerHTML]="getHighlightedLabel(match)"></span>
+            <span class="result-path">{{
+              groupTitleKey(match.command.category) | transloco
+            }}</span>
+          </div>
+
+          @if (match.isRecent && !commandQuery().trim()) {
+            <mat-icon
+              class="recent-indicator"
+              [matTooltip]="'dialogs.quickOpen.recentlyUsed' | transloco"
+              [attr.aria-label]="'dialogs.quickOpen.recentlyUsed' | transloco"
+              >schedule</mat-icon
+            >
+          }
+          @if (match.shortcutKeys.length > 0) {
+            <span class="command-shortcut">
+              @for (key of match.shortcutKeys; track $index) {
+                <kbd>{{ key }}</kbd>
+              }
+            </span>
+          }
+        </div>
+      } @empty {
+        <div class="empty-state" data-testid="quick-open-commands-empty">
+          <mat-icon aria-hidden="true">search_off</mat-icon>
           <p>
-            {{
-              'dialogs.quickOpen.noMatch' | transloco: { query: searchQuery() }
-            }}
+            @if (commandQuery().trim()) {
+              {{
+                'dialogs.quickOpen.noCommandMatch'
+                  | transloco: { query: commandQuery().trim() }
+              }}
+            } @else {
+              {{ 'dialogs.quickOpen.noCommands' | transloco }}
+            }
           </p>
-        } @else {
-          <mat-icon>folder_open</mat-icon>
-          <p>{{ 'dialogs.quickOpen.noDocuments' | transloco }}</p>
-        }
-      </div>
+        </div>
+      }
     }
   </div>
 
@@ -97,11 +190,24 @@
         ><kbd>↑</kbd><kbd>↓</kbd> {{ 'keyboard.navigate' | transloco }}</span
       >
       <span class="hint"
-        ><kbd>Enter</kbd> {{ 'keyboard.open' | transloco }}</span
+        ><kbd>Enter</kbd>
+        {{
+          (mode() === 'commands' ? 'keyboard.run' : 'keyboard.open') | transloco
+        }}</span
       >
       <span class="hint"
         ><kbd>Esc</kbd> {{ 'keyboard.close' | transloco }}</span
       >
+      @if (mode() === 'files') {
+        <span class="hint" data-testid="quick-open-commands-hint"
+          ><kbd>{{ commandPrefix }}</kbd>
+          {{ 'dialogs.quickOpen.commandsHint' | transloco }}</span
+        >
+      } @else if (hasProject()) {
+        <span class="hint">{{
+          'dialogs.quickOpen.filesHint' | transloco
+        }}</span>
+      }
     </div>
   </div>
 </div>

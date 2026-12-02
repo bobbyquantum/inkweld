@@ -33,6 +33,7 @@ import {
 import { ImportProjectDialogComponent } from '../../dialogs/import-project-dialog/import-project-dialog.component';
 import { InsertImageDialogComponent } from '../../dialogs/insert-image-dialog/insert-image-dialog.component';
 import { InsertLinkDialogComponent } from '../../dialogs/insert-link-dialog/insert-link-dialog.component';
+import { KeyboardShortcutsDialogComponent } from '../../dialogs/keyboard-shortcuts-dialog/keyboard-shortcuts-dialog.component';
 import { MediaSelectorDialogComponent } from '../../dialogs/media-selector-dialog/media-selector-dialog.component';
 import { MoveElementDialogComponent } from '../../dialogs/move-element-dialog/move-element-dialog.component';
 import {
@@ -153,6 +154,45 @@ describe('DialogGatewayService', () => {
       maxHeight: '90vh',
     });
     expect(result).toEqual(dialogResult);
+  });
+
+  it('should pass preselection data to the new element dialog', async () => {
+    const data = {
+      skipTypeSelection: true,
+      preselectedType: ElementType.Item,
+      preselectedPreset: 'scene' as const,
+    };
+
+    await service.openNewElementDialog(data);
+
+    expect(dialogMock.open).toHaveBeenCalledWith(NewElementDialogComponent, {
+      disableClose: true,
+      width: '500px',
+      maxWidth: '90vw',
+      maxHeight: '90vh',
+      data,
+    });
+  });
+
+  it('should open the keyboard shortcut sheet once at a time', async () => {
+    const closed = new Subject<void>();
+    (dialogRefMock.afterClosed as Mock).mockReturnValue(closed);
+
+    const first = service.openKeyboardShortcutsDialog();
+    await vi.waitFor(() => expect(dialogMock.open).toHaveBeenCalledTimes(1));
+    await service.openKeyboardShortcutsDialog();
+    expect(dialogMock.open).toHaveBeenCalledTimes(1);
+    expect(dialogMock.open).toHaveBeenCalledWith(
+      KeyboardShortcutsDialogComponent,
+      expect.objectContaining({ restoreFocus: true })
+    );
+
+    closed.next();
+    closed.complete();
+    await first;
+    (dialogRefMock.afterClosed as Mock).mockReturnValue(of(undefined));
+    await service.openKeyboardShortcutsDialog();
+    expect(dialogMock.open).toHaveBeenCalledTimes(2);
   });
 
   it('should open the canvas setup dialog', async () => {

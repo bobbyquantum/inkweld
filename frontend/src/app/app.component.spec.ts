@@ -14,6 +14,8 @@ import { Configuration, UsersService } from '@inkweld/index';
 import { PolicyAcceptanceService } from '@services/auth/policy-acceptance.service';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { BackgroundService } from '@services/core/background.service';
+import { GlobalCommandsService } from '@services/core/global-commands.service';
+import { GlobalShortcutService } from '@services/core/global-shortcut.service';
 import { SetupService } from '@services/core/setup.service';
 import { UpdateService } from '@services/core/update.service';
 import { WhatsNewService } from '@services/core/whats-new.service';
@@ -100,6 +102,8 @@ describe('AppComponent', () => {
         { provide: PolicyAcceptanceService, useValue: { start: vi.fn() } },
         { provide: WebMcpService, useValue: { start: vi.fn() } },
         { provide: AiPreferenceSyncService, useValue: { start: vi.fn() } },
+        { provide: GlobalCommandsService, useValue: { register: vi.fn() } },
+        { provide: GlobalShortcutService, useValue: { start: vi.fn() } },
         {
           provide: Configuration,
           useValue: {},
@@ -167,6 +171,11 @@ describe('AppComponent', () => {
     const themeService = TestBed.inject(ThemeService);
     component.ngOnInit();
     expect(themeService.initTheme).toHaveBeenCalled();
+  });
+
+  it('should register the global commands and start their shortcuts on init', () => {
+    expect(TestBed.inject(GlobalCommandsService).register).toHaveBeenCalled();
+    expect(TestBed.inject(GlobalShortcutService).start).toHaveBeenCalled();
   });
 
   it("should announce what's new on init", () => {

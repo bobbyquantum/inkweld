@@ -1,16 +1,20 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { MatDialogRef } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { type Element, ElementType, type Project } from '@inkweld/index';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { CommandRegistryService } from '../../services/core/command-registry.service';
 import {
   type QuickOpenResult,
   QuickOpenService,
 } from '../../services/core/quick-open.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
-import { QuickOpenDialogComponent } from './quick-open-dialog.component';
+import {
+  QuickOpenDialogComponent,
+  type QuickOpenDialogData,
+} from './quick-open-dialog.component';
 
 describe('QuickOpenDialogComponent', () => {
   let component: QuickOpenDialogComponent;
@@ -18,7 +22,9 @@ describe('QuickOpenDialogComponent', () => {
   let mockDialogRef: { close: ReturnType<typeof vi.fn> };
   let mockQuickOpenService: {
     search: ReturnType<typeof vi.fn>;
+    hasProject: ReturnType<typeof vi.fn>;
   };
+  let unregisterCommands: (() => void) | undefined;
   let mockProjectState: {
     openDocument: ReturnType<typeof vi.fn>;
     project: ReturnType<typeof vi.fn>;
@@ -88,13 +94,15 @@ describe('QuickOpenDialogComponent', () => {
     },
   ];
 
-  beforeEach(async () => {
+  async function setup(data?: QuickOpenDialogData): Promise<void> {
+    TestBed.resetTestingModule();
     mockDialogRef = {
       close: vi.fn(),
     };
 
     mockQuickOpenService = {
       search: vi.fn().mockReturnValue(mockSearchResults),
+      hasProject: vi.fn().mockReturnValue(true),
     };
 
     mockProjectState = {
@@ -110,6 +118,7 @@ describe('QuickOpenDialogComponent', () => {
       imports: [translocoTestProvider(), QuickOpenDialogComponent],
       providers: [
         { provide: MatDialogRef, useValue: mockDialogRef },
+        { provide: MAT_DIALOG_DATA, useValue: data ?? null },
         { provide: QuickOpenService, useValue: mockQuickOpenService },
         { provide: ProjectStateService, useValue: mockProjectState },
         { provide: WorldbuildingService, useValue: mockWorldbuildingService },
@@ -119,6 +128,15 @@ describe('QuickOpenDialogComponent', () => {
     fixture = TestBed.createComponent(QuickOpenDialogComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  }
+
+  beforeEach(async () => {
+    await setup();
+  });
+
+  afterEach(() => {
+    unregisterCommands?.();
+    unregisterCommands = undefined;
   });
 
   it('should create', () => {
@@ -152,7 +170,9 @@ describe('QuickOpenDialogComponent', () => {
       expect(mockProjectState.openDocument).toHaveBeenCalledWith(
         result.element
       );
-      expect(mockDialogRef.close).toHaveBeenCalledWith(result.element);
+      expect(mockDialogRef.close).toHaveBeenCalledWith({
+        element: result.element,
+      });
     });
 
     it('should update selected index on mouse enter', () => {
@@ -273,6 +293,167 @@ describe('QuickOpenDialogComponent', () => {
     it('should return element id for tracking', () => {
       const result = mockSearchResults[0];
       expect(component.trackByElementId(0, result)).toBe(result.element.id);
+    });
+  });
+
+  describe('keyboard navigation', () => {
+    const key = (k: string): KeyboardEvent =>
+      new KeyboardEvent('keydown', { key: k, cancelable: true });
+
+    it('moves the selection within the results and exposes it to screen readers', () => {
+      component.onDocumentKeydown(key('ArrowDown'));
+      expect(component.selectedIndex()).toBe(1);
+      component.onDocumentKeydown(key('ArrowDown'));
+      expect(component.selectedIndex()).toBe(1);
+      expect(component.activeDescendant()).toBe('quick-open-option-1');
+      component.onDocumentKeydown(key('ArrowUp'));
+      component.onDocumentKeydown(key('ArrowUp'));
+      expect(component.selectedIndex()).toBe(0);
+    });
+
+    it('opens the selected file with Enter', () => {
+      component.onDocumentKeydown(key('Enter'));
+      expect(mockProjectState.openDocument).toHaveBeenCalledWith(
+        mockElements[0]
+      );
+    });
+
+    it('closes with Escape', () => {
+      component.onDocumentKeydown(key('Escape'));
+      expect(mockDialogRef.close).toHaveBeenCalledWith();
+    });
+
+    it('wires the input to the listbox as a combobox', async () => {
+      await fixture.whenStable();
+      const input = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="quick-open-search"]'
+      )!;
+      expect(input.getAttribute('role')).toBe('combobox');
+      expect(input.getAttribute('aria-controls')).toBe('quick-open-listbox');
+      expect(input.getAttribute('aria-activedescendant')).toBe(
+        'quick-open-option-0'
+      );
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '#quick-open-option-0'
+        )
+      ).not.toBeNull();
+    });
+  });
+
+  describe('command mode', () => {
+    let toggleZen: ReturnType<typeof vi.fn<() => void>>;
+
+    beforeEach(() => {
+      toggleZen = vi.fn<() => void>();
+      unregisterCommands = TestBed.inject(CommandRegistryService).register([
+        {
+          id: 'test.zen',
+          labelKey: 'app.commands.toggleZenMode',
+          icon: 'self_improvement',
+          category: 'view',
+          shortcuts: ['Mod-Shift-z'],
+          run: toggleZen,
+        },
+        {
+          id: 'test.snapshot',
+          labelKey: 'app.commands.takeSnapshot',
+          category: 'document',
+          enabled: () => false,
+          run: vi.fn(),
+        },
+      ]);
+    });
+
+    it('switches to commands when the query starts with >', () => {
+      expect(component.mode()).toBe('files');
+      component.onSearchChange('>zen');
+      expect(component.mode()).toBe('commands');
+      expect(component.commandQuery()).toBe('zen');
+      expect(component.results()).toEqual([]);
+      expect(component.commandResults().map(m => m.command.id)).toEqual([
+        'test.zen',
+      ]);
+    });
+
+    it('opens in commands mode when asked to', async () => {
+      await setup({ mode: 'commands' });
+      expect(component.searchQuery()).toBe('>');
+      expect(component.mode()).toBe('commands');
+    });
+
+    it('only offers commands outside a project', () => {
+      mockQuickOpenService.hasProject.mockReturnValue(false);
+      fixture = TestBed.createComponent(QuickOpenDialogComponent);
+      component = fixture.componentInstance;
+      component.onSearchChange('zen');
+      expect(component.mode()).toBe('commands');
+      expect(component.commandQuery()).toBe('zen');
+    });
+
+    it('switches modes while open', () => {
+      component.setMode('commands');
+      expect(component.searchQuery()).toBe('>');
+      component.setMode('commands');
+      expect(component.searchQuery()).toBe('>');
+      component.setMode('files');
+      expect(component.searchQuery()).toBe('');
+    });
+
+    it('renders commands with category, shortcut and greyed disabled ones', async () => {
+      component.onSearchChange('>');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const root = fixture.nativeElement as HTMLElement;
+      const zen = root.querySelector(
+        '[data-testid="quick-open-command-test.zen"]'
+      )!;
+      expect(zen.textContent).toContain('Toggle zen mode');
+      expect(zen.textContent).toContain('View');
+      expect(zen.querySelectorAll('kbd').length).toBe(3);
+      const snapshot = root.querySelector(
+        '[data-testid="quick-open-command-test.snapshot"]'
+      )!;
+      expect(snapshot.getAttribute('aria-disabled')).toBe('true');
+      expect(snapshot.classList).toContain('disabled');
+    });
+
+    it('closes with the chosen command on Enter', () => {
+      component.onSearchChange('>zen');
+      component.onDocumentKeydown(
+        new KeyboardEvent('keydown', { key: 'Enter' })
+      );
+      expect(mockDialogRef.close).toHaveBeenCalledWith({
+        commandId: 'test.zen',
+      });
+      // The service runs it after the dialog has closed.
+      expect(toggleZen).not.toHaveBeenCalled();
+    });
+
+    it('ignores disabled commands', () => {
+      component.onSearchChange('>snapshot');
+      const [match] = component.commandResults();
+      component.onCommandClick(match, 0);
+      expect(mockDialogRef.close).not.toHaveBeenCalled();
+    });
+
+    it('shows an empty state when no command matches', async () => {
+      component.onSearchChange('>qqqzzz');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '[data-testid="quick-open-commands-empty"]'
+        )?.textContent
+      ).toContain('qqqzzz');
+    });
+
+    it('highlights matched label characters', () => {
+      component.onSearchChange('>zen');
+      const [match] = component.commandResults();
+      expect(component.getHighlightedLabel(match)).toContain(
+        '<mark>zen</mark>'
+      );
     });
   });
 });

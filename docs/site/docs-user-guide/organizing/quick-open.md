@@ -1,15 +1,15 @@
 ---
 id: quick-open
-title: Quick Open
-description: Quickly navigate to any file in your project using the Quick Open dialog.
+title: Quick Open and Command Palette
+description: Jump to any file with Quick Open, and run any command from the command palette.
 sidebar_position: 7
 ---
 
 import ThemedImage from '@site/src/components/ThemedImage';
 
-# Quick Open
+# Quick Open and Command Palette
 
-Quick Open lets you jump to any document in your project instantly using a keyboard shortcut and fuzzy search.
+Quick Open lets you jump to any document in your project instantly using a keyboard shortcut and fuzzy search. The same dialog is also the command palette: type `>` to run a command instead.
 
 ## Opening Quick Open
 
@@ -47,11 +47,33 @@ When you open Quick Open without typing anything, it shows your recently opened 
 
 Navigate the results without touching your mouse:
 
-| Key      | Action                 |
-| -------- | ---------------------- |
-| `↑` `↓`  | Move selection up/down |
-| `Enter`  | Open the selected file |
-| `Escape` | Close Quick Open       |
+| Key      | Action                                               |
+| -------- | ---------------------------------------------------- |
+| `↑` `↓`  | Move selection up/down                               |
+| `Enter`  | Open the selected file (or run the selected command) |
+| `Escape` | Close Quick Open                                     |
+
+## Command Palette
+
+The command palette runs Inkweld's commands from the keyboard: create a scene, folder or worldbuilding element, toggle zen mode, take a snapshot, open the media library, publishing, activity or project settings, switch theme, open your settings, show the keyboard shortcuts, start the guided tour and more.
+
+| Platform      | Shortcut                         |
+| ------------- | -------------------------------- |
+| macOS         | `⌘ + ⇧ + P` or `⌘ + K`           |
+| Windows/Linux | `Ctrl + Shift + P` or `Ctrl + K` |
+
+You can also type `>` at the start of the Quick Open search; delete it to go back to searching files. Outside a project the palette only shows commands.
+
+- **Fuzzy matching** on command names and related words: "fullscreen" finds _Toggle zen mode_, "dark" finds _Theme: dark_.
+- **Recently used commands first** when you haven't typed anything yet.
+- Each command shows its **category** and, if it has one, its **keyboard shortcut**.
+- Commands that don't apply right now (for example _Take snapshot_ with no document open, or _New scene_ in a project you can only read) are **greyed out**; commands that don't exist on the current page are not listed.
+
+`Ctrl/Cmd + K` inside the editor still inserts a link; use `Ctrl/Cmd + Shift + P` there, or click outside the text first.
+
+## Keyboard Shortcut Sheet
+
+Press `?` (when you aren't typing in a text field) or `Ctrl/Cmd + /` to see every keyboard shortcut, grouped and shown with the keys for your platform. The sheet is also in the account menu (**Keyboard shortcuts**) and in the command palette. See [Keyboard Shortcuts](../writing/keyboard-shortcuts).
 
 ## Tips
 

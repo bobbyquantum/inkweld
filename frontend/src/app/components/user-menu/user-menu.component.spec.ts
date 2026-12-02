@@ -101,6 +101,7 @@ describe('UserMenuComponent', () => {
     dialogGatewayMock = {
       openUserSettingsDialog: vi.fn().mockResolvedValue(undefined),
       openProfileManagerDialog: vi.fn().mockResolvedValue(undefined),
+      openKeyboardShortcutsDialog: vi.fn().mockResolvedValue(undefined),
     } as unknown as MockedObject<DialogGatewayService>;
 
     cloudSyncMock = {
@@ -616,6 +617,14 @@ describe('UserMenuComponent', () => {
       expect(window.location.href).toBe('/');
     });
   });
+  describe('onShowKeyboardShortcuts', () => {
+    it('opens the keyboard shortcut sheet', () => {
+      component.onShowKeyboardShortcuts();
+
+      expect(dialogGatewayMock.openKeyboardShortcutsDialog).toHaveBeenCalled();
+    });
+  });
+
   describe('onStartTutorial', () => {
     it('starts the configured tour', () => {
       component.tutorialTour = 'home';

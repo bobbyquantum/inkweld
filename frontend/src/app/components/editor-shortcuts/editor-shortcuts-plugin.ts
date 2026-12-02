@@ -3,12 +3,19 @@
  *
  * Provides keyboard shortcuts for common formatting operations in the ProseMirror editor.
  * These shortcuts match standard word processor conventions (Ctrl/Cmd + key combinations).
+ * Which keys exist is defined once in `editor-shortcut-definitions.ts`, which the
+ * keyboard shortcut sheet reads too; this file only supplies the commands.
  */
 import { toggleMark } from 'prosemirror-commands';
 import { keymap } from 'prosemirror-keymap';
 import type { NodeType, Schema } from 'prosemirror-model';
 import { liftListItem, wrapInList } from 'prosemirror-schema-list';
 import { type Command, type Plugin } from 'prosemirror-state';
+
+import {
+  EDITOR_SHORTCUTS,
+  type EditorShortcutId,
+} from './editor-shortcut-definitions';
 
 /**
  * Configuration options for the keyboard shortcuts plugin
@@ -210,128 +217,91 @@ function toggleList(listType: NodeType, listItemType: NodeType): Command {
   };
 }
 
+/** Builds a shortcut's command, or undefined when it can't be bound. */
+type CommandFactory = (
+  schema: Schema,
+  options: KeyboardShortcutsOptions
+) => Command | undefined;
+
+/** Binds a shortcut to an optional callback; unbound when it is missing. */
+function callbackCommand(
+  callback: (() => void) | undefined
+): Command | undefined {
+  if (!callback) return undefined;
+  return () => {
+    callback();
+    return true;
+  };
+}
+
+/* c8 ignore next -- @preserve */
+function listCommand(schema: Schema, listName: string): Command {
+  return (state, dispatch) => {
+    const listType = schema.nodes[listName];
+    const listItemType = schema.nodes['list_item'];
+    if (!listType || !listItemType) return false;
+    return toggleList(listType, listItemType)(state, dispatch);
+  };
+}
+
 /**
- * Creates the keyboard shortcuts plugin for the ProseMirror editor.
- *
- * Supported shortcuts:
- * - Mod-b: Toggle bold
- * - Mod-i: Toggle italic
- * - Mod-u: Toggle underline
- * - Mod-Shift-x: Toggle strikethrough
- * - Mod-e: Toggle inline code
- * - Mod-k: Insert link (calls onInsertLink callback)
- * - Mod-1 through Mod-6: Set heading levels 1-6
- * - Mod-0: Set paragraph (remove heading)
- * - Mod-Shift-7: Toggle bullet list
- * - Mod-Shift-8: Toggle numbered list
- * - Mod-Shift-9: Toggle blockquote
- * - Mod-Shift-h: Insert horizontal rule
- * - Mod-\\: Clear formatting
- *
- * Note: "Mod" is Cmd on Mac and Ctrl on Windows/Linux
+ * The command behind each shortcut in `EDITOR_SHORTCUTS`. Keyed by id, so the
+ * compiler requires exactly one command per defined shortcut; the keys
+ * themselves only live in the definitions.
+ */
+const EDITOR_SHORTCUT_COMMANDS: Record<EditorShortcutId, CommandFactory> = {
+  bold: s => safeToggleMark(s, 'strong'),
+  italic: s => safeToggleMark(s, 'em'),
+  underline: s => safeToggleMark(s, 'u'),
+  strikethrough: s => safeToggleMark(s, 's'),
+  inlineCode: s => safeToggleMark(s, 'code'),
+  clearFormatting: s => clearFormatting(s),
+  paragraph: s => setParagraph(s),
+  heading1: s => setHeading(s, 1),
+  heading2: s => setHeading(s, 2),
+  heading3: s => setHeading(s, 3),
+  heading4: s => setHeading(s, 4),
+  heading5: s => setHeading(s, 5),
+  heading6: s => setHeading(s, 6),
+  bulletList: s => listCommand(s, 'bullet_list'),
+  orderedList: s => listCommand(s, 'ordered_list'),
+  blockquote: s => toggleBlockquote(s),
+  horizontalRule: s => insertHorizontalRule(s),
+  insertLink: (_s, o) => callbackCommand(o.onInsertLink),
+  insertImage: (_s, o) => callbackCommand(o.onInsertImage),
+  addComment: (_s, o) => callbackCommand(o.onAddComment),
+  findInDocument: (_s, o) => callbackCommand(o.onOpenFind),
+};
+
+/**
+ * Build the editor's key bindings from `EDITOR_SHORTCUTS`. Callback shortcuts
+ * are left out when their callback isn't given.
+ */
+export function buildEditorKeyBindings(
+  schema: Schema,
+  options: KeyboardShortcutsOptions = {}
+): Record<string, Command> {
+  const bindings: Record<string, Command> = {};
+  for (const definition of EDITOR_SHORTCUTS) {
+    const command = EDITOR_SHORTCUT_COMMANDS[definition.id](schema, options);
+    if (command) {
+      bindings[definition.key] = command;
+    }
+  }
+  return bindings;
+}
+
+/**
+ * Creates the keyboard shortcuts plugin for the ProseMirror editor, binding
+ * every shortcut in `EDITOR_SHORTCUTS` (`editor-shortcut-definitions.ts`).
  *
  * @param schema The ProseMirror schema
- * @param options Configuration options
+ * @param options Callbacks for the shortcuts that open dialogs or panels
  * @returns A ProseMirror plugin with keyboard shortcuts
  */
 export function createKeyboardShortcutsPlugin(
   schema: Schema,
   options: KeyboardShortcutsOptions = {}
 ): Plugin {
-  const keyBindings: Record<string, Command> = {
-    // Text formatting
-    'Mod-b': safeToggleMark(schema, 'strong'),
-    'Mod-i': safeToggleMark(schema, 'em'),
-    'Mod-u': safeToggleMark(schema, 'u'),
-    'Mod-Shift-x': safeToggleMark(schema, 's'),
-    'Mod-e': safeToggleMark(schema, 'code'),
-
-    // Headings (Mod-1 through Mod-6)
-    'Mod-1': setHeading(schema, 1),
-    'Mod-2': setHeading(schema, 2),
-    'Mod-3': setHeading(schema, 3),
-    'Mod-4': setHeading(schema, 4),
-    'Mod-5': setHeading(schema, 5),
-    'Mod-6': setHeading(schema, 6),
-    'Mod-0': setParagraph(schema),
-
-    // Lists and blocks
-    'Mod-Shift-7': (state, dispatch) => {
-      const listType = schema.nodes['bullet_list'];
-      const listItemType = schema.nodes['list_item'];
-      if (!listType || !listItemType) return false;
-      return toggleList(listType, listItemType)(state, dispatch);
-    },
-    'Mod-Shift-8': (state, dispatch) => {
-      const listType = schema.nodes['ordered_list'];
-      const listItemType = schema.nodes['list_item'];
-      if (!listType || !listItemType) return false;
-      return toggleList(listType, listItemType)(state, dispatch);
-    },
-    'Mod-Shift-9': toggleBlockquote(schema),
-
-    // Other formatting
-    'Mod-Shift-h': insertHorizontalRule(schema),
-    'Mod-\\': clearFormatting(schema),
-  };
-
-  // Add link shortcut if callback provided
-  if (options.onInsertLink) {
-    const callback = options.onInsertLink;
-    keyBindings['Mod-k'] = () => {
-      callback();
-      return true;
-    };
-  }
-
-  // Add find shortcut if callback provided
-  if (options.onOpenFind) {
-    const callback = options.onOpenFind;
-    keyBindings['Mod-f'] = () => {
-      callback();
-      return true;
-    };
-  }
-
-  // Add insert image shortcut if callback provided
-  if (options.onInsertImage) {
-    const callback = options.onInsertImage;
-    keyBindings['Mod-Shift-i'] = () => {
-      callback();
-      return true;
-    };
-  }
-
-  // Add comment shortcut if callback provided (Ctrl/Cmd + Alt + M)
-  if (options.onAddComment) {
-    const callback = options.onAddComment;
-    keyBindings['Mod-Alt-m'] = () => {
-      callback();
-      return true;
-    };
-  }
-
-  return keymap(keyBindings);
+  return keymap(buildEditorKeyBindings(schema, options));
 }
-
-/**
- * List of all keyboard shortcuts for documentation/help display
- */
-export const KEYBOARD_SHORTCUTS_LIST = [
-  { keys: 'Ctrl/Cmd + B', action: 'Bold' },
-  { keys: 'Ctrl/Cmd + I', action: 'Italic' },
-  { keys: 'Ctrl/Cmd + U', action: 'Underline' },
-  { keys: 'Ctrl/Cmd + Shift + X', action: 'Strikethrough' },
-  { keys: 'Ctrl/Cmd + E', action: 'Inline code' },
-  { keys: 'Ctrl/Cmd + K', action: 'Insert link' },
-  { keys: 'Ctrl/Cmd + F', action: 'Find in document' },
-  { keys: 'Ctrl/Cmd + Shift + I', action: 'Insert image' },
-  { keys: 'Ctrl/Cmd + Alt + M', action: 'Add comment' },
-  { keys: 'Ctrl/Cmd + 1-6', action: 'Heading levels 1-6' },
-  { keys: 'Ctrl/Cmd + 0', action: 'Paragraph (remove heading)' },
-  { keys: 'Ctrl/Cmd + Shift + 7', action: 'Bullet list' },
-  { keys: 'Ctrl/Cmd + Shift + 8', action: 'Numbered list' },
-  { keys: 'Ctrl/Cmd + Shift + 9', action: 'Blockquote' },
-  { keys: 'Ctrl/Cmd + Shift + H', action: 'Horizontal rule' },
-  { keys: 'Ctrl/Cmd + \\', action: 'Clear formatting' },
-] as const;

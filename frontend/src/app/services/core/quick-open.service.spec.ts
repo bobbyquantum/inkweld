@@ -8,7 +8,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { ProjectStateService } from '../project/project-state.service';
 import { RecentFilesService } from '../project/recent-files.service';
-import { QuickOpenService } from './quick-open.service';
+import { CommandRegistryService } from './command-registry.service';
+import {
+  PROJECT_COMMAND_CONTEXT,
+  QuickOpenService,
+} from './quick-open.service';
 
 describe('QuickOpenService', () => {
   let service: QuickOpenService;
@@ -133,157 +137,100 @@ describe('QuickOpenService', () => {
     service = TestBed.inject(QuickOpenService);
   });
 
-  describe('initialization', () => {
-    it('should be created', () => {
-      expect(service).toBeTruthy();
-    });
-
-    it('should initialize keyboard listener', () => {
-      const addEventListenerSpy = vi.spyOn(document, 'addEventListener');
-      service.initialize();
-      expect(addEventListenerSpy).toHaveBeenCalledWith(
-        'keydown',
-        expect.any(Function),
-        true
-      );
-    });
-
-    it('should remove keyboard listener on destroy', () => {
-      const removeEventListenerSpy = vi.spyOn(document, 'removeEventListener');
-      service.initialize();
-      service.destroy();
-      expect(removeEventListenerSpy).toHaveBeenCalledWith(
-        'keydown',
-        expect.any(Function),
-        true
-      );
-    });
-
-    it('should not initialize twice', () => {
-      const addEventListenerSpy = vi.spyOn(document, 'addEventListener');
-      service.initialize();
-      const firstCallCount = addEventListenerSpy.mock.calls.filter(
-        call => call[0] === 'keydown' && call[2] === true
-      ).length;
-      service.initialize();
-      const secondCallCount = addEventListenerSpy.mock.calls.filter(
-        call => call[0] === 'keydown' && call[2] === true
-      ).length;
-      // Should not have added another listener
-      expect(secondCallCount).toBe(firstCallCount);
-    });
-
-    it('should open on Meta+P when navigator.userAgent is Mac', () => {
-      const originalUserAgent = navigator.userAgent;
-      const originalUAData = (navigator as any).userAgentData;
-      // Remove userAgentData so it falls back to userAgent
-      Object.defineProperty(navigator, 'userAgentData', {
-        value: undefined,
-        configurable: true,
-      });
-      Object.defineProperty(navigator, 'userAgent', {
-        value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
-        configurable: true,
-        writable: true,
-      });
-      service.initialize();
-      const event = new KeyboardEvent('keydown', {
-        key: 'p',
-        metaKey: true,
-        bubbles: true,
-      });
-      document.dispatchEvent(event);
-      expect(mockDialog.open).toHaveBeenCalledOnce();
-      Object.defineProperty(navigator, 'userAgent', {
-        value: originalUserAgent,
-        configurable: true,
-        writable: true,
-      });
-      Object.defineProperty(navigator, 'userAgentData', {
-        value: originalUAData,
-        configurable: true,
-      });
-    });
-
-    it('should open on Ctrl+P when navigator.userAgent is not Mac', () => {
-      const originalUserAgent = navigator.userAgent;
-      const originalUAData = (navigator as any).userAgentData;
-      Object.defineProperty(navigator, 'userAgentData', {
-        value: undefined,
-        configurable: true,
-      });
-      Object.defineProperty(navigator, 'userAgent', {
-        value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-        configurable: true,
-        writable: true,
-      });
-      service.initialize();
-      const event = new KeyboardEvent('keydown', {
-        key: 'p',
-        ctrlKey: true,
-        bubbles: true,
-      });
-      document.dispatchEvent(event);
-      expect(mockDialog.open).toHaveBeenCalledOnce();
-      Object.defineProperty(navigator, 'userAgent', {
-        value: originalUserAgent,
-        configurable: true,
-        writable: true,
-      });
-      Object.defineProperty(navigator, 'userAgentData', {
-        value: originalUAData,
-        configurable: true,
-      });
-    });
-
-    it('should use userAgentData.platform when available', () => {
-      const originalUAData = (navigator as any).userAgentData;
-      Object.defineProperty(navigator, 'userAgentData', {
-        value: { platform: 'macOS' },
-        configurable: true,
-      });
-      service.initialize();
-      const event = new KeyboardEvent('keydown', {
-        key: 'p',
-        metaKey: true,
-        bubbles: true,
-      });
-      document.dispatchEvent(event);
-      expect(mockDialog.open).toHaveBeenCalledOnce();
-      Object.defineProperty(navigator, 'userAgentData', {
-        value: originalUAData,
-        configurable: true,
-      });
-    });
+  it('should be created', () => {
+    expect(service).toBeTruthy();
   });
 
   describe('dialog management', () => {
-    it('should open dialog', () => {
-      service.open();
-      expect(mockDialog.open).toHaveBeenCalled();
+    it('should open dialog in files mode by default', async () => {
+      await service.open();
+      expect(mockDialog.open).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          data: { mode: 'files' },
+          restoreFocus: true,
+        })
+      );
       expect(service.isOpen()).toBe(true);
     });
 
-    it('should not open dialog if already open', () => {
-      service.open();
+    it('should open dialog in commands mode', async () => {
+      await service.open('commands');
+      expect(mockDialog.open).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ data: { mode: 'commands' } })
+      );
+    });
+
+    it('should switch the open dialog to the requested mode instead of opening another', async () => {
+      const setMode = vi.fn();
+      (
+        mockDialogRef as unknown as { componentInstance: unknown }
+      ).componentInstance = { setMode };
+      await service.open();
       expect(service.isOpen()).toBe(true);
-      service.open();
+      await service.open('commands');
       expect(mockDialog.open).toHaveBeenCalledTimes(1);
+      expect(setMode).toHaveBeenCalledWith('commands');
     });
 
-    it('should close dialog', () => {
-      service.open();
+    it('should close dialog', async () => {
+      await service.open();
       service.close();
       expect(mockDialogRef.close).toHaveBeenCalled();
     });
 
-    it('should set isOpen to false when dialog closes', () => {
-      service.open();
+    it('should set isOpen to false when dialog closes', async () => {
+      await service.open();
       expect(service.isOpen()).toBe(true);
       // Simulate the dialog closing
       afterClosedSubject.next(undefined);
       afterClosedSubject.complete();
       expect(service.isOpen()).toBe(false);
+    });
+
+    it('should run the chosen command after the dialog closes and record it as recent', async () => {
+      const registry = TestBed.inject(CommandRegistryService);
+      const run = vi.fn();
+      const unregister = registry.register({
+        id: 'test.quickOpenRun',
+        labelKey: 'close',
+        category: 'general',
+        run,
+      });
+      await service.open('commands');
+      expect(run).not.toHaveBeenCalled();
+      afterClosedSubject.next({ commandId: 'test.quickOpenRun' });
+      expect(run).toHaveBeenCalledOnce();
+      expect(registry.recentCommandIds()[0]).toBe('test.quickOpenRun');
+      unregister();
+    });
+
+    it('should reset isOpen when the dialog fails to open', async () => {
+      mockDialog.open.mockImplementationOnce(() => {
+        throw new Error('boom');
+      });
+      await expect(service.open()).rejects.toThrow('boom');
+      expect(service.isOpen()).toBe(false);
+    });
+  });
+
+  describe('hasProject', () => {
+    it('should be false until the project page enters the project context', () => {
+      const registry = TestBed.inject(CommandRegistryService);
+      expect(service.hasProject()).toBe(false);
+      const leave = registry.enterContext(PROJECT_COMMAND_CONTEXT);
+      expect(service.hasProject()).toBe(true);
+      leave();
+      expect(service.hasProject()).toBe(false);
+    });
+
+    it('should be false without a loaded project', () => {
+      const registry = TestBed.inject(CommandRegistryService);
+      const leave = registry.enterContext(PROJECT_COMMAND_CONTEXT);
+      mockProjectState.project.mockReturnValue(undefined);
+      expect(service.hasProject()).toBe(false);
+      leave();
     });
   });
 
