@@ -1,14 +1,17 @@
-import type { StorybookConfig } from '@storybook/angular';
+import type { StorybookConfig } from '@storybook/angular-vite';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const config: StorybookConfig = {
   stories: ['../src/**/*.stories.ts'],
   addons: [
-    '@storybook/addon-docs',
-    '@storybook/addon-a11y',
-    '@storybook/addon-themes',
+    getAbsolutePath('@storybook/addon-docs'),
+    getAbsolutePath('@storybook/addon-a11y'),
+    getAbsolutePath('@storybook/addon-themes'),
+    getAbsolutePath('@storybook/addon-vitest'),
   ],
   framework: {
-    name: '@storybook/angular',
+    name: getAbsolutePath('@storybook/angular-vite'),
     options: {},
   },
   // Global styles, SCSS include paths and static assets (fonts, i18n JSON,
@@ -17,3 +20,11 @@ const config: StorybookConfig = {
 };
 
 export default config;
+
+/**
+ * This function is used to resolve the absolute path of a package.
+ * It is needed in projects that are set up within a monorepo.
+ */
+function getAbsolutePath(value: string): any {
+  return dirname(fileURLToPath(import.meta.resolve(`${value}/package.json`)));
+}

@@ -4,7 +4,7 @@ import {
   provideZonelessChangeDetection,
 } from '@angular/core';
 import { withThemeByClassName } from '@storybook/addon-themes';
-import { applicationConfig, type Preview } from '@storybook/angular';
+import { applicationConfig, type Preview } from '@storybook/angular-vite';
 
 import { translocoTestProvider } from '../src/testing/transloco-test-provider';
 
