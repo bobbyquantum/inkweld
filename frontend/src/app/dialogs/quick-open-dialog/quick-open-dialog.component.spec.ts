@@ -95,6 +95,9 @@ describe('QuickOpenDialogComponent', () => {
   ];
 
   async function setup(data?: QuickOpenDialogData): Promise<void> {
+    // jsdom has no scrollIntoView; the CDK listbox scrolls the option it
+    // makes active on click.
+    Element.prototype.scrollIntoView ??= () => undefined;
     TestBed.resetTestingModule();
     mockDialogRef = {
       close: vi.fn(),
@@ -333,11 +336,45 @@ describe('QuickOpenDialogComponent', () => {
       expect(input.getAttribute('aria-activedescendant')).toBe(
         'quick-open-option-0'
       );
+      const root = fixture.nativeElement as HTMLElement;
       expect(
+        root.querySelector('#quick-open-listbox')?.getAttribute('role')
+      ).toBe('listbox');
+      const option = root.querySelector('#quick-open-option-0');
+      expect(option?.getAttribute('role')).toBe('option');
+      expect(option?.getAttribute('aria-selected')).toBe('true');
+      expect(
+        root
+          .querySelector('#quick-open-option-1')
+          ?.getAttribute('aria-selected')
+      ).toBe('false');
+    });
+
+    it('moves aria-selected with the selection', async () => {
+      component.onDocumentKeydown(key('ArrowDown'));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const root = fixture.nativeElement as HTMLElement;
+      expect(
+        root
+          .querySelector('#quick-open-option-1')
+          ?.getAttribute('aria-selected')
+      ).toBe('true');
+    });
+
+    it('opens a file when its option is clicked', async () => {
+      await fixture.whenStable();
+      (
         (fixture.nativeElement as HTMLElement).querySelector(
-          '#quick-open-option-0'
-        )
-      ).not.toBeNull();
+          '#quick-open-option-1'
+        ) as HTMLElement
+      ).click();
+      expect(mockProjectState.openDocument).toHaveBeenCalledWith(
+        mockElements[1]
+      );
+      expect(mockDialogRef.close).toHaveBeenCalledWith({
+        element: mockElements[1],
+      });
     });
   });
 
@@ -410,7 +447,7 @@ describe('QuickOpenDialogComponent', () => {
       )!;
       expect(zen.textContent).toContain('Toggle zen mode');
       expect(zen.textContent).toContain('View');
-      expect(zen.querySelectorAll('kbd').length).toBe(3);
+      expect(zen.querySelectorAll('kbd')).toHaveLength(3);
       const snapshot = root.querySelector(
         '[data-testid="quick-open-command-test.snapshot"]'
       )!;
@@ -428,6 +465,27 @@ describe('QuickOpenDialogComponent', () => {
       });
       // The service runs it after the dialog has closed.
       expect(toggleZen).not.toHaveBeenCalled();
+    });
+
+    it('runs a command when its option is clicked, but not a disabled one', async () => {
+      component.onSearchChange('>');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const root = fixture.nativeElement as HTMLElement;
+      (
+        root.querySelector(
+          '[data-testid="quick-open-command-test.snapshot"]'
+        ) as HTMLElement
+      ).click();
+      expect(mockDialogRef.close).not.toHaveBeenCalled();
+      (
+        root.querySelector(
+          '[data-testid="quick-open-command-test.zen"]'
+        ) as HTMLElement
+      ).click();
+      expect(mockDialogRef.close).toHaveBeenCalledWith({
+        commandId: 'test.zen',
+      });
     });
 
     it('ignores disabled commands', () => {

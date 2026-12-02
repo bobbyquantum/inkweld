@@ -80,7 +80,7 @@ describe('GlobalCommandsService', () => {
   it('registers once', () => {
     const count = registry.commands().length;
     service.register();
-    expect(registry.commands().length).toBe(count);
+    expect(registry.commands()).toHaveLength(count);
   });
 
   it('opens the palette in commands mode, but keeps it out of the palette list', () => {

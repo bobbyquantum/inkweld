@@ -1,3 +1,4 @@
+import { CdkListbox, CdkOption } from '@angular/cdk/listbox';
 import {
   type AfterViewInit,
   ChangeDetectionStrategy,
@@ -64,6 +65,8 @@ export interface QuickOpenDialogResult {
   selector: 'app-quick-open-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    CdkListbox,
+    CdkOption,
     MatDialogModule,
     MatButtonModule,
     MatIconModule,
@@ -141,6 +144,14 @@ export class QuickOpenDialogComponent implements AfterViewInit {
   readonly showingRecent = computed(() => {
     return !this.searchQuery().trim();
   });
+
+  /**
+   * Listbox value: the selected option's index, so it gets aria-selected.
+   * Empty when there are no options (the listbox rejects unknown values).
+   */
+  readonly listboxValue = computed<readonly number[]>(() =>
+    this.itemCount() > 0 ? [this.selectedIndex()] : []
+  );
 
   /** Id of the selected option, for `aria-activedescendant`. */
   readonly activeDescendant = computed(() =>

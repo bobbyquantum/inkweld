@@ -47,9 +47,17 @@
   </div>
 
   <!-- Results List -->
+  <!-- cdkListbox / cdkOption supply role, aria-selected and aria-disabled.
+       Focus stays in the search input, which points at the selected option
+       with aria-activedescendant, so the listbox itself is not a tab stop.
+       Clicks are handled on each option: the listbox's own selection event
+       doesn't fire for the option that is already selected (hovered). -->
   <div
     class="results-container"
-    role="listbox"
+    cdkListbox
+    cdkListboxUseActiveDescendant
+    [tabindex]="-1"
+    [cdkListboxValue]="listboxValue()"
     [id]="listboxId"
     [attr.aria-label]="
       (mode() === 'commands'
@@ -74,12 +82,11 @@
           class="result-item"
           [id]="optionId(i)"
           [class.selected]="i === selectedIndex()"
+          [cdkOption]="i"
+          tabindex="-1"
           (click)="onResultClick(result, i)"
           (keydown.enter)="onResultClick(result, i)"
           (mouseenter)="onResultMouseEnter(i)"
-          role="option"
-          tabindex="-1"
-          [attr.aria-selected]="i === selectedIndex()"
           [attr.data-testid]="'quick-open-result-' + i">
           <!-- Icon -->
           <mat-icon class="result-icon" aria-hidden="true">{{
@@ -128,13 +135,12 @@
           [id]="optionId(i)"
           [class.selected]="i === selectedIndex()"
           [class.disabled]="!match.enabled"
+          [cdkOption]="i"
+          [cdkOptionDisabled]="!match.enabled"
+          tabindex="-1"
           (click)="onCommandClick(match, i)"
           (keydown.enter)="onCommandClick(match, i)"
           (mouseenter)="onResultMouseEnter(i)"
-          role="option"
-          tabindex="-1"
-          [attr.aria-selected]="i === selectedIndex()"
-          [attr.aria-disabled]="!match.enabled"
           [attr.data-testid]="'quick-open-command-' + match.command.id">
           <mat-icon class="result-icon" aria-hidden="true">{{
             match.command.icon ?? 'bolt'

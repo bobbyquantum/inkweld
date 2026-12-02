@@ -44,7 +44,7 @@ describe('KeyboardShortcutsDialogComponent', () => {
     const rows = element().querySelectorAll(
       '[data-testid^="keyboard-shortcut-"]'
     );
-    expect(rows.length).toBe(EDITOR_SHORTCUTS.length + 1);
+    expect(rows).toHaveLength(EDITOR_SHORTCUTS.length + 1);
     expect(
       element().querySelector('[data-testid="keyboard-shortcut-editor.bold"]')
         ?.textContent
@@ -55,7 +55,7 @@ describe('KeyboardShortcutsDialogComponent', () => {
     const row = element().querySelector(
       '[data-testid="keyboard-shortcut-help.shortcuts"]'
     )!;
-    expect(row.querySelectorAll('.key-combo').length).toBe(2);
+    expect(row.querySelectorAll('.key-combo')).toHaveLength(2);
     expect(row.textContent).toContain('or');
     expect(row.textContent).toContain('?');
   });
@@ -75,7 +75,7 @@ describe('KeyboardShortcutsDialogComponent', () => {
     const rows = element().querySelectorAll(
       '[data-testid^="keyboard-shortcut-"]'
     );
-    expect(rows.length).toBe(1);
+    expect(rows).toHaveLength(1);
     expect(rows[0].getAttribute('data-testid')).toBe(
       'keyboard-shortcut-editor.heading2'
     );
