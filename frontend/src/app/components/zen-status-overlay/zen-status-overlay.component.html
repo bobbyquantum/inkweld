@@ -1,0 +1,41 @@
+<fieldset class="zen-status">
+  <legend class="cdk-visually-hidden">
+    {{ 'editor.zen.statusLabel' | transloco }}
+  </legend>
+  <span class="zen-status__words" data-testid="zen-word-count">{{
+    'editor.zen.words' | transloco: { count: wordCountText() }
+  }}</span>
+  <span class="zen-status__session" data-testid="zen-session-words">{{
+    'editor.zen.sessionWords' | transloco: { count: sessionWordsText() }
+  }}</span>
+  <span
+    class="zen-status__sync"
+    [matTooltip]="syncLabel()"
+    data-testid="zen-sync-status">
+    <span class="sync-dot {{ syncState() }}" aria-hidden="true"></span>
+    <span class="cdk-visually-hidden">{{ syncLabel() }}</span>
+  </span>
+  <span class="zen-status__divider" aria-hidden="true"></span>
+  <button
+    type="button"
+    class="zen-status__toggle"
+    [class.zen-status__toggle--on]="typewriter()"
+    [attr.aria-pressed]="typewriter()"
+    [attr.aria-label]="'editor.zen.typewriter' | transloco"
+    [matTooltip]="'editor.zen.typewriterHint' | transloco"
+    (click)="toggleTypewriter()"
+    data-testid="zen-typewriter-toggle">
+    <mat-icon aria-hidden="true">vertical_align_center</mat-icon>
+  </button>
+  <button
+    type="button"
+    class="zen-status__toggle"
+    [class.zen-status__toggle--on]="focusMode()"
+    [attr.aria-pressed]="focusMode()"
+    [attr.aria-label]="'editor.zen.focus' | transloco"
+    [matTooltip]="'editor.zen.focusHint' | transloco"
+    (click)="toggleFocusMode()"
+    data-testid="zen-focus-toggle">
+    <mat-icon aria-hidden="true">center_focus_strong</mat-icon>
+  </button>
+</fieldset>

@@ -64,8 +64,15 @@
           [(scriptView)]="scriptView"
           (addSomeone)="openAddSpeaker($event)"></app-conversation-bar>
       }
-      <!-- Status bar showing word count, reading time and sync status -->
-      @if (!zenMode) {
+      <!-- Status bar showing word count, reading time and sync status; zen
+           mode has its own, quieter one -->
+      @if (zenMode) {
+        <app-zen-status-overlay
+          [wordCount]="wordCount()"
+          [sessionWords]="zenSessionWords()"
+          [syncState]="syncState()"
+          [syncLabel]="syncTooltip()"></app-zen-status-overlay>
+      } @else {
         <div class="editor-status-bar">
           <span class="status-stats">
             <span

@@ -1,6 +1,20 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
+import {
+  DEFAULT_EDITOR_APPEARANCE,
+  type EditorAppearance,
+  normalizeEditorAppearance,
+} from '@models/editor-appearance';
 
 import { StorageContextService } from './storage-context.service';
+
+/** The writing preferences, as stored for one profile. */
+interface WritingSettings {
+  /** The profile-scoped settings key they were read from or saved under. */
+  key: string;
+  appearance: EditorAppearance;
+  typewriter: boolean;
+  focus: boolean;
+}
 
 const SETTINGS_BASE_KEY = 'userSettings';
 
@@ -124,6 +138,57 @@ export class SettingsService {
   readonly markdownShortcuts = this._markdownShortcuts.asReadonly();
 
   /**
+   * The settings key of the active profile, tracking a profile switch (the
+   * storage context's `prefix`) so the writing preferences below follow it.
+   */
+  private readonly activeSettingsKey = computed(() => {
+    // Some test doubles of the storage context have no `prefix` signal.
+    const prefix = this.storageContext.prefix as unknown;
+    if (typeof prefix === 'function') (prefix as () => string)();
+    return this.safeSettingsKey();
+  });
+
+  /**
+   * The writing preferences last read or set. Updates go through
+   * {@link setEditorAppearance}, {@link resetEditorAppearance},
+   * {@link setZenTypewriterScrolling} and {@link setZenFocusMode}.
+   */
+  private readonly _writing = signal<WritingSettings>(
+    this.readWritingSettings(this.safeSettingsKey())
+  );
+
+  /**
+   * The active profile's writing preferences: {@link _writing} while it
+   * belongs to that profile, else read afresh after a profile switch, so a
+   * change never merges one profile's values into another's.
+   */
+  private readonly writing = computed<WritingSettings>(() => {
+    const key = this.activeSettingsKey();
+    const current = this._writing();
+    return current.key === key ? current : this.readWritingSettings(key);
+  });
+
+  /**
+   * How writing looks in the document editor and zen mode. Stored as one
+   * object under `editorAppearance`; a field missing from an older save, or
+   * no longer valid, reads as its default (`normalizeEditorAppearance`).
+   * Applies at once to open editors.
+   */
+  readonly editorAppearance = computed(() => this.writing().appearance);
+
+  /**
+   * Whether zen mode keeps the line being typed in the middle of the screen.
+   * Defaults to `false`.
+   */
+  readonly zenTypewriterScrolling = computed(() => this.writing().typewriter);
+
+  /**
+   * Whether zen mode dims every block but the one holding the caret.
+   * Defaults to `false`.
+   */
+  readonly zenFocusMode = computed(() => this.writing().focus);
+
+  /**
    * Internal writable signal backing the "No AI / Allow AI" choice. Updates
    * must go through {@link setAiAllowed}.
    */
@@ -195,6 +260,59 @@ export class SettingsService {
   }
 
   /**
+   * Change some of the editor appearance. Persists the whole (normalized)
+   * appearance and updates the reactive signal.
+   */
+  setEditorAppearance(changes: Partial<EditorAppearance>): void {
+    const current = this.writing();
+    const next = normalizeEditorAppearance({
+      ...current.appearance,
+      ...changes,
+    });
+    this._writing.set({ ...current, appearance: next });
+    try {
+      this.setSetting<EditorAppearance>('editorAppearance', next);
+    } catch {
+      // Storage can be unavailable (private mode/quota); keep UI reactive.
+    }
+  }
+
+  /** Put the editor appearance back to its defaults. */
+  resetEditorAppearance(): void {
+    this._writing.set({
+      ...this.writing(),
+      appearance: { ...DEFAULT_EDITOR_APPEARANCE },
+    });
+    try {
+      const settings = this.getSettings();
+      delete settings['editorAppearance'];
+      localStorage.setItem(this.settingsKey, JSON.stringify(settings));
+    } catch {
+      // Storage can be unavailable (private mode/quota); keep UI reactive.
+    }
+  }
+
+  /** Turn zen mode's typewriter scrolling on or off, and persist it. */
+  setZenTypewriterScrolling(value: boolean): void {
+    this._writing.set({ ...this.writing(), typewriter: value });
+    try {
+      this.setSetting<boolean>('zenTypewriterScrolling', value);
+    } catch {
+      // Storage can be unavailable (private mode/quota); keep UI reactive.
+    }
+  }
+
+  /** Turn zen mode's focus mode on or off, and persist it. */
+  setZenFocusMode(value: boolean): void {
+    this._writing.set({ ...this.writing(), focus: value });
+    try {
+      this.setSetting<boolean>('zenFocusMode', value);
+    } catch {
+      // Storage can be unavailable (private mode/quota); keep UI reactive.
+    }
+  }
+
+  /**
    * Record the user's own "No AI / Allow AI" choice. `SystemConfigService`
    * and `WebMcpService` follow the signal; `AiPreferenceSyncService` sends it
    * to the signed-in account, or to the next one that signs in here.
@@ -255,9 +373,37 @@ export class SettingsService {
     }
   }
 
-  private getSettings(): Record<string, unknown> {
+  /**
+   * The settings key, or `''` (nothing stored) while the storage context
+   * cannot name one, as reads have always tolerated.
+   */
+  private safeSettingsKey(): string {
     try {
-      const settings = localStorage.getItem(this.settingsKey);
+      return this.settingsKey;
+    } catch {
+      return '';
+    }
+  }
+
+  /** Read the writing preferences stored under the settings key `key`. */
+  private readWritingSettings(key: string): WritingSettings {
+    const settings = this.readSettings(key);
+    return {
+      key,
+      appearance: normalizeEditorAppearance(settings['editorAppearance']),
+      typewriter: settings['zenTypewriterScrolling'] === true,
+      focus: settings['zenFocusMode'] === true,
+    };
+  }
+
+  private getSettings(): Record<string, unknown> {
+    return this.readSettings(this.safeSettingsKey());
+  }
+
+  private readSettings(key: string): Record<string, unknown> {
+    if (!key) return {};
+    try {
+      const settings = localStorage.getItem(key);
       if (!settings) return {};
 
       const parsed = JSON.parse(settings) as unknown;

@@ -19,6 +19,7 @@ import {
   createImagePastePlugin,
   createKeyboardShortcutsPlugin,
   createUndoInputRulePlugin,
+  createWritingModesPlugin,
   ElementRefService,
   extractMediaId,
   generateMediaId,
@@ -1219,11 +1220,14 @@ export class DocumentService {
         },
       }
     );
-    plugins.push(keyboardShortcutsPlugin);
-
-    // Add find in document plugin for search highlighting
-    const findPlugin = createFindPlugin();
-    plugins.push(findPlugin);
+    // Formatting shortcuts, find in document (search highlighting), and zen
+    // mode's typewriter scrolling and focus mode, off until the editor
+    // switches them on (setWritingModes).
+    plugins.push(
+      keyboardShortcutsPlugin,
+      createFindPlugin(),
+      createWritingModesPlugin()
+    );
 
     // Add the element reference plugin for @ mentions
     const elementRefPlugin = createElementRefPlugin({

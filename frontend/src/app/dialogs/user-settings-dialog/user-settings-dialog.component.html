@@ -48,6 +48,7 @@
         [attr.aria-selected]="selectedCategory === 'appearance'"
         [class.active]="selectedCategory === 'appearance'"
         tabindex="0"
+        data-testid="settings-appearance-tab"
         [attr.aria-label]="'settings.appearanceAria' | transloco">
         <mat-icon matListItemIcon>palette</mat-icon>
         <span matListItemTitle>{{ 'settings.appearance' | transloco }}</span>

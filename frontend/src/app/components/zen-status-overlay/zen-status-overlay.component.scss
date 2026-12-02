@@ -1,0 +1,121 @@
+:host {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 10001;
+  transform: translateX(-50%);
+  opacity: 1;
+  transition: opacity 400ms ease;
+}
+
+// Zen mode is dark in either theme, so the status line uses fixed colours,
+// opaque so their contrast is easy to check: #e0e0e0 and #c4c4c4 on #262626
+// are well above WCAG AA, as is the accent of a switch that is on.
+$surface: #262626;
+$surface-hover: #383838;
+$text: #e0e0e0;
+$text-muted: #c4c4c4;
+$accent: #7fdbe6;
+$focus-ring: #e0e0e0;
+
+// Faded while typing; hovering or focusing it brings it straight back.
+:host(.zen-status-overlay--faded) {
+  opacity: 0;
+}
+
+:host(.zen-status-overlay--faded:hover),
+:host(.zen-status-overlay--faded:focus-within) {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host {
+    transition: none;
+  }
+}
+
+.zen-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px 4px 16px;
+  border-radius: 18px;
+  margin: 0;
+  border: none;
+  min-inline-size: 0;
+  background-color: $surface;
+  color: $text;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.zen-status__session {
+  color: $text-muted;
+}
+
+.zen-status__sync {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 50%;
+  padding: 4px;
+}
+
+.sync-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+
+  &.unavailable {
+    background-color: var(--sync-dot-unavailable-color);
+  }
+  &.local {
+    background-color: var(--sync-dot-offline-color);
+  }
+  &.syncing {
+    background-color: var(--sync-dot-syncing-color);
+  }
+  &.synced {
+    background-color: var(--sync-dot-synced-color);
+  }
+}
+
+.zen-status__divider {
+  width: 1px;
+  height: 16px;
+  background-color: $text-muted;
+}
+
+.zen-status__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: $text-muted;
+  cursor: pointer;
+
+  mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
+
+  &:hover {
+    background-color: $surface-hover;
+    color: $text;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $focus-ring;
+  }
+
+  &--on,
+  &--on:hover {
+    color: $accent;
+  }
+}

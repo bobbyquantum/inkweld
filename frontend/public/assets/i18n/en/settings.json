@@ -206,7 +206,11 @@
   "projectSettingsTab": {
     "fullscreenZen": "Enable fullscreen in Zen mode",
     "useTabs": "Use tabs (desktop only)",
-    "autoSaveSnapshots": "Auto-save snapshots on tab close and project exit"
+    "autoSaveSnapshots": "Auto-save snapshots on tab close and project exit",
+    "zenTitle": "Zen mode",
+    "zenTypewriter": "Typewriter scrolling: keep the line you are typing in the middle of the screen",
+    "zenFocus": "Focus mode: dim everything but the paragraph you are writing",
+    "zenAidsHint": "You can also switch these from the status line at the bottom of zen mode."
   },
   "projectTreeTab": {
     "confirmMoves": "Confirm element moves",
@@ -312,7 +316,39 @@
     "comfortable": "Comfortable",
     "comfortableHelp": "Roomier rows and taller bars.",
     "compact": "Compact",
-    "compactHelp": "Tighter chrome, so more of your project fits on screen."
+    "compactHelp": "Tighter chrome, so more of your project fits on screen.",
+    "editorTitle": "Writing",
+    "editorHint": "How your words look while you write, in the editor and in zen mode. Published books and exports keep their own styles.",
+    "font": "Font",
+    "fonts": {
+      "default": "Default",
+      "serif": "Serif",
+      "book": "Book (Garamond)",
+      "sans": "Sans-serif",
+      "mono": "Monospace",
+      "typewriter": "Typewriter"
+    },
+    "fontSize": "Text size",
+    "fontSizeValue": "{{size}} px",
+    "lineHeight": "Line spacing",
+    "columnWidth": "Column width",
+    "columnWidths": {
+      "narrow": "Narrow",
+      "medium": "Medium",
+      "wide": "Wide",
+      "full": "Full"
+    },
+    "paragraphSpacing": "Paragraph spacing",
+    "paragraphSpacings": {
+      "none": "None",
+      "normal": "Normal",
+      "relaxed": "Relaxed"
+    },
+    "firstLineIndent": "Indent the first line of each paragraph",
+    "preview": "Preview",
+    "previewParagraph1": "The lamp had burned low by the time Mara found the letter, folded twice and tucked behind the clock as if someone had meant it to be found, but not too soon.",
+    "previewParagraph2": "She read it once quickly, then again slowly, and the second time the words meant something else entirely.",
+    "resetEditor": "Reset writing to defaults"
   },
   "deleteAccount": {
     "title": "Delete account",

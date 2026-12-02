@@ -1,8 +1,36 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+} from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { MatButtonModule } from '@angular/material/button';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
 import { MatRadioModule } from '@angular/material/radio';
+import { MatSelectModule } from '@angular/material/select';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatSliderModule } from '@angular/material/slider';
 import { BackgroundPickerComponent } from '@components/background-picker/background-picker.component';
 import { TranslocoModule } from '@jsverse/transloco';
+import {
+  EDITOR_COLUMN_WIDTHS,
+  EDITOR_FONT_SIZE_MAX,
+  EDITOR_FONT_SIZE_MIN,
+  EDITOR_FONT_STACKS,
+  EDITOR_FONTS,
+  EDITOR_LINE_HEIGHT_MAX,
+  EDITOR_LINE_HEIGHT_MIN,
+  EDITOR_PARAGRAPH_SPACINGS,
+  type EditorAppearance,
+  editorAppearanceStyles,
+  isDefaultEditorAppearance,
+} from '@models/editor-appearance';
 import { SettingsService } from '@services/core/settings.service';
+import { type ThemeOption, ThemeService } from '@themes/theme.service';
 
 /** Geometry for one density option's miniature preview. */
 interface DensityPreview {
@@ -48,19 +76,91 @@ function preview(barHeight: number, gap: number): DensityPreview {
   };
 }
 
+interface ThemeChoice {
+  value: ThemeOption;
+  icon: string;
+  /** Translation key of the label. */
+  label: string;
+}
+
 /**
- * Appearance preferences: how tightly the app's chrome is packed, and the
- * background behind the signed-in surfaces.
+ * Appearance preferences in one place: the colour theme (also in the user
+ * menu), how writing looks in the editor, how tightly the app's chrome is
+ * packed, and the background behind the signed-in surfaces.
  */
 @Component({
   selector: 'app-appearance-settings',
-  imports: [MatRadioModule, TranslocoModule, BackgroundPickerComponent],
+  imports: [
+    BackgroundPickerComponent,
+    DecimalPipe,
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatRadioModule,
+    MatSelectModule,
+    MatSlideToggleModule,
+    MatSliderModule,
+    TranslocoModule,
+  ],
   templateUrl: './appearance-settings.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './appearance-settings.component.scss',
 })
 export class AppearanceSettingsComponent {
   private readonly settingsService = inject(SettingsService);
+  private readonly themeService = inject(ThemeService);
+
+  protected readonly themeChoices: readonly ThemeChoice[] = [
+    { value: 'light-theme', icon: 'light_mode', label: 'settings.light' },
+    { value: 'dark-theme', icon: 'dark_mode', label: 'settings.dark' },
+    {
+      value: 'system',
+      icon: 'brightness_auto',
+      label: 'settings.followSystem',
+    },
+  ];
+
+  /** The chosen theme, kept in step with the user menu's theme buttons. */
+  protected readonly theme = toSignal(this.themeService.getCurrentTheme(), {
+    initialValue: 'system',
+  });
+
+  protected readonly fonts = EDITOR_FONTS.map(value => ({
+    value,
+    family: EDITOR_FONT_STACKS[value],
+  }));
+  protected readonly columnWidths = EDITOR_COLUMN_WIDTHS;
+  protected readonly paragraphSpacings = EDITOR_PARAGRAPH_SPACINGS;
+  protected readonly fontSizeMin = EDITOR_FONT_SIZE_MIN;
+  protected readonly fontSizeMax = EDITOR_FONT_SIZE_MAX;
+  protected readonly lineHeightMin = EDITOR_LINE_HEIGHT_MIN;
+  protected readonly lineHeightMax = EDITOR_LINE_HEIGHT_MAX;
+
+  protected readonly appearance = this.settingsService.editorAppearance;
+
+  /** The editor's custom properties, applied to the preview paragraph. */
+  protected readonly previewStyles = computed(() =>
+    editorAppearanceStyles(this.appearance())
+  );
+
+  protected readonly isDefaultAppearance = computed(() =>
+    isDefaultEditorAppearance(this.appearance())
+  );
+
+  setTheme(theme: ThemeOption): void {
+    if (this.themeChoices.some(choice => choice.value === theme)) {
+      this.themeService.update(theme);
+    }
+  }
+
+  setEditorAppearance(changes: Partial<EditorAppearance>): void {
+    this.settingsService.setEditorAppearance(changes);
+  }
+
+  resetEditorAppearance(): void {
+    this.settingsService.resetEditorAppearance();
+  }
 
   protected readonly previewWidth = PREVIEW_WIDTH;
   protected readonly previewHeight = PREVIEW_HEIGHT;

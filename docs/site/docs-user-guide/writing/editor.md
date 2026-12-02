@@ -248,7 +248,16 @@ For distraction-free writing, use Zen Mode:
 
 By default Zen Mode also makes your browser fullscreen, and pressing **Escape** to leave fullscreen exits Zen Mode too. You can turn fullscreen off with **Enable fullscreen in Zen mode** in Settings, on the Project tab.
 
-Zen Mode hides the project tree, tabs, toolbar and status bar so you can focus on writing.
+Zen Mode hides the project tree, tabs, toolbar and status bar so you can focus on writing. Your [writing appearance](../settings/user-settings.md#writing-appearance) (font, size, spacing and column width) applies here too.
+
+### The Zen Status Line
+
+A small status line at the bottom of the screen shows the document's word count, the words you have added since entering Zen Mode, and the sync dot. It fades out while you type and comes back when you move the mouse, hover it or reach it with **Tab**. Its two buttons switch:
+
+- **Typewriter scrolling**: keeps the line you are typing in the middle of the screen, so your eyes stay in one place. If your device asks for reduced motion, the page jumps rather than glides.
+- **Focus mode**: dims every paragraph except the one you are writing in. A list, table or conversation line counts as one block.
+
+Both stay as you left them for the next time you use Zen Mode, and can also be set in Settings, on the Project tab. They only apply in Zen Mode, so the normal editor, with its comments and review panels, is never dimmed or scrolled for you.
 
 ## Word Count
 

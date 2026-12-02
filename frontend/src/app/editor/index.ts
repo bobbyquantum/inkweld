@@ -40,3 +40,9 @@ export {
   isMediaUrl,
   MAX_PASTE_BYTES,
 } from '@components/image-paste/image-paste-plugin';
+export {
+  createWritingModesPlugin,
+  getWritingModes,
+  setWritingModes,
+  type WritingModes,
+} from '@components/writing-modes';

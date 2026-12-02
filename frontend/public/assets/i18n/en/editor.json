@@ -212,5 +212,14 @@
     "findInDocument": "Find in document",
     "undo": "Undo",
     "redo": "Redo"
+  },
+  "zen": {
+    "statusLabel": "Zen mode status",
+    "words": "{{count}} words",
+    "sessionWords": "{{count}} this session",
+    "typewriter": "Typewriter scrolling",
+    "typewriterHint": "Typewriter scrolling: keep the current line centred",
+    "focus": "Focus mode",
+    "focusHint": "Focus mode: dim all but the current paragraph"
   }
 }

@@ -103,3 +103,88 @@
   font-size: 0.8rem;
   opacity: 0.7;
 }
+
+.theme-options mat-icon {
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.editor-appearance {
+  display: grid;
+  gap: 16px;
+}
+
+.editor-appearance__controls {
+  display: grid;
+  gap: 12px;
+}
+
+.editor-font-field {
+  max-width: 280px;
+}
+
+.slider-row {
+  display: grid;
+  gap: 0;
+
+  mat-slider {
+    max-width: 360px;
+  }
+}
+
+.slider-label,
+.toggle-row-label {
+  font-size: 0.9rem;
+}
+
+.slider-value {
+  margin-left: 8px;
+  opacity: 0.7;
+}
+
+.toggle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+
+  .toggle-row-label {
+    min-width: 140px;
+  }
+}
+
+// Mirrors the editor's use of the custom properties
+// (`document-element-editor.component.scss`), so the sample reads as the
+// editor will.
+.editor-preview {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--sys-outline-variant);
+  border-radius: 12px;
+  background-color: var(--sys-surface-container-lowest);
+}
+
+.editor-preview__caption {
+  margin-bottom: 8px;
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+
+.editor-preview__text {
+  max-width: var(--editor-column-width, 100%);
+  font-family: var(--editor-font-family, inherit);
+  font-size: var(--editor-font-size, 1rem);
+  line-height: var(--editor-line-height, 1.5);
+
+  p {
+    margin: 0 0 var(--editor-paragraph-spacing, 10px);
+  }
+
+  p + p {
+    text-indent: var(--editor-first-line-indent, 0);
+  }
+}
+
+.editor-appearance__reset {
+  justify-self: start;
+}

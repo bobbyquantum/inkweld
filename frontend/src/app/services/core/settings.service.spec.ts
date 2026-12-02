@@ -1,5 +1,10 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { DEFAULT_EDITOR_APPEARANCE } from '@models/editor-appearance';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -360,6 +365,224 @@ describe('SettingsService', () => {
 
       expect(() => service.setDenseLayout(true)).not.toThrow();
       expect(service.denseLayout()).toBe(true);
+    });
+  });
+
+  describe('editorAppearance', () => {
+    const stored = () =>
+      JSON.parse(localStorageMock['userSettings']) as Record<string, unknown>;
+
+    const throwingStorage = () => {
+      Object.defineProperty(window, 'localStorage', {
+        value: {
+          getItem: () => null,
+          setItem: () => {
+            throw new Error('quota exceeded');
+          },
+          removeItem: () => undefined,
+          clear: () => undefined,
+        },
+        writable: true,
+      });
+    };
+
+    it('defaults to the editor as it was when nothing is stored', () => {
+      expect(service.editorAppearance()).toEqual(DEFAULT_EDITOR_APPEARANCE);
+    });
+
+    it('fills fields missing from an older save with defaults', () => {
+      localStorageMock['userSettings'] = JSON.stringify({
+        editorAppearance: { font: 'serif', fontSize: 'big' },
+      });
+      const fresh = createService();
+      expect(fresh.editorAppearance()).toEqual({
+        ...DEFAULT_EDITOR_APPEARANCE,
+        font: 'serif',
+      });
+    });
+
+    it('merges a change, persists the whole appearance and keeps other settings', () => {
+      service.setShowBreadcrumbs(false);
+      service.setEditorAppearance({ font: 'typewriter', fontSize: 20 });
+
+      const expected = {
+        ...DEFAULT_EDITOR_APPEARANCE,
+        font: 'typewriter',
+        fontSize: 20,
+      };
+      expect(service.editorAppearance()).toEqual(expected);
+      expect(stored()['editorAppearance']).toEqual(expected);
+      expect(stored()['showBreadcrumbs']).toBe(false);
+
+      service.setEditorAppearance({ lineHeight: 2 });
+      expect(service.editorAppearance()).toEqual({
+        ...expected,
+        lineHeight: 2,
+      });
+    });
+
+    it('normalizes an invalid change rather than storing it', () => {
+      service.setEditorAppearance({ fontSize: 500 });
+      expect(service.editorAppearance().fontSize).toBe(28);
+      expect(
+        (stored()['editorAppearance'] as { fontSize: number }).fontSize
+      ).toBe(28);
+    });
+
+    it('resets to the defaults and drops the stored value', () => {
+      service.setShowBreadcrumbs(false);
+      service.setEditorAppearance({ font: 'mono', firstLineIndent: true });
+
+      service.resetEditorAppearance();
+
+      expect(service.editorAppearance()).toEqual(DEFAULT_EDITOR_APPEARANCE);
+      expect(stored()['editorAppearance']).toBeUndefined();
+      expect(stored()['showBreadcrumbs']).toBe(false);
+      expect(createService().editorAppearance()).toEqual(
+        DEFAULT_EDITOR_APPEARANCE
+      );
+    });
+
+    it('still updates the signal when localStorage write throws', () => {
+      throwingStorage();
+      expect(() => service.setEditorAppearance({ font: 'sans' })).not.toThrow();
+      expect(service.editorAppearance().font).toBe('sans');
+      expect(() => service.resetEditorAppearance()).not.toThrow();
+      expect(service.editorAppearance().font).toBe('default');
+    });
+  });
+
+  describe('zen writing aids', () => {
+    it('defaults typewriter scrolling and focus mode to off', () => {
+      expect(service.zenTypewriterScrolling()).toBe(false);
+      expect(service.zenFocusMode()).toBe(false);
+    });
+
+    it('reads stored values, ignoring anything but true', () => {
+      localStorageMock['userSettings'] = JSON.stringify({
+        zenTypewriterScrolling: true,
+        zenFocusMode: 'yes',
+      });
+      const fresh = createService();
+      expect(fresh.zenTypewriterScrolling()).toBe(true);
+      expect(fresh.zenFocusMode()).toBe(false);
+    });
+
+    it('persists each toggle and updates its signal', () => {
+      service.setZenTypewriterScrolling(true);
+      service.setZenFocusMode(true);
+      expect(service.zenTypewriterScrolling()).toBe(true);
+      expect(service.zenFocusMode()).toBe(true);
+      const settings = JSON.parse(localStorageMock['userSettings']) as Record<
+        string,
+        unknown
+      >;
+      expect(settings['zenTypewriterScrolling']).toBe(true);
+      expect(settings['zenFocusMode']).toBe(true);
+
+      const fresh = createService();
+      expect(fresh.zenTypewriterScrolling()).toBe(true);
+      expect(fresh.zenFocusMode()).toBe(true);
+    });
+
+    it('still updates the signals when localStorage write throws', () => {
+      Object.defineProperty(window, 'localStorage', {
+        value: {
+          getItem: () => null,
+          setItem: () => {
+            throw new Error('quota exceeded');
+          },
+          removeItem: () => undefined,
+          clear: () => undefined,
+        },
+        writable: true,
+      });
+      expect(() => service.setZenTypewriterScrolling(true)).not.toThrow();
+      expect(() => service.setZenFocusMode(true)).not.toThrow();
+      expect(service.zenTypewriterScrolling()).toBe(true);
+      expect(service.zenFocusMode()).toBe(true);
+    });
+  });
+
+  describe('profile switches', () => {
+    let prefix: WritableSignal<string>;
+
+    const createProfileService = (): SettingsService => {
+      prefix = signal('local:');
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          provideZonelessChangeDetection(),
+          SettingsService,
+          {
+            provide: StorageContextService,
+            useValue: {
+              prefix,
+              prefixKey: (key: string) => `${prefix()}${key}`,
+            },
+          },
+        ],
+      });
+      return TestBed.inject(SettingsService);
+    };
+
+    const stored = (key: string) =>
+      JSON.parse(localStorageMock[key]) as Record<string, unknown>;
+
+    beforeEach(() => {
+      localStorageMock['local:userSettings'] = JSON.stringify({
+        editorAppearance: { font: 'mono', fontSize: 20 },
+        zenFocusMode: true,
+      });
+      localStorageMock['srv:b:userSettings'] = JSON.stringify({
+        editorAppearance: { font: 'serif' },
+        zenTypewriterScrolling: true,
+      });
+    });
+
+    it("merges a change into the new profile's values, not the old one's", () => {
+      const profiles = createProfileService();
+      expect(profiles.editorAppearance().font).toBe('mono');
+
+      prefix.set('srv:b:');
+      profiles.setEditorAppearance({ lineHeight: 2 });
+
+      expect(stored('srv:b:userSettings')['editorAppearance']).toEqual({
+        ...DEFAULT_EDITOR_APPEARANCE,
+        font: 'serif',
+        lineHeight: 2,
+      });
+      expect(
+        (stored('local:userSettings')['editorAppearance'] as { font: string })
+          .font
+      ).toBe('mono');
+    });
+
+    it('re-reads the writing settings when the active profile changes', () => {
+      const profiles = createProfileService();
+      expect(profiles.zenFocusMode()).toBe(true);
+
+      prefix.set('srv:b:');
+      TestBed.tick();
+
+      expect(profiles.editorAppearance()).toEqual({
+        ...DEFAULT_EDITOR_APPEARANCE,
+        font: 'serif',
+      });
+      expect(profiles.zenFocusMode()).toBe(false);
+      expect(profiles.zenTypewriterScrolling()).toBe(true);
+    });
+
+    it("keeps each profile's zen toggles to itself", () => {
+      const profiles = createProfileService();
+      prefix.set('srv:b:');
+      profiles.setZenFocusMode(true);
+      profiles.resetEditorAppearance();
+
+      expect(stored('srv:b:userSettings')['zenFocusMode']).toBe(true);
+      expect(stored('srv:b:userSettings')['editorAppearance']).toBeUndefined();
+      expect(stored('local:userSettings')['editorAppearance']).toBeDefined();
+      expect(profiles.zenTypewriterScrolling()).toBe(true);
     });
   });
 

@@ -3,12 +3,17 @@ import {
   NO_ERRORS_SCHEMA,
   provideZonelessChangeDetection,
   signal,
+  SimpleChange,
   type WritableSignal,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { type Editor } from '@bobbyquantum/ngx-editor';
 import { type Element, type Project } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
+import {
+  DEFAULT_EDITOR_APPEARANCE,
+  type EditorAppearance,
+} from '@models/editor-appearance';
 import { type ResolvedTag } from '@models/tag.model';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SettingsService } from '@services/core/settings.service';
@@ -31,6 +36,7 @@ import { translocoTestProvider } from '../../../testing/transloco-test-provider'
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { type CommentMarkAttrs } from '../comment-mark/comment-mark-schema';
 import { extendedSchema } from '../element-ref/extended-schema';
+import { createWritingModesPlugin, getWritingModes } from '../writing-modes';
 import { DocumentElementEditorComponent } from './document-element-editor.component';
 
 // @bobbyquantum/ngx-editor is mocked globally in setup-vitest.ts
@@ -46,6 +52,9 @@ describe('DocumentElementEditorComponent', () => {
   let syncStatusSignal: ReturnType<typeof signal<DocumentSyncState>>;
   let canWriteSignal: ReturnType<typeof signal<boolean>>;
   let showCommentsSignal: ReturnType<typeof signal<boolean>>;
+  let editorAppearanceSignal: WritableSignal<EditorAppearance>;
+  let zenFocusSignal: WritableSignal<boolean>;
+  let zenTypewriterSignal: WritableSignal<boolean>;
 
   const mockProject: Project = {
     id: '1',
@@ -81,7 +90,14 @@ describe('DocumentElementEditorComponent', () => {
       showComments: showCommentsSignal,
     };
 
+    editorAppearanceSignal = signal({ ...DEFAULT_EDITOR_APPEARANCE });
+    zenFocusSignal = signal(false);
+    zenTypewriterSignal = signal(false);
+
     settingsServiceMock = {
+      editorAppearance: editorAppearanceSignal,
+      zenFocusMode: zenFocusSignal,
+      zenTypewriterScrolling: zenTypewriterSignal,
       getSetting: vi.fn().mockReturnValue(true),
       markdownShortcuts: vi.fn().mockReturnValue(false) as never,
       aiAllowed: signal(false),
@@ -438,6 +454,200 @@ describe('DocumentElementEditorComponent', () => {
       component.ngOnDestroy();
 
       expect(documentServiceMock.disconnect).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('editor appearance', () => {
+    const hostStyle = (name: string): string =>
+      (fixture.nativeElement as HTMLElement).style.getPropertyValue(name);
+
+    it('sets the default appearance as custom properties on the host', () => {
+      fixture.detectChanges();
+      expect(hostStyle('--editor-font-size')).toBe('16px');
+      expect(hostStyle('--editor-line-height')).toBe('1.5');
+      expect(hostStyle('--editor-column-width')).toBe('100%');
+    });
+
+    it('follows a change to the appearance', () => {
+      fixture.detectChanges();
+      editorAppearanceSignal.set({
+        ...DEFAULT_EDITOR_APPEARANCE,
+        font: 'serif',
+        fontSize: 20,
+        columnWidth: 'medium',
+        firstLineIndent: true,
+      });
+      fixture.detectChanges();
+      expect(hostStyle('--editor-font-size')).toBe('20px');
+      expect(hostStyle('--editor-font-family')).toContain('Source Serif 4');
+      expect(hostStyle('--editor-column-width')).toBe('72ch');
+      expect(hostStyle('--editor-first-line-indent')).toBe('2em');
+    });
+  });
+
+  describe('zen writing aids', () => {
+    let view: ProseMirrorView;
+    let mount: HTMLElement;
+
+    /** Give the component a real view carrying the writing-modes plugin. */
+    function useRealView(): void {
+      // ngOnInit creates the (mocked) ngx-editor, so replace it afterwards.
+      fixture.detectChanges();
+      mount = document.createElement('div');
+      document.body.appendChild(mount);
+      view = new ProseMirrorView(mount, {
+        state: EditorState.create({
+          schema: extendedSchema,
+          plugins: [createWritingModesPlugin()],
+        }),
+      });
+      component.editor = { view, destroy: vi.fn() } as unknown as Editor;
+      component['editorReady'].set(true);
+    }
+
+    afterEach(() => {
+      view?.destroy();
+      mount?.remove();
+    });
+
+    it('switches on the chosen modes in the zen editor', () => {
+      component.zenMode = true;
+      zenFocusSignal.set(true);
+      useRealView();
+      fixture.detectChanges();
+      expect(getWritingModes(view.state)).toEqual({
+        focus: true,
+        typewriter: false,
+      });
+
+      zenTypewriterSignal.set(true);
+      zenFocusSignal.set(false);
+      fixture.detectChanges();
+      expect(getWritingModes(view.state)).toEqual({
+        focus: false,
+        typewriter: true,
+      });
+    });
+
+    it('keeps them off outside zen mode', () => {
+      zenFocusSignal.set(true);
+      zenTypewriterSignal.set(true);
+      useRealView();
+      fixture.detectChanges();
+      expect(getWritingModes(view.state)).toEqual({
+        focus: false,
+        typewriter: false,
+      });
+    });
+
+    it('shows the zen status line instead of the status bar in zen mode', () => {
+      component.zenMode = true;
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      expect(
+        root.querySelector('[data-testid="zen-status-overlay"]')
+      ).not.toBeNull();
+      expect(
+        root.querySelector('[data-testid="status-bar-tags-button"]')
+      ).toBeNull();
+    });
+
+    it('counts the words written since zen mode was entered', () => {
+      component.zenMode = true;
+      useRealView();
+      view.dispatch(view.state.tr.insertText('one two three', 1));
+      wordCountSignal.set(3);
+      expect(component.zenSessionWords()).toBe(0);
+
+      fixture.detectChanges();
+      wordCountSignal.set(10);
+      expect(component.zenSessionWords()).toBe(7);
+      wordCountSignal.set(1);
+      expect(component.zenSessionWords()).toBe(-2);
+    });
+
+    it('starts a new session count when the zen editor switches document', () => {
+      component.zenMode = true;
+      component.documentId = 'testuser:test-project:doc-1';
+      useRealView();
+      view.dispatch(view.state.tr.insertText('one two three', 1));
+      fixture.detectChanges();
+      wordCountSignal.set(5);
+      expect(component.zenSessionWords()).toBe(2);
+
+      component.documentId = 'testuser:test-project:doc-2';
+      component.ngOnChanges({
+        documentId: new SimpleChange(
+          'testuser:test-project:doc-1',
+          'testuser:test-project:doc-2',
+          false
+        ),
+      });
+      expect(component.zenSessionWords()).toBe(0);
+
+      // The next document's baseline is taken once its editor is ready.
+      const next = new ProseMirrorView(document.createElement('div'), {
+        state: EditorState.create({ schema: extendedSchema }),
+      });
+      component.editor = { view: next, destroy: vi.fn() } as unknown as Editor;
+      next.dispatch(next.state.tr.insertText('a b c d e', 1));
+      component['editorReady'].set(true);
+      fixture.detectChanges();
+      wordCountSignal.set(6);
+      expect(component.zenSessionWords()).toBe(1);
+      next.destroy();
+    });
+
+    it('does not count a session outside zen mode', () => {
+      useRealView();
+      fixture.detectChanges();
+      wordCountSignal.set(10);
+      expect(component.zenSessionWords()).toBe(0);
+    });
+  });
+
+  describe('collaboration setup', () => {
+    it('ignores a setup that finishes after the editor switched document', async () => {
+      let finishSetup!: () => void;
+      documentServiceMock.setupCollaboration = vi.fn(
+        () =>
+          new Promise<void>(resolve => {
+            finishSetup = resolve;
+          })
+      );
+      vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => {
+        cb(0);
+        return 0;
+      });
+      component.documentId = 'testuser:test-project:doc-1';
+      const first = new ProseMirrorView(document.createElement('div'), {
+        state: EditorState.create({ schema: extendedSchema }),
+      });
+      component.editor = { view: first, destroy: vi.fn() } as unknown as Editor;
+
+      component.ngAfterViewChecked();
+      expect(documentServiceMock.setupCollaboration).toHaveBeenCalledWith(
+        component.editor,
+        'testuser:test-project:doc-1'
+      );
+
+      // The document switches while the first setup is still running.
+      const second = new ProseMirrorView(document.createElement('div'), {
+        state: EditorState.create({ schema: extendedSchema }),
+      });
+      component.editor = {
+        view: second,
+        destroy: vi.fn(),
+      } as unknown as Editor;
+      component.documentId = 'testuser:test-project:doc-2';
+
+      finishSetup();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(component['editorReady']()).toBe(false);
+
+      first.destroy();
+      second.destroy();
     });
   });
 

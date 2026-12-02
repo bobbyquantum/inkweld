@@ -1,0 +1,58 @@
+// The user's editor appearance (`models/editor-appearance.ts`) and zen mode's
+// writing aids (`components/writing-modes`).
+//
+// Split out of `document-element-editor.component.scss` (style budget) like
+// the table and conversation styles. The custom properties are set on the
+// component's host; each falls back to the editor's look before they existed.
+
+.editor-content {
+  font-family: var(--editor-font-family, inherit);
+  font-size: var(--editor-font-size, 1rem);
+  line-height: var(--editor-line-height, 1.5);
+}
+
+// Same selector as the content padding in the main stylesheet, which this one
+// follows, so it takes over the sides.
+.editor-container ::ng-deep ngx-editor .NgxEditor .NgxEditor__Content {
+  // Centre a text column no wider than the user's column width (its `ch`
+  // follows the editor font). The padding, not a max-width, does it so the
+  // scrollbar stays at the pane's edge.
+  padding-inline: max(
+    16px,
+    calc((100% - var(--editor-column-width, 100%)) / 2)
+  );
+
+  // Space between paragraphs and the optional first-line indent. Top-level
+  // paragraphs only, so lists, table cells and conversation lines keep their
+  // own spacing.
+  > p {
+    margin-bottom: var(--editor-paragraph-spacing, 10px);
+  }
+
+  &:not(.conversation-mode) > p + p {
+    text-indent: var(--editor-first-line-indent, 0);
+  }
+
+  // Typewriter scrolling pads the text so its first and last lines can reach
+  // the middle of the screen.
+  &.writing-typewriter-mode {
+    padding-top: 40vh;
+    padding-bottom: 50vh;
+  }
+
+  // Focus mode dims every block but the one holding the caret.
+  &.writing-focus-mode > * {
+    opacity: 0.3;
+    transition: opacity 200ms ease;
+  }
+
+  &.writing-focus-mode > .writing-focus-active {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &.writing-focus-mode > * {
+      transition: none;
+    }
+  }
+}
