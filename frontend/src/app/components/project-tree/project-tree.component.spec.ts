@@ -12,18 +12,11 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import {
-  MatSnackBar,
-  type MatSnackBarRef,
-  type TextOnlySnackBar,
-} from '@angular/material/snack-bar';
 import { provideRouter } from '@angular/router';
 import { ElementType } from '@inkweld/index';
 import { ProjectsService } from '@inkweld/index';
-import { type TrashEntry } from '@models/trash';
 import { SettingsService } from '@services/core/settings.service';
 import { ProjectStateService } from '@services/project/project-state.service';
-import { Subject } from 'rxjs';
 import {
   afterEach,
   beforeEach,
@@ -39,6 +32,7 @@ import { translocoTestProvider } from '../../../testing/transloco-test-provider'
 import { type ProjectElement } from '../../models/project-element';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
 import { QuickOpenService } from '../../services/core/quick-open.service';
+import { TrashUndoService } from '../../services/project/trash-undo.service';
 import { ProjectTreeComponent } from './project-tree.component';
 
 describe('ProjectTreeComponent', () => {
@@ -58,7 +52,6 @@ describe('ProjectTreeComponent', () => {
     { systemType?: string; type?: string; element?: { id: string } }[]
   >;
   let dialogGatewayService: MockedObject<DialogGatewayService>;
-  let projectKeySignal: WritableSignal<string | null>;
   let canWriteSignal: WritableSignal<boolean>;
 
   const mockDto: ProjectElement = {
@@ -100,7 +93,6 @@ describe('ProjectTreeComponent', () => {
       folderClickOpens,
     } as unknown as MockedObject<SettingsService>;
 
-    projectKeySignal = signal<string | null>('testuser/testproject');
     projectStateService = {
       elements: elementsSignal,
       visibleElements: visibleElementsSignal,
@@ -115,7 +107,7 @@ describe('ProjectTreeComponent', () => {
         slug: 'testproject',
       }),
       canWrite: canWriteSignal,
-      projectKey: projectKeySignal,
+      openProjectKey: signal<string | null>('testuser/testproject'),
       isOwner: signal(true),
       pinnedElementIds: signal<string[]>([]),
       isPinned: vi.fn().mockReturnValue(false),
@@ -131,10 +123,6 @@ describe('ProjectTreeComponent', () => {
       toggleExpanded: vi.fn(),
       moveElement: vi.fn().mockResolvedValue(undefined),
       renameElement: vi.fn().mockResolvedValue(undefined),
-      moveToTrash: vi.fn((id: string) =>
-        Promise.resolve({ status: 'moved', entry: { id } })
-      ),
-      restoreFromTrash: vi.fn().mockResolvedValue({ status: 'restored' }),
       closeTabByElementId: vi.fn(),
       getValidDropLevels: vi
         .fn()
@@ -779,131 +767,13 @@ describe('ProjectTreeComponent', () => {
     });
   });
 
-  describe('delete', () => {
-    let undo: Subject<void>;
-    let snackBar: MatSnackBar;
+  it('hands a delete to TrashUndoService', async () => {
+    const trashUndo = TestBed.inject(TrashUndoService);
+    const move = vi.spyOn(trashUndo, 'moveToTrash').mockResolvedValue();
 
-    let dismissed: Subject<void>;
-    let dismiss: ReturnType<typeof vi.fn>;
+    await component.onDelete(mockDto);
 
-    beforeEach(() => {
-      undo = new Subject<void>();
-      dismissed = new Subject<void>();
-      dismiss = vi.fn(() => dismissed.next());
-      snackBar = TestBed.inject(MatSnackBar);
-      vi.spyOn(snackBar, 'open').mockReturnValue({
-        onAction: () => undo.asObservable(),
-        afterDismissed: () => dismissed.asObservable(),
-        dismiss,
-      } as unknown as MatSnackBarRef<TextOnlySnackBar>);
-    });
-
-    it('says nothing when another project was opened during the move', async () => {
-      projectStateService.moveToTrash.mockImplementation(() => {
-        projectKeySignal.set('testuser/other');
-        return Promise.resolve({
-          status: 'moved',
-          entry: { id: mockDto.id } as TrashEntry,
-        });
-      });
-
-      await component.onDelete(mockDto);
-
-      expect(snackBar.open).not.toHaveBeenCalled();
-    });
-
-    it('does not undo in another project and dismisses the Undo there', async () => {
-      await component.onDelete(mockDto);
-
-      projectKeySignal.set('testuser/other');
-      TestBed.tick();
-      expect(dismiss).toHaveBeenCalled();
-
-      undo.next();
-      await Promise.resolve();
-      expect(projectStateService.restoreFromTrash).not.toHaveBeenCalled();
-    });
-
-    it('keeps the Undo while the same project stays open', async () => {
-      await component.onDelete(mockDto);
-
-      projectKeySignal.set('testuser/testproject');
-      TestBed.tick();
-
-      expect(dismiss).not.toHaveBeenCalled();
-    });
-
-    it('moves the element to the Trash without asking', async () => {
-      await component.onDelete(mockDto);
-
-      expect(projectStateService.moveToTrash).toHaveBeenCalledWith(mockDto.id);
-      expect(
-        dialogGatewayService.openConfirmationDialog
-      ).not.toHaveBeenCalled();
-      expect(snackBar.open).toHaveBeenCalledWith(
-        `“${mockDto.name}” moved to Trash`,
-        'Undo',
-        expect.objectContaining({ duration: expect.any(Number) as number })
-      );
-    });
-
-    it('restores the element when Undo is clicked', async () => {
-      await component.onDelete(mockDto);
-      expect(projectStateService.restoreFromTrash).not.toHaveBeenCalled();
-
-      undo.next();
-
-      expect(projectStateService.restoreFromTrash).toHaveBeenCalledWith(
-        mockDto.id
-      );
-    });
-
-    it('says so when Undo could not be stored', async () => {
-      projectStateService.restoreFromTrash.mockResolvedValue({
-        status: 'failed',
-      });
-      await component.onDelete(mockDto);
-
-      undo.next();
-      await vi.waitFor(() => {
-        expect(snackBar.open).toHaveBeenCalledTimes(2);
-      });
-
-      expect(vi.mocked(snackBar.open).mock.calls[1][0]).toContain(
-        'still there'
-      );
-    });
-
-    it('says nothing more when Undo worked', async () => {
-      await component.onDelete(mockDto);
-
-      undo.next();
-      await Promise.resolve();
-      await Promise.resolve();
-
-      expect(snackBar.open).toHaveBeenCalledTimes(1);
-    });
-
-    it('shows nothing when the element is no longer in the tree', async () => {
-      projectStateService.moveToTrash.mockResolvedValue({ status: 'nothing' });
-
-      await component.onDelete(mockDto);
-
-      expect(snackBar.open).not.toHaveBeenCalled();
-    });
-
-    it('says so, without Undo, when the move could not be stored', async () => {
-      projectStateService.moveToTrash.mockResolvedValue({ status: 'failed' });
-
-      await component.onDelete(mockDto);
-
-      expect(snackBar.open).toHaveBeenCalledTimes(1);
-      const [message, action] = vi.mocked(snackBar.open).mock.calls[0];
-      expect(message).toBe(
-        `Couldn’t move “${mockDto.name}” to the Trash. Nothing was deleted; try again.`
-      );
-      expect(action).toBe('Close');
-    });
+    expect(move).toHaveBeenCalledWith(mockDto.id, mockDto.name);
   });
 
   it('should handle drag move with invalid container dimensions', () => {

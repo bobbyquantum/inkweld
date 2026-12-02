@@ -180,7 +180,11 @@ export class ProjectStateService implements OnDestroy {
   private set syncProvider(provider: IElementSyncProvider | null) {
     this.syncProviderValue = provider;
     this.syncProviderSubject.next(provider);
+    this.hasSyncProvider.set(provider !== null);
   }
+
+  /** Whether a project is connected: false once it is left or closed. */
+  private readonly hasSyncProvider = signal(false);
   private providerSubscriptions: Subscription[] = [];
 
   // Monotonic counter bumped by disconnectSync() and captured per loadProject
@@ -252,6 +256,16 @@ export class ProjectStateService implements OnDestroy {
     const project = this.project();
     return project ? `${project.username}/${project.slug}` : null;
   });
+
+  /**
+   * {@link projectKey} while the project is open, null once it is left or
+   * closed. Leaving a project disconnects it ({@link disconnectSync}) but
+   * keeps `project()` until the next one loads, so UI that must not outlive
+   * the project (the Trash Undo) watches this instead.
+   */
+  readonly openProjectKey = computed(() =>
+    this.hasSyncProvider() ? this.projectKey() : null
+  );
 
   readonly isLoading = signal<boolean>(false);
   readonly isSaving = signal<boolean>(false);

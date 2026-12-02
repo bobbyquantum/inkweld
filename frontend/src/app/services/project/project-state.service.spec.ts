@@ -1150,6 +1150,14 @@ describe('ProjectStateService', () => {
 
     it('exposes the loaded project as username/slug', () => {
       expect(service.projectKey()).toBe('testuser/test-project');
+      expect(service.openProjectKey()).toBe('testuser/test-project');
+    });
+
+    it('reports no open project once it is left', () => {
+      service.disconnectSync();
+
+      expect(service.projectKey()).toBe('testuser/test-project');
+      expect(service.openProjectKey()).toBeNull();
     });
 
     it('reports a restore that could not be stored and keeps the entry', async () => {
