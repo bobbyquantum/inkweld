@@ -691,6 +691,61 @@ describe('LocalProjectElementsService', () => {
     });
   });
 
+  describe('saveTrash', () => {
+    const element: Element = {
+      id: 'element-1',
+      name: 'Chapter',
+      type: ElementType.Item,
+      parentId: null,
+      level: 0,
+      expandable: false,
+      order: 0,
+      version: 0,
+      metadata: {},
+    };
+    const entry = {
+      id: 'element-1',
+      trashedAt: '2026-01-01T00:00:00.000Z',
+      elements: [element],
+      parentId: null,
+      previousSiblingId: null,
+      siblingIndex: 0,
+    };
+
+    it('moves elements into and out of the Trash, and reloads it', async () => {
+      await service.saveElements(TEST_USERNAME, TEST_SLUG, [element]);
+
+      await service.saveTrash(TEST_USERNAME, TEST_SLUG, {
+        elements: [],
+        put: [entry],
+      });
+      expect(service.elements()).toEqual([]);
+      expect(service.trash()).toEqual([entry]);
+
+      const doc = await service.getYjsDocument(TEST_USERNAME, TEST_SLUG);
+      expect(doc.getMap('trash').get('element-1')).toEqual(entry);
+
+      await service.loadElements(TEST_USERNAME, TEST_SLUG);
+      expect(service.trash()).toEqual([entry]);
+
+      await service.saveTrash(TEST_USERNAME, TEST_SLUG, {
+        elements: [element],
+        remove: ['element-1'],
+      });
+      expect(service.elements()).toEqual([element]);
+      expect(service.trash()).toEqual([]);
+    });
+
+    it('follows Trash changes made through the document', async () => {
+      await service.loadElements(TEST_USERNAME, TEST_SLUG);
+      const doc = await service.getYjsDocument(TEST_USERNAME, TEST_SLUG);
+
+      doc.getMap('trash').set('element-1', entry);
+
+      expect(service.trash()).toEqual([entry]);
+    });
+  });
+
   describe('coverSource in saveProjectMeta / extractProjectMeta', () => {
     const source = {
       type: 'canvas' as const,

@@ -646,6 +646,53 @@ describe('TabInterfaceComponent', () => {
     });
   });
 
+  describe('tab labels', () => {
+    it('shows system tabs by their translated label and keeps the name as identity', () => {
+      (projectStateService.openTabs as any).set([
+        {
+          id: 'system-trash',
+          name: 'Trash',
+          type: 'system',
+          systemType: 'trash',
+        },
+        {
+          id: 'system-publish-plans',
+          name: 'not-a-label',
+          type: 'system',
+          systemType: 'publish-plans',
+        },
+        { id: 'doc-1', name: 'Chapter One', type: 'document' },
+      ]);
+      fixture.detectChanges();
+
+      const host = fixture.nativeElement as HTMLElement;
+      const labels = [...host.querySelectorAll('.tab-name')].map(e =>
+        e.textContent?.trim()
+      );
+      expect(labels).toEqual(['Trash', 'Publishing', 'Chapter One']);
+      const publishing = host.querySelector('[data-testid="tab-not-a-label"]')!;
+      expect(
+        publishing
+          .querySelector('.close-tab-button')!
+          .getAttribute('aria-label')
+      ).toBe('Close Publishing');
+    });
+
+    it('has a label key only for system tabs', () => {
+      expect(
+        component.systemTabLabelKey({
+          id: 'system-media',
+          name: 'Media',
+          type: 'system',
+          systemType: 'media',
+        })
+      ).toBe('project.tabs.system.media');
+      expect(
+        component.systemTabLabelKey({ id: 'd', name: 'D', type: 'document' })
+      ).toBeNull();
+    });
+  });
+
   describe('getTabIcon', () => {
     it('should return home icon for home system tab', () => {
       const tab: AppTab = {

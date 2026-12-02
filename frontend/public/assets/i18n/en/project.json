@@ -38,6 +38,7 @@
     "mediaLibrary": "Media Library",
     "publishing": "Publishing",
     "activity": "Activity",
+    "trash": "Trash",
     "projectSettings": "Project Settings",
     "exitProject": "Exit Project",
     "expandSidebar": "Expand Sidebar",
@@ -58,7 +59,7 @@
     "openFolder": "Open Folder",
     "newElement": "New Element",
     "rename": "Rename",
-    "delete": "Delete",
+    "delete": "Move to Trash",
     "unpin": "Unpin",
     "pin": "Pin",
     "renameFolder": "Rename Folder",
@@ -89,7 +90,18 @@
     "renameDocument": "Rename Document",
     "renameScene": "Rename Scene",
     "renameNote": "Rename Note",
-    "openInNewWindow": "Open in New Window"
+    "openInNewWindow": "Open in New Window",
+    "system": {
+      "home": "Home",
+      "media": "Media",
+      "templates-list": "Templates",
+      "tags-list": "Tags",
+      "settings": "Settings",
+      "relationships-list": "Relationships",
+      "publish-plans": "Publishing",
+      "activity": "Activity",
+      "trash": "Trash"
+    }
   },
   "sceneStatus": {
     "idea": "Idea",
@@ -211,6 +223,33 @@
       "relationship_deleted_generic": "{{who}} deleted a relationship",
       "unknown": "{{who}} did something"
     }
+  },
+  "trash": {
+    "title": "Trash",
+    "movedToTrash": "“{{name}}” moved to Trash",
+    "moveFailed": "Couldn’t move “{{name}}” to the Trash. Nothing was deleted; try again.",
+    "undo": "Undo",
+    "restored": "“{{name}}” restored",
+    "restoredToRoot": "“{{name}}” restored to the top of the project, as the folder it was in is gone",
+    "restoreFailed": "Couldn’t restore from the Trash. It’s still there; try again.",
+    "restore": "Restore",
+    "deletePermanently": "Delete permanently",
+    "emptyTrash": "Empty Trash",
+    "empty": "Trash is empty",
+    "emptyHint": "Items you delete from the project tree wait here until you restore them or delete them permanently.",
+    "hint": "Deleted items, with everything inside them, are kept here until you restore them or delete them permanently.",
+    "deletedAt": "Deleted {{date}}",
+    "deletedAtBy": "Deleted {{date}} by {{user}}",
+    "itemCountOne": "1 item inside",
+    "itemCount": "{{count}} items inside",
+    "confirmDeleteTitle": "Delete permanently?",
+    "confirmDeleteMessage": "“{{name}}” and everything inside it will be deleted, along with its relationships and canvas links. This cannot be undone.",
+    "confirmEmptyTitle": "Empty Trash?",
+    "confirmEmptyMessage": "Everything in the Trash will be deleted, along with its relationships and canvas links. This cannot be undone.",
+    "deleted": "“{{name}}” deleted permanently",
+    "deleteFailed": "Couldn’t delete from the Trash. Nothing was deleted; try again.",
+    "emptied": "Trash emptied",
+    "readOnly": "You can view the Trash, but only editors can restore or delete items."
   },
   "connection": {
     "localMode": "Saved in this browser",

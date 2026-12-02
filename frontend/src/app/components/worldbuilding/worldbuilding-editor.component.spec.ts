@@ -40,6 +40,7 @@ describe('WorldbuildingEditorComponent', () => {
   };
   let mockProjectState: {
     elements: ReturnType<typeof signal<Element[]>>;
+    trashedElementIds: ReturnType<typeof signal<Set<string>>>;
     canWrite: ReturnType<typeof signal<boolean>>;
     renameNode: ReturnType<typeof vi.fn>;
   };
@@ -175,6 +176,7 @@ describe('WorldbuildingEditorComponent', () => {
 
     mockProjectState = {
       elements: signal<Element[]>([mockElement]),
+      trashedElementIds: signal<Set<string>>(new Set()),
       canWrite: signal<boolean>(true),
       renameNode: vi.fn(),
     };

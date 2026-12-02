@@ -104,12 +104,18 @@ export const projectTabRoutes: Routes = [
       ),
     data: { reuseComponent: false },
   },
+  {
+    path: 'trash',
+    loadComponent: () =>
+      import('./tabs/trash/trash-tab.component').then(m => m.TrashTabComponent),
+    data: { reuseComponent: false },
+  },
 ];
 
 /**
  * Paths for the project's members only: Project Settings (directly or through
- * an old redirect) and the publishing pages, whose plans and export settings
- * are the writers' own.
+ * an old redirect), the publishing pages, whose plans and export settings
+ * are the writers' own, and the Trash.
  */
 const MEMBER_ONLY_PATHS = new Set([
   'settings',
@@ -118,6 +124,7 @@ const MEMBER_ONLY_PATHS = new Set([
   'tags-list',
   'publish-plans',
   'publish-plan/:tabId',
+  'trash',
 ]);
 
 /**

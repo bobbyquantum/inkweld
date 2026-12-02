@@ -51,6 +51,7 @@ import { type ProjectElement } from '../../models/project-element';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
 import { LoggerService } from '../../services/core/logger.service';
 import { ElementNavigationService } from '../../services/project/element-navigation.service';
+import { TrashUndoService } from '../../services/project/trash-undo.service';
 import { TreeNodeIconComponent } from './components/tree-node-icon/tree-node-icon.component';
 import { buildMoveDialogData } from './move-dialog-data';
 
@@ -91,6 +92,7 @@ function isTouchEvent(event: unknown): event is TouchEvent {
 })
 export class ProjectTreeComponent implements OnDestroy {
   private readonly dialogGateway = inject(DialogGatewayService);
+  private readonly trashUndo = inject(TrashUndoService);
   private readonly transloco = inject(TranslocoService);
   private readonly logger = inject(LoggerService);
   private readonly projectSearchService = inject(ProjectSearchService);
@@ -808,23 +810,13 @@ export class ProjectTreeComponent implements OnDestroy {
   }
 
   /**
-   * Handles the delete action from the context menu.
-   * @param node The node to delete.
+   * Handles the delete action from the context menu: the element and its
+   * subtree go to the Trash, with an Undo in the snackbar
+   * ({@link TrashUndoService}).
+   * @param node The node to move to the Trash.
    */
-  public async onDelete(node: ProjectElement) {
-    const confirmed = await this.dialogGateway.openConfirmationDialog({
-      title: 'Confirm Delete',
-      message: `Are you sure you want to delete "${node.name}"? This action cannot be undone.`,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
-    });
-
-    const result = confirmed;
-    if (result) {
-      // Close any open editor tab for this file before deleting
-      this.projectStateService.closeTabByElementId(node.id);
-      this.projectStateService.deleteElement(node.id);
-    }
+  public onDelete(node: ProjectElement): Promise<void> {
+    return this.trashUndo.moveToTrash(node.id, node.name);
   }
 
   /**

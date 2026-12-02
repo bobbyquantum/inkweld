@@ -291,6 +291,51 @@ graph TD
     style YLevel fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
 ```
 
+### The Trash
+
+Deleting from the project tree moves the element and its subtree to the
+project Trash instead of destroying them. Trashed elements leave the
+`elements` Y.Array of the project elements document and are kept, unchanged,
+in its `trash` Y.Map: one entry per deleted subtree, keyed by the root's id,
+recording the original parent, the sibling before it and its position, so a
+restore (or the snackbar's Undo) puts it back exactly. The move is one Yjs
+transaction, and two people trashing different elements write different keys.
+
+- Everything that lists the project reads `elements`, so the tree, search,
+  pickers, publishing, archives and the MCP tools skip trashed elements
+  without a filter of their own.
+- Documents, canvases, relationships, tags and pins of a trashed element are
+  kept. Code that drops links to elements that are gone treats trashed ones
+  as present (`trashedElementIds`, `isTrashed` in
+  `planRelationshipFieldLinks`), so a restore brings them back. The delete
+  cleanup runs on **Delete permanently** / **Empty Trash** (once the removal
+  is stored, and not for elements another Trash entry still holds) and on
+  `ProjectStateService.deleteElement`, the immediate permanent delete that
+  skips the Trash (used by the WebMCP `delete_element` agent tool); it too
+  spares elements a Trash entry still holds.
+- Builds from before the Trash never read the map: to them a trashed element
+  looks deleted and a restored one reappears. An entry whose root such a
+  build wrote back into `elements` is hidden from the Trash page, and a
+  restore puts what the entry held under elements already back in the tree
+  inside them.
+- **Known limitation (sync protocol deliberately not bumped):** an older
+  build treats a trashed element like a deleted one, so until it updates it
+  may drop links to it: editing a relationship field that links to it
+  removes that link, and a canvas it has open unlinks pins pointing at it.
+  The element, its documents and everything else in it are untouched, and
+  it does the same for a real delete. Bumping `PROTOCOL_VERSION` /
+  `CLIENT_PROTOCOL_VERSION` would cut every older build off from syncing
+  until it updates, which we judged worse than losing such links during the
+  short window before the update dialog brings everyone onto the new build.
+- A restore whose parent is gone (deleted for good, or itself in the Trash)
+  goes to the end of the project root.
+- Archives (`.inkweld.zip`) leave the Trash out, with the relationships and
+  tags of trashed elements, so the format (`ARCHIVE_VERSION` 1) is unchanged
+  and every build can import them.
+
+The shape lives in `@inkweld/project-library` (`trash.ts`); the planning is
+in `frontend/src/app/services/project/trash-planner.ts`.
+
 ### Per-Project Storage
 
 On Bun/Node each project gets its own LevelDB instance at `<DATA_PATH>/<username>/<slug>/.yjs`, next to the project's media and cover files. On Cloudflare Workers the same role is played by a Durable Object per project with its own SQLite storage:

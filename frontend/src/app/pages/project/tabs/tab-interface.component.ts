@@ -55,7 +55,8 @@ type SystemRoute =
   | 'tags-list'
   | 'settings'
   | 'publish-plans'
-  | 'activity';
+  | 'activity'
+  | 'trash';
 
 /** The pieces of the current URL that map onto a project tab. */
 interface ParsedRouteInfo {
@@ -81,6 +82,7 @@ const SYSTEM_TAB_ICONS: Partial<
   settings: 'settings',
   'publish-plans': 'auto_stories',
   activity: 'history',
+  trash: 'delete',
 };
 
 const TAB_TYPE_ICONS: Partial<Record<AppTab['type'], string>> = {
@@ -589,6 +591,7 @@ export class TabInterfaceComponent implements OnInit, OnDestroy, AfterViewInit {
       'settings',
       'publish-plans',
       'activity',
+      'trash',
     ];
 
     return (
@@ -928,6 +931,17 @@ export class TabInterfaceComponent implements OnInit, OnDestroy, AfterViewInit {
     const tab = this.contextTab;
     if (!tab || tab.type === 'system' || !tab.element) return;
     this.projectState.togglePin(tab.element.id);
+  }
+
+  /**
+   * Translation key of a system tab's label, or null for other tabs, which
+   * show their element's name. `tab.name` stays the tab's identity (test ids,
+   * the cache); only what is shown is translated.
+   */
+  systemTabLabelKey(tab: AppTab): string | null {
+    return tab.type === 'system' && tab.systemType
+      ? `project.tabs.system.${tab.systemType}`
+      : null;
   }
 
   /**

@@ -11,6 +11,7 @@ import {
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
 import { type Element, ElementType, type Project } from '@inkweld/index';
+import { trashedElementIds } from '@inkweld/project-library';
 import {
   type CanvasFrame,
   createDefaultLayer,
@@ -30,6 +31,7 @@ import {
   getDocumentRole,
   roleMetadata,
 } from '@models/scene-metadata';
+import { type TrashEntry } from '@models/trash';
 import { GeneratorLibraryService } from '@services/generator/generator-library.service';
 import { TimeSystemLibraryService } from '@services/timeline/time-system-library.service';
 import { nanoid } from 'nanoid';
@@ -82,6 +84,23 @@ import {
 import { ProjectRenamedError } from './project.service';
 import { RecentFilesService } from './recent-files.service';
 import { type AppTab, TabManagerService } from './tab-manager.service';
+import {
+  planMoveToTrash,
+  planRestore,
+  type RestorePlan,
+} from './trash-planner';
+
+/** What {@link ProjectStateService.moveToTrash} did. */
+export type MoveToTrashOutcome =
+  | { status: 'moved'; entry: TrashEntry }
+  | { status: 'failed' }
+  | { status: 'nothing' };
+
+/** What {@link ProjectStateService.restoreFromTrash} did. */
+export type RestoreOutcome =
+  | { status: 'restored'; plan: RestorePlan }
+  | { status: 'failed' }
+  | { status: 'nothing' };
 
 // Constants for document cache configuration
 const DOCUMENT_CACHE_DB_BASE_NAME = 'documentCache';
@@ -161,7 +180,21 @@ export class ProjectStateService implements OnDestroy {
   private set syncProvider(provider: IElementSyncProvider | null) {
     this.syncProviderValue = provider;
     this.syncProviderSubject.next(provider);
+    this.hasSyncProvider.set(provider !== null);
+    this.connectionSessionValue.update(n => n + 1);
   }
+
+  /** Whether a project is connected: false once it is left or closed. */
+  private readonly hasSyncProvider = signal(false);
+
+  private readonly connectionSessionValue = signal(0);
+
+  /**
+   * Changes on every connect and disconnect. Async work that must stay in
+   * the session it started in (the Trash Undo) compares it, since closing
+   * and reopening the same project gives the same {@link openProjectKey}.
+   */
+  readonly connectionSession = this.connectionSessionValue.asReadonly();
   private providerSubscriptions: Subscription[] = [];
 
   // Monotonic counter bumped by disconnectSync() and captured per loadProject
@@ -200,6 +233,50 @@ export class ProjectStateService implements OnDestroy {
   readonly project = signal<Project | undefined>(undefined);
   readonly elements = signal<Element[]>([]);
   readonly publishPlans = signal<PublishPlan[]>([]);
+
+  /**
+   * Every entry in the project Trash, newest first. Trashed elements are not
+   * in {@link elements}, so nothing that lists the project shows them.
+   */
+  readonly trash = signal<TrashEntry[]>([]);
+
+  /** Ids of every element in the Trash (roots and their descendants). */
+  readonly trashedElementIds = computed(() => trashedElementIds(this.trash()));
+
+  /**
+   * The Trash as the Trash page lists it: the entries that still hold
+   * something missing from the tree. An entry whose elements are all back
+   * (a collaborator on an older build wrote the tree back) is left out; one
+   * whose root came back without some of its contents stays, so they can
+   * still be restored.
+   */
+  readonly trashEntries = computed(() => {
+    const liveIds = new Set(this.elements().map(e => e.id));
+    return this.trash().filter(entry =>
+      entry.elements.some(e => !liveIds.has(e.id))
+    );
+  });
+
+  /**
+   * `username/slug` of the loaded project, or null. Async work (a dialog, a
+   * write, an Undo) compares it before and after, so it never acts on a
+   * project the user switched to meanwhile.
+   */
+  readonly projectKey = computed(() => {
+    const project = this.project();
+    return project ? `${project.username}/${project.slug}` : null;
+  });
+
+  /**
+   * {@link projectKey} while the project is open, null once it is left or
+   * closed. Leaving a project disconnects it ({@link disconnectSync}) but
+   * keeps `project()` until the next one loads, so UI that must not outlive
+   * the project (the Trash Undo) watches this instead.
+   */
+  readonly openProjectKey = computed(() =>
+    this.hasSyncProvider() ? this.projectKey() : null
+  );
+
   readonly isLoading = signal<boolean>(false);
   readonly isSaving = signal<boolean>(false);
   readonly error = signal<string | undefined>(undefined);
@@ -750,6 +827,17 @@ export class ProjectStateService implements OnDestroy {
           void this.enrichElementsWithIcons(elements);
           // Update any open tabs whose element names may have changed
           this.syncTabsWithElements(elements);
+          // Also here, not only on the Trash emission: the Trash goes out
+          // first, while the trashed element is still in the list.
+          this.closeTabsForTrashed();
+        });
+      }),
+      // Trash changes: an element moved to the Trash here or by a
+      // collaborator loses its open tab
+      this.syncProvider.trash$.subscribe(trash => {
+        this.ngZone.run(() => {
+          this.trash.set(trash);
+          this.closeTabsForTrashed();
         });
       }),
       // Publish plans changes
@@ -927,6 +1015,7 @@ export class ProjectStateService implements OnDestroy {
     // Clear elements, publish plans, and expansion state
     this.elements.set([]);
     this.publishPlans.set([]);
+    this.trash.set([]);
     this.expandedNodeIds.set(new Set());
     this.treeScrollTop = 0;
     this.pinnedElementIds.set([]);
@@ -1113,10 +1202,16 @@ export class ProjectStateService implements OnDestroy {
     const subtree = this.elementTreeService.getSubtree(elements, index);
     const newElements = elements.filter(e => !subtree.includes(e));
 
+    // An element a Trash entry still holds (put back in the tree by a stale
+    // write) keeps its links and expanded state, so restoring that entry
+    // brings it all back; only what nothing holds any more is cleaned up.
+    const held = this.trashedElementIds();
+    const deleted = subtree.filter(e => !held.has(e.id));
+
     // Remove deleted elements from expanded set
     const expanded = this.expandedNodeIds();
     const newExpanded = new Set(expanded);
-    subtree.forEach(e => newExpanded.delete(e.id));
+    deleted.forEach(e => newExpanded.delete(e.id));
     this.setExpandedNodeIds(newExpanded);
 
     const recomputedElements =
@@ -1124,7 +1219,175 @@ export class ProjectStateService implements OnDestroy {
     this.elements.set(recomputedElements);
     this.updateElements(recomputedElements);
 
-    this.cleanupReferencesToDeleted(subtree);
+    this.cleanupReferencesToDeleted(deleted);
+  }
+
+  /**
+   * Move an element and its subtree to the Trash. Nothing else changes:
+   * documents, relationships, canvas links, tags and pins stay as they are,
+   * hidden with the element, so {@link restoreFromTrash} brings it all back.
+   *
+   * Applied at once in one write; resolves once the write is stored. When
+   * it can't be, the element is put back in the tree.
+   *
+   * @returns `moved` with the Trash entry, `failed` when the write was not
+   * stored, or `nothing` when the element is not in the tree.
+   */
+  async moveToTrash(elementId: string): Promise<MoveToTrashOutcome> {
+    const provider = this.syncProvider;
+    if (!provider) {
+      this.logger.warn('ProjectState', 'Cannot trash - no sync provider');
+      return { status: 'failed' };
+    }
+    const previous = this.elements();
+    const plan = planMoveToTrash(previous, elementId, {
+      trashedAt: new Date().toISOString(),
+      trashedBy: this.unifiedUserService.currentUser()?.username,
+    });
+    if (!plan) return { status: 'nothing' };
+
+    this.elements.set(plan.elements);
+    const stored = await provider.updateTrash({
+      elements: plan.elements,
+      put: [plan.entry],
+    });
+    if (!stored) {
+      // Undo the optimistic hide, unless something newer replaced it (the
+      // provider's own rollback, or a later change).
+      if (this.elements() === plan.elements) this.elements.set(previous);
+      return { status: 'failed' };
+    }
+    return { status: 'moved', entry: plan.entry };
+  }
+
+  /**
+   * Put a Trash entry back in the tree where it was, or at the end of the
+   * project root when its parent is gone. Applied at once; resolves once the
+   * write is stored. When it can't be stored the provider puts the previous
+   * state back and the entry stays in the Trash, to try again.
+   *
+   * @returns `restored` with the plan, `failed` when the write was not
+   * stored (or the project changed meanwhile), or `nothing` when there was
+   * nothing to restore.
+   */
+  async restoreFromTrash(entryId: string): Promise<RestoreOutcome> {
+    const provider = this.syncProvider;
+    const entry = this.trash().find(e => e.id === entryId);
+    if (!provider) return { status: 'failed' };
+    if (!entry) return { status: 'nothing' };
+    const projectKey = this.currentProjectKey();
+    const previous = this.elements();
+
+    const plan = planRestore(previous, entry);
+    if (!plan) {
+      // Already back in the tree: just drop the stale entry.
+      void provider.updateTrash({ remove: [entryId] });
+      return { status: 'nothing' };
+    }
+
+    this.elements.set(plan.elements);
+    const stored = await provider.updateTrash({
+      elements: plan.elements,
+      remove: [entryId],
+    });
+    if (!stored) {
+      // Hide it again, unless something newer replaced the list (the
+      // provider's own rollback, or a later change).
+      if (this.elements() === plan.elements) this.elements.set(previous);
+      return { status: 'failed' };
+    }
+    if (
+      provider !== this.syncProvider ||
+      this.currentProjectKey() !== projectKey
+    ) {
+      return { status: 'failed' };
+    }
+    if (plan.root.parentId) this.setExpanded(plan.root.parentId, true);
+    return { status: 'restored', plan };
+  }
+
+  /** `username/slug` of the loaded project, or null. */
+  private currentProjectKey(): string | null {
+    return this.projectKey();
+  }
+
+  /**
+   * Delete Trash entries for good, with the same cleanup as
+   * {@link deleteElement}: their relationships, canvas links and pins go.
+   * The cleanup can't be undone, so it runs only once the entries are
+   * really gone from the Trash.
+   *
+   * @returns False when the Trash could not be written (nothing was deleted).
+   */
+  async deleteFromTrash(entryIds: readonly string[]): Promise<boolean> {
+    const provider = this.syncProvider;
+    if (!provider) return false;
+    const ids = new Set(entryIds);
+    const entries = this.trash().filter(e => ids.has(e.id));
+    if (entries.length === 0) return true;
+    const projectKey = this.currentProjectKey();
+
+    const removed = await provider.updateTrash({
+      remove: entries.map(e => e.id),
+    });
+    if (
+      !removed ||
+      provider !== this.syncProvider ||
+      this.currentProjectKey() !== projectKey
+    ) {
+      this.logger.warn(
+        'ProjectState',
+        'Trash entries not deleted - the Trash could not be written'
+      );
+      return false;
+    }
+
+    // An element a collaborator put back in the tree stays, as does one
+    // another entry still holds (left by a stale write): its links go only
+    // when nothing holds it any more.
+    const keptIds = new Set([
+      ...this.elements().map(e => e.id),
+      ...trashedElementIds(this.trash().filter(e => !ids.has(e.id))),
+    ]);
+    const deleted = entries
+      .flatMap(e => e.elements)
+      .filter(e => !keptIds.has(e.id));
+    this.cleanupReferencesToDeleted(deleted);
+
+    const deletedIds = new Set(deleted.map(e => e.id));
+    const pins = this.pinnedElementIds();
+    if (pins.some(id => deletedIds.has(id))) {
+      const kept = pins.filter(id => !deletedIds.has(id));
+      this.pinnedElementIds.set(kept);
+      provider.updateProjectMeta({ pinnedElementIds: kept });
+    }
+    const expanded = this.expandedNodeIds();
+    if ([...expanded].some(id => deletedIds.has(id))) {
+      this.setExpandedNodeIds(
+        new Set([...expanded].filter(id => !deletedIds.has(id)))
+      );
+    }
+    return true;
+  }
+
+  /** Delete everything in the Trash for good. */
+  emptyTrash(): Promise<boolean> {
+    return this.deleteFromTrash(this.trash().map(e => e.id));
+  }
+
+  /** Close the tabs of elements that are in the Trash. */
+  private closeTabsForTrashed(): void {
+    const trashed = this.trashedElementIds();
+    if (trashed.size === 0) return;
+    const liveIds = new Set(this.elements().map(e => e.id));
+    let closed = false;
+    for (const tab of this.tabManager.openTabs()) {
+      const id = tab.element?.id;
+      if (id && trashed.has(id) && !liveIds.has(id)) {
+        closed = this.tabManager.closeTabByElementId(id) || closed;
+      }
+    }
+    if (closed) void this.saveOpenedDocumentsToCache();
   }
 
   /**
@@ -1173,7 +1436,13 @@ export class ProjectStateService implements OnDestroy {
           relationshipId: undefined,
         }));
       if (unlinked.length > 0) {
-        provider.applyCanvasEdit(canvasId, { upserts: unlinked });
+        // External, so a canvas open in a tab picks the unlink up instead of
+        // writing the old links back with its next edit.
+        provider.applyCanvasEdit(
+          canvasId,
+          { upserts: unlinked },
+          { external: true }
+        );
       }
     }
   }
@@ -1425,7 +1694,11 @@ export class ProjectStateService implements OnDestroy {
   private pruneExpandedNodeIds(elements: Element[]): void {
     if (elements.length === 0) return;
     const expanded = this.expandedNodeIds();
-    const ids = new Set(elements.map(e => e.id));
+    // A folder in the Trash keeps its state for when it is restored.
+    const ids = new Set([
+      ...elements.map(e => e.id),
+      ...this.trashedElementIds(),
+    ]);
     const kept = new Set([...expanded].filter(id => ids.has(id)));
     if (kept.size !== expanded.size) this.setExpandedNodeIds(kept);
   }
@@ -1529,6 +1802,7 @@ export class ProjectStateService implements OnDestroy {
       | 'home'
       | 'publish-plans'
       | 'activity'
+      | 'trash'
   ): { index: number; wasCreated: boolean } {
     const result = this.tabManager.openSystemTab(type);
     // Save even when the tab already existed: opening it selected it.
@@ -2125,6 +2399,7 @@ export class ProjectStateService implements OnDestroy {
     media: 'media',
     templates: 'templates-list',
     activity: 'activity',
+    trash: 'trash',
   };
 
   /**

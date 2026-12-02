@@ -150,6 +150,7 @@ export function worldbuildingTools(
       desiredIds: ids,
       relationships: relationshipService.getAllRelationships(),
       elementExists,
+      isTrashed: id => ctx.state.trashedElementIds().has(id),
     });
     relationshipService.removeRelationships(plan.remove.map(r => r.id));
     for (const id of plan.add) {

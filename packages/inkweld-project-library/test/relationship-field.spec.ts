@@ -166,5 +166,18 @@ describe('relationship fields', () => {
     it('skips ids of elements that do not exist', () => {
       expect(plan(['ghost'], [])).toEqual({ add: [], remove: [] });
     });
+
+    it('keeps one link to an element in the Trash, which the field cannot show', () => {
+      const result = planRelationshipFieldLinks({
+        sourceElementId: 'tyre',
+        relationshipTypeId: 'fieldrel-part',
+        desiredIds: ['buggy'],
+        relationships: [rel('r1', 'buggy'), rel('r2', 'gone'), rel('r3', 'gone')],
+        elementExists: exists,
+        isTrashed: id => id === 'gone',
+      });
+      expect(result.add).toEqual([]);
+      expect(result.remove.map(r => r.id)).toEqual(['r3']);
+    });
   });
 });

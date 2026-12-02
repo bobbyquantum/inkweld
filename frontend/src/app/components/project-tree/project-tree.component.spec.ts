@@ -32,6 +32,7 @@ import { translocoTestProvider } from '../../../testing/transloco-test-provider'
 import { type ProjectElement } from '../../models/project-element';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
 import { QuickOpenService } from '../../services/core/quick-open.service';
+import { TrashUndoService } from '../../services/project/trash-undo.service';
 import { ProjectTreeComponent } from './project-tree.component';
 
 describe('ProjectTreeComponent', () => {
@@ -106,6 +107,8 @@ describe('ProjectTreeComponent', () => {
         slug: 'testproject',
       }),
       canWrite: canWriteSignal,
+      openProjectKey: signal<string | null>('testuser/testproject'),
+      connectionSession: signal(1),
       isOwner: signal(true),
       pinnedElementIds: signal<string[]>([]),
       isPinned: vi.fn().mockReturnValue(false),
@@ -121,7 +124,6 @@ describe('ProjectTreeComponent', () => {
       toggleExpanded: vi.fn(),
       moveElement: vi.fn().mockResolvedValue(undefined),
       renameElement: vi.fn().mockResolvedValue(undefined),
-      deleteElement: vi.fn().mockResolvedValue(undefined),
       closeTabByElementId: vi.fn(),
       getValidDropLevels: vi
         .fn()
@@ -766,10 +768,13 @@ describe('ProjectTreeComponent', () => {
     });
   });
 
-  it('should extract project info from URL', async () => {
-    const node = mockDto;
-    await component.onDelete(node);
-    expect(projectStateService.deleteElement).toHaveBeenCalled();
+  it('hands a delete to TrashUndoService', async () => {
+    const trashUndo = TestBed.inject(TrashUndoService);
+    const move = vi.spyOn(trashUndo, 'moveToTrash').mockResolvedValue();
+
+    await component.onDelete(mockDto);
+
+    expect(move).toHaveBeenCalledWith(mockDto.id, mockDto.name);
   });
 
   it('should handle drag move with invalid container dimensions', () => {

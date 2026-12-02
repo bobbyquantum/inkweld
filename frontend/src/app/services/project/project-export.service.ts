@@ -139,6 +139,16 @@ export class ProjectExportService {
         'Packaging elements...'
       );
       const elements = await this.getElements(username, slug);
+      // Elements in the Trash are not exported, so links and tags of theirs
+      // are left out too. Read now, before the awaits below, and without
+      // any element that is in the export (an entry an older build's
+      // restore left behind).
+      const exportedIds = new Set(elements.map(e => e.id));
+      const trashed = new Set(
+        [...this.projectState.trashedElementIds()].filter(
+          id => !exportedIds.has(id)
+        )
+      );
 
       this.updateProgress(
         ExportPhase.PackagingDocuments,
@@ -162,14 +172,22 @@ export class ProjectExportService {
       const schemas = await this.getSchemas();
       const timeSystems = await this.getTimeSystems(username, slug);
       const generators = await this.getGenerators(username, slug);
-      const relationships = await this.getRelationships(username, slug);
+      const relationships = (
+        await this.getRelationships(username, slug)
+      ).filter(
+        r => !trashed.has(r.sourceElementId) && !trashed.has(r.targetElementId)
+      );
       const customRelationshipTypes = await this.getCustomRelationshipTypes(
         username,
         slug
       );
       const tags = await this.getTags(username, slug);
-      const elementTags = await this.getElementTags(username, slug);
-      const mediaTags = await this.getMediaTags(username, slug);
+      const elementTags = (await this.getElementTags(username, slug)).filter(
+        t => !trashed.has(t.elementId)
+      );
+      const mediaTags = (await this.getMediaTags(username, slug)).filter(
+        t => !trashed.has(t.elementId)
+      );
       const publishPlans = await this.getPublishPlans(username, slug);
 
       // Phase 3: Get snapshots

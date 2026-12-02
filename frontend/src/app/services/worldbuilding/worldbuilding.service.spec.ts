@@ -92,6 +92,8 @@ function createMockSyncProvider(): IElementSyncProvider & {
     updateCustomTags: vi.fn(),
     updateMediaTags: vi.fn(),
     updateMediaProjectTags: vi.fn(),
+    getTrash: vi.fn().mockReturnValue([]),
+    updateTrash: vi.fn(),
     updateProjectMeta: vi.fn(),
 
     syncState$: syncStateSubject.asObservable(),
@@ -106,6 +108,7 @@ function createMockSyncProvider(): IElementSyncProvider & {
     customTags$: customTagsSubject.asObservable(),
     mediaTags$: mediaTagsSubject.asObservable(),
     mediaProjectTags$: new BehaviorSubject([]).asObservable(),
+    trash$: new BehaviorSubject([]).asObservable(),
     projectMeta$: projectMetaSubject.asObservable(),
     errors$: new BehaviorSubject<string>('').asObservable(),
     lastConnectionError$: new BehaviorSubject<string | null>(

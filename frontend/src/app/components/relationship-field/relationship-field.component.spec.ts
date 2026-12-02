@@ -57,6 +57,7 @@ describe('RelationshipFieldComponent', () => {
 
   let projectState: {
     elements: ReturnType<typeof signal<Element[]>>;
+    trashedElementIds: ReturnType<typeof signal<Set<string>>>;
     openDocument: ReturnType<typeof vi.fn>;
   };
   let relationshipService: {
@@ -95,6 +96,7 @@ describe('RelationshipFieldComponent', () => {
 
     projectState = {
       elements: signal<Element[]>(elements),
+      trashedElementIds: signal<Set<string>>(new Set()),
       openDocument: vi.fn(),
     };
     relationshipService = {
@@ -191,6 +193,31 @@ describe('RelationshipFieldComponent', () => {
         '[data-testid="rel-card-deleted-ghost-id"]'
       )
     ).not.toBeNull();
+  });
+
+  it('hides a link to an element in the Trash and keeps it when links change', () => {
+    const field2 = { ...field, multiple: true };
+    fixture.componentRef.setInput('field', field2);
+    relationships.push(
+      makeRel('r1', 'hero', 'binned-id'),
+      makeRel('r2', 'hero', 'mother-el')
+    );
+    relationshipService.relationships.set([...relationships]);
+    projectState.trashedElementIds.set(new Set(['binned-id']));
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector(
+        '[data-testid="rel-card-deleted-binned-id"]'
+      )
+    ).toBeNull();
+
+    component.removeLink('mother-el');
+
+    expect(relationshipService.removeRelationship).toHaveBeenCalledWith('r2');
+    expect(relationshipService.removeRelationship).not.toHaveBeenCalledWith(
+      'r1'
+    );
   });
 
   it('should add a relationship when a single element is picked', async () => {

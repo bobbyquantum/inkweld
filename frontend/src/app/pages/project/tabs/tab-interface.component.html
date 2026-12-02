@@ -38,13 +38,15 @@
           "
           class="tab-button"
           [class.home-tab]="tab.systemType === 'home'">
+          @let labelKey = systemTabLabelKey(tab);
+          @let label = labelKey ? (labelKey | transloco) : tab.name;
           <mat-icon class="tab-icon">{{ getTabIcon(tab) }}</mat-icon>
-          <span class="tab-name">{{ tab.name }}</span>
+          <span class="tab-name">{{ label }}</span>
           <button
             type="button"
             class="close-tab-button"
             [attr.aria-label]="
-              'project.tabs.closeTabNamed' | transloco: { name: tab.name }
+              'project.tabs.closeTabNamed' | transloco: { name: label }
             "
             (click)="closeTab(i, $event)">
             <mat-icon>close</mat-icon>

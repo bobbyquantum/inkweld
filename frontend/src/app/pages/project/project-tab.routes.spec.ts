@@ -13,6 +13,7 @@ describe('project tab routes', () => {
     'tags-list',
     'publish-plans',
     'publish-plan/:tabId',
+    'trash',
   ])(
     'sends a reader who opens %s under a public link to the project home',
     path => {
@@ -34,7 +35,12 @@ describe('project tab routes', () => {
   });
 
   it('still opens Project Settings and publishing for members', () => {
-    for (const path of ['settings', 'publish-plans', 'publish-plan/:tabId']) {
+    for (const path of [
+      'settings',
+      'publish-plans',
+      'publish-plan/:tabId',
+      'trash',
+    ]) {
       expect(route(projectTabRoutes, path)?.loadComponent).toBeDefined();
     }
   });

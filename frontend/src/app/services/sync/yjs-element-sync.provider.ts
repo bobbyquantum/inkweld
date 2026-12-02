@@ -32,6 +32,13 @@ import {
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
+import {
+  applyTrashChange,
+  readTrashEntries,
+  TRASH_MAP_KEY,
+  type TrashChange,
+  type TrashEntry,
+} from '@models/trash';
 import { uniqueElementTags, uniqueTagDefinitions } from '@utils/unique-tags';
 import type * as decoding from 'lib0/decoding';
 import type * as encoding from 'lib0/encoding';
@@ -104,6 +111,9 @@ const PRESENCE_KEEPALIVE_INTERVAL_MS = 30_000;
  * echoing local edits back to the editor that just made them.
  */
 const CANVAS_ORIGIN = 'canvas-local';
+
+/** The key type of `Transaction.changed` (any shared type). */
+type ChangedYType = Parameters<Y.Transaction['changed']['has']>[0];
 
 /**
  * How long drawing has to pause before the canvas is mirrored back onto its
@@ -223,6 +233,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   private readonly mediaProjectTagsSubject = new BehaviorSubject<
     MediaProjectTag[]
   >([]);
+  private readonly trashSubject = new BehaviorSubject<TrashEntry[]>([]);
   private readonly projectMetaSubject = new BehaviorSubject<
     ProjectMeta | undefined
   >(undefined);
@@ -277,6 +288,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     this.mediaTagsSubject.asObservable();
   readonly mediaProjectTags$: Observable<MediaProjectTag[]> =
     this.mediaProjectTagsSubject.asObservable();
+  readonly trash$: Observable<TrashEntry[]> = this.trashSubject.asObservable();
   readonly projectMeta$: Observable<ProjectMeta | undefined> =
     this.projectMetaSubject.asObservable();
   readonly errors$: Observable<string> = this.errorsSubject.asObservable();
@@ -510,6 +522,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     this.generatorsSubject.next([]);
     this.mediaTagsSubject.next([]);
     this.mediaProjectTagsSubject.next([]);
+    this.trashSubject.next([]);
     this.projectMetaSubject.next(undefined);
     this.syncStateSubject.next(DocumentSyncState.Unavailable);
   }
@@ -962,6 +975,45 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       'YjsSync',
       `Yjs doc now contains ${mediaProjectTagsArray.length} media project tags`
     );
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // Trash (deleted subtrees that can still be restored)
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  getTrash(): TrashEntry[] {
+    return this.trashSubject.getValue();
+  }
+
+  /**
+   * Write Trash entries (one map key each) and, when given, the element list,
+   * in one transaction. Applies the change optimistically, like the others.
+   */
+  updateTrash(change: TrashChange): Promise<boolean> {
+    if (!this.doc) {
+      this.logger.warn('YjsSync', 'Cannot update trash - not connected');
+      return Promise.resolve(false);
+    }
+
+    // The Trash first: a folder's expanded state is kept only while the
+    // Trash holds it, and the element list emission prunes the rest.
+    this.trashSubject.next(
+      applyTrashChange(this.trashSubject.getValue(), change)
+    );
+    if (change.elements) this.elementsSubject.next(change.elements);
+
+    const elementsArray = this.doc.getArray<Element>('elements');
+    const trash = this.doc.getMap<TrashEntry>(TRASH_MAP_KEY);
+    this.doc.transact(() => {
+      if (change.elements) {
+        elementsArray.delete(0, elementsArray.length);
+        elementsArray.insert(0, change.elements);
+      }
+      for (const id of change.remove ?? []) trash.delete(id);
+      for (const entry of change.put ?? []) trash.set(entry.id, entry);
+    });
+    // In the document, which persists and syncs it from here.
+    return Promise.resolve(true);
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -1781,9 +1833,15 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   private setupDocumentObserver(): void {
     if (!this.doc) return;
 
-    // Elements observer
+    // Elements observer. When the same change moved elements to or from the
+    // Trash, the Trash goes out first: the project state keeps a trashed
+    // folder's expanded state only while it can see it in the Trash.
     const elementsArray = this.doc.getArray<Element>('elements');
-    elementsArray.observe(() => {
+    const trashMap = this.doc.getMap<TrashEntry>(TRASH_MAP_KEY);
+    elementsArray.observe((_event, transaction) => {
+      if (transaction.changed.has(trashMap as unknown as ChangedYType)) {
+        this.trashSubject.next(readTrashEntries(trashMap.values()));
+      }
       const elements = elementsArray.toArray();
       this.logger.debug('YjsSync', `Elements changed: ${elements.length}`);
       this.elementsSubject.next(elements);
@@ -1885,6 +1943,11 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       this.mediaProjectTagsSubject.next(mediaProjectTags);
     });
 
+    // Trash observer
+    trashMap.observe(() => {
+      this.trashSubject.next(readTrashEntries(trashMap.values()));
+    });
+
     // Canvas observer — one canvas map per element, watched as a whole so a
     // stroke from another peer lands on exactly the canvas it belongs to.
     const canvases = this.doc.getMap<Y.Map<unknown>>(CANVASES_KEY);
@@ -1970,6 +2033,11 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
    */
   private loadElementsFromDoc(): void {
     if (!this.doc) return;
+
+    // The Trash before the elements, so the project state never sees the
+    // elements of a project without its Trash (see setupDocumentObserver).
+    const trash = this.doc.getMap<TrashEntry>(TRASH_MAP_KEY);
+    this.trashSubject.next(readTrashEntries(trash.values()));
 
     // Load elements
     const elementsArray = this.doc.getArray<Element>('elements');

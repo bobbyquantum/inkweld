@@ -12,7 +12,11 @@
  * `POST /api/document`) instead of planning on its copy.
  */
 
-import { planRelationshipFieldLinks } from '@inkweld/project-library';
+import {
+  planRelationshipFieldLinks,
+  TRASH_MAP_KEY,
+  trashedElementIds,
+} from '@inkweld/project-library';
 import { nanoid } from 'nanoid';
 import * as Y from 'yjs';
 
@@ -85,8 +89,9 @@ function elementIdsOf(doc: Y.Doc): Set<string> {
  * Reconcile each field in one transaction on `doc`: add a relationship for
  * every wanted id the field doesn't link yet, and delete links to ids no
  * longer wanted, to deleted elements, and duplicates (which also heals a
- * single-valued field that concurrent copies left with two links). Ids of
- * elements not in the document are skipped.
+ * single-valued field that concurrent copies left with two links). Links to
+ * elements in the project Trash are kept, so a restore brings them back. Ids
+ * of elements not in the document are skipped.
  */
 export function reconcileRelationshipFieldsInDoc(
   doc: Y.Doc,
@@ -99,6 +104,7 @@ export function reconcileRelationshipFieldsInDoc(
 
   return doc.transact(() => {
     const elementIds = elementIdsOf(doc);
+    const trashedIds = trashedElementIds(doc.getMap<unknown>(TRASH_MAP_KEY).values());
     const current = relationshipsArray.toArray();
     const results = fields.map((field): RelationshipFieldReconcileResult => {
       const plan = planRelationshipFieldLinks({
@@ -107,6 +113,7 @@ export function reconcileRelationshipFieldsInDoc(
         desiredIds: field.desiredIds,
         relationships: current,
         elementExists: (id) => elementIds.has(id),
+        isTrashed: (id) => trashedIds.has(id),
       });
       return {
         sourceElementId: field.sourceElementId,

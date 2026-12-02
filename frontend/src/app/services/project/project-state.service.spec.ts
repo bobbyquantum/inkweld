@@ -17,6 +17,11 @@ import {
   type RelationshipTypeDefinition,
 } from '@models/element-ref.model';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
+import {
+  applyTrashChange,
+  type TrashChange,
+  type TrashEntry,
+} from '@models/trash';
 import { BehaviorSubject, EMPTY, of, Subject } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
@@ -62,6 +67,7 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
   _elementTagsSubject: BehaviorSubject<ElementTag[]>;
   _customTagsSubject: BehaviorSubject<TagDefinition[]>;
   _mediaTagsSubject: BehaviorSubject<MediaTag[]>;
+  _trashSubject: BehaviorSubject<TrashEntry[]>;
   _projectMetaSubject: BehaviorSubject<ProjectMeta | undefined>;
   _syncStateSubject: BehaviorSubject<DocumentSyncState>;
   _errorsSubject: Subject<string>;
@@ -79,6 +85,7 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
   const elementTagsSubject = new BehaviorSubject<ElementTag[]>([]);
   const customTagsSubject = new BehaviorSubject<TagDefinition[]>([]);
   const mediaTagsSubject = new BehaviorSubject<MediaTag[]>([]);
+  const trashSubject = new BehaviorSubject<TrashEntry[]>([]);
   const projectMetaSubject = new BehaviorSubject<ProjectMeta | undefined>(
     undefined
   );
@@ -97,6 +104,7 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
     _elementTagsSubject: elementTagsSubject,
     _customTagsSubject: customTagsSubject,
     _mediaTagsSubject: mediaTagsSubject,
+    _trashSubject: trashSubject,
     _projectMetaSubject: projectMetaSubject,
     _syncStateSubject: syncStateSubject,
     _errorsSubject: errorsSubject,
@@ -151,6 +159,12 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
       mediaTagsSubject.next(tags);
     }),
     updateMediaProjectTags: vi.fn(),
+    getTrash: vi.fn(() => trashSubject.getValue()),
+    updateTrash: vi.fn((change: TrashChange) => {
+      trashSubject.next(applyTrashChange(trashSubject.getValue(), change));
+      if (change.elements) elementsSubject.next(change.elements);
+      return Promise.resolve(true);
+    }),
     getCanvasContents: vi.fn(() => null),
     canvasContents$: vi.fn(() => EMPTY),
     applyCanvasEdit: vi.fn(),
@@ -183,6 +197,7 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
     customTags$: customTagsSubject.asObservable(),
     mediaTags$: mediaTagsSubject.asObservable(),
     mediaProjectTags$: new BehaviorSubject([]).asObservable(),
+    trash$: trashSubject.asObservable(),
     projectMeta$: projectMetaSubject.asObservable(),
     errors$: errorsSubject.asObservable(),
     lastConnectionError$: lastConnectionErrorSubject.asObservable(),
@@ -794,7 +809,8 @@ describe('ProjectStateService', () => {
         expect.objectContaining({ id: 'rel-2' }),
       ]);
 
-      // The pin pointing at the deleted element is unlinked but kept.
+      // The pin pointing at the deleted element is unlinked but kept, as an
+      // external edit so a canvas open in a tab picks it up.
       expect(mockSyncProvider.applyCanvasEdit).toHaveBeenCalledWith(
         'canvas-elem',
         {
@@ -805,7 +821,8 @@ describe('ProjectStateService', () => {
               relationshipId: undefined,
             }),
           ],
-        }
+        },
+        { external: true }
       );
     });
 
@@ -850,6 +867,463 @@ describe('ProjectStateService', () => {
       expect(mockSyncProvider.updateElements).toHaveBeenCalled();
       const calledElements = mockSyncProvider.updateElements.mock.calls[0][0];
       expect(calledElements[0].name).toBe('New Name');
+    });
+  });
+
+  describe('Trash', () => {
+    const el = (
+      id: string,
+      level: number,
+      parentId: string | null,
+      type: ElementType = ElementType.Folder
+    ): Element => ({
+      id,
+      name: id.toUpperCase(),
+      type,
+      parentId,
+      level,
+      order: 0,
+      expandable: type === ElementType.Folder,
+      version: 0,
+      metadata: {},
+    });
+
+    // folder > (doc, map), other
+    const tree = (): Element[] =>
+      [
+        el('folder', 0, null),
+        el('doc', 1, 'folder', ElementType.Item),
+        el('map', 1, 'folder', ElementType.Canvas),
+        el('other', 0, null, ElementType.Item),
+      ].map((e, order) => ({ ...e, order }));
+
+    beforeEach(async () => {
+      await service.loadProject('testuser', 'test-project');
+      mockSyncProvider._elementsSubject.next(tree());
+    });
+
+    it('moves a subtree out of the tree and into the Trash in one write', async () => {
+      const outcome = await service.moveToTrash('folder');
+
+      expect(outcome.status).toBe('moved');
+      const entry = outcome.status === 'moved' ? outcome.entry : undefined;
+      expect(entry?.elements.map(e => e.id)).toEqual(['folder', 'doc', 'map']);
+      expect(mockSyncProvider.updateTrash).toHaveBeenCalledTimes(1);
+      const change = mockSyncProvider.updateTrash.mock.calls[0][0];
+      expect(change.elements?.map(e => e.id)).toEqual(['other']);
+      expect(change.put).toEqual([entry]);
+      expect(service.elements().map(e => e.id)).toEqual(['other']);
+      expect(service.trashEntries().map(e => e.id)).toEqual(['folder']);
+      expect([...service.trashedElementIds()]).toEqual([
+        'folder',
+        'doc',
+        'map',
+      ]);
+    });
+
+    it('keeps relationships, canvas contents and pins while in the Trash', async () => {
+      service.pinElement('doc');
+
+      await service.moveToTrash('folder');
+
+      expect(mockSyncProvider.updateRelationships).not.toHaveBeenCalled();
+      expect(mockSyncProvider.deleteCanvas).not.toHaveBeenCalled();
+      expect(mockSyncProvider.applyCanvasEdit).not.toHaveBeenCalled();
+      expect(service.pinnedElementIds()).toEqual(['doc']);
+    });
+
+    it('closes the tabs of trashed elements', async () => {
+      const tabManager = TestBed.inject(TabManagerService);
+      tabManager.openDocument(service.elements()[1]);
+      tabManager.openDocument(service.elements()[3]);
+
+      await service.moveToTrash('folder');
+
+      expect(tabManager.openTabs().map(t => t.element?.id)).not.toContain(
+        'doc'
+      );
+      expect(tabManager.openTabs().map(t => t.element?.id)).toContain('other');
+    });
+
+    it('closes tabs when a collaborator moves an element to the Trash', () => {
+      const tabManager = TestBed.inject(TabManagerService);
+      tabManager.openDocument(service.elements()[3]);
+      const entry = {
+        id: 'other',
+        trashedAt: new Date().toISOString(),
+        elements: [tree()[3]],
+        parentId: null,
+        previousSiblingId: 'folder',
+        siblingIndex: 1,
+      };
+
+      mockSyncProvider._elementsSubject.next(tree().slice(0, 3));
+      mockSyncProvider._trashSubject.next([entry]);
+
+      expect(tabManager.openTabs().map(t => t.element?.id)).not.toContain(
+        'other'
+      );
+    });
+
+    it.each([
+      ['another window (local mirror)'],
+      ["a collaborator's single transaction (server)"],
+    ])('closes the tab when %s publishes the Trash before the elements', () => {
+      const tabManager = TestBed.inject(TabManagerService);
+      tabManager.openDocument(service.elements()[3]);
+      const entry = {
+        id: 'other',
+        trashedAt: new Date().toISOString(),
+        elements: [tree()[3]],
+        parentId: null,
+        previousSiblingId: 'folder',
+        siblingIndex: 1,
+      };
+
+      // Both providers publish the Trash first, while 'other' is still in
+      // the element list, then the list without it.
+      mockSyncProvider._trashSubject.next([entry]);
+      expect(tabManager.openTabs().map(t => t.element?.id)).toContain('other');
+      mockSyncProvider._elementsSubject.next(tree().slice(0, 3));
+
+      expect(tabManager.openTabs().map(t => t.element?.id)).not.toContain(
+        'other'
+      );
+    });
+
+    it('keeps a trashed folder expanded for when it comes back', async () => {
+      service.setExpanded('folder', true);
+
+      await service.moveToTrash('folder');
+      expect(service.isExpanded('folder')).toBe(true);
+
+      await service.restoreFromTrash('folder');
+      expect(service.isExpanded('folder')).toBe(true);
+    });
+
+    it('keeps a folder a collaborator trashed expanded when the Trash arrives first', () => {
+      service.setExpanded('folder', true);
+      const entry = {
+        id: 'folder',
+        trashedAt: new Date().toISOString(),
+        elements: tree().slice(0, 3),
+        parentId: null,
+        previousSiblingId: null,
+        siblingIndex: 0,
+      };
+
+      mockSyncProvider._trashSubject.next([entry]);
+      mockSyncProvider._elementsSubject.next(tree().slice(3));
+
+      expect(service.isExpanded('folder')).toBe(true);
+    });
+
+    it('restores an entry to the same place (Undo)', async () => {
+      await service.moveToTrash('doc');
+
+      const outcome = await service.restoreFromTrash('doc');
+
+      expect(outcome.status).toBe('restored');
+      const plan = outcome.status === 'restored' ? outcome.plan : undefined;
+      expect(plan?.movedToRoot).toBe(false);
+      expect(service.elements().map(e => e.id)).toEqual([
+        'folder',
+        'doc',
+        'map',
+        'other',
+      ]);
+      expect(service.trash()).toEqual([]);
+      const change = mockSyncProvider.updateTrash.mock.calls[1][0];
+      expect(change.remove).toEqual(['doc']);
+      expect(change.elements?.map(e => e.id)).toEqual([
+        'folder',
+        'doc',
+        'map',
+        'other',
+      ]);
+      expect(service.isExpanded('folder')).toBe(true);
+    });
+
+    it('restores to the project root when the parent is gone', async () => {
+      await service.moveToTrash('doc');
+      await service.moveToTrash('folder');
+      await service.deleteFromTrash(['folder']);
+
+      const outcome = await service.restoreFromTrash('doc');
+
+      expect(outcome).toMatchObject({
+        status: 'restored',
+        plan: { movedToRoot: true },
+      });
+      expect(service.elements().map(e => [e.id, e.level, e.parentId])).toEqual([
+        ['other', 0, null],
+        ['doc', 0, null],
+      ]);
+    });
+
+    it('drops an entry whose element is already back in the tree', async () => {
+      await service.moveToTrash('other');
+      mockSyncProvider._elementsSubject.next(tree());
+
+      expect(service.trashEntries()).toEqual([]);
+      expect(await service.restoreFromTrash('other')).toEqual({
+        status: 'nothing',
+      });
+      expect(mockSyncProvider.updateTrash).toHaveBeenLastCalledWith({
+        remove: ['other'],
+      });
+    });
+
+    it('returns nothing for unknown elements and entries', async () => {
+      expect(await service.moveToTrash('nope')).toEqual({ status: 'nothing' });
+      expect(await service.restoreFromTrash('nope')).toEqual({
+        status: 'nothing',
+      });
+      expect(mockSyncProvider.updateTrash).not.toHaveBeenCalled();
+    });
+
+    it('puts the element back when the move could not be stored', async () => {
+      mockSyncProvider.updateTrash.mockResolvedValueOnce(false);
+
+      expect(await service.moveToTrash('folder')).toEqual({ status: 'failed' });
+
+      expect(service.elements().map(e => e.id)).toEqual([
+        'folder',
+        'doc',
+        'map',
+        'other',
+      ]);
+    });
+
+    it('fails to move without a sync provider', async () => {
+      service.disconnectSync();
+      expect(await service.moveToTrash('folder')).toEqual({ status: 'failed' });
+    });
+
+    it('lists and restores an entry whose root came back without its contents', async () => {
+      await service.moveToTrash('folder');
+      // An older build writes the folder back, but not doc or map
+      mockSyncProvider._elementsSubject.next([tree()[0], tree()[3]]);
+
+      expect(service.trashEntries().map(e => e.id)).toEqual(['folder']);
+      const outcome = await service.restoreFromTrash('folder');
+
+      expect(outcome.status).toBe('restored');
+      expect(service.elements().map(e => [e.id, e.level, e.parentId])).toEqual([
+        ['folder', 0, null],
+        ['doc', 1, 'folder'],
+        ['map', 1, 'folder'],
+        ['other', 0, null],
+      ]);
+      expect(service.trashEntries()).toEqual([]);
+    });
+
+    it('hides the element again when the restore could not be stored', async () => {
+      await service.moveToTrash('folder');
+      mockSyncProvider.updateTrash.mockResolvedValueOnce(false);
+
+      expect(await service.restoreFromTrash('folder')).toEqual({
+        status: 'failed',
+      });
+
+      expect(service.elements().map(e => e.id)).toEqual(['other']);
+      expect(service.trashEntries().map(e => e.id)).toEqual(['folder']);
+    });
+
+    it('leaves a newer element list alone after a failed restore', async () => {
+      await service.moveToTrash('folder');
+      let finish: (stored: boolean) => void = () => undefined;
+      mockSyncProvider.updateTrash.mockReturnValueOnce(
+        new Promise<boolean>(resolve => {
+          finish = resolve;
+        })
+      );
+
+      const restore = service.restoreFromTrash('folder');
+      // The provider (or another change) publishes a newer list meanwhile
+      mockSyncProvider._elementsSubject.next([tree()[3], tree()[0]]);
+      finish(false);
+
+      expect(await restore).toEqual({ status: 'failed' });
+      expect(service.elements().map(e => e.id)).toEqual(['other', 'folder']);
+    });
+
+    it('exposes the loaded project as username/slug', () => {
+      expect(service.projectKey()).toBe('testuser/test-project');
+      expect(service.openProjectKey()).toBe('testuser/test-project');
+    });
+
+    it('reports no open project once it is left', () => {
+      const session = service.connectionSession();
+      service.disconnectSync();
+
+      expect(service.connectionSession()).toBeGreaterThan(session);
+      expect(service.projectKey()).toBe('testuser/test-project');
+      expect(service.openProjectKey()).toBeNull();
+    });
+
+    it('reports a restore that could not be stored and keeps the entry', async () => {
+      await service.moveToTrash('folder');
+      mockSyncProvider.updateTrash.mockResolvedValueOnce(false);
+
+      expect(await service.restoreFromTrash('folder')).toEqual({
+        status: 'failed',
+      });
+      expect(service.isExpanded('folder')).toBe(false);
+    });
+
+    it('reports a failed restore without a sync provider', async () => {
+      await service.moveToTrash('folder');
+      service.disconnectSync();
+
+      expect(await service.restoreFromTrash('folder')).toEqual({
+        status: 'failed',
+      });
+    });
+
+    it('keeps the links of an element another Trash entry still holds', async () => {
+      mockSyncProvider.getRelationships.mockReturnValue([
+        {
+          id: 'rel-1',
+          sourceElementId: 'other',
+          targetElementId: 'doc',
+          relationshipTypeId: 'friend',
+          createdAt: '',
+          updatedAt: '',
+        },
+      ]);
+      service.pinElement('doc');
+      await service.moveToTrash('folder');
+      // A stale write left doc in its own entry too
+      mockSyncProvider._trashSubject.next([
+        ...service.trash(),
+        {
+          id: 'doc',
+          trashedAt: new Date().toISOString(),
+          elements: [tree()[1]],
+          parentId: 'folder',
+          previousSiblingId: null,
+          siblingIndex: 0,
+        },
+      ]);
+
+      expect(await service.deleteFromTrash(['folder'])).toBe(true);
+
+      expect(mockSyncProvider.updateRelationships).not.toHaveBeenCalled();
+      expect(service.pinnedElementIds()).toEqual(['doc']);
+    });
+
+    it('keeps the links of an element a Trash entry holds when it is deleted at once', async () => {
+      mockSyncProvider.getRelationships.mockReturnValue([
+        {
+          id: 'rel-1',
+          sourceElementId: 'other',
+          targetElementId: 'doc',
+          relationshipTypeId: 'friend',
+          createdAt: '',
+          updatedAt: '',
+        },
+      ]);
+      await service.moveToTrash('folder');
+      // A stale write put doc back in the tree while the folder's entry
+      // still holds it.
+      mockSyncProvider._elementsSubject.next([
+        ...service.elements(),
+        { ...tree()[1], parentId: null, level: 0 },
+      ]);
+
+      service.deleteElement('doc');
+
+      expect(service.elements().map(e => e.id)).toEqual(['other']);
+      expect(mockSyncProvider.updateRelationships).not.toHaveBeenCalled();
+    });
+
+    it('cleans up references when an entry is deleted permanently', async () => {
+      mockSyncProvider.getRelationships.mockReturnValue([
+        {
+          id: 'rel-1',
+          sourceElementId: 'other',
+          targetElementId: 'doc',
+          relationshipTypeId: 'friend',
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 'rel-2',
+          sourceElementId: 'other',
+          targetElementId: 'other',
+          relationshipTypeId: 'friend',
+          createdAt: '',
+          updatedAt: '',
+        },
+      ]);
+      mockSyncProvider.listCanvasElementIds.mockReturnValue(['map']);
+      service.pinElement('doc');
+      service.pinElement('other');
+      service.setExpanded('folder', true);
+      await service.moveToTrash('folder');
+
+      expect(await service.deleteFromTrash(['folder'])).toBe(true);
+
+      expect(mockSyncProvider.updateTrash).toHaveBeenLastCalledWith({
+        remove: ['folder'],
+      });
+      expect(mockSyncProvider.updateRelationships).toHaveBeenCalledWith([
+        expect.objectContaining({ id: 'rel-2' }),
+      ]);
+      expect(mockSyncProvider.deleteCanvas).toHaveBeenCalledWith('map');
+      expect(service.pinnedElementIds()).toEqual(['other']);
+      expect(service.isExpanded('folder')).toBe(false);
+      expect(service.trash()).toEqual([]);
+    });
+
+    it('does not clean up when the Trash write fails', async () => {
+      mockSyncProvider.getRelationships.mockReturnValue([
+        {
+          id: 'rel-1',
+          sourceElementId: 'other',
+          targetElementId: 'doc',
+          relationshipTypeId: 'friend',
+          createdAt: '',
+          updatedAt: '',
+        },
+      ]);
+      mockSyncProvider.listCanvasElementIds.mockReturnValue(['map']);
+      service.pinElement('doc');
+      await service.moveToTrash('folder');
+      mockSyncProvider.updateTrash.mockResolvedValue(false);
+
+      expect(await service.emptyTrash()).toBe(false);
+
+      expect(mockSyncProvider.updateRelationships).not.toHaveBeenCalled();
+      expect(mockSyncProvider.deleteCanvas).not.toHaveBeenCalled();
+      expect(service.pinnedElementIds()).toEqual(['doc']);
+    });
+
+    it('does not delete without a sync provider', async () => {
+      await service.moveToTrash('folder');
+      service.disconnectSync();
+
+      expect(await service.deleteFromTrash(['folder'])).toBe(false);
+      expect(mockSyncProvider.updateRelationships).not.toHaveBeenCalled();
+    });
+
+    it('empties the Trash', async () => {
+      await service.moveToTrash('folder');
+      await service.moveToTrash('other');
+
+      expect(await service.emptyTrash()).toBe(true);
+
+      expect(mockSyncProvider.updateTrash).toHaveBeenLastCalledWith({
+        remove: expect.arrayContaining(['folder', 'other']) as string[],
+      });
+      expect(service.trash()).toEqual([]);
+      expect(service.elements()).toEqual([]);
+    });
+
+    it('does nothing for an empty selection', async () => {
+      expect(await service.deleteFromTrash(['nope'])).toBe(true);
+      expect(mockSyncProvider.updateTrash).not.toHaveBeenCalled();
     });
   });
 

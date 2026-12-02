@@ -1,0 +1,100 @@
+<div class="trash-tab" data-testid="trash-tab">
+  <header class="tab-header">
+    <div class="header-text">
+      <h2>
+        <mat-icon>delete</mat-icon> {{ 'project.trash.title' | transloco }}
+      </h2>
+      <p class="hint">{{ 'project.trash.hint' | transloco }}</p>
+    </div>
+    @if (projectState.canWrite() && entries().length > 0) {
+      <button
+        mat-stroked-button
+        class="empty-trash-button"
+        data-testid="trash-empty-button"
+        (click)="emptyTrash()">
+        <mat-icon>delete_forever</mat-icon>
+        {{ 'project.trash.emptyTrash' | transloco }}
+      </button>
+    }
+  </header>
+
+  @if (!projectState.canWrite()) {
+    <p class="read-only-note" data-testid="trash-read-only">
+      {{ 'project.trash.readOnly' | transloco }}
+    </p>
+  }
+
+  <ul class="trash-list" data-testid="trash-list">
+    @for (entry of entries(); track entry.id) {
+      <li class="trash-item" [attr.data-testid]="'trash-item-' + entry.id">
+        <div class="trash-item-icon">
+          <app-tree-node-icon
+            [isExpandable]="entry.elements[0].expandable"
+            [type]="entry.elements[0].type"
+            [schemaId]="entry.elements[0].schemaId"
+            [metadata]="entry.elements[0].metadata" />
+        </div>
+        <div class="trash-item-body">
+          <span class="trash-item-name" data-testid="trash-item-name">{{
+            entry.elements[0].name
+          }}</span>
+          <span class="trash-item-meta">
+            <span [matTooltip]="entry.trashedAt | date: 'medium'">
+              @if (entry.trashedBy) {
+                {{
+                  'project.trash.deletedAtBy'
+                    | transloco
+                      : {
+                          date: (entry.trashedAt | date: 'mediumDate'),
+                          user: entry.trashedBy,
+                        }
+                }}
+              } @else {
+                {{
+                  'project.trash.deletedAt'
+                    | transloco
+                      : { date: (entry.trashedAt | date: 'mediumDate') }
+                }}
+              }
+            </span>
+            @if (itemCount(entry) > 0) {
+              <span class="meta-dot">·</span>
+              <span data-testid="trash-item-count">{{
+                (itemCount(entry) === 1
+                  ? 'project.trash.itemCountOne'
+                  : 'project.trash.itemCount'
+                ) | transloco: { count: itemCount(entry) }
+              }}</span>
+            }
+          </span>
+        </div>
+        @if (projectState.canWrite()) {
+          <div class="trash-item-actions">
+            <button
+              mat-stroked-button
+              data-testid="trash-restore-button"
+              (click)="restore(entry)">
+              <mat-icon>restore_from_trash</mat-icon>
+              {{ 'project.trash.restore' | transloco }}
+            </button>
+            <button
+              mat-icon-button
+              appTooltipAriaLabel
+              data-testid="trash-delete-button"
+              [matTooltip]="'project.trash.deletePermanently' | transloco"
+              [attr.aria-label]="'project.trash.deletePermanently' | transloco"
+              (click)="deletePermanently(entry)">
+              <mat-icon>delete_forever</mat-icon>
+            </button>
+          </div>
+        }
+      </li>
+    } @empty {
+      <li class="empty-state" data-testid="trash-empty-state">
+        <mat-icon>delete_outline</mat-icon>
+        <h3>{{ 'project.trash.empty' | transloco }}</h3>
+        <p>{{ 'project.trash.emptyHint' | transloco }}</p>
+      </li>
+    }
+  </ul>
+</div>

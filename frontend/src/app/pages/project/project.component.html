@@ -129,6 +129,20 @@
                 }}</span>
               </button>
             }
+            @if (projectState.canWrite()) {
+              <button
+                type="button"
+                class="mobile-nav-item"
+                [class.selected-item]="isSystemTabSelected('trash')"
+                data-testid="mobile-trash-button"
+                (click)="onShowTrash(); toggleSidebar()"
+                [attr.aria-label]="'project.nav.trash' | transloco">
+                <mat-icon>delete</mat-icon>
+                <span class="nav-title">{{
+                  'project.nav.trash' | transloco
+                }}</span>
+              </button>
+            }
             @if (!publicContext.active()) {
               <button
                 type="button"
@@ -318,6 +332,18 @@
                       <mat-icon>history</mat-icon>
                     </button>
                   }
+                  @if (projectState.canWrite()) {
+                    <button
+                      mat-icon-button
+                      appTooltipAriaLabel
+                      (click)="onShowTrash()"
+                      [class.active]="isSystemTabSelected('trash')"
+                      [matTooltip]="'project.nav.trash' | transloco"
+                      data-testid="collapsed-trash-button"
+                      [attr.aria-label]="'project.nav.trash' | transloco">
+                      <mat-icon>delete</mat-icon>
+                    </button>
+                  }
                   @if (!publicContext.active()) {
                     <button
                       mat-icon-button
@@ -416,6 +442,20 @@
                       <mat-icon>history</mat-icon>
                       <span class="nav-title">{{
                         'project.nav.activity' | transloco
+                      }}</span>
+                    </button>
+                  }
+                  @if (projectState.canWrite()) {
+                    <button
+                      type="button"
+                      class="sidebar-nav-item"
+                      [class.selected-item]="isSystemTabSelected('trash')"
+                      data-testid="sidebar-trash-button"
+                      (click)="onShowTrash()"
+                      [attr.aria-label]="'project.nav.trash' | transloco">
+                      <mat-icon>delete</mat-icon>
+                      <span class="nav-title">{{
+                        'project.nav.trash' | transloco
                       }}</span>
                     </button>
                   }

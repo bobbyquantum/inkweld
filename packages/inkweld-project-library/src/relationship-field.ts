@@ -207,6 +207,8 @@ export interface RelationshipFieldLinkPlan<R extends FieldRelationshipRecord> {
  * - An id the field doesn't link yet gets a new relationship.
  * - A relationship whose target is no longer wanted is removed, as is one
  *   pointing at a deleted element and any duplicate link to the same target.
+ * - A link to an element in the Trash (`isTrashed`) is kept, since the field
+ *   can't show it: restoring the element brings the link back.
  * - Ids of elements that don't exist are skipped (validate first with
  *   {@link relationshipFieldLinkErrors} to report them instead).
  */
@@ -216,15 +218,19 @@ export function planRelationshipFieldLinks<R extends FieldRelationshipRecord>(op
   desiredIds: readonly string[];
   relationships: readonly R[];
   elementExists: (id: string) => boolean;
+  isTrashed?: (id: string) => boolean;
 }): RelationshipFieldLinkPlan<R> {
   const { sourceElementId, relationshipTypeId, relationships, elementExists } = options;
+  const isTrashed = options.isTrashed ?? (() => false);
   const desired = new Set(options.desiredIds.filter((id) => elementExists(id)));
 
   const kept = new Set<string>();
   const remove: R[] = [];
   for (const r of fieldRelationships(sourceElementId, relationshipTypeId, relationships)) {
-    if (desired.has(r.targetElementId) && !kept.has(r.targetElementId)) {
-      kept.add(r.targetElementId);
+    const target = r.targetElementId;
+    const wanted = desired.has(target) || (!elementExists(target) && isTrashed(target));
+    if (wanted && !kept.has(target)) {
+      kept.add(target);
     } else {
       remove.push(r);
     }

@@ -12,6 +12,7 @@ import {
 } from '@models/element-ref.model';
 import { createDefaultPublishStyles } from '@models/publish-style';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
+import { type TrashEntry } from '@models/trash';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { vi } from 'vitest';
 
@@ -47,6 +48,7 @@ describe('LocalElementSyncProvider', () => {
     customTags: ReturnType<typeof vi.fn>;
     mediaTags: ReturnType<typeof vi.fn>;
     mediaProjectTags: ReturnType<typeof vi.fn>;
+    trash: ReturnType<typeof vi.fn>;
     projectMeta: ReturnType<typeof vi.fn>;
     saveElements: ReturnType<typeof vi.fn>;
     savePublishPlans: ReturnType<typeof vi.fn>;
@@ -59,6 +61,7 @@ describe('LocalElementSyncProvider', () => {
     saveCustomTags: ReturnType<typeof vi.fn>;
     saveMediaTags: ReturnType<typeof vi.fn>;
     saveMediaProjectTags: ReturnType<typeof vi.fn>;
+    saveTrash: ReturnType<typeof vi.fn>;
     saveProjectMeta: ReturnType<typeof vi.fn>;
     closeConnection: ReturnType<typeof vi.fn>;
     _elementsSubject: BehaviorSubject<Element[]>;
@@ -192,6 +195,7 @@ describe('LocalElementSyncProvider', () => {
       customTags: vi.fn(() => customTagsSubject.getValue()),
       mediaTags: vi.fn(() => mediaTagsSubject.getValue()),
       mediaProjectTags: vi.fn(() => mediaProjectTagsSubject.getValue()),
+      trash: vi.fn(() => []),
       projectMeta: vi.fn(() => projectMetaSubject.getValue()),
       saveElements: vi.fn().mockResolvedValue(undefined),
       savePublishPlans: vi.fn().mockResolvedValue(undefined),
@@ -204,6 +208,7 @@ describe('LocalElementSyncProvider', () => {
       saveCustomTags: vi.fn().mockResolvedValue(undefined),
       saveMediaTags: vi.fn().mockResolvedValue(undefined),
       saveMediaProjectTags: vi.fn().mockResolvedValue(undefined),
+      saveTrash: vi.fn().mockResolvedValue(undefined),
       saveProjectMeta: vi.fn().mockResolvedValue(undefined),
       closeConnection: vi.fn().mockResolvedValue(undefined),
       _elementsSubject: elementsSubject,
@@ -992,6 +997,119 @@ describe('LocalElementSyncProvider', () => {
     });
   });
 
+  describe('Trash', () => {
+    const config = { username: 'testuser', slug: 'test-project' };
+    const entry: TrashEntry = {
+      id: mockElement.id,
+      trashedAt: '2026-01-01T00:00:00.000Z',
+      elements: [mockElement],
+      parentId: null,
+      previousSiblingId: null,
+      siblingIndex: 0,
+    };
+
+    it('publishes the Trash before the elements on connect', async () => {
+      const order: string[] = [];
+      provider.trash$.subscribe(() => order.push('trash'));
+      provider.elements$.subscribe(() => order.push('elements'));
+      order.length = 0;
+
+      await provider.connect(config);
+
+      expect(order.indexOf('trash')).toBeLessThan(order.indexOf('elements'));
+    });
+
+    it('applies the change locally, Trash first, then saves it', async () => {
+      await provider.connect(config);
+      const order: string[] = [];
+      provider.trash$.subscribe(() => order.push('trash'));
+      provider.elements$.subscribe(() => order.push('elements'));
+      order.length = 0;
+
+      const saved = provider.updateTrash({ elements: [], put: [entry] });
+
+      expect(order).toEqual(['trash', 'elements']);
+      await expect(saved).resolves.toBe(true);
+      expect(provider.getTrash()).toEqual([entry]);
+      expect(provider.getElements()).toEqual([]);
+      expect(mockOfflineElementsService.saveTrash).toHaveBeenCalledWith(
+        'testuser',
+        'test-project',
+        { elements: [], put: [entry] }
+      );
+    });
+
+    it('does nothing when not connected', async () => {
+      await expect(provider.updateTrash({ remove: ['x'] })).resolves.toBe(
+        false
+      );
+      expect(mockOfflineElementsService.saveTrash).not.toHaveBeenCalled();
+      expect(mockLoggerService.warn).toHaveBeenCalledWith(
+        'OfflineSync',
+        'Cannot update trash - not connected'
+      );
+    });
+
+    it('reports a failed save and puts the previous state back', async () => {
+      await provider.connect(config);
+      provider.updateElements([mockElement]);
+      mockOfflineElementsService.saveTrash.mockRejectedValueOnce(
+        new Error('Save failed')
+      );
+
+      const saved = provider.updateTrash({ elements: [], put: [entry] });
+      expect(provider.getTrash()).toEqual([entry]);
+      expect(provider.getElements()).toEqual([]);
+
+      await expect(saved).resolves.toBe(false);
+      expect(mockLoggerService.error).toHaveBeenCalledWith(
+        'OfflineSync',
+        'Failed to save trash',
+        expect.any(Error)
+      );
+      expect(provider.getTrash()).toEqual([]);
+      expect(provider.getElements()).toEqual([mockElement]);
+    });
+
+    it('does not roll back into another project after a switch', async () => {
+      await provider.connect(config);
+      provider.updateElements([mockElement]);
+      let rejectSave: (error: Error) => void = () => undefined;
+      mockOfflineElementsService.saveTrash.mockReturnValueOnce(
+        new Promise<void>((_resolve, reject) => {
+          rejectSave = reject;
+        })
+      );
+
+      const saved = provider.updateTrash({ elements: [], put: [entry] });
+      await provider.connect({ username: 'testuser', slug: 'other' });
+      const otherTrash = provider.getTrash();
+      const otherElements = provider.getElements();
+      rejectSave(new Error('Save failed'));
+
+      await expect(saved).resolves.toBe(false);
+      expect(provider.getTrash()).toBe(otherTrash);
+      expect(provider.getElements()).toBe(otherElements);
+    });
+
+    it('leaves the element list alone when a failed save did not change it', async () => {
+      await provider.connect(config);
+      provider.updateElements([mockElement]);
+      const elementsEmitted: Element[][] = [];
+      provider.elements$.subscribe(e => elementsEmitted.push(e));
+      elementsEmitted.length = 0;
+      mockOfflineElementsService.saveTrash.mockRejectedValueOnce(
+        new Error('Save failed')
+      );
+
+      await expect(provider.updateTrash({ remove: ['x'] })).resolves.toBe(
+        false
+      );
+
+      expect(elementsEmitted).toEqual([]);
+    });
+  });
+
   describe('pinnedElementIds in projectMeta', () => {
     const localConfig = { username: 'testuser', slug: 'test-project' };
 
@@ -1047,6 +1165,7 @@ describe('LocalElementSyncProvider republishing outside changes', () => {
   let provider: LocalElementSyncProvider;
   let elements: WritableSignal<Element[]>;
   let projectMeta: WritableSignal<ProjectMeta | undefined>;
+  let trash: WritableSignal<TrashEntry[]>;
 
   const config = { username: 'testuser', slug: 'test-project' };
 
@@ -1067,6 +1186,7 @@ describe('LocalElementSyncProvider republishing outside changes', () => {
 
     elements = signal<Element[]>([]);
     projectMeta = signal<ProjectMeta | undefined>(undefined);
+    trash = signal<TrashEntry[]>([]);
 
     // Real signals, unlike the outer suite's plain stubs: the mirror is an
     // effect, so it only tracks something that actually notifies.
@@ -1084,6 +1204,7 @@ describe('LocalElementSyncProvider republishing outside changes', () => {
       customTags: signal([]),
       mediaTags: signal([]),
       mediaProjectTags: signal([]),
+      trash,
       saveElements: vi.fn().mockResolvedValue(undefined),
       savePublishPlans: vi.fn().mockResolvedValue(undefined),
       saveRelationships: vi.fn().mockResolvedValue(undefined),
@@ -1094,6 +1215,7 @@ describe('LocalElementSyncProvider republishing outside changes', () => {
       saveCustomTags: vi.fn().mockResolvedValue(undefined),
       saveMediaTags: vi.fn().mockResolvedValue(undefined),
       saveMediaProjectTags: vi.fn().mockResolvedValue(undefined),
+      saveTrash: vi.fn().mockResolvedValue(undefined),
       saveProjectMeta: vi.fn().mockResolvedValue(undefined),
       closeConnection: vi.fn().mockResolvedValue(undefined),
     };
@@ -1162,6 +1284,31 @@ describe('LocalElementSyncProvider republishing outside changes', () => {
     TestBed.flushEffects();
 
     expect(seen).toHaveLength(emissionsAfterSubscribe + 1);
+  });
+
+  it('publishes a move to the Trash made in another window, Trash first', () => {
+    elements.set([otherWindowElement]);
+    TestBed.flushEffects();
+    const order: string[] = [];
+    provider.trash$.subscribe(() => order.push('trash'));
+    provider.elements$.subscribe(() => order.push('elements'));
+    order.length = 0;
+
+    trash.set([
+      {
+        id: otherWindowElement.id,
+        trashedAt: '2026-01-01T00:00:00.000Z',
+        elements: [otherWindowElement],
+        parentId: null,
+        previousSiblingId: null,
+        siblingIndex: 0,
+      },
+    ]);
+    elements.set([]);
+    TestBed.flushEffects();
+
+    expect(order).toEqual(['trash', 'elements']);
+    expect(provider.getElements()).toEqual([]);
   });
 
   it('stops republishing once disconnected', () => {

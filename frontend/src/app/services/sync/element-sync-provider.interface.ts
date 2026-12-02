@@ -14,6 +14,7 @@ import {
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
+import { type TrashChange, type TrashEntry } from '@models/trash';
 import { type Observable } from 'rxjs';
 
 import { type DocumentSyncState } from '../../models/document-sync-state';
@@ -411,6 +412,31 @@ export interface IElementSyncProvider {
    * @param tags The new media project tags array
    */
   updateMediaProjectTags(tags: MediaProjectTag[]): void;
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // Trash (deleted subtrees that can still be restored)
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Get the entries in the project Trash, newest first.
+   * Returns an empty array if not connected.
+   */
+  getTrash(): TrashEntry[];
+
+  /** Observable stream of the Trash entries, newest first. */
+  trash$: Observable<TrashEntry[]>;
+
+  /**
+   * Add or drop Trash entries, replacing the element list in the same write
+   * when `change.elements` is given. Entries are stored one per key, so two
+   * writers trashing different elements at once both keep theirs.
+   *
+   * Applied optimistically; resolves to whether the write was stored (false
+   * when not connected or the save failed, in which case the optimistic
+   * state is rolled back). Callers with irreversible follow-up work, such as
+   * deleting from the Trash for good, wait for it.
+   */
+  updateTrash(change: TrashChange): Promise<boolean>;
 
   // ─────────────────────────────────────────────────────────────────────────────
   // Project Metadata (name, description, cover - synced via Yjs for offline-first)
