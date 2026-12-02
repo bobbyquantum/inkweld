@@ -10,7 +10,7 @@ sidebar_position: 2
 Inkweld uses a ProseMirror-based editor with a focused set of keyboard shortcuts for common formatting tasks, plus a few shortcuts that work anywhere in the app.
 
 :::tip[Shortcut sheet]
-Press `Ctrl/Cmd + /` (works anywhere, even while typing) or `?` (only when you aren't typing in a text field or the editor) to open the keyboard shortcut sheet. It lists the app-wide shortcuts and the editor's formatting, block, insert and undo/redo shortcuts with the keys for your platform, grouped by area, and you can filter it. The list editing, table and element reference keys below are only on this page. The sheet is also in the account menu under **Keyboard shortcuts**, and in the command palette.
+Press `Ctrl/Cmd + /` (works anywhere, even while typing) or `?` (only when you aren't typing in a text field or the editor, and no dialog or tour card is open) to open the keyboard shortcut sheet. It lists the app-wide shortcuts and the editor's formatting, block, insert and undo/redo shortcuts with the keys for your platform, grouped by area, and you can filter it. The list editing, table and element reference keys below are only on this page. The sheet is also in the account menu under **Keyboard shortcuts**, and in the command palette.
 :::
 
 ## Text Formatting
@@ -90,7 +90,7 @@ See [Comments](../collaboration/comments).
 | Find in document        | `Ctrl + F`                       | `Cmd + F`                      |
 | Keyboard shortcut sheet | `?` or `Ctrl + /`                | `?` or `Cmd + /`               |
 
-`Ctrl/Cmd + K` opens the command palette everywhere except in the editor, where it inserts a link. `Ctrl/Cmd + Shift + P` opens the palette from anywhere, the editor included. `?` opens the shortcut sheet only when you aren't typing; `Ctrl/Cmd + /` works anywhere. See [Quick Open and the command palette](../organizing/quick-open).
+`Ctrl/Cmd + K` opens the command palette everywhere except in the editor, where it inserts a link. `Ctrl/Cmd + Shift + P` opens the palette from anywhere, the editor included. `?` opens the shortcut sheet only when you aren't typing and no dialog or tour card is open; `Ctrl/Cmd + /` works anywhere. See [Quick Open and the command palette](../organizing/quick-open).
 
 ## Element References
 
