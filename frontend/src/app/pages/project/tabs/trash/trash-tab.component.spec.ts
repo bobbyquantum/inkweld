@@ -61,6 +61,7 @@ describe('TrashTabComponent', () => {
   let projectState: {
     project: typeof project;
     trashEntries: typeof entries;
+    elements: ReturnType<typeof signal<Element[]>>;
     canWrite: typeof canWrite;
     restoreFromTrash: ReturnType<typeof vi.fn>;
     deleteFromTrash: ReturnType<typeof vi.fn>;
@@ -86,6 +87,7 @@ describe('TrashTabComponent', () => {
     projectState = {
       project,
       trashEntries: entries,
+      elements: signal<Element[]>([]),
       canWrite,
       restoreFromTrash: vi.fn().mockResolvedValue({ status: 'nothing' }),
       deleteFromTrash: vi.fn().mockResolvedValue(true),
@@ -137,6 +139,18 @@ describe('TrashTabComponent', () => {
     expect(query('trash-item-count')!.textContent?.trim()).toBe(
       '1 item inside'
     );
+  });
+
+  it('counts only what is still missing when the folder came back without it', () => {
+    // An older build wrote the folder and one of its documents back
+    projectState.elements.set(folderEntry.elements.slice(0, 2));
+    fixture.detectChanges();
+
+    expect(
+      query('trash-item-folder')!
+        .querySelector('[data-testid="trash-item-count"]')!
+        .textContent?.trim()
+    ).toBe('1 item inside');
   });
 
   it('shows an empty state without the Empty Trash button', () => {

@@ -90,6 +90,12 @@ import {
   type RestorePlan,
 } from './trash-planner';
 
+/** What {@link ProjectStateService.moveToTrash} did. */
+export type MoveToTrashOutcome =
+  | { status: 'moved'; entry: TrashEntry }
+  | { status: 'failed' }
+  | { status: 'nothing' };
+
 /** What {@link ProjectStateService.restoreFromTrash} did. */
 export type RestoreOutcome =
   | { status: 'restored'; plan: RestorePlan }
@@ -224,12 +230,17 @@ export class ProjectStateService implements OnDestroy {
   readonly trashedElementIds = computed(() => trashedElementIds(this.trash()));
 
   /**
-   * The Trash as the Trash page lists it: an entry whose root is back in the
-   * tree (a collaborator on an older build wrote the tree back) is left out.
+   * The Trash as the Trash page lists it: the entries that still hold
+   * something missing from the tree. An entry whose elements are all back
+   * (a collaborator on an older build wrote the tree back) is left out; one
+   * whose root came back without some of its contents stays, so they can
+   * still be restored.
    */
   readonly trashEntries = computed(() => {
     const liveIds = new Set(this.elements().map(e => e.id));
-    return this.trash().filter(entry => !liveIds.has(entry.id));
+    return this.trash().filter(entry =>
+      entry.elements.some(e => !liveIds.has(e.id))
+    );
   });
 
   readonly isLoading = signal<boolean>(false);
@@ -1182,23 +1193,37 @@ export class ProjectStateService implements OnDestroy {
    * documents, relationships, canvas links, tags and pins stay as they are,
    * hidden with the element, so {@link restoreFromTrash} brings it all back.
    *
-   * @returns The Trash entry, or undefined when the element is not in the tree.
+   * Applied at once in one write; resolves once the write is stored. When
+   * it can't be, the element is put back in the tree.
+   *
+   * @returns `moved` with the Trash entry, `failed` when the write was not
+   * stored, or `nothing` when the element is not in the tree.
    */
-  moveToTrash(elementId: string): TrashEntry | undefined {
+  async moveToTrash(elementId: string): Promise<MoveToTrashOutcome> {
     const provider = this.syncProvider;
     if (!provider) {
       this.logger.warn('ProjectState', 'Cannot trash - no sync provider');
-      return undefined;
+      return { status: 'failed' };
     }
-    const plan = planMoveToTrash(this.elements(), elementId, {
+    const previous = this.elements();
+    const plan = planMoveToTrash(previous, elementId, {
       trashedAt: new Date().toISOString(),
       trashedBy: this.unifiedUserService.currentUser()?.username,
     });
-    if (!plan) return undefined;
+    if (!plan) return { status: 'nothing' };
 
     this.elements.set(plan.elements);
-    void provider.updateTrash({ elements: plan.elements, put: [plan.entry] });
-    return plan.entry;
+    const stored = await provider.updateTrash({
+      elements: plan.elements,
+      put: [plan.entry],
+    });
+    if (!stored) {
+      // Undo the optimistic hide, unless something newer replaced it (the
+      // provider's own rollback, or a later change).
+      if (this.elements() === plan.elements) this.elements.set(previous);
+      return { status: 'failed' };
+    }
+    return { status: 'moved', entry: plan.entry };
   }
 
   /**

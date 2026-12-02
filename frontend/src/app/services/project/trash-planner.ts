@@ -107,15 +107,17 @@ export function planMoveToTrash(
  * older build wrote the list back) are not added twice. What the entry held
  * under such an element goes back under it where it now is, after its
  * current children, so every element's parent, level and position in the
- * list agree. Null when the root is already in the list.
+ * list agree. That includes the root: when it came back without some of its
+ * contents, only those are restored, under it. Null when nothing is missing.
  */
 export function planRestore(
   elements: readonly Element[],
   entry: TrashEntry
 ): RestorePlan | null {
   const liveIds = new Set(elements.map(e => e.id));
-  if (liveIds.has(entry.id)) return null;
+  if (entry.elements.every(e => liveIds.has(e.id))) return null;
   const [root] = entry.elements;
+  if (liveIds.has(root.id)) return restoreMissingContents(elements, entry);
 
   const parentIndex =
     entry.parentId === null
@@ -150,6 +152,25 @@ export function planRestore(
     elements: next,
     root: next.find(e => e.id === root.id) ?? next[insertAt],
     movedToRoot,
+  };
+}
+
+/** Restore the parts of an entry whose root is already back in the tree. */
+function restoreMissingContents(
+  elements: readonly Element[],
+  entry: TrashEntry
+): RestorePlan {
+  const liveIds = new Set(elements.map(e => e.id));
+  let next = [...elements];
+  // The root is live, so everything missing has a live ancestor.
+  for (const run of splitByLiveAncestor(entry, liveIds)) {
+    if (run.anchor) next = insertUnderLiveAnchor(next, run.anchor.id, run);
+  }
+  next = withOrder(next);
+  return {
+    elements: next,
+    root: next.find(e => e.id === entry.id) ?? next[0],
+    movedToRoot: false,
   };
 }
 

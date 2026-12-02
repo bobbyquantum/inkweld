@@ -266,7 +266,26 @@ describe('trash-planner', () => {
       expectConsistent(planRestore(trashed.elements, trashed.entry)!.elements);
     });
 
-    it('returns null when the root is already in the tree', () => {
+    it('restores only what is missing when the root came back without it', () => {
+      const trashed = planMoveToTrash(project, 'a', META)!;
+      // An older build wrote a and b back, but not c (under b) or d
+      const changed = tree(['a', 0], ['b', 1], ['e', 0]);
+
+      const restored = planRestore(changed, trashed.entry)!;
+
+      expect(shape(restored.elements)).toEqual([
+        ['a', 0],
+        ['b', 1],
+        ['c', 2],
+        ['d', 1],
+        ['e', 0],
+      ]);
+      expectConsistent(restored.elements);
+      expect(restored.root.id).toBe('a');
+      expect(restored.movedToRoot).toBe(false);
+    });
+
+    it('returns null when everything is already in the tree', () => {
       const trashed = planMoveToTrash(project, 'b', META)!;
       expect(planRestore(project, trashed.entry)).toBeNull();
     });

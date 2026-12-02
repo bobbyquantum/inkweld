@@ -1,5 +1,10 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+} from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -44,9 +49,19 @@ export class TrashTabComponent {
 
   protected readonly entries = this.projectState.trashEntries;
 
-  /** Number of elements inside a trashed subtree (its root excluded). */
+  private readonly liveIds = computed(
+    () => new Set(this.projectState.elements().map(e => e.id))
+  );
+
+  /**
+   * Number of elements inside a trashed subtree that are still in the Trash
+   * (its root excluded). When an older build put the root back without some
+   * of its contents, that is what is left to restore.
+   */
   protected itemCount(entry: TrashEntry): number {
-    return entry.elements.length - 1;
+    const live = this.liveIds();
+    const missing = entry.elements.filter(e => !live.has(e.id)).length;
+    return live.has(entry.id) ? missing : missing - 1;
   }
 
   protected async restore(entry: TrashEntry): Promise<void> {

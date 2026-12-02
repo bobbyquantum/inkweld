@@ -818,9 +818,20 @@ export class ProjectTreeComponent implements OnDestroy {
    * since nothing is lost; deleting for good is done from the Trash page.
    * @param node The node to move to the Trash.
    */
-  public onDelete(node: ProjectElement): void {
-    const entry = this.projectStateService.moveToTrash(node.id);
-    if (!entry) return;
+  public async onDelete(node: ProjectElement): Promise<void> {
+    const outcome = await this.projectStateService.moveToTrash(node.id);
+    if (outcome.status === 'failed') {
+      this.snackBar.open(
+        this.transloco.translate('project.trash.moveFailed', {
+          name: node.name,
+        }),
+        this.transloco.translate('close'),
+        { duration: TRASH_UNDO_DURATION_MS }
+      );
+      return;
+    }
+    if (outcome.status !== 'moved') return;
+    const entry = outcome.entry;
 
     const ref = this.snackBar.open(
       this.transloco.translate('project.trash.movedToTrash', {

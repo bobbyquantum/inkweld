@@ -227,6 +227,7 @@
   "trash": {
     "title": "Trash",
     "movedToTrash": "“{{name}}” moved to Trash",
+    "moveFailed": "Couldn’t move “{{name}}” to the Trash. Nothing was deleted; try again.",
     "undo": "Undo",
     "restored": "“{{name}}” restored",
     "restoredToRoot": "“{{name}}” restored to the top of the project, as the folder it was in is gone",

@@ -127,7 +127,9 @@ describe('ProjectTreeComponent', () => {
       toggleExpanded: vi.fn(),
       moveElement: vi.fn().mockResolvedValue(undefined),
       renameElement: vi.fn().mockResolvedValue(undefined),
-      moveToTrash: vi.fn((id: string) => ({ id })),
+      moveToTrash: vi.fn((id: string) =>
+        Promise.resolve({ status: 'moved', entry: { id } })
+      ),
       restoreFromTrash: vi.fn().mockResolvedValue({ status: 'restored' }),
       closeTabByElementId: vi.fn(),
       getValidDropLevels: vi
@@ -785,8 +787,8 @@ describe('ProjectTreeComponent', () => {
       } as MatSnackBarRef<TextOnlySnackBar>);
     });
 
-    it('moves the element to the Trash without asking', () => {
-      component.onDelete(mockDto);
+    it('moves the element to the Trash without asking', async () => {
+      await component.onDelete(mockDto);
 
       expect(projectStateService.moveToTrash).toHaveBeenCalledWith(mockDto.id);
       expect(
@@ -799,8 +801,8 @@ describe('ProjectTreeComponent', () => {
       );
     });
 
-    it('restores the element when Undo is clicked', () => {
-      component.onDelete(mockDto);
+    it('restores the element when Undo is clicked', async () => {
+      await component.onDelete(mockDto);
       expect(projectStateService.restoreFromTrash).not.toHaveBeenCalled();
 
       undo.next();
@@ -814,7 +816,7 @@ describe('ProjectTreeComponent', () => {
       projectStateService.restoreFromTrash.mockResolvedValue({
         status: 'failed',
       });
-      component.onDelete(mockDto);
+      await component.onDelete(mockDto);
 
       undo.next();
       await vi.waitFor(() => {
@@ -827,7 +829,7 @@ describe('ProjectTreeComponent', () => {
     });
 
     it('says nothing more when Undo worked', async () => {
-      component.onDelete(mockDto);
+      await component.onDelete(mockDto);
 
       undo.next();
       await Promise.resolve();
@@ -836,12 +838,25 @@ describe('ProjectTreeComponent', () => {
       expect(snackBar.open).toHaveBeenCalledTimes(1);
     });
 
-    it('shows nothing when the element is no longer in the tree', () => {
-      projectStateService.moveToTrash.mockReturnValue(undefined);
+    it('shows nothing when the element is no longer in the tree', async () => {
+      projectStateService.moveToTrash.mockResolvedValue({ status: 'nothing' });
 
-      component.onDelete(mockDto);
+      await component.onDelete(mockDto);
 
       expect(snackBar.open).not.toHaveBeenCalled();
+    });
+
+    it('says so, without Undo, when the move could not be stored', async () => {
+      projectStateService.moveToTrash.mockResolvedValue({ status: 'failed' });
+
+      await component.onDelete(mockDto);
+
+      expect(snackBar.open).toHaveBeenCalledTimes(1);
+      const [message, action] = vi.mocked(snackBar.open).mock.calls[0];
+      expect(message).toBe(
+        `Couldn’t move “${mockDto.name}” to the Trash. Nothing was deleted; try again.`
+      );
+      expect(action).toBe('Close');
     });
   });
 
