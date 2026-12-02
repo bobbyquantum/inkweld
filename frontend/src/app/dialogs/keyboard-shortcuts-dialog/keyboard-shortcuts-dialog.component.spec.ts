@@ -1,7 +1,10 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialogRef } from '@angular/material/dialog';
-import { EDITOR_SHORTCUTS } from '@components/editor-shortcuts/editor-shortcut-definitions';
+import {
+  EDITOR_DISPLAY_ONLY_SHORTCUTS,
+  EDITOR_SHORTCUTS,
+} from '@components/editor-shortcuts/editor-shortcut-definitions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -44,7 +47,13 @@ describe('KeyboardShortcutsDialogComponent', () => {
     const rows = element().querySelectorAll(
       '[data-testid^="keyboard-shortcut-"]'
     );
-    expect(rows).toHaveLength(EDITOR_SHORTCUTS.length + 1);
+    expect(rows).toHaveLength(
+      EDITOR_SHORTCUTS.length + EDITOR_DISPLAY_ONLY_SHORTCUTS.length + 1
+    );
+    expect(
+      element().querySelector('[data-testid="keyboard-shortcut-editor.undo"]')
+        ?.textContent
+    ).toContain('Undo');
     expect(
       element().querySelector('[data-testid="keyboard-shortcut-editor.bold"]')
         ?.textContent

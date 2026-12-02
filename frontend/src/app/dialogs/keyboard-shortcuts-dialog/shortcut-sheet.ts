@@ -1,4 +1,6 @@
 import {
+  displayOnlyShortcutKey,
+  type EditorDisplayOnlyShortcut,
   type EditorShortcutDefinition,
   editorShortcutLabelKey,
 } from '@components/editor-shortcuts/editor-shortcut-definitions';
@@ -27,10 +29,11 @@ export interface ShortcutSheetGroup {
 }
 
 /**
- * Build the keyboard shortcut sheet from the two places shortcuts are
- * defined: the editor shortcut definitions (which the editor keymap is built
- * from) and the shortcuts of registered commands. Nothing is listed by hand,
- * so the sheet always shows what is bound.
+ * Build the keyboard shortcut sheet from the places shortcuts are defined:
+ * the editor shortcut definitions (which the editor keymap is built from),
+ * the display-only editor shortcuts ngx-editor binds (undo, redo; shown with
+ * this platform's key) and the shortcuts of registered commands. Nothing is
+ * listed by hand, so the sheet always shows what is bound.
  *
  * A command shortcut that is only displayed (`shortcutBinding: 'display'`)
  * because the editor binds it is left out, so it isn't listed twice. Groups
@@ -38,7 +41,9 @@ export interface ShortcutSheetGroup {
  */
 export function buildShortcutSheet(
   editorShortcuts: readonly EditorShortcutDefinition[],
-  commands: readonly AppCommand[]
+  commands: readonly AppCommand[],
+  displayOnly: readonly EditorDisplayOnlyShortcut[] = [],
+  isMac = false
 ): ShortcutSheetGroup[] {
   const editorKeys = new Set(editorShortcuts.map(s => s.key));
   const entries = new Map<ShortcutGroupId, ShortcutSheetEntry[]>();
@@ -65,6 +70,14 @@ export function buildShortcutSheet(
       id: `editor.${shortcut.id}`,
       labelKey: editorShortcutLabelKey(shortcut.id),
       keys: [shortcut.key],
+    });
+  }
+
+  for (const shortcut of displayOnly) {
+    add(shortcut.group, {
+      id: `editor.${shortcut.id}`,
+      labelKey: editorShortcutLabelKey(shortcut.id),
+      keys: [displayOnlyShortcutKey(shortcut, isMac)],
     });
   }
 

@@ -47,6 +47,7 @@
       "formatting": "Editor: text formatting",
       "blocks": "Editor: headings & blocks",
       "insert": "Editor: insert",
+      "history": "Editor: undo & redo",
       "help": "Help"
     },
     "openPalette": "Show all commands",

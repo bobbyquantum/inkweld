@@ -174,6 +174,17 @@ describe('QuickOpenService', () => {
       expect(setMode).toHaveBeenCalledWith('commands');
     });
 
+    it('should open in the latest mode requested while the dialog is still loading', async () => {
+      const first = service.open('files');
+      const second = service.open('commands');
+      await Promise.all([first, second]);
+      expect(mockDialog.open).toHaveBeenCalledTimes(1);
+      expect(mockDialog.open).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ data: { mode: 'commands' } })
+      );
+    });
+
     it('should close dialog', async () => {
       await service.open();
       service.close();

@@ -73,7 +73,7 @@ You can also type `>` at the start of the Quick Open search; delete it to go bac
 
 ## Keyboard Shortcut Sheet
 
-Press `?` (when you aren't typing in a text field) or `Ctrl/Cmd + /` to see every keyboard shortcut, grouped and shown with the keys for your platform. The sheet is also in the account menu (**Keyboard shortcuts**) and in the command palette. See [Keyboard Shortcuts](../writing/keyboard-shortcuts).
+Press `Ctrl/Cmd + /` (works anywhere) or `?` (only when you aren't typing in a text field or the editor) to see the keyboard shortcuts, grouped and shown with the keys for your platform. The sheet is also in the account menu (**Keyboard shortcuts**) and in the command palette. See [Keyboard Shortcuts](../writing/keyboard-shortcuts).
 
 ## Tips
 

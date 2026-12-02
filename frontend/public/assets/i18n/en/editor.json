@@ -209,6 +209,8 @@
     "insertLink": "Insert link",
     "insertImage": "Insert image",
     "addComment": "Comment on selection",
-    "findInDocument": "Find in document"
+    "findInDocument": "Find in document",
+    "undo": "Undo",
+    "redo": "Redo"
   }
 }

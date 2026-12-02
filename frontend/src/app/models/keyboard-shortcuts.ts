@@ -13,6 +13,7 @@ export const SHORTCUT_GROUPS = [
   'formatting',
   'blocks',
   'insert',
+  'history',
   'help',
 ] as const;
 

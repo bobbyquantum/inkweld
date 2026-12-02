@@ -10,7 +10,10 @@ import { MatDialogModule } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { EDITOR_SHORTCUTS } from '@components/editor-shortcuts/editor-shortcut-definitions';
+import {
+  EDITOR_DISPLAY_ONLY_SHORTCUTS,
+  EDITOR_SHORTCUTS,
+} from '@components/editor-shortcuts/editor-shortcut-definitions';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { formatShortcutText } from '@utils/keyboard-shortcut';
 
@@ -43,7 +46,12 @@ export class KeyboardShortcutsDialogComponent {
   readonly filter = signal('');
 
   private readonly groups = computed<ShortcutSheetGroup[]>(() =>
-    buildShortcutSheet(EDITOR_SHORTCUTS, this.registry.commands())
+    buildShortcutSheet(
+      EDITOR_SHORTCUTS,
+      this.registry.commands(),
+      EDITOR_DISPLAY_ONLY_SHORTCUTS,
+      this.registry.isMac
+    )
   );
 
   /** Groups with only the entries matching the filter; empty groups dropped. */

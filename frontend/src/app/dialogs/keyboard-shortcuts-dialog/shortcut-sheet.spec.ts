@@ -1,4 +1,7 @@
-import { EDITOR_SHORTCUTS } from '@components/editor-shortcuts/editor-shortcut-definitions';
+import {
+  EDITOR_DISPLAY_ONLY_SHORTCUTS,
+  EDITOR_SHORTCUTS,
+} from '@components/editor-shortcuts/editor-shortcut-definitions';
 import { SHORTCUT_GROUPS } from '@models/keyboard-shortcuts';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -84,5 +87,26 @@ describe('buildShortcutSheet', () => {
     expect(ids).toEqual(expected);
     expect(ids).not.toContain('view');
     expect(sheet[0].titleKey).toBe('app.commands.categories.general');
+  });
+
+  it('lists undo and redo with the platform key', () => {
+    const keysFor = (isMac: boolean) => {
+      const history = buildShortcutSheet(
+        EDITOR_SHORTCUTS,
+        commands,
+        EDITOR_DISPLAY_ONLY_SHORTCUTS,
+        isMac
+      ).find(g => g.id === 'history')!;
+      return history.entries.map(e => [e.id, e.keys[0]]);
+    };
+    expect(keysFor(false)).toEqual([
+      ['editor.undo', 'Mod-z'],
+      ['editor.redo', 'Mod-y'],
+    ]);
+    expect(keysFor(true)).toEqual([
+      ['editor.undo', 'Mod-z'],
+      ['editor.redo', 'Mod-Shift-z'],
+    ]);
+    expect(sheet.find(g => g.id === 'history')).toBeUndefined();
   });
 });

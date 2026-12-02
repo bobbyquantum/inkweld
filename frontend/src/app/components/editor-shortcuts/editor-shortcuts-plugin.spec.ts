@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import editorEn from '../../../../public/assets/i18n/en/editor.json';
 import {
+  displayOnlyShortcutKey,
+  EDITOR_DISPLAY_ONLY_SHORTCUTS,
   EDITOR_SHORTCUT_KEYS,
   EDITOR_SHORTCUTS,
   editorShortcutLabelKey,
@@ -304,7 +306,21 @@ describe('buildEditorKeyBindings', () => {
       onInsertImage: vi.fn(),
       onAddComment: vi.fn(),
     });
-    expect(new Set(Object.keys(bindings))).toEqual(EDITOR_SHORTCUT_KEYS);
+    expect(new Set(Object.keys(bindings))).toEqual(
+      new Set(EDITOR_SHORTCUTS.map(s => s.key))
+    );
+  });
+
+  it('should not bind the display-only undo/redo keys (ngx-editor does)', () => {
+    const bindings = buildEditorKeyBindings(testSchema, {
+      onInsertLink: vi.fn(),
+      onOpenFind: vi.fn(),
+      onInsertImage: vi.fn(),
+      onAddComment: vi.fn(),
+    });
+    for (const key of ['Mod-z', 'Mod-y', 'Mod-Shift-z']) {
+      expect(bindings[key]).toBeUndefined();
+    }
   });
 });
 
@@ -326,8 +342,29 @@ describe('EDITOR_SHORTCUTS', () => {
     }
   });
 
-  it('should list every key in EDITOR_SHORTCUT_KEYS', () => {
-    expect(EDITOR_SHORTCUT_KEYS.size).toBe(EDITOR_SHORTCUTS.length);
-    expect(EDITOR_SHORTCUT_KEYS.has('Mod-k')).toBe(true);
+  it('should list every key the editor handles in EDITOR_SHORTCUT_KEYS', () => {
+    for (const shortcut of EDITOR_SHORTCUTS) {
+      expect(EDITOR_SHORTCUT_KEYS.has(shortcut.key)).toBe(true);
+    }
+    for (const key of ['Mod-z', 'Mod-y', 'Mod-Shift-z']) {
+      expect(EDITOR_SHORTCUT_KEYS.has(key)).toBe(true);
+    }
+  });
+});
+
+describe('EDITOR_DISPLAY_ONLY_SHORTCUTS', () => {
+  it('should document undo and redo as ngx-editor binds them', () => {
+    const [undo, redo] = EDITOR_DISPLAY_ONLY_SHORTCUTS;
+    expect(displayOnlyShortcutKey(undo, false)).toBe('Mod-z');
+    expect(displayOnlyShortcutKey(undo, true)).toBe('Mod-z');
+    expect(displayOnlyShortcutKey(redo, false)).toBe('Mod-y');
+    expect(displayOnlyShortcutKey(redo, true)).toBe('Mod-Shift-z');
+  });
+
+  it('should have an English label for each', () => {
+    const labels = editorEn.shortcuts as Record<string, string>;
+    for (const shortcut of EDITOR_DISPLAY_ONLY_SHORTCUTS) {
+      expect(labels[shortcut.id]).toBeTruthy();
+    }
   });
 });

@@ -57,6 +57,9 @@ export class QuickOpenService {
   /** Whether the quick open dialog is currently open */
   readonly isOpen = signal(false);
 
+  /** Mode to open in, updated by requests made while the dialog loads. */
+  private pendingMode: QuickOpenMode = 'files';
+
   /** Current dialog reference */
   private dialogRef: MatDialogRef<
     QuickOpenDialogComponent,
@@ -69,14 +72,21 @@ export class QuickOpenService {
    */
   async open(mode: QuickOpenMode = 'files'): Promise<void> {
     if (this.isOpen()) {
-      this.dialogRef?.componentInstance?.setMode(mode);
+      if (this.dialogRef) {
+        this.dialogRef.componentInstance?.setMode(mode);
+      } else {
+        // Still loading the dialog: open it in the latest mode asked for.
+        this.pendingMode = mode;
+      }
       return;
     }
 
     this.isOpen.set(true);
+    this.pendingMode = mode;
     try {
       const { QuickOpenDialogComponent } =
         await import('../../dialogs/quick-open-dialog/quick-open-dialog.component');
+      mode = this.pendingMode;
       this.dialogRef = this.dialog.open<
         QuickOpenDialogComponent,
         QuickOpenDialogData,
