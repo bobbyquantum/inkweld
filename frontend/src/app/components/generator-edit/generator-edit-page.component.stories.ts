@@ -1,7 +1,11 @@
 import { signal } from '@angular/core';
 import { type Generator } from '@models/generator';
 import { GeneratorLibraryService } from '@services/generator/generator-library.service';
-import { type Meta, moduleMetadata, type StoryObj } from '@storybook/angular';
+import {
+  type Meta,
+  moduleMetadata,
+  type StoryObj,
+} from '@storybook/angular-vite';
 
 import { GeneratorEditPageComponent } from './generator-edit-page.component';
 

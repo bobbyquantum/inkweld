@@ -252,21 +252,19 @@
           }
         },
         "storybook": {
-          "builder": "@storybook/angular:start-storybook",
+          "builder": "@storybook/angular-vite:start-storybook",
           "options": {
             "browserTarget": "inkweld-frontend:build:development",
             "configDir": ".storybook",
-            "compodoc": false,
             "sourceMap": false,
             "port": 6006
           }
         },
         "build-storybook": {
-          "builder": "@storybook/angular:build-storybook",
+          "builder": "@storybook/angular-vite:build-storybook",
           "options": {
             "browserTarget": "inkweld-frontend:build:development",
             "configDir": ".storybook",
-            "compodoc": false,
             "sourceMap": false,
             "outputDir": "storybook-static"
           }

@@ -11,10 +11,17 @@ end).
 npm run dev          # Dev server (localhost:4200)
 npm test             # Vitest. NEVER `bun test`: Bun's runner can't run Angular tests
 npm test -- --include=<path>
+npm run test:stories # Every story as a Vitest browser test (also run by npm test)
 npm run lint         # npm run lint:fix to auto-fix
 npm run e2e          # Playwright (npm run e2e:ci in CI mode)
 npm run storybook    # Component workbench (localhost:6006)
 ```
+
+Stories use `@storybook/angular-vite` (Storybook 11, Vite builder). `npm test`
+runs `ng test` first, then `vitest.storybook.config.ts` through addon-vitest,
+which renders each story in Chromium and runs its `play` functions. Locally, if the installed Chromium doesn't match the pinned Playwright, set
+`CHROMIUM_EXECUTABLE_PATH` to a compatible binary; CI installs Chromium with
+`playwright install`.
 
 Never run `npm install` here; install from the repo root with `bun install`.
 

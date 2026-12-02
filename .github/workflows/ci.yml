@@ -263,6 +263,13 @@ jobs:
       - name: Run frontend tests (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
         run: cd frontend && NODE_OPTIONS="--max-old-space-size=8192" npm run test:shard -- ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
 
+      # Storybook stories run as Vitest browser tests (frontend/vitest.storybook.config.ts).
+      - name: Install Chromium for story tests
+        run: cd frontend && ./node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Run story tests
+        run: cd frontend && npm run test:stories
+
       - name: Upload frontend coverage shard
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
