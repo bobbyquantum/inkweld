@@ -219,6 +219,34 @@ describe('NewElementDialogComponent', () => {
       expect(c.selectedType()).toBe(ElementType.Folder);
       expect(c.form.type().value()).toBe(ElementType.Folder);
     });
+
+    it('preselects a preset, e.g. a scene', async () => {
+      TestBed.resetTestingModule();
+      await TestBed.configureTestingModule({
+        imports: [translocoTestProvider(), NewElementDialogComponent],
+        providers: [
+          provideZonelessChangeDetection(),
+          provideHttpClient(withXhr()),
+          { provide: MatDialogRef, useValue: dialogRef },
+          {
+            provide: MAT_DIALOG_DATA,
+            useValue: {
+              skipTypeSelection: true,
+              preselectedType: ElementType.Item,
+              preselectedPreset: 'scene',
+            },
+          },
+          { provide: ProjectStateService, useValue: mockProjectState },
+          { provide: WorldbuildingService, useValue: mockWorldbuildingService },
+        ],
+      }).compileComponents();
+      const f = TestBed.createComponent(NewElementDialogComponent);
+      const c = f.componentInstance;
+      f.detectChanges();
+
+      expect(c.selectedType()).toBe(ElementType.Item);
+      expect(c.selectedPreset()).toBe('scene');
+    });
   });
 
   describe('onTypeCardKeydown', () => {

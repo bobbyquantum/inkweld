@@ -37,7 +37,7 @@ This user guide covers everything you need to know to use Inkweld effectively:
 - [**Using Tags**](./organizing/tags) - Categorize and filter your elements
 - [**Navigation**](./organizing/search) - Move around the project tree and tabs
 - [**Project Search**](./organizing/project-search) - Search every document at once
-- [**Quick Open**](./organizing/quick-open) - Jump to any file with Ctrl/Cmd + P
+- [**Quick Open and the command palette**](./organizing/quick-open) - Jump to any file with Ctrl/Cmd + P, run any command with Ctrl/Cmd + Shift + P
 - [**Local-First Design**](./organizing/local-first-design) - Your work saves locally first, then syncs when connected
 - [**Backups, Export & Import**](./organizing/import-export) - Archive projects, restore them, and move between instances
 

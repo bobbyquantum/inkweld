@@ -67,14 +67,20 @@ import {
   type PublishPlan,
 } from '../../models/publish-plan';
 import { CloudSyncEngineService } from '../../services/cloud-sync/cloud-sync-engine.service';
+import { CommandRegistryService } from '../../services/core/command-registry.service';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
+import { FindInDocumentService } from '../../services/core/find-in-document.service';
 import { ProjectSearchService } from '../../services/core/project-search.service';
-import { QuickOpenService } from '../../services/core/quick-open.service';
+import { PROJECT_COMMAND_CONTEXT } from '../../services/core/quick-open.service';
 import { StorageContextService } from '../../services/core/storage-context.service';
 import { RecentFilesService } from '../../services/project/recent-files.service';
 import { MediaAutoSyncService } from '../../services/sync/media-auto-sync.service';
 import { StorageUsageService } from '../../services/user/storage-usage.service';
 import { UnifiedUserService } from '../../services/user/unified-user.service';
+import {
+  buildProjectCommands,
+  type ProjectCommandHost,
+} from './project-commands';
 import { TabInterfaceComponent } from './tabs/tab-interface.component';
 
 @Component({
@@ -119,8 +125,9 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   private readonly dialogGateway = inject(DialogGatewayService);
   private readonly transloco = inject(TranslocoService);
   private readonly settingsService = inject(SettingsService);
-  private readonly quickOpenService = inject(QuickOpenService);
   private readonly projectSearchService = inject(ProjectSearchService);
+  private readonly commandRegistry = inject(CommandRegistryService);
+  private readonly findInDocument = inject(FindInDocumentService);
   private readonly storageContext = inject(StorageContextService);
   private readonly cloudSync = inject(CloudSyncEngineService);
   private readonly autoSnapshotService = inject(AutoSnapshotService);
@@ -239,6 +246,8 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   });
   protected readonly DocumentSyncState = DocumentSyncState;
   private paramsSubscription?: Subscription;
+  /** Removes this page's palette commands and leaves the project context. */
+  private readonly commandCleanups: (() => void)[] = [];
   private hasUnsavedChanges = false;
   private fullscreenListener?: () => void;
 
@@ -501,11 +510,15 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     };
     document.addEventListener('fullscreenchange', this.fullscreenListener);
 
-    // Initialize quick file open (Cmd/Ctrl + P)
-    this.quickOpenService.initialize();
-
-    // Initialize project-wide search (Cmd/Ctrl + Shift + F)
-    this.projectSearchService.initialize();
+    // Project commands for the palette. Entering the project context also
+    // turns on quick open (Cmd/Ctrl + P) and project search
+    // (Cmd/Ctrl + Shift + F), which are global commands.
+    this.commandCleanups.push(
+      this.commandRegistry.enterContext(PROJECT_COMMAND_CONTEXT),
+      this.commandRegistry.register(
+        buildProjectCommands(this.createCommandHost())
+      )
+    );
 
     // Zen mode requests from inside tabs (e.g. the document status bar)
     this.zenModeService.toggleRequested$
@@ -558,11 +571,53 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
       document.removeEventListener('fullscreenchange', this.fullscreenListener);
     }
 
-    // Clean up quick open service
-    this.quickOpenService.destroy();
+    // Remove the project's palette commands and shortcuts
+    for (const cleanup of this.commandCleanups.splice(0)) cleanup();
+  }
 
-    // Clean up project search service
-    this.projectSearchService.destroy();
+  /** The page as seen by its palette commands (`project-commands.ts`). */
+  private createCommandHost(): ProjectCommandHost {
+    const elementById = (id: string | null | undefined) =>
+      id ? this.projectState.elements().find(e => e.id === id) : undefined;
+    return {
+      canWrite: () => this.projectState.canWrite(),
+      isPublicView: () => this.publicContext.active(),
+      isPopout: () => this.isPopout(),
+      canShowActivity: () =>
+        !this.isLocalMode() && this.projectState.showActivity(),
+      currentElement: () => {
+        const tab =
+          this.projectState.openTabs()[this.projectState.selectedTabIndex()];
+        return tab?.element ?? undefined;
+      },
+      parentOf: element => elementById(element.parentId),
+      currentDocumentId: () => this.getCurrentDocumentId(),
+      isZenMode: () => this.isZenMode(),
+      canEnableZenMode: () => this.canEnableZenMode(),
+      toggleZenMode: () => this.toggleZenMode(),
+      toggleSidebar: () => {
+        if (this.isMobile()) {
+          this.toggleSidebar();
+        } else {
+          this.toggleSidebarCollapsed();
+        }
+      },
+      goHome: () => this.goHome(),
+      showMedia: () => this.onShowMediaLibrary(),
+      showPublishing: () => this.onShowPublishPlans(),
+      showActivity: () => this.onShowActivity(),
+      showSettings: () => this.onShowSettings(),
+      showNewElementDialog: (parent, after, data) =>
+        this.projectState.showNewElementDialog(parent, after, data),
+      showNewFolderDialog: parent =>
+        this.projectState.showNewFolderDialog(parent),
+      openSnapshots: (documentId, startWithCreate) =>
+        void this.dialogGateway.openSnapshotsDialog({
+          documentId,
+          startWithCreate,
+        }),
+      openFindInDocument: () => this.findInDocument.open(),
+    };
   }
 
   /**

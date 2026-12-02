@@ -17,9 +17,11 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import { type Element, ElementType, type Project } from '@inkweld/index';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
+import { CommandRegistryService } from '@services/core/command-registry.service';
+import { FindInDocumentService } from '@services/core/find-in-document.service';
 import { ProjectSearchService } from '@services/core/project-search.service';
 import { PublicProjectContextService } from '@services/core/public-project-context.service';
-import { QuickOpenService } from '@services/core/quick-open.service';
+import { PROJECT_COMMAND_CONTEXT } from '@services/core/quick-open.service';
 import { SettingsService } from '@services/core/settings.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { TutorialService } from '@services/core/tutorial.service';
@@ -104,13 +106,7 @@ describe('ProjectComponent', () => {
   let dialogGateway: Partial<DialogGatewayService>;
   let settingsService: Partial<SettingsService>;
   let denseLayoutSignal: WritableSignal<boolean>;
-  let quickOpenService: {
-    initialize: ReturnType<typeof vi.fn>;
-    destroy: ReturnType<typeof vi.fn>;
-  };
   let projectSearchService: {
-    initialize: ReturnType<typeof vi.fn>;
-    destroy: ReturnType<typeof vi.fn>;
     open: ReturnType<typeof vi.fn>;
   };
   let paramsSubject: BehaviorSubject<Record<string, string>>;
@@ -269,13 +265,7 @@ describe('ProjectComponent', () => {
       getSetting: vi.fn().mockReturnValue(true),
       denseLayout: denseLayoutSignal,
     };
-    quickOpenService = {
-      initialize: vi.fn(),
-      destroy: vi.fn(),
-    };
     projectSearchService = {
-      initialize: vi.fn(),
-      destroy: vi.fn(),
       open: vi.fn(),
     };
 
@@ -326,7 +316,6 @@ describe('ProjectComponent', () => {
         { provide: UnifiedProjectService, useValue: projectService },
         { provide: DialogGatewayService, useValue: dialogGateway },
         { provide: SettingsService, useValue: settingsService },
-        { provide: QuickOpenService, useValue: quickOpenService },
         { provide: ProjectSearchService, useValue: projectSearchService },
         {
           provide: StorageContextService,
@@ -414,19 +403,18 @@ describe('ProjectComponent', () => {
       expect(projectStateService.selectTab).not.toHaveBeenCalled();
     });
 
-    it('should initialize quick open and project search on init', () => {
-      const quickOpenCalls = quickOpenService.initialize.mock.calls.length;
-      const projectSearchCalls =
-        projectSearchService.initialize.mock.calls.length;
+    it('should register the project commands and enter the project context', () => {
+      const registry = TestBed.inject(CommandRegistryService);
+      expect(registry.isInContext(PROJECT_COMMAND_CONTEXT)).toBe(true);
+      expect(registry.get('project.toggleZenMode')).toBeDefined();
+      expect(registry.get('project.settings')).toBeDefined();
+    });
 
-      component.ngOnInit();
-
-      expect(quickOpenService.initialize).toHaveBeenCalledTimes(
-        quickOpenCalls + 1
-      );
-      expect(projectSearchService.initialize).toHaveBeenCalledTimes(
-        projectSearchCalls + 1
-      );
+    it('should remove the project commands and leave the context on destroy', () => {
+      const registry = TestBed.inject(CommandRegistryService);
+      component.ngOnDestroy();
+      expect(registry.isInContext(PROJECT_COMMAND_CONTEXT)).toBe(false);
+      expect(registry.get('project.toggleZenMode')).toBeUndefined();
     });
   });
 
@@ -1057,6 +1045,107 @@ describe('ProjectComponent', () => {
 
       await expect(component.canDeactivate()).resolves.toBe(false);
       expect(dialogGateway.openConfirmationDialog).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('palette commands', () => {
+    const run = (id: string): boolean =>
+      TestBed.inject(CommandRegistryService).run(id);
+
+    it('should open project tabs', () => {
+      const openSystemTab = vi.mocked(projectStateService.openSystemTab!);
+      openSystemTab.mockClear();
+      run('project.settings');
+      run('project.media');
+      run('project.publishing');
+      run('project.activity');
+      expect(openSystemTab.mock.calls.map(call => call[0])).toEqual([
+        'settings',
+        'media',
+        'publish-plans',
+        'activity',
+      ]);
+    });
+
+    it('should go to the project home', () => {
+      run('project.home');
+      expect(projectStateService.selectTab).toHaveBeenCalledWith(0);
+    });
+
+    it('should collapse the desktop sidebar and toggle the mobile drawer', () => {
+      component.isMobile.set(false);
+      const collapsed = component.sidebarCollapsed();
+      run('project.toggleSidebar');
+      expect(component.sidebarCollapsed()).toBe(!collapsed);
+
+      component.isMobile.set(true);
+      const toggleSpy = vi
+        .spyOn(component, 'toggleSidebar')
+        .mockImplementation(() => undefined);
+      run('project.toggleSidebar');
+      expect(toggleSpy).toHaveBeenCalled();
+    });
+
+    it('should create next to the open element', () => {
+      const folder = {
+        id: 'folder-1',
+        name: 'Folder',
+        type: ElementType.Folder,
+        parentId: null,
+        expandable: true,
+      } as unknown as Element;
+      const doc = {
+        id: 'doc-1',
+        name: 'Doc',
+        type: ElementType.Item,
+        parentId: 'folder-1',
+        expandable: false,
+      } as unknown as Element;
+      elementsSignal.set([folder, doc]);
+      openTabsSignal.set([
+        { type: 'home' },
+        { id: 'doc-1', type: 'document', element: doc },
+      ]);
+      selectedTabIndexSignal.set(1);
+
+      run('project.newElement');
+      expect(projectStateService.showNewElementDialog).toHaveBeenCalledWith(
+        folder,
+        doc,
+        undefined
+      );
+    });
+
+    it('should show snapshots and find in the open document', () => {
+      const doc = {
+        id: 'doc-1',
+        name: 'Doc',
+        type: ElementType.Item,
+        parentId: null,
+      } as unknown as Element;
+      openTabsSignal.set([
+        { type: 'home' },
+        { id: 'doc-1', type: 'document', element: doc },
+      ]);
+      selectedTabIndexSignal.set(1);
+      routerUrl = '/testuser/test-project/document/doc-1';
+      dialogGateway.openSnapshotsDialog = vi.fn().mockResolvedValue(undefined);
+      const findSpy = vi
+        .spyOn(TestBed.inject(FindInDocumentService), 'open')
+        .mockImplementation(() => undefined);
+
+      expect(run('project.openSnapshots')).toBe(true);
+      expect(dialogGateway.openSnapshotsDialog).toHaveBeenCalledWith({
+        documentId: 'testuser:test-project:doc-1',
+        startWithCreate: false,
+      });
+      expect(run('project.findInDocument')).toBe(true);
+      expect(findSpy).toHaveBeenCalled();
+    });
+
+    it('should grey out document commands without a document tab', () => {
+      expect(run('project.takeSnapshot')).toBe(false);
+      expect(run('project.toggleZenMode')).toBe(false);
     });
   });
 

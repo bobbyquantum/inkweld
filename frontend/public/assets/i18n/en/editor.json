@@ -187,5 +187,30 @@
     "dragToMove": "Drag to move",
     "moveUp": "Move up",
     "moveDown": "Move down"
+  },
+  "shortcuts": {
+    "bold": "Bold",
+    "italic": "Italic",
+    "underline": "Underline",
+    "strikethrough": "Strikethrough",
+    "inlineCode": "Inline code",
+    "clearFormatting": "Clear formatting",
+    "paragraph": "Normal paragraph",
+    "heading1": "Heading 1",
+    "heading2": "Heading 2",
+    "heading3": "Heading 3",
+    "heading4": "Heading 4",
+    "heading5": "Heading 5",
+    "heading6": "Heading 6",
+    "bulletList": "Bullet list",
+    "orderedList": "Numbered list",
+    "blockquote": "Blockquote",
+    "horizontalRule": "Horizontal rule",
+    "insertLink": "Insert link",
+    "insertImage": "Insert image",
+    "addComment": "Comment on selection",
+    "findInDocument": "Find in document",
+    "undo": "Undo",
+    "redo": "Redo"
   }
 }

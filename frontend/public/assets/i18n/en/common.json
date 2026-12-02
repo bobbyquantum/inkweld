@@ -90,6 +90,7 @@
   "keyboard": {
     "navigate": "Navigate",
     "open": "Open",
+    "run": "Run",
     "select": "Select",
     "close": "Close"
   },

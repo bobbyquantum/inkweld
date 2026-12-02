@@ -37,7 +37,7 @@
     "settingsTitle": "Project settings",
     "settingsBody": "Rename your project and adjust project-level options here.",
     "shortcutsTitle": "One more thing",
-    "shortcutsBody": "Press Ctrl/Cmd + P to quickly open any file, and Ctrl/Cmd + F to find text in the current document. You can replay this tour from the account menu at any time."
+    "shortcutsBody": "Press Ctrl/Cmd + P to open any file and Ctrl/Cmd + Shift + P for the command palette (Ctrl/Cmd + K works too, except in the editor, where it inserts a link). Ctrl/Cmd + F finds text in the current document. To see every shortcut, press Ctrl/Cmd + / (this works even now, while the tour is open), or ? when you're not typing and no dialog is open. You can replay this tour from the account menu at any time."
   },
   "canvas": {
     "welcomeTitle": "Canvas and maps",

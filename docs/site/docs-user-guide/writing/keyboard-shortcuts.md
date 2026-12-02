@@ -1,13 +1,17 @@
 ---
 id: keyboard-shortcuts
 title: Keyboard Shortcuts
-description: Reference for Inkweld editor keyboard shortcuts.
+description: Reference for Inkweld's keyboard shortcuts, in the editor and across the app.
 sidebar_position: 2
 ---
 
 # Keyboard Shortcuts
 
-Inkweld uses a ProseMirror-based editor with a focused set of keyboard shortcuts for common formatting tasks.
+Inkweld uses a ProseMirror-based editor with a focused set of keyboard shortcuts for common formatting tasks, plus a few shortcuts that work anywhere in the app.
+
+:::tip[Shortcut sheet]
+Press `Ctrl/Cmd + /` (works anywhere, even while typing) or `?` (only when you aren't typing in a text field or the editor, and no dialog or tour card is open) to open the keyboard shortcut sheet. It lists the app-wide shortcuts and the editor's formatting, block, insert and undo/redo shortcuts with the keys for your platform, grouped by area, and you can filter it. The list editing, table and element reference keys below are only on this page. The sheet is also in the account menu under **Keyboard shortcuts**, and in the command palette.
+:::
 
 ## Text Formatting
 
@@ -76,13 +80,17 @@ toolbar's table menu.
 
 See [Comments](../collaboration/comments).
 
-## Navigation
+## Navigation and commands
 
-| Action              | Windows/Linux      | macOS             |
-| ------------------- | ------------------ | ----------------- |
-| Quick Open          | `Ctrl + P`         | `Cmd + P`         |
-| Project-wide search | `Ctrl + Shift + F` | `Cmd + Shift + F` |
-| Find in document    | `Ctrl + F`         | `Cmd + F`         |
+| Action                  | Windows/Linux                    | macOS                          |
+| ----------------------- | -------------------------------- | ------------------------------ |
+| Command palette         | `Ctrl + Shift + P` or `Ctrl + K` | `Cmd + Shift + P` or `Cmd + K` |
+| Quick Open (files)      | `Ctrl + P`                       | `Cmd + P`                      |
+| Project-wide search     | `Ctrl + Shift + F`               | `Cmd + Shift + F`              |
+| Find in document        | `Ctrl + F`                       | `Cmd + F`                      |
+| Keyboard shortcut sheet | `?` or `Ctrl + /`                | `?` or `Cmd + /`               |
+
+`Ctrl/Cmd + K` opens the command palette everywhere except in the editor, where it inserts a link. `Ctrl/Cmd + Shift + P` opens the palette from anywhere, the editor included. `?` opens the shortcut sheet only when you aren't typing and no dialog or tour card is open; `Ctrl/Cmd + /` works anywhere. See [Quick Open and the command palette](../organizing/quick-open).
 
 ## Element References
 
@@ -104,9 +112,9 @@ Standard browser/OS shortcuts work as expected:
 | Paste      | `Ctrl + V`    | `Cmd + V` |
 | Select all | `Ctrl + A`    | `Cmd + A` |
 
-## Toolbar-Only Actions
+## Actions Without Shortcuts
 
-These actions are available through the toolbar but do not have keyboard shortcuts:
+These actions have no keyboard shortcut of their own. Zen mode, snapshots and creating new elements can also be run from the [command palette](../organizing/quick-open#command-palette):
 
 - Text alignment (left, center, right, justify)
 - Tags and snapshots (in the status bar)

@@ -48,7 +48,10 @@ import {
   type CanvasSetupDialogData,
   type CanvasSetupDialogResult,
 } from '../../dialogs/canvas-setup-dialog/canvas-setup-dialog.component';
-import { type ElementPreset } from '../../dialogs/new-element-dialog/new-element-dialog.component';
+import {
+  type ElementPreset,
+  type NewElementDialogData,
+} from '../../dialogs/new-element-dialog/new-element-dialog.component';
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { type PublishPlan } from '../../models/publish-plan';
 import { type ElementTypeSchema } from '../../models/schema-types';
@@ -2087,34 +2090,41 @@ export class ProjectStateService implements OnDestroy {
   /**
    * Opens the new-element dialog. `parentElement` makes the result its first
    * child; `afterElement` instead places it right after that element, as a
-   * sibling in the same parent.
+   * sibling in the same parent. `dialogData` preselects a type (the command
+   * palette's "New scene", "New worldbuilding element", …).
    */
-  showNewElementDialog(parentElement?: Element, afterElement?: Element): void {
-    void this.dialogGateway.openNewElementDialog().then(async result => {
-      if (!result) return;
+  showNewElementDialog(
+    parentElement?: Element,
+    afterElement?: Element,
+    dialogData?: NewElementDialogData
+  ): void {
+    void this.dialogGateway
+      .openNewElementDialog(dialogData)
+      .then(async result => {
+        if (!result) return;
 
-      // A canvas is set up before it exists: its page colours are document
-      // state shared by every collaborator, and its size fixes the export
-      // bounds, so ask now instead of handing out a white sheet by default.
-      let canvasSetup: CanvasSetupDialogResult | undefined;
-      if (result.type === ElementType.Canvas) {
-        canvasSetup = await this.dialogGateway.openCanvasSetupDialog(
-          canvasSetupDataFor(result.preset)
-        );
-        if (!canvasSetup) return;
-      }
+        // A canvas is set up before it exists: its page colours are document
+        // state shared by every collaborator, and its size fixes the export
+        // bounds, so ask now instead of handing out a white sheet by default.
+        let canvasSetup: CanvasSetupDialogResult | undefined;
+        if (result.type === ElementType.Canvas) {
+          canvasSetup = await this.dialogGateway.openCanvasSetupDialog(
+            canvasSetupDataFor(result.preset)
+          );
+          if (!canvasSetup) return;
+        }
 
-      const newElement = this.createElement(result.type, result.name, {
-        parentId: parentElement?.id,
-        afterElementId: afterElement?.id,
-        schemaId: result.schemaId,
-        preset: result.preset,
-        canvasSetup,
+        const newElement = this.createElement(result.type, result.name, {
+          parentId: parentElement?.id,
+          afterElementId: afterElement?.id,
+          schemaId: result.schemaId,
+          preset: result.preset,
+          canvasSetup,
+        });
+        if (newElement) {
+          this.openDocument(newElement);
+        }
       });
-      if (newElement) {
-        this.openDocument(newElement);
-      }
-    });
   }
 
   /**

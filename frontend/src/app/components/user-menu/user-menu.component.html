@@ -249,6 +249,13 @@
             <mat-icon>info</mat-icon>
             <span>{{ 'about.aboutTitle' | transloco }}</span>
           </button>
+          <button
+            mat-menu-item
+            (click)="onShowKeyboardShortcuts()"
+            data-testid="keyboard-shortcuts-menu-item">
+            <mat-icon>keyboard</mat-icon>
+            <span>{{ 'app.commands.showShortcuts' | transloco }}</span>
+          </button>
           @if (tutorialTour) {
             <button
               mat-menu-item

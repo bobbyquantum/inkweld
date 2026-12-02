@@ -47,6 +47,8 @@ export interface SnapshotsDialogData {
   documentId: string;
   /** Optional current word count for display */
   currentWordCount?: number;
+  /** Ask for a new snapshot straight away (the "Take snapshot" command). */
+  startWithCreate?: boolean;
 }
 
 /**
@@ -88,6 +90,9 @@ export class SnapshotsDialogComponent implements OnInit {
 
   ngOnInit() {
     void this.loadSnapshots();
+    if (this.data.startWithCreate) {
+      void this.createSnapshot();
+    }
   }
 
   /**

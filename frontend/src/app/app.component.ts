@@ -19,6 +19,8 @@ import { ThemeService } from '../themes/theme.service';
 import { PolicyAcceptanceService } from './services/auth/policy-acceptance.service';
 import { CloudSyncEngineService } from './services/cloud-sync/cloud-sync-engine.service';
 import { BackgroundService } from './services/core/background.service';
+import { GlobalCommandsService } from './services/core/global-commands.service';
+import { GlobalShortcutService } from './services/core/global-shortcut.service';
 import { LocaleService } from './services/core/locale.service';
 import { PublicProjectContextService } from './services/core/public-project-context.service';
 import { PwaInstallService } from './services/core/pwa-install.service';
@@ -65,6 +67,8 @@ export class AppComponent implements OnInit {
   private readonly policyAcceptance = inject(PolicyAcceptanceService);
   private readonly webMcp = inject(WebMcpService);
   private readonly aiPreferenceSync = inject(AiPreferenceSyncService);
+  private readonly globalCommands = inject(GlobalCommandsService);
+  private readonly globalShortcuts = inject(GlobalShortcutService);
   protected readonly router = inject(Router);
 
   // Track if we ever had a real authenticated user session
@@ -108,6 +112,9 @@ export class AppComponent implements OnInit {
     // Keeps the "No AI / Allow AI" choice on the server account, so it
     // follows the user to every device.
     this.aiPreferenceSync.start();
+    // Command palette commands and their keyboard shortcuts, app-wide.
+    this.globalCommands.register();
+    this.globalShortcuts.start();
     void this.initializeApp();
   }
 

@@ -1,8 +1,8 @@
 # Core services: agent notes
 
 Notes for `StorageContextService`, `AppModePolicyService`,
-`BackgroundService` and the update notices (`UpdateService`,
-`WhatsNewService`). The rules in the root and `frontend/AGENTS.md` still
+`BackgroundService`, the update notices (`UpdateService`,
+`WhatsNewService`) and the command palette (`CommandRegistryService`). The rules in the root and `frontend/AGENTS.md` still
 apply.
 
 ## Local document storage is profile-scoped
@@ -238,3 +238,44 @@ using several devices get one quiet notice per device and no dialogs.
 injecting `WhatsNewService`: everything that injects `UpdateService` (sync
 providers via `VersionCompatibilityService`) would otherwise pull in Router
 and Transloco, which creates DI cycles in tests.
+
+## Commands, the command palette and keyboard shortcuts
+
+Every palette command and every app-wide keyboard shortcut is an `AppCommand`
+registered with `CommandRegistryService`. Don't add another
+`document.addEventListener('keydown', …)` for a shortcut: give the command
+`shortcuts` and `GlobalShortcutService` (started by the app root) runs it.
+
+- **Where to register**: commands that exist on every page go in
+  `GlobalCommandsService` (lazy-`import()` anything heavy there, it is in the
+  initial bundle). A page registers its own commands while mounted and calls
+  the returned function in `ngOnDestroy`, as `ProjectComponent` does with
+  `pages/project/project-commands.ts`. Registering an id again replaces the
+  command; unregistering only removes that registration.
+- **Fields**: `labelKey` and `keywordsKey` are Transloco keys (under
+  `app.commands`), `category` is a `ShortcutGroupId`
+  (`models/keyboard-shortcuts.ts`), `shortcuts` use `prosemirror-keymap`
+  notation (`'Mod-Shift-p'`, `'?'`).
+- **Hidden vs greyed**: `visible` says whether the command exists here (a
+  project is open, server mode, not a public link…): hidden from the palette
+  and its shortcut lets the key through. `enabled` says whether it can run
+  now (write access, a document tab…): listed greyed out and not run. Gate AI
+  commands on `SystemConfigService.isAiOffForUser` in one of them.
+- **Contexts**: `enterContext('project')` marks a page as mounted for
+  predicates of commands registered elsewhere (`ProjectStateService.project()`
+  is never cleared, so don't use it to mean "on the project page").
+- **Shortcut rules** (`GlobalShortcutService`): a bare key (`?`) never fires in
+  a text field, the editor, or while a dialog is open; inside the editor any
+  key the editor keymap binds wins (Mod-k inserts a link there); a key bound
+  by someone else is declared with `shortcutBinding: 'display'` so it is only
+  shown.
+- **Editor shortcuts** are defined once in
+  `components/editor-shortcuts/editor-shortcut-definitions.ts` (no ProseMirror
+  imports); `editor-shortcuts-plugin.ts` maps each id to its command and the
+  shortcut sheet lists them. Add a key there, its command in
+  `EDITOR_SHORTCUT_COMMANDS` (the compiler insists) and its label in
+  `editor.shortcuts`.
+- The palette is the quick open dialog in commands mode (`>` prefix,
+  `QuickOpenService.open('commands')`); the shortcut sheet
+  (`dialogs/keyboard-shortcuts-dialog`) is built from the editor definitions
+  and the registered commands, so neither needs editing by hand.

@@ -10,11 +10,6 @@ import { ProjectStateService } from '../project/project-state.service';
 import { RelationshipService } from '../relationship/relationship.service';
 import { TagService } from '../tag/tag.service';
 
-/** Navigator with User-Agent Client Hints (not yet in TS lib.dom) */
-interface NavigatorWithUAData extends Navigator {
-  userAgentData?: { platform: string };
-}
-
 /** A highlighted text snippet showing context around a match */
 export interface SearchSnippet {
   /** Text before the match (may be truncated with …) */
@@ -84,8 +79,9 @@ const MAX_SNIPPETS = 3;
  * - Case-insensitive substring search across all document content
  * - Progressive results delivered as documents are scanned
  * - Cancellation support so a new query aborts the previous scan
- * - Keyboard shortcut registration
  * - Dialog lifecycle management
+ *
+ * The shortcut is the `search.project` command (`GlobalCommandsService`).
  */
 @Injectable({
   providedIn: 'root',
@@ -101,41 +97,6 @@ export class ProjectSearchService {
   readonly isOpen = signal(false);
 
   private dialogRef: MatDialogRef<ProjectSearchDialogComponent> | null = null;
-  private keydownListener: ((e: KeyboardEvent) => void) | null = null;
-
-  /**
-   * Initialize the global keyboard shortcut listener (Cmd/Ctrl + Shift + F).
-   * Should be called once when a project is loaded.
-   */
-  initialize(): void {
-    if (this.keydownListener) return;
-
-    this.keydownListener = (event: KeyboardEvent) => {
-      const isMac = this.isMacPlatform();
-      const modifierKey = isMac ? event.metaKey : event.ctrlKey;
-
-      if (modifierKey && event.shiftKey && event.key.toLowerCase() === 'f') {
-        if (this.projectState.project()) {
-          event.preventDefault();
-          event.stopPropagation();
-          this.open();
-        }
-      }
-    };
-
-    document.addEventListener('keydown', this.keydownListener, true);
-  }
-
-  /**
-   * Remove the global keyboard shortcut listener.
-   * Should be called when the project is unloaded.
-   */
-  destroy(): void {
-    if (this.keydownListener) {
-      document.removeEventListener('keydown', this.keydownListener, true);
-      this.keydownListener = null;
-    }
-  }
 
   /**
    * Open the project search dialog.
@@ -238,16 +199,6 @@ export class ProjectSearchService {
         true
       );
     }
-  }
-
-  private isMacPlatform(): boolean {
-    if (typeof navigator === 'undefined') return false;
-    // Prefer the modern User-Agent Client Hints API; fall back to the legacy
-    // navigator.userAgent string that remains supported across browsers.
-    const platform =
-      (navigator as NavigatorWithUAData).userAgentData?.platform ??
-      navigator.userAgent;
-    return /Mac|iP(hone|[oa]d)/i.test(platform);
   }
 
   private buildSearchableElements(
