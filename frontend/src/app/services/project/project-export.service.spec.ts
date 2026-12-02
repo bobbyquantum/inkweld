@@ -162,9 +162,13 @@ describe('ProjectExportService', () => {
 
     logger = mockDeep<LoggerService>();
     projectState = mockDeep<ProjectStateService>();
+    projectState.trashedElementIds.mockReturnValue(new Set());
     documentService = mockDeep<DocumentService>();
     worldbuildingService = mockDeep<WorldbuildingService>();
     localElements = mockDeep<LocalProjectElementsService>();
+    localElements.relationships.mockReturnValue([]);
+    localElements.elementTags.mockReturnValue([]);
+    localElements.mediaTags.mockReturnValue([]);
     localStorage = mockDeep<LocalStorageService>();
     localSnapshots = mockDeep<LocalSnapshotService>();
     syncFactory = mockDeep<ElementSyncProviderFactory>();
@@ -744,6 +748,48 @@ describe('ProjectExportService', () => {
         await readJsonFromZip<Array<{ id: string }>>('relationships.json');
       expect(relationships).toHaveLength(1);
       expect(relationships[0].id).toBe('rel-1');
+    });
+
+    it('leaves out relationships and tags of elements in the Trash', async () => {
+      const now = new Date().toISOString();
+      projectState.trashedElementIds.mockReturnValue(new Set(['trashed-1']));
+      localElements.relationships.mockReturnValue([
+        {
+          id: 'rel-live',
+          sourceElementId: 'elem-1',
+          targetElementId: 'elem-2',
+          relationshipTypeId: 'REFERENCE',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'rel-trashed',
+          sourceElementId: 'elem-1',
+          targetElementId: 'trashed-1',
+          relationshipTypeId: 'REFERENCE',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ] as ElementRelationship[]);
+      localElements.elementTags.mockReturnValue([
+        { id: 't1', elementId: 'elem-1', tagId: 'tag', createdAt: now },
+        { id: 't2', elementId: 'trashed-1', tagId: 'tag', createdAt: now },
+      ]);
+      localElements.mediaTags.mockReturnValue([
+        { id: 'm1', mediaId: 'img', elementId: 'trashed-1', createdAt: now },
+      ]);
+
+      await service.exportProject();
+
+      const relationships =
+        await readJsonFromZip<Array<{ id: string }>>('relationships.json');
+      expect(relationships.map(r => r.id)).toEqual(['rel-live']);
+      const elementTags =
+        await readJsonFromZip<Array<{ id: string }>>('element-tags.json');
+      expect(elementTags.map(t => t.id)).toEqual(['t1']);
+      const mediaTags =
+        await readJsonFromZip<Array<{ id: string }>>('media-tags.json');
+      expect(mediaTags).toEqual([]);
     });
 
     it('should include custom relationship types in archive', async () => {

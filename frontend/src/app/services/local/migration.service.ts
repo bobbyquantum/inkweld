@@ -9,6 +9,7 @@ import {
   ProjectsService,
 } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
+import { elementsIncludingTrash } from '@models/trash';
 import { firstValueFrom } from 'rxjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
@@ -643,9 +644,10 @@ export class MigrationService {
     const sourceProvider = new IndexeddbPersistence(sourceDocId, sourceDoc);
     await sourceProvider.whenSynced;
 
-    // Extract elements array from source document before encoding
-    const elementsArray = sourceDoc.getArray<Element>('elements');
-    const elements = elementsArray.toArray();
+    // Extract the elements from the source document before encoding. Those
+    // in the Trash count too: their documents must move with the project so
+    // they can still be restored.
+    const elements = elementsIncludingTrash(sourceDoc);
 
     // Check if source has any content
     const sourceState = Y.encodeStateAsUpdate(sourceDoc);

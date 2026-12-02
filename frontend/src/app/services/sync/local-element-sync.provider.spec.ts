@@ -12,6 +12,7 @@ import {
 } from '@models/element-ref.model';
 import { createDefaultPublishStyles } from '@models/publish-style';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
+import { type TrashEntry } from '@models/trash';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { vi } from 'vitest';
 
@@ -47,6 +48,7 @@ describe('LocalElementSyncProvider', () => {
     customTags: ReturnType<typeof vi.fn>;
     mediaTags: ReturnType<typeof vi.fn>;
     mediaProjectTags: ReturnType<typeof vi.fn>;
+    trash: ReturnType<typeof vi.fn>;
     projectMeta: ReturnType<typeof vi.fn>;
     saveElements: ReturnType<typeof vi.fn>;
     savePublishPlans: ReturnType<typeof vi.fn>;
@@ -59,6 +61,7 @@ describe('LocalElementSyncProvider', () => {
     saveCustomTags: ReturnType<typeof vi.fn>;
     saveMediaTags: ReturnType<typeof vi.fn>;
     saveMediaProjectTags: ReturnType<typeof vi.fn>;
+    saveTrash: ReturnType<typeof vi.fn>;
     saveProjectMeta: ReturnType<typeof vi.fn>;
     closeConnection: ReturnType<typeof vi.fn>;
     _elementsSubject: BehaviorSubject<Element[]>;
@@ -192,6 +195,7 @@ describe('LocalElementSyncProvider', () => {
       customTags: vi.fn(() => customTagsSubject.getValue()),
       mediaTags: vi.fn(() => mediaTagsSubject.getValue()),
       mediaProjectTags: vi.fn(() => mediaProjectTagsSubject.getValue()),
+      trash: vi.fn(() => []),
       projectMeta: vi.fn(() => projectMetaSubject.getValue()),
       saveElements: vi.fn().mockResolvedValue(undefined),
       savePublishPlans: vi.fn().mockResolvedValue(undefined),
@@ -204,6 +208,7 @@ describe('LocalElementSyncProvider', () => {
       saveCustomTags: vi.fn().mockResolvedValue(undefined),
       saveMediaTags: vi.fn().mockResolvedValue(undefined),
       saveMediaProjectTags: vi.fn().mockResolvedValue(undefined),
+      saveTrash: vi.fn().mockResolvedValue(undefined),
       saveProjectMeta: vi.fn().mockResolvedValue(undefined),
       closeConnection: vi.fn().mockResolvedValue(undefined),
       _elementsSubject: elementsSubject,
@@ -992,6 +997,63 @@ describe('LocalElementSyncProvider', () => {
     });
   });
 
+  describe('Trash', () => {
+    const config = { username: 'testuser', slug: 'test-project' };
+    const entry: TrashEntry = {
+      id: mockElement.id,
+      trashedAt: '2026-01-01T00:00:00.000Z',
+      elements: [mockElement],
+      parentId: null,
+      previousSiblingId: null,
+      siblingIndex: 0,
+    };
+
+    it('applies the change locally, Trash first, then saves it', async () => {
+      await provider.connect(config);
+      const order: string[] = [];
+      provider.trash$.subscribe(() => order.push('trash'));
+      provider.elements$.subscribe(() => order.push('elements'));
+      order.length = 0;
+
+      provider.updateTrash({ elements: [], put: [entry] });
+
+      expect(order).toEqual(['trash', 'elements']);
+      expect(provider.getTrash()).toEqual([entry]);
+      expect(provider.getElements()).toEqual([]);
+      expect(mockOfflineElementsService.saveTrash).toHaveBeenCalledWith(
+        'testuser',
+        'test-project',
+        { elements: [], put: [entry] }
+      );
+    });
+
+    it('does nothing when not connected', () => {
+      provider.updateTrash({ remove: ['x'] });
+      expect(mockOfflineElementsService.saveTrash).not.toHaveBeenCalled();
+      expect(mockLoggerService.warn).toHaveBeenCalledWith(
+        'OfflineSync',
+        'Cannot update trash - not connected'
+      );
+    });
+
+    it('reports a failed save', async () => {
+      await provider.connect(config);
+      mockOfflineElementsService.saveTrash.mockRejectedValueOnce(
+        new Error('Save failed')
+      );
+
+      provider.updateTrash({ remove: ['x'] });
+
+      await vi.waitFor(() => {
+        expect(mockLoggerService.error).toHaveBeenCalledWith(
+          'OfflineSync',
+          'Failed to save trash',
+          expect.any(Error)
+        );
+      });
+    });
+  });
+
   describe('pinnedElementIds in projectMeta', () => {
     const localConfig = { username: 'testuser', slug: 'test-project' };
 
@@ -1084,6 +1146,7 @@ describe('LocalElementSyncProvider republishing outside changes', () => {
       customTags: signal([]),
       mediaTags: signal([]),
       mediaProjectTags: signal([]),
+      trash: signal([]),
       saveElements: vi.fn().mockResolvedValue(undefined),
       savePublishPlans: vi.fn().mockResolvedValue(undefined),
       saveRelationships: vi.fn().mockResolvedValue(undefined),
@@ -1094,6 +1157,7 @@ describe('LocalElementSyncProvider republishing outside changes', () => {
       saveCustomTags: vi.fn().mockResolvedValue(undefined),
       saveMediaTags: vi.fn().mockResolvedValue(undefined),
       saveMediaProjectTags: vi.fn().mockResolvedValue(undefined),
+      saveTrash: vi.fn().mockResolvedValue(undefined),
       saveProjectMeta: vi.fn().mockResolvedValue(undefined),
       closeConnection: vi.fn().mockResolvedValue(undefined),
     };

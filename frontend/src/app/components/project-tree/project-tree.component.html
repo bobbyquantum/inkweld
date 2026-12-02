@@ -387,6 +387,7 @@
         class="context-menu-item"
         cdkMenuItem
         [disabled]="isLoading()"
+        data-testid="context-menu-move-to-trash"
         (click)="onDelete(node)">
         <mat-icon>delete</mat-icon>
         <span class="context-menu-item-title">{{

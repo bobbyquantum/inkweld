@@ -77,15 +77,21 @@ export class RelationshipFieldComponent {
       );
   });
 
-  /** Resolved linked elements (null entries mark deleted targets). */
-  readonly linkedElements = computed(() =>
-    this.linkedRelationships().map(rel => {
-      const element = this.projectState
-        .elements()
-        .find(e => e.id === rel.targetElementId);
-      return { relationship: rel, element: element ?? null };
-    })
-  );
+  /**
+   * Resolved linked elements (null entries mark deleted targets). A link to
+   * an element in the Trash is hidden, and kept for when it is restored.
+   */
+  readonly linkedElements = computed(() => {
+    const trashed = this.projectState.trashedElementIds();
+    return this.linkedRelationships()
+      .filter(rel => !trashed.has(rel.targetElementId))
+      .map(rel => {
+        const element = this.projectState
+          .elements()
+          .find(e => e.id === rel.targetElementId);
+        return { relationship: rel, element: element ?? null };
+      });
+  });
 
   readonly linkedElementIds = computed(() =>
     this.linkedElements()
@@ -208,6 +214,7 @@ export class RelationshipFieldComponent {
       desiredIds,
       relationships: this.linkedRelationships(),
       elementExists: id => this.elementExists(id),
+      isTrashed: id => this.projectState.trashedElementIds().has(id),
     });
     for (const rel of plan.remove) {
       this.relationshipService.removeRelationship(rel.id);

@@ -606,7 +606,8 @@ export class CanvasService {
   }
 
   /**
-   * Drop links to elements that no longer exist. The project-level cleanup
+   * Drop links to elements that no longer exist; a link to an element in the
+   * Trash stays for when it is restored. The project-level cleanup
    * writes the unlink straight to the provider, which never echoes our own
    * canvas back to us, so an open editor has to notice on its own — otherwise
    * its next edit would resurrect the dangling link.
@@ -616,7 +617,10 @@ export class CanvasService {
     const config = this.activeConfigSignal();
     if (!config) return;
 
-    const ids = new Set(elements.map(e => e.id));
+    const ids = new Set([
+      ...elements.map(e => e.id),
+      ...this.projectState.trashedElementIds(),
+    ]);
     const dangling = new Set(
       config.objects
         .filter(

@@ -15,6 +15,11 @@ import {
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
+import {
+  applyTrashChange,
+  type TrashChange,
+  type TrashEntry,
+} from '@models/trash';
 import { BehaviorSubject, filter, map, type Observable, Subject } from 'rxjs';
 
 import { DocumentSyncState } from '../../models/document-sync-state';
@@ -84,6 +89,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
   private readonly mediaProjectTagsSubject = new BehaviorSubject<
     MediaProjectTag[]
   >([]);
+  private readonly trashSubject = new BehaviorSubject<TrashEntry[]>([]);
   private readonly projectMetaSubject = new BehaviorSubject<
     ProjectMeta | undefined
   >(undefined);
@@ -119,6 +125,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
     const customTags = this.localService.customTags();
     const mediaTags = this.localService.mediaTags();
     const mediaProjectTags = this.localService.mediaProjectTags();
+    const trash = this.localService.trash();
     const projectMeta = this.localService.projectMeta();
 
     if (!this.connected) return;
@@ -140,6 +147,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
       this.republish(this.customTagsSubject, customTags);
       this.republish(this.mediaTagsSubject, mediaTags);
       this.republish(this.mediaProjectTagsSubject, mediaProjectTags);
+      this.republish(this.trashSubject, trash);
       this.republish(this.projectMetaSubject, projectMeta);
     });
   });
@@ -179,6 +187,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
     this.mediaTagsSubject.asObservable();
   readonly mediaProjectTags$: Observable<MediaProjectTag[]> =
     this.mediaProjectTagsSubject.asObservable();
+  readonly trash$: Observable<TrashEntry[]> = this.trashSubject.asObservable();
   readonly projectMeta$: Observable<ProjectMeta | undefined> =
     this.projectMetaSubject.asObservable();
   readonly errors$: Observable<string> = this.errorsSubject.asObservable();
@@ -324,6 +333,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
       const customTags = this.localService.customTags();
       const mediaTags = this.localService.mediaTags();
       const mediaProjectTags = this.localService.mediaProjectTags();
+      const trash = this.localService.trash();
       const projectMeta = this.localService.projectMeta();
 
       this.elementsSubject.next(elements);
@@ -337,6 +347,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
       this.customTagsSubject.next(customTags);
       this.mediaTagsSubject.next(mediaTags);
       this.mediaProjectTagsSubject.next(mediaProjectTags);
+      this.trashSubject.next(trash);
       this.projectMetaSubject.next(projectMeta);
       this.syncStateSubject.next(DocumentSyncState.Local);
 
@@ -394,6 +405,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
     this.customTagsSubject.next([]);
     this.mediaTagsSubject.next([]);
     this.mediaProjectTagsSubject.next([]);
+    this.trashSubject.next([]);
     this.projectMetaSubject.next(undefined);
     this.syncStateSubject.next(DocumentSyncState.Unavailable);
   }
@@ -432,6 +444,38 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
       .catch(error => {
         this.logger.error('OfflineSync', 'Failed to save elements', error);
         this.errorsSubject.next('Failed to save elements offline');
+      });
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // Trash
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  getTrash(): TrashEntry[] {
+    return this.trashSubject.getValue();
+  }
+
+  /**
+   * Write Trash entries (and the element list, when given) to offline
+   * storage. Updates local state immediately, then persists.
+   */
+  updateTrash(change: TrashChange): void {
+    if (!this.connected || !this.currentUsername || !this.currentSlug) {
+      this.logger.warn('OfflineSync', 'Cannot update trash - not connected');
+      return;
+    }
+
+    // The Trash first, as in YjsElementSyncProvider.updateTrash.
+    this.trashSubject.next(
+      applyTrashChange(this.trashSubject.getValue(), change)
+    );
+    if (change.elements) this.elementsSubject.next(change.elements);
+
+    void this.localService
+      .saveTrash(this.currentUsername, this.currentSlug, change)
+      .catch(error => {
+        this.logger.error('OfflineSync', 'Failed to save trash', error);
+        this.errorsSubject.next('Failed to save trash offline');
       });
   }
 

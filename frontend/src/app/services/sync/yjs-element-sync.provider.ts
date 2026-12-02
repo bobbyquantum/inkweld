@@ -32,6 +32,13 @@ import {
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
+import {
+  applyTrashChange,
+  readTrashEntries,
+  TRASH_MAP_KEY,
+  type TrashChange,
+  type TrashEntry,
+} from '@models/trash';
 import { uniqueElementTags, uniqueTagDefinitions } from '@utils/unique-tags';
 import type * as decoding from 'lib0/decoding';
 import type * as encoding from 'lib0/encoding';
@@ -223,6 +230,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   private readonly mediaProjectTagsSubject = new BehaviorSubject<
     MediaProjectTag[]
   >([]);
+  private readonly trashSubject = new BehaviorSubject<TrashEntry[]>([]);
   private readonly projectMetaSubject = new BehaviorSubject<
     ProjectMeta | undefined
   >(undefined);
@@ -277,6 +285,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     this.mediaTagsSubject.asObservable();
   readonly mediaProjectTags$: Observable<MediaProjectTag[]> =
     this.mediaProjectTagsSubject.asObservable();
+  readonly trash$: Observable<TrashEntry[]> = this.trashSubject.asObservable();
   readonly projectMeta$: Observable<ProjectMeta | undefined> =
     this.projectMetaSubject.asObservable();
   readonly errors$: Observable<string> = this.errorsSubject.asObservable();
@@ -510,6 +519,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     this.generatorsSubject.next([]);
     this.mediaTagsSubject.next([]);
     this.mediaProjectTagsSubject.next([]);
+    this.trashSubject.next([]);
     this.projectMetaSubject.next(undefined);
     this.syncStateSubject.next(DocumentSyncState.Unavailable);
   }
@@ -962,6 +972,43 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       'YjsSync',
       `Yjs doc now contains ${mediaProjectTagsArray.length} media project tags`
     );
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // Trash (deleted subtrees that can still be restored)
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  getTrash(): TrashEntry[] {
+    return this.trashSubject.getValue();
+  }
+
+  /**
+   * Write Trash entries (one map key each) and, when given, the element list,
+   * in one transaction. Applies the change optimistically, like the others.
+   */
+  updateTrash(change: TrashChange): void {
+    if (!this.doc) {
+      this.logger.warn('YjsSync', 'Cannot update trash - not connected');
+      return;
+    }
+
+    // The Trash first: a folder's expanded state is kept only while the
+    // Trash holds it, and the element list emission prunes the rest.
+    this.trashSubject.next(
+      applyTrashChange(this.trashSubject.getValue(), change)
+    );
+    if (change.elements) this.elementsSubject.next(change.elements);
+
+    const elementsArray = this.doc.getArray<Element>('elements');
+    const trash = this.doc.getMap<TrashEntry>(TRASH_MAP_KEY);
+    this.doc.transact(() => {
+      if (change.elements) {
+        elementsArray.delete(0, elementsArray.length);
+        elementsArray.insert(0, change.elements);
+      }
+      for (const id of change.remove ?? []) trash.delete(id);
+      for (const entry of change.put ?? []) trash.set(entry.id, entry);
+    });
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -1885,6 +1932,12 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       this.mediaProjectTagsSubject.next(mediaProjectTags);
     });
 
+    // Trash observer
+    const trash = this.doc.getMap<TrashEntry>(TRASH_MAP_KEY);
+    trash.observe(() => {
+      this.trashSubject.next(readTrashEntries(trash.values()));
+    });
+
     // Canvas observer — one canvas map per element, watched as a whole so a
     // stroke from another peer lands on exactly the canvas it belongs to.
     const canvases = this.doc.getMap<Y.Map<unknown>>(CANVASES_KEY);
@@ -2070,6 +2123,10 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       `Loaded ${mediaProjectTags.length} media project tags from Yjs`
     );
     this.mediaProjectTagsSubject.next(mediaProjectTags);
+
+    // Load the Trash
+    const trash = this.doc.getMap<TrashEntry>(TRASH_MAP_KEY);
+    this.trashSubject.next(readTrashEntries(trash.values()));
 
     // Load project metadata
     const metaMap = this.doc.getMap<string>('projectMeta');

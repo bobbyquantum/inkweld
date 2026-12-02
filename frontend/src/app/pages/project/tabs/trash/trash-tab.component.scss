@@ -1,0 +1,132 @@
+.trash-tab {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 24px;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.tab-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 500;
+  }
+
+  .hint {
+    margin: 4px 0 0;
+    color: var(--sys-on-surface-variant);
+  }
+}
+
+.read-only-note {
+  margin: 0 0 16px;
+  color: var(--sys-on-surface-variant);
+}
+
+.trash-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.trash-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+
+  &:hover {
+    background: var(--sys-surface-container-low);
+  }
+}
+
+.trash-item-icon {
+  display: flex;
+  color: var(--sys-on-surface-variant);
+}
+
+.trash-item-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.trash-item-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trash-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: var(--sys-on-surface-variant);
+}
+
+.trash-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--sys-on-surface-variant);
+
+  h3 {
+    margin: 8px 0 0;
+    font-size: 1.05rem;
+    font-weight: 500;
+  }
+
+  p {
+    margin: 0;
+    max-width: 360px;
+  }
+
+  mat-icon {
+    font-size: 40px;
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (max-width: 599px) {
+  .tab-header {
+    flex-direction: column;
+  }
+
+  .trash-item {
+    flex-wrap: wrap;
+  }
+
+  .trash-item-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

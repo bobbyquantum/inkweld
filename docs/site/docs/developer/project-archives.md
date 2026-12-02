@@ -135,6 +135,11 @@ interface ArchiveElement {
 }
 ```
 
+Elements in the project Trash are not exported, and neither are the
+relationships, element tags and media tags that involve them: an archive holds
+the project as it stands. Leaving them out keeps the format at version 1, so
+archives stay importable everywhere.
+
 ### documents.json
 
 Document content for ITEM elements, stored as ProseMirror JSON.

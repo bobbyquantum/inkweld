@@ -11,6 +11,7 @@ import {
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
 import { type Element, ElementType, type Project } from '@inkweld/index';
+import { trashedElementIds } from '@inkweld/project-library';
 import {
   type CanvasFrame,
   createDefaultLayer,
@@ -30,6 +31,7 @@ import {
   getDocumentRole,
   roleMetadata,
 } from '@models/scene-metadata';
+import { type TrashEntry } from '@models/trash';
 import { GeneratorLibraryService } from '@services/generator/generator-library.service';
 import { TimeSystemLibraryService } from '@services/timeline/time-system-library.service';
 import { nanoid } from 'nanoid';
@@ -82,6 +84,11 @@ import {
 import { ProjectRenamedError } from './project.service';
 import { RecentFilesService } from './recent-files.service';
 import { type AppTab, TabManagerService } from './tab-manager.service';
+import {
+  planMoveToTrash,
+  planRestore,
+  type RestorePlan,
+} from './trash-planner';
 
 // Constants for document cache configuration
 const DOCUMENT_CACHE_DB_BASE_NAME = 'documentCache';
@@ -200,6 +207,25 @@ export class ProjectStateService implements OnDestroy {
   readonly project = signal<Project | undefined>(undefined);
   readonly elements = signal<Element[]>([]);
   readonly publishPlans = signal<PublishPlan[]>([]);
+
+  /**
+   * Every entry in the project Trash, newest first. Trashed elements are not
+   * in {@link elements}, so nothing that lists the project shows them.
+   */
+  readonly trash = signal<TrashEntry[]>([]);
+
+  /** Ids of every element in the Trash (roots and their descendants). */
+  readonly trashedElementIds = computed(() => trashedElementIds(this.trash()));
+
+  /**
+   * The Trash as the Trash page lists it: an entry whose root is back in the
+   * tree (a collaborator on an older build wrote the tree back) is left out.
+   */
+  readonly trashEntries = computed(() => {
+    const liveIds = new Set(this.elements().map(e => e.id));
+    return this.trash().filter(entry => !liveIds.has(entry.id));
+  });
+
   readonly isLoading = signal<boolean>(false);
   readonly isSaving = signal<boolean>(false);
   readonly error = signal<string | undefined>(undefined);
@@ -752,6 +778,14 @@ export class ProjectStateService implements OnDestroy {
           this.syncTabsWithElements(elements);
         });
       }),
+      // Trash changes: an element moved to the Trash here or by a
+      // collaborator loses its open tab
+      this.syncProvider.trash$.subscribe(trash => {
+        this.ngZone.run(() => {
+          this.trash.set(trash);
+          this.closeTabsForTrashed();
+        });
+      }),
       // Publish plans changes
       this.syncProvider.publishPlans$.subscribe(plans => {
         this.ngZone.run(() => {
@@ -927,6 +961,7 @@ export class ProjectStateService implements OnDestroy {
     // Clear elements, publish plans, and expansion state
     this.elements.set([]);
     this.publishPlans.set([]);
+    this.trash.set([]);
     this.expandedNodeIds.set(new Set());
     this.treeScrollTop = 0;
     this.pinnedElementIds.set([]);
@@ -1125,6 +1160,109 @@ export class ProjectStateService implements OnDestroy {
     this.updateElements(recomputedElements);
 
     this.cleanupReferencesToDeleted(subtree);
+  }
+
+  /**
+   * Move an element and its subtree to the Trash. Nothing else changes:
+   * documents, relationships, canvas links, tags and pins stay as they are,
+   * hidden with the element, so {@link restoreFromTrash} brings it all back.
+   *
+   * @returns The Trash entry, or undefined when the element is not in the tree.
+   */
+  moveToTrash(elementId: string): TrashEntry | undefined {
+    const provider = this.syncProvider;
+    if (!provider) {
+      this.logger.warn('ProjectState', 'Cannot trash - no sync provider');
+      return undefined;
+    }
+    const plan = planMoveToTrash(this.elements(), elementId, {
+      trashedAt: new Date().toISOString(),
+      trashedBy: this.unifiedUserService.currentUser()?.username,
+    });
+    if (!plan) return undefined;
+
+    this.elements.set(plan.elements);
+    provider.updateTrash({ elements: plan.elements, put: [plan.entry] });
+    return plan.entry;
+  }
+
+  /**
+   * Put a Trash entry back in the tree where it was, or at the end of the
+   * project root when its parent is gone.
+   *
+   * @returns What was restored, or undefined when there was nothing to do.
+   */
+  restoreFromTrash(entryId: string): RestorePlan | undefined {
+    const provider = this.syncProvider;
+    const entry = this.trash().find(e => e.id === entryId);
+    if (!provider || !entry) return undefined;
+
+    const plan = planRestore(this.elements(), entry);
+    if (!plan) {
+      // Already back in the tree: just drop the stale entry.
+      provider.updateTrash({ remove: [entryId] });
+      return undefined;
+    }
+
+    this.elements.set(plan.elements);
+    provider.updateTrash({ elements: plan.elements, remove: [entryId] });
+    if (plan.root.parentId) this.setExpanded(plan.root.parentId, true);
+    return plan;
+  }
+
+  /**
+   * Delete Trash entries for good, with the same cleanup as
+   * {@link deleteElement}: their relationships, canvas links and pins go.
+   */
+  deleteFromTrash(entryIds: readonly string[]): void {
+    const provider = this.syncProvider;
+    if (!provider) return;
+    const ids = new Set(entryIds);
+    const entries = this.trash().filter(e => ids.has(e.id));
+    if (entries.length === 0) return;
+
+    provider.updateTrash({ remove: entries.map(e => e.id) });
+
+    // An element a collaborator put back in the tree stays.
+    const liveIds = new Set(this.elements().map(e => e.id));
+    const deleted = entries
+      .flatMap(e => e.elements)
+      .filter(e => !liveIds.has(e.id));
+    this.cleanupReferencesToDeleted(deleted);
+
+    const deletedIds = new Set(deleted.map(e => e.id));
+    const pins = this.pinnedElementIds();
+    if (pins.some(id => deletedIds.has(id))) {
+      const kept = pins.filter(id => !deletedIds.has(id));
+      this.pinnedElementIds.set(kept);
+      provider.updateProjectMeta({ pinnedElementIds: kept });
+    }
+    const expanded = this.expandedNodeIds();
+    if ([...expanded].some(id => deletedIds.has(id))) {
+      this.setExpandedNodeIds(
+        new Set([...expanded].filter(id => !deletedIds.has(id)))
+      );
+    }
+  }
+
+  /** Delete everything in the Trash for good. */
+  emptyTrash(): void {
+    this.deleteFromTrash(this.trash().map(e => e.id));
+  }
+
+  /** Close the tabs of elements that are in the Trash. */
+  private closeTabsForTrashed(): void {
+    const trashed = this.trashedElementIds();
+    if (trashed.size === 0) return;
+    const liveIds = new Set(this.elements().map(e => e.id));
+    let closed = false;
+    for (const tab of this.tabManager.openTabs()) {
+      const id = tab.element?.id;
+      if (id && trashed.has(id) && !liveIds.has(id)) {
+        closed = this.tabManager.closeTabByElementId(id) || closed;
+      }
+    }
+    if (closed) void this.saveOpenedDocumentsToCache();
   }
 
   /**
@@ -1425,7 +1563,11 @@ export class ProjectStateService implements OnDestroy {
   private pruneExpandedNodeIds(elements: Element[]): void {
     if (elements.length === 0) return;
     const expanded = this.expandedNodeIds();
-    const ids = new Set(elements.map(e => e.id));
+    // A folder in the Trash keeps its state for when it is restored.
+    const ids = new Set([
+      ...elements.map(e => e.id),
+      ...this.trashedElementIds(),
+    ]);
     const kept = new Set([...expanded].filter(id => ids.has(id)));
     if (kept.size !== expanded.size) this.setExpandedNodeIds(kept);
   }
@@ -1529,6 +1671,7 @@ export class ProjectStateService implements OnDestroy {
       | 'home'
       | 'publish-plans'
       | 'activity'
+      | 'trash'
   ): { index: number; wasCreated: boolean } {
     const result = this.tabManager.openSystemTab(type);
     // Save even when the tab already existed: opening it selected it.
@@ -2125,6 +2268,7 @@ export class ProjectStateService implements OnDestroy {
     media: 'media',
     templates: 'templates-list',
     activity: 'activity',
+    trash: 'trash',
   };
 
   /**

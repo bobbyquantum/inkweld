@@ -162,14 +162,25 @@ export class ProjectExportService {
       const schemas = await this.getSchemas();
       const timeSystems = await this.getTimeSystems(username, slug);
       const generators = await this.getGenerators(username, slug);
-      const relationships = await this.getRelationships(username, slug);
+      // Elements in the Trash are not exported, so links and tags of theirs
+      // are left out too.
+      const trashed = this.projectState.trashedElementIds();
+      const relationships = (
+        await this.getRelationships(username, slug)
+      ).filter(
+        r => !trashed.has(r.sourceElementId) && !trashed.has(r.targetElementId)
+      );
       const customRelationshipTypes = await this.getCustomRelationshipTypes(
         username,
         slug
       );
       const tags = await this.getTags(username, slug);
-      const elementTags = await this.getElementTags(username, slug);
-      const mediaTags = await this.getMediaTags(username, slug);
+      const elementTags = (await this.getElementTags(username, slug)).filter(
+        t => !trashed.has(t.elementId)
+      );
+      const mediaTags = (await this.getMediaTags(username, slug)).filter(
+        t => !trashed.has(t.elementId)
+      );
       const publishPlans = await this.getPublishPlans(username, slug);
 
       // Phase 3: Get snapshots

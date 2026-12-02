@@ -789,7 +789,7 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   private navigateToSystemTab(
-    tab: 'media' | 'settings' | 'publish-plans' | 'activity'
+    tab: 'media' | 'settings' | 'publish-plans' | 'activity' | 'trash'
   ): void {
     const result = this.projectState.openSystemTab(tab);
     // Ensure the tab is selected
@@ -819,6 +819,10 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
 
   public onShowActivity(): void {
     this.navigateToSystemTab('activity');
+  }
+
+  public onShowTrash(): void {
+    this.navigateToSystemTab('trash');
   }
 
   openEditDialog() {

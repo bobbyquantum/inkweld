@@ -29,6 +29,7 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router } from '@angular/router';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
@@ -66,6 +67,9 @@ function isTouchEvent(event: unknown): event is TouchEvent {
 /**
  * Component for displaying and managing the project tree with ARIA accessibility.
  */
+/** How long the "moved to Trash" snackbar (and its Undo) stays up */
+const TRASH_UNDO_DURATION_MS = 8000;
+
 @Component({
   imports: [
     TooltipAriaLabelDirective,
@@ -91,6 +95,7 @@ function isTouchEvent(event: unknown): event is TouchEvent {
 })
 export class ProjectTreeComponent implements OnDestroy {
   private readonly dialogGateway = inject(DialogGatewayService);
+  private readonly snackBar = inject(MatSnackBar);
   private readonly transloco = inject(TranslocoService);
   private readonly logger = inject(LoggerService);
   private readonly projectSearchService = inject(ProjectSearchService);
@@ -808,23 +813,25 @@ export class ProjectTreeComponent implements OnDestroy {
   }
 
   /**
-   * Handles the delete action from the context menu.
-   * @param node The node to delete.
+   * Handles the delete action from the context menu: the element and its
+   * subtree go to the Trash, with an Undo in the snackbar. No confirmation,
+   * since nothing is lost; deleting for good is done from the Trash page.
+   * @param node The node to move to the Trash.
    */
-  public async onDelete(node: ProjectElement) {
-    const confirmed = await this.dialogGateway.openConfirmationDialog({
-      title: 'Confirm Delete',
-      message: `Are you sure you want to delete "${node.name}"? This action cannot be undone.`,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
-    });
+  public onDelete(node: ProjectElement): void {
+    const entry = this.projectStateService.moveToTrash(node.id);
+    if (!entry) return;
 
-    const result = confirmed;
-    if (result) {
-      // Close any open editor tab for this file before deleting
-      this.projectStateService.closeTabByElementId(node.id);
-      this.projectStateService.deleteElement(node.id);
-    }
+    const ref = this.snackBar.open(
+      this.transloco.translate('project.trash.movedToTrash', {
+        name: node.name,
+      }),
+      this.transloco.translate('project.trash.undo'),
+      { duration: TRASH_UNDO_DURATION_MS }
+    );
+    ref.onAction().subscribe(() => {
+      this.projectStateService.restoreFromTrash(entry.id);
+    });
   }
 
   /**

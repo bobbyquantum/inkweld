@@ -7,6 +7,12 @@ import {
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
+import {
+  readTrashEntries,
+  TRASH_MAP_KEY,
+  type TrashChange,
+  type TrashEntry,
+} from '@models/trash';
 import { uniqueElementTags, uniqueTagDefinitions } from '@utils/unique-tags';
 import { nanoid } from 'nanoid';
 import { IndexeddbPersistence } from 'y-indexeddb';
@@ -49,6 +55,7 @@ interface YjsProjectConnection {
   customTagsArray: Y.Array<TagDefinition>;
   mediaTagsArray: Y.Array<MediaTag>;
   mediaProjectTagsArray: Y.Array<MediaProjectTag>;
+  trashMap: Y.Map<TrashEntry>;
   projectMetaMap: Y.Map<string>;
 }
 
@@ -93,6 +100,7 @@ export class LocalProjectElementsService {
   readonly customTags = signal<TagDefinition[]>([]);
   readonly mediaTags = signal<MediaTag[]>([]);
   readonly mediaProjectTags = signal<MediaProjectTag[]>([]);
+  readonly trash = signal<TrashEntry[]>([]);
   readonly projectMeta = signal<ProjectMeta | undefined>(undefined);
   readonly isLoading = signal(false);
 
@@ -124,6 +132,7 @@ export class LocalProjectElementsService {
       );
       this.mediaTags.set(connection.mediaTagsArray.toArray());
       this.mediaProjectTags.set(connection.mediaProjectTagsArray.toArray());
+      this.trash.set(readTrashEntries(connection.trashMap.values()));
       this.projectMeta.set(this.extractProjectMeta(connection.projectMetaMap));
 
       this.logger.debug(
@@ -154,6 +163,7 @@ export class LocalProjectElementsService {
       this.customTags.set([]);
       this.mediaTags.set([]);
       this.mediaProjectTags.set([]);
+      this.trash.set([]);
       this.projectMeta.set(undefined);
     } finally {
       this.isLoading.set(false);
@@ -190,6 +200,30 @@ export class LocalProjectElementsService {
       );
       throw error;
     }
+  }
+
+  /**
+   * Add or drop Trash entries, and replace the element list when
+   * `change.elements` is given, in one transaction.
+   */
+  async saveTrash(
+    username: string,
+    slug: string,
+    change: TrashChange
+  ): Promise<void> {
+    const connection = await this.getOrCreateConnection(username, slug);
+    connection.doc.transact(() => {
+      if (change.elements) {
+        connection.elementsArray.delete(0, connection.elementsArray.length);
+        connection.elementsArray.insert(0, change.elements);
+      }
+      for (const id of change.remove ?? []) connection.trashMap.delete(id);
+      for (const entry of change.put ?? []) {
+        connection.trashMap.set(entry.id, entry);
+      }
+    });
+    if (change.elements) this.elements.set(change.elements);
+    this.trash.set(readTrashEntries(connection.trashMap.values()));
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -690,6 +724,7 @@ export class LocalProjectElementsService {
     const mediaTagsArray = doc.getArray<MediaTag>('mediaTags');
     const mediaProjectTagsArray =
       doc.getArray<MediaProjectTag>('mediaProjectTags');
+    const trashMap = doc.getMap<TrashEntry>(TRASH_MAP_KEY);
     const projectMetaMap = doc.getMap<string>('projectMeta');
 
     // Set up observers for all arrays
@@ -737,6 +772,10 @@ export class LocalProjectElementsService {
       this.mediaProjectTags.set(mediaProjectTagsArray.toArray());
     });
 
+    trashMap.observe(() => {
+      this.trash.set(readTrashEntries(trashMap.values()));
+    });
+
     projectMetaMap.observe(() => {
       this.projectMeta.set(this.extractProjectMeta(projectMetaMap));
     });
@@ -756,6 +795,7 @@ export class LocalProjectElementsService {
       customTagsArray,
       mediaTagsArray,
       mediaProjectTagsArray,
+      trashMap,
       projectMetaMap,
     };
     this.yjsConnections.set(projectKey, connection);

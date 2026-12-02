@@ -1,5 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -66,7 +70,19 @@ describe('HomeTabComponent', () => {
   const setupMockServices = () => {
     // Initialize signals for ProjectStateService
     const projectSignal = signal(mockProject);
-    const elementsSignal = signal<Element[]>([]);
+    const elementsSignal = signal<Element[]>(
+      mockRecentFiles.map((file, order) => ({
+        id: file.id,
+        name: file.name,
+        type: ElementType.Item,
+        parentId: null,
+        order,
+        level: 0,
+        expandable: false,
+        version: 0,
+        metadata: {},
+      }))
+    );
     const coverMediaIdSignal = signal<string | undefined>(undefined);
     const pinnedElementIdsSignal = signal<string[]>([]);
     const canWriteSignal = signal<boolean>(true);
@@ -270,6 +286,18 @@ describe('HomeTabComponent', () => {
 
     expect(recentFilesList).toBeTruthy();
     expect(recentFileItems).toHaveLength(2);
+  });
+
+  it('leaves out recent files that are no longer in the tree', () => {
+    (projectStateService.elements as WritableSignal<Element[]>).update(
+      elements => elements.filter(e => e.id !== 'doc2')
+    );
+    fixture.detectChanges();
+
+    const names = [
+      ...fixture.nativeElement.querySelectorAll('.recent-file-name'),
+    ].map((el: HTMLElement) => el.textContent?.trim());
+    expect(names).toEqual(['Recent Document 1']);
   });
 
   it('should display different icons based on document type', () => {

@@ -1,0 +1,100 @@
+import { DatePipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatIconModule } from '@angular/material/icon';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { type TrashEntry } from '@models/trash';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { ProjectStateService } from '@services/project/project-state.service';
+
+import { TreeNodeIconComponent } from '../../../../components/project-tree/components/tree-node-icon/tree-node-icon.component';
+
+/** How long the snackbars on this page stay up */
+const SNACKBAR_DURATION_MS = 4000;
+
+/**
+ * The project Trash: what writers deleted from the tree, with Restore,
+ * Delete permanently and Empty Trash. Moving to the Trash keeps everything
+ * (documents, relationships, canvas links, pins); only deleting from here
+ * cleans those up, so this is where the "cannot be undone" warning lives.
+ */
+@Component({
+  selector: 'app-trash-tab',
+  templateUrl: './trash-tab.component.html',
+  styleUrls: ['./trash-tab.component.scss'],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    DatePipe,
+    MatButtonModule,
+    MatIconModule,
+    MatTooltipModule,
+    TooltipAriaLabelDirective,
+    TranslocoModule,
+    TreeNodeIconComponent,
+  ],
+})
+export class TrashTabComponent {
+  protected readonly projectState = inject(ProjectStateService);
+  private readonly dialogGateway = inject(DialogGatewayService);
+  private readonly snackBar = inject(MatSnackBar);
+  private readonly transloco = inject(TranslocoService);
+
+  protected readonly entries = this.projectState.trashEntries;
+
+  /** Number of elements inside a trashed subtree (its root excluded). */
+  protected itemCount(entry: TrashEntry): number {
+    return entry.elements.length - 1;
+  }
+
+  protected restore(entry: TrashEntry): void {
+    if (!this.projectState.canWrite()) return;
+    const plan = this.projectState.restoreFromTrash(entry.id);
+    if (!plan) return;
+    this.notify(
+      plan.movedToRoot
+        ? 'project.trash.restoredToRoot'
+        : 'project.trash.restored',
+      { name: plan.root.name }
+    );
+  }
+
+  protected async deletePermanently(entry: TrashEntry): Promise<void> {
+    if (!this.projectState.canWrite()) return;
+    const name = entry.elements[0].name;
+    const confirmed = await this.dialogGateway.openConfirmationDialog({
+      title: this.transloco.translate('project.trash.confirmDeleteTitle'),
+      message: this.transloco.translate('project.trash.confirmDeleteMessage', {
+        name,
+      }),
+      confirmText: this.transloco.translate('project.trash.deletePermanently'),
+      cancelText: this.transloco.translate('cancel'),
+    });
+    if (!confirmed) return;
+    this.projectState.deleteFromTrash([entry.id]);
+    this.notify('project.trash.deleted', { name });
+  }
+
+  protected async emptyTrash(): Promise<void> {
+    if (!this.projectState.canWrite() || this.entries().length === 0) return;
+    const confirmed = await this.dialogGateway.openConfirmationDialog({
+      title: this.transloco.translate('project.trash.confirmEmptyTitle'),
+      message: this.transloco.translate('project.trash.confirmEmptyMessage'),
+      confirmText: this.transloco.translate('project.trash.emptyTrash'),
+      cancelText: this.transloco.translate('cancel'),
+    });
+    if (!confirmed) return;
+    this.projectState.emptyTrash();
+    this.notify('project.trash.emptied');
+  }
+
+  private notify(key: string, params?: Record<string, string>): void {
+    this.snackBar.open(
+      this.transloco.translate(key, params),
+      this.transloco.translate('close'),
+      { duration: SNACKBAR_DURATION_MS }
+    );
+  }
+}

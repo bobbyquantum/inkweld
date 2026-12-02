@@ -34,7 +34,8 @@ export interface AppTab {
     | 'settings'
     | 'home'
     | 'publish-plans'
-    | 'activity';
+    | 'activity'
+    | 'trash';
   /** The element associated with this tab (for document/folder/worldbuilding tabs) */
   element?: Element;
   /** The element type (for filtering/display purposes) */
@@ -202,6 +203,7 @@ export class TabManagerService {
       | 'home'
       | 'publish-plans'
       | 'activity'
+      | 'trash'
   ): OpenTabResult {
     const tabs = this.openTabs();
     const tabId = `system-${type}`;
@@ -214,6 +216,7 @@ export class TabManagerService {
       'relationships-list': 'Relationships',
       'publish-plans': 'Publishing',
       activity: 'Activity',
+      trash: 'Trash',
     };
     const tabName = TAB_NAMES[type] ?? type;
 

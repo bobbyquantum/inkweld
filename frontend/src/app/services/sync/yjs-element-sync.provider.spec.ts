@@ -16,6 +16,7 @@ import { type ElementRelationship } from '@models/element-ref.model';
 import { createDefaultPublishStyles } from '@models/publish-style';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import { type TimeSystem } from '@models/time-system';
+import { TRASH_MAP_KEY, type TrashEntry } from '@models/trash';
 import type * as decoding from 'lib0/decoding';
 import { createDecoder, readVarUint } from 'lib0/decoding';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -790,6 +791,74 @@ describe('YjsElementSyncProvider', () => {
       provider.updateMediaTags(newTags);
       expect(provider.getMediaTags()).toEqual(newTags);
       expect(doc.getArray('mediaTags').toArray()).toEqual(newTags);
+    });
+  });
+
+  describe('Trash', () => {
+    const entry = (id: string, trashedAt: string): TrashEntry => ({
+      id,
+      trashedAt,
+      elements: [{ ...sampleElements[0], id }],
+      parentId: null,
+      previousSiblingId: null,
+      siblingIndex: 0,
+    });
+
+    it('writes the element list and the entry in one transaction', () => {
+      const doc = attachDoc();
+      doc.getArray<Element>('elements').insert(0, sampleElements);
+      const transactions: number[] = [];
+      doc.on('afterTransaction', () => transactions.push(1));
+      const trashed = entry('gone', '2026-01-01T00:00:00.000Z');
+
+      provider.updateTrash({ elements: [], put: [trashed] });
+
+      expect(transactions).toHaveLength(1);
+      expect(doc.getArray('elements').toArray()).toEqual([]);
+      expect(doc.getMap(TRASH_MAP_KEY).get('gone')).toEqual(trashed);
+      expect(provider.getTrash()).toEqual([trashed]);
+      expect(provider.getElements()).toEqual([]);
+    });
+
+    it('removes entries without touching the element list', () => {
+      const doc = attachDoc();
+      doc.getArray<Element>('elements').insert(0, sampleElements);
+      provider.updateTrash({
+        put: [entry('a', '2026-01-01T00:00:00.000Z')],
+      });
+
+      provider.updateTrash({ remove: ['a'] });
+
+      expect(doc.getMap(TRASH_MAP_KEY).size).toBe(0);
+      expect(doc.getArray('elements').toArray()).toEqual(sampleElements);
+      expect(provider.getTrash()).toEqual([]);
+    });
+
+    it('loads and observes the Trash, newest first', () => {
+      const doc = attachDoc();
+      const older = entry('older', '2026-01-01T00:00:00.000Z');
+      const newer = entry('newer', '2026-02-01T00:00:00.000Z');
+      doc.getMap(TRASH_MAP_KEY).set('older', older);
+      (
+        provider as unknown as { loadElementsFromDoc: () => void }
+      ).loadElementsFromDoc();
+      expect(provider.getTrash()).toEqual([older]);
+
+      (
+        provider as unknown as { setupDocumentObserver: () => void }
+      ).setupDocumentObserver();
+      doc.getMap(TRASH_MAP_KEY).set('newer', newer);
+      doc.getMap(TRASH_MAP_KEY).set('junk', { id: 'junk' });
+
+      expect(provider.getTrash()).toEqual([newer, older]);
+    });
+
+    it('warns when updating the Trash without a doc', () => {
+      provider.updateTrash({ remove: ['a'] });
+      expect(logger.warn).toHaveBeenCalledWith(
+        'YjsSync',
+        'Cannot update trash - not connected'
+      );
     });
   });
 

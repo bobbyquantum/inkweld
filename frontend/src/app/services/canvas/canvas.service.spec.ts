@@ -103,6 +103,7 @@ function findStorageKey(fragment: string): string | undefined {
 describe('CanvasService', () => {
   let service: CanvasService;
   const mockElements = signal<Element[]>([]);
+  const mockTrashedIds = signal<Set<string>>(new Set());
 
   /**
    * Stand-in for the sync provider's canvas store: keeps contents per element
@@ -122,6 +123,7 @@ describe('CanvasService', () => {
   const mockProjectState = {
     canWrite: vi.fn(() => true),
     elements: mockElements,
+    trashedElementIds: mockTrashedIds,
     updateElementMetadata: vi.fn(),
     project: vi.fn(() => null),
     getCanvasContents: vi.fn(
@@ -173,6 +175,7 @@ describe('CanvasService', () => {
 
     service = TestBed.inject(CanvasService);
     mockElements.set([]);
+    mockTrashedIds.set(new Set());
     canvasStore.clear();
     canvasStreams.clear();
     vi.clearAllMocks();
@@ -799,6 +802,31 @@ describe('CanvasService', () => {
       expect(p1.linkedElementId).toBeUndefined();
       expect(p1.relationshipId).toBeUndefined();
       expect(objects.find(o => o.id === 'p2')).toBeDefined();
+    });
+
+    it('keeps links to an element moved to the Trash', () => {
+      mockElements.set([
+        makeElement({ id: 'canvas-1', type: ElementType.Canvas }),
+        makeElement({ id: 'target-1' }),
+      ]);
+      service.loadConfig('canvas-1');
+      service.addObject(
+        makePinObject({
+          id: 'p1',
+          linkedElementId: 'target-1',
+          relationshipId: 'rel-1',
+        })
+      );
+
+      mockTrashedIds.set(new Set(['target-1']));
+      mockElements.set([
+        makeElement({ id: 'canvas-1', type: ElementType.Canvas }),
+      ]);
+      TestBed.tick();
+
+      const p1 = service.activeConfig()!.objects[0] as CanvasPin;
+      expect(p1.linkedElementId).toBe('target-1');
+      expect(p1.relationshipId).toBe('rel-1');
     });
 
     it('leaves links alone while the element list is still loading', () => {

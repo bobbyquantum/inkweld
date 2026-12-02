@@ -18,7 +18,12 @@ project elements Yjs document, next to schemas and tags.
   the ids a field should link into the relationships to add and remove,
   `relationshipFieldLinkErrors` checks the ids (existing worldbuilding
   elements, the field's target template, `multiple`), and `linkedTargetIds`
-  reads a field's value back.
+  reads a field's value back. Links to an element in the Trash are kept
+  (`isTrashed`), so restoring it brings them back.
+- **Trash** (`trash.ts`): the shape of the project Trash, the `trash` Y.Map
+  of the elements document holding deleted subtrees until they are restored
+  or deleted for good (`TrashEntryRecord`, `isTrashEntryRecord`,
+  `trashedElementIds`).
 
 The app's Settings → Time Systems and Settings → Generators pages and the MCP
 time system and generator tools (`backend/src/mcp/tools/`) both use these, so

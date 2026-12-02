@@ -12,11 +12,17 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import {
+  MatSnackBar,
+  type MatSnackBarRef,
+  type TextOnlySnackBar,
+} from '@angular/material/snack-bar';
 import { provideRouter } from '@angular/router';
 import { ElementType } from '@inkweld/index';
 import { ProjectsService } from '@inkweld/index';
 import { SettingsService } from '@services/core/settings.service';
 import { ProjectStateService } from '@services/project/project-state.service';
+import { Subject } from 'rxjs';
 import {
   afterEach,
   beforeEach,
@@ -121,7 +127,8 @@ describe('ProjectTreeComponent', () => {
       toggleExpanded: vi.fn(),
       moveElement: vi.fn().mockResolvedValue(undefined),
       renameElement: vi.fn().mockResolvedValue(undefined),
-      deleteElement: vi.fn().mockResolvedValue(undefined),
+      moveToTrash: vi.fn((id: string) => ({ id })),
+      restoreFromTrash: vi.fn(),
       closeTabByElementId: vi.fn(),
       getValidDropLevels: vi
         .fn()
@@ -766,10 +773,50 @@ describe('ProjectTreeComponent', () => {
     });
   });
 
-  it('should extract project info from URL', async () => {
-    const node = mockDto;
-    await component.onDelete(node);
-    expect(projectStateService.deleteElement).toHaveBeenCalled();
+  describe('delete', () => {
+    let undo: Subject<void>;
+    let snackBar: MatSnackBar;
+
+    beforeEach(() => {
+      undo = new Subject<void>();
+      snackBar = TestBed.inject(MatSnackBar);
+      vi.spyOn(snackBar, 'open').mockReturnValue({
+        onAction: () => undo.asObservable(),
+      } as MatSnackBarRef<TextOnlySnackBar>);
+    });
+
+    it('moves the element to the Trash without asking', () => {
+      component.onDelete(mockDto);
+
+      expect(projectStateService.moveToTrash).toHaveBeenCalledWith(mockDto.id);
+      expect(
+        dialogGatewayService.openConfirmationDialog
+      ).not.toHaveBeenCalled();
+      expect(snackBar.open).toHaveBeenCalledWith(
+        `“${mockDto.name}” moved to Trash`,
+        'Undo',
+        expect.objectContaining({ duration: expect.any(Number) as number })
+      );
+    });
+
+    it('restores the element when Undo is clicked', () => {
+      component.onDelete(mockDto);
+      expect(projectStateService.restoreFromTrash).not.toHaveBeenCalled();
+
+      undo.next();
+
+      expect(projectStateService.restoreFromTrash).toHaveBeenCalledWith(
+        mockDto.id
+      );
+    });
+
+    it('shows nothing when the element is no longer in the tree', () => {
+      projectStateService.moveToTrash.mockReturnValue(undefined);
+
+      component.onDelete(mockDto);
+
+      expect(snackBar.open).not.toHaveBeenCalled();
+    });
   });
 
   it('should handle drag move with invalid container dimensions', () => {

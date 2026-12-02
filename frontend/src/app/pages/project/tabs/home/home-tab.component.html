@@ -65,21 +65,9 @@
       <div class="home-column-header">
         <h3>{{ 'project.homeTab.recentElements' | transloco }}</h3>
       </div>
-      @if (
-        projectState.project() &&
-        recentFilesService.getRecentFilesForProject(
-          projectState.project()!.username!,
-          projectState.project()!.slug!
-        ).length > 0
-      ) {
+      @if (recentFiles().length > 0) {
         <div class="recent-files-list">
-          @for (
-            document of recentFilesService.getRecentFilesForProject(
-              projectState.project()!.username!,
-              projectState.project()!.slug!
-            );
-            track document.id
-          ) {
+          @for (document of recentFiles(); track document.id) {
             <button
               type="button"
               class="recent-file-item"

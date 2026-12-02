@@ -34,6 +34,19 @@ export class HomeTabComponent {
       .filter((e): e is NonNullable<typeof e> => e !== undefined);
   });
 
+  /**
+   * This project's recent files that are still in the tree: one deleted or
+   * in the Trash is left out.
+   */
+  protected readonly recentFiles = computed(() => {
+    const project = this.projectState.project();
+    if (!project?.username || !project.slug) return [];
+    const ids = new Set(this.projectState.elements().map(e => e.id));
+    return this.recentFilesService
+      .getRecentFilesForProject(project.username, project.slug)
+      .filter(file => ids.has(file.id));
+  });
+
   onRecentDocumentClick(documentId: string): void {
     this.openElementById(documentId);
   }
