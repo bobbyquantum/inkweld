@@ -782,6 +782,9 @@ export class ProjectStateService implements OnDestroy {
           void this.enrichElementsWithIcons(elements);
           // Update any open tabs whose element names may have changed
           this.syncTabsWithElements(elements);
+          // Also here, not only on the Trash emission: the Trash goes out
+          // first, while the trashed element is still in the list.
+          this.closeTabsForTrashed();
         });
       }),
       // Trash changes: an element moved to the Trash here or by a

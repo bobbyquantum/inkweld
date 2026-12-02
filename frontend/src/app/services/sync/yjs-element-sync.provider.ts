@@ -112,6 +112,9 @@ const PRESENCE_KEEPALIVE_INTERVAL_MS = 30_000;
  */
 const CANVAS_ORIGIN = 'canvas-local';
 
+/** The key type of `Transaction.changed` (any shared type). */
+type ChangedYType = Parameters<Y.Transaction['changed']['has']>[0];
+
 /**
  * How long drawing has to pause before the canvas is mirrored back onto its
  * element as JSON for archives and the media-usage scan.
@@ -1836,10 +1839,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const elementsArray = this.doc.getArray<Element>('elements');
     const trashMap = this.doc.getMap<TrashEntry>(TRASH_MAP_KEY);
     elementsArray.observe((_event, transaction) => {
-      const trashChanged = [...transaction.changed.keys()].some(
-        type => type === (trashMap as unknown)
-      );
-      if (trashChanged) {
+      if (transaction.changed.has(trashMap as unknown as ChangedYType)) {
         this.trashSubject.next(readTrashEntries(trashMap.values()));
       }
       const elements = elementsArray.toArray();

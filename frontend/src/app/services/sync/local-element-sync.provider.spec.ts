@@ -1165,6 +1165,7 @@ describe('LocalElementSyncProvider republishing outside changes', () => {
   let provider: LocalElementSyncProvider;
   let elements: WritableSignal<Element[]>;
   let projectMeta: WritableSignal<ProjectMeta | undefined>;
+  let trash: WritableSignal<TrashEntry[]>;
 
   const config = { username: 'testuser', slug: 'test-project' };
 
@@ -1185,6 +1186,7 @@ describe('LocalElementSyncProvider republishing outside changes', () => {
 
     elements = signal<Element[]>([]);
     projectMeta = signal<ProjectMeta | undefined>(undefined);
+    trash = signal<TrashEntry[]>([]);
 
     // Real signals, unlike the outer suite's plain stubs: the mirror is an
     // effect, so it only tracks something that actually notifies.
@@ -1202,7 +1204,7 @@ describe('LocalElementSyncProvider republishing outside changes', () => {
       customTags: signal([]),
       mediaTags: signal([]),
       mediaProjectTags: signal([]),
-      trash: signal([]),
+      trash,
       saveElements: vi.fn().mockResolvedValue(undefined),
       savePublishPlans: vi.fn().mockResolvedValue(undefined),
       saveRelationships: vi.fn().mockResolvedValue(undefined),
@@ -1282,6 +1284,31 @@ describe('LocalElementSyncProvider republishing outside changes', () => {
     TestBed.flushEffects();
 
     expect(seen).toHaveLength(emissionsAfterSubscribe + 1);
+  });
+
+  it('publishes a move to the Trash made in another window, Trash first', () => {
+    elements.set([otherWindowElement]);
+    TestBed.flushEffects();
+    const order: string[] = [];
+    provider.trash$.subscribe(() => order.push('trash'));
+    provider.elements$.subscribe(() => order.push('elements'));
+    order.length = 0;
+
+    trash.set([
+      {
+        id: otherWindowElement.id,
+        trashedAt: '2026-01-01T00:00:00.000Z',
+        elements: [otherWindowElement],
+        parentId: null,
+        previousSiblingId: null,
+        siblingIndex: 0,
+      },
+    ]);
+    elements.set([]);
+    TestBed.flushEffects();
+
+    expect(order).toEqual(['trash', 'elements']);
+    expect(provider.getElements()).toEqual([]);
   });
 
   it('stops republishing once disconnected', () => {

@@ -963,6 +963,32 @@ describe('ProjectStateService', () => {
       );
     });
 
+    it.each([
+      ['another window (local mirror)'],
+      ["a collaborator's single transaction (server)"],
+    ])('closes the tab when %s publishes the Trash before the elements', () => {
+      const tabManager = TestBed.inject(TabManagerService);
+      tabManager.openDocument(service.elements()[3]);
+      const entry = {
+        id: 'other',
+        trashedAt: new Date().toISOString(),
+        elements: [tree()[3]],
+        parentId: null,
+        previousSiblingId: 'folder',
+        siblingIndex: 1,
+      };
+
+      // Both providers publish the Trash first, while 'other' is still in
+      // the element list, then the list without it.
+      mockSyncProvider._trashSubject.next([entry]);
+      expect(tabManager.openTabs().map(t => t.element?.id)).toContain('other');
+      mockSyncProvider._elementsSubject.next(tree().slice(0, 3));
+
+      expect(tabManager.openTabs().map(t => t.element?.id)).not.toContain(
+        'other'
+      );
+    });
+
     it('keeps a trashed folder expanded for when it comes back', async () => {
       service.setExpanded('folder', true);
 
