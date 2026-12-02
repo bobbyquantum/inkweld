@@ -3,6 +3,7 @@ import {
   NO_ERRORS_SCHEMA,
   provideZonelessChangeDetection,
   signal,
+  SimpleChange,
   type WritableSignal,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
@@ -563,6 +564,38 @@ describe('DocumentElementEditorComponent', () => {
       expect(component.zenSessionWords()).toBe(7);
       wordCountSignal.set(1);
       expect(component.zenSessionWords()).toBe(-2);
+    });
+
+    it('starts a new session count when the zen editor switches document', () => {
+      component.zenMode = true;
+      component.documentId = 'testuser:test-project:doc-1';
+      useRealView();
+      view.dispatch(view.state.tr.insertText('one two three', 1));
+      fixture.detectChanges();
+      wordCountSignal.set(5);
+      expect(component.zenSessionWords()).toBe(2);
+
+      component.documentId = 'testuser:test-project:doc-2';
+      component.ngOnChanges({
+        documentId: new SimpleChange(
+          'testuser:test-project:doc-1',
+          'testuser:test-project:doc-2',
+          false
+        ),
+      });
+      expect(component.zenSessionWords()).toBe(0);
+
+      // The next document's baseline is taken once its editor is ready.
+      const next = new ProseMirrorView(document.createElement('div'), {
+        state: EditorState.create({ schema: extendedSchema }),
+      });
+      component.editor = { view: next, destroy: vi.fn() } as unknown as Editor;
+      next.dispatch(next.state.tr.insertText('a b c d e', 1));
+      component['editorReady'].set(true);
+      fixture.detectChanges();
+      wordCountSignal.set(6);
+      expect(component.zenSessionWords()).toBe(1);
+      next.destroy();
     });
 
     it('does not count a session outside zen mode', () => {

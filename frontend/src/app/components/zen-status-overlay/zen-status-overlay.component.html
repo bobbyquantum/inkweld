@@ -1,7 +1,7 @@
-<div
-  class="zen-status"
-  role="group"
-  [attr.aria-label]="'editor.zen.statusLabel' | transloco">
+<fieldset class="zen-status">
+  <legend class="cdk-visually-hidden">
+    {{ 'editor.zen.statusLabel' | transloco }}
+  </legend>
   <span class="zen-status__words" data-testid="zen-word-count">{{
     'editor.zen.words' | transloco: { count: wordCountText() }
   }}</span>
@@ -10,12 +10,10 @@
   }}</span>
   <span
     class="zen-status__sync"
-    role="img"
-    tabindex="0"
-    [attr.aria-label]="syncLabel()"
     [matTooltip]="syncLabel()"
     data-testid="zen-sync-status">
-    <span class="sync-dot {{ syncState() }}"></span>
+    <span class="sync-dot {{ syncState() }}" aria-hidden="true"></span>
+    <span class="cdk-visually-hidden">{{ syncLabel() }}</span>
   </span>
   <span class="zen-status__divider" aria-hidden="true"></span>
   <button
@@ -40,4 +38,4 @@
     data-testid="zen-focus-toggle">
     <mat-icon aria-hidden="true">center_focus_strong</mat-icon>
   </button>
-</div>
+</fieldset>

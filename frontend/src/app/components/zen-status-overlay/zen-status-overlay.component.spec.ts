@@ -54,8 +54,12 @@ describe('ZenStatusOverlayComponent', () => {
       `+${(56).toLocaleString()}`
     );
     const sync = byTestId('zen-sync-status');
-    expect(sync.getAttribute('aria-label')).toBe('Document synced');
-    expect(sync.querySelector('.sync-dot.synced')).not.toBeNull();
+    // Not a focus stop: the state is read out as text, the dot is decoration.
+    expect(sync.hasAttribute('tabindex')).toBe(false);
+    expect(sync.textContent?.trim()).toBe('Document synced');
+    expect(
+      sync.querySelector('.sync-dot.synced')?.getAttribute('aria-hidden')
+    ).toBe('true');
   });
 
   it('signs the session count', () => {
@@ -67,8 +71,8 @@ describe('ZenStatusOverlayComponent', () => {
 
   it('labels the group and its switches for assistive technology', () => {
     expect(
-      host.querySelector('[role="group"]')?.getAttribute('aria-label')
-    ).toBeTruthy();
+      host.querySelector('fieldset.zen-status > legend')?.textContent?.trim()
+    ).toBe('Zen mode status');
     const typewriterButton = byTestId('zen-typewriter-toggle');
     expect(typewriterButton.getAttribute('aria-label')).toBeTruthy();
     expect(typewriterButton.getAttribute('aria-pressed')).toBe('false');

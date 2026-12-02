@@ -1,4 +1,8 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { DEFAULT_EDITOR_APPEARANCE } from '@models/editor-appearance';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -497,6 +501,88 @@ describe('SettingsService', () => {
       expect(() => service.setZenFocusMode(true)).not.toThrow();
       expect(service.zenTypewriterScrolling()).toBe(true);
       expect(service.zenFocusMode()).toBe(true);
+    });
+  });
+
+  describe('profile switches', () => {
+    let prefix: WritableSignal<string>;
+
+    const createProfileService = (): SettingsService => {
+      prefix = signal('local:');
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          provideZonelessChangeDetection(),
+          SettingsService,
+          {
+            provide: StorageContextService,
+            useValue: {
+              prefix,
+              prefixKey: (key: string) => `${prefix()}${key}`,
+            },
+          },
+        ],
+      });
+      return TestBed.inject(SettingsService);
+    };
+
+    const stored = (key: string) =>
+      JSON.parse(localStorageMock[key]) as Record<string, unknown>;
+
+    beforeEach(() => {
+      localStorageMock['local:userSettings'] = JSON.stringify({
+        editorAppearance: { font: 'mono', fontSize: 20 },
+        zenFocusMode: true,
+      });
+      localStorageMock['srv:b:userSettings'] = JSON.stringify({
+        editorAppearance: { font: 'serif' },
+        zenTypewriterScrolling: true,
+      });
+    });
+
+    it("merges a change into the new profile's values, not the old one's", () => {
+      const profiles = createProfileService();
+      expect(profiles.editorAppearance().font).toBe('mono');
+
+      prefix.set('srv:b:');
+      profiles.setEditorAppearance({ lineHeight: 2 });
+
+      expect(stored('srv:b:userSettings')['editorAppearance']).toEqual({
+        ...DEFAULT_EDITOR_APPEARANCE,
+        font: 'serif',
+        lineHeight: 2,
+      });
+      expect(
+        (stored('local:userSettings')['editorAppearance'] as { font: string })
+          .font
+      ).toBe('mono');
+    });
+
+    it('re-reads the writing settings when the active profile changes', () => {
+      const profiles = createProfileService();
+      expect(profiles.zenFocusMode()).toBe(true);
+
+      prefix.set('srv:b:');
+      TestBed.tick();
+
+      expect(profiles.editorAppearance()).toEqual({
+        ...DEFAULT_EDITOR_APPEARANCE,
+        font: 'serif',
+      });
+      expect(profiles.zenFocusMode()).toBe(false);
+      expect(profiles.zenTypewriterScrolling()).toBe(true);
+    });
+
+    it("keeps each profile's zen toggles to itself", () => {
+      const profiles = createProfileService();
+      prefix.set('srv:b:');
+      profiles.setZenFocusMode(true);
+      profiles.resetEditorAppearance();
+
+      expect(stored('srv:b:userSettings')['zenFocusMode']).toBe(true);
+      expect(stored('srv:b:userSettings')['editorAppearance']).toBeUndefined();
+      expect(stored('local:userSettings')['editorAppearance']).toBeDefined();
+      expect(profiles.zenTypewriterScrolling()).toBe(true);
     });
   });
 

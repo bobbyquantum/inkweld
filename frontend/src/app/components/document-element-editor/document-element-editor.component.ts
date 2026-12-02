@@ -689,6 +689,8 @@ export class DocumentElementEditorComponent
       }
 
       this.editorReady.set(false);
+      // A new document starts a new zen session count.
+      this.zenStartWords.set(null);
       this.speakerPicker.set(null);
 
       // Only setup new connection if we have a valid new documentId

@@ -8,6 +8,16 @@
   transition: opacity 400ms ease;
 }
 
+// Zen mode is dark in either theme, so the status line uses fixed colours,
+// opaque so their contrast is easy to check: #e0e0e0 and #c4c4c4 on #262626
+// are well above WCAG AA, as is the accent of a switch that is on.
+$surface: #262626;
+$surface-hover: #383838;
+$text: #e0e0e0;
+$text-muted: #c4c4c4;
+$accent: #7fdbe6;
+$focus-ring: #e0e0e0;
+
 // Faded while typing; hovering or focusing it brings it straight back.
 :host(.zen-status-overlay--faded) {
   opacity: 0;
@@ -30,14 +40,17 @@
   gap: 12px;
   padding: 4px 8px 4px 16px;
   border-radius: 18px;
-  background-color: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.75);
+  margin: 0;
+  border: none;
+  min-inline-size: 0;
+  background-color: $surface;
+  color: $text;
   font-size: 0.8rem;
   white-space: nowrap;
 }
 
 .zen-status__session {
-  opacity: 0.7;
+  color: $text-muted;
 }
 
 .zen-status__sync {
@@ -45,10 +58,6 @@
   align-items: center;
   border-radius: 50%;
   padding: 4px;
-
-  &:focus-visible {
-    outline: 2px solid rgba(255, 255, 255, 0.7);
-  }
 }
 
 .sync-dot {
@@ -74,7 +83,7 @@
 .zen-status__divider {
   width: 1px;
   height: 16px;
-  background-color: rgba(255, 255, 255, 0.2);
+  background-color: $text-muted;
 }
 
 .zen-status__toggle {
@@ -87,9 +96,8 @@
   border: none;
   border-radius: 50%;
   background: none;
-  color: inherit;
+  color: $text-muted;
   cursor: pointer;
-  opacity: 0.6;
 
   mat-icon {
     font-size: 18px;
@@ -98,17 +106,16 @@
   }
 
   &:hover {
-    background-color: rgba(255, 255, 255, 0.12);
-    opacity: 1;
+    background-color: $surface-hover;
+    color: $text;
   }
 
   &:focus-visible {
-    outline: 2px solid rgba(255, 255, 255, 0.7);
-    opacity: 1;
+    outline: 2px solid $focus-ring;
   }
 
-  &--on {
-    color: var(--sys-primary);
-    opacity: 1;
+  &--on,
+  &--on:hover {
+    color: $accent;
   }
 }
