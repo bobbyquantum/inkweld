@@ -20,6 +20,7 @@ import {
 import { provideRouter } from '@angular/router';
 import { ElementType } from '@inkweld/index';
 import { ProjectsService } from '@inkweld/index';
+import { type TrashEntry } from '@models/trash';
 import { SettingsService } from '@services/core/settings.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { Subject } from 'rxjs';
@@ -57,6 +58,7 @@ describe('ProjectTreeComponent', () => {
     { systemType?: string; type?: string; element?: { id: string } }[]
   >;
   let dialogGatewayService: MockedObject<DialogGatewayService>;
+  let projectKeySignal: WritableSignal<string | null>;
   let canWriteSignal: WritableSignal<boolean>;
 
   const mockDto: ProjectElement = {
@@ -98,6 +100,7 @@ describe('ProjectTreeComponent', () => {
       folderClickOpens,
     } as unknown as MockedObject<SettingsService>;
 
+    projectKeySignal = signal<string | null>('testuser/testproject');
     projectStateService = {
       elements: elementsSignal,
       visibleElements: visibleElementsSignal,
@@ -112,6 +115,7 @@ describe('ProjectTreeComponent', () => {
         slug: 'testproject',
       }),
       canWrite: canWriteSignal,
+      projectKey: projectKeySignal,
       isOwner: signal(true),
       pinnedElementIds: signal<string[]>([]),
       isPinned: vi.fn().mockReturnValue(false),
@@ -779,12 +783,54 @@ describe('ProjectTreeComponent', () => {
     let undo: Subject<void>;
     let snackBar: MatSnackBar;
 
+    let dismissed: Subject<void>;
+    let dismiss: ReturnType<typeof vi.fn>;
+
     beforeEach(() => {
       undo = new Subject<void>();
+      dismissed = new Subject<void>();
+      dismiss = vi.fn(() => dismissed.next());
       snackBar = TestBed.inject(MatSnackBar);
       vi.spyOn(snackBar, 'open').mockReturnValue({
         onAction: () => undo.asObservable(),
-      } as MatSnackBarRef<TextOnlySnackBar>);
+        afterDismissed: () => dismissed.asObservable(),
+        dismiss,
+      } as unknown as MatSnackBarRef<TextOnlySnackBar>);
+    });
+
+    it('says nothing when another project was opened during the move', async () => {
+      projectStateService.moveToTrash.mockImplementation(() => {
+        projectKeySignal.set('testuser/other');
+        return Promise.resolve({
+          status: 'moved',
+          entry: { id: mockDto.id } as TrashEntry,
+        });
+      });
+
+      await component.onDelete(mockDto);
+
+      expect(snackBar.open).not.toHaveBeenCalled();
+    });
+
+    it('does not undo in another project and dismisses the Undo there', async () => {
+      await component.onDelete(mockDto);
+
+      projectKeySignal.set('testuser/other');
+      TestBed.tick();
+      expect(dismiss).toHaveBeenCalled();
+
+      undo.next();
+      await Promise.resolve();
+      expect(projectStateService.restoreFromTrash).not.toHaveBeenCalled();
+    });
+
+    it('keeps the Undo while the same project stays open', async () => {
+      await component.onDelete(mockDto);
+
+      projectKeySignal.set('testuser/testproject');
+      TestBed.tick();
+
+      expect(dismiss).not.toHaveBeenCalled();
     });
 
     it('moves the element to the Trash without asking', async () => {

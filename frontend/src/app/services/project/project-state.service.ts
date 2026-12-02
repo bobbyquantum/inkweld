@@ -243,6 +243,16 @@ export class ProjectStateService implements OnDestroy {
     );
   });
 
+  /**
+   * `username/slug` of the loaded project, or null. Async work (a dialog, a
+   * write, an Undo) compares it before and after, so it never acts on a
+   * project the user switched to meanwhile.
+   */
+  readonly projectKey = computed(() => {
+    const project = this.project();
+    return project ? `${project.username}/${project.slug}` : null;
+  });
+
   readonly isLoading = signal<boolean>(false);
   readonly isSaving = signal<boolean>(false);
   readonly error = signal<string | undefined>(undefined);
@@ -1242,8 +1252,9 @@ export class ProjectStateService implements OnDestroy {
     if (!provider) return { status: 'failed' };
     if (!entry) return { status: 'nothing' };
     const projectKey = this.currentProjectKey();
+    const previous = this.elements();
 
-    const plan = planRestore(this.elements(), entry);
+    const plan = planRestore(previous, entry);
     if (!plan) {
       // Already back in the tree: just drop the stale entry.
       void provider.updateTrash({ remove: [entryId] });
@@ -1255,8 +1266,13 @@ export class ProjectStateService implements OnDestroy {
       elements: plan.elements,
       remove: [entryId],
     });
+    if (!stored) {
+      // Hide it again, unless something newer replaced the list (the
+      // provider's own rollback, or a later change).
+      if (this.elements() === plan.elements) this.elements.set(previous);
+      return { status: 'failed' };
+    }
     if (
-      !stored ||
       provider !== this.syncProvider ||
       this.currentProjectKey() !== projectKey
     ) {
@@ -1268,8 +1284,7 @@ export class ProjectStateService implements OnDestroy {
 
   /** `username/slug` of the loaded project, or null. */
   private currentProjectKey(): string | null {
-    const project = this.project();
-    return project ? `${project.username}/${project.slug}` : null;
+    return this.projectKey();
   }
 
   /**

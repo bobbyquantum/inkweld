@@ -1118,6 +1118,40 @@ describe('ProjectStateService', () => {
       expect(service.trashEntries()).toEqual([]);
     });
 
+    it('hides the element again when the restore could not be stored', async () => {
+      await service.moveToTrash('folder');
+      mockSyncProvider.updateTrash.mockResolvedValueOnce(false);
+
+      expect(await service.restoreFromTrash('folder')).toEqual({
+        status: 'failed',
+      });
+
+      expect(service.elements().map(e => e.id)).toEqual(['other']);
+      expect(service.trashEntries().map(e => e.id)).toEqual(['folder']);
+    });
+
+    it('leaves a newer element list alone after a failed restore', async () => {
+      await service.moveToTrash('folder');
+      let finish: (stored: boolean) => void = () => undefined;
+      mockSyncProvider.updateTrash.mockReturnValueOnce(
+        new Promise<boolean>(resolve => {
+          finish = resolve;
+        })
+      );
+
+      const restore = service.restoreFromTrash('folder');
+      // The provider (or another change) publishes a newer list meanwhile
+      mockSyncProvider._elementsSubject.next([tree()[3], tree()[0]]);
+      finish(false);
+
+      expect(await restore).toEqual({ status: 'failed' });
+      expect(service.elements().map(e => e.id)).toEqual(['other', 'folder']);
+    });
+
+    it('exposes the loaded project as username/slug', () => {
+      expect(service.projectKey()).toBe('testuser/test-project');
+    });
+
     it('reports a restore that could not be stored and keeps the entry', async () => {
       await service.moveToTrash('folder');
       mockSyncProvider.updateTrash.mockResolvedValueOnce(false);

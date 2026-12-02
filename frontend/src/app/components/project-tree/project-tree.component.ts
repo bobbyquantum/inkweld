@@ -24,12 +24,17 @@ import {
   Output,
   output,
   signal,
+  untracked,
   ViewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSnackBar } from '@angular/material/snack-bar';
+import {
+  MatSnackBar,
+  type MatSnackBarRef,
+  type TextOnlySnackBar,
+} from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router } from '@angular/router';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
@@ -195,6 +200,23 @@ export class ProjectTreeComponent implements OnDestroy {
   private readonly publicContext = inject(PublicProjectContextService);
 
   selectedItem: ProjectElement | null = null;
+
+  /** The open "moved to Trash" snackbar and the project its Undo is for. */
+  private undoSnackBar: {
+    ref: MatSnackBarRef<TextOnlySnackBar>;
+    projectKey: string | null;
+  } | null = null;
+
+  /** An Undo for one project must not linger into another. */
+  private readonly dismissUndoOnProjectChange = effect(() => {
+    const projectKey = this.projectStateService.projectKey();
+    untracked(() => {
+      if (this.undoSnackBar && this.undoSnackBar.projectKey !== projectKey) {
+        this.undoSnackBar.ref.dismiss();
+        this.undoSnackBar = null;
+      }
+    });
+  });
 
   public ngOnDestroy(): void {
     // Clean up any pending timeout
@@ -819,7 +841,11 @@ export class ProjectTreeComponent implements OnDestroy {
    * @param node The node to move to the Trash.
    */
   public async onDelete(node: ProjectElement): Promise<void> {
+    const projectKey = this.projectStateService.projectKey();
     const outcome = await this.projectStateService.moveToTrash(node.id);
+    // The user may have opened another project while the write ran: say
+    // nothing there about this one.
+    if (this.projectStateService.projectKey() !== projectKey) return;
     if (outcome.status === 'failed') {
       this.snackBar.open(
         this.transloco.translate('project.trash.moveFailed', {
@@ -840,13 +866,25 @@ export class ProjectTreeComponent implements OnDestroy {
       this.transloco.translate('project.trash.undo'),
       { duration: TRASH_UNDO_DURATION_MS }
     );
+    const undo = { ref, projectKey };
+    this.undoSnackBar = undo;
+    ref.afterDismissed().subscribe(() => {
+      if (this.undoSnackBar === undo) this.undoSnackBar = null;
+    });
     ref.onAction().subscribe(() => {
-      void this.undoMoveToTrash(entry.id);
+      void this.undoMoveToTrash(entry.id, projectKey);
     });
   }
 
-  /** Undo a move to the Trash; says so when it could not be stored. */
-  private async undoMoveToTrash(entryId: string): Promise<void> {
+  /**
+   * Undo a move to the Trash, in the project it was made in only (ids can
+   * repeat across projects); says so when it could not be stored.
+   */
+  private async undoMoveToTrash(
+    entryId: string,
+    projectKey: string | null
+  ): Promise<void> {
+    if (this.projectStateService.projectKey() !== projectKey) return;
     const outcome = await this.projectStateService.restoreFromTrash(entryId);
     if (outcome.status !== 'failed') return;
     this.snackBar.open(
