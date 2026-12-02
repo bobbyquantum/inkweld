@@ -1157,10 +1157,16 @@ export class ProjectStateService implements OnDestroy {
     const subtree = this.elementTreeService.getSubtree(elements, index);
     const newElements = elements.filter(e => !subtree.includes(e));
 
+    // An element a Trash entry still holds (put back in the tree by a stale
+    // write) keeps its links and expanded state, so restoring that entry
+    // brings it all back; only what nothing holds any more is cleaned up.
+    const held = this.trashedElementIds();
+    const deleted = subtree.filter(e => !held.has(e.id));
+
     // Remove deleted elements from expanded set
     const expanded = this.expandedNodeIds();
     const newExpanded = new Set(expanded);
-    subtree.forEach(e => newExpanded.delete(e.id));
+    deleted.forEach(e => newExpanded.delete(e.id));
     this.setExpandedNodeIds(newExpanded);
 
     const recomputedElements =
@@ -1168,7 +1174,7 @@ export class ProjectStateService implements OnDestroy {
     this.elements.set(recomputedElements);
     this.updateElements(recomputedElements);
 
-    this.cleanupReferencesToDeleted(subtree);
+    this.cleanupReferencesToDeleted(deleted);
   }
 
   /**

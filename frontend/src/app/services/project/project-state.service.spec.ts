@@ -1131,6 +1131,31 @@ describe('ProjectStateService', () => {
       expect(service.pinnedElementIds()).toEqual(['doc']);
     });
 
+    it('keeps the links of an element a Trash entry holds when it is deleted at once', () => {
+      mockSyncProvider.getRelationships.mockReturnValue([
+        {
+          id: 'rel-1',
+          sourceElementId: 'other',
+          targetElementId: 'doc',
+          relationshipTypeId: 'friend',
+          createdAt: '',
+          updatedAt: '',
+        },
+      ]);
+      service.moveToTrash('folder');
+      // A stale write put doc back in the tree while the folder's entry
+      // still holds it.
+      mockSyncProvider._elementsSubject.next([
+        ...service.elements(),
+        { ...tree()[1], parentId: null, level: 0 },
+      ]);
+
+      service.deleteElement('doc');
+
+      expect(service.elements().map(e => e.id)).toEqual(['other']);
+      expect(mockSyncProvider.updateRelationships).not.toHaveBeenCalled();
+    });
+
     it('cleans up references when an entry is deleted permanently', async () => {
       mockSyncProvider.getRelationships.mockReturnValue([
         {

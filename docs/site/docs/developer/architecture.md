@@ -311,7 +311,8 @@ transaction, and two people trashing different elements write different keys.
   cleanup runs on **Delete permanently** / **Empty Trash** (once the removal
   is stored, and not for elements another Trash entry still holds) and on
   `ProjectStateService.deleteElement`, the immediate permanent delete that
-  skips the Trash (used by the WebMCP `delete_element` agent tool).
+  skips the Trash (used by the WebMCP `delete_element` agent tool); it too
+  spares elements a Trash entry still holds.
 - Builds from before the Trash never read the map: to them a trashed element
   looks deleted and a restored one reappears. An entry whose root such a
   build wrote back into `elements` is hidden from the Trash page, and a
