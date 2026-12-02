@@ -90,6 +90,12 @@ import {
   type RestorePlan,
 } from './trash-planner';
 
+/** What {@link ProjectStateService.restoreFromTrash} did. */
+export type RestoreOutcome =
+  | { status: 'restored'; plan: RestorePlan }
+  | { status: 'failed' }
+  | { status: 'nothing' };
+
 // Constants for document cache configuration
 const DOCUMENT_CACHE_DB_BASE_NAME = 'documentCache';
 
@@ -1188,26 +1194,48 @@ export class ProjectStateService implements OnDestroy {
 
   /**
    * Put a Trash entry back in the tree where it was, or at the end of the
-   * project root when its parent is gone.
+   * project root when its parent is gone. Applied at once; resolves once the
+   * write is stored. When it can't be stored the provider puts the previous
+   * state back and the entry stays in the Trash, to try again.
    *
-   * @returns What was restored, or undefined when there was nothing to do.
+   * @returns `restored` with the plan, `failed` when the write was not
+   * stored (or the project changed meanwhile), or `nothing` when there was
+   * nothing to restore.
    */
-  restoreFromTrash(entryId: string): RestorePlan | undefined {
+  async restoreFromTrash(entryId: string): Promise<RestoreOutcome> {
     const provider = this.syncProvider;
     const entry = this.trash().find(e => e.id === entryId);
-    if (!provider || !entry) return undefined;
+    if (!provider) return { status: 'failed' };
+    if (!entry) return { status: 'nothing' };
+    const projectKey = this.currentProjectKey();
 
     const plan = planRestore(this.elements(), entry);
     if (!plan) {
       // Already back in the tree: just drop the stale entry.
       void provider.updateTrash({ remove: [entryId] });
-      return undefined;
+      return { status: 'nothing' };
     }
 
     this.elements.set(plan.elements);
-    void provider.updateTrash({ elements: plan.elements, remove: [entryId] });
+    const stored = await provider.updateTrash({
+      elements: plan.elements,
+      remove: [entryId],
+    });
+    if (
+      !stored ||
+      provider !== this.syncProvider ||
+      this.currentProjectKey() !== projectKey
+    ) {
+      return { status: 'failed' };
+    }
     if (plan.root.parentId) this.setExpanded(plan.root.parentId, true);
-    return plan;
+    return { status: 'restored', plan };
+  }
+
+  /** `username/slug` of the loaded project, or null. */
+  private currentProjectKey(): string | null {
+    const project = this.project();
+    return project ? `${project.username}/${project.slug}` : null;
   }
 
   /**
@@ -1224,11 +1252,16 @@ export class ProjectStateService implements OnDestroy {
     const ids = new Set(entryIds);
     const entries = this.trash().filter(e => ids.has(e.id));
     if (entries.length === 0) return true;
+    const projectKey = this.currentProjectKey();
 
     const removed = await provider.updateTrash({
       remove: entries.map(e => e.id),
     });
-    if (!removed || provider !== this.syncProvider) {
+    if (
+      !removed ||
+      provider !== this.syncProvider ||
+      this.currentProjectKey() !== projectKey
+    ) {
       this.logger.warn(
         'ProjectState',
         'Trash entries not deleted - the Trash could not be written'
@@ -1236,11 +1269,16 @@ export class ProjectStateService implements OnDestroy {
       return false;
     }
 
-    // An element a collaborator put back in the tree stays.
-    const liveIds = new Set(this.elements().map(e => e.id));
+    // An element a collaborator put back in the tree stays, as does one
+    // another entry still holds (left by a stale write): its links go only
+    // when nothing holds it any more.
+    const keptIds = new Set([
+      ...this.elements().map(e => e.id),
+      ...trashedElementIds(this.trash().filter(e => !ids.has(e.id))),
+    ]);
     const deleted = entries
       .flatMap(e => e.elements)
-      .filter(e => !liveIds.has(e.id));
+      .filter(e => !keptIds.has(e.id));
     this.cleanupReferencesToDeleted(deleted);
 
     const deletedIds = new Set(deleted.map(e => e.id));

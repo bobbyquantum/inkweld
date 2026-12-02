@@ -63,6 +63,11 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
 
   // Connection state
   private connected = false;
+  /**
+   * Bumped on every connect and disconnect, so async work started for one
+   * project can tell the provider has moved on (it is shared by all of them).
+   */
+  private session = 0;
   private currentUsername: string | null = null;
   private currentSlug: string | null = null;
 
@@ -136,6 +141,8 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
     // would re-trigger it, spinning the window forever. The signals read
     // above are the only ones that should wake it.
     untracked(() => {
+      // The Trash before the elements, as in YjsElementSyncProvider.
+      this.republish(this.trashSubject, trash);
       this.republish(this.elementsSubject, elements);
       this.republish(this.publishPlansSubject, publishPlans);
       this.republish(this.relationshipsSubject, relationships);
@@ -147,7 +154,6 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
       this.republish(this.customTagsSubject, customTags);
       this.republish(this.mediaTagsSubject, mediaTags);
       this.republish(this.mediaProjectTagsSubject, mediaProjectTags);
-      this.republish(this.trashSubject, trash);
       this.republish(this.projectMetaSubject, projectMeta);
     });
   });
@@ -307,6 +313,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
 
     // Disconnect any existing session first
     this.disconnect();
+    this.session++;
 
     this.logger.info(
       'OfflineSync',
@@ -336,6 +343,8 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
       const trash = this.localService.trash();
       const projectMeta = this.localService.projectMeta();
 
+      // The Trash before the elements, as in YjsElementSyncProvider.
+      this.trashSubject.next(trash);
       this.elementsSubject.next(elements);
       this.publishPlansSubject.next(publishPlans);
       this.relationshipsSubject.next(relationships);
@@ -347,7 +356,6 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
       this.customTagsSubject.next(customTags);
       this.mediaTagsSubject.next(mediaTags);
       this.mediaProjectTagsSubject.next(mediaProjectTags);
-      this.trashSubject.next(trash);
       this.projectMetaSubject.next(projectMeta);
       this.syncStateSubject.next(DocumentSyncState.Local);
 
@@ -392,6 +400,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
     this.currentUsername = null;
     this.currentSlug = null;
     this.connected = false;
+    this.session++;
 
     // Reset state
     this.elementsSubject.next([]);
@@ -468,6 +477,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
 
     const previousTrash = this.trashSubject.getValue();
     const previousElements = this.elementsSubject.getValue();
+    const session = this.session;
 
     // The Trash first, as in YjsElementSyncProvider.updateTrash.
     this.trashSubject.next(applyTrashChange(previousTrash, change));
@@ -478,9 +488,13 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
       .then(() => true)
       .catch((error: unknown) => {
         this.logger.error('OfflineSync', 'Failed to save trash', error);
-        this.trashSubject.next(previousTrash);
-        if (change.elements) this.elementsSubject.next(previousElements);
-        this.errorsSubject.next('Failed to save trash offline');
+        // Roll back only into the project the change was made in: after a
+        // switch the subjects hold another project's state.
+        if (session === this.session) {
+          this.trashSubject.next(previousTrash);
+          if (change.elements) this.elementsSubject.next(previousElements);
+          this.errorsSubject.next('Failed to save trash offline');
+        }
         return false;
       });
   }

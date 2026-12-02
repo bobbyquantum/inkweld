@@ -128,7 +128,7 @@ describe('ProjectTreeComponent', () => {
       moveElement: vi.fn().mockResolvedValue(undefined),
       renameElement: vi.fn().mockResolvedValue(undefined),
       moveToTrash: vi.fn((id: string) => ({ id })),
-      restoreFromTrash: vi.fn(),
+      restoreFromTrash: vi.fn().mockResolvedValue({ status: 'restored' }),
       closeTabByElementId: vi.fn(),
       getValidDropLevels: vi
         .fn()
@@ -808,6 +808,32 @@ describe('ProjectTreeComponent', () => {
       expect(projectStateService.restoreFromTrash).toHaveBeenCalledWith(
         mockDto.id
       );
+    });
+
+    it('says so when Undo could not be stored', async () => {
+      projectStateService.restoreFromTrash.mockResolvedValue({
+        status: 'failed',
+      });
+      component.onDelete(mockDto);
+
+      undo.next();
+      await vi.waitFor(() => {
+        expect(snackBar.open).toHaveBeenCalledTimes(2);
+      });
+
+      expect(vi.mocked(snackBar.open).mock.calls[1][0]).toContain(
+        'still there'
+      );
+    });
+
+    it('says nothing more when Undo worked', async () => {
+      component.onDelete(mockDto);
+
+      undo.next();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(snackBar.open).toHaveBeenCalledTimes(1);
     });
 
     it('shows nothing when the element is no longer in the tree', () => {

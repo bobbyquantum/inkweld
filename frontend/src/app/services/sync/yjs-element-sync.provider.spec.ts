@@ -855,6 +855,37 @@ describe('YjsElementSyncProvider', () => {
       expect(provider.getTrash()).toEqual([newer, older]);
     });
 
+    it('publishes the Trash before the elements, on load and for one change', () => {
+      const doc = attachDoc();
+      doc.getArray<Element>('elements').insert(0, sampleElements);
+      const order: string[] = [];
+      provider.trash$.subscribe(() => order.push('trash'));
+      provider.elements$.subscribe(() => order.push('elements'));
+      order.length = 0;
+
+      (
+        provider as unknown as { loadElementsFromDoc: () => void }
+      ).loadElementsFromDoc();
+      expect(order.slice(0, 2)).toEqual(['trash', 'elements']);
+
+      (
+        provider as unknown as { setupDocumentObserver: () => void }
+      ).setupDocumentObserver();
+      order.length = 0;
+      // A collaborator's move to the Trash arrives as one transaction
+      doc.transact(() => {
+        const elements = doc.getArray<Element>('elements');
+        elements.delete(0, elements.length);
+        doc
+          .getMap(TRASH_MAP_KEY)
+          .set('element-1', entry('element-1', '2026-01-01T00:00:00.000Z'));
+      }, 'remote');
+
+      expect(order[0]).toBe('trash');
+      expect(order.indexOf('elements')).toBeGreaterThan(0);
+      expect(provider.getTrash().map(e => e.id)).toEqual(['element-1']);
+    });
+
     it('warns when updating the Trash without a doc', async () => {
       await expect(provider.updateTrash({ remove: ['a'] })).resolves.toBe(
         false

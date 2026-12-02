@@ -192,9 +192,12 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   canvas links, tags and pins stay: code that drops links to elements that are
   gone must treat `projectState.trashedElementIds()` as present (as the canvas
   dangling-link cleanup and relationship fields do), and code that copies a
-  project's documents must include them (`elementsIncludingTrash`). Only
-  `deleteFromTrash` runs the delete cleanup, and only once the provider has
-  stored the removal. Archives leave the Trash out. The sync protocol was not
+  project's documents must include them (`elementsIncludingTrash`). The
+  delete cleanup (`cleanupReferencesToDeleted`) runs on two paths: Delete
+  permanently / Empty Trash (`deleteFromTrash`, once the provider has stored
+  the removal, and not for ids another entry still holds) and
+  `deleteElement`, the immediate permanent delete the WebMCP `delete_element`
+  agent tool uses, which skips the Trash. Archives leave the Trash out. The sync protocol was not
   bumped for it, so builds from before the Trash may still drop links to
   trashed elements until they update (`services/sync/AGENTS.md`).
   Design: `docs/site/docs/developer/architecture.md`, "The Trash".

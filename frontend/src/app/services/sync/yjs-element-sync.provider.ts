@@ -1830,9 +1830,18 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   private setupDocumentObserver(): void {
     if (!this.doc) return;
 
-    // Elements observer
+    // Elements observer. When the same change moved elements to or from the
+    // Trash, the Trash goes out first: the project state keeps a trashed
+    // folder's expanded state only while it can see it in the Trash.
     const elementsArray = this.doc.getArray<Element>('elements');
-    elementsArray.observe(() => {
+    const trashMap = this.doc.getMap<TrashEntry>(TRASH_MAP_KEY);
+    elementsArray.observe((_event, transaction) => {
+      const trashChanged = [...transaction.changed.keys()].some(
+        type => type === (trashMap as unknown)
+      );
+      if (trashChanged) {
+        this.trashSubject.next(readTrashEntries(trashMap.values()));
+      }
       const elements = elementsArray.toArray();
       this.logger.debug('YjsSync', `Elements changed: ${elements.length}`);
       this.elementsSubject.next(elements);
@@ -1935,9 +1944,8 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     });
 
     // Trash observer
-    const trash = this.doc.getMap<TrashEntry>(TRASH_MAP_KEY);
-    trash.observe(() => {
-      this.trashSubject.next(readTrashEntries(trash.values()));
+    trashMap.observe(() => {
+      this.trashSubject.next(readTrashEntries(trashMap.values()));
     });
 
     // Canvas observer — one canvas map per element, watched as a whole so a
@@ -2025,6 +2033,11 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
    */
   private loadElementsFromDoc(): void {
     if (!this.doc) return;
+
+    // The Trash before the elements, so the project state never sees the
+    // elements of a project without its Trash (see setupDocumentObserver).
+    const trash = this.doc.getMap<TrashEntry>(TRASH_MAP_KEY);
+    this.trashSubject.next(readTrashEntries(trash.values()));
 
     // Load elements
     const elementsArray = this.doc.getArray<Element>('elements');
@@ -2125,10 +2138,6 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       `Loaded ${mediaProjectTags.length} media project tags from Yjs`
     );
     this.mediaProjectTagsSubject.next(mediaProjectTags);
-
-    // Load the Trash
-    const trash = this.doc.getMap<TrashEntry>(TRASH_MAP_KEY);
-    this.trashSubject.next(readTrashEntries(trash.values()));
 
     // Load project metadata
     const metaMap = this.doc.getMap<string>('projectMeta');

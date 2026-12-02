@@ -830,8 +830,19 @@ export class ProjectTreeComponent implements OnDestroy {
       { duration: TRASH_UNDO_DURATION_MS }
     );
     ref.onAction().subscribe(() => {
-      this.projectStateService.restoreFromTrash(entry.id);
+      void this.undoMoveToTrash(entry.id);
     });
+  }
+
+  /** Undo a move to the Trash; says so when it could not be stored. */
+  private async undoMoveToTrash(entryId: string): Promise<void> {
+    const outcome = await this.projectStateService.restoreFromTrash(entryId);
+    if (outcome.status !== 'failed') return;
+    this.snackBar.open(
+      this.transloco.translate('project.trash.restoreFailed'),
+      this.transloco.translate('close'),
+      { duration: TRASH_UNDO_DURATION_MS }
+    );
   }
 
   /**

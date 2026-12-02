@@ -1008,6 +1008,17 @@ describe('LocalElementSyncProvider', () => {
       siblingIndex: 0,
     };
 
+    it('publishes the Trash before the elements on connect', async () => {
+      const order: string[] = [];
+      provider.trash$.subscribe(() => order.push('trash'));
+      provider.elements$.subscribe(() => order.push('elements'));
+      order.length = 0;
+
+      await provider.connect(config);
+
+      expect(order.indexOf('trash')).toBeLessThan(order.indexOf('elements'));
+    });
+
     it('applies the change locally, Trash first, then saves it', async () => {
       await provider.connect(config);
       const order: string[] = [];
@@ -1058,6 +1069,27 @@ describe('LocalElementSyncProvider', () => {
       );
       expect(provider.getTrash()).toEqual([]);
       expect(provider.getElements()).toEqual([mockElement]);
+    });
+
+    it('does not roll back into another project after a switch', async () => {
+      await provider.connect(config);
+      provider.updateElements([mockElement]);
+      let rejectSave: (error: Error) => void = () => undefined;
+      mockOfflineElementsService.saveTrash.mockReturnValueOnce(
+        new Promise<void>((_resolve, reject) => {
+          rejectSave = reject;
+        })
+      );
+
+      const saved = provider.updateTrash({ elements: [], put: [entry] });
+      await provider.connect({ username: 'testuser', slug: 'other' });
+      const otherTrash = provider.getTrash();
+      const otherElements = provider.getElements();
+      rejectSave(new Error('Save failed'));
+
+      await expect(saved).resolves.toBe(false);
+      expect(provider.getTrash()).toBe(otherTrash);
+      expect(provider.getElements()).toBe(otherElements);
     });
 
     it('leaves the element list alone when a failed save did not change it', async () => {

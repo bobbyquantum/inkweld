@@ -230,6 +230,7 @@
     "undo": "Undo",
     "restored": "“{{name}}” restored",
     "restoredToRoot": "“{{name}}” restored to the top of the project, as the folder it was in is gone",
+    "restoreFailed": "Couldn’t restore from the Trash. It’s still there; try again.",
     "restore": "Restore",
     "deletePermanently": "Delete permanently",
     "emptyTrash": "Empty Trash",

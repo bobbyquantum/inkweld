@@ -49,16 +49,19 @@ export class TrashTabComponent {
     return entry.elements.length - 1;
   }
 
-  protected restore(entry: TrashEntry): void {
+  protected async restore(entry: TrashEntry): Promise<void> {
     if (!this.projectState.canWrite()) return;
-    const plan = this.projectState.restoreFromTrash(entry.id);
-    if (!plan) return;
-    this.notify(
-      plan.movedToRoot
-        ? 'project.trash.restoredToRoot'
-        : 'project.trash.restored',
-      { name: plan.root.name }
-    );
+    const outcome = await this.projectState.restoreFromTrash(entry.id);
+    if (outcome.status === 'failed') {
+      this.notify('project.trash.restoreFailed');
+    } else if (outcome.status === 'restored') {
+      this.notify(
+        outcome.plan.movedToRoot
+          ? 'project.trash.restoredToRoot'
+          : 'project.trash.restored',
+        { name: outcome.plan.root.name }
+      );
+    }
   }
 
   protected async deletePermanently(entry: TrashEntry): Promise<void> {

@@ -87,7 +87,7 @@ describe('TrashTabComponent', () => {
       project,
       trashEntries: entries,
       canWrite,
-      restoreFromTrash: vi.fn(),
+      restoreFromTrash: vi.fn().mockResolvedValue({ status: 'nothing' }),
       deleteFromTrash: vi.fn().mockResolvedValue(true),
       emptyTrash: vi.fn().mockResolvedValue(true),
     };
@@ -147,16 +147,16 @@ describe('TrashTabComponent', () => {
     expect(query('trash-empty-button')).toBeNull();
   });
 
-  it('restores an item and says where it went', () => {
-    projectState.restoreFromTrash.mockReturnValue({
-      root: docEntry.elements[0],
-      movedToRoot: true,
-      elements: [],
+  it('restores an item and says where it went', async () => {
+    projectState.restoreFromTrash.mockResolvedValue({
+      status: 'restored',
+      plan: { root: docEntry.elements[0], movedToRoot: true, elements: [] },
     });
 
     query('trash-item-doc')!
       .querySelector<HTMLElement>('[data-testid="trash-restore-button"]')!
       .click();
+    await fixture.whenStable();
 
     expect(projectState.restoreFromTrash).toHaveBeenCalledWith('doc');
     expect(snackBar.open).toHaveBeenCalledWith(
@@ -166,12 +166,25 @@ describe('TrashTabComponent', () => {
     );
   });
 
-  it('says nothing when a restore did nothing', () => {
+  it('says nothing when a restore did nothing', async () => {
     query('trash-item-doc')!
       .querySelector<HTMLElement>('[data-testid="trash-restore-button"]')!
       .click();
+    await fixture.whenStable();
 
     expect(snackBar.open).not.toHaveBeenCalled();
+  });
+
+  it('says so when a restore could not be stored', async () => {
+    projectState.restoreFromTrash.mockResolvedValue({ status: 'failed' });
+
+    query('trash-item-doc')!
+      .querySelector<HTMLElement>('[data-testid="trash-restore-button"]')!
+      .click();
+    await fixture.whenStable();
+
+    expect(snackBar.open).toHaveBeenCalledTimes(1);
+    expect(snackBar.open.mock.calls[0][0]).toContain('still there');
   });
 
   it('deletes an item permanently after confirming', async () => {
