@@ -10,14 +10,14 @@ titles.
 
 ### Features
 
-* **editor:** set the editor font, size, spacing and width, with typewriter and focus modes in zen ([#1792](https://github.com/bobbyquantum/inkweld/issues/1792)) ([1bab07b](https://github.com/bobbyquantum/inkweld/commit/1bab07bd8ed08d37d029f8dd10216f2cf42ad83e))
-* **project-tree:** add a command palette and keyboard shortcut sheet ([#1793](https://github.com/bobbyquantum/inkweld/issues/1793)) ([164797d](https://github.com/bobbyquantum/inkweld/commit/164797dc8c56d633d33d6f6b7eabbd3b640f1009))
-* **project-tree:** deleted items go to a Trash you can restore from, with Undo ([#1794](https://github.com/bobbyquantum/inkweld/issues/1794)) ([c7e5be8](https://github.com/bobbyquantum/inkweld/commit/c7e5be83321ad6f015697633ca3bee7bf5b97344))
+* 📝 **editor:** set the editor font, size, spacing and width, with typewriter and focus modes in zen ([#1792](https://github.com/bobbyquantum/inkweld/issues/1792)) ([1bab07b](https://github.com/bobbyquantum/inkweld/commit/1bab07bd8ed08d37d029f8dd10216f2cf42ad83e))
+* 🌳 **project-tree:** add a command palette and keyboard shortcut sheet ([#1793](https://github.com/bobbyquantum/inkweld/issues/1793)) ([164797d](https://github.com/bobbyquantum/inkweld/commit/164797dc8c56d633d33d6f6b7eabbd3b640f1009))
+* 🌳 **project-tree:** deleted items go to a Trash you can restore from, with Undo ([#1794](https://github.com/bobbyquantum/inkweld/issues/1794)) ([c7e5be8](https://github.com/bobbyquantum/inkweld/commit/c7e5be83321ad6f015697633ca3bee7bf5b97344))
 
 
 ### Bug Fixes
 
-* **mcp:** keep a single-value relationship field to one link when MCP updates race on Workers ([#1783](https://github.com/bobbyquantum/inkweld/issues/1783)) ([dbf427f](https://github.com/bobbyquantum/inkweld/commit/dbf427f3a68a713e4521b400d5068e8e403f8ebd))
+* 🤖 **mcp:** keep a single-value relationship field to one link when MCP updates race on Workers ([#1783](https://github.com/bobbyquantum/inkweld/issues/1783)) ([dbf427f](https://github.com/bobbyquantum/inkweld/commit/dbf427f3a68a713e4521b400d5068e8e403f8ebd))
 
 
 ### Performance Improvements
