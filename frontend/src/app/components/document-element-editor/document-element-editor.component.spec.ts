@@ -606,6 +606,51 @@ describe('DocumentElementEditorComponent', () => {
     });
   });
 
+  describe('collaboration setup', () => {
+    it('ignores a setup that finishes after the editor switched document', async () => {
+      let finishSetup!: () => void;
+      documentServiceMock.setupCollaboration = vi.fn(
+        () =>
+          new Promise<void>(resolve => {
+            finishSetup = resolve;
+          })
+      );
+      vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => {
+        cb(0);
+        return 0;
+      });
+      component.documentId = 'testuser:test-project:doc-1';
+      const first = new ProseMirrorView(document.createElement('div'), {
+        state: EditorState.create({ schema: extendedSchema }),
+      });
+      component.editor = { view: first, destroy: vi.fn() } as unknown as Editor;
+
+      component.ngAfterViewChecked();
+      expect(documentServiceMock.setupCollaboration).toHaveBeenCalledWith(
+        component.editor,
+        'testuser:test-project:doc-1'
+      );
+
+      // The document switches while the first setup is still running.
+      const second = new ProseMirrorView(document.createElement('div'), {
+        state: EditorState.create({ schema: extendedSchema }),
+      });
+      component.editor = {
+        view: second,
+        destroy: vi.fn(),
+      } as unknown as Editor;
+      component.documentId = 'testuser:test-project:doc-2';
+
+      finishSetup();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(component['editorReady']()).toBe(false);
+
+      first.destroy();
+      second.destroy();
+    });
+  });
+
   describe('enterZenMode', () => {
     it('should ask the project shell to toggle zen mode', () => {
       const zenModeService = TestBed.inject(ZenModeService);

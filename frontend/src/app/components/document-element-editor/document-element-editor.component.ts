@@ -627,11 +627,21 @@ export class DocumentElementEditorComponent
           return;
         }
 
+        // A document switch replaces the editor while setup may still be
+        // running; a completion for the previous editor must not mark the
+        // new one as ready.
+        const editor = this.editor;
+        const documentId = this.documentId;
         this.documentService
-          .setupCollaboration(this.editor, this.documentId)
+          .setupCollaboration(editor, documentId)
           .then(() => {
             // Check again after async operation
-            if (this.destroyed || !this.editor?.view?.dom) {
+            if (
+              this.destroyed ||
+              this.editor !== editor ||
+              this.documentId !== documentId ||
+              !this.editor?.view?.dom
+            ) {
               return;
             }
             this.logger.debug(
@@ -662,11 +672,14 @@ export class DocumentElementEditorComponent
           })
           .catch((error: unknown) => {
             console.error(
-              `[DocumentEditor] Failed to setup collaboration for ${this.documentId}:`,
+              `[DocumentEditor] Failed to setup collaboration for ${documentId}:`,
               error
             );
-            // Reset flag on error to allow retry
-            this.collaborationSetup = false;
+            // Reset flag on error to allow retry, unless a newer document's
+            // setup has taken over.
+            if (this.editor === editor) {
+              this.collaborationSetup = false;
+            }
           });
       });
     }

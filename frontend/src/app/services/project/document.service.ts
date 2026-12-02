@@ -1220,12 +1220,14 @@ export class DocumentService {
         },
       }
     );
-    plugins.push(keyboardShortcutsPlugin);
-
-    // Find in document (search highlighting), then zen mode's typewriter
-    // scrolling and focus mode, off until the editor switches them on
-    // (setWritingModes).
-    plugins.push(createFindPlugin(), createWritingModesPlugin());
+    // Formatting shortcuts, find in document (search highlighting), and zen
+    // mode's typewriter scrolling and focus mode, off until the editor
+    // switches them on (setWritingModes).
+    plugins.push(
+      keyboardShortcutsPlugin,
+      createFindPlugin(),
+      createWritingModesPlugin()
+    );
 
     // Add the element reference plugin for @ mentions
     const elementRefPlugin = createElementRefPlugin({
