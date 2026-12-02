@@ -11,7 +11,13 @@
  * restore brings everything back.
  *
  * Builds that predate the Trash never read the map: to them a trashed element
- * looks deleted, and a restored one reappears.
+ * looks deleted, and a restored one reappears. The sync protocol was
+ * deliberately not bumped for it, so until such a build updates it may drop
+ * links to a trashed element, as it would for a deleted one (editing a
+ * relationship field that links to it, a canvas open with pins on it). It
+ * never loses the element or its documents, and a bump would have stopped
+ * every older build from syncing; see "The Trash" in the developer
+ * architecture docs.
  *
  * No dependencies; nothing here touches Yjs, Angular or the DOM.
  */
@@ -27,7 +33,9 @@ export interface TrashedElementRecord {
 }
 
 /** One deleted subtree, as stored in the Trash under its root's id. */
-export interface TrashEntryRecord<E extends TrashedElementRecord = TrashedElementRecord> {
+export interface TrashEntryRecord<
+  E extends TrashedElementRecord = TrashedElementRecord,
+> {
   /** Id of the subtree's root element (also the map key). */
   id: string;
   /** When it was moved to the Trash (ISO 8601). */
@@ -44,18 +52,40 @@ export interface TrashEntryRecord<E extends TrashedElementRecord = TrashedElemen
   siblingIndex: number;
 }
 
-/** True when `value` has the shape of a Trash entry. */
+const isNonNegativeInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
+const isIdOrNull = (value: unknown): value is string | null =>
+  value === null || typeof value === 'string';
+
+/** True when `value` has what restoring a trashed element needs. */
+function isTrashedElementRecord(value: unknown): value is TrashedElementRecord {
+  if (!value || typeof value !== 'object') return false;
+  const element = value as Partial<TrashedElementRecord>;
+  return (
+    typeof element.id === 'string' &&
+    isNonNegativeInteger(element.level) &&
+    isIdOrNull(element.parentId)
+  );
+}
+
+/**
+ * True when `value` is a complete Trash entry: what a restore needs to put
+ * the subtree back (levels, parents and placement), with the root first. An
+ * entry missing any of it is ignored rather than restored into a broken tree.
+ */
 export function isTrashEntryRecord(value: unknown): value is TrashEntryRecord {
   if (!value || typeof value !== 'object') return false;
   const entry = value as Partial<TrashEntryRecord>;
   return (
     typeof entry.id === 'string' &&
     typeof entry.trashedAt === 'string' &&
+    isIdOrNull(entry.parentId) &&
+    isIdOrNull(entry.previousSiblingId) &&
+    isNonNegativeInteger(entry.siblingIndex) &&
     Array.isArray(entry.elements) &&
     entry.elements.length > 0 &&
-    entry.elements.every(
-      (e) => !!e && typeof e === 'object' && typeof (e as { id?: unknown }).id === 'string'
-    ) &&
+    entry.elements.every(isTrashedElementRecord) &&
     entry.elements[0].id === entry.id
   );
 }

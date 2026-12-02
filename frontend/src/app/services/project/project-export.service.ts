@@ -139,6 +139,16 @@ export class ProjectExportService {
         'Packaging elements...'
       );
       const elements = await this.getElements(username, slug);
+      // Elements in the Trash are not exported, so links and tags of theirs
+      // are left out too. Read now, before the awaits below, and without
+      // any element that is in the export (an entry an older build's
+      // restore left behind).
+      const exportedIds = new Set(elements.map(e => e.id));
+      const trashed = new Set(
+        [...this.projectState.trashedElementIds()].filter(
+          id => !exportedIds.has(id)
+        )
+      );
 
       this.updateProgress(
         ExportPhase.PackagingDocuments,
@@ -162,9 +172,6 @@ export class ProjectExportService {
       const schemas = await this.getSchemas();
       const timeSystems = await this.getTimeSystems(username, slug);
       const generators = await this.getGenerators(username, slug);
-      // Elements in the Trash are not exported, so links and tags of theirs
-      // are left out too.
-      const trashed = this.projectState.trashedElementIds();
       const relationships = (
         await this.getRelationships(username, slug)
       ).filter(

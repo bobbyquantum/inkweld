@@ -310,9 +310,19 @@ transaction, and two people trashing different elements write different keys.
   `planRelationshipFieldLinks`), so a restore brings them back. Only
   **Delete permanently** on the Trash page runs the delete cleanup.
 - Builds from before the Trash never read the map: to them a trashed element
-  looks deleted and a restored one reappears, so the sync protocol is
-  unchanged. An entry whose root such a build wrote back into `elements` is
-  hidden from the Trash page.
+  looks deleted and a restored one reappears. An entry whose root such a
+  build wrote back into `elements` is hidden from the Trash page, and a
+  restore puts what the entry held under elements already back in the tree
+  inside them.
+- **Known limitation (sync protocol deliberately not bumped):** an older
+  build treats a trashed element like a deleted one, so until it updates it
+  may drop links to it: editing a relationship field that links to it
+  removes that link, and a canvas it has open unlinks pins pointing at it.
+  The element, its documents and everything else in it are untouched, and
+  it does the same for a real delete. Bumping `PROTOCOL_VERSION` /
+  `CLIENT_PROTOCOL_VERSION` would cut every older build off from syncing
+  until it updates, which we judged worse than losing such links during the
+  short window before the update dialog brings everyone onto the new build.
 - A restore whose parent is gone (deleted for good, or itself in the Trash)
   goes to the end of the project root.
 - Archives (`.inkweld.zip`) leave the Trash out, with the relationships and

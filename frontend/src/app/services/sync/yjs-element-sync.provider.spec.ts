@@ -804,14 +804,16 @@ describe('YjsElementSyncProvider', () => {
       siblingIndex: 0,
     });
 
-    it('writes the element list and the entry in one transaction', () => {
+    it('writes the element list and the entry in one transaction', async () => {
       const doc = attachDoc();
       doc.getArray<Element>('elements').insert(0, sampleElements);
       const transactions: number[] = [];
       doc.on('afterTransaction', () => transactions.push(1));
       const trashed = entry('gone', '2026-01-01T00:00:00.000Z');
 
-      provider.updateTrash({ elements: [], put: [trashed] });
+      await expect(
+        provider.updateTrash({ elements: [], put: [trashed] })
+      ).resolves.toBe(true);
 
       expect(transactions).toHaveLength(1);
       expect(doc.getArray('elements').toArray()).toEqual([]);
@@ -820,14 +822,14 @@ describe('YjsElementSyncProvider', () => {
       expect(provider.getElements()).toEqual([]);
     });
 
-    it('removes entries without touching the element list', () => {
+    it('removes entries without touching the element list', async () => {
       const doc = attachDoc();
       doc.getArray<Element>('elements').insert(0, sampleElements);
-      provider.updateTrash({
+      await provider.updateTrash({
         put: [entry('a', '2026-01-01T00:00:00.000Z')],
       });
 
-      provider.updateTrash({ remove: ['a'] });
+      await provider.updateTrash({ remove: ['a'] });
 
       expect(doc.getMap(TRASH_MAP_KEY).size).toBe(0);
       expect(doc.getArray('elements').toArray()).toEqual(sampleElements);
@@ -853,8 +855,10 @@ describe('YjsElementSyncProvider', () => {
       expect(provider.getTrash()).toEqual([newer, older]);
     });
 
-    it('warns when updating the Trash without a doc', () => {
-      provider.updateTrash({ remove: ['a'] });
+    it('warns when updating the Trash without a doc', async () => {
+      await expect(provider.updateTrash({ remove: ['a'] })).resolves.toBe(
+        false
+      );
       expect(logger.warn).toHaveBeenCalledWith(
         'YjsSync',
         'Cannot update trash - not connected'

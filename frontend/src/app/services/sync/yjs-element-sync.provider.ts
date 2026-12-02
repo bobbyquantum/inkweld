@@ -986,10 +986,10 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
    * Write Trash entries (one map key each) and, when given, the element list,
    * in one transaction. Applies the change optimistically, like the others.
    */
-  updateTrash(change: TrashChange): void {
+  updateTrash(change: TrashChange): Promise<boolean> {
     if (!this.doc) {
       this.logger.warn('YjsSync', 'Cannot update trash - not connected');
-      return;
+      return Promise.resolve(false);
     }
 
     // The Trash first: a folder's expanded state is kept only while the
@@ -1009,6 +1009,8 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       for (const id of change.remove ?? []) trash.delete(id);
       for (const entry of change.put ?? []) trash.set(entry.id, entry);
     });
+    // In the document, which persists and syncs it from here.
+    return Promise.resolve(true);
   }
 
   // ─────────────────────────────────────────────────────────────────────────────

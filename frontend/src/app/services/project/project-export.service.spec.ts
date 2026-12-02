@@ -750,6 +750,40 @@ describe('ProjectExportService', () => {
       expect(relationships[0].id).toBe('rel-1');
     });
 
+    it('reads the Trash once, before gathering, and keeps exported elements', async () => {
+      const now = new Date().toISOString();
+      // elem-1 has a stale Trash entry (an older build restored it); the
+      // Trash changes while the export runs.
+      projectState.trashedElementIds
+        .mockReturnValueOnce(new Set(['elem-1', 'trashed-1']))
+        .mockReturnValue(new Set(['elem-2']));
+      localElements.relationships.mockReturnValue([
+        {
+          id: 'rel-live',
+          sourceElementId: 'elem-1',
+          targetElementId: 'elem-2',
+          relationshipTypeId: 'REFERENCE',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'rel-trashed',
+          sourceElementId: 'elem-2',
+          targetElementId: 'trashed-1',
+          relationshipTypeId: 'REFERENCE',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ] as ElementRelationship[]);
+
+      await service.exportProject();
+
+      expect(projectState.trashedElementIds).toHaveBeenCalledTimes(1);
+      const relationships =
+        await readJsonFromZip<Array<{ id: string }>>('relationships.json');
+      expect(relationships.map(r => r.id)).toEqual(['rel-live']);
+    });
+
     it('leaves out relationships and tags of elements in the Trash', async () => {
       const now = new Date().toISOString();
       projectState.trashedElementIds.mockReturnValue(new Set(['trashed-1']));

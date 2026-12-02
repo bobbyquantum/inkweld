@@ -457,25 +457,31 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
 
   /**
    * Write Trash entries (and the element list, when given) to offline
-   * storage. Updates local state immediately, then persists.
+   * storage. Updates local state immediately, then persists; a failed save
+   * puts the previous state back.
    */
-  updateTrash(change: TrashChange): void {
+  updateTrash(change: TrashChange): Promise<boolean> {
     if (!this.connected || !this.currentUsername || !this.currentSlug) {
       this.logger.warn('OfflineSync', 'Cannot update trash - not connected');
-      return;
+      return Promise.resolve(false);
     }
 
+    const previousTrash = this.trashSubject.getValue();
+    const previousElements = this.elementsSubject.getValue();
+
     // The Trash first, as in YjsElementSyncProvider.updateTrash.
-    this.trashSubject.next(
-      applyTrashChange(this.trashSubject.getValue(), change)
-    );
+    this.trashSubject.next(applyTrashChange(previousTrash, change));
     if (change.elements) this.elementsSubject.next(change.elements);
 
-    void this.localService
+    return this.localService
       .saveTrash(this.currentUsername, this.currentSlug, change)
-      .catch(error => {
+      .then(() => true)
+      .catch((error: unknown) => {
         this.logger.error('OfflineSync', 'Failed to save trash', error);
+        this.trashSubject.next(previousTrash);
+        if (change.elements) this.elementsSubject.next(previousElements);
         this.errorsSubject.next('Failed to save trash offline');
+        return false;
       });
   }
 

@@ -207,6 +207,8 @@ export class TabManagerService {
   ): OpenTabResult {
     const tabs = this.openTabs();
     const tabId = `system-${type}`;
+    // A system tab's name is its identity (test ids, the tab cache); the tab
+    // bar shows the translated `project.tabs.system.<type>` label instead.
     const TAB_NAMES: Record<string, string> = {
       home: 'Home',
       media: 'Media',

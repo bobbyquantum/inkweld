@@ -52,6 +52,13 @@ the view it could render). So no build syncs with another sync protocol:
 `CLIENT_PROTOCOL_VERSION` and the backend's `PROTOCOL_VERSION` must be bumped
 together.
 
+The project Trash (`trash` map of the elements doc) was added **without** a
+bump, on purpose: older builds see a trashed element as deleted, so until they
+update they may drop links to it (a relationship field edited there, pins on a
+canvas open there). Nothing they could do loses the element or its documents,
+and a bump would have stopped every older build from syncing at all. See
+"The Trash" in `docs/site/docs/developer/architecture.md`.
+
 ## Bulk sync fast path (document revision manifest)
 
 Design: `docs/site/docs/developer/architecture.md` → "Bulk Sync Fast Path".

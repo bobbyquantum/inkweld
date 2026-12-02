@@ -64,6 +64,7 @@ export class TrashTabComponent {
   protected async deletePermanently(entry: TrashEntry): Promise<void> {
     if (!this.projectState.canWrite()) return;
     const name = entry.elements[0].name;
+    const project = this.projectKey();
     const confirmed = await this.dialogGateway.openConfirmationDialog({
       title: this.transloco.translate('project.trash.confirmDeleteTitle'),
       message: this.transloco.translate('project.trash.confirmDeleteMessage', {
@@ -72,22 +73,44 @@ export class TrashTabComponent {
       confirmText: this.transloco.translate('project.trash.deletePermanently'),
       cancelText: this.transloco.translate('cancel'),
     });
-    if (!confirmed) return;
-    this.projectState.deleteFromTrash([entry.id]);
-    this.notify('project.trash.deleted', { name });
+    if (!confirmed || !this.isStillProject(project)) return;
+    if (await this.projectState.deleteFromTrash([entry.id])) {
+      this.notify('project.trash.deleted', { name });
+    } else {
+      this.notify('project.trash.deleteFailed');
+    }
   }
 
   protected async emptyTrash(): Promise<void> {
     if (!this.projectState.canWrite() || this.entries().length === 0) return;
+    const project = this.projectKey();
     const confirmed = await this.dialogGateway.openConfirmationDialog({
       title: this.transloco.translate('project.trash.confirmEmptyTitle'),
       message: this.transloco.translate('project.trash.confirmEmptyMessage'),
       confirmText: this.transloco.translate('project.trash.emptyTrash'),
       cancelText: this.transloco.translate('cancel'),
     });
-    if (!confirmed) return;
-    this.projectState.emptyTrash();
-    this.notify('project.trash.emptied');
+    if (!confirmed || !this.isStillProject(project)) return;
+    if (await this.projectState.emptyTrash()) {
+      this.notify('project.trash.emptied');
+    } else {
+      this.notify('project.trash.deleteFailed');
+    }
+  }
+
+  /** The project this page is showing, as `username/slug`. */
+  private projectKey(): string | null {
+    const project = this.projectState.project();
+    return project ? `${project.username}/${project.slug}` : null;
+  }
+
+  /**
+   * True when the project a confirmation was opened for is still the one
+   * loaded: the dialog is async, and acting after a project switch would
+   * delete from the other project's Trash.
+   */
+  private isStillProject(key: string | null): boolean {
+    return key !== null && this.projectKey() === key;
   }
 
   private notify(key: string, params?: Record<string, string>): void {

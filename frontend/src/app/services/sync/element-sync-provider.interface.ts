@@ -430,8 +430,13 @@ export interface IElementSyncProvider {
    * Add or drop Trash entries, replacing the element list in the same write
    * when `change.elements` is given. Entries are stored one per key, so two
    * writers trashing different elements at once both keep theirs.
+   *
+   * Applied optimistically; resolves to whether the write was stored (false
+   * when not connected or the save failed, in which case the optimistic
+   * state is rolled back). Callers with irreversible follow-up work, such as
+   * deleting from the Trash for good, wait for it.
    */
-  updateTrash(change: TrashChange): void;
+  updateTrash(change: TrashChange): Promise<boolean>;
 
   // ─────────────────────────────────────────────────────────────────────────────
   // Project Metadata (name, description, cover - synced via Yjs for offline-first)

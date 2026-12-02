@@ -104,8 +104,10 @@ export function planMoveToTrash(
  * Trash), the subtree goes to the end of the project root.
  *
  * Elements of the entry that are already in the list (a collaborator on an
- * older build wrote the list back) are not added twice. Null when the root
- * is already in the list.
+ * older build wrote the list back) are not added twice. What the entry held
+ * under such an element goes back under it where it now is, after its
+ * current children, so every element's parent, level and position in the
+ * list agree. Null when the root is already in the list.
  */
 export function planRestore(
   elements: readonly Element[],
@@ -126,25 +128,107 @@ export function planRestore(
     ? elements.length
     : restoreIndex(elements, parentIndex, entry);
 
-  const levelShift = (parent ? parent.level + 1 : 0) - root.level;
-  const restored = entry.elements
-    .filter(e => !liveIds.has(e.id))
-    .map(e => ({
-      ...e,
-      level: e.level + levelShift,
-      ...(e.id === root.id ? { parentId: parent?.id ?? null } : {}),
-    }));
+  const [rootRun, ...anchoredRuns] = splitByLiveAncestor(entry, liveIds);
+  const rootShift = (parent ? parent.level + 1 : 0) - root.level;
+  const restoredRoot = rootRun.elements.map(e => ({
+    ...e,
+    level: e.level + rootShift,
+    ...(e.id === root.id ? { parentId: parent?.id ?? null } : {}),
+  }));
 
-  const next = withOrder([
+  let next = [
     ...elements.slice(0, insertAt),
-    ...restored,
+    ...restoredRoot,
     ...elements.slice(insertAt),
-  ]);
+  ];
+  for (const run of anchoredRuns) {
+    if (run.anchor) next = insertUnderLiveAnchor(next, run.anchor.id, run);
+  }
+
+  next = withOrder(next);
   return {
     elements: next,
-    root: next[insertAt],
+    root: next.find(e => e.id === root.id) ?? next[insertAt],
     movedToRoot,
   };
+}
+
+/** Elements of an entry that go back under the same element. */
+interface RestoreRun {
+  /** The live element they go under; null for the entry's own root. */
+  anchor: Element | null;
+  /** Level the anchor had in the entry. */
+  anchorLevel: number;
+  /** Tree-ordered elements, with the levels they had in the entry. */
+  elements: Element[];
+}
+
+/**
+ * Split an entry's elements that are not live by their closest live
+ * ancestor in the entry. The first run holds the root and everything with
+ * no live ancestor; each further run, everything whose closest live
+ * ancestor is that run's anchor.
+ */
+function splitByLiveAncestor(
+  entry: TrashEntry,
+  liveIds: ReadonlySet<string>
+): RestoreRun[] {
+  const rootRun: RestoreRun = {
+    anchor: null,
+    anchorLevel: entry.elements[0].level - 1,
+    elements: [],
+  };
+  const runs = new Map<string, RestoreRun>();
+  const ancestors: { element: Element; live: boolean }[] = [];
+
+  for (const element of entry.elements) {
+    while ((ancestors.at(-1)?.element.level ?? -Infinity) >= element.level) {
+      ancestors.pop();
+    }
+    const live = liveIds.has(element.id);
+    ancestors.push({ element, live });
+    if (live) continue;
+
+    const anchor = closestLive(ancestors);
+    if (!anchor) {
+      rootRun.elements.push(element);
+      continue;
+    }
+    let run = runs.get(anchor.id);
+    if (!run) {
+      run = { anchor, anchorLevel: anchor.level, elements: [] };
+      runs.set(anchor.id, run);
+    }
+    run.elements.push(element);
+  }
+  return [rootRun, ...runs.values()];
+}
+
+/** The closest ancestor on the stack that is already in the tree. */
+function closestLive(
+  ancestors: readonly { element: Element; live: boolean }[]
+): Element | undefined {
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    if (ancestors[i].live) return ancestors[i].element;
+  }
+  return undefined;
+}
+
+/** Put a run back after the current children of its live anchor. */
+function insertUnderLiveAnchor(
+  elements: Element[],
+  anchorId: string,
+  run: RestoreRun
+): Element[] {
+  const anchorIndex = elements.findIndex(e => e.id === anchorId);
+  if (anchorIndex === -1) return elements;
+  const shift = elements[anchorIndex].level - run.anchorLevel;
+  const end = subtreeEnd(elements, anchorIndex);
+  return [
+    ...elements.slice(0, end),
+    ...run.elements.map(e => ({ ...e, level: e.level + shift })),
+    ...elements.slice(end),
+  ];
 }
 
 /** Where under the parent at `parentIndex` the entry's root goes back. */

@@ -6,7 +6,7 @@ import { type TrashEntry } from '@models/trash';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import { TrashTabComponent } from './trash-tab.component';
@@ -57,14 +57,16 @@ describe('TrashTabComponent', () => {
   let fixture: ComponentFixture<TrashTabComponent>;
   let entries: ReturnType<typeof signal<TrashEntry[]>>;
   let canWrite: ReturnType<typeof signal<boolean>>;
+  let project: ReturnType<typeof signal<{ username: string; slug: string }>>;
   let projectState: {
+    project: typeof project;
     trashEntries: typeof entries;
     canWrite: typeof canWrite;
     restoreFromTrash: ReturnType<typeof vi.fn>;
     deleteFromTrash: ReturnType<typeof vi.fn>;
     emptyTrash: ReturnType<typeof vi.fn>;
   };
-  let dialogGateway: { openConfirmationDialog: ReturnType<typeof vi.fn> };
+  let dialogGateway: { openConfirmationDialog: Mock<() => Promise<boolean>> };
   let snackBar: { open: ReturnType<typeof vi.fn> };
 
   const query = (testId: string): HTMLElement | null =>
@@ -80,14 +82,20 @@ describe('TrashTabComponent', () => {
   beforeEach(async () => {
     entries = signal<TrashEntry[]>([folderEntry, docEntry]);
     canWrite = signal(true);
+    project = signal({ username: 'ann', slug: 'novel' });
     projectState = {
+      project,
       trashEntries: entries,
       canWrite,
       restoreFromTrash: vi.fn(),
-      deleteFromTrash: vi.fn(),
-      emptyTrash: vi.fn(),
+      deleteFromTrash: vi.fn().mockResolvedValue(true),
+      emptyTrash: vi.fn().mockResolvedValue(true),
     };
-    dialogGateway = { openConfirmationDialog: vi.fn().mockResolvedValue(true) };
+    dialogGateway = {
+      openConfirmationDialog: vi
+        .fn<() => Promise<boolean>>()
+        .mockResolvedValue(true),
+    };
     snackBar = { open: vi.fn() };
 
     await TestBed.configureTestingModule({
@@ -210,6 +218,54 @@ describe('TrashTabComponent', () => {
     await fixture.whenStable();
 
     expect(projectState.emptyTrash).not.toHaveBeenCalled();
+  });
+
+  it('does not empty another project’s Trash after a switch during the confirmation', async () => {
+    dialogGateway.openConfirmationDialog.mockImplementation(
+      (): Promise<boolean> => {
+        project.set({ username: 'ann', slug: 'other' });
+        return Promise.resolve(true);
+      }
+    );
+
+    query('trash-empty-button')!.click();
+    await fixture.whenStable();
+
+    expect(projectState.emptyTrash).not.toHaveBeenCalled();
+  });
+
+  it('does not delete in another project after a switch during the confirmation', async () => {
+    dialogGateway.openConfirmationDialog.mockImplementation(
+      (): Promise<boolean> => {
+        project.set({ username: 'bob', slug: 'novel' });
+        return Promise.resolve(true);
+      }
+    );
+
+    query('trash-item-folder')!
+      .querySelector<HTMLElement>('[data-testid="trash-delete-button"]')!
+      .click();
+    await fixture.whenStable();
+
+    expect(projectState.deleteFromTrash).not.toHaveBeenCalled();
+  });
+
+  it('says so when deleting could not be stored', async () => {
+    projectState.deleteFromTrash.mockResolvedValue(false);
+    projectState.emptyTrash.mockResolvedValue(false);
+
+    query('trash-item-folder')!
+      .querySelector<HTMLElement>('[data-testid="trash-delete-button"]')!
+      .click();
+    await fixture.whenStable();
+    query('trash-empty-button')!.click();
+    await fixture.whenStable();
+
+    const messages = snackBar.open.mock.calls.map(call => call[0] as string);
+    expect(messages).toHaveLength(2);
+    for (const message of messages) {
+      expect(message).toContain('Nothing was deleted');
+    }
   });
 
   it('only lists the Trash for readers who cannot edit', () => {

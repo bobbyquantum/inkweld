@@ -90,7 +90,18 @@
     "renameDocument": "Rename Document",
     "renameScene": "Rename Scene",
     "renameNote": "Rename Note",
-    "openInNewWindow": "Open in New Window"
+    "openInNewWindow": "Open in New Window",
+    "system": {
+      "home": "Home",
+      "media": "Media",
+      "templates-list": "Templates",
+      "tags-list": "Tags",
+      "settings": "Settings",
+      "relationships-list": "Relationships",
+      "publish-plans": "Publishing",
+      "activity": "Activity",
+      "trash": "Trash"
+    }
   },
   "sceneStatus": {
     "idea": "Idea",
@@ -234,6 +245,7 @@
     "confirmEmptyTitle": "Empty Trash?",
     "confirmEmptyMessage": "Everything in the Trash will be deleted, along with its relationships and canvas links. This cannot be undone.",
     "deleted": "“{{name}}” deleted permanently",
+    "deleteFailed": "Couldn’t delete from the Trash. Nothing was deleted; try again.",
     "emptied": "Trash emptied",
     "readOnly": "You can view the Trash, but only editors can restore or delete items."
   },

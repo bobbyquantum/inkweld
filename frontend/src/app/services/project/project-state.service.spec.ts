@@ -163,6 +163,7 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
     updateTrash: vi.fn((change: TrashChange) => {
       trashSubject.next(applyTrashChange(trashSubject.getValue(), change));
       if (change.elements) elementsSubject.next(change.elements);
+      return Promise.resolve(true);
     }),
     getCanvasContents: vi.fn(() => null),
     canvasContents$: vi.fn(() => EMPTY),
@@ -808,7 +809,8 @@ describe('ProjectStateService', () => {
         expect.objectContaining({ id: 'rel-2' }),
       ]);
 
-      // The pin pointing at the deleted element is unlinked but kept.
+      // The pin pointing at the deleted element is unlinked but kept, as an
+      // external edit so a canvas open in a tab picks it up.
       expect(mockSyncProvider.applyCanvasEdit).toHaveBeenCalledWith(
         'canvas-elem',
         {
@@ -819,7 +821,8 @@ describe('ProjectStateService', () => {
               relationshipId: undefined,
             }),
           ],
-        }
+        },
+        { external: true }
       );
     });
 
@@ -994,10 +997,10 @@ describe('ProjectStateService', () => {
       expect(service.isExpanded('folder')).toBe(true);
     });
 
-    it('restores to the project root when the parent is gone', () => {
+    it('restores to the project root when the parent is gone', async () => {
       service.moveToTrash('doc');
       service.moveToTrash('folder');
-      service.deleteFromTrash(['folder']);
+      await service.deleteFromTrash(['folder']);
 
       const plan = service.restoreFromTrash('doc');
 
@@ -1025,7 +1028,7 @@ describe('ProjectStateService', () => {
       expect(mockSyncProvider.updateTrash).not.toHaveBeenCalled();
     });
 
-    it('cleans up references when an entry is deleted permanently', () => {
+    it('cleans up references when an entry is deleted permanently', async () => {
       mockSyncProvider.getRelationships.mockReturnValue([
         {
           id: 'rel-1',
@@ -1050,7 +1053,7 @@ describe('ProjectStateService', () => {
       service.setExpanded('folder', true);
       service.moveToTrash('folder');
 
-      service.deleteFromTrash(['folder']);
+      expect(await service.deleteFromTrash(['folder'])).toBe(true);
 
       expect(mockSyncProvider.updateTrash).toHaveBeenLastCalledWith({
         remove: ['folder'],
@@ -1064,11 +1067,42 @@ describe('ProjectStateService', () => {
       expect(service.trash()).toEqual([]);
     });
 
-    it('empties the Trash', () => {
+    it('does not clean up when the Trash write fails', async () => {
+      mockSyncProvider.getRelationships.mockReturnValue([
+        {
+          id: 'rel-1',
+          sourceElementId: 'other',
+          targetElementId: 'doc',
+          relationshipTypeId: 'friend',
+          createdAt: '',
+          updatedAt: '',
+        },
+      ]);
+      mockSyncProvider.listCanvasElementIds.mockReturnValue(['map']);
+      service.pinElement('doc');
+      service.moveToTrash('folder');
+      mockSyncProvider.updateTrash.mockResolvedValue(false);
+
+      expect(await service.emptyTrash()).toBe(false);
+
+      expect(mockSyncProvider.updateRelationships).not.toHaveBeenCalled();
+      expect(mockSyncProvider.deleteCanvas).not.toHaveBeenCalled();
+      expect(service.pinnedElementIds()).toEqual(['doc']);
+    });
+
+    it('does not delete without a sync provider', async () => {
+      service.moveToTrash('folder');
+      service.disconnectSync();
+
+      expect(await service.deleteFromTrash(['folder'])).toBe(false);
+      expect(mockSyncProvider.updateRelationships).not.toHaveBeenCalled();
+    });
+
+    it('empties the Trash', async () => {
       service.moveToTrash('folder');
       service.moveToTrash('other');
 
-      service.emptyTrash();
+      expect(await service.emptyTrash()).toBe(true);
 
       expect(mockSyncProvider.updateTrash).toHaveBeenLastCalledWith({
         remove: expect.arrayContaining(['folder', 'other']) as string[],
@@ -1077,8 +1111,8 @@ describe('ProjectStateService', () => {
       expect(service.elements()).toEqual([]);
     });
 
-    it('does nothing for an empty selection', () => {
-      service.deleteFromTrash(['nope']);
+    it('does nothing for an empty selection', async () => {
+      expect(await service.deleteFromTrash(['nope'])).toBe(true);
       expect(mockSyncProvider.updateTrash).not.toHaveBeenCalled();
     });
   });

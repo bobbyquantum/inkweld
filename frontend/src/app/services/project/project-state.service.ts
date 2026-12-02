@@ -1182,7 +1182,7 @@ export class ProjectStateService implements OnDestroy {
     if (!plan) return undefined;
 
     this.elements.set(plan.elements);
-    provider.updateTrash({ elements: plan.elements, put: [plan.entry] });
+    void provider.updateTrash({ elements: plan.elements, put: [plan.entry] });
     return plan.entry;
   }
 
@@ -1200,12 +1200,12 @@ export class ProjectStateService implements OnDestroy {
     const plan = planRestore(this.elements(), entry);
     if (!plan) {
       // Already back in the tree: just drop the stale entry.
-      provider.updateTrash({ remove: [entryId] });
+      void provider.updateTrash({ remove: [entryId] });
       return undefined;
     }
 
     this.elements.set(plan.elements);
-    provider.updateTrash({ elements: plan.elements, remove: [entryId] });
+    void provider.updateTrash({ elements: plan.elements, remove: [entryId] });
     if (plan.root.parentId) this.setExpanded(plan.root.parentId, true);
     return plan;
   }
@@ -1213,15 +1213,28 @@ export class ProjectStateService implements OnDestroy {
   /**
    * Delete Trash entries for good, with the same cleanup as
    * {@link deleteElement}: their relationships, canvas links and pins go.
+   * The cleanup can't be undone, so it runs only once the entries are
+   * really gone from the Trash.
+   *
+   * @returns False when the Trash could not be written (nothing was deleted).
    */
-  deleteFromTrash(entryIds: readonly string[]): void {
+  async deleteFromTrash(entryIds: readonly string[]): Promise<boolean> {
     const provider = this.syncProvider;
-    if (!provider) return;
+    if (!provider) return false;
     const ids = new Set(entryIds);
     const entries = this.trash().filter(e => ids.has(e.id));
-    if (entries.length === 0) return;
+    if (entries.length === 0) return true;
 
-    provider.updateTrash({ remove: entries.map(e => e.id) });
+    const removed = await provider.updateTrash({
+      remove: entries.map(e => e.id),
+    });
+    if (!removed || provider !== this.syncProvider) {
+      this.logger.warn(
+        'ProjectState',
+        'Trash entries not deleted - the Trash could not be written'
+      );
+      return false;
+    }
 
     // An element a collaborator put back in the tree stays.
     const liveIds = new Set(this.elements().map(e => e.id));
@@ -1243,11 +1256,12 @@ export class ProjectStateService implements OnDestroy {
         new Set([...expanded].filter(id => !deletedIds.has(id)))
       );
     }
+    return true;
   }
 
   /** Delete everything in the Trash for good. */
-  emptyTrash(): void {
-    this.deleteFromTrash(this.trash().map(e => e.id));
+  emptyTrash(): Promise<boolean> {
+    return this.deleteFromTrash(this.trash().map(e => e.id));
   }
 
   /** Close the tabs of elements that are in the Trash. */
@@ -1311,7 +1325,13 @@ export class ProjectStateService implements OnDestroy {
           relationshipId: undefined,
         }));
       if (unlinked.length > 0) {
-        provider.applyCanvasEdit(canvasId, { upserts: unlinked });
+        // External, so a canvas open in a tab picks the unlink up instead of
+        // writing the old links back with its next edit.
+        provider.applyCanvasEdit(
+          canvasId,
+          { upserts: unlinked },
+          { external: true }
+        );
       }
     }
   }

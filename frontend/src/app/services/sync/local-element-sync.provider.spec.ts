@@ -1015,9 +1015,10 @@ describe('LocalElementSyncProvider', () => {
       provider.elements$.subscribe(() => order.push('elements'));
       order.length = 0;
 
-      provider.updateTrash({ elements: [], put: [entry] });
+      const saved = provider.updateTrash({ elements: [], put: [entry] });
 
       expect(order).toEqual(['trash', 'elements']);
+      await expect(saved).resolves.toBe(true);
       expect(provider.getTrash()).toEqual([entry]);
       expect(provider.getElements()).toEqual([]);
       expect(mockOfflineElementsService.saveTrash).toHaveBeenCalledWith(
@@ -1027,8 +1028,10 @@ describe('LocalElementSyncProvider', () => {
       );
     });
 
-    it('does nothing when not connected', () => {
-      provider.updateTrash({ remove: ['x'] });
+    it('does nothing when not connected', async () => {
+      await expect(provider.updateTrash({ remove: ['x'] })).resolves.toBe(
+        false
+      );
       expect(mockOfflineElementsService.saveTrash).not.toHaveBeenCalled();
       expect(mockLoggerService.warn).toHaveBeenCalledWith(
         'OfflineSync',
@@ -1036,21 +1039,42 @@ describe('LocalElementSyncProvider', () => {
       );
     });
 
-    it('reports a failed save', async () => {
+    it('reports a failed save and puts the previous state back', async () => {
       await provider.connect(config);
+      provider.updateElements([mockElement]);
       mockOfflineElementsService.saveTrash.mockRejectedValueOnce(
         new Error('Save failed')
       );
 
-      provider.updateTrash({ remove: ['x'] });
+      const saved = provider.updateTrash({ elements: [], put: [entry] });
+      expect(provider.getTrash()).toEqual([entry]);
+      expect(provider.getElements()).toEqual([]);
 
-      await vi.waitFor(() => {
-        expect(mockLoggerService.error).toHaveBeenCalledWith(
-          'OfflineSync',
-          'Failed to save trash',
-          expect.any(Error)
-        );
-      });
+      await expect(saved).resolves.toBe(false);
+      expect(mockLoggerService.error).toHaveBeenCalledWith(
+        'OfflineSync',
+        'Failed to save trash',
+        expect.any(Error)
+      );
+      expect(provider.getTrash()).toEqual([]);
+      expect(provider.getElements()).toEqual([mockElement]);
+    });
+
+    it('leaves the element list alone when a failed save did not change it', async () => {
+      await provider.connect(config);
+      provider.updateElements([mockElement]);
+      const elementsEmitted: Element[][] = [];
+      provider.elements$.subscribe(e => elementsEmitted.push(e));
+      elementsEmitted.length = 0;
+      mockOfflineElementsService.saveTrash.mockRejectedValueOnce(
+        new Error('Save failed')
+      );
+
+      await expect(provider.updateTrash({ remove: ['x'] })).resolves.toBe(
+        false
+      );
+
+      expect(elementsEmitted).toEqual([]);
     });
   });
 

@@ -27,6 +27,20 @@ const META = { trashedAt: '2026-03-01T10:00:00.000Z', trashedBy: 'ann' };
 /** Ids and levels, the shape the tree renders from. */
 const shape = (elements: Element[]) => elements.map(e => [e.id, e.level]);
 
+/** Each element's parentId matches the tree its level and position give. */
+function expectConsistent(elements: Element[]): void {
+  const parents: string[] = [];
+  elements.forEach((element, index) => {
+    expect(element.order).toBe(index);
+    expect(element.level).toBeLessThanOrEqual(parents.length);
+    expect(element.parentId).toBe(
+      element.level === 0 ? null : parents[element.level - 1]
+    );
+    parents.length = element.level;
+    parents.push(element.id);
+  });
+}
+
 describe('trash-planner', () => {
   // a
   //   b
@@ -199,6 +213,57 @@ describe('trash-planner', () => {
 
       expect(restored.elements.filter(e => e.id === 'c')).toHaveLength(1);
       expect(restored.elements.map(e => e.id)).toContain('b');
+    });
+
+    it('puts what was under an element already back in the tree under it', () => {
+      // a > c > d > f, where c came back to the root on an older build
+      const full = tree(['a', 0], ['c', 1], ['d', 2], ['f', 3], ['e', 0]);
+      const trashed = planMoveToTrash(full, 'a', META)!;
+      const changed = tree(['e', 0], ['c', 0], ['x', 1]);
+
+      const restored = planRestore(changed, trashed.entry)!;
+
+      expect(shape(restored.elements)).toEqual([
+        ['a', 0],
+        ['e', 0],
+        ['c', 0],
+        ['x', 1],
+        ['d', 1],
+        ['f', 2],
+      ]);
+      expectConsistent(restored.elements);
+      expect(restored.root.id).toBe('a');
+    });
+
+    it('handles several elements already back in the tree, nested', () => {
+      // a > (b > c > g, d); b and c came back on their own
+      const full = tree(
+        ['a', 0],
+        ['b', 1],
+        ['c', 2],
+        ['g', 3],
+        ['d', 1],
+        ['e', 0]
+      );
+      const trashed = planMoveToTrash(full, 'a', META)!;
+      const changed = tree(['e', 0], ['b', 1], ['c', 0]);
+
+      const restored = planRestore(changed, trashed.entry)!;
+
+      expect(shape(restored.elements)).toEqual([
+        ['a', 0],
+        ['d', 1],
+        ['e', 0],
+        ['b', 1],
+        ['c', 0],
+        ['g', 1],
+      ]);
+      expectConsistent(restored.elements);
+    });
+
+    it('keeps a complete restore consistent', () => {
+      const trashed = planMoveToTrash(project, 'a', META)!;
+      expectConsistent(planRestore(trashed.elements, trashed.entry)!.elements);
     });
 
     it('returns null when the root is already in the tree', () => {

@@ -934,6 +934,17 @@ export class TabInterfaceComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   /**
+   * Translation key of a system tab's label, or null for other tabs, which
+   * show their element's name. `tab.name` stays the tab's identity (test ids,
+   * the cache); only what is shown is translated.
+   */
+  systemTabLabelKey(tab: AppTab): string | null {
+    return tab.type === 'system' && tab.systemType
+      ? `project.tabs.system.${tab.systemType}`
+      : null;
+  }
+
+  /**
    * Get the Material icon name for a tab based on its type
    */
   getTabIcon(tab: AppTab): string {
