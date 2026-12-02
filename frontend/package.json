@@ -16,7 +16,7 @@
     "generate-icons": "bun scripts/generate-icons.ts",
     "compress-wasm": "node scripts/compress-wasm.js",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test --watch=false --no-coverage && npm run test:stories",
+    "test": "node scripts/test-all.mjs",
     "test:stories": "vitest run --config vitest.storybook.config.ts",
     "test:coverage": "ng test --watch=false",
     "test:watch": "ng test",
