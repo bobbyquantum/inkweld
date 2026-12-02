@@ -1,3 +1,21 @@
 .settings-section {
   margin: 16px 0;
 }
+
+.settings-section-title {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.settings-section-hint {
+  margin: 8px 0 0;
+  font-size: 0.85rem;
+  opacity: 0.7;
+}
+
+.zen-toggles {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}

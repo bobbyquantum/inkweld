@@ -1,0 +1,114 @@
+:host {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 10001;
+  transform: translateX(-50%);
+  opacity: 1;
+  transition: opacity 400ms ease;
+}
+
+// Faded while typing; hovering or focusing it brings it straight back.
+:host(.zen-status-overlay--faded) {
+  opacity: 0;
+}
+
+:host(.zen-status-overlay--faded:hover),
+:host(.zen-status-overlay--faded:focus-within) {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host {
+    transition: none;
+  }
+}
+
+.zen-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px 4px 16px;
+  border-radius: 18px;
+  background-color: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.zen-status__session {
+  opacity: 0.7;
+}
+
+.zen-status__sync {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 50%;
+  padding: 4px;
+
+  &:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.7);
+  }
+}
+
+.sync-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+
+  &.unavailable {
+    background-color: var(--sync-dot-unavailable-color);
+  }
+  &.local {
+    background-color: var(--sync-dot-offline-color);
+  }
+  &.syncing {
+    background-color: var(--sync-dot-syncing-color);
+  }
+  &.synced {
+    background-color: var(--sync-dot-synced-color);
+  }
+}
+
+.zen-status__divider {
+  width: 1px;
+  height: 16px;
+  background-color: rgba(255, 255, 255, 0.2);
+}
+
+.zen-status__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.6;
+
+  mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
+
+  &:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+    opacity: 1;
+  }
+
+  &:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.7);
+    opacity: 1;
+  }
+
+  &--on {
+    color: var(--sys-primary);
+    opacity: 1;
+  }
+}

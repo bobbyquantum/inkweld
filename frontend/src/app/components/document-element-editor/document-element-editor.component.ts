@@ -41,6 +41,7 @@ import {
 } from '@inkweld/prosemirror/schema';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { DocumentSyncState } from '@models/document-sync-state';
+import { editorAppearanceStyles } from '@models/editor-appearance';
 import { isConversation } from '@models/scene-metadata';
 import { type ResolvedTag } from '@models/tag.model';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
@@ -64,6 +65,7 @@ import { ZenModeService } from '@services/project/zen-mode.service';
 import { RelationshipService } from '@services/relationship';
 import { DocStatsService } from '@services/sync/doc-stats.service';
 import { TagService } from '@services/tag/tag.service';
+import { countDocumentWords } from '@utils/word-count';
 import type { MarkType, ResolvedPos } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
@@ -107,6 +109,8 @@ import {
 } from '../element-ref';
 import { FindInDocumentComponent } from '../find-in-document';
 import { createMediaUrl } from '../image-paste';
+import { setWritingModes } from '../writing-modes';
+import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-overlay.component';
 
 @Component({
   selector: 'app-document-element-editor',
@@ -130,11 +134,16 @@ import { createMediaUrl } from '../image-paste';
     ConversationBarComponent,
     SpeakerPickerComponent,
     TranslocoModule,
+    ZenStatusOverlayComponent,
   ],
+  // The user's editor appearance (font, size, spacing, column width), as CSS
+  // custom properties the stylesheets below read.
+  host: { '[style]': 'appearanceStyles()' },
   templateUrl: './document-element-editor.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: [
     './document-element-editor.component.scss',
+    './document-element-editor-appearance.scss',
     './document-element-editor-tables.scss',
     './document-element-editor-conversation.scss',
     './document-element-editor-read-only.scss',
@@ -170,7 +179,14 @@ export class DocumentElementEditorComponent
   get documentId(): string {
     return this._documentId;
   }
-  @Input() zenMode = false;
+  private readonly zenModeSignal = signal(false);
+  /** This instance is the one in the zen-mode overlay. */
+  @Input() set zenMode(value: boolean) {
+    this.zenModeSignal.set(value);
+  }
+  get zenMode(): boolean {
+    return this.zenModeSignal();
+  }
   @Input() tabsDisabled = false;
 
   /** Context menu data for element references */
@@ -295,6 +311,20 @@ export class DocumentElementEditorComponent
     return this.documentService.getWordCountSignal(this.documentIdSignal())();
   });
 
+  /** The document's word count when this zen-mode editor became ready. */
+  private readonly zenStartWords = signal<number | null>(null);
+
+  /** Words added (negative: removed) since zen mode was entered. */
+  readonly zenSessionWords = computed(() => {
+    const start = this.zenStartWords();
+    return start === null ? 0 : this.wordCount() - start;
+  });
+
+  /** CSS custom properties for the user's editor appearance. */
+  readonly appearanceStyles = computed(() =>
+    editorAppearanceStyles(this.settingsService.editorAppearance())
+  );
+
   /** Word count formatted with locale separators (e.g. 1,234) */
   readonly wordCountFormatted = computed(() =>
     this.wordCount().toLocaleString()
@@ -360,6 +390,29 @@ export class DocumentElementEditorComponent
       const conversation = this.isConversationDoc();
       if (this.editorReady() && this.editor?.view) {
         setConversationMode(this.editor.view, conversation);
+      }
+    });
+
+    // Typewriter scrolling and focus mode are zen-mode writing aids: only the
+    // zen editor turns them on, as the user's settings say.
+    effect(() => {
+      const zen = this.zenModeSignal();
+      const modes = {
+        focus: zen && this.settingsService.zenFocusMode(),
+        typewriter: zen && this.settingsService.zenTypewriterScrolling(),
+      };
+      if (this.editorReady() && this.editor?.view) {
+        setWritingModes(this.editor.view, modes);
+      }
+    });
+
+    // The zen editor counts the session's words from the document as it was
+    // when the editor became ready.
+    effect(() => {
+      if (!this.zenModeSignal() || !this.editorReady()) return;
+      const doc = this.editor?.view?.state.doc;
+      if (doc && untracked(this.zenStartWords) === null) {
+        this.zenStartWords.set(countDocumentWords(doc));
       }
     });
 

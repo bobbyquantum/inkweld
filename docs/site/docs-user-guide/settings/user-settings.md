@@ -86,6 +86,23 @@ It is off by default because prose often starts a line with `#` or `-`.
 
 ## Appearance
 
+### Theme
+
+**Light**, **Dark** or **Follow System**, which switches with your device's own light/dark setting. The same three buttons are also under **Theme** in the avatar menu.
+
+### Writing Appearance
+
+The **Writing** section sets how your words look while you write, in the editor and in [Zen Mode](../writing/editor.md#zen-mode). A preview paragraph shows each change as you make it, and the editor follows straight away.
+
+- **Font**: **Default** (the app's font), **Serif**, **Book (Garamond)**, **Sans-serif**, **Monospace** or **Typewriter**. The fonts come with Inkweld, so they also work offline.
+- **Text size**: 12 to 28 px (16 px by default).
+- **Line spacing**: 1.2 to 2.4 (1.5 by default).
+- **Column width**: **Narrow**, **Medium** or **Wide** keep lines to a comfortable length in the middle of the page; **Full** (the default) uses the whole width.
+- **Paragraph spacing**: **None**, **Normal** (the default) or **Relaxed**.
+- **Indent the first line of each paragraph**: indents every paragraph that follows another, as in a printed book.
+
+**Reset writing to defaults** puts all of these back. They only change how the editor looks to you: published books and exports use their own [publishing styles](../publishing/customization.md), and collaborators keep their own settings. They are saved in this browser, for each profile.
+
 ### Density
 
 Choose how tightly the app's chrome is packed — the sidebar, tabs, toolbars and status bars:
@@ -93,17 +110,13 @@ Choose how tightly the app's chrome is packed — the sidebar, tabs, toolbars an
 - **Comfortable** — roomier rows and taller bars
 - **Compact** (the default) — tighter chrome, so more of your project fits on screen
 
-Your writing is never resized.
+Density never resizes your writing; use [Writing Appearance](#writing-appearance) for that.
 
 ### Background
 
 If your server administrator allows it, you can pick the background shown behind the home screen and other signed-in pages. Choose **Site default** to use the server's background, or one of the built-in presets (Inkweld, Midnight, Dusk, Forest, Parchment, Slate, or Plain). If uploads are also allowed, **Upload image** lets you use a picture of your own (PNG, JPEG, WebP, GIF or AVIF, up to 12 MB). Your personal background is only ever shown to you.
 
 The login page always uses the server's background — nobody is signed in when it renders. When your administrator has not enabled personal backgrounds, this section is hidden.
-
-:::tip
-Light or dark mode is chosen from the **Theme** control in the avatar menu, not in this dialog. It has three buttons: **Light**, **Dark** and **Follow System**, which switches with your device's own light/dark setting.
-:::
 
 ## Authorized Apps
 
@@ -125,9 +138,13 @@ The setting reads "Clicking a folder opens its corkboard as well as expanding it
 
 ## Project
 
-### Enable Fullscreen in Zen Mode
+### Zen Mode
 
-When enabled, Zen mode expands to fill your entire screen for distraction-free writing. When disabled, Zen mode stays within the app window.
+- **Enable fullscreen in Zen mode**: when enabled, Zen mode expands to fill your entire screen for distraction-free writing. When disabled, Zen mode stays within the app window.
+- **Typewriter scrolling**: keeps the line you are typing in the middle of the screen.
+- **Focus mode**: dims everything but the paragraph you are writing.
+
+Typewriter scrolling and focus mode only apply in Zen mode, and can also be switched from its status line. See [Zen Mode](../writing/editor.md#zen-mode).
 
 ### Use Tabs (Desktop Only)
 

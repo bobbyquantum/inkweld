@@ -178,4 +178,42 @@ describe('ProjectSettingsComponent', () => {
       );
     });
   });
+
+  describe('zen writing aids', () => {
+    const toggle = (testId: string): HTMLButtonElement =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        `[data-testid="${testId}"] button`
+      )!;
+
+    it('shows typewriter scrolling and focus mode off by default', () => {
+      expect(
+        toggle('setting-zen-typewriter').getAttribute('aria-checked')
+      ).toBe('false');
+      expect(toggle('setting-zen-focus').getAttribute('aria-checked')).toBe(
+        'false'
+      );
+    });
+
+    it('stores each toggle in the settings', async () => {
+      toggle('setting-zen-typewriter').click();
+      toggle('setting-zen-focus').click();
+      await fixture.whenStable();
+
+      expect(settingsService.zenTypewriterScrolling()).toBe(true);
+      expect(settingsService.zenFocusMode()).toBe(true);
+      expect(toggle('setting-zen-focus').getAttribute('aria-checked')).toBe(
+        'true'
+      );
+    });
+
+    it('treats anything but true as off', () => {
+      settingsService.setZenFocusMode(true);
+      // @ts-expect-error Testing invalid type
+      component.setZenFocusMode('yes');
+      // @ts-expect-error Testing invalid type
+      component.setZenTypewriterScrolling(1);
+      expect(settingsService.zenFocusMode()).toBe(false);
+      expect(settingsService.zenTypewriterScrolling()).toBe(false);
+    });
+  });
 });

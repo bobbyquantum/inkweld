@@ -1,9 +1,29 @@
-<section class="settings-section">
-  <mat-slide-toggle
-    [checked]="zenModeFullscreen"
-    (change)="setZenModeFullscreen($any($event).checked)">
-    {{ 'settings.projectSettingsTab.fullscreenZen' | transloco }}
-  </mat-slide-toggle>
+<section class="settings-section" data-testid="zen-settings">
+  <h3 class="settings-section-title">
+    {{ 'settings.projectSettingsTab.zenTitle' | transloco }}
+  </h3>
+  <div class="zen-toggles">
+    <mat-slide-toggle
+      [checked]="zenModeFullscreen"
+      (change)="setZenModeFullscreen($any($event).checked)">
+      {{ 'settings.projectSettingsTab.fullscreenZen' | transloco }}
+    </mat-slide-toggle>
+    <mat-slide-toggle
+      [checked]="zenTypewriterScrolling()"
+      (change)="setZenTypewriterScrolling($event.checked)"
+      data-testid="setting-zen-typewriter">
+      {{ 'settings.projectSettingsTab.zenTypewriter' | transloco }}
+    </mat-slide-toggle>
+    <mat-slide-toggle
+      [checked]="zenFocusMode()"
+      (change)="setZenFocusMode($event.checked)"
+      data-testid="setting-zen-focus">
+      {{ 'settings.projectSettingsTab.zenFocus' | transloco }}
+    </mat-slide-toggle>
+  </div>
+  <p class="settings-section-hint">
+    {{ 'settings.projectSettingsTab.zenAidsHint' | transloco }}
+  </p>
 </section>
 
 <section class="settings-section">

@@ -1,4 +1,9 @@
 import { inject, Injectable, signal } from '@angular/core';
+import {
+  DEFAULT_EDITOR_APPEARANCE,
+  type EditorAppearance,
+  normalizeEditorAppearance,
+} from '@models/editor-appearance';
 
 import { StorageContextService } from './storage-context.service';
 
@@ -124,6 +129,53 @@ export class SettingsService {
   readonly markdownShortcuts = this._markdownShortcuts.asReadonly();
 
   /**
+   * Internal writable signal backing the editor appearance (font, size,
+   * spacing, column width). Updates must go through
+   * {@link setEditorAppearance} or {@link resetEditorAppearance}.
+   */
+  private readonly _editorAppearance = signal<EditorAppearance>(
+    normalizeEditorAppearance(
+      this.getSetting<unknown>('editorAppearance', null)
+    )
+  );
+
+  /**
+   * How writing looks in the document editor and zen mode. Stored as one
+   * object under `editorAppearance`; a field missing from an older save, or
+   * no longer valid, reads as its default (`normalizeEditorAppearance`).
+   * Applies at once to open editors.
+   */
+  readonly editorAppearance = this._editorAppearance.asReadonly();
+
+  /**
+   * Internal writable signal backing zen mode's typewriter scrolling. Updates
+   * must go through {@link setZenTypewriterScrolling}.
+   */
+  private readonly _zenTypewriterScrolling = signal<boolean>(
+    this.getSetting<boolean>('zenTypewriterScrolling', false) === true
+  );
+
+  /**
+   * Whether zen mode keeps the line being typed in the middle of the screen.
+   * Defaults to `false`.
+   */
+  readonly zenTypewriterScrolling = this._zenTypewriterScrolling.asReadonly();
+
+  /**
+   * Internal writable signal backing zen mode's focus mode. Updates must go
+   * through {@link setZenFocusMode}.
+   */
+  private readonly _zenFocusMode = signal<boolean>(
+    this.getSetting<boolean>('zenFocusMode', false) === true
+  );
+
+  /**
+   * Whether zen mode dims every block but the one holding the caret.
+   * Defaults to `false`.
+   */
+  readonly zenFocusMode = this._zenFocusMode.asReadonly();
+
+  /**
    * Internal writable signal backing the "No AI / Allow AI" choice. Updates
    * must go through {@link setAiAllowed}.
    */
@@ -189,6 +241,55 @@ export class SettingsService {
     this._markdownShortcuts.set(value);
     try {
       this.setSetting<boolean>('markdownShortcuts', value);
+    } catch {
+      // Storage can be unavailable (private mode/quota); keep UI reactive.
+    }
+  }
+
+  /**
+   * Change some of the editor appearance. Persists the whole (normalized)
+   * appearance and updates the reactive signal.
+   */
+  setEditorAppearance(changes: Partial<EditorAppearance>): void {
+    const next = normalizeEditorAppearance({
+      ...this._editorAppearance(),
+      ...changes,
+    });
+    this._editorAppearance.set(next);
+    try {
+      this.setSetting<EditorAppearance>('editorAppearance', next);
+    } catch {
+      // Storage can be unavailable (private mode/quota); keep UI reactive.
+    }
+  }
+
+  /** Put the editor appearance back to its defaults. */
+  resetEditorAppearance(): void {
+    this._editorAppearance.set({ ...DEFAULT_EDITOR_APPEARANCE });
+    try {
+      const settings = this.getSettings();
+      delete settings['editorAppearance'];
+      localStorage.setItem(this.settingsKey, JSON.stringify(settings));
+    } catch {
+      // Storage can be unavailable (private mode/quota); keep UI reactive.
+    }
+  }
+
+  /** Turn zen mode's typewriter scrolling on or off, and persist it. */
+  setZenTypewriterScrolling(value: boolean): void {
+    this._zenTypewriterScrolling.set(value);
+    try {
+      this.setSetting<boolean>('zenTypewriterScrolling', value);
+    } catch {
+      // Storage can be unavailable (private mode/quota); keep UI reactive.
+    }
+  }
+
+  /** Turn zen mode's focus mode on or off, and persist it. */
+  setZenFocusMode(value: boolean): void {
+    this._zenFocusMode.set(value);
+    try {
+      this.setSetting<boolean>('zenFocusMode', value);
     } catch {
       // Storage can be unavailable (private mode/quota); keep UI reactive.
     }

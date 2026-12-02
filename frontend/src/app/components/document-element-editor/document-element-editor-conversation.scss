@@ -278,7 +278,11 @@
 // padding in `document-element-editor.component.scss`.
 .editor-container ::ng-deep ngx-editor .NgxEditor .NgxEditor__Content {
   &.conversation-mode {
-    padding-left: 52px;
+    // At least 52px, or the column's own margin when the user narrows it.
+    padding-left: max(
+      52px,
+      calc((100% - var(--editor-column-width, 100%)) / 2)
+    );
   }
 }
 

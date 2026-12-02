@@ -1,3 +1,165 @@
+<section class="settings-section" data-testid="theme-settings">
+  <h3 class="settings-section-title" id="theme-label">
+    {{ 'settings.theme' | transloco }}
+  </h3>
+  <mat-button-toggle-group
+    class="theme-options"
+    aria-labelledby="theme-label"
+    [value]="theme()"
+    (change)="setTheme($event.value)"
+    data-testid="appearance-theme-group">
+    @for (choice of themeChoices; track choice.value) {
+      <mat-button-toggle
+        [value]="choice.value"
+        [attr.data-testid]="'appearance-theme-' + choice.value">
+        <mat-icon aria-hidden="true">{{ choice.icon }}</mat-icon>
+        {{ choice.label | transloco }}
+      </mat-button-toggle>
+    }
+  </mat-button-toggle-group>
+</section>
+
+<section class="settings-section" data-testid="editor-appearance-settings">
+  <h3 class="settings-section-title">
+    {{ 'settings.appearanceTab.editorTitle' | transloco }}
+  </h3>
+  <p class="settings-section-hint">
+    {{ 'settings.appearanceTab.editorHint' | transloco }}
+  </p>
+
+  <div class="editor-appearance">
+    <div class="editor-appearance__controls">
+      <mat-form-field appearance="outline" class="editor-font-field">
+        <mat-label>{{ 'settings.appearanceTab.font' | transloco }}</mat-label>
+        <mat-select
+          [value]="appearance().font"
+          (selectionChange)="setEditorAppearance({ font: $event.value })"
+          data-testid="editor-font-select">
+          @for (font of fonts; track font.value) {
+            <mat-option
+              [value]="font.value"
+              [style.font-family]="font.family"
+              [attr.data-testid]="'editor-font-' + font.value">
+              {{ 'settings.appearanceTab.fonts.' + font.value | transloco }}
+            </mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <div class="slider-row">
+        <label class="slider-label" for="editor-font-size-slider">
+          {{ 'settings.appearanceTab.fontSize' | transloco }}
+          <span class="slider-value" data-testid="editor-font-size-value">{{
+            'settings.appearanceTab.fontSizeValue'
+              | transloco: { size: appearance().fontSize }
+          }}</span>
+        </label>
+        <mat-slider [min]="fontSizeMin" [max]="fontSizeMax" step="1" discrete>
+          <input
+            matSliderThumb
+            id="editor-font-size-slider"
+            [value]="appearance().fontSize"
+            (valueChange)="setEditorAppearance({ fontSize: $event })"
+            data-testid="editor-font-size-slider" />
+        </mat-slider>
+      </div>
+
+      <div class="slider-row">
+        <label class="slider-label" for="editor-line-height-slider">
+          {{ 'settings.appearanceTab.lineHeight' | transloco }}
+          <span class="slider-value" data-testid="editor-line-height-value">{{
+            appearance().lineHeight | number: '1.1-1'
+          }}</span>
+        </label>
+        <mat-slider
+          [min]="lineHeightMin"
+          [max]="lineHeightMax"
+          step="0.1"
+          discrete>
+          <input
+            matSliderThumb
+            id="editor-line-height-slider"
+            [value]="appearance().lineHeight"
+            (valueChange)="setEditorAppearance({ lineHeight: $event })"
+            data-testid="editor-line-height-slider" />
+        </mat-slider>
+      </div>
+
+      <div class="toggle-row">
+        <span class="toggle-row-label" id="editor-column-width-label">{{
+          'settings.appearanceTab.columnWidth' | transloco
+        }}</span>
+        <mat-button-toggle-group
+          aria-labelledby="editor-column-width-label"
+          [value]="appearance().columnWidth"
+          (change)="setEditorAppearance({ columnWidth: $event.value })"
+          data-testid="editor-column-width-group">
+          @for (width of columnWidths; track width) {
+            <mat-button-toggle
+              [value]="width"
+              [attr.data-testid]="'editor-column-width-' + width">
+              {{ 'settings.appearanceTab.columnWidths.' + width | transloco }}
+            </mat-button-toggle>
+          }
+        </mat-button-toggle-group>
+      </div>
+
+      <div class="toggle-row">
+        <span class="toggle-row-label" id="editor-paragraph-spacing-label">{{
+          'settings.appearanceTab.paragraphSpacing' | transloco
+        }}</span>
+        <mat-button-toggle-group
+          aria-labelledby="editor-paragraph-spacing-label"
+          [value]="appearance().paragraphSpacing"
+          (change)="setEditorAppearance({ paragraphSpacing: $event.value })"
+          data-testid="editor-paragraph-spacing-group">
+          @for (spacing of paragraphSpacings; track spacing) {
+            <mat-button-toggle
+              [value]="spacing"
+              [attr.data-testid]="'editor-paragraph-spacing-' + spacing">
+              {{
+                'settings.appearanceTab.paragraphSpacings.' + spacing
+                  | transloco
+              }}
+            </mat-button-toggle>
+          }
+        </mat-button-toggle-group>
+      </div>
+
+      <mat-slide-toggle
+        [checked]="appearance().firstLineIndent"
+        (change)="setEditorAppearance({ firstLineIndent: $event.checked })"
+        data-testid="editor-first-line-indent-toggle">
+        {{ 'settings.appearanceTab.firstLineIndent' | transloco }}
+      </mat-slide-toggle>
+    </div>
+
+    <figure
+      class="editor-preview"
+      [style]="previewStyles()"
+      data-testid="editor-appearance-preview">
+      <figcaption class="editor-preview__caption">
+        {{ 'settings.appearanceTab.preview' | transloco }}
+      </figcaption>
+      <div class="editor-preview__text">
+        <p>{{ 'settings.appearanceTab.previewParagraph1' | transloco }}</p>
+        <p>{{ 'settings.appearanceTab.previewParagraph2' | transloco }}</p>
+      </div>
+    </figure>
+
+    <button
+      mat-stroked-button
+      type="button"
+      class="editor-appearance__reset"
+      [disabled]="isDefaultAppearance()"
+      (click)="resetEditorAppearance()"
+      data-testid="editor-appearance-reset">
+      <mat-icon aria-hidden="true">restart_alt</mat-icon>
+      {{ 'settings.appearanceTab.resetEditor' | transloco }}
+    </button>
+  </div>
+</section>
+
 <section class="settings-section" data-testid="appearance-settings">
   <h3 class="settings-section-title" id="density-label">
     {{ 'settings.appearanceTab.densityTitle' | transloco }}

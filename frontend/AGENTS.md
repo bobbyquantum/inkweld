@@ -207,6 +207,16 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   never add a raw global `keydown` listener for a shortcut
   (`services/core/AGENTS.md`, "Commands, the command palette and keyboard
   shortcuts").
+- **Editor appearance** (Settings → Appearance → Writing: font, size, line
+  spacing, column width, paragraph spacing, indent) is
+  `SettingsService.editorAppearance`, read through
+  `normalizeEditorAppearance` so missing or stale fields fall back to their
+  defaults (`models/editor-appearance.ts`). `DocumentElementEditorComponent`
+  sets it as `--editor-*` custom properties on its host, read by
+  `document-element-editor-appearance.scss`; publishing never reads them.
+  Zen mode's typewriter scrolling and focus mode are the writing-modes plugin
+  (`components/writing-modes`), installed in every document and switched on
+  only for the zen editor with `setWritingModes`.
 - **Read-only documents stay clickable.** ngx-editor's
   `NgxEditor__Content--Disabled` turns pointer events off, but that element
   is the editor's scroll container, so `document-element-editor-read-only.scss`

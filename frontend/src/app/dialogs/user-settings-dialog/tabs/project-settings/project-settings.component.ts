@@ -28,6 +28,17 @@ export class ProjectSettingsComponent {
     }
   }
 
+  readonly zenTypewriterScrolling = this.settingsService.zenTypewriterScrolling;
+  readonly zenFocusMode = this.settingsService.zenFocusMode;
+
+  setZenTypewriterScrolling(value: boolean): void {
+    this.settingsService.setZenTypewriterScrolling(value === true);
+  }
+
+  setZenFocusMode(value: boolean): void {
+    this.settingsService.setZenFocusMode(value === true);
+  }
+
   get useTabsDesktop(): boolean {
     return this.settingsService.getSetting<boolean>('useTabsDesktop', true);
   }
