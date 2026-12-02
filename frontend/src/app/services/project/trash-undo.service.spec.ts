@@ -22,8 +22,10 @@ const PROJECT = 'ann/novel';
 describe('TrashUndoService', () => {
   let service: TrashUndoService;
   let openProjectKey: ReturnType<typeof signal<string | null>>;
+  let connectionSession: ReturnType<typeof signal<number>>;
   let projectState: {
     openProjectKey: typeof openProjectKey;
+    connectionSession: typeof connectionSession;
     moveToTrash: Mock<(id: string) => Promise<MoveToTrashOutcome>>;
     restoreFromTrash: Mock<(id: string) => Promise<RestoreOutcome>>;
   };
@@ -39,8 +41,10 @@ describe('TrashUndoService', () => {
 
   beforeEach(() => {
     openProjectKey = signal<string | null>(PROJECT);
+    connectionSession = signal(1);
     projectState = {
       openProjectKey,
+      connectionSession,
       moveToTrash: vi.fn((id: string) => Promise.resolve(moved(id))),
       restoreFromTrash: vi.fn(() =>
         Promise.resolve<RestoreOutcome>({ status: 'nothing' })
@@ -121,6 +125,37 @@ describe('TrashUndoService', () => {
     await service.moveToTrash('doc', 'Chapter');
 
     expect(open).not.toHaveBeenCalled();
+  });
+
+  /** Close the project and open it again: same key, new session. */
+  const reopen = () => {
+    openProjectKey.set(null);
+    connectionSession.update(n => n + 1);
+    openProjectKey.set(PROJECT);
+    connectionSession.update(n => n + 1);
+  };
+
+  it('says nothing when the same project was closed and reopened during the move', async () => {
+    projectState.moveToTrash.mockImplementation(id => {
+      reopen();
+      return Promise.resolve(moved(id));
+    });
+
+    await service.moveToTrash('doc', 'Chapter');
+
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('dismisses and ignores the Undo after the same project is reopened', async () => {
+    await service.moveToTrash('doc', 'Chapter');
+
+    reopen();
+    TestBed.tick();
+    expect(dismiss).toHaveBeenCalled();
+
+    undo.next();
+    await Promise.resolve();
+    expect(projectState.restoreFromTrash).not.toHaveBeenCalled();
   });
 
   it('says so when Undo could not be stored', async () => {

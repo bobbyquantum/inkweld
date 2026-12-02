@@ -181,10 +181,20 @@ export class ProjectStateService implements OnDestroy {
     this.syncProviderValue = provider;
     this.syncProviderSubject.next(provider);
     this.hasSyncProvider.set(provider !== null);
+    this.connectionSessionValue.update(n => n + 1);
   }
 
   /** Whether a project is connected: false once it is left or closed. */
   private readonly hasSyncProvider = signal(false);
+
+  private readonly connectionSessionValue = signal(0);
+
+  /**
+   * Changes on every connect and disconnect. Async work that must stay in
+   * the session it started in (the Trash Undo) compares it, since closing
+   * and reopening the same project gives the same {@link openProjectKey}.
+   */
+  readonly connectionSession = this.connectionSessionValue.asReadonly();
   private providerSubscriptions: Subscription[] = [];
 
   // Monotonic counter bumped by disconnectSync() and captured per loadProject

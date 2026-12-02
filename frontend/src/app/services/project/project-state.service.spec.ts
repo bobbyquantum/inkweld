@@ -1154,8 +1154,10 @@ describe('ProjectStateService', () => {
     });
 
     it('reports no open project once it is left', () => {
+      const session = service.connectionSession();
       service.disconnectSync();
 
+      expect(service.connectionSession()).toBeGreaterThan(session);
       expect(service.projectKey()).toBe('testuser/test-project');
       expect(service.openProjectKey()).toBeNull();
     });

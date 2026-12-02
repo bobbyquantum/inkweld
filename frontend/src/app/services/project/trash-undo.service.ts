@@ -17,7 +17,10 @@ export const TRASH_UNDO_DURATION_MS = 8000;
  *
  * Root-provided rather than part of the tree component: the snackbar must be
  * dismissed when the project is left or closed (`openProjectKey` goes null)
- * or another one opens, which the tree can't see once it is destroyed. It is
+ * or another one opens, which the tree can't see once it is destroyed. A
+ * move or Undo only acts in the connection session it started in
+ * (`connectionSession`), so closing and reopening the same project ends it
+ * too. It is
  * not tied to the tree's own lifetime either, since on mobile the tree can
  * be torn down while the project stays open and the Undo is still valid.
  */
@@ -27,21 +30,26 @@ export class TrashUndoService {
   private readonly snackBar = inject(MatSnackBar);
   private readonly transloco = inject(TranslocoService);
 
-  /** The open "moved to Trash" snackbar and the project its Undo is for. */
+  /** The open "moved to Trash" snackbar and the session its Undo is for. */
   private undoSnackBar: {
     ref: MatSnackBarRef<TextOnlySnackBar>;
-    projectKey: string | null;
+    session: string;
   } | null = null;
 
   private readonly dismissUndoWhenProjectGoes = effect(() => {
-    const projectKey = this.projectState.openProjectKey();
+    const session = this.currentSession();
     untracked(() => {
-      if (this.undoSnackBar && this.undoSnackBar.projectKey !== projectKey) {
+      if (this.undoSnackBar && this.undoSnackBar.session !== session) {
         this.undoSnackBar.ref.dismiss();
         this.undoSnackBar = null;
       }
     });
   });
+
+  /** The open project and its connection session, as one comparable key. */
+  private currentSession(): string {
+    return `${this.projectState.connectionSession()}:${this.projectState.openProjectKey() ?? ''}`;
+  }
 
   /**
    * Move an element and its subtree to the Trash, then offer Undo. No
@@ -49,9 +57,9 @@ export class TrashUndoService {
    * Trash page. Says nothing if the project changed or closed meanwhile.
    */
   async moveToTrash(elementId: string, name: string): Promise<void> {
-    const projectKey = this.projectState.openProjectKey();
+    const session = this.currentSession();
     const outcome = await this.projectState.moveToTrash(elementId);
-    if (this.projectState.openProjectKey() !== projectKey) return;
+    if (this.currentSession() !== session) return;
     if (outcome.status === 'failed') {
       this.snackBar.open(
         this.transloco.translate('project.trash.moveFailed', { name }),
@@ -68,27 +76,25 @@ export class TrashUndoService {
       this.transloco.translate('project.trash.undo'),
       { duration: TRASH_UNDO_DURATION_MS }
     );
-    const undo = { ref, projectKey };
+    const undo = { ref, session };
     this.undoSnackBar = undo;
     ref.afterDismissed().subscribe(() => {
       if (this.undoSnackBar === undo) this.undoSnackBar = null;
     });
     ref.onAction().subscribe(() => {
-      void this.undo(entryId, projectKey);
+      void this.undo(entryId, session);
     });
   }
 
   /**
-   * Undo a move to the Trash, in the project it was made in only (ids can
-   * repeat across projects); says so when it could not be stored.
+   * Undo a move to the Trash, in the project and session it was made in
+   * only (ids can repeat across projects); says so when it could not be
+   * stored.
    */
-  private async undo(
-    entryId: string,
-    projectKey: string | null
-  ): Promise<void> {
-    if (this.projectState.openProjectKey() !== projectKey) return;
+  private async undo(entryId: string, session: string): Promise<void> {
+    if (this.currentSession() !== session) return;
     const outcome = await this.projectState.restoreFromTrash(entryId);
-    if (this.projectState.openProjectKey() !== projectKey) return;
+    if (this.currentSession() !== session) return;
     if (outcome.status !== 'failed') return;
     this.snackBar.open(
       this.transloco.translate('project.trash.restoreFailed'),

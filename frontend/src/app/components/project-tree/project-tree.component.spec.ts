@@ -108,6 +108,7 @@ describe('ProjectTreeComponent', () => {
       }),
       canWrite: canWriteSignal,
       openProjectKey: signal<string | null>('testuser/testproject'),
+      connectionSession: signal(1),
       isOwner: signal(true),
       pinnedElementIds: signal<string[]>([]),
       isPinned: vi.fn().mockReturnValue(false),
