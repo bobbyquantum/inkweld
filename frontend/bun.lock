@@ -58,7 +58,7 @@
         "@angular/cli": "^22.0.1",
         "@angular/compiler-cli": "^22.0.1",
         "@eslint/js": "^10.0.0",
-        "@material-symbols/svg-400": "0.49.0",
+        "@material-symbols/svg-400": "0.50.0",
         "@playwright/test": "^1.57.0",
         "@storybook/addon-a11y": "^11.0.1",
         "@storybook/addon-docs": "^11.0.1",
@@ -456,7 +456,7 @@
 
     "@lmdb/lmdb-win32-x64": ["@lmdb/lmdb-win32-x64@3.5.9", "", { "os": "win32", "cpu": "x64" }, "sha512-UP0dMDLQ9z8V7VcasGsd9zvHdwwsYT2tQ7u37h5sGzoyLB+S3UHPEzj9lssH7JqF/U8kB3IwJGkYwLTOkoEzNw=="],
 
-    "@material-symbols/svg-400": ["@material-symbols/svg-400@0.49.0", "", {}, "sha512-zXwn52xxfAqmmHdhiNmuP3qqHqr/xRp7XchR38Rfujk8kdx2jg4xmv9uLobU2nYHPMnaXew8eU3KadrdZqF2sA=="],
+    "@material-symbols/svg-400": ["@material-symbols/svg-400@0.50.0", "", {}, "sha512-P0ELoXdhLrTo9jK789a334ejHxuwQwdfseR9V6vo3ogDBh5KTHw/GLLI/f5lngMZ/fyn2zQux6jGOEgnkV39Jw=="],
 
     "@mdx-js/react": ["@mdx-js/react@3.1.1", "", { "dependencies": { "@types/mdx": "^2.0.0" }, "peerDependencies": { "@types/react": ">=16", "react": ">=16" } }, "sha512-f++rKLQgUVYDAtECQ6fn/is15GkEH9+nZPM3MS0RcxVqoTfawHvDlSCH7JbMhAM6uJ32v3eXLvLmLvjGu7PTQw=="],
 
