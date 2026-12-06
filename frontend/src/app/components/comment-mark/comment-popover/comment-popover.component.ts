@@ -245,8 +245,42 @@ export class CommentPopoverComponent {
         return;
       }
 
-      void this.fetchThread(commentId);
+      void this.fetchThread(commentId).then(thread => {
+        if (thread) this.refreshStaleMark(commentId, thread);
+      });
     });
+  }
+
+  /**
+   * The resolved state to show: the loaded thread's when there is one, as
+   * the mark's cached flag can be stale (another client or an agent
+   * resolved or reopened the thread).
+   */
+  readonly isResolved = computed(
+    () => this.openThread()?.resolved ?? this.attrs().resolved
+  );
+
+  /**
+   * Bring the mark's cached resolved flag, message count and preview in line
+   * with the thread just loaded, so a mark another client or an agent left
+   * stale is corrected when it is opened.
+   */
+  private refreshStaleMark(
+    commentId: string,
+    thread: CommentThreadResponse
+  ): void {
+    const a = this.attrs();
+    if (this.readOnly() || a.commentId !== commentId) return;
+    const updates: Partial<CommentMarkAttrs> = {};
+    if (thread.resolved !== a.resolved) updates.resolved = thread.resolved;
+    if (thread.messages.length !== a.messageCount) {
+      updates.messageCount = thread.messages.length;
+      const last = thread.messages.at(-1);
+      if (last) updates.preview = commentPreview(last.text);
+    }
+    if (Object.keys(updates).length > 0) {
+      this.updated.emit({ commentId, updates });
+    }
   }
 
   /**

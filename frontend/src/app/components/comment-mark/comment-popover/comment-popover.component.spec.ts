@@ -427,6 +427,69 @@ describe('CommentPopoverComponent', () => {
     });
   });
 
+  describe('stale mark cache', () => {
+    async function openServerMark(
+      attrs: Partial<CommentMarkAttrs>,
+      thread: CommentThreadResponse
+    ) {
+      mockCommentService.getThread.mockResolvedValue(thread);
+      const updated = vi.fn();
+      component.updated.subscribe(updated);
+      fixture.componentRef.setInput(
+        'attrs',
+        makeAttrs({ commentId: THREAD_ID, localOnly: false, ...attrs })
+      );
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(component.loading()).toBe(false));
+      fixture.detectChanges();
+      return updated;
+    }
+
+    it('corrects a stale resolved flag and count when the thread loads', async () => {
+      const updated = await openServerMark(
+        { resolved: false, messageCount: 1 },
+        makeServerThread({
+          resolved: true,
+          messages: [
+            serverMessage('m1', 'first'),
+            serverMessage('m2', 'agent reply'),
+          ],
+        })
+      );
+
+      expect(updated).toHaveBeenCalledWith({
+        commentId: THREAD_ID,
+        updates: { resolved: true, messageCount: 2, preview: 'agent reply' },
+      });
+      expect(component.isResolved()).toBe(true);
+      const el = fixture.nativeElement as HTMLElement;
+      expect(
+        el.querySelector('[data-testid="comment-resolve-btn"]')
+      ).toBeNull();
+    });
+
+    it('emits nothing when the mark matches the thread', async () => {
+      const updated = await openServerMark(
+        { resolved: false, messageCount: 1 },
+        makeServerThread({ messages: [serverMessage('m1', 'first')] })
+      );
+      expect(updated).not.toHaveBeenCalled();
+    });
+
+    it('leaves the mark alone when read-only', async () => {
+      fixture.componentRef.setInput('readOnly', true);
+      const updated = await openServerMark(
+        { resolved: false, messageCount: 1 },
+        makeServerThread({
+          resolved: true,
+          messages: [serverMessage('m1', 'first')],
+        })
+      );
+      expect(updated).not.toHaveBeenCalled();
+      expect(component.isResolved()).toBe(true);
+    });
+  });
+
   describe('onUnresolve (server mode)', () => {
     it('should call unresolveThread and refetch thread', async () => {
       mockCommentService.isServerMode = true;

@@ -24,7 +24,7 @@
         <span class="comment-popover__date">{{ threadDate() }}</span>
         <span class="comment-popover__spacer"></span>
         @if (!readOnly()) {
-          @if (!attrs().resolved) {
+          @if (!isResolved()) {
             <button
               mat-icon-button
               appTooltipAriaLabel
