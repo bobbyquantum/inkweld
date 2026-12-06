@@ -8,6 +8,7 @@ import {
   input,
   output,
   signal,
+  untracked,
   ViewChild,
 } from '@angular/core';
 import { form, FormField } from '@angular/forms/signals';
@@ -28,6 +29,7 @@ import {
   CommentService,
   isCommentId,
 } from '../../../services/project/comment.service';
+import { UnifiedUserService } from '../../../services/user/unified-user.service';
 import { UserAvatarComponent } from '../../user-avatar/user-avatar.component';
 import type { CommentMarkAttrs } from '../comment-mark-schema';
 
@@ -55,6 +57,7 @@ interface CommentReplyFormValue {
 export class CommentPopoverComponent {
   private readonly commentService = inject(CommentService);
   private readonly transloco = inject(TranslocoService);
+  private readonly userService = inject(UnifiedUserService);
 
   /** The mark attributes of the clicked comment */
   attrs = input.required<CommentMarkAttrs>();
@@ -147,13 +150,20 @@ export class CommentPopoverComponent {
   });
 
   /**
-   * Per-message delete is offered once a thread has more than one message;
-   * with one, deleting the thread does the same. The server only lets a
-   * message's author or the project owner delete it.
+   * Whether to offer delete on a message: on any message once the thread
+   * has more than one (the server lets only its author or the project
+   * owner delete it), and on the only message when you wrote it, since
+   * deleting the thread is limited to its author and the project owner.
    */
-  readonly canDeleteMessages = computed(
-    () => !this.readOnly() && !this.unavailable() && this.messages().length > 1
-  );
+  canDeleteMessage(msg: { authorUsername?: string }): boolean {
+    if (this.readOnly() || this.unavailable()) return false;
+    if (this.messages().length > 1) return true;
+    const username = this.userService.currentUser()?.username;
+    return !!username && msg.authorUsername === username;
+  }
+
+  /** Last messageCount seen per comment, to spot a change made elsewhere. */
+  private lastMessageCount: { id: string; count: number } | null = null;
 
   threadAuthor = computed(() => {
     return (
@@ -199,6 +209,25 @@ export class CommentPopoverComponent {
   private readonly localOnly = computed(() => this.attrs().localOnly);
 
   constructor() {
+    // A delete or reply made in the side panel only changes the mark's
+    // cached count; reload the open thread when that count moves away
+    // from what it shows.
+    effect(() => {
+      const { commentId, messageCount, localOnly } = this.attrs();
+      const previous = this.lastMessageCount;
+      this.lastMessageCount = { id: commentId, count: messageCount };
+      if (previous?.id !== commentId || previous.count === messageCount) {
+        return;
+      }
+      if (localOnly || !isCommentId(commentId)) return;
+      untracked(() => {
+        const shown = this.openThread();
+        if (shown && shown.messages.length !== messageCount) {
+          void this.fetchThread(commentId);
+        }
+      });
+    });
+
     // Fetch thread data when the thread changes. Tracks only the id and
     // storage mode, so refreshed mark attrs (a reply, an unresolve) don't
     // trigger another fetch.
@@ -303,6 +332,9 @@ export class CommentPopoverComponent {
   async onDeleteMessage(messageId: string): Promise<void> {
     this.pendingDeleteId.set(null);
     const a = this.attrs();
+    // What remains if nothing else changes: the fallback for the cache when
+    // the thread can't be reloaded afterwards.
+    const remaining = this.messages().filter(m => m.id !== messageId);
     if (a.localOnly) {
       // The messages live in the mark, so the editor applies the delete
       this.localDeleteMessage.emit({ commentId: a.commentId, messageId });
@@ -320,16 +352,18 @@ export class CommentPopoverComponent {
       );
       if (threadDeleted) {
         this.deleted.emit(threadId);
-        this.closed.emit();
+        // Another highlight may have been opened during the request.
+        if (this.commentId() === threadId) this.closed.emit();
         return;
       }
       const thread =
         this.commentId() === threadId ? await this.fetchThread(threadId) : null;
-      const last = thread?.messages.at(-1);
+      const survivors = thread?.messages ?? remaining;
+      const last = survivors.at(-1);
       this.updated.emit({
         commentId: threadId,
         updates: {
-          messageCount: thread?.messages.length ?? a.messageCount - 1,
+          messageCount: survivors.length,
           ...(last ? { preview: commentPreview(last.text) } : {}),
         },
       });

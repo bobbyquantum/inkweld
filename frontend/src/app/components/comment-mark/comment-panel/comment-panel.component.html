@@ -118,7 +118,7 @@
                       <span class="comment-panel__msg-date">{{
                         formatDate(msg.createdAt)
                       }}</span>
-                      @if (canWrite() && thread.messages.length > 1) {
+                      @if (canDeleteMessage(thread, msg)) {
                         <span class="comment-panel__msg-spacer"></span>
                         @if (pendingDeleteId() === msg.id) {
                           <button
@@ -133,6 +133,7 @@
                               'editor.comments.confirmDeleteMessage' | transloco
                             "
                             (click)="onDeleteMessage(thread, msg.id, $event)"
+                            (keydown.enter)="$event.stopPropagation()"
                             data-testid="panel-message-delete-confirm-btn">
                             <mat-icon>delete_forever</mat-icon>
                           </button>
@@ -148,6 +149,7 @@
                               'editor.comments.deleteMessage' | transloco
                             "
                             (click)="requestDeleteMessage(msg.id, $event)"
+                            (keydown.enter)="$event.stopPropagation()"
                             data-testid="panel-message-delete-btn">
                             <mat-icon>delete_outline</mat-icon>
                           </button>

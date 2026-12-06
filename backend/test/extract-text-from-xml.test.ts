@@ -29,6 +29,13 @@ describe('extractTextFromXmlString', () => {
     expect(extractTextFromXmlString(xml)).toBe('&<>"\'');
   });
 
+  it('decodes &apos; and numeric references, as the canonical serializer writes them', () => {
+    expect(
+      extractTextFromXmlString('<paragraph>It&apos;s &quot;ready&quot; &#8212; ok</paragraph>')
+    ).toBe('It\'s "ready" \u2014 ok');
+    expect(extractTextFromXmlString('<paragraph>&amp;apos;</paragraph>')).toBe('&apos;');
+  });
+
   it('does not double-unescape nested entities like &amp;lt;', () => {
     // &amp;lt; should become &lt; (not <) because &amp; is decoded last.
     expect(extractTextFromXmlString('<paragraph>&amp;lt;</paragraph>')).toBe('&lt;');

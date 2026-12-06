@@ -86,7 +86,7 @@
               <span class="comment-popover__msg-date">{{
                 formatDate(msg.createdAt)
               }}</span>
-              @if (canDeleteMessages()) {
+              @if (canDeleteMessage(msg)) {
                 <span class="comment-popover__spacer"></span>
                 @if (pendingDeleteId() === msg.id) {
                   <button

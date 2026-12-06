@@ -329,12 +329,25 @@ registerTool({
       },
     });
 
-    const thread = await commentService.getThread(db, target.threadId);
-    const messageCount = thread?.messages.length ?? 1;
-    const markUpdated = await refreshMark(ctx, target, {
-      messageCount,
-      preview: commentPreview(text),
-    });
+    // The reply is stored; refreshing the mark cache is best-effort, so a
+    // failure here must not report the reply as failed (a retry would post
+    // it twice). The cache is taken from the stored thread, so concurrent
+    // replies leave the latest message as the preview.
+    let messageCount: number | null = null;
+    let markUpdated = false;
+    try {
+      const thread = await commentService.getThread(db, target.threadId);
+      const latest = thread?.messages.at(-1);
+      if (thread && latest) {
+        messageCount = thread.messages.length;
+        markUpdated = await refreshMark(ctx, target, {
+          messageCount,
+          preview: commentPreview(latest.text),
+        });
+      }
+    } catch (err) {
+      mcpCommentLog.warn('Could not read the thread after a reply', { error: String(err) });
+    }
 
     return textResult(
       {
@@ -345,7 +358,9 @@ registerTool({
         messageCount,
         markUpdated,
       },
-      `Replied to comment thread ${target.threadId} (${messageCount} messages).`
+      messageCount === null
+        ? `Replied to comment thread ${target.threadId}.`
+        : `Replied to comment thread ${target.threadId} (${messageCount} messages).`
     );
   },
 });
@@ -390,7 +405,13 @@ registerTool({
 
     if (resolved) await commentService.resolve(db, target.threadId, ctx.userId);
     else await commentService.unresolve(db, target.threadId);
-    const markUpdated = await refreshMark(ctx, target, { resolved });
+    // Cache the thread's state as stored now rather than this request's
+    // value, so a resolve and a reopen racing each other leave the mark
+    // matching the database.
+    const stored = await commentService.findById(db, target.threadId).catch(() => undefined);
+    const markUpdated = await refreshMark(ctx, target, {
+      resolved: stored?.resolved ?? resolved,
+    });
 
     return textResult(
       {

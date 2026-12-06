@@ -73,7 +73,7 @@ describe('CommentPanelComponent', () => {
         {
           provide: UnifiedUserService,
           useValue: {
-            currentUser: () => ({ name: 'Alice' }),
+            currentUser: () => ({ name: 'Alice', username: 'alice' }),
             getMode: () => 'local',
           },
         },
@@ -505,6 +505,54 @@ describe('CommentPanelComponent', () => {
       expect(query('panel-message-delete-btn')).toHaveLength(0);
       showExpanded(twoMessageThread());
       expect(query('panel-message-delete-btn')).toHaveLength(2);
+    });
+
+    it('offers delete on the only message when you wrote it', () => {
+      const thread = makeThread();
+      showExpanded({
+        ...thread,
+        messages: [{ ...thread.messages[0], authorUsername: 'alice' }],
+      });
+      expect(query('panel-message-delete-btn')).toHaveLength(1);
+    });
+
+    it('keeps Enter on a message button from toggling the thread', () => {
+      showExpanded(twoMessageThread());
+      const click = vi.spyOn(component, 'onThreadClick');
+      const button = query('panel-message-delete-btn')[0];
+      button.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+      );
+      expect(click).not.toHaveBeenCalled();
+    });
+
+    it('takes the cache from the reloaded thread', async () => {
+      mockCommentService.isServerMode = true;
+      fixture.componentRef.setInput('documentId', 'alice:my-story:doc-1');
+      // Someone replied while this delete was in flight.
+      const reloaded = makeThread();
+      mockCommentService.listDocumentComments.mockResolvedValue([
+        {
+          ...reloaded,
+          messages: [
+            ...reloaded.messages,
+            { ...secondMessage, id: 'msg-3', text: 'New reply' },
+          ],
+        },
+      ]);
+      const updatedSpy = vi.fn();
+      component.commentUpdated.subscribe(updatedSpy);
+
+      await component.onDeleteMessage(
+        twoMessageThread(),
+        'msg-2',
+        new Event('click')
+      );
+
+      expect(updatedSpy).toHaveBeenCalledWith({
+        commentId: 'thread-1',
+        updates: { messageCount: 2, preview: 'New reply' },
+      });
     });
 
     it('offers no delete to readers', () => {

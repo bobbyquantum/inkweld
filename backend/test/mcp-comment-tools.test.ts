@@ -222,6 +222,20 @@ describe('reading documents with comment marks (#1806)', () => {
 });
 
 describe('comment marks helpers', () => {
+  it('joins runs split by formatting as they read, and separate stretches with a space', () => {
+    const doc = new Y.Doc();
+    const comment = { comment: { commentId: 'c' } };
+    doc
+      .getXmlFragment('prosemirror')
+      .insert(0, [
+        runs(['bed', comment], ['rolls', { ...comment, bold: {} }], [' and '], ['more', comment]),
+        paragraph('next para', comment),
+      ]);
+    expect(findCommentAnchors(doc.getXmlFragment('prosemirror')).get('c')?.text).toBe(
+      'bedrolls more next para'
+    );
+  });
+
   it('finds anchors under both the plain and the hashed mark name', () => {
     const anchors = findCommentAnchors(storyDoc().getXmlFragment('prosemirror'));
     expect(anchors.get(THREAD_ID)?.text).toBe('Two bedrolls');
@@ -309,14 +323,17 @@ describe('reply_to_comment', () => {
       id: 'msg-3',
     } as never);
     spies.push(add);
+    const reply = 'Done: I cut the granite. '.repeat(6);
     spies.push(
       spyOn(commentService, 'getThread').mockResolvedValue({
         ...storedThread,
-        messages: [...storedThread.messages, storedThread.messages[1]],
+        messages: [
+          ...storedThread.messages,
+          { ...storedThread.messages[1], id: 'msg-3', text: reply.trim() },
+        ],
       } as never)
     );
 
-    const reply = 'Done: I cut the granite. '.repeat(6);
     const json = await call('reply_to_comment', { threadId: THREAD_ID, text: reply });
     expect(json.result?.isError).toBeUndefined();
     expect(add).toHaveBeenCalledWith(expect.anything(), {
@@ -359,12 +376,74 @@ describe('reply_to_comment', () => {
   });
 });
 
+describe('reply_to_comment (cache refresh)', () => {
+  it('caches the latest stored message, not this request’s, as the preview', async () => {
+    const { doc } = seed();
+    spies.push(spyOn(commentService, 'findById').mockResolvedValue(storedThread as never));
+    spies.push(spyOn(commentService, 'addMessage').mockResolvedValue({ id: 'msg-3' } as never));
+    // Another reply landed after this one.
+    spies.push(
+      spyOn(commentService, 'getThread').mockResolvedValue({
+        ...storedThread,
+        messages: [
+          ...storedThread.messages,
+          { ...storedThread.messages[1], id: 'msg-3', text: 'mine' },
+          { ...storedThread.messages[1], id: 'msg-4', text: 'theirs, later' },
+        ],
+      } as never)
+    );
+
+    await call('reply_to_comment', { threadId: THREAD_ID, text: 'mine' });
+    expect(commentAttrs(doc, THREAD_ID)).toMatchObject({
+      messageCount: 4,
+      preview: 'theirs, later',
+    });
+  });
+
+  it('still reports the reply as sent when reading the thread back fails', async () => {
+    seed();
+    spies.push(spyOn(commentService, 'findById').mockResolvedValue(storedThread as never));
+    spies.push(spyOn(commentService, 'addMessage').mockResolvedValue({ id: 'msg-3' } as never));
+    spies.push(spyOn(commentService, 'getThread').mockRejectedValue(new Error('db down')));
+
+    const json = await call('reply_to_comment', { threadId: THREAD_ID, text: 'hi' });
+    expect(json.result?.isError).toBeUndefined();
+    expect(json.result?.structuredContent).toMatchObject({
+      success: true,
+      messageId: 'msg-3',
+      messageCount: null,
+      markUpdated: false,
+    });
+  });
+});
+
+/** findById reporting the thread's stored resolved state, which resolve/unresolve change. */
+function statefulThread(initiallyResolved = false) {
+  let resolved = initiallyResolved;
+  spies.push(
+    spyOn(commentService, 'findById').mockImplementation((() =>
+      Promise.resolve({ ...storedThread, resolved })) as never)
+  );
+  const resolve = spyOn(commentService, 'resolve').mockImplementation((() => {
+    resolved = true;
+    return Promise.resolve();
+  }) as never);
+  const unresolve = spyOn(commentService, 'unresolve').mockImplementation((() => {
+    resolved = false;
+    return Promise.resolve();
+  }) as never);
+  spies.push(resolve, unresolve);
+  return {
+    resolve,
+    unresolve,
+    set: (value: boolean) => (resolved = value),
+  };
+}
+
 describe('resolve_comment', () => {
   it('resolves the thread and marks the highlight resolved', async () => {
     const { doc } = seed();
-    spies.push(spyOn(commentService, 'findById').mockResolvedValue(storedThread as never));
-    const resolve = spyOn(commentService, 'resolve').mockResolvedValue(undefined);
-    spies.push(resolve);
+    const { resolve } = statefulThread();
 
     const json = await call('resolve_comment', { threadId: THREAD_ID });
     expect(json.result?.isError).toBeUndefined();
@@ -377,9 +456,7 @@ describe('resolve_comment', () => {
     const doc = storyDoc();
     updateCommentMarks(doc, doc.getXmlFragment('prosemirror'), THREAD_ID, { resolved: true });
     seed(doc);
-    spies.push(spyOn(commentService, 'findById').mockResolvedValue(storedThread as never));
-    const unresolve = spyOn(commentService, 'unresolve').mockResolvedValue(undefined);
-    spies.push(unresolve);
+    const { unresolve } = statefulThread(true);
 
     const json = await call('resolve_comment', { threadId: THREAD_ID, resolved: false });
     expect(unresolve).toHaveBeenCalledWith(expect.anything(), THREAD_ID);
@@ -389,10 +466,22 @@ describe('resolve_comment', () => {
 
   it('still resolves the thread when the document has no mark for it', async () => {
     seed(new Y.Doc());
-    spies.push(spyOn(commentService, 'findById').mockResolvedValue(storedThread as never));
-    spies.push(spyOn(commentService, 'resolve').mockResolvedValue(undefined));
+    statefulThread();
     const json = await call('resolve_comment', { threadId: THREAD_ID });
     expect(json.result?.structuredContent).toMatchObject({ resolved: true, markUpdated: false });
+  });
+
+  it('caches the stored state when a reopen lands between the resolve and its refresh', async () => {
+    const { doc } = seed();
+    const thread = statefulThread();
+    thread.resolve.mockImplementation((() => {
+      // A reopen from someone else wins the race to the database.
+      thread.set(false);
+      return Promise.resolve();
+    }) as never);
+
+    await call('resolve_comment', { threadId: THREAD_ID });
+    expect(commentAttrs(doc, THREAD_ID)?.resolved).toBe(false);
   });
 
   it('rejects a non-boolean resolved and an unknown thread', async () => {

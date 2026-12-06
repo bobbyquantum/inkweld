@@ -17,7 +17,7 @@ import { getProjectByKey, hasProjectPermission } from '../mcp.types';
 import { registerTool } from '../mcp.handler';
 import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { yjsService } from '../../services/yjs.service';
-import { yjsFragmentToXml } from '../../utils/xml-utils';
+import { decodeXmlEntities, yjsFragmentToXml } from '../../utils/xml-utils';
 import { YjsWorkerService, rethrowDocumentReadError } from '../../services/yjs-worker.service';
 import { getStorageService } from '../../services/storage.service';
 import { projectService } from '../../services/project.service';
@@ -1423,14 +1423,9 @@ export function extractTextFromXmlString(xmlString: string): string {
     i = tagEnd + 1;
   }
 
-  // Decode common HTML entities. &amp; must be decoded last so that nested
-  // entities like &amp;lt; are not double-unescaped to < instead of &lt;.
-  out = out
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&amp;', '&');
+  // Decode the XML entities (the canonical serializer writes &apos; and
+  // &quot; in text). It decodes &amp; last, so &amp;lt; stays &lt;.
+  out = decodeXmlEntities(out);
 
   // Collapse 3+ newlines to 2. {3,} is a fixed repetition on a single
   // character class — no backtracking risk.

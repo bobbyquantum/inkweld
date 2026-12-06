@@ -101,7 +101,7 @@ describe('CommentPopoverComponent', () => {
         {
           provide: UnifiedUserService,
           useValue: {
-            currentUser: () => ({ name: 'Alice' }),
+            currentUser: () => ({ name: 'Alice', username: 'alice' }),
             getMode: () => 'local',
           },
         },
@@ -873,8 +873,92 @@ describe('CommentPopoverComponent', () => {
 
     it('offers no per-message delete on a single-message thread', () => {
       fixture.detectChanges();
-      expect(component.canDeleteMessages()).toBe(false);
       expect(deleteButtons()).toHaveLength(0);
+    });
+
+    it('offers delete on the only message when you wrote it', async () => {
+      await openServerThread([
+        { ...serverMessage('sm1', 'Mine'), authorUsername: 'alice' },
+      ]);
+      expect(deleteButtons()).toHaveLength(1);
+    });
+
+    it('closes only if the deleted thread is still the open one', async () => {
+      await openServerThread([
+        serverMessage('sm1', 'One'),
+        serverMessage('sm2', 'Two'),
+      ]);
+      let finish: (v: { threadDeleted: boolean }) => void = () => undefined;
+      mockCommentService.deleteMessage.mockReturnValue(
+        new Promise(resolve => (finish = resolve))
+      );
+      const deletedSpy = vi.fn();
+      const closedSpy = vi.fn();
+      component.deleted.subscribe(deletedSpy);
+      component.closed.subscribe(closedSpy);
+
+      const pending = component.onDeleteMessage('sm1');
+      mockCommentService.getThread.mockResolvedValue(
+        makeServerThread({ id: OTHER_THREAD_ID })
+      );
+      fixture.componentRef.setInput(
+        'attrs',
+        makeAttrs({
+          commentId: OTHER_THREAD_ID,
+          localOnly: false,
+          messages: null,
+        })
+      );
+      fixture.detectChanges();
+      finish({ threadDeleted: true });
+      await pending;
+
+      expect(deletedSpy).toHaveBeenCalledWith(THREAD_ID);
+      expect(closedSpy).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the surviving messages for the cache when it cannot reload', async () => {
+      await openServerThread([
+        serverMessage('sm1', 'Keep me'),
+        serverMessage('sm2', 'Delete me'),
+      ]);
+      mockCommentService.getThread.mockRejectedValue(new Error('offline'));
+      const updatedSpy = vi.fn();
+      component.updated.subscribe(updatedSpy);
+
+      await component.onDeleteMessage('sm2');
+
+      expect(updatedSpy).toHaveBeenCalledWith({
+        commentId: THREAD_ID,
+        updates: { messageCount: 1, preview: 'Keep me' },
+      });
+    });
+
+    it('reloads the open thread when its count changes elsewhere', async () => {
+      await openServerThread([
+        serverMessage('sm1', 'One'),
+        serverMessage('sm2', 'Two'),
+      ]);
+      expect(mockCommentService.getThread).toHaveBeenCalledTimes(1);
+      mockCommentService.getThread.mockResolvedValue(
+        makeServerThread({ messages: [serverMessage('sm1', 'One')] })
+      );
+      // The side panel deleted a message and the editor passed the new count in.
+      fixture.componentRef.setInput(
+        'attrs',
+        makeAttrs({
+          commentId: THREAD_ID,
+          localOnly: false,
+          messages: null,
+          messageCount: 1,
+        })
+      );
+      fixture.detectChanges();
+
+      await vi.waitFor(() =>
+        expect(component.messages().map(m => m.id)).toEqual(['sm1'])
+      );
+      expect(mockCommentService.getThread).toHaveBeenCalledTimes(2);
     });
 
     it('offers no per-message delete when read-only', () => {

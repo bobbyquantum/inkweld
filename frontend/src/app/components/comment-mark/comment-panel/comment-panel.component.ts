@@ -25,6 +25,7 @@ import {
   commentPreview,
   CommentService,
 } from '../../../services/project/comment.service';
+import { UnifiedUserService } from '../../../services/user/unified-user.service';
 import { UserAvatarComponent } from '../../user-avatar/user-avatar.component';
 import type { CommentMarkAttrs } from '../comment-mark-schema';
 
@@ -51,6 +52,7 @@ interface PositionedThread extends CommentThreadResponse {
 export class CommentPanelComponent {
   private readonly commentService = inject(CommentService);
   private readonly transloco = inject(TranslocoService);
+  private readonly userService = inject(UnifiedUserService);
 
   /** Project coordinates */
   username = input.required<string>();
@@ -325,10 +327,22 @@ export class CommentPanelComponent {
   }
 
   /**
-   * Delete one message of a thread (the second click of the inline
-   * confirm). Offered only on threads with more than one message; the
-   * server lets only the message's author or the project owner delete it.
+   * Whether to offer delete on a message: on any message once the thread
+   * has more than one (the server lets only its author or the project
+   * owner delete it), and on the only message when you wrote it, since
+   * deleting the thread is limited to its author and the project owner.
    */
+  canDeleteMessage(
+    thread: CommentThreadResponse,
+    msg: { authorUsername?: string }
+  ): boolean {
+    if (!this.canWrite()) return false;
+    if (thread.messages.length > 1) return true;
+    const username = this.userService.currentUser()?.username;
+    return !!username && msg.authorUsername === username;
+  }
+
+  /** Delete one message of a thread (the second click of the inline confirm). */
   async onDeleteMessage(
     thread: CommentThreadResponse,
     messageId: string,
@@ -352,18 +366,23 @@ export class CommentPanelComponent {
       if (threadDeleted) {
         this.commentDeleted.emit(thread.id);
         this.expandedThreadId.set(null);
-      } else {
-        const remaining = thread.messages.filter(m => m.id !== messageId);
-        const last = remaining.at(-1);
-        this.commentUpdated.emit({
-          commentId: thread.id,
-          updates: {
-            messageCount: remaining.length,
-            ...(last ? { preview: commentPreview(last.text) } : {}),
-          },
-        });
+        await this.fetchThreads();
+        return;
       }
+      // Reload first so the cache reflects the thread as stored, including
+      // replies others added meanwhile; fall back to this view's copy.
       await this.fetchThreads();
+      const survivors =
+        this.threads().find(t => t.id === thread.id)?.messages ??
+        thread.messages.filter(m => m.id !== messageId);
+      const last = survivors.at(-1);
+      this.commentUpdated.emit({
+        commentId: thread.id,
+        updates: {
+          messageCount: survivors.length,
+          ...(last ? { preview: commentPreview(last.text) } : {}),
+        },
+      });
     } catch {
       // Error logged by service (e.g. not the message's author)
     }

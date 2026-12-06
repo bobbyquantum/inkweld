@@ -54,7 +54,11 @@ function commentMarksOf(op: DeltaOp): [string, CommentMarkAttrs][] {
 
 /** A comment as the document shows it. */
 export interface CommentAnchor {
-  /** The text the comment is attached to; separate runs joined by a space. */
+  /**
+   * The text the comment is attached to. Adjacent runs (a formatting change
+   * inside the comment) join as they read; separate stretches, such as two
+   * paragraphs, are joined by a space.
+   */
   text: string;
   /** The mark's cached attributes (from its first run). */
   attrs: CommentMarkAttrs;
@@ -66,16 +70,29 @@ export interface CommentAnchor {
  */
 export function findCommentAnchors(fragment: Y.XmlFragment): Map<string, CommentAnchor> {
   const parts = new Map<string, { runs: string[]; attrs: CommentMarkAttrs }>();
+  const flush = (open: Map<string, string>, id: string) => {
+    const run = open.get(id);
+    if (run !== undefined) parts.get(id)?.runs.push(run);
+    open.delete(id);
+  };
+
   for (const text of collectTexts(fragment)) {
+    // The stretch of text each comment covers so far in this text node.
+    const open = new Map<string, string>();
     for (const op of text.toDelta() as DeltaOp[]) {
-      if (typeof op.insert !== 'string') continue;
-      for (const [, attrs] of commentMarksOf(op)) {
-        if (typeof attrs.commentId !== 'string' || !attrs.commentId) continue;
-        const entry = parts.get(attrs.commentId) ?? { runs: [], attrs };
-        entry.runs.push(op.insert);
-        parts.set(attrs.commentId, entry);
+      const here = new Set<string>();
+      if (typeof op.insert === 'string') {
+        for (const [, attrs] of commentMarksOf(op)) {
+          if (typeof attrs.commentId !== 'string' || !attrs.commentId) continue;
+          const id = attrs.commentId;
+          here.add(id);
+          if (!parts.has(id)) parts.set(id, { runs: [], attrs });
+          open.set(id, (open.get(id) ?? '') + op.insert);
+        }
       }
+      for (const id of [...open.keys()]) if (!here.has(id)) flush(open, id);
     }
+    for (const id of [...open.keys()]) flush(open, id);
   }
 
   const anchors = new Map<string, CommentAnchor>();
