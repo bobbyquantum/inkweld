@@ -90,6 +90,19 @@ const COMMENT_ID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
  * server accepts nothing else) and the server creates message ids the same
  * way. A mark with any other id is never sent to the server.
  */
+/** Length of the message preview cached on a comment mark. */
+const PREVIEW_LENGTH = 100;
+
+/**
+ * The preview cached on a comment mark for a message: its first 100
+ * characters. The MCP comment tools cut it the same way.
+ */
+export function commentPreview(text: string): string {
+  return text.length > PREVIEW_LENGTH
+    ? text.substring(0, PREVIEW_LENGTH) + '…'
+    : text;
+}
+
 export function isCommentId(id: unknown): id is string {
   return typeof id === 'string' && COMMENT_ID.test(id);
 }
@@ -211,7 +224,7 @@ export class CommentService {
         const mark = commentType.create({
           commentId,
           authorName: thread.authorName,
-          preview: text.length > 100 ? text.substring(0, 100) + '…' : text,
+          preview: commentPreview(text),
           messageCount: 1,
           resolved: false,
           createdAt: new Date(thread.createdAt).getTime(),
@@ -243,7 +256,7 @@ export class CommentService {
       const mark = commentType.create({
         commentId,
         authorName,
-        preview: text.length > 100 ? text.substring(0, 100) + '…' : text,
+        preview: commentPreview(text),
         messageCount: 1,
         resolved: false,
         createdAt: Date.now(),
@@ -573,7 +586,44 @@ export class CommentService {
     this.updateCommentMarkCache(view, commentId, {
       messages: JSON.stringify(messages),
       messageCount: messages.length,
-      preview: text.length > 100 ? text.substring(0, 100) + '…' : text,
+      preview: commentPreview(text),
+    });
+  }
+
+  /**
+   * Delete one message of a local-only thread. Deleting the last message
+   * removes the comment, as the server does for its threads.
+   */
+  deleteLocalMessage(
+    view: EditorView,
+    commentId: string,
+    messageId: string
+  ): void {
+    const attrs = this.getCommentMarks(view).find(
+      a => a.commentId === commentId
+    );
+    if (!attrs?.localOnly) return;
+
+    let messages: LocalCommentMessage[];
+    try {
+      messages = attrs.messages
+        ? (JSON.parse(attrs.messages) as LocalCommentMessage[])
+        : [];
+    } catch {
+      messages = [];
+    }
+
+    const remaining = messages.filter(m => m.id !== messageId);
+    if (remaining.length === messages.length) return;
+    const last = remaining.at(-1);
+    if (!last) {
+      this.removeCommentMark(view, commentId);
+      return;
+    }
+    this.updateCommentMarkCache(view, commentId, {
+      messages: JSON.stringify(remaining),
+      messageCount: remaining.length,
+      preview: commentPreview(last.text),
     });
   }
 

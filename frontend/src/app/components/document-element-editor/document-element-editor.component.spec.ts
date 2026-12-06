@@ -1084,6 +1084,58 @@ describe('DocumentElementEditorComponent', () => {
     });
   });
 
+  describe('deleting a local comment message', () => {
+    const attrs = (messageCount: number): CommentMarkAttrs => ({
+      commentId: 'c1',
+      authorName: 'Alice',
+      preview: 'Hi',
+      messageCount,
+      resolved: false,
+      createdAt: 1,
+      localOnly: true,
+      messages: null,
+    });
+
+    it('deletes it from the mark and refreshes the open popover', () => {
+      const commentService = TestBed.inject(CommentService);
+      const view = {} as EditorView;
+      component.editor = { view, destroy: vi.fn() } as unknown as Editor;
+      const deleteLocalMessage = vi
+        .spyOn(commentService, 'deleteLocalMessage')
+        .mockImplementation(() => undefined);
+      vi.spyOn(commentService, 'getCommentMarks').mockReturnValue([attrs(1)]);
+      component.commentPopoverAttrs.set(attrs(2));
+
+      component.onLocalCommentMessageDeleted({
+        commentId: 'c1',
+        messageId: 'm2',
+      });
+
+      expect(deleteLocalMessage).toHaveBeenCalledWith(view, 'c1', 'm2');
+      expect(component.commentPopoverAttrs()?.messageCount).toBe(1);
+    });
+
+    it('closes the popover when the comment is gone', () => {
+      const commentService = TestBed.inject(CommentService);
+      component.editor = {
+        view: {} as EditorView,
+        destroy: vi.fn(),
+      } as unknown as Editor;
+      vi.spyOn(commentService, 'deleteLocalMessage').mockImplementation(
+        () => undefined
+      );
+      vi.spyOn(commentService, 'getCommentMarks').mockReturnValue([]);
+      component.commentPopoverAttrs.set(attrs(1));
+
+      component.onLocalCommentMessageDeleted({
+        commentId: 'c1',
+        messageId: 'm1',
+      });
+
+      expect(component.commentPopoverAttrs()).toBeNull();
+    });
+  });
+
   describe('conversations', () => {
     let host: HTMLElement;
     let view: EditorView;

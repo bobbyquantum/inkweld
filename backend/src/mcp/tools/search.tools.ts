@@ -17,6 +17,7 @@ import { getProjectByKey, hasProjectPermission } from '../mcp.types';
 import { registerTool } from '../mcp.handler';
 import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { yjsService } from '../../services/yjs.service';
+import { yjsFragmentToXml } from '../../utils/xml-utils';
 import { YjsWorkerService, rethrowDocumentReadError } from '../../services/yjs-worker.service';
 import { getStorageService } from '../../services/storage.service';
 import { projectService } from '../../services/project.service';
@@ -1058,7 +1059,7 @@ registerTool({
     title: 'Get Document Content',
     annotations: READ_ONLY_TOOL,
     description:
-      'Get the prose content of a document element. Defaults to ProseMirror XML, the canonical Inkweld format. Use "markdown" for a human-friendly round-trippable form (lossy marks like comments and colors are preserved as inline HTML spans). Use "text" for plain text without structure. Pass section or sectionIndex to read one section (a heading and everything under it, see get_document_outline) instead of the whole document; update_document_section with operation "replace" accepts the result back.',
+      'Get the prose content of a document element. Defaults to ProseMirror XML, the canonical Inkweld format. Use "markdown" for a human-friendly round-trippable form (lossy marks like comments and colors are preserved as inline HTML spans). A comment mark only caches a short preview of its thread; read comments with list_comments. Use "text" for plain text without structure. Pass section or sectionIndex to read one section (a heading and everything under it, see get_document_outline) instead of the whole document; update_document_section with operation "replace" accepts the result back.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1163,7 +1164,7 @@ registerTool({
         };
       }
 
-      const xmlString = xmlFragment.toString();
+      const xmlString = yjsFragmentToXml(xmlFragment);
 
       if (format === 'prosemirror_xml') {
         return {

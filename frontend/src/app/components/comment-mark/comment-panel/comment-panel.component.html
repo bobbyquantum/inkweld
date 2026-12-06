@@ -118,6 +118,41 @@
                       <span class="comment-panel__msg-date">{{
                         formatDate(msg.createdAt)
                       }}</span>
+                      @if (canWrite() && thread.messages.length > 1) {
+                        <span class="comment-panel__msg-spacer"></span>
+                        @if (pendingDeleteId() === msg.id) {
+                          <button
+                            mat-icon-button
+                            appTooltipAriaLabel
+                            class="comment-panel__msg-action comment-panel__msg-action--confirm"
+                            [attr.aria-label]="
+                              'editor.comments.confirmDeleteMessageAria'
+                                | transloco
+                            "
+                            [matTooltip]="
+                              'editor.comments.confirmDeleteMessage' | transloco
+                            "
+                            (click)="onDeleteMessage(thread, msg.id, $event)"
+                            data-testid="panel-message-delete-confirm-btn">
+                            <mat-icon>delete_forever</mat-icon>
+                          </button>
+                        } @else {
+                          <button
+                            mat-icon-button
+                            appTooltipAriaLabel
+                            class="comment-panel__msg-action"
+                            [attr.aria-label]="
+                              'editor.comments.deleteMessageAria' | transloco
+                            "
+                            [matTooltip]="
+                              'editor.comments.deleteMessage' | transloco
+                            "
+                            (click)="requestDeleteMessage(msg.id, $event)"
+                            data-testid="panel-message-delete-btn">
+                            <mat-icon>delete_outline</mat-icon>
+                          </button>
+                        }
+                      }
                     </div>
                     <div class="comment-panel__msg-text">
                       {{ msg.text }}

@@ -270,3 +270,26 @@
     border-color: var(--sys-primary);
   }
 }
+
+.comment-panel__msg-spacer {
+  flex: 1;
+}
+
+.comment-panel__msg-action {
+  --mdc-icon-button-state-layer-size: 24px;
+  --mat-icon-button-state-layer-size: 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--sys-on-surface-variant);
+
+  mat-icon {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.comment-panel__msg-action--confirm {
+  color: var(--sys-error);
+}

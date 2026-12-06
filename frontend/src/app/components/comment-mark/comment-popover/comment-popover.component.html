@@ -86,6 +86,38 @@
               <span class="comment-popover__msg-date">{{
                 formatDate(msg.createdAt)
               }}</span>
+              @if (canDeleteMessages()) {
+                <span class="comment-popover__spacer"></span>
+                @if (pendingDeleteId() === msg.id) {
+                  <button
+                    mat-icon-button
+                    appTooltipAriaLabel
+                    class="comment-popover__msg-action comment-popover__msg-action--confirm"
+                    [attr.aria-label]="
+                      'editor.comments.confirmDeleteMessageAria' | transloco
+                    "
+                    [matTooltip]="
+                      'editor.comments.confirmDeleteMessage' | transloco
+                    "
+                    (click)="onDeleteMessage(msg.id)"
+                    data-testid="comment-message-delete-confirm-btn">
+                    <mat-icon>delete_forever</mat-icon>
+                  </button>
+                } @else {
+                  <button
+                    mat-icon-button
+                    appTooltipAriaLabel
+                    class="comment-popover__msg-action"
+                    [attr.aria-label]="
+                      'editor.comments.deleteMessageAria' | transloco
+                    "
+                    [matTooltip]="'editor.comments.deleteMessage' | transloco"
+                    (click)="pendingDeleteId.set(msg.id)"
+                    data-testid="comment-message-delete-btn">
+                    <mat-icon>delete_outline</mat-icon>
+                  </button>
+                }
+              }
             </div>
             <div class="comment-popover__msg-text">{{ msg.text }}</div>
           </div>

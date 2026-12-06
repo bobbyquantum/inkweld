@@ -24,6 +24,7 @@ import type {
   LocalCommentMessage,
 } from '../../../services/project/comment.service';
 import {
+  commentPreview,
   CommentService,
   isCommentId,
 } from '../../../services/project/comment.service';
@@ -82,11 +83,18 @@ export class CommentPopoverComponent {
   /** Emitted for a reply to a local-only thread, which lives in the mark */
   localReply = output<{ commentId: string; text: string }>();
 
+  /** Emitted to delete one message of a local-only thread */
+  localDeleteMessage = output<{ commentId: string; messageId: string }>();
+
   @ViewChild('messagesContainer')
   messagesContainer?: ElementRef<HTMLDivElement>;
 
   loading = signal(true);
   thread = signal<CommentThreadResponse | null>(null);
+  /** The message whose delete button was clicked once and awaits a second click. */
+  readonly pendingDeleteId = signal<string | null>(null);
+  /** True while a reply is being sent, so Enter pressed twice sends it once. */
+  private sending = false;
   readonly model = signal<CommentReplyFormValue>({ replyText: '' });
   readonly form = form(this.model);
 
@@ -138,6 +146,15 @@ export class CommentPopoverComponent {
     return [];
   });
 
+  /**
+   * Per-message delete is offered once a thread has more than one message;
+   * with one, deleting the thread does the same. The server only lets a
+   * message's author or the project owner delete it.
+   */
+  readonly canDeleteMessages = computed(
+    () => !this.readOnly() && !this.unavailable() && this.messages().length > 1
+  );
+
   threadAuthor = computed(() => {
     return (
       this.openThread()?.authorName ??
@@ -187,6 +204,7 @@ export class CommentPopoverComponent {
     // trigger another fetch.
     effect(() => {
       const commentId = this.commentId();
+      this.pendingDeleteId.set(null);
       if (!commentId) return;
 
       // A local-only thread lives in the mark. An id that is not a comment id
@@ -253,7 +271,8 @@ export class CommentPopoverComponent {
     }
 
     const threadId = this.serverThreadId();
-    if (!threadId) return;
+    if (!threadId || this.sending) return;
+    this.sending = true;
     try {
       await this.commentService.addMessage(
         this.username(),
@@ -270,11 +289,52 @@ export class CommentPopoverComponent {
         commentId: threadId,
         updates: {
           messageCount: thread?.messages.length ?? a.messageCount + 1,
-          preview: text.length > 100 ? text.substring(0, 100) + '…' : text,
+          preview: commentPreview(text),
         },
       });
     } catch {
       // Error logged by service
+    } finally {
+      this.sending = false;
+    }
+  }
+
+  /** Delete one message; the second click of the inline confirm calls this. */
+  async onDeleteMessage(messageId: string): Promise<void> {
+    this.pendingDeleteId.set(null);
+    const a = this.attrs();
+    if (a.localOnly) {
+      // The messages live in the mark, so the editor applies the delete
+      this.localDeleteMessage.emit({ commentId: a.commentId, messageId });
+      return;
+    }
+
+    const threadId = this.serverThreadId();
+    if (!threadId) return;
+    try {
+      const { threadDeleted } = await this.commentService.deleteMessage(
+        this.username(),
+        this.slug(),
+        threadId,
+        messageId
+      );
+      if (threadDeleted) {
+        this.deleted.emit(threadId);
+        this.closed.emit();
+        return;
+      }
+      const thread =
+        this.commentId() === threadId ? await this.fetchThread(threadId) : null;
+      const last = thread?.messages.at(-1);
+      this.updated.emit({
+        commentId: threadId,
+        updates: {
+          messageCount: thread?.messages.length ?? a.messageCount - 1,
+          ...(last ? { preview: commentPreview(last.text) } : {}),
+        },
+      });
+    } catch {
+      // Error logged by service (e.g. not the message's author)
     }
   }
 

@@ -164,6 +164,7 @@
           (commentDeleted)="onCommentDeleted($event)"
           (commentUpdated)="onCommentUpdated($event)"
           (localReply)="onLocalCommentReply($event)"
+          (localDeleteMessage)="onLocalCommentMessageDeleted($event)"
           (threadHovered)="onCommentHover($event)"
           (scrollEditor)="onPanelWheel($event)">
         </app-comment-panel>
@@ -241,7 +242,8 @@
       (resolved)="onCommentResolved($event)"
       (deleted)="onCommentDeleted($event)"
       (updated)="onCommentUpdated($event)"
-      (localReply)="onLocalCommentReply($event)">
+      (localReply)="onLocalCommentReply($event)"
+      (localDeleteMessage)="onLocalCommentMessageDeleted($event)">
     </app-comment-popover>
   }
 

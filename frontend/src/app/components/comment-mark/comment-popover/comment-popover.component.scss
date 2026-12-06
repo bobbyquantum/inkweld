@@ -125,6 +125,25 @@
   color: var(--sys-on-surface-variant);
 }
 
+.comment-popover__msg-action {
+  --mdc-icon-button-state-layer-size: 24px;
+  --mat-icon-button-state-layer-size: 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--sys-on-surface-variant);
+
+  mat-icon {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.comment-popover__msg-action--confirm {
+  color: var(--sys-error);
+}
+
 .comment-popover__msg-text {
   color: var(--sys-on-surface);
   white-space: pre-wrap;

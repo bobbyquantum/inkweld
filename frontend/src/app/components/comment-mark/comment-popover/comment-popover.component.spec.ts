@@ -57,6 +57,7 @@ function createMockCommentService() {
     resolveThread: vi.fn().mockResolvedValue(undefined),
     unresolveThread: vi.fn().mockResolvedValue(undefined),
     deleteThread: vi.fn().mockResolvedValue(undefined),
+    deleteMessage: vi.fn().mockResolvedValue({ threadDeleted: false }),
   };
 }
 
@@ -834,6 +835,169 @@ describe('CommentPopoverComponent', () => {
         updates: { resolved: false },
       });
       await expectThreadBOpen();
+    });
+  });
+
+  describe('deleting one message', () => {
+    const twoLocalMessages = JSON.stringify([
+      { id: 'm1', authorName: 'Alice', text: 'First', createdAt: 1 },
+      { id: 'm2', authorName: 'Alice', text: 'First', createdAt: 2 },
+    ]);
+
+    function deleteButtons(): HTMLButtonElement[] {
+      return Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll(
+          '[data-testid="comment-message-delete-btn"]'
+        )
+      );
+    }
+
+    async function openServerThread(messages: CommentMessageResponse[]) {
+      mockCommentService.isServerMode = true;
+      mockCommentService.getThread.mockResolvedValue(
+        makeServerThread({ messages })
+      );
+      fixture.componentRef.setInput(
+        'attrs',
+        makeAttrs({
+          commentId: THREAD_ID,
+          localOnly: false,
+          messages: null,
+          messageCount: messages.length,
+        })
+      );
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(component.loading()).toBe(false));
+      fixture.detectChanges();
+    }
+
+    it('offers no per-message delete on a single-message thread', () => {
+      fixture.detectChanges();
+      expect(component.canDeleteMessages()).toBe(false);
+      expect(deleteButtons()).toHaveLength(0);
+    });
+
+    it('offers no per-message delete when read-only', () => {
+      fixture.componentRef.setInput(
+        'attrs',
+        makeAttrs({ messages: twoLocalMessages, messageCount: 2 })
+      );
+      fixture.componentRef.setInput('readOnly', true);
+      fixture.detectChanges();
+      expect(deleteButtons()).toHaveLength(0);
+    });
+
+    it('asks for a second click before deleting', () => {
+      fixture.componentRef.setInput(
+        'attrs',
+        makeAttrs({ messages: twoLocalMessages, messageCount: 2 })
+      );
+      fixture.detectChanges();
+      const spy = vi.fn();
+      component.localDeleteMessage.subscribe(spy);
+
+      deleteButtons()[1].click();
+      fixture.detectChanges();
+      expect(component.pendingDeleteId()).toBe('m2');
+      expect(spy).not.toHaveBeenCalled();
+
+      const confirm = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="comment-message-delete-confirm-btn"]'
+      ) as HTMLButtonElement;
+      confirm.click();
+      expect(spy).toHaveBeenCalledWith({
+        commentId: 'test-comment',
+        messageId: 'm2',
+      });
+      expect(component.pendingDeleteId()).toBeNull();
+    });
+
+    it('deletes a server message and refreshes the mark cache', async () => {
+      await openServerThread([
+        serverMessage('sm1', 'Keep me'),
+        serverMessage('sm2', 'Duplicate'),
+      ]);
+      expect(deleteButtons()).toHaveLength(2);
+      mockCommentService.getThread.mockResolvedValue(
+        makeServerThread({ messages: [serverMessage('sm1', 'Keep me')] })
+      );
+      const updatedSpy = vi.fn();
+      component.updated.subscribe(updatedSpy);
+
+      await component.onDeleteMessage('sm2');
+
+      expect(mockCommentService.deleteMessage).toHaveBeenCalledWith(
+        'alice',
+        'my-story',
+        THREAD_ID,
+        'sm2'
+      );
+      expect(updatedSpy).toHaveBeenCalledWith({
+        commentId: THREAD_ID,
+        updates: { messageCount: 1, preview: 'Keep me' },
+      });
+      expect(component.messages().map(m => m.id)).toEqual(['sm1']);
+    });
+
+    it('closes when the server deleted the whole thread', async () => {
+      await openServerThread([
+        serverMessage('sm1', 'One'),
+        serverMessage('sm2', 'Two'),
+      ]);
+      mockCommentService.deleteMessage.mockResolvedValue({
+        threadDeleted: true,
+      });
+      const deletedSpy = vi.fn();
+      const closedSpy = vi.fn();
+      component.deleted.subscribe(deletedSpy);
+      component.closed.subscribe(closedSpy);
+
+      await component.onDeleteMessage('sm1');
+
+      expect(deletedSpy).toHaveBeenCalledWith(THREAD_ID);
+      expect(closedSpy).toHaveBeenCalled();
+    });
+
+    it('keeps the thread when the server refuses the delete', async () => {
+      await openServerThread([
+        serverMessage('sm1', 'One'),
+        serverMessage('sm2', 'Two'),
+      ]);
+      mockCommentService.deleteMessage.mockRejectedValue(new Error('403'));
+      const updatedSpy = vi.fn();
+      component.updated.subscribe(updatedSpy);
+
+      await component.onDeleteMessage('sm2');
+
+      expect(updatedSpy).not.toHaveBeenCalled();
+      expect(component.messages()).toHaveLength(2);
+    });
+  });
+
+  describe('sending a reply twice', () => {
+    it('sends once when Enter is pressed again while the first is in flight', async () => {
+      mockCommentService.isServerMode = true;
+      mockCommentService.getThread.mockResolvedValue(
+        makeServerThread({ messages: [serverMessage('sm1', 'Hi')] })
+      );
+      fixture.componentRef.setInput(
+        'attrs',
+        makeAttrs({ commentId: THREAD_ID, localOnly: false, messages: null })
+      );
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(component.loading()).toBe(false));
+
+      let finish: () => void = () => undefined;
+      mockCommentService.addMessage.mockReturnValue(
+        new Promise(resolve => (finish = () => resolve({ id: 'x' })))
+      );
+      component.form.replyText().value.set('Reply');
+      const first = component.onReply();
+      const second = component.onReply();
+      finish();
+      await Promise.all([first, second]);
+
+      expect(mockCommentService.addMessage).toHaveBeenCalledTimes(1);
     });
   });
 });

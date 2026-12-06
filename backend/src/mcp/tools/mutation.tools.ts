@@ -116,7 +116,7 @@ import {
   getSubtree,
   findParentByPosition,
 } from './tree-helpers';
-import { xmlContentToText } from '../../utils/xml-utils';
+import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
 import { schemaContentHash } from '../../utils/schema-hash';
 import { markdownInputToXml } from './document-sections';
 import { DESTRUCTIVE_TOOL, IDEMPOTENT_WRITE_TOOL, WRITE_TOOL } from '../tool-annotations';
@@ -1661,7 +1661,7 @@ registerTool({
   Conversation documents (element metadata format="conversation") hold one <speech> per spoken line, with descriptions as <paragraph> and scene breaks as <horizontal_rule/>: <speech speakerName="Mara" speakerId="el-123" extension="os"><parenthetical>not turning</parenthetical><dialogue>Then fix it.</dialogue></speech>. speakerName is required; speakerId (a worldbuilding element id) and the <parenthetical> (how the line is said) are optional. extension is optional and must be exactly "os" (off-screen) or "vo" (voice-over). Markdown input cannot express <speech>, so use prosemirror_xml for conversations.
 - "markdown": Standard CommonMark-style Markdown, plus GFM tables (including :--- / :---: / ---: column alignment). Lossy formatting (comments, text colors) can be expressed via inline <span data-mark="..."> elements. Element references use <code>[label](inkweld://username/slug/element/{id})</code> links.
 
-The content replaces the entire document. To change one part of a long document, use update_document_section instead (get_document_outline lists the sections).`,
+The content replaces the entire document. To change one part of a long document, use update_document_section instead (get_document_outline lists the sections). Don't edit comment mark attributes to change a comment: resolved, preview and messageCount are only a cache of the thread. Use reply_to_comment and resolve_comment.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2336,7 +2336,7 @@ async function extractSnapshotContentOnBun(
     const contentDoc = await yjsService.getDocument(docContentId);
 
     const xmlFragment = contentDoc.doc.getXmlFragment('prosemirror');
-    const xmlContent = xmlFragment.toString();
+    const xmlContent = yjsFragmentToXml(xmlFragment);
     const wordCount = countWords(extractTextContent(xmlFragment));
     const worldbuildingData =
       elementType === 'WORLDBUILDING' ? contentDoc.doc.getMap('worldbuilding').toJSON() : null;

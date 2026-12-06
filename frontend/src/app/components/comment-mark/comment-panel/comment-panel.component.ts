@@ -21,7 +21,10 @@ import type {
   CommentThreadResponse,
   LocalCommentMessage,
 } from '../../../services/project/comment.service';
-import { CommentService } from '../../../services/project/comment.service';
+import {
+  commentPreview,
+  CommentService,
+} from '../../../services/project/comment.service';
 import { UserAvatarComponent } from '../../user-avatar/user-avatar.component';
 import type { CommentMarkAttrs } from '../comment-mark-schema';
 
@@ -95,6 +98,9 @@ export class CommentPanelComponent {
   /** Emitted for a reply to a local-only thread, which lives in the mark */
   localReply = output<{ commentId: string; text: string }>();
 
+  /** Emitted to delete one message of a local-only thread */
+  localDeleteMessage = output<{ commentId: string; messageId: string }>();
+
   /** Emitted on thread hover (commentId or null for leave) */
   threadHovered = output<string | null>();
 
@@ -105,6 +111,8 @@ export class CommentPanelComponent {
   loading = signal(false);
   threads = signal<CommentThreadResponse[]>([]);
   expandedThreadId = signal<string | null>(null);
+  /** The message whose delete button was clicked once and awaits a second click. */
+  readonly pendingDeleteId = signal<string | null>(null);
 
   /** Whether running without a server (local-only mode) */
   isLocalMode = computed(() => !this.commentService.isServerMode);
@@ -314,6 +322,57 @@ export class CommentPanelComponent {
     } catch {
       // Error logged by service
     }
+  }
+
+  /**
+   * Delete one message of a thread (the second click of the inline
+   * confirm). Offered only on threads with more than one message; the
+   * server lets only the message's author or the project owner delete it.
+   */
+  async onDeleteMessage(
+    thread: CommentThreadResponse,
+    messageId: string,
+    event: Event
+  ): Promise<void> {
+    event.stopPropagation();
+    this.pendingDeleteId.set(null);
+    if (this.isLocalMode()) {
+      // The messages live in the mark; the editor applies the delete and
+      // passes the refreshed marks back in, which rebuilds the threads.
+      this.localDeleteMessage.emit({ commentId: thread.id, messageId });
+      return;
+    }
+    try {
+      const { threadDeleted } = await this.commentService.deleteMessage(
+        this.username(),
+        this.slug(),
+        thread.id,
+        messageId
+      );
+      if (threadDeleted) {
+        this.commentDeleted.emit(thread.id);
+        this.expandedThreadId.set(null);
+      } else {
+        const remaining = thread.messages.filter(m => m.id !== messageId);
+        const last = remaining.at(-1);
+        this.commentUpdated.emit({
+          commentId: thread.id,
+          updates: {
+            messageCount: remaining.length,
+            ...(last ? { preview: commentPreview(last.text) } : {}),
+          },
+        });
+      }
+      await this.fetchThreads();
+    } catch {
+      // Error logged by service (e.g. not the message's author)
+    }
+  }
+
+  /** First click of a message's delete button: ask for a second click. */
+  requestDeleteMessage(messageId: string, event: Event): void {
+    event.stopPropagation();
+    this.pendingDeleteId.set(messageId);
   }
 
   async onReply(

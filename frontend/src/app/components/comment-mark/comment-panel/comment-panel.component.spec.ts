@@ -23,6 +23,7 @@ function createMockCommentService() {
     unresolveThread: vi.fn().mockResolvedValue(undefined),
     deleteThread: vi.fn().mockResolvedValue(undefined),
     addMessage: vi.fn().mockResolvedValue({ id: 'msg-1' }),
+    deleteMessage: vi.fn().mockResolvedValue({ threadDeleted: false }),
   };
 }
 
@@ -465,6 +466,122 @@ describe('CommentPanelComponent', () => {
         'Server reply'
       );
       expect(mockInput.value).toBe('');
+    });
+  });
+
+  describe('deleting one message', () => {
+    const secondMessage = {
+      id: 'msg-2',
+      threadId: 'thread-1',
+      authorId: 'alice-id',
+      authorName: 'Alice',
+      text: 'Duplicate',
+      createdAt: '2026-01-01T00:01:00Z',
+      editedAt: null,
+    };
+
+    function twoMessageThread(): CommentThreadResponse {
+      const thread = makeThread();
+      return { ...thread, messages: [...thread.messages, secondMessage] };
+    }
+
+    function showExpanded(thread: CommentThreadResponse, canWrite = true) {
+      fixture.componentRef.setInput('canWrite', canWrite);
+      component.threads.set([thread]);
+      component.expandedThreadId.set(thread.id);
+      fixture.detectChanges();
+    }
+
+    function query(testId: string): HTMLButtonElement[] {
+      return Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll(
+          `[data-testid="${testId}"]`
+        )
+      );
+    }
+
+    it('offers delete per message only on threads with several messages', () => {
+      showExpanded(makeThread());
+      expect(query('panel-message-delete-btn')).toHaveLength(0);
+      showExpanded(twoMessageThread());
+      expect(query('panel-message-delete-btn')).toHaveLength(2);
+    });
+
+    it('offers no delete to readers', () => {
+      showExpanded(twoMessageThread(), false);
+      expect(query('panel-message-delete-btn')).toHaveLength(0);
+    });
+
+    it('needs a second click, then deletes a local message via the editor', () => {
+      const spy = vi.fn();
+      component.localDeleteMessage.subscribe(spy);
+      showExpanded(twoMessageThread());
+
+      query('panel-message-delete-btn')[1].click();
+      fixture.detectChanges();
+      expect(spy).not.toHaveBeenCalled();
+      query('panel-message-delete-confirm-btn')[0].click();
+
+      expect(spy).toHaveBeenCalledWith({
+        commentId: 'thread-1',
+        messageId: 'msg-2',
+      });
+      expect(mockCommentService.deleteMessage).not.toHaveBeenCalled();
+    });
+
+    it('deletes a server message and updates the mark cache', async () => {
+      mockCommentService.isServerMode = true;
+      const updatedSpy = vi.fn();
+      component.commentUpdated.subscribe(updatedSpy);
+
+      await component.onDeleteMessage(
+        twoMessageThread(),
+        'msg-2',
+        new Event('click')
+      );
+
+      expect(mockCommentService.deleteMessage).toHaveBeenCalledWith(
+        'alice',
+        'my-story',
+        'thread-1',
+        'msg-2'
+      );
+      expect(updatedSpy).toHaveBeenCalledWith({
+        commentId: 'thread-1',
+        updates: { messageCount: 1, preview: 'First message' },
+      });
+    });
+
+    it('reports the thread deleted when the server removed it', async () => {
+      mockCommentService.isServerMode = true;
+      mockCommentService.deleteMessage.mockResolvedValue({
+        threadDeleted: true,
+      });
+      const deletedSpy = vi.fn();
+      component.commentDeleted.subscribe(deletedSpy);
+
+      await component.onDeleteMessage(
+        twoMessageThread(),
+        'msg-1',
+        new Event('click')
+      );
+
+      expect(deletedSpy).toHaveBeenCalledWith('thread-1');
+      expect(component.expandedThreadId()).toBeNull();
+    });
+
+    it('changes nothing when the server refuses', async () => {
+      mockCommentService.isServerMode = true;
+      mockCommentService.deleteMessage.mockRejectedValue(new Error('403'));
+      const updatedSpy = vi.fn();
+      component.commentUpdated.subscribe(updatedSpy);
+
+      await component.onDeleteMessage(
+        twoMessageThread(),
+        'msg-2',
+        new Event('click')
+      );
+      expect(updatedSpy).not.toHaveBeenCalled();
     });
   });
 });

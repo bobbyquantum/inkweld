@@ -41,6 +41,7 @@ import {
   summarizeSection,
 } from './document-sections';
 import { READ_ONLY_TOOL, WRITE_TOOL } from '../tool-annotations';
+import { yjsFragmentToXml, yjsNodeToXml } from '../../utils/xml-utils';
 
 const mcpSectionLog = logger.child('MCP-Sections');
 
@@ -112,7 +113,7 @@ Use it before get_document_content or update_document_section with a section, to
         elementId,
         elementName: element.name,
         blockCount: blocks.length,
-        wordCount: countXmlWords(fragment.toString()),
+        wordCount: countXmlWords(yjsFragmentToXml(fragment)),
         sections: sections.map((section) => summarizeSection(blocks, section)),
       });
     } catch (err) {
@@ -218,7 +219,7 @@ Content uses the same formats as update_document_content: "prosemirror_xml" (def
       if ('error' in lookup) return errorResult(lookup.error);
       const section = lookup.section;
 
-      const previousWordCount = countXmlWords(fragment.toString());
+      const previousWordCount = countXmlWords(yjsFragmentToXml(fragment));
       const { index, deleteCount } = sectionEditRange(section, operation);
       editable.doc.transact(() => {
         if (deleteCount > 0) fragment.delete(index, deleteCount);
@@ -226,9 +227,9 @@ Content uses the same formats as update_document_content: "prosemirror_xml" (def
       });
       await editable.commit();
 
-      const wordCount = countXmlWords(fragment.toString());
+      const wordCount = countXmlWords(yjsFragmentToXml(fragment));
       const wordsDelta = wordCount - previousWordCount;
-      const sectionCount = outlineSections(readSectionBlocks(fragment)).length;
+      const sectionCount = outlineSections(readSectionBlocks(fragment, yjsNodeToXml)).length;
 
       await activityService.recordOrCoalesceEdit(db, {
         projectId,
