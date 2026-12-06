@@ -457,8 +457,18 @@ describe('CommentPanelComponent', () => {
       const mockInput = document.createElement('input');
       mockInput.value = 'Server reply';
 
+      const updatedSpy = vi.fn();
+      component.commentUpdated.subscribe(updatedSpy);
+
       await component.onReply(thread, mockInput);
 
+      expect(updatedSpy).toHaveBeenCalledWith({
+        commentId: 'thread-1',
+        updates: {
+          messageCount: thread.messages.length + 1,
+          preview: 'Server reply',
+        },
+      });
       expect(mockCommentService.addMessage).toHaveBeenCalledWith(
         'alice',
         'my-story',

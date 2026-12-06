@@ -419,7 +419,10 @@ export class CommentPanelComponent {
       inputEl.value = '';
       this.commentUpdated.emit({
         commentId: thread.id,
-        updates: { messageCount: thread.messages.length + 1 },
+        updates: {
+          messageCount: thread.messages.length + 1,
+          preview: commentPreview(text),
+        },
       });
       await this.fetchThreads();
     } catch {

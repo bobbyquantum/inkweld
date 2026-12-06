@@ -275,8 +275,11 @@ export class CommentPopoverComponent {
     if (thread.resolved !== a.resolved) updates.resolved = thread.resolved;
     if (thread.messages.length !== a.messageCount) {
       updates.messageCount = thread.messages.length;
-      const last = thread.messages.at(-1);
-      if (last) updates.preview = commentPreview(last.text);
+    }
+    // Two replies stored at once can leave the older one's preview cached.
+    const last = thread.messages.at(-1);
+    if (last && commentPreview(last.text) !== a.preview) {
+      updates.preview = commentPreview(last.text);
     }
     if (Object.keys(updates).length > 0) {
       this.updated.emit({ commentId, updates });

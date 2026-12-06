@@ -468,9 +468,25 @@ describe('CommentPopoverComponent', () => {
       ).toBeNull();
     });
 
+    it('corrects a stale preview when the count matches', async () => {
+      const updated = await openServerMark(
+        { resolved: false, messageCount: 2, preview: 'older reply' },
+        makeServerThread({
+          messages: [
+            serverMessage('m1', 'older reply'),
+            serverMessage('m2', 'newer reply'),
+          ],
+        })
+      );
+      expect(updated).toHaveBeenCalledWith({
+        commentId: THREAD_ID,
+        updates: { preview: 'newer reply' },
+      });
+    });
+
     it('emits nothing when the mark matches the thread', async () => {
       const updated = await openServerMark(
-        { resolved: false, messageCount: 1 },
+        { resolved: false, messageCount: 1, preview: 'first' },
         makeServerThread({ messages: [serverMessage('m1', 'first')] })
       );
       expect(updated).not.toHaveBeenCalled();
