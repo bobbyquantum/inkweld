@@ -1,0 +1,111 @@
+[
+  {
+    "id": "readme-novel",
+    "name": "README",
+    "type": "ITEM",
+    "order": 0,
+    "level": 0,
+    "parentId": null,
+    "expandable": false,
+    "version": 0,
+    "metadata": {}
+  },
+  {
+    "id": "folder-manuscript",
+    "name": "Manuscript",
+    "type": "FOLDER",
+    "order": 1,
+    "level": 0,
+    "parentId": null,
+    "expandable": true,
+    "version": 0,
+    "metadata": {
+      "icon": "folder"
+    }
+  },
+  {
+    "id": "doc-chapter-1",
+    "name": "Chapter 1",
+    "type": "ITEM",
+    "order": 0,
+    "level": 1,
+    "parentId": "folder-manuscript",
+    "expandable": false,
+    "version": 0,
+    "metadata": {}
+  },
+  {
+    "id": "folder-planning",
+    "name": "Planning",
+    "type": "FOLDER",
+    "order": 2,
+    "level": 0,
+    "parentId": null,
+    "expandable": true,
+    "version": 0,
+    "metadata": {
+      "icon": "folder"
+    }
+  },
+  {
+    "id": "doc-synopsis",
+    "name": "Synopsis",
+    "type": "ITEM",
+    "order": 0,
+    "level": 1,
+    "parentId": "folder-planning",
+    "expandable": false,
+    "version": 0,
+    "metadata": {}
+  },
+  {
+    "id": "doc-outline",
+    "name": "Outline",
+    "type": "ITEM",
+    "order": 1,
+    "level": 1,
+    "parentId": "folder-planning",
+    "expandable": false,
+    "version": 0,
+    "metadata": {}
+  },
+  {
+    "id": "folder-characters",
+    "name": "Characters",
+    "type": "FOLDER",
+    "order": 3,
+    "level": 0,
+    "parentId": null,
+    "expandable": true,
+    "version": 0,
+    "metadata": {
+      "icon": "folder"
+    }
+  },
+  {
+    "id": "folder-locations",
+    "name": "Locations",
+    "type": "FOLDER",
+    "order": 4,
+    "level": 0,
+    "parentId": null,
+    "expandable": true,
+    "version": 0,
+    "metadata": {
+      "icon": "folder"
+    }
+  },
+  {
+    "id": "folder-research",
+    "name": "Research",
+    "type": "FOLDER",
+    "order": 5,
+    "level": 0,
+    "parentId": null,
+    "expandable": true,
+    "version": 0,
+    "metadata": {
+      "icon": "folder"
+    }
+  }
+]

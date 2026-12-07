@@ -36,7 +36,8 @@ The first step asks **What are you making?** Pick a kind of project. It decides 
 
 | Kind              | Best For                                      | What You Get                                                                                                                                                                                            |
 | ----------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Worldbuilding** | Most writers, and the default choice          | The built-in element types (characters, locations and so on) and relationship types, set up and ready for your world                                                                                    |
+| **Novel**         | Writing a book                                | A Manuscript folder for your chapters, a synopsis and outline, characters and locations, and plans to publish a submission manuscript, an e-book and a paperback                                        |
+| **Worldbuilding** | Building a world, and the default choice      | The built-in element types (characters, locations and so on) and relationship types, set up and ready for your world                                                                                    |
 | **Tabletop RPG**  | Game masters preparing and running a campaign | Element types for player characters, NPCs, monsters, locations, factions, quests and magic items, folders for each part of the adventure, and a Game Master's Guide and Player's Guide ready to publish |
 | **Script**        | Screenplays and stage plays                   | Scenes written as conversations, with cast, sets and props                                                                                                                                              |
 | **Blank Project** | Complete flexibility                          | A blank slate with just a README document                                                                                                                                                               |
@@ -75,6 +76,7 @@ Click **Create Project** when you're ready. **Back** returns you to the template
 
 After creation, you're taken directly into your new project:
 
+- **Novel**: a Manuscript folder with a first chapter, a Planning folder with a synopsis and outline, and folders for characters, locations and research
 - **Worldbuilding (Empty)** and **Empty Project**: a clean workspace with a README, ready for your content
 - **Worldbuilding (Demo)**: example characters, locations and relationships you can explore and modify
 
