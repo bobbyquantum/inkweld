@@ -410,6 +410,17 @@
     }
   },
   {
+    "elementId": "doc-chapter-1",
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph"
+        }
+      ]
+    }
+  },
+  {
     "elementId": "doc-synopsis",
     "content": {
       "type": "doc",

@@ -64,6 +64,21 @@ describe('Novel template', () => {
     ]);
   });
 
+  it('ships a document for every one of its documents, so each opens offline', () => {
+    const withContent = new Set(documents.map(d => d.elementId));
+    for (const element of elements.filter(e => e.type === 'ITEM')) {
+      expect(withContent, element.name).toContain(element.id);
+    }
+  });
+
+  it('lists the chapters inside Manuscript on the contents page', () => {
+    for (const plan of plans) {
+      for (const item of plan.items) {
+        if ('depth' in item) expect(item.depth, plan.name).toBe(2);
+      }
+    }
+  });
+
   it('writes documents the editor can load', () => {
     expect(documents.length).toBeGreaterThan(0);
     for (const entry of documents) {
