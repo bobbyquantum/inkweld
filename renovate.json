@@ -6,7 +6,7 @@
   },
   "packageRules": [
     {
-      "description": "Hold backend wrangler at the pinned 4.116.0 until cloudflare/workers-sdk#15317 is fixed. wrangler >=4.121 pulls miniflare 5.x-alpha, where any transient ProxyWorker disconnect ('Network connection lost.') makes `wrangler dev` exit with an empty [ERROR] mid-run — this crashed the e2e-wrangler CI job repeatedly after the 2026-08-12 lockfile maintenance (#1300). 4.116.0 is the last release on miniflare 4.x. Re-enable once the upstream fix ships, then restore the caret range.",
+      "description": "Hold backend wrangler at the pinned 4.116.0 until cloudflare/workers-sdk#15317 is fixed. wrangler >=4.121 pulls miniflare 5.x-alpha, where any transient ProxyWorker disconnect ('Network connection lost.') makes `wrangler dev` exit with an empty [ERROR] mid-run \u2014 this crashed the e2e-wrangler CI job repeatedly after the 2026-08-12 lockfile maintenance (#1300). 4.116.0 is the last release on miniflare 4.x. Re-enable once the upstream fix ships, then restore the caret range.",
       "matchPackageNames": ["wrangler"],
       "matchFileNames": ["backend/package.json"],
       "enabled": false
@@ -16,6 +16,11 @@
       "matchPackageNames": ["typescript"],
       "matchUpdateTypes": ["major"],
       "enabled": false
+    },
+    {
+      "description": "Skip prosemirror-view 1.44.2. Its drag-selection fix (MouseDown.up only runs click handlers when mightDrag is set) stops handleClick from firing on plain clicks, so clicking an auto-review highlight no longer opens the accept/reject popover (e2e/online/auto-review.spec.ts). Drop this rule once a later release restores click handling.",
+      "matchPackageNames": ["prosemirror-view"],
+      "allowedVersions": "!/^1\\.44\\.2$/"
     },
     {
       "description": "Coalesce all Bun-related updates (the bun runtime package, @types/bun, and the bun Docker image tag) into a single PR.",
