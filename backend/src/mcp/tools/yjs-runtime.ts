@@ -12,7 +12,7 @@ import { type SchemaLike } from '../../utils/schema-hash';
 import type { McpContext } from '../mcp.types';
 import { type Element } from '../../schemas/element.schemas';
 import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
-import { xmlContentToText } from '../../utils/xml-utils';
+import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
 import { YjsWorkerService, type YjsWorkerContext } from '../../services/yjs-worker.service';
 import { logger } from '../../services/logger.service';
 import {
@@ -291,7 +291,7 @@ export async function getDocumentContent(
     if (!xmlFragment) {
       return { xmlContent: '', wordCount: 0 };
     }
-    const xmlContent = xmlFragment.toString();
+    const xmlContent = yjsFragmentToXml(xmlFragment);
     const wordCount = countWordsFromXml(xmlContent);
     return { xmlContent, wordCount };
   }
@@ -300,7 +300,7 @@ export async function getDocumentContent(
   const { yjsService } = await import('../../services/yjs.service');
   const sharedDoc = await yjsService.getDocument(docId);
   const xmlFragment = sharedDoc.doc.getXmlFragment('prosemirror');
-  const xmlContent = xmlFragment.toString();
+  const xmlContent = yjsFragmentToXml(xmlFragment);
   const wordCount = countWordsFromXml(xmlContent);
   return { xmlContent, wordCount };
 }

@@ -68,6 +68,7 @@ statelessly.
 | `get_element_full`        | Get complete element data including worldbuilding          |
 | `get_document_content`    | Get prose content from a document element, or one section  |
 | `get_document_outline`    | List a document's heading-based sections                   |
+| `list_comments`           | Read a document's comment threads, every message in full   |
 | `get_canvas`              | Read a canvas: page colours, layers, frames and objects    |
 | `render_canvas`           | See a canvas as an image: a frame, an area or all of it    |
 | `get_relationships_graph` | Get all relationships as a graph structure                 |
@@ -102,6 +103,8 @@ statelessly.
 | `delete_tag`              | Delete a tag and take it off every element                          |
 | `tag_element`             | Add, remove, or set existing tags on an element                     |
 | `create_snapshot`         | Create a snapshot of a document's current state                     |
+| `reply_to_comment`        | Reply to a comment thread as the signed-in user                     |
+| `resolve_comment`         | Resolve a comment thread, or reopen it                              |
 
 `replace_all_elements` (requires `write:elements`) deletes every existing element and replaces them with the supplied list, so it is meant for bulk restructuring or initial setup, not routine edits. The elements must be in positional order: children immediately follow their parent and each has `level = parent level + 1`. The tool normalizes `order` values and `parentId`s from that ordering. Prefer `create_element`, `move_elements` and `reorder_element` when you only need to change part of the tree.
 
@@ -130,6 +133,17 @@ When creating a worldbuilding entry via `create_element`, pass `schemaId` along 
 A section is named by `section`, its heading text (case and leading `#`s are ignored; a path such as `Part Two > Chapter 1` picks one of several headings with the same text), or by `sectionIndex` from the outline. When both are given they must name the same section, which catches an index that went stale because the document changed. An ambiguous or unknown heading is an error that lists the candidates, and nothing is written.
 
 Only the blocks in the edited range are deleted and inserted, in one Yjs transaction, so the rest of the document keeps its Yjs items. On Workers the tool loads the document's full state from the Durable Object and sends back only its change as a Yjs update, so an edit made elsewhere in the meantime merges. The result reports the blocks removed and added, the word counts, and a note when the edit changed the number of headings (later indexes moved) or a `replace` dropped the section's heading. The section logic itself lives in `packages/inkweld-prosemirror/src/xml/sections.ts`.
+
+#### Comments
+
+A comment thread is stored in two places: its messages and resolved state in the `comment_threads` and `comment_messages` tables, and a `comment` mark on the text it is attached to. The mark only caches what the editor needs to draw it offline (a 100-character preview of the latest message, the message count and the resolved flag), so the comment marks in `get_document_content` output are not enough to read a thread. Overlapping comment marks are stored by y-prosemirror as `comment--<hash>`, so they appear under that name.
+
+- `list_comments` (`read:elements`) returns each thread on a document with all its messages, its resolved state and the text the mark covers (`anchoredText`). Comments made offline that only exist in the mark come back with `localOnly: true` and the messages cached on the mark.
+- `reply_to_comment` and `resolve_comment` (`write:elements`) change the thread in the database the way the comment popover does, then refresh the cached attributes on the mark (`markUpdated` says whether the document had one). Resolving keeps the highlight, shown as resolved, as in the app.
+
+Editing a mark's `resolved` attribute through `update_document_content` changes only the cache, not the thread, so agents should use the tools. The tools live in `backend/src/mcp/tools/comment.tools.ts`.
+
+Documents are serialized for the MCP with the canonical serializer (`yjsFragmentToXml` in `backend/src/utils/xml-utils.ts`), never `Y.XmlFragment.toString()`: Yjs writes mark attributes unescaped, so a comment preview containing a `"` and then a `<` produced broken XML, and the Markdown conversion dropped everything after that comment.
 
 #### Working on a canvas
 

@@ -22,7 +22,7 @@ import {
   type SectionBlock,
 } from '@inkweld/prosemirror/xml';
 import { openEditableDocument, type EditableDocument } from '../../services/yjs-document-access';
-import { xmlContentToText } from '../../utils/xml-utils';
+import { xmlContentToText, yjsNodeToXml } from '../../utils/xml-utils';
 import type { McpContext } from '../mcp.types';
 
 /** The `section` / `sectionIndex` arguments, shared with get_document_content. */
@@ -60,7 +60,7 @@ export async function openSectionedDocument(
     authToken: ctx.authToken,
   });
   const fragment = editable.doc.getXmlFragment('prosemirror');
-  const blocks = readSectionBlocks(fragment);
+  const blocks = readSectionBlocks(fragment, yjsNodeToXml);
   return { editable, fragment, blocks, sections: outlineSections(blocks) };
 }
 

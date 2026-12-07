@@ -14,6 +14,7 @@ import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { UnifiedUserService } from '../user/unified-user.service';
 import {
+  commentPreview,
   CommentService,
   commentThreadPath,
   isCommentId,
@@ -415,6 +416,67 @@ describe('CommentService', () => {
       expect(marksWithPos).toHaveLength(1);
       expect(marksWithPos[0].from).toBe(0);
       expect(marksWithPos[0].attrs.commentId).toBeTruthy();
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // deleteLocalMessage
+  // ─────────────────────────────────────────────────────────────────────────
+
+  describe('deleteLocalMessage', () => {
+    it('removes one message and refreshes the cached preview and count', async () => {
+      const schema = createSchema();
+      const result = createView(schema);
+      container = result.container;
+
+      await service.addComment(result.view, 'Original', 'u', 's', 0, 5);
+      const id = service.getCommentMarks(result.view)[0].commentId;
+      service.addLocalReply(result.view, id, 'Duplicate');
+      const [, duplicate] = JSON.parse(
+        service.getCommentMarks(result.view)[0].messages!
+      ) as { id: string }[];
+
+      service.deleteLocalMessage(result.view, id, duplicate.id);
+
+      const [mark] = service.getCommentMarks(result.view);
+      const msgs = JSON.parse(mark.messages!) as { text: string }[];
+      expect(msgs.map(m => m.text)).toEqual(['Original']);
+      expect(mark.messageCount).toBe(1);
+      expect(mark.preview).toBe('Original');
+    });
+
+    it('removes the comment when its last message is deleted', async () => {
+      const schema = createSchema();
+      const result = createView(schema);
+      container = result.container;
+
+      await service.addComment(result.view, 'Only', 'u', 's', 0, 5);
+      const [mark] = service.getCommentMarks(result.view);
+      const [only] = JSON.parse(mark.messages!) as { id: string }[];
+
+      service.deleteLocalMessage(result.view, mark.commentId, only.id);
+
+      expect(service.getCommentMarks(result.view)).toHaveLength(0);
+    });
+
+    it('ignores an unknown message or comment', async () => {
+      const schema = createSchema();
+      const result = createView(schema);
+      container = result.container;
+
+      await service.addComment(result.view, 'Only', 'u', 's', 0, 5);
+      const [before] = service.getCommentMarks(result.view);
+      service.deleteLocalMessage(result.view, before.commentId, 'nope');
+      service.deleteLocalMessage(result.view, 'nope', 'nope');
+
+      expect(service.getCommentMarks(result.view)).toEqual([before]);
+    });
+  });
+
+  describe('commentPreview', () => {
+    it('keeps short text and cuts long text to 100 characters', () => {
+      expect(commentPreview('short')).toBe('short');
+      expect(commentPreview('y'.repeat(101))).toBe('y'.repeat(100) + '…');
     });
   });
 

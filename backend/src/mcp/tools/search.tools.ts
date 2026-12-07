@@ -17,6 +17,7 @@ import { getProjectByKey, hasProjectPermission } from '../mcp.types';
 import { registerTool } from '../mcp.handler';
 import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { yjsService } from '../../services/yjs.service';
+import { decodeXmlEntities, yjsFragmentToXml } from '../../utils/xml-utils';
 import { YjsWorkerService, rethrowDocumentReadError } from '../../services/yjs-worker.service';
 import { getStorageService } from '../../services/storage.service';
 import { projectService } from '../../services/project.service';
@@ -1058,7 +1059,7 @@ registerTool({
     title: 'Get Document Content',
     annotations: READ_ONLY_TOOL,
     description:
-      'Get the prose content of a document element. Defaults to ProseMirror XML, the canonical Inkweld format. Use "markdown" for a human-friendly round-trippable form (lossy marks like comments and colors are preserved as inline HTML spans). Use "text" for plain text without structure. Pass section or sectionIndex to read one section (a heading and everything under it, see get_document_outline) instead of the whole document; update_document_section with operation "replace" accepts the result back.',
+      'Get the prose content of a document element. Defaults to ProseMirror XML, the canonical Inkweld format. Use "markdown" for a human-friendly round-trippable form (lossy marks like comments and colors are preserved as inline HTML spans). A comment mark only caches a short preview of its thread; read comments with list_comments. Use "text" for plain text without structure. Pass section or sectionIndex to read one section (a heading and everything under it, see get_document_outline) instead of the whole document; update_document_section with operation "replace" accepts the result back.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1163,7 +1164,7 @@ registerTool({
         };
       }
 
-      const xmlString = xmlFragment.toString();
+      const xmlString = yjsFragmentToXml(xmlFragment);
 
       if (format === 'prosemirror_xml') {
         return {
@@ -1422,14 +1423,9 @@ export function extractTextFromXmlString(xmlString: string): string {
     i = tagEnd + 1;
   }
 
-  // Decode common HTML entities. &amp; must be decoded last so that nested
-  // entities like &amp;lt; are not double-unescaped to < instead of &lt;.
-  out = out
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&amp;', '&');
+  // Decode the XML entities (the canonical serializer writes &apos; and
+  // &quot; in text). It decodes &amp; last, so &amp;lt; stays &lt;.
+  out = decodeXmlEntities(out);
 
   // Collapse 3+ newlines to 2. {3,} is a fixed repetition on a single
   // character class — no backtracking risk.

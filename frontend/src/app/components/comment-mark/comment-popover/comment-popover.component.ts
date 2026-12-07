@@ -8,6 +8,7 @@ import {
   input,
   output,
   signal,
+  untracked,
   ViewChild,
 } from '@angular/core';
 import { form, FormField } from '@angular/forms/signals';
@@ -24,9 +25,11 @@ import type {
   LocalCommentMessage,
 } from '../../../services/project/comment.service';
 import {
+  commentPreview,
   CommentService,
   isCommentId,
 } from '../../../services/project/comment.service';
+import { UnifiedUserService } from '../../../services/user/unified-user.service';
 import { UserAvatarComponent } from '../../user-avatar/user-avatar.component';
 import type { CommentMarkAttrs } from '../comment-mark-schema';
 
@@ -54,6 +57,7 @@ interface CommentReplyFormValue {
 export class CommentPopoverComponent {
   private readonly commentService = inject(CommentService);
   private readonly transloco = inject(TranslocoService);
+  private readonly userService = inject(UnifiedUserService);
 
   /** The mark attributes of the clicked comment */
   attrs = input.required<CommentMarkAttrs>();
@@ -82,11 +86,18 @@ export class CommentPopoverComponent {
   /** Emitted for a reply to a local-only thread, which lives in the mark */
   localReply = output<{ commentId: string; text: string }>();
 
+  /** Emitted to delete one message of a local-only thread */
+  localDeleteMessage = output<{ commentId: string; messageId: string }>();
+
   @ViewChild('messagesContainer')
   messagesContainer?: ElementRef<HTMLDivElement>;
 
   loading = signal(true);
   thread = signal<CommentThreadResponse | null>(null);
+  /** The message whose delete button was clicked once and awaits a second click. */
+  readonly pendingDeleteId = signal<string | null>(null);
+  /** True while a reply is being sent, so Enter pressed twice sends it once. */
+  private sending = false;
   readonly model = signal<CommentReplyFormValue>({ replyText: '' });
   readonly form = form(this.model);
 
@@ -138,6 +149,22 @@ export class CommentPopoverComponent {
     return [];
   });
 
+  /**
+   * Whether to offer delete on a message: on any message once the thread
+   * has more than one (the server lets only its author or the project
+   * owner delete it), and on the only message when you wrote it, since
+   * deleting the thread is limited to its author and the project owner.
+   */
+  canDeleteMessage(msg: { authorUsername?: string }): boolean {
+    if (this.readOnly() || this.unavailable()) return false;
+    if (this.messages().length > 1) return true;
+    const username = this.userService.currentUser()?.username;
+    return !!username && msg.authorUsername === username;
+  }
+
+  /** Last messageCount seen per comment, to spot a change made elsewhere. */
+  private lastMessageCount: { id: string; count: number } | null = null;
+
   threadAuthor = computed(() => {
     return (
       this.openThread()?.authorName ??
@@ -182,11 +209,31 @@ export class CommentPopoverComponent {
   private readonly localOnly = computed(() => this.attrs().localOnly);
 
   constructor() {
+    // A delete or reply made in the side panel only changes the mark's
+    // cached count; reload the open thread when that count moves away
+    // from what it shows.
+    effect(() => {
+      const { commentId, messageCount, localOnly } = this.attrs();
+      const previous = this.lastMessageCount;
+      this.lastMessageCount = { id: commentId, count: messageCount };
+      if (previous?.id !== commentId || previous.count === messageCount) {
+        return;
+      }
+      if (localOnly || !isCommentId(commentId)) return;
+      untracked(() => {
+        const shown = this.openThread();
+        if (shown && shown.messages.length !== messageCount) {
+          void this.fetchThread(commentId);
+        }
+      });
+    });
+
     // Fetch thread data when the thread changes. Tracks only the id and
     // storage mode, so refreshed mark attrs (a reply, an unresolve) don't
     // trigger another fetch.
     effect(() => {
       const commentId = this.commentId();
+      this.pendingDeleteId.set(null);
       if (!commentId) return;
 
       // A local-only thread lives in the mark. An id that is not a comment id
@@ -198,8 +245,45 @@ export class CommentPopoverComponent {
         return;
       }
 
-      void this.fetchThread(commentId);
+      void this.fetchThread(commentId).then(thread => {
+        if (thread) this.refreshStaleMark(commentId, thread);
+      });
     });
+  }
+
+  /**
+   * The resolved state to show: the loaded thread's when there is one, as
+   * the mark's cached flag can be stale (another client or an agent
+   * resolved or reopened the thread).
+   */
+  readonly isResolved = computed(
+    () => this.openThread()?.resolved ?? this.attrs().resolved
+  );
+
+  /**
+   * Bring the mark's cached resolved flag, message count and preview in line
+   * with the thread just loaded, so a mark another client or an agent left
+   * stale is corrected when it is opened.
+   */
+  private refreshStaleMark(
+    commentId: string,
+    thread: CommentThreadResponse
+  ): void {
+    const a = this.attrs();
+    if (this.readOnly() || a.commentId !== commentId) return;
+    const updates: Partial<CommentMarkAttrs> = {};
+    if (thread.resolved !== a.resolved) updates.resolved = thread.resolved;
+    if (thread.messages.length !== a.messageCount) {
+      updates.messageCount = thread.messages.length;
+    }
+    // Two replies stored at once can leave the older one's preview cached.
+    const last = thread.messages.at(-1);
+    if (last && commentPreview(last.text) !== a.preview) {
+      updates.preview = commentPreview(last.text);
+    }
+    if (Object.keys(updates).length > 0) {
+      this.updated.emit({ commentId, updates });
+    }
   }
 
   /**
@@ -253,7 +337,8 @@ export class CommentPopoverComponent {
     }
 
     const threadId = this.serverThreadId();
-    if (!threadId) return;
+    if (!threadId || this.sending) return;
+    this.sending = true;
     try {
       await this.commentService.addMessage(
         this.username(),
@@ -270,11 +355,57 @@ export class CommentPopoverComponent {
         commentId: threadId,
         updates: {
           messageCount: thread?.messages.length ?? a.messageCount + 1,
-          preview: text.length > 100 ? text.substring(0, 100) + '…' : text,
+          preview: commentPreview(text),
         },
       });
     } catch {
       // Error logged by service
+    } finally {
+      this.sending = false;
+    }
+  }
+
+  /** Delete one message; the second click of the inline confirm calls this. */
+  async onDeleteMessage(messageId: string): Promise<void> {
+    this.pendingDeleteId.set(null);
+    const a = this.attrs();
+    // What remains if nothing else changes: the fallback for the cache when
+    // the thread can't be reloaded afterwards.
+    const remaining = this.messages().filter(m => m.id !== messageId);
+    if (a.localOnly) {
+      // The messages live in the mark, so the editor applies the delete
+      this.localDeleteMessage.emit({ commentId: a.commentId, messageId });
+      return;
+    }
+
+    const threadId = this.serverThreadId();
+    if (!threadId) return;
+    try {
+      const { threadDeleted } = await this.commentService.deleteMessage(
+        this.username(),
+        this.slug(),
+        threadId,
+        messageId
+      );
+      if (threadDeleted) {
+        this.deleted.emit(threadId);
+        // Another highlight may have been opened during the request.
+        if (this.commentId() === threadId) this.closed.emit();
+        return;
+      }
+      const thread =
+        this.commentId() === threadId ? await this.fetchThread(threadId) : null;
+      const survivors = thread?.messages ?? remaining;
+      const last = survivors.at(-1);
+      this.updated.emit({
+        commentId: threadId,
+        updates: {
+          messageCount: survivors.length,
+          ...(last ? { preview: commentPreview(last.text) } : {}),
+        },
+      });
+    } catch {
+      // Error logged by service (e.g. not the message's author)
     }
   }
 

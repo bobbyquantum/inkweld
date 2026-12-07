@@ -1245,6 +1245,30 @@ export class DocumentElementEditorComponent
     this.refreshCommentPanel();
     this.refreshCommentPopover(event.commentId);
   }
+  onLocalCommentMessageDeleted(event: {
+    commentId: string;
+    messageId: string;
+  }): void {
+    if (!this.editor?.view) return;
+    this.commentService.deleteLocalMessage(
+      this.editor.view,
+      event.commentId,
+      event.messageId
+    );
+    this.refreshCommentPanel();
+    const stillThere = this.commentService
+      .getCommentMarks(this.editor.view)
+      .some(a => a.commentId === event.commentId);
+    // Deleting the last message removed the comment.
+    if (
+      !stillThere &&
+      this.commentPopoverAttrs()?.commentId === event.commentId
+    ) {
+      this.closeCommentPopover();
+      return;
+    }
+    this.refreshCommentPopover(event.commentId);
+  }
 
   /** Re-read the open popover's attrs from the mark after it changed. */
   private refreshCommentPopover(commentId: string): void {

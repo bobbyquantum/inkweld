@@ -23,6 +23,7 @@ function createMockCommentService() {
     unresolveThread: vi.fn().mockResolvedValue(undefined),
     deleteThread: vi.fn().mockResolvedValue(undefined),
     addMessage: vi.fn().mockResolvedValue({ id: 'msg-1' }),
+    deleteMessage: vi.fn().mockResolvedValue({ threadDeleted: false }),
   };
 }
 
@@ -72,7 +73,7 @@ describe('CommentPanelComponent', () => {
         {
           provide: UnifiedUserService,
           useValue: {
-            currentUser: () => ({ name: 'Alice' }),
+            currentUser: () => ({ name: 'Alice', username: 'alice' }),
             getMode: () => 'local',
           },
         },
@@ -456,8 +457,18 @@ describe('CommentPanelComponent', () => {
       const mockInput = document.createElement('input');
       mockInput.value = 'Server reply';
 
+      const updatedSpy = vi.fn();
+      component.commentUpdated.subscribe(updatedSpy);
+
       await component.onReply(thread, mockInput);
 
+      expect(updatedSpy).toHaveBeenCalledWith({
+        commentId: 'thread-1',
+        updates: {
+          messageCount: thread.messages.length + 1,
+          preview: 'Server reply',
+        },
+      });
       expect(mockCommentService.addMessage).toHaveBeenCalledWith(
         'alice',
         'my-story',
@@ -465,6 +476,170 @@ describe('CommentPanelComponent', () => {
         'Server reply'
       );
       expect(mockInput.value).toBe('');
+    });
+  });
+
+  describe('deleting one message', () => {
+    const secondMessage = {
+      id: 'msg-2',
+      threadId: 'thread-1',
+      authorId: 'alice-id',
+      authorName: 'Alice',
+      text: 'Duplicate',
+      createdAt: '2026-01-01T00:01:00Z',
+      editedAt: null,
+    };
+
+    function twoMessageThread(): CommentThreadResponse {
+      const thread = makeThread();
+      return { ...thread, messages: [...thread.messages, secondMessage] };
+    }
+
+    function showExpanded(thread: CommentThreadResponse, canWrite = true) {
+      fixture.componentRef.setInput('canWrite', canWrite);
+      component.threads.set([thread]);
+      component.expandedThreadId.set(thread.id);
+      fixture.detectChanges();
+    }
+
+    function query(testId: string): HTMLButtonElement[] {
+      return Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll(
+          `[data-testid="${testId}"]`
+        )
+      );
+    }
+
+    it('offers delete per message only on threads with several messages', () => {
+      showExpanded(makeThread());
+      expect(query('panel-message-delete-btn')).toHaveLength(0);
+      showExpanded(twoMessageThread());
+      expect(query('panel-message-delete-btn')).toHaveLength(2);
+    });
+
+    it('offers delete on the only message when you wrote it', () => {
+      const thread = makeThread();
+      showExpanded({
+        ...thread,
+        messages: [{ ...thread.messages[0], authorUsername: 'alice' }],
+      });
+      expect(query('panel-message-delete-btn')).toHaveLength(1);
+    });
+
+    it('keeps Enter on a message button from toggling the thread', () => {
+      showExpanded(twoMessageThread());
+      const click = vi.spyOn(component, 'onThreadClick');
+      const button = query('panel-message-delete-btn')[0];
+      button.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+      );
+      expect(click).not.toHaveBeenCalled();
+    });
+
+    it('takes the cache from the reloaded thread', async () => {
+      mockCommentService.isServerMode = true;
+      fixture.componentRef.setInput('documentId', 'alice:my-story:doc-1');
+      // Someone replied while this delete was in flight.
+      const reloaded = makeThread();
+      mockCommentService.listDocumentComments.mockResolvedValue([
+        {
+          ...reloaded,
+          messages: [
+            ...reloaded.messages,
+            { ...secondMessage, id: 'msg-3', text: 'New reply' },
+          ],
+        },
+      ]);
+      const updatedSpy = vi.fn();
+      component.commentUpdated.subscribe(updatedSpy);
+
+      await component.onDeleteMessage(
+        twoMessageThread(),
+        'msg-2',
+        new Event('click')
+      );
+
+      expect(updatedSpy).toHaveBeenCalledWith({
+        commentId: 'thread-1',
+        updates: { messageCount: 2, preview: 'New reply' },
+      });
+    });
+
+    it('offers no delete to readers', () => {
+      showExpanded(twoMessageThread(), false);
+      expect(query('panel-message-delete-btn')).toHaveLength(0);
+    });
+
+    it('needs a second click, then deletes a local message via the editor', () => {
+      const spy = vi.fn();
+      component.localDeleteMessage.subscribe(spy);
+      showExpanded(twoMessageThread());
+
+      query('panel-message-delete-btn')[1].click();
+      fixture.detectChanges();
+      expect(spy).not.toHaveBeenCalled();
+      query('panel-message-delete-confirm-btn')[0].click();
+
+      expect(spy).toHaveBeenCalledWith({
+        commentId: 'thread-1',
+        messageId: 'msg-2',
+      });
+      expect(mockCommentService.deleteMessage).not.toHaveBeenCalled();
+    });
+
+    it('deletes a server message and updates the mark cache', async () => {
+      mockCommentService.isServerMode = true;
+      const updatedSpy = vi.fn();
+      component.commentUpdated.subscribe(updatedSpy);
+
+      await component.onDeleteMessage(
+        twoMessageThread(),
+        'msg-2',
+        new Event('click')
+      );
+
+      expect(mockCommentService.deleteMessage).toHaveBeenCalledWith(
+        'alice',
+        'my-story',
+        'thread-1',
+        'msg-2'
+      );
+      expect(updatedSpy).toHaveBeenCalledWith({
+        commentId: 'thread-1',
+        updates: { messageCount: 1, preview: 'First message' },
+      });
+    });
+
+    it('reports the thread deleted when the server removed it', async () => {
+      mockCommentService.isServerMode = true;
+      mockCommentService.deleteMessage.mockResolvedValue({
+        threadDeleted: true,
+      });
+      const deletedSpy = vi.fn();
+      component.commentDeleted.subscribe(deletedSpy);
+
+      await component.onDeleteMessage(
+        twoMessageThread(),
+        'msg-1',
+        new Event('click')
+      );
+
+      expect(deletedSpy).toHaveBeenCalledWith('thread-1');
+      expect(component.expandedThreadId()).toBeNull();
+    });
+
+    it('changes nothing when the server refuses', async () => {
+      mockCommentService.isServerMode = true;
+      mockCommentService.deleteMessage.mockRejectedValue(new Error('403'));
+      const updatedSpy = vi.fn();
+      component.commentUpdated.subscribe(updatedSpy);
+
+      await component.onDeleteMessage(
+        twoMessageThread(),
+        'msg-2',
+        new Event('click')
+      );
+      expect(updatedSpy).not.toHaveBeenCalled();
     });
   });
 });

@@ -31,13 +31,13 @@ import { BLOCK_NODE_NAMES, LINK_ATTR_NAMES, MARK_TO_TAG } from './tags';
 function wrapInMarkTag(
   markName: string,
   markAttrs: Record<string, unknown>,
-  innerContent: string
+  innerContent: string,
 ): string {
   const tagName = MARK_TO_TAG[markName];
 
   if (tagName === 'a') {
     const attrParts = LINK_ATTR_NAMES.filter(
-      (k) => markAttrs[k] !== undefined && markAttrs[k] !== null
+      (k) => markAttrs[k] !== undefined && markAttrs[k] !== null,
     ).map((k) => `${k}="${escapeXmlAttr(String(markAttrs[k]))}"`);
     return attrParts.length > 0
       ? `<a ${attrParts.join(' ')}>${innerContent}</a>`
@@ -76,9 +76,15 @@ function xmlTextToString(text: YModule.XmlText): string {
     if (op.attributes) {
       // Sort mark names for deterministic output — the parser is
       // order-insensitive but stable serialization simplifies diffing.
-      const sortedMarks = Object.keys(op.attributes).sort((a, b) => a.localeCompare(b));
+      const sortedMarks = Object.keys(op.attributes).sort((a, b) =>
+        a.localeCompare(b),
+      );
       for (const markName of sortedMarks) {
-        fragment = wrapInMarkTag(markName, op.attributes[markName] ?? {}, fragment);
+        fragment = wrapInMarkTag(
+          markName,
+          op.attributes[markName] ?? {},
+          fragment,
+        );
       }
     }
     result += fragment;
@@ -86,7 +92,10 @@ function xmlTextToString(text: YModule.XmlText): string {
   return result;
 }
 
-function xmlElementToString(Y: typeof YModule, element: YModule.XmlElement): string {
+function xmlElementToString(
+  Y: typeof YModule,
+  element: YModule.XmlElement,
+): string {
   const tagName = element.nodeName;
 
   const attrs: string[] = [];
@@ -101,9 +110,10 @@ function xmlElementToString(Y: typeof YModule, element: YModule.XmlElement): str
   }
   const attrsStr = attrs.length > 0 ? ' ' + attrs.join(' ') : '';
 
+  // toArray() walks the children once; get(i) walks from the start each
+  // time, which is quadratic on long documents.
   let content = '';
-  for (let i = 0; i < element.length; i++) {
-    const child = element.get(i);
+  for (const child of element.toArray()) {
     if (child instanceof Y.XmlElement) {
       content += xmlElementToString(Y, child);
     } else if (child instanceof Y.XmlText) {
@@ -124,11 +134,11 @@ function xmlElementToString(Y: typeof YModule, element: YModule.XmlElement): str
  */
 export function serializeYjsFragmentToXml(
   Y: typeof YModule,
-  fragment: YModule.XmlFragment
+  fragment: YModule.XmlFragment,
 ): string {
   let xml = '';
-  for (let i = 0; i < fragment.length; i++) {
-    xml += serializeYjsNodeToXml(Y, fragment.get(i));
+  for (const child of fragment.toArray()) {
+    xml += serializeYjsNodeToXml(Y, child);
   }
   return xml;
 }
@@ -137,7 +147,10 @@ export function serializeYjsFragmentToXml(
  * Serialize one child of a fragment (an element or a text run) the way
  * `serializeYjsFragmentToXml` does; anything else serializes to ''.
  */
-export function serializeYjsNodeToXml(Y: typeof YModule, node: unknown): string {
+export function serializeYjsNodeToXml(
+  Y: typeof YModule,
+  node: unknown,
+): string {
   if (node instanceof Y.XmlElement) return xmlElementToString(Y, node);
   if (node instanceof Y.XmlText) return xmlTextToString(node);
   return '';
@@ -152,7 +165,7 @@ export function applyXmlToYjsFragment(
   Y: typeof YModule,
   ydoc: YModule.Doc,
   fragment: YModule.XmlFragment,
-  xmlString: string
+  xmlString: string,
 ): void {
   const nodes = parseXmlToYjsNodes(Y, xmlString);
 

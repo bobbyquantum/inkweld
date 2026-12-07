@@ -21,7 +21,11 @@ import type {
   CommentThreadResponse,
   LocalCommentMessage,
 } from '../../../services/project/comment.service';
-import { CommentService } from '../../../services/project/comment.service';
+import {
+  commentPreview,
+  CommentService,
+} from '../../../services/project/comment.service';
+import { UnifiedUserService } from '../../../services/user/unified-user.service';
 import { UserAvatarComponent } from '../../user-avatar/user-avatar.component';
 import type { CommentMarkAttrs } from '../comment-mark-schema';
 
@@ -48,6 +52,7 @@ interface PositionedThread extends CommentThreadResponse {
 export class CommentPanelComponent {
   private readonly commentService = inject(CommentService);
   private readonly transloco = inject(TranslocoService);
+  private readonly userService = inject(UnifiedUserService);
 
   /** Project coordinates */
   username = input.required<string>();
@@ -95,6 +100,9 @@ export class CommentPanelComponent {
   /** Emitted for a reply to a local-only thread, which lives in the mark */
   localReply = output<{ commentId: string; text: string }>();
 
+  /** Emitted to delete one message of a local-only thread */
+  localDeleteMessage = output<{ commentId: string; messageId: string }>();
+
   /** Emitted on thread hover (commentId or null for leave) */
   threadHovered = output<string | null>();
 
@@ -105,6 +113,8 @@ export class CommentPanelComponent {
   loading = signal(false);
   threads = signal<CommentThreadResponse[]>([]);
   expandedThreadId = signal<string | null>(null);
+  /** The message whose delete button was clicked once and awaits a second click. */
+  readonly pendingDeleteId = signal<string | null>(null);
 
   /** Whether running without a server (local-only mode) */
   isLocalMode = computed(() => !this.commentService.isServerMode);
@@ -316,6 +326,74 @@ export class CommentPanelComponent {
     }
   }
 
+  /**
+   * Whether to offer delete on a message: on any message once the thread
+   * has more than one (the server lets only its author or the project
+   * owner delete it), and on the only message when you wrote it, since
+   * deleting the thread is limited to its author and the project owner.
+   */
+  canDeleteMessage(
+    thread: CommentThreadResponse,
+    msg: { authorUsername?: string }
+  ): boolean {
+    if (!this.canWrite()) return false;
+    if (thread.messages.length > 1) return true;
+    const username = this.userService.currentUser()?.username;
+    return !!username && msg.authorUsername === username;
+  }
+
+  /** Delete one message of a thread (the second click of the inline confirm). */
+  async onDeleteMessage(
+    thread: CommentThreadResponse,
+    messageId: string,
+    event: Event
+  ): Promise<void> {
+    event.stopPropagation();
+    this.pendingDeleteId.set(null);
+    if (this.isLocalMode()) {
+      // The messages live in the mark; the editor applies the delete and
+      // passes the refreshed marks back in, which rebuilds the threads.
+      this.localDeleteMessage.emit({ commentId: thread.id, messageId });
+      return;
+    }
+    try {
+      const { threadDeleted } = await this.commentService.deleteMessage(
+        this.username(),
+        this.slug(),
+        thread.id,
+        messageId
+      );
+      if (threadDeleted) {
+        this.commentDeleted.emit(thread.id);
+        this.expandedThreadId.set(null);
+        await this.fetchThreads();
+        return;
+      }
+      // Reload first so the cache reflects the thread as stored, including
+      // replies others added meanwhile; fall back to this view's copy.
+      await this.fetchThreads();
+      const survivors =
+        this.threads().find(t => t.id === thread.id)?.messages ??
+        thread.messages.filter(m => m.id !== messageId);
+      const last = survivors.at(-1);
+      this.commentUpdated.emit({
+        commentId: thread.id,
+        updates: {
+          messageCount: survivors.length,
+          ...(last ? { preview: commentPreview(last.text) } : {}),
+        },
+      });
+    } catch {
+      // Error logged by service (e.g. not the message's author)
+    }
+  }
+
+  /** First click of a message's delete button: ask for a second click. */
+  requestDeleteMessage(messageId: string, event: Event): void {
+    event.stopPropagation();
+    this.pendingDeleteId.set(messageId);
+  }
+
   async onReply(
     thread: CommentThreadResponse,
     inputEl: HTMLInputElement
@@ -341,7 +419,10 @@ export class CommentPanelComponent {
       inputEl.value = '';
       this.commentUpdated.emit({
         commentId: thread.id,
-        updates: { messageCount: thread.messages.length + 1 },
+        updates: {
+          messageCount: thread.messages.length + 1,
+          preview: commentPreview(text),
+        },
       });
       await this.fetchThreads();
     } catch {

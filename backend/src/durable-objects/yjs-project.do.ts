@@ -36,6 +36,7 @@ import * as Y from 'yjs';
 import { signingSecret } from '../config/signing-secret';
 import { logger } from '../services/logger.service';
 import { setYMapPath, yMapPathConflict } from '../utils/yjs-map-path';
+import { yjsFragmentToXml } from '../utils/xml-utils';
 import {
   reconcileRelationshipFieldsInDoc,
   relationshipFieldReconcileError,
@@ -1256,7 +1257,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     // Prosemirror XmlFragment (document content), serialized as XML
     const xmlFragment = this.tryGetShared(() => sharedDoc.getXmlFragment('prosemirror'));
     if (xmlFragment && xmlFragment.length > 0) {
-      data.prosemirror = xmlFragment.toString();
+      data.prosemirror = yjsFragmentToXml(xmlFragment);
     }
 
     return data;
