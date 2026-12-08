@@ -36,8 +36,8 @@ The first step asks **What are you making?** Pick a kind of project. It decides 
 
 | Kind              | Best For                                      | What You Get                                                                                                                                                                                            |
 | ----------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Novel**         | Writing a book                                | A Manuscript folder for your chapters, a synopsis and outline, characters and locations, and plans to publish a submission manuscript, an e-book and a paperback                                        |
-| **Worldbuilding** | Building a world, and the default choice      | The built-in element types (characters, locations and so on) and relationship types, set up and ready for your world                                                                                    |
+| **Novel**         | Writing a book, and the default choice        | A Manuscript folder for your chapters, a synopsis and outline, characters and locations, and plans to publish a submission manuscript, an e-book and a paperback                                        |
+| **Worldbuilding** | Building a world                              | The built-in element types (characters, locations and so on) and relationship types, set up and ready for your world                                                                                    |
 | **Tabletop RPG**  | Game masters preparing and running a campaign | Element types for player characters, NPCs, monsters, locations, factions, quests and magic items, folders for each part of the adventure, and a Game Master's Guide and Player's Guide ready to publish |
 | **Script**        | Screenplays and stage plays                   | Scenes written as conversations, with cast, sets and props                                                                                                                                              |
 | **Blank Project** | Complete flexibility                          | A blank slate with just a README document                                                                                                                                                               |
@@ -45,7 +45,7 @@ The first step asks **What are you making?** Pick a kind of project. It decides 
 Most kinds then ask what to **Start with**:
 
 - **Start empty** sets up the structure (element types, folders, publishing plans) with no content of your own.
-- **Explore a demo** is the same project filled in, so you can see how it all fits together and change it. The Tabletop RPG demo is _The Drowned Lantern_, a complete illustrated adventure with a cover and both guides ready to publish.
+- **Explore a demo** is the same project filled in, so you can see how it all fits together and change it. The Novel demo is _The Night Ferry_, a short three-chapter story with linked characters and places. The Tabletop RPG demo is _The Drowned Lantern_, a complete illustrated adventure with a cover and both guides ready to publish.
 
 :::tip[Try the Demo]
 If you're new to Inkweld, start with a demo of the kind of project you want to make. You can delete the project at any time.
@@ -76,7 +76,8 @@ Click **Create Project** when you're ready. **Back** returns you to the template
 
 After creation, you're taken directly into your new project:
 
-- **Novel**: a Manuscript folder with a first chapter, a Planning folder with a synopsis and outline, and folders for characters, locations and research
+- **Novel (Empty)**: a Manuscript folder with a first chapter, a Planning folder with a synopsis and outline, and folders for characters, locations and research
+- **Novel (Demo)**: _The Night Ferry_, three short chapters with a synopsis, an outline, and linked characters and places to explore
 - **Worldbuilding (Empty)** and **Empty Project**: a clean workspace with a README, ready for your content
 - **Worldbuilding (Demo)**: example characters, locations and relationships you can explore and modify
 

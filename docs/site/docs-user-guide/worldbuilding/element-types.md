@@ -7,7 +7,7 @@ sidebar_position: 2
 
 # Element Types
 
-Inkweld ships with **29 built-in element types** in the _Worldbuilding (Empty)_ and _Worldbuilding (Demo)_ project templates. Each type is a ready-made template with tabs and fields tuned to its purpose — and every one of them can be cloned and customized, or ignored entirely if you prefer to design your own from scratch.
+Inkweld ships with **29 built-in element types** in the _Novel_ and _Worldbuilding_ project templates (empty and demo). Each type is a ready-made template with tabs and fields tuned to its purpose — and every one of them can be cloned and customized, or ignored entirely if you prefer to design your own from scratch.
 
 :::tip[Which type should I use?]
 There is no wrong answer — the types exist to give you a head start. If an entry doesn't fit any type, the generic **Item** type or a custom template of your own works fine.

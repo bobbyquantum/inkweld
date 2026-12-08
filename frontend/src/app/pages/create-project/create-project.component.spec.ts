@@ -55,6 +55,12 @@ describe('CreateProjectComponent', () => {
   const mockCatalog = {
     groups: [
       {
+        id: 'novel',
+        name: 'Novel',
+        description: 'Write a book',
+        icon: 'menu_book',
+      },
+      {
         id: 'worldbuilding',
         name: 'Worldbuilding',
         description: 'Worlds and lore',
@@ -74,6 +80,24 @@ describe('CreateProjectComponent', () => {
       },
     ],
     templates: [
+      {
+        id: 'novel-demo',
+        name: 'Novel (Demo)',
+        description: 'The Night Ferry',
+        icon: 'auto_stories',
+        folder: 'novel-demo',
+        group: 'novel',
+        variant: 'demo',
+      },
+      {
+        id: 'novel-empty',
+        name: 'Novel (Empty)',
+        description: 'Chapters and planning',
+        icon: 'menu_book',
+        folder: 'novel-empty',
+        group: 'novel',
+        variant: 'starter',
+      },
       {
         id: 'script-demo',
         name: 'Script (Demo)',
@@ -223,17 +247,19 @@ describe('CreateProjectComponent', () => {
         '[data-testid^="template-group-"]'
       );
       expect([...cards].map(c => c.textContent)).toEqual([
+        expect.stringContaining('Novel'),
         expect.stringContaining('Worldbuilding'),
         expect.stringContaining('Tabletop RPG'),
         expect.stringContaining('Script'),
       ]);
     });
 
-    it('starts on the worldbuilding starter and lists its variants, starter first', () => {
-      expect(component.selectedTemplateId()).toBe('worldbuilding-empty');
+    it('starts on the novel starter and lists its variants, starter first', () => {
+      expect(component.selectedGroupId()).toBe('novel');
+      expect(component.selectedTemplateId()).toBe('novel-empty');
       expect(component.groupTemplates().map(t => t.id)).toEqual([
-        'worldbuilding-empty',
-        'worldbuilding-demo',
+        'novel-empty',
+        'novel-demo',
       ]);
       expect(
         fixture.nativeElement.querySelector('[data-testid="variant-picker"]')
@@ -241,6 +267,7 @@ describe('CreateProjectComponent', () => {
     });
 
     it('keeps a demo a demo when another kind of project is picked', () => {
+      click('template-group-worldbuilding');
       click('template-worldbuilding-demo');
       expect(component.selectedTemplateId()).toBe('worldbuilding-demo');
 

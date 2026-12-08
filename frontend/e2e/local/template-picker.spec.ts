@@ -36,10 +36,15 @@ test.describe('New project picker', () => {
       }
     });
 
-    await test.step('Novel is the first kind offered', async () => {
-      await expect(
-        page.locator('[data-testid^="template-group-"]').first()
-      ).toHaveAttribute('data-testid', 'template-group-novel');
+    await test.step('Novel is the first kind offered, and selected', async () => {
+      const first = page.locator('[data-testid^="template-group-"]').first();
+      await expect(first).toHaveAttribute(
+        'data-testid',
+        'template-group-novel'
+      );
+      await expect(first.locator('input')).toBeChecked();
+      await expect(page.getByTestId('template-novel-empty')).toBeVisible();
+      await expect(page.getByTestId('template-novel-demo')).toBeVisible();
     });
 
     await test.step('a kind with a demo asks what to start with', async () => {
@@ -81,6 +86,35 @@ test.describe('New project picker', () => {
     await openTreeFolder(page, 'Manuscript');
     await expect(
       page.getByRole('treeitem', { name: 'Chapter 1' })
+    ).toBeVisible();
+  });
+
+  test('the Novel demo is a short story with linked characters', async ({
+    localPage: page,
+  }) => {
+    await createProjectWithTwoSteps(
+      page,
+      'Night Ferry',
+      'night-ferry',
+      undefined,
+      'novel-demo'
+    );
+    await page.waitForURL(/\/testuser\/night-ferry/);
+    await openTreeFolder(page, 'Manuscript');
+    const chapter = page.getByRole('treeitem', {
+      name: "The Two O'Clock Passenger",
+    });
+    await expect(chapter).toBeVisible();
+    await expect(
+      page.getByRole('treeitem', { name: 'Low Water' })
+    ).toBeVisible();
+
+    await chapter.click();
+    await expect(page.locator('.ProseMirror').first()).toContainText(
+      'The bell on the landing rang'
+    );
+    await expect(
+      page.locator('.ProseMirror').first().getByText('Ada Quill')
     ).toBeVisible();
   });
 

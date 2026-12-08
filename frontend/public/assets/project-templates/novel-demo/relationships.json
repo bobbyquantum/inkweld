@@ -1,0 +1,29 @@
+[
+  {
+    "id": "rel-ada-lantern-reach",
+    "sourceElementId": "char-ada",
+    "targetElementId": "loc-lantern-reach",
+    "relationshipTypeId": "lives-in",
+    "note": "Ada lives with her grandfather above the ferry landing.",
+    "createdAt": "2026-12-08T00:00:00.000Z",
+    "updatedAt": "2026-12-08T00:00:00.000Z"
+  },
+  {
+    "id": "rel-elias-lantern-reach",
+    "sourceElementId": "char-elias",
+    "targetElementId": "loc-lantern-reach",
+    "relationshipTypeId": "lives-in",
+    "note": "Elias has lived on the near bank all his life.",
+    "createdAt": "2026-12-08T00:00:00.000Z",
+    "updatedAt": "2026-12-08T00:00:00.000Z"
+  },
+  {
+    "id": "rel-tomas-elias",
+    "sourceElementId": "char-tomas",
+    "targetElementId": "char-elias",
+    "relationshipTypeId": "mentioned",
+    "note": "Tomas knows Elias, though Elias will not say how.",
+    "createdAt": "2026-12-08T00:00:00.000Z",
+    "updatedAt": "2026-12-08T00:00:00.000Z"
+  }
+]

@@ -10,7 +10,7 @@ import { type Page } from '@playwright/test';
 import { openProjectFromGrid } from '../common/test-helpers';
 import { expect, openUserSettings, test } from './fixtures';
 
-const FOLDER = 'Manuscript';
+const FOLDER = 'Act One';
 
 /** Create a scene inside the folder and type some prose into it. */
 async function createScene(

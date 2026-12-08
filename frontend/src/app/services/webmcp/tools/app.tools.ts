@@ -178,7 +178,7 @@ export function appTools(injector: Injector): WebMcpToolDefinition[] {
           templateId: {
             type: 'string',
             description:
-              'Template from list_project_templates. Defaults to "worldbuilding-empty", as on the New project page.',
+              'Template from list_project_templates. Defaults to "novel-empty", as on the New project page.',
           },
         },
         ['title']
@@ -203,7 +203,7 @@ export function appTools(injector: Injector): WebMcpToolDefinition[] {
             slug,
             description: args.optionalString('description') ?? '',
           },
-          args.optionalString('templateId') ?? 'worldbuilding-empty'
+          args.optionalString('templateId') ?? 'novel-empty'
         );
         await injector
           .get(ProjectActivationService)

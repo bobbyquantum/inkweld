@@ -50,8 +50,8 @@ interface ProjectFormValue {
   description: string;
 }
 
-const DEFAULT_GROUP_ID = 'worldbuilding';
-const DEFAULT_TEMPLATE_ID = 'worldbuilding-empty';
+const DEFAULT_GROUP_ID = 'novel';
+const DEFAULT_TEMPLATE_ID = 'novel-empty';
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 

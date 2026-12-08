@@ -244,6 +244,7 @@ test.describe('Online Publish Style Editor', () => {
     const slug = `pub-regress-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     await page.goto('/create-project');
     // Step 1: choose the worldbuilding-demo template, then advance.
+    await page.getByTestId('template-group-worldbuilding').click();
     await page.getByTestId('template-worldbuilding-demo').click();
     await page.getByTestId('next-button').click();
     await page.getByTestId('project-title-input').fill('pub-regress');
