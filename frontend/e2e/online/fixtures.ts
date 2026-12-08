@@ -834,8 +834,10 @@ export async function createProject(
     );
   }
 
-  // Step 1: Template selection - default template is pre-selected
-  // Click Next to proceed to step 2
+  // Step 1: Worldbuilding (Empty), a project with just a README
+  // (readme-001) that these specs build on. Not the default, which is Novel.
+  await page.getByTestId('template-group-worldbuilding').click();
+  await page.getByTestId('template-worldbuilding-empty').click();
   await page.getByRole('button', { name: /next/i }).click();
 
   // Wait for Step 2 elements to be visible
@@ -872,8 +874,10 @@ export async function createOfflineProject(
   await page.goto('/create-project');
   await page.waitForLoadState('domcontentloaded');
 
-  // Step 1: Template selection - default template is pre-selected
-  // Click Next to proceed to step 2
+  // Step 1: Worldbuilding (Empty), a project with just a README
+  // (readme-001) that these specs build on. Not the default, which is Novel.
+  await page.getByTestId('template-group-worldbuilding').click();
+  await page.getByTestId('template-worldbuilding-empty').click();
   await page.getByRole('button', { name: /next/i }).click();
 
   // Wait for Step 2 elements to be visible
