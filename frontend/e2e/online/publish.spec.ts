@@ -47,6 +47,10 @@ test.describe('Online Publishing Workflow', () => {
   ): Promise<string> {
     const uniqueSlug = `${titlePrefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     await page.goto('/create-project');
+    // Worldbuilding (Empty): just a README and no publishing plans, which
+    // the plan-management steps below start from.
+    await page.getByTestId('template-group-worldbuilding').click();
+    await page.getByTestId('template-worldbuilding-empty').click();
     await page.getByRole('button', { name: /next/i }).click();
     await page.getByTestId('project-title-input').fill(titlePrefix);
     await page.getByTestId('project-slug-input').fill(uniqueSlug);
