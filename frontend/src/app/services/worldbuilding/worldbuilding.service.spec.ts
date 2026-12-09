@@ -692,6 +692,40 @@ describe('WorldbuildingService', () => {
       expect(data?.['fullName']).toBe('Aldric Stonehelm');
     });
 
+    it('leaves other required text fields empty', async () => {
+      const schema: ElementTypeSchema = {
+        ...structuredClone(mockCharacterSchema),
+        id: 'character-occupation',
+      };
+      schema.tabs[0].fields.push({
+        key: 'occupation',
+        label: 'Occupation',
+        type: 'text',
+        validation: { required: true },
+      });
+      service.saveSchemaToLibrary(schema);
+      const element = {
+        id: 'element-occupation',
+        type: ElementType.Worldbuilding,
+        schemaId: 'character-occupation',
+        name: 'Mara',
+        parentId: null,
+        order: 0,
+        level: 0,
+        expandable: false,
+        version: 1,
+        metadata: {},
+      } as unknown as Element;
+      await service.initializeWorldbuildingElement(element, 'testuser', 'occ');
+
+      const data = await service.getWorldbuildingData(
+        'element-occupation',
+        'testuser',
+        'occ'
+      );
+      expect(data?.['occupation']).toBe('');
+    });
+
     it('keeps a schema default for the name field', async () => {
       const schema: ElementTypeSchema = {
         ...structuredClone(mockCharacterSchema),

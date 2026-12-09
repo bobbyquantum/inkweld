@@ -269,6 +269,13 @@ export class AddRelationshipDialogComponent implements OnInit {
 
     if (!typeId || !element) return;
 
+    // The target may have filled up since it was picked (another device
+    // added a link): drop the choice so another target can be picked.
+    if (this.relationshipService.isTargetFull(element.id, typeId)) {
+      this.clearSelectedElement();
+      return;
+    }
+
     const result: AddRelationshipDialogResult = {
       relationshipTypeId: typeId,
       targetElementId: element.id,

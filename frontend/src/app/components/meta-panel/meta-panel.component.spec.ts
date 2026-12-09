@@ -35,6 +35,7 @@ describe('MetaPanelComponent', () => {
     deleteRelationship: ReturnType<typeof vi.fn>;
     addRelationship: ReturnType<typeof vi.fn>;
     removeRelationship: ReturnType<typeof vi.fn>;
+    isTargetFull: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(async () => {
@@ -45,6 +46,7 @@ describe('MetaPanelComponent', () => {
       deleteRelationship: vi.fn(),
       addRelationship: vi.fn(),
       removeRelationship: vi.fn(),
+      isTargetFull: vi.fn().mockReturnValue(false),
     };
 
     projectStateMock = {
@@ -539,6 +541,20 @@ describe('MetaPanelComponent', () => {
         'parent',
         { note: 'A note' }
       );
+    });
+
+    it('does not add a link to a target that filled up meanwhile', async () => {
+      dialogGatewayMock.openAddRelationshipDialog.mockResolvedValue({
+        targetElementId: 'char-2',
+        relationshipTypeId: 'parent',
+      });
+      relationshipServiceMock.isTargetFull.mockReturnValue(true);
+      fixture.detectChanges();
+
+      await component.openAddRelationshipDialog();
+
+      expect(relationshipServiceMock.addRelationship).not.toHaveBeenCalled();
+      expect(relationshipServiceMock.removeRelationship).not.toHaveBeenCalled();
     });
 
     it('should not add relationship when dialog is cancelled', async () => {

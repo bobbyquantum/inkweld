@@ -342,6 +342,17 @@ describe('AddRelationshipDialogComponent', () => {
       component.submit();
       expect(mockDialogRef.close).not.toHaveBeenCalled();
     });
+
+    it('keeps the dialog open when the picked target has filled up', () => {
+      component.onTypeSelected('references');
+      component.selectedElement.set(mockElements[1]);
+      relationshipServiceMock.isTargetFull.mockReturnValue(true);
+
+      component.submit();
+
+      expect(mockDialogRef.close).not.toHaveBeenCalled();
+      expect(component.selectedElement()).toBeNull();
+    });
   });
 
   describe('cancel', () => {

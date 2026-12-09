@@ -515,6 +515,10 @@ export class RelationshipService {
     const maxCount =
       this.getTypeById(relationshipTypeId)?.targetEndpoint?.maxCount;
     if (!maxCount || maxCount <= 0) return false;
+    // Read the signal so a computed that calls this re-runs when links
+    // change; count from the provider, which is current even before the
+    // signal catches up.
+    this.relationships();
     const incoming = this.syncProvider
       .getRelationships()
       .filter(
