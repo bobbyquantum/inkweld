@@ -118,7 +118,57 @@
     "slugMinLength": "The URL name needs at least 3 characters",
     "descriptionLabel": "Project Description",
     "projectUrl": "Project URL:",
-    "submit": "Create Project"
+    "submit": "Create Project",
+    "catalog": {
+      "groups": {
+        "novel": {
+          "name": "Novel",
+          "description": "Write a book chapter by chapter, with a synopsis, an outline, characters and places, and plans to publish it as a manuscript, e-book or paperback."
+        },
+        "worldbuilding": {
+          "name": "Worldbuilding",
+          "description": "Characters, places and lore for a world of your own, with built-in element types and relationships."
+        },
+        "tabletop-rpg": {
+          "name": "Tabletop RPG",
+          "description": "Prepare and run a campaign: player characters, NPCs, monsters, locations and quests, with guides to publish for your table."
+        },
+        "script": {
+          "name": "Script",
+          "description": "Write scenes as conversations, with cast, sets and props."
+        },
+        "blank": {
+          "name": "Blank Project",
+          "description": "A blank slate with just a README to get you started."
+        }
+      },
+      "templates": {
+        "novel-empty": {
+          "description": "A Manuscript folder for your chapters, a synopsis and outline, folders for characters, locations and research, and publishing plans for a submission manuscript, an e-book and a paperback."
+        },
+        "novel-demo": {
+          "description": "The Night Ferry, a short demo novel: three chapters, a synopsis and outline, linked characters and places, and the publishing plans ready to use."
+        },
+        "worldbuilding-empty": {
+          "description": "Ready for worldbuilding with built-in relationship types and templates, but no starter content."
+        },
+        "worldbuilding-demo": {
+          "description": "A fully-featured demo with sample characters, locations, and relationships to explore."
+        },
+        "ttrpg-empty": {
+          "description": "Folders and element types for player characters, NPCs, monsters, locations, factions and quests, plus Game Master's and Player's Guides ready to fill in."
+        },
+        "ttrpg-demo": {
+          "description": "The Drowned Lantern, a complete illustrated D&D 5e adventure for levels 1-5, with a cover and both guides ready to publish."
+        },
+        "script-demo": {
+          "description": "A short film written as conversations, with cast, sets and props templates and a script ready to publish as a PDF."
+        },
+        "empty": {
+          "description": "A blank slate with just a README to get you started."
+        }
+      }
+    }
   },
   "installBanner": {
     "title": "Install Inkweld",

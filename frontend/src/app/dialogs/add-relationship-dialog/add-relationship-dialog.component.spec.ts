@@ -116,6 +116,7 @@ describe('AddRelationshipDialogComponent', () => {
   let relationshipServiceMock: {
     allTypes: ReturnType<typeof signal<RelationshipTypeDefinition[]>>;
     relationships: ReturnType<typeof signal<never[]>>;
+    isTargetFull: ReturnType<typeof vi.fn>;
   };
 
   let projectStateMock: {
@@ -130,6 +131,7 @@ describe('AddRelationshipDialogComponent', () => {
     relationshipServiceMock = {
       allTypes: signal(mockRelationshipTypes),
       relationships: signal([]),
+      isTargetFull: vi.fn().mockReturnValue(false),
     };
 
     projectStateMock = {
@@ -190,6 +192,7 @@ describe('AddRelationshipDialogComponent', () => {
       relationshipServiceMock = {
         allTypes: signal(mockRelationshipTypes),
         relationships: signal([]),
+        isTargetFull: vi.fn().mockReturnValue(false),
       };
 
       projectStateMock = {
@@ -247,6 +250,19 @@ describe('AddRelationshipDialogComponent', () => {
 
       const targets = component.filteredElements();
       expect(targets.find(e => e.id === 'char-1')).toBeTruthy();
+      expect(targets.find(e => e.id === 'loc-1')).toBeTruthy();
+    });
+
+    it('leaves out targets that already have as many links as the type allows', () => {
+      relationshipServiceMock.isTargetFull.mockImplementation(
+        (targetId: string, typeId: string) =>
+          targetId === 'char-1' && typeId === 'references'
+      );
+      component.onTypeSelected('references');
+      fixture.detectChanges();
+
+      const targets = component.filteredElements();
+      expect(targets.find(e => e.id === 'char-1')).toBeFalsy();
       expect(targets.find(e => e.id === 'loc-1')).toBeTruthy();
     });
 

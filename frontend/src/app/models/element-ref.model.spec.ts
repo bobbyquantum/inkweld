@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   getCategoryIcon,
   getCategoryLabelKey,
+  normalizeRelationshipCategory,
   RelationshipCategory,
+  type RelationshipTypeDefinition,
+  withNormalizedCategory,
 } from './element-ref.model';
 
 describe('RelationshipCategory helpers', () => {
@@ -210,5 +213,45 @@ describe('RelationshipCategory helpers', () => {
     expect(getCategoryLabelKey('unknown' as RelationshipCategory)).toBe(
       'relationships.categories.custom'
     );
+  });
+});
+
+describe('normalizeRelationshipCategory', () => {
+  it('accepts a known category in any case', () => {
+    expect(normalizeRelationshipCategory('familial')).toBe(
+      RelationshipCategory.Familial
+    );
+    expect(normalizeRelationshipCategory('SOCIAL')).toBe(
+      RelationshipCategory.Social
+    );
+  });
+
+  it('reads an unknown or missing category as custom', () => {
+    expect(normalizeRelationshipCategory('nonsense')).toBe(
+      RelationshipCategory.Custom
+    );
+    expect(normalizeRelationshipCategory(undefined)).toBe(
+      RelationshipCategory.Custom
+    );
+  });
+
+  it('returns the same type object when nothing changes', () => {
+    const type = {
+      id: 't',
+      name: 'Friend of',
+      inverseLabel: 'Friend of',
+      showInverse: true,
+      category: RelationshipCategory.Social,
+      isBuiltIn: false,
+      sourceEndpoint: { allowedSchemas: [] },
+      targetEndpoint: { allowedSchemas: [] },
+    } as RelationshipTypeDefinition;
+    expect(withNormalizedCategory(type)).toBe(type);
+    expect(
+      withNormalizedCategory({
+        ...type,
+        category: 'SOCIAL' as RelationshipCategory,
+      }).category
+    ).toBe(RelationshipCategory.Social);
   });
 });

@@ -4,7 +4,7 @@
     "name": "Referenced in",
     "inverseLabel": "References",
     "showInverse": true,
-    "category": "Reference",
+    "category": "reference",
     "icon": "link",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -19,7 +19,7 @@
     "name": "Mentions",
     "inverseLabel": "Mentioned by",
     "showInverse": true,
-    "category": "Reference",
+    "category": "reference",
     "icon": "chat",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -31,22 +31,18 @@
   },
   {
     "id": "parent",
-    "name": "Parent",
+    "name": "Parent of",
     "inverseLabel": "Child of",
     "showInverse": true,
-    "category": "Familial",
+    "category": "familial",
     "icon": "family_restroom",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ],
+      "allowedSchemas": ["character-v1"],
       "maxCount": null
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ],
+      "allowedSchemas": ["character-v1"],
       "maxCount": 2
     }
   },
@@ -55,18 +51,14 @@
     "name": "Sibling",
     "inverseLabel": "Sibling of",
     "showInverse": true,
-    "category": "Familial",
+    "category": "familial",
     "icon": "people",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     }
   },
   {
@@ -74,18 +66,14 @@
     "name": "Brother",
     "inverseLabel": "Sibling of",
     "showInverse": false,
-    "category": "Familial",
+    "category": "familial",
     "icon": "face",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     }
   },
   {
@@ -93,18 +81,14 @@
     "name": "Sister",
     "inverseLabel": "Sibling of",
     "showInverse": false,
-    "category": "Familial",
+    "category": "familial",
     "icon": "face_3",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     }
   },
   {
@@ -112,45 +96,37 @@
     "name": "Spouse",
     "inverseLabel": "Spouse of",
     "showInverse": true,
-    "category": "Familial",
+    "category": "familial",
     "icon": "favorite",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     }
   },
   {
     "id": "ancestor",
-    "name": "Ancestor",
+    "name": "Ancestor of",
     "inverseLabel": "Descendant of",
     "showInverse": true,
-    "category": "Familial",
+    "category": "familial",
     "icon": "account_tree",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     }
   },
   {
     "id": "employer",
-    "name": "Employer",
+    "name": "Employer of",
     "inverseLabel": "Works for",
     "showInverse": true,
-    "category": "Professional",
+    "category": "professional",
     "icon": "business",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -182,7 +158,7 @@
     "name": "Colleague",
     "inverseLabel": "Colleague of",
     "showInverse": true,
-    "category": "Professional",
+    "category": "professional",
     "icon": "groups",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -204,10 +180,10 @@
   },
   {
     "id": "mentor",
-    "name": "Mentor",
+    "name": "Mentor of",
     "inverseLabel": "Student of",
     "showInverse": true,
-    "category": "Professional",
+    "category": "professional",
     "icon": "school",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -232,7 +208,7 @@
     "name": "Member of",
     "inverseLabel": "Has member",
     "showInverse": true,
-    "category": "Professional",
+    "category": "professional",
     "icon": "badge",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -254,10 +230,10 @@
   },
   {
     "id": "leader",
-    "name": "Leader",
+    "name": "Leader of",
     "inverseLabel": "Led by",
     "showInverse": true,
-    "category": "Professional",
+    "category": "professional",
     "icon": "military_tech",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -288,7 +264,7 @@
     "name": "Friend",
     "inverseLabel": "Friend of",
     "showInverse": true,
-    "category": "Social",
+    "category": "social",
     "icon": "handshake",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -313,7 +289,7 @@
     "name": "Enemy",
     "inverseLabel": "Enemy of",
     "showInverse": true,
-    "category": "Social",
+    "category": "social",
     "icon": "swords",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -338,7 +314,7 @@
     "name": "Ally",
     "inverseLabel": "Ally of",
     "showInverse": true,
-    "category": "Social",
+    "category": "social",
     "icon": "shield",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -363,7 +339,7 @@
     "name": "Rival",
     "inverseLabel": "Rival of",
     "showInverse": true,
-    "category": "Social",
+    "category": "social",
     "icon": "sports_martial_arts",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -386,20 +362,16 @@
   {
     "id": "romantic-interest",
     "name": "Romantic interest",
-    "inverseLabel": "Has romantic interest in",
+    "inverseLabel": "Romantic interest of",
     "showInverse": true,
-    "category": "Social",
+    "category": "social",
     "icon": "heart_broken",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     }
   },
   {
@@ -407,7 +379,7 @@
     "name": "Located in",
     "inverseLabel": "Contains",
     "showInverse": true,
-    "category": "Spatial",
+    "category": "spatial",
     "icon": "place",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -462,7 +434,7 @@
     "name": "Lives in",
     "inverseLabel": "Home of",
     "showInverse": true,
-    "category": "Spatial",
+    "category": "spatial",
     "icon": "home",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -490,7 +462,7 @@
     "name": "Originated from",
     "inverseLabel": "Origin of",
     "showInverse": true,
-    "category": "Spatial",
+    "category": "spatial",
     "icon": "flag",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -536,7 +508,7 @@
     "name": "Adjacent to",
     "inverseLabel": "Adjacent to",
     "showInverse": true,
-    "category": "Spatial",
+    "category": "spatial",
     "icon": "compare_arrows",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -571,7 +543,7 @@
     "name": "Happened before",
     "inverseLabel": "Happened after",
     "showInverse": true,
-    "category": "Temporal",
+    "category": "temporal",
     "icon": "history",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -586,7 +558,7 @@
     "name": "Caused",
     "inverseLabel": "Caused by",
     "showInverse": true,
-    "category": "Temporal",
+    "category": "temporal",
     "icon": "bolt",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -601,7 +573,7 @@
     "name": "Contemporary",
     "inverseLabel": "Contemporary of",
     "showInverse": true,
-    "category": "Temporal",
+    "category": "temporal",
     "icon": "schedule",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -616,7 +588,7 @@
     "name": "Owns",
     "inverseLabel": "Owned by",
     "showInverse": true,
-    "category": "Ownership",
+    "category": "ownership",
     "icon": "inventory_2",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -652,7 +624,7 @@
     "name": "Created",
     "inverseLabel": "Created by",
     "showInverse": true,
-    "category": "Ownership",
+    "category": "ownership",
     "icon": "construction",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -692,18 +664,14 @@
     "name": "Wields",
     "inverseLabel": "Wielded by",
     "showInverse": true,
-    "category": "Ownership",
+    "category": "ownership",
     "icon": "gavel",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "wb-item-v1"
-      ]
+      "allowedSchemas": ["wb-item-v1"]
     }
   },
   {
@@ -711,7 +679,7 @@
     "name": "Governed by",
     "inverseLabel": "Governs",
     "showInverse": true,
-    "category": "Political",
+    "category": "political",
     "icon": "account_balance",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -727,10 +695,7 @@
       ]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "organization-v1",
-        "country-v1"
-      ]
+      "allowedSchemas": ["organization-v1", "country-v1"]
     }
   },
   {
@@ -738,19 +703,14 @@
     "name": "Capital of",
     "inverseLabel": "Has capital",
     "showInverse": true,
-    "category": "Political",
+    "category": "political",
     "icon": "location_city",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "settlement-v1"
-      ]
+      "allowedSchemas": ["settlement-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "country-v1",
-        "organization-v1"
-      ]
+      "allowedSchemas": ["country-v1", "organization-v1"]
     }
   },
   {
@@ -758,20 +718,14 @@
     "name": "Subordinate to",
     "inverseLabel": "Commands",
     "showInverse": true,
-    "category": "Political",
+    "category": "political",
     "icon": "south_west",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "organization-v1",
-        "country-v1"
-      ]
+      "allowedSchemas": ["organization-v1", "country-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "organization-v1",
-        "country-v1"
-      ]
+      "allowedSchemas": ["organization-v1", "country-v1"]
     }
   },
   {
@@ -779,22 +733,14 @@
     "name": "At war with",
     "inverseLabel": "At war with",
     "showInverse": true,
-    "category": "Conflict",
+    "category": "conflict",
     "icon": "swords",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "organization-v1",
-        "country-v1",
-        "ethnicity-v1"
-      ]
+      "allowedSchemas": ["organization-v1", "country-v1", "ethnicity-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "organization-v1",
-        "country-v1",
-        "ethnicity-v1"
-      ]
+      "allowedSchemas": ["organization-v1", "country-v1", "ethnicity-v1"]
     }
   },
   {
@@ -802,22 +748,14 @@
     "name": "Allied with",
     "inverseLabel": "Allied with",
     "showInverse": true,
-    "category": "Political",
+    "category": "political",
     "icon": "handshake",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "organization-v1",
-        "country-v1",
-        "ethnicity-v1"
-      ]
+      "allowedSchemas": ["organization-v1", "country-v1", "ethnicity-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "organization-v1",
-        "country-v1",
-        "ethnicity-v1"
-      ]
+      "allowedSchemas": ["organization-v1", "country-v1", "ethnicity-v1"]
     }
   },
   {
@@ -840,7 +778,7 @@
     "name": "Worships",
     "inverseLabel": "Worshipped by",
     "showInverse": true,
-    "category": "Religious",
+    "category": "religious",
     "icon": "church",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -852,9 +790,7 @@
       ]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "deity-v1"
-      ]
+      "allowedSchemas": ["deity-v1"]
     }
   },
   {
@@ -862,13 +798,11 @@
     "name": "Worshipped at",
     "inverseLabel": "Site of worship",
     "showInverse": true,
-    "category": "Religious",
+    "category": "religious",
     "icon": "temple_buddhist",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "deity-v1"
-      ]
+      "allowedSchemas": ["deity-v1"]
     },
     "targetEndpoint": {
       "allowedSchemas": [
@@ -882,20 +816,16 @@
   {
     "id": "subspecies-of",
     "name": "Subspecies of",
-    "inverseLabel": "Parent species",
+    "inverseLabel": "Has subspecies",
     "showInverse": true,
-    "category": "Biological",
+    "category": "biological",
     "icon": "account_tree",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "species-v1"
-      ]
+      "allowedSchemas": ["species-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "species-v1"
-      ]
+      "allowedSchemas": ["species-v1"]
     }
   },
   {
@@ -903,18 +833,14 @@
     "name": "Evolved from",
     "inverseLabel": "Ancestor of",
     "showInverse": true,
-    "category": "Biological",
+    "category": "biological",
     "icon": "biotech",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "species-v1"
-      ]
+      "allowedSchemas": ["species-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "species-v1"
-      ]
+      "allowedSchemas": ["species-v1"]
     }
   },
   {
@@ -922,15 +848,11 @@
     "name": "Native to",
     "inverseLabel": "Home of",
     "showInverse": true,
-    "category": "Biological",
+    "category": "biological",
     "icon": "terrain",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "species-v1",
-        "ethnicity-v1",
-        "character-v1"
-      ]
+      "allowedSchemas": ["species-v1", "ethnicity-v1", "character-v1"]
     },
     "targetEndpoint": {
       "allowedSchemas": [
@@ -951,7 +873,7 @@
     "name": "Invented by",
     "inverseLabel": "Invented",
     "showInverse": true,
-    "category": "Scholarly",
+    "category": "scholarly",
     "icon": "lightbulb",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -977,7 +899,7 @@
     "name": "Founded by",
     "inverseLabel": "Founded",
     "showInverse": true,
-    "category": "Scholarly",
+    "category": "scholarly",
     "icon": "flag",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -1012,15 +934,11 @@
     "name": "Written by",
     "inverseLabel": "Wrote",
     "showInverse": true,
-    "category": "Scholarly",
+    "category": "scholarly",
     "icon": "edit_note",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "lore-v1",
-        "myth-v1",
-        "language-v1"
-      ]
+      "allowedSchemas": ["lore-v1", "myth-v1", "language-v1"]
     },
     "targetEndpoint": {
       "allowedSchemas": [
@@ -1036,7 +954,7 @@
     "name": "Practitioner of",
     "inverseLabel": "Practised by",
     "showInverse": true,
-    "category": "Scholarly",
+    "category": "scholarly",
     "icon": "school",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -1061,7 +979,7 @@
     "name": "Speaker of",
     "inverseLabel": "Spoken by",
     "showInverse": true,
-    "category": "Scholarly",
+    "category": "scholarly",
     "icon": "forum",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -1073,9 +991,7 @@
       ]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "language-v1"
-      ]
+      "allowedSchemas": ["language-v1"]
     }
   },
   {
@@ -1083,18 +999,14 @@
     "name": "Holds title",
     "inverseLabel": "Held by",
     "showInverse": true,
-    "category": "Scholarly",
+    "category": "scholarly",
     "icon": "military_tech",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "title-v1"
-      ]
+      "allowedSchemas": ["title-v1"]
     }
   },
   {
@@ -1102,13 +1014,11 @@
     "name": "Cast by",
     "inverseLabel": "Casts",
     "showInverse": true,
-    "category": "Magical",
+    "category": "magical",
     "icon": "auto_awesome",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "spell-v1"
-      ]
+      "allowedSchemas": ["spell-v1"]
     },
     "targetEndpoint": {
       "allowedSchemas": [
@@ -1124,7 +1034,7 @@
     "name": "Afflicted by",
     "inverseLabel": "Afflicts",
     "showInverse": true,
-    "category": "Magical",
+    "category": "magical",
     "icon": "sick",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -1136,9 +1046,7 @@
       ]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "condition-v1"
-      ]
+      "allowedSchemas": ["condition-v1"]
     }
   },
   {
@@ -1146,7 +1054,7 @@
     "name": "Produces",
     "inverseLabel": "Produced by",
     "showInverse": true,
-    "category": "Economic",
+    "category": "economic",
     "icon": "factory",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -1164,11 +1072,7 @@
       ]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "material-v1",
-        "wb-item-v1",
-        "technology-v1"
-      ]
+      "allowedSchemas": ["material-v1", "wb-item-v1", "technology-v1"]
     }
   },
   {
@@ -1176,22 +1080,14 @@
     "name": "Trades in",
     "inverseLabel": "Traded by",
     "showInverse": true,
-    "category": "Economic",
+    "category": "economic",
     "icon": "currency_exchange",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "organization-v1",
-        "country-v1",
-        "settlement-v1"
-      ]
+      "allowedSchemas": ["organization-v1", "country-v1", "settlement-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "wb-item-v1",
-        "material-v1",
-        "technology-v1"
-      ]
+      "allowedSchemas": ["wb-item-v1", "material-v1", "technology-v1"]
     }
   },
   {
@@ -1199,26 +1095,22 @@
     "name": "Drives",
     "inverseLabel": "Driven by",
     "showInverse": true,
-    "category": "Transport",
+    "category": "transport",
     "icon": "directions_car",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ]
+      "allowedSchemas": ["character-v1"]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "vehicle-v1"
-      ]
+      "allowedSchemas": ["vehicle-v1"]
     }
   },
   {
     "id": "participant-in",
     "name": "Participant in",
-    "inverseLabel": "Participants",
+    "inverseLabel": "Has participant",
     "showInverse": true,
-    "category": "Temporal",
+    "category": "temporal",
     "icon": "event",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -1231,11 +1123,7 @@
       ]
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "conflict-v1",
-        "event-v1",
-        "tradition-v1"
-      ]
+      "allowedSchemas": ["conflict-v1", "event-v1", "tradition-v1"]
     }
   },
   {
@@ -1243,14 +1131,11 @@
     "name": "Occurred at",
     "inverseLabel": "Site of",
     "showInverse": true,
-    "category": "Spatial",
+    "category": "spatial",
     "icon": "place",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "event-v1",
-        "conflict-v1"
-      ]
+      "allowedSchemas": ["event-v1", "conflict-v1"]
     },
     "targetEndpoint": {
       "allowedSchemas": [
@@ -1271,19 +1156,15 @@
     "name": "Mother",
     "inverseLabel": "Children",
     "showInverse": true,
-    "category": "Familial",
+    "category": "familial",
     "icon": "face_3",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ],
+      "allowedSchemas": ["character-v1"],
       "maxCount": 1
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ],
+      "allowedSchemas": ["character-v1"],
       "maxCount": null
     },
     "fieldSource": {
@@ -1296,19 +1177,15 @@
     "name": "Father",
     "inverseLabel": "Children",
     "showInverse": true,
-    "category": "Familial",
+    "category": "familial",
     "icon": "face_3",
     "isBuiltIn": false,
     "sourceEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ],
+      "allowedSchemas": ["character-v1"],
       "maxCount": 1
     },
     "targetEndpoint": {
-      "allowedSchemas": [
-        "character-v1"
-      ],
+      "allowedSchemas": ["character-v1"],
       "maxCount": null
     },
     "fieldSource": {

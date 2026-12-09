@@ -380,6 +380,59 @@ describe('RelationshipService', () => {
     });
   });
 
+  describe('isTargetFull', () => {
+    beforeEach(() => {
+      service.addCustomType({
+        category: RelationshipCategory.Familial,
+        name: 'Birth parent of',
+        inverseLabel: 'Birth child of',
+        showInverse: true,
+        sourceEndpoint: { allowedSchemas: [] },
+        targetEndpoint: { allowedSchemas: [], maxCount: 2 },
+      });
+    });
+
+    const cappedId = () =>
+      service.customTypes().find(t => t.name === 'Birth parent of')!.id;
+
+    it('is false until the target has as many links as the type allows', () => {
+      service.addRelationship('char-1', 'char-3', cappedId());
+      expect(service.isTargetFull('char-3', cappedId())).toBe(false);
+
+      service.addRelationship('char-2', 'char-3', cappedId());
+      expect(service.isTargetFull('char-3', cappedId())).toBe(true);
+      // Other targets keep their own count
+      expect(service.isTargetFull('char-1', cappedId())).toBe(false);
+    });
+
+    it('is never full for a type with no limit', () => {
+      service.addRelationship('char-1', 'char-3', 'parent');
+      service.addRelationship('char-2', 'char-3', 'parent');
+      expect(service.isTargetFull('char-3', 'parent')).toBe(false);
+      expect(service.isTargetFull('char-3', 'unknown-type')).toBe(false);
+    });
+  });
+
+  describe('relationship type categories', () => {
+    it('reads a category written in capitals as the known category', () => {
+      customTypesStore = [
+        {
+          ...MOCK_RELATIONSHIP_TYPES[0],
+          id: 'shouty',
+          category: 'FAMILIAL' as RelationshipCategory,
+        },
+      ];
+      mockSyncProvider.customRelationshipTypes$.next(customTypesStore);
+
+      expect(service.getTypeById('shouty')?.category).toBe(
+        RelationshipCategory.Familial
+      );
+      expect(service.customTypes()[0].category).toBe(
+        RelationshipCategory.Familial
+      );
+    });
+  });
+
   describe('relationship types', () => {
     it('should get type by ID', () => {
       const type = service.getTypeById('parent');

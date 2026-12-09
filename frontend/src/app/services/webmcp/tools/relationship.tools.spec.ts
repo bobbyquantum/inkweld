@@ -40,6 +40,14 @@ const MENTIONS: RelationshipTypeDefinition = {
   targetEndpoint: { allowedSchemas: [] },
 };
 
+const PARENT: RelationshipTypeDefinition = {
+  ...SIBLING,
+  id: 'parent',
+  name: 'Parent of',
+  inverseLabel: 'Child of',
+  targetEndpoint: { allowedSchemas: ['character'], maxCount: 1 },
+};
+
 describe('relationship tools', () => {
   let tools: WebMcpToolDefinition[];
   let stored: ElementRelationship[];
@@ -51,6 +59,9 @@ describe('relationship tools', () => {
         schemaId: 'character',
       }),
       element('marcus', 'Marcus', ElementType.Worldbuilding, 0, {
+        schemaId: 'character',
+      }),
+      element('tomas', 'Tomas', ElementType.Worldbuilding, 0, {
         schemaId: 'character',
       }),
       element('harrow', 'Harrow', ElementType.Worldbuilding, 0, {
@@ -69,10 +80,20 @@ describe('relationship tools', () => {
         updatedAt: '',
       },
     ];
-    const types = [SIBLING, MENTIONS];
+    const types = [SIBLING, MENTIONS, PARENT];
     service = {
       getAllTypes: vi.fn(() => types),
       getTypeById: vi.fn((id: string) => types.find(t => t.id === id)),
+      isTargetFull: vi.fn((targetId: string, typeId: string) => {
+        const max = types.find(t => t.id === typeId)?.targetEndpoint.maxCount;
+        if (!max) return false;
+        return (
+          stored.filter(
+            r =>
+              r.targetElementId === targetId && r.relationshipTypeId === typeId
+          ).length >= max
+        );
+      }),
       getAllRelationships: vi.fn(() => stored),
       getOutgoingRelationships: vi.fn((id: string) =>
         stored.filter(r => r.sourceElementId === id)
@@ -192,6 +213,27 @@ describe('relationship tools', () => {
     });
     expect(data.alreadyExisted).toBe(true);
     expect(service['addRelationship']).not.toHaveBeenCalled();
+  });
+
+  it('refuses a link the target has no room for', async () => {
+    await callTool(tools, 'create_relationship', {
+      sourceId: 'marcus',
+      targetId: 'elena',
+      typeId: 'parent',
+    });
+    const { error } = await callTool(tools, 'create_relationship', {
+      sourceId: 'tomas',
+      targetId: 'elena',
+      typeId: 'parent',
+    });
+    expect(error).toContain('already has the most "Parent of"');
+
+    const marcusFirst = await callTool(tools, 'create_relationship', {
+      sourceId: 'elena',
+      targetId: 'marcus',
+      typeId: 'parent',
+    });
+    expect(marcusFirst.error).toBeUndefined();
   });
 
   it('enforces the type constraints', async () => {

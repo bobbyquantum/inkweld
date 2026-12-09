@@ -27,6 +27,8 @@ import { UnifiedUserService } from '@services/user/unified-user.service';
 import { of } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
+import homeEn from '../../../../public/assets/i18n/en/home.json';
+import templateIndex from '../../../../public/assets/project-templates/index.json';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { ProjectServiceError } from '../../services/project/project.service';
 import { StorageUsageService } from '../../services/user/storage-usage.service';
@@ -290,6 +292,28 @@ describe('CreateProjectComponent', () => {
       expect(component.selectedTemplateId()).toBe('worldbuilding-demo');
     });
 
+    it('shows the kinds of project in the active language', () => {
+      const novel = fixture.nativeElement.querySelector(
+        '[data-testid="template-group-novel"]'
+      ) as HTMLElement;
+      // The translation, not the catalogue's own text ("Write a book")
+      expect(novel.textContent).toContain('Write a book chapter by chapter');
+    });
+
+    it("keeps a template's own text when no translation covers it", () => {
+      const custom = {
+        id: 'server-custom',
+        name: 'Custom Kind',
+        description: 'Added on a server',
+      };
+      expect(component.catalogText('groups', custom, 'name')).toBe(
+        'Custom Kind'
+      );
+      expect(component.catalogText('templates', custom, 'description')).toBe(
+        'Added on a server'
+      );
+    });
+
     it('shows a note instead of a choice when a kind has a single template', () => {
       click('template-group-script');
 
@@ -514,5 +538,28 @@ describe('CreateProjectComponent', () => {
     await component.onSubmit();
 
     expect(router.navigate).toHaveBeenCalledWith(['/']);
+  });
+});
+
+describe('template catalogue translations', () => {
+  const catalog = homeEn.createProjectPage.catalog as {
+    groups: Record<string, { name: string; description: string }>;
+    templates: Record<string, { description: string }>;
+  };
+
+  it('translates every kind of project the app ships', () => {
+    for (const group of templateIndex.groups) {
+      expect(catalog.groups[group.id]?.name, group.id).toBeTruthy();
+      expect(catalog.groups[group.id]?.description, group.id).toBeTruthy();
+    }
+  });
+
+  it('translates every template the app ships', () => {
+    for (const template of templateIndex.templates) {
+      expect(
+        catalog.templates[template.id]?.description,
+        template.id
+      ).toBeTruthy();
+    }
   });
 });

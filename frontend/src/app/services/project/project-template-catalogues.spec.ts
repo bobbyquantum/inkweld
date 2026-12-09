@@ -1,11 +1,15 @@
-import type {
-  ElementRelationship,
-  RelationshipTypeDefinition,
+import {
+  type ElementRelationship,
+  RelationshipCategory,
+  type RelationshipTypeDefinition,
 } from '@models/element-ref.model';
 import type { Generator } from '@models/generator';
 import { rollGenerator, validateGenerator } from '@utils/generator-engine';
 import { describe, expect, it } from 'vitest';
 
+import novelDemoRelationshipTypes from '../../../../public/assets/project-templates/novel-demo/relationship-types.json';
+import novelEmptyRelationshipTypes from '../../../../public/assets/project-templates/novel-empty/relationship-types.json';
+import scriptDemoRelationshipTypes from '../../../../public/assets/project-templates/script-demo/relationship-types.json';
 import ttrpgDemoRelationshipTypes from '../../../../public/assets/project-templates/ttrpg-demo/relationship-types.json';
 import ttrpgDemoSchemas from '../../../../public/assets/project-templates/ttrpg-demo/schemas.json';
 import ttrpgEmptyRelationshipTypes from '../../../../public/assets/project-templates/ttrpg-empty/relationship-types.json';
@@ -293,4 +297,45 @@ describe('shipped generators', () => {
 
     expect(bound.size).toBeGreaterThan(0);
   });
+});
+
+describe('relationship type labels in every template', () => {
+  const catalogues = {
+    'novel-empty': novelEmptyRelationshipTypes,
+    'novel-demo': novelDemoRelationshipTypes,
+    'script-demo': scriptDemoRelationshipTypes,
+    'ttrpg-empty': ttrpgEmptyRelationshipTypes,
+    'ttrpg-demo': ttrpgDemoRelationshipTypes,
+    'worldbuilding-empty': emptyRelationshipTypes,
+    'worldbuilding-demo': demoRelationshipTypes,
+  } as unknown as Record<string, RelationshipTypeDefinition[]>;
+  const categories = new Set<string>(Object.values(RelationshipCategory));
+
+  it.each(Object.entries(catalogues))(
+    '%s uses only categories the app knows',
+    (_name, types) => {
+      for (const type of types) {
+        expect(categories, type.id).toContain(type.category);
+      }
+    }
+  );
+
+  it.each(Object.entries(catalogues))(
+    '%s reads each label as "source [name] target"',
+    (_name, types) => {
+      const byId = new Map(types.map(type => [type.id, type]));
+      // A role noun alone ("Parent") reads backwards on the source's page.
+      const expectations: Record<string, [string, string]> = {
+        parent: ['Parent of', 'Child of'],
+        mentor: ['Mentor of', 'Student of'],
+        employer: ['Employer of', 'Works for'],
+      };
+      for (const [id, [name, inverse]] of Object.entries(expectations)) {
+        const type = byId.get(id);
+        if (!type) continue;
+        expect(type.name, id).toBe(name);
+        expect(type.inverseLabel, id).toBe(inverse);
+      }
+    }
+  );
 });

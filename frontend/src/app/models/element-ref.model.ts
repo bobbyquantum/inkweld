@@ -506,6 +506,34 @@ const CATEGORY_META: Record<
   },
 };
 
+const CATEGORY_VALUES = new Set<string>(Object.values(RelationshipCategory));
+
+/**
+ * A stored category as a {@link RelationshipCategory}. The built-in project
+ * templates once stored capitalised names ("Familial"), and projects made
+ * from them still hold those; anything unknown becomes Custom.
+ */
+export function normalizeRelationshipCategory(
+  category: string | null | undefined
+): RelationshipCategory {
+  const value = (category ?? '').toLowerCase();
+  return CATEGORY_VALUES.has(value)
+    ? (value as RelationshipCategory)
+    : RelationshipCategory.Custom;
+}
+
+/**
+ * A relationship type with its category normalized
+ * ({@link normalizeRelationshipCategory}); the same object when it needs no
+ * change.
+ */
+export function withNormalizedCategory(
+  type: RelationshipTypeDefinition
+): RelationshipTypeDefinition {
+  const category = normalizeRelationshipCategory(type.category);
+  return category === type.category ? type : { ...type, category };
+}
+
 /**
  * Get the default icon for a relationship category
  */

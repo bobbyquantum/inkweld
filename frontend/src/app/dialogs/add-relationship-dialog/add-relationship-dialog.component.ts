@@ -167,6 +167,15 @@ export class AddRelationshipDialogComponent implements OnInit {
         }
       }
 
+      // Leave out targets that already have as many of this type as the
+      // type allows (e.g. a character with two Parents)
+      if (
+        selectedType &&
+        this.relationshipService.isTargetFull(element.id, selectedType.id)
+      ) {
+        return false;
+      }
+
       return true;
     });
   });

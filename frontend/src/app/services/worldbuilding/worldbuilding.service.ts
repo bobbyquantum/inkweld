@@ -76,6 +76,23 @@ export interface ElementSchemaState {
 }
 
 /** Keys of the per-element `schema` Yjs map. */
+/**
+ * The key of a schema's name field: the first required, top-level text
+ * field of its first tab with fields, if any.
+ */
+export function primaryNameFieldKey(
+  schema: ElementTypeSchema
+): string | undefined {
+  const firstTab = schema.tabs.find(tab => (tab.fields?.length ?? 0) > 0);
+  const field = firstTab?.fields?.find(
+    candidate =>
+      candidate.type === 'text' &&
+      candidate.validation?.required === true &&
+      !candidate.key.includes('.')
+  );
+  return field?.key;
+}
+
 const SCHEMA_SNAPSHOT_KEY = 'snapshot';
 const SCHEMA_BASE_HASH_KEY = 'baseHash';
 const SCHEMA_BASE_ID_KEY = 'baseSchemaId';
@@ -885,6 +902,17 @@ export class WorldbuildingService {
       // Set common fields
       dataMap.set('id', element.id);
       dataMap.set('name', element.name);
+
+      // The schema's own name field (e.g. a Character's required Full Name)
+      // starts as the name given on creation. It is a one-off copy: the two
+      // can differ after an edit.
+      const nameFieldKey = schema ? primaryNameFieldKey(schema) : undefined;
+      if (nameFieldKey && nameFieldKey !== 'name' && element.name) {
+        const current = dataMap.get(nameFieldKey);
+        if (current == null || current === '') {
+          dataMap.set(nameFieldKey, element.name);
+        }
+      }
       dataMap.set('createdDate', new Date().toISOString());
       dataMap.set('lastModified', new Date().toISOString());
     });

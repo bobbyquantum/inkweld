@@ -84,10 +84,14 @@ describe('Novel template', () => {
     }
   });
 
-  it('lists the chapters inside Manuscript on the contents page', () => {
+  it('lists the chapters on the contents page', () => {
     for (const plan of plans) {
       for (const item of plan.items) {
-        if ('depth' in item) expect(item.depth, plan.name).toBe(2);
+        if (!('depth' in item)) continue;
+        // An e-book nests its chapters under Manuscript in the contents; a
+        // PDF lists them at the top level.
+        const expected = plan.format === 'EPUB' ? 2 : 1;
+        expect(item.depth, plan.name).toBe(expected);
       }
     }
   });
