@@ -20,6 +20,7 @@ async function createDemoProject(page: Page, slug: string): Promise<string> {
   await createButton.waitFor();
   await createButton.click();
   await page.getByTestId('create-new-project-menu-item').click();
+  await page.getByTestId('template-group-worldbuilding').click();
   await page.getByTestId('template-worldbuilding-demo').click();
   await page.getByRole('button', { name: /next/i }).click();
   await page.getByTestId('project-title-input').fill('Deep Link Demo');

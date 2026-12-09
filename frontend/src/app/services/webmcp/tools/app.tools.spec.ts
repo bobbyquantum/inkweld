@@ -182,7 +182,7 @@ describe('app tools', () => {
     });
     expect(createProject).toHaveBeenCalledWith(
       { title: 'My New Saga!', slug: 'my-new-saga', description: 'Epic' },
-      'worldbuilding-empty'
+      'novel-empty'
     );
     expect(activate).toHaveBeenCalledWith('alice/my-new-saga');
     expect(data.opened).toBe('alice/my-new-saga');

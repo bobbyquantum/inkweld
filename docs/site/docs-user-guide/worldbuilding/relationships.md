@@ -25,7 +25,7 @@ Relationships define meaningful connections between your story elements—family
 1. Open any worldbuilding element
 2. Open the **Relationships** section in the element navigation
 3. Click **"Add Relationship"** at the top of the section
-4. Select a relationship type (e.g., "Parent", "Sibling", "Located In")
+4. Select a relationship type (e.g., "Parent of", "Sibling", "Located in")
 5. Search and select the target element
 6. Optionally add a note
 7. Click **Add Relationship**
@@ -39,7 +39,7 @@ When you open a worldbuilding element, the Relationships section shows all conne
 ### Panel Structure
 
 - **Add Relationship** button at the top
-- **Relationship type sections** (e.g., "Parent", "Child of", "Sibling")
+- **Relationship type sections** (e.g., "Parent of", "Child of", "Sibling")
   - Each type expands/collapses independently
   - Shows count of relationships in that category
   - Lists all relationships of that type
@@ -63,7 +63,7 @@ When you create a relationship, it appears on **both** elements:
 
 **Example**: If you mark "Marcus" as the **Parent** of "Elena":
 
-- On Marcus's page, you see the outgoing relationship, labelled **Parent**.
+- On Marcus's page, you see the outgoing relationship, labelled **Parent of**.
 - On Elena's page, you see the incoming backlink, labelled **Child of**.
 
 ## Relationship Types
@@ -103,7 +103,7 @@ The editor lets you configure every aspect of a relationship type:
 
 | Field                              | Description                                                                                                                            |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| **Name**                           | Primary (outgoing) label, e.g. "Parent", "Mentor", "Located In"                                                                        |
+| **Name**                           | Primary (outgoing) label, read as "source _name_ target", e.g. "Parent of", "Mentor of", "Located in"                                  |
 | **Inverse label**                  | Backlink label shown on the target element, e.g. "Child of", "Student of"                                                              |
 | **Show inverse**                   | Toggle whether backlinks appear on the target element                                                                                  |
 | **Category**                       | Organises types for sorting — Family, Social, Professional, Location, Timeline, Ownership, Reference, or Other                         |
@@ -112,7 +112,7 @@ The editor lets you configure every aspect of a relationship type:
 | **Source — allowed element types** | Which element schemas can use this relationship as the source. Toggle "Any element type" for no restriction, or select specific types. |
 | **Source — max relationships**     | Optional cap on how many of this type a source element can have                                                                        |
 | **Target — allowed element types** | Which element schemas can be the target. Same options as source.                                                                       |
-| **Target — max relationships**     | Optional cap on the target side                                                                                                        |
+| **Target — max relationships**     | Optional cap on the target side. Once a target has that many, it is no longer offered for this type.                                   |
 
 ### Duplicating a Relationship Type
 
@@ -124,12 +124,13 @@ Click the **Delete** button on the type and confirm. Deleting a type does not re
 
 ### Common Patterns
 
-| Category  | Primary → Inverse                                                |
-| --------- | ---------------------------------------------------------------- |
-| Family    | Parent ↔ Child of, Sibling ↔ Sibling of, Spouse ↔ Spouse of      |
-| Social    | Friend ↔ Friend of, Mentor ↔ Student of, Employer ↔ Employee of  |
-| Location  | Located In ↔ Contains, Adjacent To ↔ Adjacent To                 |
-| Ownership | Owns ↔ Owned By, Member Of ↔ Has Member, Created By ↔ Creator of |
+| Category     | Primary → Inverse                                                   |
+| ------------ | ------------------------------------------------------------------- |
+| Family       | Parent of ↔ Child of, Sibling ↔ Sibling of, Spouse ↔ Spouse of      |
+| Social       | Friend ↔ Friend of, Rival ↔ Rival of, Ally ↔ Ally of                |
+| Professional | Mentor of ↔ Student of, Employer of ↔ Works for, Leader of ↔ Led by |
+| Location     | Located in ↔ Contains, Adjacent to ↔ Adjacent to                    |
+| Ownership    | Owns ↔ Owned by, Created ↔ Created by, Wields ↔ Wielded by          |
 
 ## Multiple Relationships
 

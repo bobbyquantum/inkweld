@@ -658,6 +658,109 @@ describe('WorldbuildingService', () => {
       expect(data).not.toHaveProperty('mother');
     });
 
+    it('seeds the schema name field from the element name on creation', async () => {
+      const schema: ElementTypeSchema = {
+        ...structuredClone(mockCharacterSchema),
+        id: 'character-fullname',
+      };
+      schema.tabs[0].fields.unshift({
+        key: 'fullName',
+        label: 'Full Name',
+        type: 'text',
+        validation: { required: true },
+      });
+      service.saveSchemaToLibrary(schema);
+      const element = {
+        id: 'element-fullname',
+        type: ElementType.Worldbuilding,
+        schemaId: 'character-fullname',
+        name: 'Aldric Stonehelm',
+        parentId: null,
+        order: 0,
+        level: 0,
+        expandable: false,
+        version: 1,
+        metadata: {},
+      } as unknown as Element;
+      await service.initializeWorldbuildingElement(element, 'testuser', 'fn');
+
+      const data = await service.getWorldbuildingData(
+        'element-fullname',
+        'testuser',
+        'fn'
+      );
+      expect(data?.['fullName']).toBe('Aldric Stonehelm');
+    });
+
+    it('leaves other required text fields empty', async () => {
+      const schema: ElementTypeSchema = {
+        ...structuredClone(mockCharacterSchema),
+        id: 'character-occupation',
+      };
+      schema.tabs[0].fields.push({
+        key: 'occupation',
+        label: 'Occupation',
+        type: 'text',
+        validation: { required: true },
+      });
+      service.saveSchemaToLibrary(schema);
+      const element = {
+        id: 'element-occupation',
+        type: ElementType.Worldbuilding,
+        schemaId: 'character-occupation',
+        name: 'Mara',
+        parentId: null,
+        order: 0,
+        level: 0,
+        expandable: false,
+        version: 1,
+        metadata: {},
+      } as unknown as Element;
+      await service.initializeWorldbuildingElement(element, 'testuser', 'occ');
+
+      const data = await service.getWorldbuildingData(
+        'element-occupation',
+        'testuser',
+        'occ'
+      );
+      expect(data?.['occupation']).toBe('');
+    });
+
+    it('keeps a schema default for the name field', async () => {
+      const schema: ElementTypeSchema = {
+        ...structuredClone(mockCharacterSchema),
+        id: 'character-fullname-default',
+        defaultValues: { fullName: 'Preset' },
+      };
+      schema.tabs[0].fields.unshift({
+        key: 'fullName',
+        label: 'Full Name',
+        type: 'text',
+        validation: { required: true },
+      });
+      service.saveSchemaToLibrary(schema);
+      const element = {
+        id: 'element-fullname-default',
+        type: ElementType.Worldbuilding,
+        schemaId: 'character-fullname-default',
+        name: 'Aldric',
+        parentId: null,
+        order: 0,
+        level: 0,
+        expandable: false,
+        version: 1,
+        metadata: {},
+      } as unknown as Element;
+      await service.initializeWorldbuildingElement(element, 'testuser', 'fnd');
+
+      const data = await service.getWorldbuildingData(
+        'element-fullname-default',
+        'testuser',
+        'fnd'
+      );
+      expect(data?.['fullName']).toBe('Preset');
+    });
+
     it('should retrieve full schema for element from library', async () => {
       const elementId = 'element-full-schema';
       const username = 'testuser';

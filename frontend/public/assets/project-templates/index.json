@@ -2,6 +2,12 @@
   "version": 2,
   "groups": [
     {
+      "id": "novel",
+      "name": "Novel",
+      "description": "Write a book chapter by chapter, with a synopsis, an outline, characters and places, and plans to publish it as a manuscript, e-book or paperback.",
+      "icon": "menu_book"
+    },
+    {
       "id": "worldbuilding",
       "name": "Worldbuilding",
       "description": "Characters, places and lore for a world of your own, with built-in element types and relationships.",
@@ -27,6 +33,24 @@
     }
   ],
   "templates": [
+    {
+      "id": "novel-empty",
+      "name": "Novel (Empty)",
+      "description": "A Manuscript folder for your chapters, a synopsis and outline, folders for characters, locations and research, and publishing plans for a submission manuscript, an e-book and a paperback.",
+      "icon": "menu_book",
+      "folder": "novel-empty",
+      "group": "novel",
+      "variant": "starter"
+    },
+    {
+      "id": "novel-demo",
+      "name": "Novel (Demo)",
+      "description": "The Night Ferry, a short demo novel: three chapters, a synopsis and outline, linked characters and places, and the publishing plans ready to use.",
+      "icon": "auto_stories",
+      "folder": "novel-demo",
+      "group": "novel",
+      "variant": "demo"
+    },
     {
       "id": "worldbuilding-empty",
       "name": "Worldbuilding (Empty)",

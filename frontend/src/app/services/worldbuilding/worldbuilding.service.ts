@@ -76,6 +76,26 @@ export interface ElementSchemaState {
 }
 
 /** Keys of the per-element `schema` Yjs map. */
+/** Field keys that hold an element's name, besides `name` itself. */
+const NAME_FIELD_KEYS = new Set(['fullName']);
+
+/**
+ * The key of a schema's own name field (e.g. a Character's Full Name): a
+ * top-level text field with a recognised name key, if the schema has one.
+ */
+export function primaryNameFieldKey(
+  schema: ElementTypeSchema
+): string | undefined {
+  for (const tab of schema.tabs) {
+    const field = tab.fields?.find(
+      candidate =>
+        candidate.type === 'text' && NAME_FIELD_KEYS.has(candidate.key)
+    );
+    if (field) return field.key;
+  }
+  return undefined;
+}
+
 const SCHEMA_SNAPSHOT_KEY = 'snapshot';
 const SCHEMA_BASE_HASH_KEY = 'baseHash';
 const SCHEMA_BASE_ID_KEY = 'baseSchemaId';
@@ -885,6 +905,17 @@ export class WorldbuildingService {
       // Set common fields
       dataMap.set('id', element.id);
       dataMap.set('name', element.name);
+
+      // The schema's own name field (e.g. a Character's required Full Name)
+      // starts as the name given on creation. It is a one-off copy: the two
+      // can differ after an edit.
+      const nameFieldKey = schema ? primaryNameFieldKey(schema) : undefined;
+      if (nameFieldKey && nameFieldKey !== 'name' && element.name) {
+        const current = dataMap.get(nameFieldKey);
+        if (current == null || current === '') {
+          dataMap.set(nameFieldKey, element.name);
+        }
+      }
       dataMap.set('createdDate', new Date().toISOString());
       dataMap.set('lastModified', new Date().toISOString());
     });

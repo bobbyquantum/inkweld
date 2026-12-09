@@ -231,6 +231,7 @@ test.describe('Template Worldbuilding Import', () => {
     // Project B — go via the create-project page directly (no kebab nav).
     await page.goto('/create-project');
     const templateDemo = page.getByTestId('template-worldbuilding-demo');
+    await page.getByTestId('template-group-worldbuilding').click();
     await expect(templateDemo).toBeVisible();
     await templateDemo.click();
     await page.getByRole('button', { name: /next/i }).click();

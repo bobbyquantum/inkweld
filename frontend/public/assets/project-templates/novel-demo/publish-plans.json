@@ -1,0 +1,1155 @@
+[
+  {
+    "id": "29cd6cac-dda7-5382-9ae9-2624cfcbd832",
+    "name": "Submission Manuscript",
+    "format": "PDF_SIMPLE",
+    "createdAt": "2026-12-08T00:00:00.000Z",
+    "updatedAt": "2026-12-08T00:00:00.000Z",
+    "metadata": {
+      "title": "The Night Ferry",
+      "author": "Imogen Hale",
+      "language": "en"
+    },
+    "items": [
+      {
+        "id": "dc7c56db-c311-5a63-8996-5505f0032a14",
+        "type": "frontmatter",
+        "contentType": "title-page"
+      },
+      {
+        "id": "78ea6887-adbd-5c16-a41a-11a74d05036d",
+        "type": "element",
+        "elementId": "folder-manuscript",
+        "includeChildren": true,
+        "isChapter": true
+      }
+    ],
+    "options": {
+      "chapterNumbering": "none",
+      "sceneBreakText": "#",
+      "includeWordCounts": false,
+      "includeToc": false,
+      "includeCover": false,
+      "chapterHeadingStyle": "document-name"
+    },
+    "styles": {
+      "preset": "manuscript",
+      "page": {
+        "size": "us-letter",
+        "marginTop": 1,
+        "marginBottom": 1,
+        "marginInside": 1,
+        "marginOutside": 1,
+        "pageNumbers": "numeric",
+        "runningHeader": true,
+        "columns": 1,
+        "columnGap": 0.25
+      },
+      "baseText": {
+        "font": "serifManuscript",
+        "fontSize": 12,
+        "weight": "normal",
+        "style": "normal",
+        "lineHeight": 2,
+        "align": "left",
+        "firstLineIndent": 0.5,
+        "color": "#000000"
+      },
+      "nodes": {
+        "paragraph": {
+          "text": {
+            "firstLineIndent": 0.5
+          },
+          "box": {
+            "marginTop": 0,
+            "marginBottom": 0
+          }
+        },
+        "heading1": {
+          "text": {
+            "fontSize": 22,
+            "weight": "bold",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 24,
+            "marginBottom": 12
+          }
+        },
+        "heading2": {
+          "text": {
+            "fontSize": 18,
+            "weight": "bold",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 24,
+            "marginBottom": 12
+          }
+        },
+        "heading3": {
+          "text": {
+            "fontSize": 14,
+            "weight": "semibold",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 14,
+            "marginBottom": 6
+          }
+        },
+        "heading4": {
+          "text": {
+            "fontSize": 12,
+            "weight": "semibold",
+            "style": "italic",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 12,
+            "marginBottom": 4
+          }
+        },
+        "heading5": {
+          "text": {
+            "fontSize": 11,
+            "weight": "bold",
+            "transform": "uppercase",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 4
+          }
+        },
+        "heading6": {
+          "text": {
+            "fontSize": 11,
+            "weight": "semibold",
+            "style": "italic",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 4
+          }
+        },
+        "blockquote": {
+          "text": {
+            "style": "italic",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 10,
+            "marginLeft": 24,
+            "marginRight": 24,
+            "paddingLeft": 12,
+            "borderWidth": 0
+          }
+        },
+        "codeBlock": {
+          "text": {
+            "font": "mono",
+            "fontSize": 10,
+            "firstLineIndent": 0,
+            "align": "left"
+          },
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 10,
+            "paddingTop": 8,
+            "paddingBottom": 8,
+            "paddingLeft": 12,
+            "paddingRight": 12,
+            "background": "#f5f5f5",
+            "borderRadius": 4
+          }
+        },
+        "bulletList": {
+          "box": {
+            "marginTop": 6,
+            "marginBottom": 6,
+            "marginLeft": 18
+          }
+        },
+        "orderedList": {
+          "box": {
+            "marginTop": 6,
+            "marginBottom": 6,
+            "marginLeft": 18
+          }
+        },
+        "listItem": {
+          "box": {
+            "marginTop": 2,
+            "marginBottom": 2
+          }
+        },
+        "horizontalRule": {
+          "box": {
+            "marginTop": 12,
+            "marginBottom": 12
+          }
+        },
+        "image": {
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 10
+          }
+        },
+        "figure": {
+          "box": {
+            "marginTop": 12,
+            "marginBottom": 12
+          }
+        },
+        "caption": {
+          "text": {
+            "fontSize": 9,
+            "style": "italic",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 4,
+            "marginBottom": 8
+          }
+        }
+      },
+      "marks": {
+        "bold": {
+          "weight": "bold"
+        },
+        "italic": {
+          "style": "italic"
+        },
+        "underline": {
+          "decoration": "underline"
+        },
+        "strike": {
+          "decoration": "line-through"
+        },
+        "code": {
+          "font": "mono"
+        },
+        "link": {
+          "color": "#1a5fb4",
+          "decoration": "underline"
+        },
+        "subscript": {
+          "fontSize": 9
+        },
+        "superscript": {
+          "fontSize": 9
+        }
+      },
+      "structure": {
+        "chapterTitle": {
+          "text": {
+            "fontSize": 12,
+            "weight": "normal",
+            "align": "center",
+            "firstLineIndent": 0,
+            "font": "serifManuscript",
+            "transform": "uppercase"
+          },
+          "box": {
+            "marginTop": 144,
+            "marginBottom": 48
+          },
+          "numberPrefix": {
+            "fontSize": 12,
+            "weight": "normal",
+            "transform": "uppercase",
+            "align": "center",
+            "letterSpacing": 0.15
+          },
+          "pageBreakBefore": true
+        },
+        "sceneBreak": {
+          "text": {
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 18,
+            "marginBottom": 18
+          }
+        },
+        "toc": {
+          "title": {
+            "fontSize": 20,
+            "weight": "bold",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "entry": {
+            "fontSize": 11,
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "indentPerLevel": 1.5
+        },
+        "frontmatter": {
+          "title": {
+            "fontSize": 18,
+            "weight": "bold",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "body": {
+            "fontSize": 11,
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 24,
+            "marginBottom": 24
+          }
+        },
+        "backmatter": {
+          "title": {
+            "fontSize": 18,
+            "weight": "bold",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "body": {
+            "fontSize": 11,
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 24,
+            "marginBottom": 24
+          }
+        }
+      },
+      "worldbuilding": {
+        "sectionTitle": {
+          "fontSize": 22,
+          "weight": "bold",
+          "align": "left",
+          "firstLineIndent": 0
+        },
+        "entryTitle": {
+          "fontSize": 14,
+          "weight": "bold",
+          "align": "left",
+          "firstLineIndent": 0
+        },
+        "entryBox": {
+          "marginTop": 12,
+          "marginBottom": 12,
+          "paddingTop": 8,
+          "paddingBottom": 8,
+          "paddingLeft": 12,
+          "paddingRight": 12,
+          "borderWidth": 0.5,
+          "borderColor": "#cccccc",
+          "borderRadius": 4
+        },
+        "tabHeading": {
+          "fontSize": 12,
+          "weight": "semibold",
+          "transform": "uppercase",
+          "align": "left",
+          "letterSpacing": 0.1,
+          "firstLineIndent": 0
+        },
+        "fieldLabel": {
+          "fontSize": 10,
+          "weight": "semibold",
+          "align": "left",
+          "firstLineIndent": 0,
+          "color": "#444444"
+        },
+        "fieldValue": {
+          "fontSize": 11,
+          "align": "left",
+          "firstLineIndent": 0
+        },
+        "defaultLayout": "card"
+      }
+    }
+  },
+  {
+    "id": "2e161f3d-e750-5c1b-a30e-fe1c5e735190",
+    "name": "E-book",
+    "format": "EPUB",
+    "createdAt": "2026-12-08T00:00:00.000Z",
+    "updatedAt": "2026-12-08T00:00:00.000Z",
+    "metadata": {
+      "title": "The Night Ferry",
+      "author": "Imogen Hale",
+      "language": "en"
+    },
+    "items": [
+      {
+        "id": "3dfe7743-9ada-541a-8322-9ea5610b3c08",
+        "type": "frontmatter",
+        "contentType": "title-page"
+      },
+      {
+        "id": "c867f869-6c28-5ba4-90eb-1c41ff748d44",
+        "type": "toc",
+        "title": "Contents",
+        "depth": 2,
+        "includePageNumbers": false
+      },
+      {
+        "id": "a3f981b0-1d37-547e-9259-8049896fdd38",
+        "type": "element",
+        "elementId": "folder-manuscript",
+        "includeChildren": true,
+        "isChapter": true
+      }
+    ],
+    "options": {
+      "chapterNumbering": "none",
+      "sceneBreakText": "* * *",
+      "includeWordCounts": false,
+      "includeToc": true,
+      "includeCover": true,
+      "chapterHeadingStyle": "document-name"
+    },
+    "styles": {
+      "preset": "ebook",
+      "page": {
+        "size": "us-trade",
+        "marginTop": 0.75,
+        "marginBottom": 0.75,
+        "marginInside": 0.875,
+        "marginOutside": 0.625,
+        "pageNumbers": "none",
+        "runningHeader": false,
+        "columns": 1,
+        "columnGap": 0.25
+      },
+      "baseText": {
+        "font": "serifBook",
+        "fontSize": 12,
+        "weight": "normal",
+        "style": "normal",
+        "lineHeight": 1.5,
+        "align": "justify",
+        "firstLineIndent": 1,
+        "color": "#111111"
+      },
+      "nodes": {
+        "paragraph": {
+          "text": {
+            "firstLineIndent": 1.25
+          },
+          "box": {
+            "marginTop": 0,
+            "marginBottom": 0
+          }
+        },
+        "heading1": {
+          "text": {
+            "fontSize": 22,
+            "weight": "bold",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 24,
+            "marginBottom": 12
+          }
+        },
+        "heading2": {
+          "text": {
+            "fontSize": 18,
+            "weight": "bold",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 24,
+            "marginBottom": 12
+          }
+        },
+        "heading3": {
+          "text": {
+            "fontSize": 14,
+            "weight": "semibold",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 14,
+            "marginBottom": 6
+          }
+        },
+        "heading4": {
+          "text": {
+            "fontSize": 12,
+            "weight": "semibold",
+            "style": "italic",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 12,
+            "marginBottom": 4
+          }
+        },
+        "heading5": {
+          "text": {
+            "fontSize": 11,
+            "weight": "bold",
+            "transform": "uppercase",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 4
+          }
+        },
+        "heading6": {
+          "text": {
+            "fontSize": 11,
+            "weight": "semibold",
+            "style": "italic",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 4
+          }
+        },
+        "blockquote": {
+          "text": {
+            "style": "italic",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 10,
+            "marginLeft": 24,
+            "marginRight": 24,
+            "paddingLeft": 12,
+            "borderWidth": 0
+          }
+        },
+        "codeBlock": {
+          "text": {
+            "font": "mono",
+            "fontSize": 10,
+            "firstLineIndent": 0,
+            "align": "left"
+          },
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 10,
+            "paddingTop": 8,
+            "paddingBottom": 8,
+            "paddingLeft": 12,
+            "paddingRight": 12,
+            "background": "#f5f5f5",
+            "borderRadius": 4
+          }
+        },
+        "bulletList": {
+          "box": {
+            "marginTop": 6,
+            "marginBottom": 6,
+            "marginLeft": 18
+          }
+        },
+        "orderedList": {
+          "box": {
+            "marginTop": 6,
+            "marginBottom": 6,
+            "marginLeft": 18
+          }
+        },
+        "listItem": {
+          "box": {
+            "marginTop": 2,
+            "marginBottom": 2
+          }
+        },
+        "horizontalRule": {
+          "box": {
+            "marginTop": 12,
+            "marginBottom": 12
+          }
+        },
+        "image": {
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 10
+          }
+        },
+        "figure": {
+          "box": {
+            "marginTop": 12,
+            "marginBottom": 12
+          }
+        },
+        "caption": {
+          "text": {
+            "fontSize": 9,
+            "style": "italic",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 4,
+            "marginBottom": 8
+          }
+        }
+      },
+      "marks": {
+        "bold": {
+          "weight": "bold"
+        },
+        "italic": {
+          "style": "italic"
+        },
+        "underline": {
+          "decoration": "underline"
+        },
+        "strike": {
+          "decoration": "line-through"
+        },
+        "code": {
+          "font": "mono"
+        },
+        "link": {
+          "color": "#1a5fb4",
+          "decoration": "underline"
+        },
+        "subscript": {
+          "fontSize": 9
+        },
+        "superscript": {
+          "fontSize": 9
+        }
+      },
+      "structure": {
+        "chapterTitle": {
+          "text": {
+            "fontSize": 24,
+            "weight": "bold",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 48,
+            "marginBottom": 24
+          },
+          "numberPrefix": {
+            "fontSize": 12,
+            "weight": "normal",
+            "transform": "uppercase",
+            "align": "center",
+            "letterSpacing": 0.15
+          },
+          "pageBreakBefore": true
+        },
+        "sceneBreak": {
+          "text": {
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 18,
+            "marginBottom": 18
+          }
+        },
+        "toc": {
+          "title": {
+            "fontSize": 20,
+            "weight": "bold",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "entry": {
+            "fontSize": 11,
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "indentPerLevel": 1.5
+        },
+        "frontmatter": {
+          "title": {
+            "fontSize": 18,
+            "weight": "bold",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "body": {
+            "fontSize": 11,
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 24,
+            "marginBottom": 24
+          }
+        },
+        "backmatter": {
+          "title": {
+            "fontSize": 18,
+            "weight": "bold",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "body": {
+            "fontSize": 11,
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 24,
+            "marginBottom": 24
+          }
+        }
+      },
+      "worldbuilding": {
+        "sectionTitle": {
+          "fontSize": 22,
+          "weight": "bold",
+          "align": "left",
+          "firstLineIndent": 0
+        },
+        "entryTitle": {
+          "fontSize": 14,
+          "weight": "bold",
+          "align": "left",
+          "firstLineIndent": 0
+        },
+        "entryBox": {
+          "marginTop": 12,
+          "marginBottom": 12,
+          "paddingTop": 8,
+          "paddingBottom": 8,
+          "paddingLeft": 12,
+          "paddingRight": 12,
+          "borderWidth": 0.5,
+          "borderColor": "#cccccc",
+          "borderRadius": 4
+        },
+        "tabHeading": {
+          "fontSize": 12,
+          "weight": "semibold",
+          "transform": "uppercase",
+          "align": "left",
+          "letterSpacing": 0.1,
+          "firstLineIndent": 0
+        },
+        "fieldLabel": {
+          "fontSize": 10,
+          "weight": "semibold",
+          "align": "left",
+          "firstLineIndent": 0,
+          "color": "#444444"
+        },
+        "fieldValue": {
+          "fontSize": 11,
+          "align": "left",
+          "firstLineIndent": 0
+        },
+        "defaultLayout": "card"
+      }
+    }
+  },
+  {
+    "id": "ec01a8d1-2368-5e0a-9526-2f81a0cec420",
+    "name": "Paperback",
+    "format": "PDF_SIMPLE",
+    "createdAt": "2026-12-08T00:00:00.000Z",
+    "updatedAt": "2026-12-08T00:00:00.000Z",
+    "metadata": {
+      "title": "The Night Ferry",
+      "author": "Imogen Hale",
+      "language": "en"
+    },
+    "items": [
+      {
+        "id": "687f7f35-f449-56e8-b82b-6ce04fe823bc",
+        "type": "frontmatter",
+        "contentType": "title-page"
+      },
+      {
+        "id": "bbaaf5b8-25bd-587c-9606-4e38faf2e381",
+        "type": "toc",
+        "title": "Contents",
+        "depth": 1,
+        "includePageNumbers": false
+      },
+      {
+        "id": "faf0e952-2713-563a-ae95-d231e7444c1d",
+        "type": "element",
+        "elementId": "folder-manuscript",
+        "includeChildren": true,
+        "isChapter": true
+      }
+    ],
+    "options": {
+      "chapterNumbering": "none",
+      "sceneBreakText": "* * *",
+      "includeWordCounts": false,
+      "includeToc": true,
+      "includeCover": false,
+      "chapterHeadingStyle": "document-name"
+    },
+    "styles": {
+      "preset": "paperback",
+      "page": {
+        "size": "us-trade",
+        "marginTop": 0.75,
+        "marginBottom": 0.75,
+        "marginInside": 0.875,
+        "marginOutside": 0.625,
+        "pageNumbers": "numeric",
+        "runningHeader": true,
+        "columns": 1,
+        "columnGap": 0.25
+      },
+      "baseText": {
+        "font": "serifClassic",
+        "fontSize": 11,
+        "weight": "normal",
+        "style": "normal",
+        "lineHeight": 1.4,
+        "align": "justify",
+        "firstLineIndent": 1.25,
+        "color": "#111111"
+      },
+      "nodes": {
+        "paragraph": {
+          "text": {
+            "firstLineIndent": 1.25
+          },
+          "box": {
+            "marginTop": 0,
+            "marginBottom": 0
+          }
+        },
+        "heading1": {
+          "text": {
+            "fontSize": 22,
+            "weight": "bold",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 24,
+            "marginBottom": 12
+          }
+        },
+        "heading2": {
+          "text": {
+            "fontSize": 18,
+            "weight": "bold",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 24,
+            "marginBottom": 12
+          }
+        },
+        "heading3": {
+          "text": {
+            "fontSize": 14,
+            "weight": "semibold",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 14,
+            "marginBottom": 6
+          }
+        },
+        "heading4": {
+          "text": {
+            "fontSize": 12,
+            "weight": "semibold",
+            "style": "italic",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 12,
+            "marginBottom": 4
+          }
+        },
+        "heading5": {
+          "text": {
+            "fontSize": 11,
+            "weight": "bold",
+            "transform": "uppercase",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 4
+          }
+        },
+        "heading6": {
+          "text": {
+            "fontSize": 11,
+            "weight": "semibold",
+            "style": "italic",
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 4
+          }
+        },
+        "blockquote": {
+          "text": {
+            "style": "italic",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 10,
+            "marginLeft": 24,
+            "marginRight": 24,
+            "paddingLeft": 12,
+            "borderWidth": 0
+          }
+        },
+        "codeBlock": {
+          "text": {
+            "font": "mono",
+            "fontSize": 10,
+            "firstLineIndent": 0,
+            "align": "left"
+          },
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 10,
+            "paddingTop": 8,
+            "paddingBottom": 8,
+            "paddingLeft": 12,
+            "paddingRight": 12,
+            "background": "#f5f5f5",
+            "borderRadius": 4
+          }
+        },
+        "bulletList": {
+          "box": {
+            "marginTop": 6,
+            "marginBottom": 6,
+            "marginLeft": 18
+          }
+        },
+        "orderedList": {
+          "box": {
+            "marginTop": 6,
+            "marginBottom": 6,
+            "marginLeft": 18
+          }
+        },
+        "listItem": {
+          "box": {
+            "marginTop": 2,
+            "marginBottom": 2
+          }
+        },
+        "horizontalRule": {
+          "box": {
+            "marginTop": 12,
+            "marginBottom": 12
+          }
+        },
+        "image": {
+          "box": {
+            "marginTop": 10,
+            "marginBottom": 10
+          }
+        },
+        "figure": {
+          "box": {
+            "marginTop": 12,
+            "marginBottom": 12
+          }
+        },
+        "caption": {
+          "text": {
+            "fontSize": 9,
+            "style": "italic",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 4,
+            "marginBottom": 8
+          }
+        }
+      },
+      "marks": {
+        "bold": {
+          "weight": "bold"
+        },
+        "italic": {
+          "style": "italic"
+        },
+        "underline": {
+          "decoration": "underline"
+        },
+        "strike": {
+          "decoration": "line-through"
+        },
+        "code": {
+          "font": "mono"
+        },
+        "link": {
+          "color": "#1a5fb4",
+          "decoration": "underline"
+        },
+        "subscript": {
+          "fontSize": 9
+        },
+        "superscript": {
+          "fontSize": 9
+        }
+      },
+      "structure": {
+        "chapterTitle": {
+          "text": {
+            "fontSize": 24,
+            "weight": "bold",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 48,
+            "marginBottom": 24
+          },
+          "numberPrefix": {
+            "fontSize": 12,
+            "weight": "normal",
+            "transform": "uppercase",
+            "align": "center",
+            "letterSpacing": 0.15
+          },
+          "pageBreakBefore": true
+        },
+        "sceneBreak": {
+          "text": {
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 18,
+            "marginBottom": 18
+          }
+        },
+        "toc": {
+          "title": {
+            "fontSize": 20,
+            "weight": "bold",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "entry": {
+            "fontSize": 11,
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "indentPerLevel": 1.5
+        },
+        "frontmatter": {
+          "title": {
+            "fontSize": 18,
+            "weight": "bold",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "body": {
+            "fontSize": 11,
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 24,
+            "marginBottom": 24
+          }
+        },
+        "backmatter": {
+          "title": {
+            "fontSize": 18,
+            "weight": "bold",
+            "align": "center",
+            "firstLineIndent": 0
+          },
+          "body": {
+            "fontSize": 11,
+            "align": "left",
+            "firstLineIndent": 0
+          },
+          "box": {
+            "marginTop": 24,
+            "marginBottom": 24
+          }
+        }
+      },
+      "worldbuilding": {
+        "sectionTitle": {
+          "fontSize": 22,
+          "weight": "bold",
+          "align": "left",
+          "firstLineIndent": 0
+        },
+        "entryTitle": {
+          "fontSize": 14,
+          "weight": "bold",
+          "align": "left",
+          "firstLineIndent": 0
+        },
+        "entryBox": {
+          "marginTop": 12,
+          "marginBottom": 12,
+          "paddingTop": 8,
+          "paddingBottom": 8,
+          "paddingLeft": 12,
+          "paddingRight": 12,
+          "borderWidth": 0.5,
+          "borderColor": "#cccccc",
+          "borderRadius": 4
+        },
+        "tabHeading": {
+          "fontSize": 12,
+          "weight": "semibold",
+          "transform": "uppercase",
+          "align": "left",
+          "letterSpacing": 0.1,
+          "firstLineIndent": 0
+        },
+        "fieldLabel": {
+          "fontSize": 10,
+          "weight": "semibold",
+          "align": "left",
+          "firstLineIndent": 0,
+          "color": "#444444"
+        },
+        "fieldValue": {
+          "fontSize": 11,
+          "align": "left",
+          "firstLineIndent": 0
+        },
+        "defaultLayout": "card"
+      }
+    }
+  }
+]

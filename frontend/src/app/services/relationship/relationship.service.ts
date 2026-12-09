@@ -19,6 +19,7 @@ import {
   getRelationshipLabel,
   type RelationshipTypeDefinition,
   type ResolvedRelationship,
+  withNormalizedCategory,
 } from '@models/element-ref.model';
 import { nanoid } from 'nanoid';
 
@@ -69,7 +70,7 @@ export class RelationshipService {
     // Subscribe to custom types from sync provider
     this.syncProvider.customRelationshipTypes$.subscribe(types => {
       this.ngZone.run(() => {
-        this.customTypesSignal.set(types);
+        this.customTypesSignal.set(types.map(withNormalizedCategory));
       });
     });
   }
@@ -490,16 +491,42 @@ export class RelationshipService {
    * Types come from project templates at project creation
    */
   getAllTypes(): RelationshipTypeDefinition[] {
-    return this.syncProvider.getCustomRelationshipTypes();
+    return this.syncProvider
+      .getCustomRelationshipTypes()
+      .map(withNormalizedCategory);
   }
 
   /**
    * Get a relationship type by ID from project storage
    */
   getTypeById(typeId: string): RelationshipTypeDefinition | undefined {
-    return this.syncProvider
+    const type = this.syncProvider
       .getCustomRelationshipTypes()
       .find(t => t.id === typeId);
+    return type && withNormalizedCategory(type);
+  }
+
+  /**
+   * Whether `targetElementId` already has as many incoming relationships of
+   * this type as the type's target endpoint allows (`targetEndpoint.maxCount`,
+   * e.g. a character with two Parents). A full target takes no more.
+   */
+  isTargetFull(targetElementId: string, relationshipTypeId: string): boolean {
+    const maxCount =
+      this.getTypeById(relationshipTypeId)?.targetEndpoint?.maxCount;
+    if (!maxCount || maxCount <= 0) return false;
+    // Read the signal so a computed that calls this re-runs when links
+    // change; count from the provider, which is current even before the
+    // signal catches up.
+    this.relationships();
+    const incoming = this.syncProvider
+      .getRelationships()
+      .filter(
+        r =>
+          r.targetElementId === targetElementId &&
+          r.relationshipTypeId === relationshipTypeId
+      ).length;
+    return incoming >= maxCount;
   }
 
   // ─────────────────────────────────────────────────────────────────────────

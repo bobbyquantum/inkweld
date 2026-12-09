@@ -1,0 +1,44 @@
+[
+  {
+    "id": "et-doc-chapter-1-complete",
+    "elementId": "doc-chapter-1",
+    "tagId": "complete",
+    "createdAt": "2026-12-08T00:00:00.000Z"
+  },
+  {
+    "id": "et-doc-chapter-2-needs-revision",
+    "elementId": "doc-chapter-2",
+    "tagId": "needs-revision",
+    "createdAt": "2026-12-08T00:00:00.000Z"
+  },
+  {
+    "id": "et-doc-chapter-3-draft",
+    "elementId": "doc-chapter-3",
+    "tagId": "draft",
+    "createdAt": "2026-12-08T00:00:00.000Z"
+  },
+  {
+    "id": "et-char-ada-protagonist",
+    "elementId": "char-ada",
+    "tagId": "protagonist",
+    "createdAt": "2026-12-08T00:00:00.000Z"
+  },
+  {
+    "id": "et-char-tomas-antagonist",
+    "elementId": "char-tomas",
+    "tagId": "antagonist",
+    "createdAt": "2026-12-08T00:00:00.000Z"
+  },
+  {
+    "id": "et-char-elias-supporting",
+    "elementId": "char-elias",
+    "tagId": "supporting",
+    "createdAt": "2026-12-08T00:00:00.000Z"
+  },
+  {
+    "id": "et-loc-far-landing-key-location",
+    "elementId": "loc-far-landing",
+    "tagId": "key-location",
+    "createdAt": "2026-12-08T00:00:00.000Z"
+  }
+]

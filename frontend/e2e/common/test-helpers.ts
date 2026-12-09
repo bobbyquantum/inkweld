@@ -775,6 +775,8 @@ export async function getOfflineProjects(
  */
 const TEMPLATE_GROUPS: Record<string, { group: string; single: boolean }> = {
   empty: { group: 'blank', single: true },
+  'worldbuilding-empty': { group: 'worldbuilding', single: false },
+  'worldbuilding-demo': { group: 'worldbuilding', single: false },
   'script-demo': { group: 'script', single: true },
   'ttrpg-empty': { group: 'tabletop-rpg', single: false },
   'ttrpg-demo': { group: 'tabletop-rpg', single: false },
@@ -816,7 +818,7 @@ export async function createProjectWithTwoSteps(
   if (templateId) {
     await selectProjectTemplate(page, templateId);
   }
-  // Otherwise use the default selected template (worldbuilding-empty)
+  // Otherwise use the default selected template (novel-empty)
 
   // Click Next to proceed to step 2
   const nextButton = page.getByRole('button', { name: /next/i });

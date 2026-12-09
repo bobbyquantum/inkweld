@@ -33,7 +33,15 @@ async function setupProjectWithDocuments(
     state: 'visible',
   });
 
-  await createProjectWithTwoSteps(page, projectTitle, projectSlug);
+  // Worldbuilding (Empty) starts with only a README, so the "Chapter"
+  // search below matches just the three chapters created here.
+  await createProjectWithTwoSteps(
+    page,
+    projectTitle,
+    projectSlug,
+    undefined,
+    'worldbuilding-empty'
+  );
   await page.waitForURL(new RegExp(`/demouser/${projectSlug}`));
 
   await page.waitForSelector('[data-testid="project-tree"]', {

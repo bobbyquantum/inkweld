@@ -167,6 +167,15 @@ export class AddRelationshipDialogComponent implements OnInit {
         }
       }
 
+      // Leave out targets that already have as many of this type as the
+      // type allows (e.g. a character with two Parents)
+      if (
+        selectedType &&
+        this.relationshipService.isTargetFull(element.id, selectedType.id)
+      ) {
+        return false;
+      }
+
       return true;
     });
   });
@@ -259,6 +268,13 @@ export class AddRelationshipDialogComponent implements OnInit {
     const element = this.selectedElement();
 
     if (!typeId || !element) return;
+
+    // The target may have filled up since it was picked (another device
+    // added a link): drop the choice so another target can be picked.
+    if (this.relationshipService.isTargetFull(element.id, typeId)) {
+      this.clearSelectedElement();
+      return;
+    }
 
     const result: AddRelationshipDialogResult = {
       relationshipTypeId: typeId,

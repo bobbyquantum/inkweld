@@ -808,6 +808,7 @@ test.describe('PWA Screenshots', () => {
         });
 
         // Continue to step 2: project details
+        await page.click('[data-testid="template-group-worldbuilding"]');
         await page.click('[data-testid="template-worldbuilding-demo"]');
         await page.click('[data-testid="next-button"]');
 

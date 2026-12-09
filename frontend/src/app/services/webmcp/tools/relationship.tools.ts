@@ -161,6 +161,11 @@ export function relationshipTools(
           .findRelationshipsBetween(source.id, target.id)
           .find(r => r.relationshipTypeId === type.id);
         if (exists) return { ...describe(exists), alreadyExisted: true };
+        if (relationships.isTargetFull(target.id, type.id)) {
+          throw new ToolError(
+            `"${target.name}" already has the most "${type.name}" relationships allowed (${type.targetEndpoint.maxCount}).`
+          );
+        }
         const note = args.optionalString('note');
         return describe(
           relationships.addRelationship(

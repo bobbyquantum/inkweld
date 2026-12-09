@@ -8,6 +8,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import {
   form,
   FormField,
@@ -28,6 +29,7 @@ import { UserMenuComponent } from '@components/user-menu/user-menu.component';
 import { type Project } from '@inkweld/index';
 import {
   translateSignal,
+  type Translation,
   TranslocoModule,
   TranslocoService,
 } from '@jsverse/transloco';
@@ -50,8 +52,10 @@ interface ProjectFormValue {
   description: string;
 }
 
-const DEFAULT_GROUP_ID = 'worldbuilding';
-const DEFAULT_TEMPLATE_ID = 'worldbuilding-empty';
+const NO_TRANSLATIONS: Translation = {};
+
+const DEFAULT_GROUP_ID = 'novel';
+const DEFAULT_TEMPLATE_ID = 'novel-empty';
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -108,6 +112,11 @@ export class CreateProjectComponent implements OnInit {
   /** Whether templates are loading */
   loadingTemplates = signal(true);
 
+  /** The active language's translations, flattened by key */
+  private readonly translations = toSignal(this.transloco.selectTranslation(), {
+    initialValue: NO_TRANSLATIONS,
+  });
+
   readonly model = signal<ProjectFormValue>({
     title: '',
     slug: '',
@@ -135,6 +144,23 @@ export class CreateProjectComponent implements OnInit {
   readonly baseUrl = globalThis.location.origin;
   username = '';
   readonly isSaving = signal(false);
+
+  /**
+   * A kind of project's or template's name or description in the active
+   * language. The catalogue's own English text is used for anything the
+   * translations do not cover, such as a template added on a server.
+   */
+  catalogText(
+    kind: 'groups' | 'templates',
+    item: { id: string; name: string; description: string },
+    field: 'name' | 'description'
+  ): string {
+    const value: unknown =
+      this.translations()[
+        `home.createProjectPage.catalog.${kind}.${item.id}.${field}`
+      ];
+    return typeof value === 'string' && value !== '' ? value : item[field];
+  }
 
   constructor() {
     effect(() => {

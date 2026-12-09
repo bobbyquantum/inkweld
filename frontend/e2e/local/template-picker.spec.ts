@@ -1,8 +1,8 @@
 /**
  * New project picker - Local Mode
  *
- * The picker offers one card per kind of project (Worldbuilding, Tabletop RPG,
- * Script, Blank) and, inside a kind, a choice between starting empty and
+ * The picker offers one card per kind of project (Novel, Worldbuilding,
+ * Tabletop RPG, Script, Blank) and, inside a kind, a choice between starting empty and
  * exploring a demo. These tests check that choice and that the Tabletop RPG
  * templates produce the project they promise.
  */
@@ -26,6 +26,7 @@ test.describe('New project picker', () => {
 
     await test.step('one card per kind of project', async () => {
       for (const group of [
+        'novel',
         'worldbuilding',
         'tabletop-rpg',
         'script',
@@ -33,6 +34,17 @@ test.describe('New project picker', () => {
       ]) {
         await expect(page.getByTestId(`template-group-${group}`)).toBeVisible();
       }
+    });
+
+    await test.step('Novel is the first kind offered, and selected', async () => {
+      const first = page.locator('[data-testid^="template-group-"]').first();
+      await expect(first).toHaveAttribute(
+        'data-testid',
+        'template-group-novel'
+      );
+      await expect(first.locator('input')).toBeChecked();
+      await expect(page.getByTestId('template-novel-empty')).toBeVisible();
+      await expect(page.getByTestId('template-novel-demo')).toBeVisible();
     });
 
     await test.step('a kind with a demo asks what to start with', async () => {
@@ -47,6 +59,63 @@ test.describe('New project picker', () => {
       await expect(page.getByTestId('variant-picker')).toHaveCount(0);
       await expect(page.getByTestId('template-note')).toBeVisible();
     });
+  });
+
+  test('the Novel starter sets up a manuscript and planning folders', async ({
+    localPage: page,
+  }) => {
+    await createProjectWithTwoSteps(
+      page,
+      'My Novel',
+      'my-novel',
+      'A starter novel',
+      'novel-empty'
+    );
+    await page.waitForURL(/\/testuser\/my-novel/);
+    await expect(page.getByTestId('project-tree')).toBeVisible();
+
+    for (const folder of [
+      'Manuscript',
+      'Planning',
+      'Characters',
+      'Locations',
+      'Research',
+    ]) {
+      await expect(page.getByRole('treeitem', { name: folder })).toBeVisible();
+    }
+    await openTreeFolder(page, 'Manuscript');
+    await expect(
+      page.getByRole('treeitem', { name: 'Chapter 1' })
+    ).toBeVisible();
+  });
+
+  test('the Novel demo is a short story with linked characters', async ({
+    localPage: page,
+  }) => {
+    await createProjectWithTwoSteps(
+      page,
+      'Night Ferry',
+      'night-ferry',
+      undefined,
+      'novel-demo'
+    );
+    await page.waitForURL(/\/testuser\/night-ferry/);
+    await openTreeFolder(page, 'Manuscript');
+    const chapter = page.getByRole('treeitem', {
+      name: "The Two O'Clock Passenger",
+    });
+    await expect(chapter).toBeVisible();
+    await expect(
+      page.getByRole('treeitem', { name: 'Low Water' })
+    ).toBeVisible();
+
+    await chapter.click();
+    await expect(page.locator('.ProseMirror').first()).toContainText(
+      'The bell on the landing rang'
+    );
+    await expect(
+      page.locator('.ProseMirror').first().getByText('Ada Quill')
+    ).toBeVisible();
   });
 
   test('the Tabletop RPG starter sets up folders and element types', async ({

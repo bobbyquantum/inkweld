@@ -367,7 +367,13 @@ export class MetaPanelComponent {
 
     const result =
       await this.dialogGateway.openAddRelationshipDialog(dialogData);
-    if (result) {
+    if (
+      result &&
+      !this.relationshipService.isTargetFull(
+        result.targetElementId,
+        result.relationshipTypeId
+      )
+    ) {
       // Store relationships against the bare element id so they match every
       // consumer that filters by sourceElementId (tree, fields, chart).
       this.enforceSourceMaxCount(result.relationshipTypeId);

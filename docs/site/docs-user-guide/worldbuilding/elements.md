@@ -11,7 +11,7 @@ import ThemedImage from '@site/src/components/ThemedImage';
 
 Inkweld's worldbuilding system is built around **elements**—structured entries that you create to represent anything in your story world. Characters, locations, factions, items, creatures, magic systems—they're all elements, and you define their structure using **templates**.
 
-Projects created from the **Worldbuilding (Empty)** or **Worldbuilding (Demo)** project template start with a set of built-in templates covering 29 common element types. See [Element Types](./element-types) for the full list — clone and customize them, or design your own from scratch. A project created from the **Empty Project** template has no worldbuilding templates at all, so you'll need to create your own (see [Creating a Template](#creating-a-template)) before you can add worldbuilding elements.
+Projects created from a **Novel** or **Worldbuilding** project template (empty or demo) start with a set of built-in templates covering 29 common element types. See [Element Types](./element-types) for the full list — clone and customize them, or design your own from scratch. A project created from the **Empty Project** template has no worldbuilding templates at all, so you'll need to create your own (see [Creating a Template](#creating-a-template)) before you can add worldbuilding elements.
 
 ## What Are Elements?
 

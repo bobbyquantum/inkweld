@@ -56,9 +56,11 @@
                     (change)="selectGroup(group.id)" />
                   <mat-icon class="template-icon">{{ group.icon }}</mat-icon>
                   <div class="template-info">
-                    <span class="template-name">{{ group.name }}</span>
+                    <span class="template-name">{{
+                      catalogText('groups', group, 'name')
+                    }}</span>
                     <span class="template-description">{{
-                      group.description
+                      catalogText('groups', group, 'description')
                     }}</span>
                   </div>
                   @if (selectedGroupId() === group.id) {
@@ -100,7 +102,7 @@
                         }}
                       </span>
                       <span class="variant-description">{{
-                        template.description
+                        catalogText('templates', template, 'description')
                       }}</span>
                     </label>
                   }
@@ -108,7 +110,7 @@
               </fieldset>
             } @else if (selectedTemplate(); as template) {
               <p class="variant-note" data-testid="template-note">
-                {{ template.description }}
+                {{ catalogText('templates', template, 'description') }}
               </p>
             }
           }

@@ -47,6 +47,7 @@ test.describe('Project Documents', () => {
     await createButton.click();
     await page.getByTestId('create-new-project-menu-item').click();
 
+    await page.getByTestId('template-group-worldbuilding').click();
     const demoTemplate = page.locator(
       '[data-testid="template-worldbuilding-demo"]'
     );

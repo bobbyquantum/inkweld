@@ -4,7 +4,7 @@
     "name": "Referenced in",
     "inverseLabel": "References",
     "showInverse": true,
-    "category": "Reference",
+    "category": "reference",
     "icon": "link",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -21,7 +21,7 @@
     "name": "POV character",
     "inverseLabel": "POV in scene",
     "showInverse": true,
-    "category": "Reference",
+    "category": "reference",
     "icon": "visibility",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -38,7 +38,7 @@
     "name": "Set in",
     "inverseLabel": "Setting of scene",
     "showInverse": true,
-    "category": "Reference",
+    "category": "reference",
     "icon": "location_on",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -55,7 +55,7 @@
     "name": "Uses prop",
     "inverseLabel": "Used in scene",
     "showInverse": true,
-    "category": "Reference",
+    "category": "reference",
     "icon": "inventory_2",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -72,7 +72,7 @@
     "name": "Sibling",
     "inverseLabel": "Sibling of",
     "showInverse": true,
-    "category": "Familial",
+    "category": "familial",
     "icon": "people",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -89,7 +89,7 @@
     "name": "Parent of",
     "inverseLabel": "Child of",
     "showInverse": true,
-    "category": "Familial",
+    "category": "familial",
     "icon": "family_restroom",
     "isBuiltIn": false,
     "sourceEndpoint": {
@@ -106,7 +106,7 @@
     "name": "Owns",
     "inverseLabel": "Owned by",
     "showInverse": true,
-    "category": "Ownership",
+    "category": "ownership",
     "icon": "inventory_2",
     "isBuiltIn": false,
     "sourceEndpoint": {

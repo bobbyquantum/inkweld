@@ -27,6 +27,8 @@ import { UnifiedUserService } from '@services/user/unified-user.service';
 import { of } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
+import homeEn from '../../../../public/assets/i18n/en/home.json';
+import templateIndex from '../../../../public/assets/project-templates/index.json';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { ProjectServiceError } from '../../services/project/project.service';
 import { StorageUsageService } from '../../services/user/storage-usage.service';
@@ -55,6 +57,12 @@ describe('CreateProjectComponent', () => {
   const mockCatalog = {
     groups: [
       {
+        id: 'novel',
+        name: 'Novel',
+        description: 'Write a book',
+        icon: 'menu_book',
+      },
+      {
         id: 'worldbuilding',
         name: 'Worldbuilding',
         description: 'Worlds and lore',
@@ -74,6 +82,24 @@ describe('CreateProjectComponent', () => {
       },
     ],
     templates: [
+      {
+        id: 'novel-demo',
+        name: 'Novel (Demo)',
+        description: 'The Night Ferry',
+        icon: 'auto_stories',
+        folder: 'novel-demo',
+        group: 'novel',
+        variant: 'demo',
+      },
+      {
+        id: 'novel-empty',
+        name: 'Novel (Empty)',
+        description: 'Chapters and planning',
+        icon: 'menu_book',
+        folder: 'novel-empty',
+        group: 'novel',
+        variant: 'starter',
+      },
       {
         id: 'script-demo',
         name: 'Script (Demo)',
@@ -223,17 +249,19 @@ describe('CreateProjectComponent', () => {
         '[data-testid^="template-group-"]'
       );
       expect([...cards].map(c => c.textContent)).toEqual([
+        expect.stringContaining('Novel'),
         expect.stringContaining('Worldbuilding'),
         expect.stringContaining('Tabletop RPG'),
         expect.stringContaining('Script'),
       ]);
     });
 
-    it('starts on the worldbuilding starter and lists its variants, starter first', () => {
-      expect(component.selectedTemplateId()).toBe('worldbuilding-empty');
+    it('starts on the novel starter and lists its variants, starter first', () => {
+      expect(component.selectedGroupId()).toBe('novel');
+      expect(component.selectedTemplateId()).toBe('novel-empty');
       expect(component.groupTemplates().map(t => t.id)).toEqual([
-        'worldbuilding-empty',
-        'worldbuilding-demo',
+        'novel-empty',
+        'novel-demo',
       ]);
       expect(
         fixture.nativeElement.querySelector('[data-testid="variant-picker"]')
@@ -241,6 +269,7 @@ describe('CreateProjectComponent', () => {
     });
 
     it('keeps a demo a demo when another kind of project is picked', () => {
+      click('template-group-worldbuilding');
       click('template-worldbuilding-demo');
       expect(component.selectedTemplateId()).toBe('worldbuilding-demo');
 
@@ -261,6 +290,28 @@ describe('CreateProjectComponent', () => {
       // ...and a demo then carries over to the next kind
       click('template-group-worldbuilding');
       expect(component.selectedTemplateId()).toBe('worldbuilding-demo');
+    });
+
+    it('shows the kinds of project in the active language', () => {
+      const novel = fixture.nativeElement.querySelector(
+        '[data-testid="template-group-novel"]'
+      ) as HTMLElement;
+      // The translation, not the catalogue's own text ("Write a book")
+      expect(novel.textContent).toContain('Write a book chapter by chapter');
+    });
+
+    it("keeps a template's own text when no translation covers it", () => {
+      const custom = {
+        id: 'server-custom',
+        name: 'Custom Kind',
+        description: 'Added on a server',
+      };
+      expect(component.catalogText('groups', custom, 'name')).toBe(
+        'Custom Kind'
+      );
+      expect(component.catalogText('templates', custom, 'description')).toBe(
+        'Added on a server'
+      );
     });
 
     it('shows a note instead of a choice when a kind has a single template', () => {
@@ -487,5 +538,28 @@ describe('CreateProjectComponent', () => {
     await component.onSubmit();
 
     expect(router.navigate).toHaveBeenCalledWith(['/']);
+  });
+});
+
+describe('template catalogue translations', () => {
+  const catalog = homeEn.createProjectPage.catalog as {
+    groups: Record<string, { name: string; description: string }>;
+    templates: Record<string, { description: string }>;
+  };
+
+  it('translates every kind of project the app ships', () => {
+    for (const group of templateIndex.groups) {
+      expect(catalog.groups[group.id]?.name, group.id).toBeTruthy();
+      expect(catalog.groups[group.id]?.description, group.id).toBeTruthy();
+    }
+  });
+
+  it('translates every template the app ships', () => {
+    for (const template of templateIndex.templates) {
+      expect(
+        catalog.templates[template.id]?.description,
+        template.id
+      ).toBeTruthy();
+    }
   });
 });

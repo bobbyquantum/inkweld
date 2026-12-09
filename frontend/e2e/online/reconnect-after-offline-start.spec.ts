@@ -56,6 +56,9 @@ async function createProjectAndOpenReadme(
   slug: string
 ): Promise<void> {
   await page.goto('/create-project');
+  // Worldbuilding (Empty), whose README is the readme-001 document below
+  await page.getByTestId('template-group-worldbuilding').click();
+  await page.getByTestId('template-worldbuilding-empty').click();
   await page.getByTestId('next-button').click();
   await page.getByTestId('project-title-input').fill('Offline Start');
   await page.getByTestId('project-slug-input').fill(slug);

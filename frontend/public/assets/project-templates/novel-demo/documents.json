@@ -1,0 +1,808 @@
+[
+  {
+    "elementId": "readme-novel",
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 1
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Welcome to The Night Ferry"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "This is a small demo novel to show how a writing project fits together. Read it, change it, or delete it and start your own; a new Novel project starts with the same folders, empty."
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "What's Inside"
+            }
+          ]
+        },
+        {
+          "type": "bullet_list",
+          "content": [
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Manuscript",
+                      "marks": [
+                        {
+                          "type": "strong"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": " holds the three chapters of the book, in reading order. Each chapter is tagged Complete, Needs Revision or Draft."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Planning",
+                      "marks": [
+                        {
+                          "type": "strong"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": " has the "
+                    },
+                    {
+                      "type": "text",
+                      "text": "Synopsis",
+                      "marks": [
+                        {
+                          "type": "strong"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": " and "
+                    },
+                    {
+                      "type": "text",
+                      "text": "Outline",
+                      "marks": [
+                        {
+                          "type": "strong"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": " the chapters were written from."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Characters",
+                      "marks": [
+                        {
+                          "type": "strong"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": " and "
+                    },
+                    {
+                      "type": "text",
+                      "text": "Locations",
+                      "marks": [
+                        {
+                          "type": "strong"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": " hold entries for Ada, Tomas, Elias and the two banks of the river. The chapters link to them: click a highlighted name to open its entry."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Research",
+                      "marks": [
+                        {
+                          "type": "strong"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": " has notes that are not part of the book."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Publishing"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Open Publish to export the Manuscript as a "
+            },
+            {
+              "type": "text",
+              "text": "Submission Manuscript",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " PDF, an "
+            },
+            {
+              "type": "text",
+              "text": "E-book",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " (EPUB) or a "
+            },
+            {
+              "type": "text",
+              "text": "Paperback",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " PDF. Each plan starts with a title page; the e-book and paperback add a table of contents."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "elementId": "doc-chapter-1",
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The bell on the landing rang at two minutes to two, the way it had every night that week, and "
+            },
+            {
+              "type": "elementRef",
+              "attrs": {
+                "elementId": "char-ada",
+                "elementType": "WORLDBUILDING",
+                "displayText": "Ada Quill",
+                "originalName": "Ada Quill",
+                "relationshipTypeId": "mentioned"
+              }
+            },
+            {
+              "type": "text",
+              "text": " pulled her coat tighter and went down the steps to the water."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Her grandfather had worked the night ferry for forty years. He used to say the river at "
+            },
+            {
+              "type": "elementRef",
+              "attrs": {
+                "elementId": "loc-lantern-reach",
+                "elementType": "WORLDBUILDING",
+                "displayText": "Lantern Reach",
+                "originalName": "Lantern Reach",
+                "relationshipTypeId": "mentioned"
+              }
+            },
+            {
+              "type": "text",
+              "text": " was a different animal after midnight: slower, darker, more inclined to listen. Ada had laughed at that when she was small. Now he was in bed with his lungs full of fog, and she was the one untying the rope, and she did not laugh."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The man was already waiting. Grey coat, no hat, hands folded as though he were in church. He stepped into the boat without being asked and sat in the stern, facing the far bank."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "\"Same as last night?\" she said."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "\"Same as every night,\" said "
+            },
+            {
+              "type": "elementRef",
+              "attrs": {
+                "elementId": "char-tomas",
+                "elementType": "WORLDBUILDING",
+                "displayText": "Tomas Reyne",
+                "originalName": "Tomas Reyne",
+                "relationshipTypeId": "mentioned"
+              }
+            },
+            {
+              "type": "text",
+              "text": "."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "She rowed. The lamps of the town shrank behind them until they were only a smear of yellow on the black. Halfway across, where the current pulled hardest, she felt him watching her hands."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "\"You hold the oars like he does,\" he said."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "\"You know my grandfather?\""
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "He did not answer. At "
+            },
+            {
+              "type": "elementRef",
+              "attrs": {
+                "elementId": "loc-far-landing",
+                "elementType": "WORLDBUILDING",
+                "displayText": "The Far Landing",
+                "originalName": "The Far Landing",
+                "relationshipTypeId": "mentioned"
+              }
+            },
+            {
+              "type": "text",
+              "text": " he climbed out onto the rotten jetty and pressed a coin into her palm. It was heavier than it should have been, and warm, and the face on it was not the king's."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "By the time she looked up, the jetty was empty."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "elementId": "doc-chapter-2",
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "\"Where did you get this?\" "
+            },
+            {
+              "type": "elementRef",
+              "attrs": {
+                "elementId": "char-elias",
+                "elementType": "WORLDBUILDING",
+                "displayText": "Elias Quill",
+                "originalName": "Elias Quill",
+                "relationshipTypeId": "mentioned"
+              }
+            },
+            {
+              "type": "text",
+              "text": " said."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "He had pushed himself up on his pillows when she showed him the coin, and for a moment he looked like the man she remembered, broad and certain. Then the coughing took him and he was small again."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "\"A passenger,\" Ada said. \"He goes over every night at two. He says he knows you.\""
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Her grandfather turned his face to the window. Outside, the tide had gone out and left the mud of the river shining like a road."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "\"Don't take him tomorrow,\" he said at last."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "\"Why not?\""
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "\"Because I asked you not to.\""
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "It was the only answer she got. That afternoon, looking for his good scarf, she opened the tin box on top of the wardrobe. Under a bundle of letters tied with string there were coins: dozens of them, all heavy, all warm to the touch, all with the same face that was not the king's."
+            }
+          ]
+        },
+        {
+          "type": "horizontal_rule"
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "She sat on the floor with the box in her lap until the light went. Then she put it back exactly where it had been, and at two minutes to two, when the bell rang, she went down to the water."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "elementId": "doc-chapter-3",
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "This time she did not wait at the boat when he climbed out. She tied up, counted to twenty, and followed him."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The Far Landing had been a cannery once. Now it was a row of broken sheds and a chimney with a tree growing out of the top. "
+            },
+            {
+              "type": "elementRef",
+              "attrs": {
+                "elementId": "char-tomas",
+                "elementType": "WORLDBUILDING",
+                "displayText": "Tomas Reyne",
+                "originalName": "Tomas Reyne",
+                "relationshipTypeId": "mentioned"
+              }
+            },
+            {
+              "type": "text",
+              "text": " walked between them without hurrying, and Ada kept to the shadows and tried not to breathe too loud."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "He stopped at the last shed. There was a light inside, which there should not have been, and the sound of someone humming a tune she knew, because her grandfather hummed it when he mended nets."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Draft note: who is in the shed? Decide before revising chapter 2.",
+              "marks": [
+                {
+                  "type": "em"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "elementId": "doc-synopsis",
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 1
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Synopsis"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "When her grandfather falls ill, seventeen-year-old Ada Quill takes over his night ferry across the river at Lantern Reach. Every night at two a quiet man in a grey coat crosses to the abandoned cannery on the far bank and pays her in coins no bank would take."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Her grandfather forbids her to carry him again, and Ada finds a box of the same coins hidden in his room. Following the passenger to the Far Landing, she learns the debt her grandfather made there forty years ago, and that it falls due on the night he can no longer row."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "elementId": "doc-outline",
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 1
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Outline"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Beginning"
+            }
+          ]
+        },
+        {
+          "type": "bullet_list",
+          "content": [
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Ada takes the night ferry; first crossing with Tomas; the strange coin."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Elias forbids her to take him again; the tin box of coins."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Middle"
+            }
+          ]
+        },
+        {
+          "type": "bullet_list",
+          "content": [
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Ada follows Tomas to the Far Landing; the light in the last shed."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "What Elias promised, and to whom."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "End"
+            }
+          ]
+        },
+        {
+          "type": "bullet_list",
+          "content": [
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "The last crossing: Ada rows Elias over herself."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "elementId": "doc-research-ferries",
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 1
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "River Ferries"
+            }
+          ]
+        },
+        {
+          "type": "bullet_list",
+          "content": [
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Rowing ferries crossed with the bow angled upstream, letting the current carry the boat sideways to the landing."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "A bell on the landing called the ferryman; fares were often paid on the far side."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Night crossings were dearer, and some ferries would not run after dark at all."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

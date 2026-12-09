@@ -533,7 +533,7 @@ export class PdfGeneratorService {
         if (plan.options.includeToc === false) break;
         this.beginFrontPage(ctx);
         ctx.markup += '#heading(outlined: false)[Table of Contents]\n\n';
-        ctx.markup += '#outline(title: none, indent: auto)\n\n';
+        ctx.markup += `#outline(${this.outlineArgs(item.depth)})\n\n`;
         this.endFrontPage(ctx);
         break;
 
@@ -541,6 +541,18 @@ export class PdfGeneratorService {
         await this.processWorldbuilding(item, elements, ctx);
         break;
     }
+  }
+
+  /**
+   * Typst `#outline` arguments for a contents item. A depth of 1 or more
+   * limits the listed heading levels; any other value lists them all.
+   */
+  private outlineArgs(depth: number | undefined): string {
+    const args = 'title: none, indent: auto';
+    if (typeof depth !== 'number' || !Number.isFinite(depth) || depth < 1) {
+      return args;
+    }
+    return `${args}, depth: ${Math.floor(depth)}`;
   }
 
   /**

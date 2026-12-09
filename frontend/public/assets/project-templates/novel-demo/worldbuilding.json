@@ -1,0 +1,166 @@
+[
+  {
+    "elementId": "char-ada",
+    "schemaId": "character-v1",
+    "data": {
+      "description": "A ferryman's granddaughter who takes over his night crossings when he falls ill.",
+      "fullName": "Ada Quill",
+      "age": "17",
+      "gender": "Female",
+      "occupation": "Ferry rower",
+      "summary": "Practical, stubborn and braver than she feels. Has grown up on the river and thinks she knows all its secrets.",
+      "appearance.distinguishingFeatures": "Blistered palms; her grandfather's old coat, too big in the shoulders.",
+      "personality.traits": [
+        "Stubborn",
+        "Observant",
+        "Loyal"
+      ],
+      "personality.fears": [
+        "Losing her grandfather",
+        "Deep water at night"
+      ],
+      "personality.goals": [
+        "Keep the ferry running",
+        "Find out who Tomas is"
+      ],
+      "background.birthplace": "Lantern Reach",
+      "background.family": "Raised by her grandfather, Elias Quill."
+    },
+    "appearance": {
+      "menu": {
+        "type": "gradient",
+        "mode": "manual",
+        "light": "linear-gradient(160deg, #e3d6f5 0%, #e7c0ed 55%, #e3abd0 100%)",
+        "dark": "linear-gradient(160deg, #1c112c 0%, #39193e 55%, #522342 100%)"
+      },
+      "content": {
+        "type": "gradient",
+        "mode": "manual",
+        "light": "linear-gradient(160deg, #f7f4fb 0%, #f4eaf6 55%, #f1dfeb 100%)",
+        "dark": "linear-gradient(160deg, #130d1c 0%, #231325 55%, #2e1927 100%)"
+      }
+    }
+  },
+  {
+    "elementId": "char-tomas",
+    "schemaId": "character-v1",
+    "data": {
+      "description": "The passenger who crosses at two every night and pays in strange coins.",
+      "fullName": "Tomas Reyne",
+      "age": "Unknown",
+      "gender": "Male",
+      "summary": "Courteous, patient and unsettling. Knows more about the Quill family than he should.",
+      "appearance.clothing": "A grey coat, no hat, whatever the weather.",
+      "personality.traits": [
+        "Patient",
+        "Formal",
+        "Unreadable"
+      ],
+      "notes": "Never seen to arrive at the landing; always already waiting."
+    },
+    "appearance": {
+      "menu": {
+        "type": "gradient",
+        "mode": "manual",
+        "light": "linear-gradient(160deg, #e3d6f5 0%, #e7c0ed 55%, #e3abd0 100%)",
+        "dark": "linear-gradient(160deg, #1c112c 0%, #39193e 55%, #522342 100%)"
+      },
+      "content": {
+        "type": "gradient",
+        "mode": "manual",
+        "light": "linear-gradient(160deg, #f7f4fb 0%, #f4eaf6 55%, #f1dfeb 100%)",
+        "dark": "linear-gradient(160deg, #130d1c 0%, #231325 55%, #2e1927 100%)"
+      }
+    }
+  },
+  {
+    "elementId": "char-elias",
+    "schemaId": "character-v1",
+    "data": {
+      "description": "Ada's grandfather, who rowed the night ferry for forty years.",
+      "fullName": "Elias Quill",
+      "age": "71",
+      "gender": "Male",
+      "occupation": "Ferryman (retired by illness)",
+      "summary": "Gruff, proud and keeping a secret about the far bank.",
+      "personality.fears": [
+        "That Ada will learn what he owes"
+      ],
+      "background.history": "Made a bargain at the Far Landing as a young man; has kept every coin he was paid for it."
+    },
+    "appearance": {
+      "menu": {
+        "type": "gradient",
+        "mode": "manual",
+        "light": "linear-gradient(160deg, #e3d6f5 0%, #e7c0ed 55%, #e3abd0 100%)",
+        "dark": "linear-gradient(160deg, #1c112c 0%, #39193e 55%, #522342 100%)"
+      },
+      "content": {
+        "type": "gradient",
+        "mode": "manual",
+        "light": "linear-gradient(160deg, #f7f4fb 0%, #f4eaf6 55%, #f1dfeb 100%)",
+        "dark": "linear-gradient(160deg, #130d1c 0%, #231325 55%, #2e1927 100%)"
+      }
+    }
+  },
+  {
+    "elementId": "loc-lantern-reach",
+    "schemaId": "location-v1",
+    "data": {
+      "description": "A river town of lamps, mud and old warehouses.",
+      "name": "Lantern Reach",
+      "type": "Town",
+      "climate": "Damp; river fog most nights",
+      "summary": "Where the Quills live, on the near bank. The ferry landing and its bell are at the foot of Chandler Steps.",
+      "landmarks": [
+        "The ferry landing and bell",
+        "Chandler Steps"
+      ],
+      "atmosphere": "Busy by day, very quiet after midnight."
+    },
+    "appearance": {
+      "menu": {
+        "type": "gradient",
+        "mode": "manual",
+        "light": "linear-gradient(160deg, #d6f5e6 0%, #c0ede5 55%, #abdae3 100%)",
+        "dark": "linear-gradient(160deg, #112c1f 0%, #193e37 55%, #234a52 100%)"
+      },
+      "content": {
+        "type": "gradient",
+        "mode": "manual",
+        "light": "linear-gradient(160deg, #f4fbf7 0%, #eaf6f4 55%, #dfeef1 100%)",
+        "dark": "linear-gradient(160deg, #0d1c14 0%, #132522 55%, #192b2e 100%)"
+      }
+    }
+  },
+  {
+    "elementId": "loc-far-landing",
+    "schemaId": "location-v1",
+    "data": {
+      "description": "An abandoned cannery on the far bank of the river.",
+      "name": "The Far Landing",
+      "type": "Building",
+      "summary": "A rotten jetty and a row of broken sheds. Nobody has worked there for forty years.",
+      "landmarks": [
+        "The rotten jetty",
+        "The chimney with a tree growing out of it",
+        "The last shed"
+      ],
+      "atmosphere": "Silent, except when it is not."
+    },
+    "appearance": {
+      "menu": {
+        "type": "gradient",
+        "mode": "manual",
+        "light": "linear-gradient(160deg, #d6f5e6 0%, #c0ede5 55%, #abdae3 100%)",
+        "dark": "linear-gradient(160deg, #112c1f 0%, #193e37 55%, #234a52 100%)"
+      },
+      "content": {
+        "type": "gradient",
+        "mode": "manual",
+        "light": "linear-gradient(160deg, #f4fbf7 0%, #eaf6f4 55%, #dfeef1 100%)",
+        "dark": "linear-gradient(160deg, #0d1c14 0%, #132522 55%, #192b2e 100%)"
+      }
+    }
+  }
+]
