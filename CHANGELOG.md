@@ -10,8 +10,8 @@ titles.
 
 ### Features
 
-* **mcp:** agents can read, reply to and resolve comments; delete one comment message ([#1808](https://github.com/bobbyquantum/inkweld/issues/1808)) ([e22aa0b](https://github.com/bobbyquantum/inkweld/commit/e22aa0b54b6e139699e29295180443148ff7dd0d))
-* **templates:** add Novel templates and make Novel the default ([#1811](https://github.com/bobbyquantum/inkweld/issues/1811)) ([fa79206](https://github.com/bobbyquantum/inkweld/commit/fa79206ee4de614cc04efd12febe4e4618cc5cde))
+* 🤖 **mcp:** agents can read, reply to and resolve comments; delete one comment message ([#1808](https://github.com/bobbyquantum/inkweld/issues/1808)) ([e22aa0b](https://github.com/bobbyquantum/inkweld/commit/e22aa0b54b6e139699e29295180443148ff7dd0d))
+* 🧩 **templates:** add Novel templates and make Novel the default ([#1811](https://github.com/bobbyquantum/inkweld/issues/1811)) ([fa79206](https://github.com/bobbyquantum/inkweld/commit/fa79206ee4de614cc04efd12febe4e4618cc5cde))
 
 ## [1.0.0-beta.10](https://github.com/bobbyquantum/inkweld/compare/v1.0.0-beta.9...v1.0.0-beta.10) (2026-12-02)
 
