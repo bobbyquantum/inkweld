@@ -1446,7 +1446,7 @@ export class PdfGeneratorService {
         .replaceAll('>', String.raw`\>`)
         .replaceAll('~', String.raw`\~`)
         // Headings and list items at the start of a line.
-        .replaceAll(/(^|\n)([ \t]*)([=+-])/g, '$1$2\\$3')
+        .replaceAll(/(^|\n)([ \t]*)([=+-])/g, String.raw`$1$2\$3`)
     );
   }
 
