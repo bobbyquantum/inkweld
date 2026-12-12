@@ -129,7 +129,13 @@ export function buildDavUrl(
   const segments = appPath
     .split('/')
     .filter(Boolean)
-    .map(s => encodeURIComponent(s));
+    .map(s => {
+      // URL parsing resolves dot segments, which would leave the app folder.
+      if (s === '.' || s === '..') {
+        throw new Error(`Refusing a WebDAV path with "${s}": ${appPath}`);
+      }
+      return encodeURIComponent(s);
+    });
   return `${buildDavFilesRoot(creds)}${[NEXTCLOUD_APP_FOLDER, ...segments].join('/')}`;
 }
 
