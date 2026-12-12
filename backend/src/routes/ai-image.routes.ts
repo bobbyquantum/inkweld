@@ -75,6 +75,20 @@ const PIXEL_SIZE_PATTERN = /^\d{1,5}x\d{1,5}$/;
 const RATIO_PATTERN = /^\d+(?:\.\d+)?:\d+(?:\.\d+)?$/;
 const RESOLUTION_PATTERN = /^[A-Za-z0-9]{1,16}$/;
 
+/** Largest pixel area a profile without a size list accepts. */
+const MAX_UNLISTED_PIXELS = 2048 * 2048;
+
+/**
+ * Whether a profile with no `supportedSizes` may use `size`: "auto", an
+ * aspect ratio without a resolution, or pixels up to MAX_UNLISTED_PIXELS.
+ */
+export function isUnlistedSizeAllowed(size: string): boolean {
+  if (size === 'auto' || RATIO_PATTERN.test(size)) return true;
+  if (!PIXEL_SIZE_PATTERN.test(size)) return false;
+  const [width, height] = size.split('x').map(Number);
+  return width * height <= MAX_UNLISTED_PIXELS;
+}
+
 function isImageSize(size: string): boolean {
   if (size === 'auto' || PIXEL_SIZE_PATTERN.test(size)) return true;
   const [ratio, resolution, ...rest] = size.split('@');
@@ -368,11 +382,25 @@ async function resolveProfileSettings(
       error: `Size '${size}' is not supported by this profile. Supported: ${profile.supportedSizes.join(', ')}`,
     };
   }
+  // A profile without a size list still must not let callers pick sizes or
+  // resolutions that cost far more than the admin planned for.
+  if (
+    size &&
+    !profile.supportedSizes &&
+    size !== profile.defaultSize &&
+    !isUnlistedSizeAllowed(size)
+  ) {
+    return {
+      error: `Size '${size}' is not allowed by this profile. Ask an administrator to list it in the profile's sizes.`,
+    };
+  }
 
   let quality = body.quality;
   let style = body.style;
   if (profileConfig) {
-    if (!quality && profileConfig.quality) quality = profileConfig.quality as 'standard' | 'hd';
+    // The admin's quality is a ceiling: a caller can't raise it (e.g. to
+    // "hd", the most expensive tier) by sending their own.
+    if (profileConfig.quality) quality = profileConfig.quality as 'standard' | 'hd';
     if (!style && profileConfig.style) style = profileConfig.style as 'vivid' | 'natural';
   }
 
@@ -458,7 +486,8 @@ async function recordGenerationAudit(
       prompt,
       referenceImageUrls: referenceImageUrls.length > 0 ? referenceImageUrls : undefined,
       outputImageUrls: outputImageUrls.length > 0 ? outputImageUrls : undefined,
-      creditCost: profile.creditCost,
+      // Providers honour `n`, so a request can produce several billed images.
+      creditCost: profile.creditCost * Math.max(1, outputImageUrls.length),
       status: isModerated ? 'moderated' : 'success',
       message: isModerated ? result.textContent || result.data[0]?.textContent : undefined,
     });
