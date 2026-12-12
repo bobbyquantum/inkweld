@@ -263,32 +263,38 @@ function parseAttributes(xml: string, start: number): ParsedAttrs {
       break;
     }
 
-    if (cursor >= xml.length || !ATTR_NAME_START.test(xml[cursor])) {
-      cursor++;
-      continue;
-    }
-
-    const nameStart = cursor;
-    while (cursor < xml.length && ATTR_NAME_CHAR.test(xml[cursor])) cursor++;
-    const name = xml.slice(nameStart, cursor);
-
-    const quote = xml[cursor + 1];
-    if (xml[cursor] !== '=' || (quote !== '"' && quote !== "'")) continue;
-
-    const valueStart = cursor + 2;
-    const known = unclosedFrom[quote];
-    const valueEnd = known !== undefined && known <= valueStart ? -1 : xml.indexOf(quote, valueStart);
-    if (valueEnd === -1) {
-      unclosedFrom[quote] = Math.min(known ?? valueStart, valueStart);
-      cursor = valueStart;
-      continue;
-    }
-
-    attrs[name] = decodeXmlEntities(xml.slice(valueStart, valueEnd));
-    cursor = valueEnd + 1;
+    cursor = readAttribute(xml, cursor, attrs, unclosedFrom);
   }
 
   return { attrs, cursor };
+}
+
+/** Reads one `name="value"` at `cursor` into `attrs`; returns where to resume. */
+function readAttribute(
+  xml: string,
+  cursor: number,
+  attrs: Record<string, string>,
+  unclosedFrom: Record<string, number>
+): number {
+  if (cursor >= xml.length || !ATTR_NAME_START.test(xml[cursor])) return cursor + 1;
+
+  const nameStart = cursor;
+  while (cursor < xml.length && ATTR_NAME_CHAR.test(xml[cursor])) cursor++;
+  const name = xml.slice(nameStart, cursor);
+
+  const quote = xml[cursor + 1];
+  if (xml[cursor] !== '=' || (quote !== '"' && quote !== "'")) return cursor;
+
+  const valueStart = cursor + 2;
+  const known = unclosedFrom[quote];
+  const valueEnd = known !== undefined && known <= valueStart ? -1 : xml.indexOf(quote, valueStart);
+  if (valueEnd === -1) {
+    unclosedFrom[quote] = Math.min(known ?? valueStart, valueStart);
+    return valueStart;
+  }
+
+  attrs[name] = decodeXmlEntities(xml.slice(valueStart, valueEnd));
+  return valueEnd + 1;
 }
 
 function parseKnownMarkTag(

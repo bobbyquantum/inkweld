@@ -599,7 +599,7 @@ describe('parser performance', () => {
     const started = performance.now();
     const nodes = parseXmlToYjsNodes(Y, xml);
     expect(performance.now() - started).toBeLessThan(1500);
-    expect(nodes.length).toBe(1);
+    expect(nodes).toHaveLength(1);
   });
 
   it.each([
