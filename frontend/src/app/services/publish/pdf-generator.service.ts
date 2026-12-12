@@ -1416,16 +1416,27 @@ export class PdfGeneratorService {
 
   private escapeTypst(text: string): string {
     if (!text) return '';
-    return text
-      .replaceAll('\\', String.raw`\\`)
-      .replaceAll('#', String.raw`\#`)
-      .replaceAll('$', String.raw`\$`)
-      .replaceAll('_', String.raw`\_`)
-      .replaceAll('*', String.raw`\*`)
-      .replaceAll('@', String.raw`\@`)
-      .replaceAll('[', String.raw`\[`)
-      .replaceAll(']', String.raw`\]`)
-      .replaceAll('`', String.raw`\``);
+    return (
+      text
+        .replaceAll('\\', String.raw`\\`)
+        .replaceAll('#', String.raw`\#`)
+        .replaceAll('$', String.raw`\$`)
+        .replaceAll('_', String.raw`\_`)
+        .replaceAll('*', String.raw`\*`)
+        .replaceAll('@', String.raw`\@`)
+        .replaceAll('[', String.raw`\[`)
+        .replaceAll(']', String.raw`\]`)
+        .replaceAll('`', String.raw`\``)
+        // `/` starts comments (`//`, `/*`): an unclosed `/*` could swallow
+        // later markup and let a code block's text close it and run as code.
+        .replaceAll('/', String.raw`\/`)
+        // `<label>` and `~` (no-break space) are markup too.
+        .replaceAll('<', String.raw`\<`)
+        .replaceAll('>', String.raw`\>`)
+        .replaceAll('~', String.raw`\~`)
+        // Headings and list items at the start of a line.
+        .replaceAll(/(^|\n)([ \t]*)([=+-])/g, '$1$2\\$3')
+    );
   }
 
   private toRoman(num: number): string {
