@@ -204,7 +204,7 @@ function parseText(xml: string, pos: number, marks: MarkMap): ParseResult {
 }
 
 function parseElement(Y: typeof YModule, xml: string, pos: number, marks: MarkMap): ParseResult {
-  const tagMatch = /^<([a-zA-Z_][a-zA-Z0-9_-]*)/.exec(xml.substring(pos));
+  const tagMatch = execAt(/<([a-zA-Z_][a-zA-Z0-9_-]*)/y, xml, pos);
   if (!tagMatch) {
     return parseText(xml, pos, marks);
   }
@@ -252,9 +252,7 @@ function parseAttributes(xml: string, start: number): ParsedAttrs {
       break;
     }
 
-    const attrMatch = /^([a-zA-Z_:][a-zA-Z0-9_:.-]*)=(?:"([^"]*)"|'([^']*)')/.exec(
-      xml.substring(cursor)
-    );
+    const attrMatch = execAt(/([a-zA-Z_:][a-zA-Z0-9_:.-]*)=(?:"([^"]*)"|'([^']*)')/y, xml, cursor);
     if (attrMatch) {
       attrs[attrMatch[1]] = decodeXmlEntities(attrMatch[2] ?? attrMatch[3] ?? '');
       cursor += attrMatch[0].length;
@@ -384,7 +382,7 @@ function parseChildren(
   let cursor = start;
 
   while (cursor < xml.length) {
-    if (xml.substring(cursor).toLowerCase().startsWith(closingTag)) {
+    if (xml.slice(cursor, cursor + closingTag.length).toLowerCase() === closingTag) {
       cursor += closingTag.length;
       break;
     }
@@ -396,7 +394,7 @@ function parseChildren(
       // XML into a different document tree, which could be surfaced to
       // an LLM as if it were the user's authored content. Surface the
       // failure so callers can fall back to a recovery strategy.
-      const closeMatch = /^<\/([a-zA-Z_][a-zA-Z0-9_-]*)>/.exec(xml.substring(cursor));
+      const closeMatch = execAt(/<\/([a-zA-Z_][a-zA-Z0-9_-]*)>/y, xml, cursor);
       if (closeMatch) {
         throw new Error(
           `Mismatched closing tag </${closeMatch[1]}> while inside <${rawTagName}> at offset ${cursor}`
@@ -434,3 +432,13 @@ export function parseAttrValue(value: string): unknown {
   }
   return value;
 }
+
+/**
+ * Runs a sticky regex at `pos` without copying the rest of the input.
+ * `xml.substring(pos)` on every node made parsing quadratic in input size.
+ */
+function execAt(re: RegExp, input: string, pos: number): RegExpExecArray | null {
+  re.lastIndex = pos;
+  return re.exec(input);
+}
+

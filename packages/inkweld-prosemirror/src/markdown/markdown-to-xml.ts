@@ -1089,6 +1089,9 @@ function readLink(
  * nested `[...]` and backslash escapes. Returns the index of the closing
  * `]`, or -1 if unmatched. */
 function findLinkLabelEnd(input: string, start: number): number {
+  // Without a later `]` there is no label end. Checking first keeps a run of
+  // unclosed `[` from rescanning the rest of the input at every position.
+  if (input.lastIndexOf(']') < start) return -1;
   let depth = 1;
   let i = start;
   while (i < input.length && depth > 0) {
@@ -1216,17 +1219,17 @@ type InlineHtml = InlineHtmlTag | InlineHtmlBr;
 
 function readInlineHtml(input: string, pos: number): InlineHtml | null {
   // Self-closing <br/> or <br>.
-  const br = /^<br\s*\/?>/i.exec(input.substring(pos));
+  const br = execAt(/<br\s*\/?>/iy, input, pos);
   if (br) return { kind: 'br', end: pos + br[0].length };
 
   // Recognized inline tags: u, sup, sub, span.
-  const open = /^<(u|sup|sub|span)([^>]*)>/i.exec(input.substring(pos));
+  const open = execAt(/<(u|sup|sub|span)([^>]*)>/iy, input, pos);
   if (!open) return null;
   const tagName = open[1].toLowerCase();
   const attrPart = open[2];
   const closeTag = `</${tagName}>`;
   const contentStart = pos + open[0].length;
-  const closeIdx = input.toLowerCase().indexOf(closeTag, contentStart);
+  const closeIdx = indexOfLowerCase(input, closeTag, contentStart);
   if (closeIdx === -1) return null;
   const content = input.substring(contentStart, closeIdx);
   const attrs = parseHtmlAttrs(attrPart);
@@ -1278,3 +1281,39 @@ function applyHtmlTagToMarks(outer: InlineMarks, html: InlineHtmlTag): InlineMar
   }
   return m;
 }
+
+/** Runs a sticky regex at `pos` without copying the rest of the input. */
+function execAt(re: RegExp, input: string, pos: number): RegExpExecArray | null {
+  re.lastIndex = pos;
+  return re.exec(input);
+}
+
+// The lowercased input and, per needle, the last match found in it. Lowering
+// the whole input for every inline tag, and rescanning to the end for every
+// unclosed one, made conversion quadratic.
+let lowerCacheInput: string | null = null;
+let lowerCacheValue = '';
+const nextMatchCache = new Map<string, { from: number; at: number }>();
+
+/**
+ * `input.toLowerCase().indexOf(needle, from)`, with the lowercased input and
+ * earlier results reused across calls on the same input.
+ */
+function indexOfLowerCase(input: string, needle: string, from: number): number {
+  if (input !== lowerCacheInput) {
+    lowerCacheInput = input;
+    lowerCacheValue = input.toLowerCase();
+    nextMatchCache.clear();
+  }
+  // A search from an earlier position that found its match at or after
+  // `from` (or found none) gives the same answer, since nothing matched in
+  // between.
+  const cached = nextMatchCache.get(needle);
+  if (cached && cached.from <= from && (cached.at === -1 || cached.at >= from)) {
+    return cached.at;
+  }
+  const at = lowerCacheValue.indexOf(needle, from);
+  nextMatchCache.set(needle, { from, at });
+  return at;
+}
+

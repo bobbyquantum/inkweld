@@ -592,3 +592,13 @@ describe('parseXmlToAst', () => {
     expect((ast[0] as AstElement).name).toBe('ordered_list');
   });
 });
+
+describe('parser performance', () => {
+  it('parses a long paragraph with many children in linear time', () => {
+    const xml = `<paragraph>${'<hard_break/>x'.repeat(40000)}</paragraph>`;
+    const started = performance.now();
+    const nodes = parseXmlToYjsNodes(Y, xml);
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(nodes.length).toBe(1);
+  });
+});
