@@ -1307,10 +1307,21 @@ export class PdfGeneratorService {
 
   private extractMarkedTypstText(node: ProseMirrorNode): string {
     const rawText = (node as Record<string, unknown>)['text'];
-    const baseText =
-      typeof rawText === 'string' ? this.escapeTypst(rawText) : '';
-
+    const text = typeof rawText === 'string' ? rawText : '';
     const marks = this.getMarks(node);
+
+    // Markup escapes would show literally inside a raw span, so inline code
+    // goes through #raw() with a string literal. The trailing ';' ends the
+    // embedded expression so following text can't extend the call.
+    if (marks.includes('code')) {
+      const code = text ? `#raw(${typstString(text)});` : '';
+      return this.applyTypstMarks(
+        code,
+        marks.filter(m => m !== 'code')
+      );
+    }
+
+    const baseText = this.escapeTypst(text);
     if (marks.length === 0) return baseText;
 
     return this.applyTypstMarks(baseText, marks);

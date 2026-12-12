@@ -258,6 +258,27 @@ describe('PdfGeneratorService', () => {
     });
   });
 
+  describe('inline code', () => {
+    const marked = (node: unknown): string =>
+      (
+        service as unknown as {
+          extractMarkedTypstText(n: unknown): string;
+        }
+      ).extractMarkedTypstText(node);
+
+    it('emits code as a raw string so markup escapes do not show', () => {
+      expect(marked({ text: 'a/b <x> `y` "z"', marks: ['code'] })).toBe(
+        '#raw("a/b <x> `y` \\"z\\"");'
+      );
+    });
+
+    it('keeps other marks around inline code', () => {
+      expect(marked({ text: 'x*y', marks: ['code', 'bold'] })).toBe(
+        '*#raw("x*y");*'
+      );
+    });
+  });
+
   describe('progress$', () => {
     it('should emit initial idle state', () => {
       let progress: PdfProgress | undefined;
