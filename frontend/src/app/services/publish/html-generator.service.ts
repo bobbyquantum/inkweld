@@ -9,6 +9,7 @@ import { type BackgroundSetting } from '@models/element-appearance';
 import {
   createDefaultPublishStyles,
   type PublishStyles,
+  type WorldbuildingLayout,
 } from '@models/publish-style';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import { trimHyphens } from '@utils/string-utils';
@@ -701,7 +702,10 @@ export class HtmlGeneratorService {
     background: { css: string; isImage: boolean } | null
   ): string {
     const esc = (v: string): string => this.escapeHtml(v);
-    const classes = ['ink-wb-entry', `ink-wb-layout-${entry.layout}`];
+    const classes = [
+      'ink-wb-entry',
+      `ink-wb-layout-${safeWorldbuildingLayout(entry.layout)}`,
+    ];
     if (entry.schemaId) {
       classes.push(`ink-wb-schema-${this.cssSafe(entry.schemaId)}`);
     }
@@ -1587,7 +1591,7 @@ export class HtmlGeneratorService {
         ? `<div class="ink-columns">\n${content}\n</div>`
         : content;
     return `<!DOCTYPE html>
-<html lang="${metadata.language || 'en'}">
+<html lang="${this.escapeHtml(metadata.language || 'en')}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -1595,7 +1599,7 @@ export class HtmlGeneratorService {
   <meta name="author" content="${this.escapeHtml(metadata.author)}">
   ${metadata.description ? `<meta name="description" content="${this.escapeHtml(metadata.description)}">` : ''}
   <style>
-${stylesheet}
+${escapeStyleElementText(stylesheet)}
   </style>
 </head>
 <body>
@@ -1817,4 +1821,30 @@ ${body}
 function fieldSpanOf(f: RenderedWorldbuildingField): number {
   const n = Number(f.span);
   return Number.isInteger(n) && n >= 1 && n <= 12 ? n : 12;
+}
+
+const WORLDBUILDING_LAYOUTS: readonly WorldbuildingLayout[] = [
+  'card',
+  'compact',
+  'detail',
+  'appendix',
+];
+
+/**
+ * The layout as one of the known values. Plans come from collaborator-editable
+ * project data, so an unknown value must not reach the class attribute.
+ */
+export function safeWorldbuildingLayout(layout: unknown): WorldbuildingLayout {
+  return WORLDBUILDING_LAYOUTS.includes(layout as WorldbuildingLayout)
+    ? (layout as WorldbuildingLayout)
+    : 'card';
+}
+
+/**
+ * Makes CSS safe to place inside a `<style>` element. Escaping every `<` as
+ * the CSS escape `\3c ` means no value from the plan can close the element
+ * and start markup, and it reads back as `<` inside CSS strings and urls.
+ */
+export function escapeStyleElementText(css: string): string {
+  return css.replaceAll('<', String.raw`\3c `);
 }

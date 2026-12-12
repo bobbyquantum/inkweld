@@ -22,9 +22,11 @@ import { LocalStorageService } from '../local/local-storage.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import {
+  escapeStyleElementText,
   HtmlGeneratorService,
   HtmlPhase,
   type HtmlProgress,
+  safeWorldbuildingLayout,
   sanitizeCssColor,
 } from './html-generator.service';
 
@@ -208,6 +210,20 @@ describe('HtmlGeneratorService', () => {
   });
 
   describe('generateHtml', () => {
+    it('escapes the plan language in the html element', async () => {
+      const plan: PublishPlan = {
+        ...mockPlan,
+        metadata: {
+          ...mockPlan.metadata,
+          language: 'en"><script>alert(1)</script><x a="',
+        },
+      };
+      const result = await service.generateHtml(plan);
+      const text = await result.file!.text();
+      expect(text).not.toContain('<script>alert(1)');
+      expect(text).toContain('<html lang="en&quot;&gt;');
+    });
+
     it('should generate HTML with empty plan', async () => {
       const result = await service.generateHtml(mockPlan);
 
@@ -2180,5 +2196,19 @@ describe('HtmlGeneratorService', () => {
       expect(sanitizeCssColor(42)).toBeNull();
       expect(sanitizeCssColor(null)).toBeNull();
     });
+  });
+});
+
+describe('untrusted publish plan values', () => {
+  it('falls back to the card layout for unknown layouts', () => {
+    expect(safeWorldbuildingLayout('compact')).toBe('compact');
+    expect(safeWorldbuildingLayout('card" onfocus="x')).toBe('card');
+    expect(safeWorldbuildingLayout(undefined)).toBe('card');
+  });
+
+  it('keeps CSS from closing the style element', () => {
+    const css = escapeStyleElementText('a{color:red}</style><script>');
+    expect(css).not.toContain('<');
+    expect(css).toBe(String.raw`a{color:red}\3c /style>\3c script>`);
   });
 });

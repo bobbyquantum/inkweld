@@ -1,10 +1,14 @@
 import { inject, Injectable } from '@angular/core';
 import {
   type DocNodeKey,
+  type FontStyle,
   type MarkKey,
   PUBLISH_FONT_TOKENS,
   type PublishStyles,
+  type TextAlign,
+  type TextDecoration,
   type TextStyle,
+  type TextTransform,
 } from '@models/publish-style';
 
 import {
@@ -161,9 +165,9 @@ img { max-width: 100%; height: auto; }
       : '  max-width: 800px;\n  margin: 0 auto;\n  padding: 2rem;\n';
     return `body {
   font-family: ${fontStack};
-  font-size: ${base.text.fontSize ?? 11}pt;
-  line-height: ${base.text.lineHeight ?? 1.45};
-  color: ${base.text.color ?? '#111'};
+  font-size: ${cssNumber(base.text.fontSize) ?? 11}pt;
+  line-height: ${cssNumber(base.text.lineHeight) ?? 1.45};
+  color: ${cssColor(base.text.color) ?? '#111'};
 ${indent}}`;
   }
 
@@ -348,22 +352,77 @@ function textStyleFromWorldbuildingSection(
  */
 function textStyleDecls(s: TextStyle, opts: { epub: boolean }): string[] {
   const out: string[] = [];
+  const fontSize = cssNumber(s.fontSize);
+  const lineHeight = cssNumber(s.lineHeight);
+  const letterSpacing = cssNumber(s.letterSpacing);
+  const indent = cssNumber(s.firstLineIndent);
+  const fontStyle = oneOf(s.style, FONT_STYLES);
+  const align = oneOf(s.align, TEXT_ALIGNS);
+  const transform = oneOf(s.transform, TEXT_TRANSFORMS);
+  const decoration = oneOf(s.decoration, TEXT_DECORATIONS);
+  const color = cssColor(s.color);
   if (s.font) out.push(`font-family: ${fontFamilyForToken(s.font)};`);
-  if (s.fontSize !== undefined) out.push(`font-size: ${s.fontSize}pt;`);
+  if (fontSize !== undefined) out.push(`font-size: ${fontSize}pt;`);
   if (s.weight) out.push(`font-weight: ${cssWeight(s.weight)};`);
-  if (s.style) out.push(`font-style: ${s.style};`);
-  if (s.lineHeight !== undefined) out.push(`line-height: ${s.lineHeight};`);
-  if (s.letterSpacing !== undefined)
-    out.push(`letter-spacing: ${s.letterSpacing}em;`);
-  if (s.align) out.push(`text-align: ${s.align};`);
-  if (s.transform) out.push(`text-transform: ${s.transform};`);
-  if (s.decoration) out.push(`text-decoration: ${s.decoration};`);
-  if (s.color) out.push(`color: ${s.color};`);
-  if (s.firstLineIndent !== undefined && !opts.epub)
-    out.push(`text-indent: ${s.firstLineIndent}em;`);
-  if (s.firstLineIndent !== undefined && opts.epub)
-    out.push(`text-indent: ${s.firstLineIndent}em;`);
+  if (fontStyle) out.push(`font-style: ${fontStyle};`);
+  if (lineHeight !== undefined) out.push(`line-height: ${lineHeight};`);
+  if (letterSpacing !== undefined)
+    out.push(`letter-spacing: ${letterSpacing}em;`);
+  if (align) out.push(`text-align: ${align};`);
+  if (transform) out.push(`text-transform: ${transform};`);
+  if (decoration) out.push(`text-decoration: ${decoration};`);
+  if (color) out.push(`color: ${color};`);
+  if (indent !== undefined && !opts.epub) out.push(`text-indent: ${indent}em;`);
+  if (indent !== undefined && opts.epub) out.push(`text-indent: ${indent}em;`);
   return out;
+}
+
+// Publish plans are collaborator-editable project data, so every value that
+// reaches the stylesheet is checked against its type here.
+const FONT_STYLES: readonly FontStyle[] = ['normal', 'italic'];
+const TEXT_ALIGNS: readonly TextAlign[] = [
+  'left',
+  'right',
+  'center',
+  'justify',
+];
+const TEXT_TRANSFORMS: readonly TextTransform[] = [
+  'none',
+  'uppercase',
+  'lowercase',
+  'capitalize',
+];
+const TEXT_DECORATIONS: readonly TextDecoration[] = [
+  'none',
+  'underline',
+  'line-through',
+];
+
+/** The value if it is one of `allowed`, otherwise undefined. */
+function oneOf<T extends string>(
+  value: unknown,
+  allowed: readonly T[]
+): T | undefined {
+  return allowed.includes(value as T) ? (value as T) : undefined;
+}
+
+/** A finite number, otherwise undefined. */
+export function cssNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+/**
+ * A colour safe to emit into CSS: a hex colour, a colour name, or an
+ * rgb()/hsl() function with numeric arguments. Anything else is dropped.
+ */
+export function cssColor(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const v = value.trim();
+  return /^(?:#[0-9a-f]{3,8}|[a-z]+|(?:rgb|hsl)a?\([0-9.,%\s/]+\))$/i.test(v)
+    ? v
+    : undefined;
 }
 
 /** A hex colour safe to emit into CSS, or null. */
@@ -378,24 +437,26 @@ function boxStyleDecls(
   opts: { epub: boolean }
 ): string[] {
   const out: string[] = [];
-  if (b.marginTop !== undefined) out.push(`margin-top: ${b.marginTop}pt;`);
-  if (b.marginBottom !== undefined)
-    out.push(`margin-bottom: ${b.marginBottom}pt;`);
-  if (b.marginLeft !== undefined) out.push(`margin-left: ${b.marginLeft}pt;`);
-  if (b.marginRight !== undefined)
-    out.push(`margin-right: ${b.marginRight}pt;`);
-  if (b.paddingTop !== undefined) out.push(`padding-top: ${b.paddingTop}pt;`);
-  if (b.paddingBottom !== undefined)
-    out.push(`padding-bottom: ${b.paddingBottom}pt;`);
-  if (b.paddingLeft !== undefined)
-    out.push(`padding-left: ${b.paddingLeft}pt;`);
-  if (b.paddingRight !== undefined)
-    out.push(`padding-right: ${b.paddingRight}pt;`);
-  if (b.background) out.push(`background: ${b.background};`);
-  if (b.borderWidth !== undefined && b.borderWidth > 0)
-    out.push(`border: ${b.borderWidth}pt solid ${b.borderColor ?? '#888'};`);
-  if (b.borderRadius !== undefined && !opts.epub)
-    out.push(`border-radius: ${b.borderRadius}pt;`);
+  const pt = (prop: string, value: unknown): void => {
+    const n = cssNumber(value);
+    if (n !== undefined) out.push(`${prop}: ${n}pt;`);
+  };
+  pt('margin-top', b.marginTop);
+  pt('margin-bottom', b.marginBottom);
+  pt('margin-left', b.marginLeft);
+  pt('margin-right', b.marginRight);
+  pt('padding-top', b.paddingTop);
+  pt('padding-bottom', b.paddingBottom);
+  pt('padding-left', b.paddingLeft);
+  pt('padding-right', b.paddingRight);
+  const background = cssColor(b.background);
+  if (background) out.push(`background: ${background};`);
+  const borderWidth = cssNumber(b.borderWidth);
+  if (borderWidth !== undefined && borderWidth > 0)
+    out.push(
+      `border: ${borderWidth}pt solid ${cssColor(b.borderColor) ?? '#888'};`
+    );
+  if (!opts.epub) pt('border-radius', b.borderRadius);
   return out;
 }
 
