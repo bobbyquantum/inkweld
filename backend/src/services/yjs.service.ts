@@ -423,9 +423,12 @@ export class YjsService {
 
     // Load existing state from persistence for THIS specific document
     try {
-      const persistedState = await persistence.getYDoc(documentId);
+      // y-leveldb catches its own errors and resolves null, so a failed
+      // read looks like an empty document. Serving that would show clients
+      // a blank document; fail the load instead so it can be retried.
+      const persistedState = await readPersisted(persistence, documentId);
 
-      if (persistedState?.store?.clients.size > 0) {
+      if (persistedState.store.clients.size > 0) {
         // Apply persisted state to the document
         const stateVector = Y.encodeStateVector(ydoc);
         const diff = Y.encodeStateAsUpdate(persistedState, stateVector);
@@ -449,7 +452,7 @@ export class YjsService {
         try {
           const currentPersistence = this.persistences.get(projectKey);
           if (currentPersistence) {
-            await currentPersistence.storeUpdate(documentId, update);
+            await writePersisted(currentPersistence, documentId, update);
             const prevFailures = this.persistFailures.get(documentId);
             if (prevFailures) {
               yjsLog.info(
@@ -494,6 +497,7 @@ export class YjsService {
       });
     } catch (error) {
       yjsLog.error('Error loading persisted state', error);
+      throw error;
     }
   }
 
@@ -1168,9 +1172,11 @@ export class YjsService {
     from: string,
     to: string
   ): Promise<void> {
-    const doc = await persistence.getYDoc(from);
+    // Both calls throw on a LevelDB error, so a failed copy stops the
+    // rename before the source is cleared.
+    const doc = await readPersisted(persistence, from);
     try {
-      await persistence.storeUpdate(to, Y.encodeStateAsUpdate(doc));
+      await writePersisted(persistence, to, Y.encodeStateAsUpdate(doc));
     } finally {
       doc.destroy();
     }
@@ -1244,3 +1250,26 @@ export const yjsService = new YjsService();
 onSessionsRevoked((userId) => {
   yjsService.closeUserSockets(userId);
 });
+
+/**
+ * `persistence.getYDoc`, but throwing on a LevelDB error. y-leveldb logs the
+ * error and resolves null, which callers would otherwise read as an empty
+ * document.
+ */
+async function readPersisted(persistence: LeveldbPersistence, docName: string): Promise<Y.Doc> {
+  const doc = (await persistence.getYDoc(docName)) as Y.Doc | null;
+  if (!doc) throw new Error(`LevelDB read failed for ${docName}`);
+  return doc;
+}
+
+/** `persistence.storeUpdate`, but throwing on a LevelDB error (see above). */
+async function writePersisted(
+  persistence: LeveldbPersistence,
+  docName: string,
+  update: Uint8Array
+): Promise<void> {
+  const clock = (await persistence.storeUpdate(docName, update)) as number | null;
+  if (clock === null || clock === undefined) {
+    throw new Error(`LevelDB write failed for ${docName}`);
+  }
+}
