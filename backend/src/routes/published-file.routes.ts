@@ -92,16 +92,19 @@ publishedFileRoutes.openapi(listPublishedFilesRoute, async (c) => {
     throw new NotFoundError('Project not found');
   }
 
-  // For now, only owner can see published files
-  if (project.userId !== user?.id && !c.get('publicProjectRead')) {
+  // Only the owner sees every published file. Readers of a public project
+  // see only the files the owner shared with "Anyone".
+  const isOwner = !!user && project.userId === user.id;
+  if (!isOwner && !c.get('publicProjectRead')) {
     throw new ForbiddenError();
   }
 
-  const files = await db
+  const allFiles = await db
     .select()
     .from(publishedFiles)
     .where(eq(publishedFiles.projectId, project.id))
     .orderBy(desc(publishedFiles.createdAt));
+  const files = isOwner ? allFiles : allFiles.filter((f) => isPublicListing(f.sharePermission));
 
   return c.json(
     files.map((f) => ({
@@ -129,6 +132,14 @@ publishedFileRoutes.openapi(listPublishedFilesRoute, async (c) => {
     200
   );
 });
+
+/**
+ * Whether readers of a public project may see a published file. "Anyone with
+ * link" files stay unlisted: only their share link opens them.
+ */
+function isPublicListing(permission: string): boolean {
+  return permission === 'public';
+}
 
 // ============================================
 // CREATE PUBLISHED FILE (UPLOAD)
@@ -357,7 +368,8 @@ publishedFileRoutes.openapi(getPublishedFileRoute, async (c) => {
     throw new NotFoundError('Project not found');
   }
 
-  if (project.userId !== user?.id && !c.get('publicProjectRead')) {
+  const isOwner = !!user && project.userId === user.id;
+  if (!isOwner && !c.get('publicProjectRead')) {
     throw new ForbiddenError();
   }
 
@@ -367,7 +379,9 @@ publishedFileRoutes.openapi(getPublishedFileRoute, async (c) => {
     .from(publishedFiles)
     .where(and(eq(publishedFiles.id, fileId), eq(publishedFiles.projectId, project.id)));
 
-  if (!file) {
+  // Public readers get a 404 for files that aren't shared with "Anyone", so
+  // they can't tell a private file from a missing one.
+  if (!file || (!isOwner && !isPublicListing(file.sharePermission))) {
     throw new NotFoundError('File not found');
   }
 
