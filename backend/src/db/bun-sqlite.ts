@@ -95,9 +95,10 @@ async function runMigrations(database: BunDatabaseInstance): Promise<void> {
  * - E2E testing (pre-configured admin user)
  *
  * Only creates the user if DEFAULT_ADMIN_USERNAME and DEFAULT_ADMIN_PASSWORD are set.
- * If the user already exists, it ensures they have admin privileges.
+ * If the user already exists and its password still matches, it ensures they
+ * have admin privileges.
  */
-async function seedDefaultAdmin(database: BunDatabaseInstance): Promise<void> {
+export async function seedDefaultAdmin(database: BunDatabaseInstance): Promise<void> {
   if (!config.defaultAdmin.enabled) {
     return;
   }
@@ -118,13 +119,23 @@ async function seedDefaultAdmin(database: BunDatabaseInstance): Promise<void> {
     const existingUser = await userService.findByUsername(database, username);
 
     if (existingUser) {
-      // Ensure existing user is admin, approved, and enabled
-      if (!existingUser.isAdmin || !existingUser.approved || !existingUser.enabled) {
-        await userService.setUserAdmin(database, existingUser.id, true);
-        await userService.approveUser(database, existingUser.id);
-        await userService.setUserEnabled(database, existingUser.id, true);
-        dbLogger.info(`Updated existing user "${username}" to admin status`);
+      if (existingUser.isAdmin && existingUser.approved && existingUser.enabled) {
+        return;
       }
+      // Only restore the account this seeder made: one whose password is still
+      // DEFAULT_ADMIN_PASSWORD. Someone who registered the name after the
+      // seeded account was deleted or renamed must not be made admin.
+      if (!(await userService.validatePassword(existingUser, password))) {
+        dbLogger.warn(
+          `Not promoting existing user "${username}": its password does not match DEFAULT_ADMIN_PASSWORD. ` +
+            'Remove DEFAULT_ADMIN_USERNAME/DEFAULT_ADMIN_PASSWORD if this account is not the default admin.'
+        );
+        return;
+      }
+      await userService.setUserAdmin(database, existingUser.id, true);
+      await userService.approveUser(database, existingUser.id);
+      await userService.setUserEnabled(database, existingUser.id, true);
+      dbLogger.info(`Updated existing user "${username}" to admin status`);
     } else {
       // Create new admin user
       const newUser = await userService.create(
