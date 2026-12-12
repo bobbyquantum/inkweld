@@ -241,9 +241,20 @@ interface ParsedAttrs {
   cursor: number;
 }
 
+const ATTR_NAME_START = /[a-zA-Z_:]/;
+const ATTR_NAME_CHAR = /[a-zA-Z0-9_:.-]/;
+
+/**
+ * Scans attributes by hand rather than with a backtracking regex. On a
+ * malformed attribute the cursor skips the whole name it just read, and a
+ * missing closing quote is remembered, so no stretch of input is rescanned.
+ */
 function parseAttributes(xml: string, start: number): ParsedAttrs {
   const attrs: Record<string, string> = {};
   let cursor = start;
+  // Once a quote char has no closing match after some position, it has none
+  // after any later position either.
+  const unclosedFrom: Record<string, number> = {};
 
   while (cursor < xml.length) {
     while (cursor < xml.length && /\s/.test(xml[cursor])) cursor++;
@@ -252,13 +263,29 @@ function parseAttributes(xml: string, start: number): ParsedAttrs {
       break;
     }
 
-    const attrMatch = execAt(/([a-zA-Z_:][a-zA-Z0-9_:.-]*)=(?:"([^"]*)"|'([^']*)')/y, xml, cursor);
-    if (attrMatch) {
-      attrs[attrMatch[1]] = decodeXmlEntities(attrMatch[2] ?? attrMatch[3] ?? '');
-      cursor += attrMatch[0].length;
-    } else {
+    if (cursor >= xml.length || !ATTR_NAME_START.test(xml[cursor])) {
       cursor++;
+      continue;
     }
+
+    const nameStart = cursor;
+    while (cursor < xml.length && ATTR_NAME_CHAR.test(xml[cursor])) cursor++;
+    const name = xml.slice(nameStart, cursor);
+
+    const quote = xml[cursor + 1];
+    if (xml[cursor] !== '=' || (quote !== '"' && quote !== "'")) continue;
+
+    const valueStart = cursor + 2;
+    const known = unclosedFrom[quote];
+    const valueEnd = known !== undefined && known <= valueStart ? -1 : xml.indexOf(quote, valueStart);
+    if (valueEnd === -1) {
+      unclosedFrom[quote] = Math.min(known ?? valueStart, valueStart);
+      cursor = valueStart;
+      continue;
+    }
+
+    attrs[name] = decodeXmlEntities(xml.slice(valueStart, valueEnd));
+    cursor = valueEnd + 1;
   }
 
   return { attrs, cursor };

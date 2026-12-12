@@ -601,4 +601,14 @@ describe('parser performance', () => {
     expect(performance.now() - started).toBeLessThan(1500);
     expect(nodes.length).toBe(1);
   });
+
+  it.each([
+    ['a long attribute name with no value', ':'.repeat(200000)],
+    ['many unclosed quoted values', 'a="'.repeat(20000)],
+  ])('parses %s in linear time', (_label, junk) => {
+    const xml = `<paragraph ${junk} id="p1">x</paragraph>`;
+    const started = performance.now();
+    parseXmlToYjsNodes(Y, xml);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
 });
