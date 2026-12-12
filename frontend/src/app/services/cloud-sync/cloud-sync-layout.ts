@@ -20,8 +20,21 @@
 export const CLOUD_PROJECTS_ROOT = '/projects';
 export const YJS_EXTENSION = '.yjs';
 
+/**
+ * Returns `value` if it is safe as one path segment, otherwise throws. Ids
+ * come from project data and imported archives, so a crafted id such as
+ * `../../Documents/x` must not reach a remote path: on Nextcloud it would
+ * write outside the app folder with the user's app password.
+ */
+export function safePathSegment(value: string): string {
+  if (!value || value === '.' || value === '..' || /[/\\\0]/.test(value)) {
+    throw new Error(`Unsafe cloud sync path segment: ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
 export function projectFolder(username: string, slug: string): string {
-  return `${CLOUD_PROJECTS_ROOT}/${username}/${slug}`;
+  return `${CLOUD_PROJECTS_ROOT}/${safePathSegment(username)}/${safePathSegment(slug)}`;
 }
 
 export function projectJsonPath(username: string, slug: string): string {
@@ -46,7 +59,7 @@ export function documentPath(
   slug: string,
   elementId: string
 ): string {
-  return `${projectFolder(username, slug)}/documents/${elementId}${YJS_EXTENSION}`;
+  return `${projectFolder(username, slug)}/documents/${safePathSegment(elementId)}${YJS_EXTENSION}`;
 }
 
 export function worldbuildingPath(
@@ -54,7 +67,7 @@ export function worldbuildingPath(
   slug: string,
   elementId: string
 ): string {
-  return `${projectFolder(username, slug)}/worldbuilding/${elementId}${YJS_EXTENSION}`;
+  return `${projectFolder(username, slug)}/worldbuilding/${safePathSegment(elementId)}${YJS_EXTENSION}`;
 }
 
 export function snapshotsFolder(username: string, slug: string): string {
@@ -67,7 +80,7 @@ export function snapshotPath(
   documentId: string,
   snapshotId: string
 ): string {
-  return `${snapshotsFolder(username, slug)}/${documentId}/${snapshotId}.json`;
+  return `${snapshotsFolder(username, slug)}/${safePathSegment(documentId)}/${safePathSegment(snapshotId)}.json`;
 }
 
 export function mediaIndexPath(username: string, slug: string): string {
@@ -79,7 +92,7 @@ export function mediaPath(
   slug: string,
   mediaId: string
 ): string {
-  return `${projectFolder(username, slug)}/media/${mediaId}`;
+  return `${projectFolder(username, slug)}/media/${safePathSegment(mediaId)}`;
 }
 
 /**
