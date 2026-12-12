@@ -166,6 +166,8 @@ describe('PublishCssEmitterService untrusted plan values', () => {
     const styles = createDefaultPublishStyles();
     styles.baseText.color = 'rgb(10, 20, 30)';
     expect(service.emitHtmlStylesheet(styles)).toContain('rgb(10, 20, 30)');
+    styles.baseText.color = 'hsl(-30, 100%, 50%)';
+    expect(service.emitHtmlStylesheet(styles)).toContain('hsl(-30, 100%, 50%)');
     styles.baseText.color = 'navy';
     expect(service.emitHtmlStylesheet(styles)).toContain('color: navy;');
   });

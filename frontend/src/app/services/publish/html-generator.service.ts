@@ -1823,19 +1823,16 @@ function fieldSpanOf(f: RenderedWorldbuildingField): number {
   return Number.isInteger(n) && n >= 1 && n <= 12 ? n : 12;
 }
 
-const WORLDBUILDING_LAYOUTS: readonly WorldbuildingLayout[] = [
-  'card',
-  'compact',
-  'detail',
-  'appendix',
-];
+const WORLDBUILDING_LAYOUTS: ReadonlySet<string> = new Set<WorldbuildingLayout>(
+  ['card', 'compact', 'detail', 'appendix']
+);
 
 /**
  * The layout as one of the known values. Plans come from collaborator-editable
  * project data, so an unknown value must not reach the class attribute.
  */
 export function safeWorldbuildingLayout(layout: unknown): WorldbuildingLayout {
-  return WORLDBUILDING_LAYOUTS.includes(layout as WorldbuildingLayout)
+  return typeof layout === 'string' && WORLDBUILDING_LAYOUTS.has(layout)
     ? (layout as WorldbuildingLayout)
     : 'card';
 }

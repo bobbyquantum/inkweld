@@ -420,7 +420,7 @@ export function cssNumber(value: unknown): number | undefined {
 export function cssColor(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const v = value.trim();
-  return /^(?:#[0-9a-f]{3,8}|[a-z]+|(?:rgb|hsl)a?\([0-9.,%\s/]+\))$/i.test(v)
+  return /^(?:#[0-9a-f]{3,8}|[a-z]+|(?:rgb|hsl)a?\([-+0-9.,%\s/]+\))$/i.test(v)
     ? v
     : undefined;
 }
