@@ -1307,10 +1307,21 @@ export class PdfGeneratorService {
 
   private extractMarkedTypstText(node: ProseMirrorNode): string {
     const rawText = (node as Record<string, unknown>)['text'];
-    const baseText =
-      typeof rawText === 'string' ? this.escapeTypst(rawText) : '';
-
+    const text = typeof rawText === 'string' ? rawText : '';
     const marks = this.getMarks(node);
+
+    // Markup escapes would show literally inside a raw span, so inline code
+    // goes through #raw() with a string literal. The trailing ';' ends the
+    // embedded expression so following text can't extend the call.
+    if (marks.includes('code')) {
+      const code = text ? `#raw(${typstString(text)});` : '';
+      return this.applyTypstMarks(
+        code,
+        marks.filter(m => m !== 'code')
+      );
+    }
+
+    const baseText = this.escapeTypst(text);
     if (marks.length === 0) return baseText;
 
     return this.applyTypstMarks(baseText, marks);
@@ -1416,16 +1427,27 @@ export class PdfGeneratorService {
 
   private escapeTypst(text: string): string {
     if (!text) return '';
-    return text
-      .replaceAll('\\', String.raw`\\`)
-      .replaceAll('#', String.raw`\#`)
-      .replaceAll('$', String.raw`\$`)
-      .replaceAll('_', String.raw`\_`)
-      .replaceAll('*', String.raw`\*`)
-      .replaceAll('@', String.raw`\@`)
-      .replaceAll('[', String.raw`\[`)
-      .replaceAll(']', String.raw`\]`)
-      .replaceAll('`', String.raw`\``);
+    return (
+      text
+        .replaceAll('\\', String.raw`\\`)
+        .replaceAll('#', String.raw`\#`)
+        .replaceAll('$', String.raw`\$`)
+        .replaceAll('_', String.raw`\_`)
+        .replaceAll('*', String.raw`\*`)
+        .replaceAll('@', String.raw`\@`)
+        .replaceAll('[', String.raw`\[`)
+        .replaceAll(']', String.raw`\]`)
+        .replaceAll('`', String.raw`\``)
+        // `/` starts comments (`//`, `/*`): an unclosed `/*` could swallow
+        // later markup and let a code block's text close it and run as code.
+        .replaceAll('/', String.raw`\/`)
+        // `<label>` and `~` (no-break space) are markup too.
+        .replaceAll('<', String.raw`\<`)
+        .replaceAll('>', String.raw`\>`)
+        .replaceAll('~', String.raw`\~`)
+        // Headings and list items at the start of a line.
+        .replaceAll(/(^|\n)([ \t]*)([=+-])/g, String.raw`$1$2\$3`)
+    );
   }
 
   private toRoman(num: number): string {
