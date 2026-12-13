@@ -628,4 +628,67 @@ describe('Share Routes', () => {
       expect(info.headers.get('x-robots-tag')).toBe('all');
     });
   });
+
+  describe('published files on a public project', () => {
+    const headers = { 'X-Inkweld-Public-View': 'true' };
+    const base = '/api/v1/projects/shareroutes-user/public-share-test/published';
+    const ids: Record<'private' | 'link' | 'public', string> = {
+      private: crypto.randomUUID(),
+      link: crypto.randomUUID(),
+      public: crypto.randomUUID(),
+    };
+
+    beforeAll(async () => {
+      const db = getDatabase();
+      for (const [permission, id] of Object.entries(ids)) {
+        await db.insert(publishedFiles).values({
+          id,
+          projectId: publicProjectId,
+          filename: `${permission}.pdf`,
+          format: 'PDF_SIMPLE',
+          mimeType: 'application/pdf',
+          size: 4,
+          planName: 'default',
+          metaTitle: permission,
+          metaAuthor: 'Author',
+          shareToken: `public-project-${permission}-${Date.now()}`,
+          sharePermission: permission,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+        await getStorageService().saveProjectFile(
+          'shareroutes-user',
+          'public-share-test',
+          `published/${id}`,
+          Buffer.from('test')
+        );
+      }
+    });
+
+    afterAll(async () => {
+      const db = getDatabase();
+      await db.delete(publishedFiles).where(eq(publishedFiles.projectId, publicProjectId));
+    });
+
+    it('lists only "Anyone" files to public readers', async () => {
+      const response = await fetch(`${baseUrl}${base}`, { headers });
+      expect(response.status).toBe(200);
+      const files = (await response.json()) as Array<{ id: string }>;
+      expect(files.map((f) => f.id)).toEqual([ids.public]);
+    });
+
+    it('lists every file to the owner', async () => {
+      const { response, json } = await client.request(base);
+      expect(response.status).toBe(200);
+      const files = (await json()) as Array<{ id: string }>;
+      expect(files.map((f) => f.id).sort()).toEqual(Object.values(ids).sort());
+    });
+
+    it('lets public readers download only "Anyone" files', async () => {
+      const download = (id: string) => fetch(`${baseUrl}${base}/${id}`, { headers });
+      expect((await download(ids.public)).status).toBe(200);
+      expect((await download(ids.link)).status).toBe(404);
+      expect((await download(ids.private)).status).toBe(404);
+    });
+  });
 });
