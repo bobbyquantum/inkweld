@@ -109,6 +109,13 @@ describe('webdav-api', () => {
       );
     });
 
+    it('refuses dot segments that would leave the app folder', () => {
+      expect(() =>
+        buildDavUrl(creds, '/projects/bob/story/media/../../../../x')
+      ).toThrow();
+      expect(() => buildDavUrl(creds, '/projects/./x')).toThrow();
+    });
+
     it('builds a basic auth header from login name and app password', () => {
       expect(basicAuthHeader(creds)).toBe(
         `Basic ${btoa('bobby quantum:abcde-fghij')}`

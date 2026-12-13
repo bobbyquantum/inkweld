@@ -11,6 +11,7 @@ import {
   projectJsonPath,
   projectKeyFromDocId,
   projectKeyOf,
+  safePathSegment,
   snapshotPath,
   splitProjectKey,
   worldbuildingDocId,
@@ -114,5 +115,22 @@ describe('cloud-sync-layout', () => {
     expect(projectKeyFromDocId('b:n:e1')).toBe('b/n');
     expect(projectKeyFromDocId('worldbuilding:b:n:w1')).toBe('b/n');
     expect(projectKeyFromDocId('b:n')).toBeNull();
+  });
+});
+
+describe('safePathSegment', () => {
+  it('keeps ordinary ids', () => {
+    expect(safePathSegment('abc-123_X')).toBe('abc-123_X');
+  });
+
+  it('refuses ids that could escape their folder', () => {
+    for (const bad of ['', '.', '..', '../x', 'a/b', 'a\\b', 'a\0b']) {
+      expect(() => safePathSegment(bad)).toThrow();
+    }
+  });
+
+  it('is applied to media and document paths', () => {
+    expect(() => mediaPath('bob', 'story', '../../../Documents/x')).toThrow();
+    expect(() => documentPath('bob', 'story', '..')).toThrow();
   });
 });
