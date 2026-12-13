@@ -27,7 +27,7 @@ describe('AI image generation: size formats', () => {
   const PROFILE_ID = '22222222-2222-4222-8222-222222222222';
   const spies: Array<ReturnType<typeof spyOn>> = [];
   let generate: ReturnType<typeof spyOn>;
-  let supportedSizes: string[] = [];
+  let supportedSizes: string[] | null = [];
 
   beforeAll(async () => {
     const { baseUrl } = await startTestServer();
@@ -59,7 +59,7 @@ describe('AI image generation: size formats', () => {
             provider: 'falai',
             modelId: 'google/nano-banana-2.1',
             modelConfig: null,
-            defaultSize: supportedSizes[0] ?? null,
+            defaultSize: supportedSizes?.[0] ?? null,
             supportedSizes,
             usesAspectRatioOnly: true,
             creditCost: 0,
@@ -123,4 +123,23 @@ describe('AI image generation: size formats', () => {
       expect(generate).not.toHaveBeenCalled();
     });
   }
+
+  describe('a profile without a size list', () => {
+    for (const size of ['1024x1024', '2048x2048', '16:9', 'auto']) {
+      it(`accepts ${size}`, async () => {
+        supportedSizes = null;
+        const { response } = await post(size);
+        expect(response.status).toBe(200);
+      });
+    }
+
+    for (const size of ['8000x8000', '16:9@4K']) {
+      it(`rejects ${size}, which could cost far more`, async () => {
+        supportedSizes = null;
+        const { response } = await post(size);
+        expect(response.status).toBe(400);
+        expect(generate).not.toHaveBeenCalled();
+      });
+    }
+  });
 });
