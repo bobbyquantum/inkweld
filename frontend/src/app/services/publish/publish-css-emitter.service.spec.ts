@@ -137,3 +137,38 @@ describe('PublishCssEmitterService page and entries', () => {
     );
   });
 });
+
+describe('PublishCssEmitterService untrusted plan values', () => {
+  let service: PublishCssEmitterService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection(), PublishCssEmitterService],
+    });
+    service = TestBed.inject(PublishCssEmitterService);
+  });
+
+  const breakout = 'red}</style><script>alert(1)</script><style>';
+
+  it('drops style values that are not of their type', () => {
+    const styles = createDefaultPublishStyles();
+    const loose = styles.baseText as unknown as Record<string, unknown>;
+    loose['color'] = breakout;
+    loose['style'] = breakout;
+    loose['align'] = breakout;
+    loose['fontSize'] = breakout;
+    const css = service.emitHtmlStylesheet(styles);
+    expect(css).not.toContain('</style>');
+    expect(css).not.toContain('alert(1)');
+  });
+
+  it('keeps hex, named and rgb colours', () => {
+    const styles = createDefaultPublishStyles();
+    styles.baseText.color = 'rgb(10, 20, 30)';
+    expect(service.emitHtmlStylesheet(styles)).toContain('rgb(10, 20, 30)');
+    styles.baseText.color = 'hsl(-30, 100%, 50%)';
+    expect(service.emitHtmlStylesheet(styles)).toContain('hsl(-30, 100%, 50%)');
+    styles.baseText.color = 'navy';
+    expect(service.emitHtmlStylesheet(styles)).toContain('color: navy;');
+  });
+});
