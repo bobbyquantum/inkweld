@@ -95,3 +95,37 @@ describe('YjsService project LevelDB handle', () => {
     expect(await readPersistedTexts(['doc-a', 'doc-b'])).toEqual(['text doc-a', 'text doc-b']);
   });
 });
+
+describe('YjsService LevelDB errors', () => {
+  const originalDataPath = config.dataPath;
+  let tempRoot: string;
+  let service: YjsService;
+
+  beforeEach(async () => {
+    tempRoot = await fs.mkdtemp(path.join(tmpdir(), 'inkweld-yjs-errors-'));
+    config.dataPath = tempRoot;
+    (fileStorageService as unknown as { basePath: string }).basePath = tempRoot;
+    service = new YjsService();
+  });
+
+  afterEach(async () => {
+    await service.cleanup();
+    config.dataPath = originalDataPath;
+    (fileStorageService as unknown as { basePath: string }).basePath = originalDataPath;
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  });
+
+  it('fails the load instead of serving an empty doc when the read fails', async () => {
+    // Open once so the project's LevelDB handle exists, then make reads fail
+    // the way y-leveldb does: it logs and resolves null.
+    await service.getDocument(docId('first'));
+    const persistence = (
+      service as unknown as { persistences: Map<string, { getYDoc: () => Promise<unknown> }> }
+    ).persistences
+      .values()
+      .next().value!;
+    persistence.getYDoc = async () => null;
+
+    await expect(service.getDocument(docId('second'))).rejects.toThrow('LevelDB read failed');
+  });
+});
