@@ -204,7 +204,7 @@ function parseText(xml: string, pos: number, marks: MarkMap): ParseResult {
 }
 
 function parseElement(Y: typeof YModule, xml: string, pos: number, marks: MarkMap): ParseResult {
-  const tagMatch = /^<([a-zA-Z_][a-zA-Z0-9_-]*)/.exec(xml.substring(pos));
+  const tagMatch = execAt(/<([a-zA-Z_][a-zA-Z0-9_-]*)/y, xml, pos);
   if (!tagMatch) {
     return parseText(xml, pos, marks);
   }
@@ -241,9 +241,20 @@ interface ParsedAttrs {
   cursor: number;
 }
 
+const ATTR_NAME_START = /[a-zA-Z_:]/;
+const ATTR_NAME_CHAR = /[a-zA-Z0-9_:.-]/;
+
+/**
+ * Scans attributes by hand rather than with a backtracking regex. On a
+ * malformed attribute the cursor skips the whole name it just read, and a
+ * missing closing quote is remembered, so no stretch of input is rescanned.
+ */
 function parseAttributes(xml: string, start: number): ParsedAttrs {
   const attrs: Record<string, string> = {};
   let cursor = start;
+  // Once a quote char has no closing match after some position, it has none
+  // after any later position either.
+  const unclosedFrom: Record<string, number> = {};
 
   while (cursor < xml.length) {
     while (cursor < xml.length && /\s/.test(xml[cursor])) cursor++;
@@ -252,18 +263,38 @@ function parseAttributes(xml: string, start: number): ParsedAttrs {
       break;
     }
 
-    const attrMatch = /^([a-zA-Z_:][a-zA-Z0-9_:.-]*)=(?:"([^"]*)"|'([^']*)')/.exec(
-      xml.substring(cursor)
-    );
-    if (attrMatch) {
-      attrs[attrMatch[1]] = decodeXmlEntities(attrMatch[2] ?? attrMatch[3] ?? '');
-      cursor += attrMatch[0].length;
-    } else {
-      cursor++;
-    }
+    cursor = readAttribute(xml, cursor, attrs, unclosedFrom);
   }
 
   return { attrs, cursor };
+}
+
+/** Reads one `name="value"` at `cursor` into `attrs`; returns where to resume. */
+function readAttribute(
+  xml: string,
+  cursor: number,
+  attrs: Record<string, string>,
+  unclosedFrom: Record<string, number>
+): number {
+  if (cursor >= xml.length || !ATTR_NAME_START.test(xml[cursor])) return cursor + 1;
+
+  const nameStart = cursor;
+  while (cursor < xml.length && ATTR_NAME_CHAR.test(xml[cursor])) cursor++;
+  const name = xml.slice(nameStart, cursor);
+
+  const quote = xml[cursor + 1];
+  if (xml[cursor] !== '=' || (quote !== '"' && quote !== "'")) return cursor;
+
+  const valueStart = cursor + 2;
+  const known = unclosedFrom[quote];
+  const valueEnd = known !== undefined && known <= valueStart ? -1 : xml.indexOf(quote, valueStart);
+  if (valueEnd === -1) {
+    unclosedFrom[quote] = Math.min(known ?? valueStart, valueStart);
+    return valueStart;
+  }
+
+  attrs[name] = decodeXmlEntities(xml.slice(valueStart, valueEnd));
+  return valueEnd + 1;
 }
 
 function parseKnownMarkTag(
@@ -384,7 +415,7 @@ function parseChildren(
   let cursor = start;
 
   while (cursor < xml.length) {
-    if (xml.substring(cursor).toLowerCase().startsWith(closingTag)) {
+    if (xml.slice(cursor, cursor + closingTag.length).toLowerCase() === closingTag) {
       cursor += closingTag.length;
       break;
     }
@@ -396,7 +427,7 @@ function parseChildren(
       // XML into a different document tree, which could be surfaced to
       // an LLM as if it were the user's authored content. Surface the
       // failure so callers can fall back to a recovery strategy.
-      const closeMatch = /^<\/([a-zA-Z_][a-zA-Z0-9_-]*)>/.exec(xml.substring(cursor));
+      const closeMatch = execAt(/<\/([a-zA-Z_][a-zA-Z0-9_-]*)>/y, xml, cursor);
       if (closeMatch) {
         throw new Error(
           `Mismatched closing tag </${closeMatch[1]}> while inside <${rawTagName}> at offset ${cursor}`
@@ -434,3 +465,13 @@ export function parseAttrValue(value: string): unknown {
   }
   return value;
 }
+
+/**
+ * Runs a sticky regex at `pos` without copying the rest of the input.
+ * `xml.substring(pos)` on every node made parsing quadratic in input size.
+ */
+function execAt(re: RegExp, input: string, pos: number): RegExpExecArray | null {
+  re.lastIndex = pos;
+  return re.exec(input);
+}
+

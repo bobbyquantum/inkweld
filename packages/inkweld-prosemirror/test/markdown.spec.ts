@@ -416,3 +416,17 @@ describe('markdown round-trip', () => {
     expect(back).toContain('type="character"');
   });
 });
+
+describe('markdownToXml performance', () => {
+  it('handles many unclosed inline tags and brackets quickly', () => {
+    const started = performance.now();
+    markdownToXml('<u>'.repeat(40000));
+    markdownToXml('['.repeat(40000));
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  it('still pairs inline tags after an unclosed one', () => {
+    const xml = markdownToXml('<u>open <u>closed</u> tail');
+    expect(xml).toContain('closed');
+  });
+});
