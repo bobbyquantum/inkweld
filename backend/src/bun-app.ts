@@ -13,7 +13,7 @@ import { registerCanvasRenderAssets } from './services/canvas-render/assets';
 import { fileCanvasRenderAssets } from './services/canvas-render/assets.file';
 import { logger } from './services/logger.service';
 import { getInkweldAppClientOrigins } from './services/inkweld-app-client.service';
-import { websocket } from 'hono/bun';
+import { websocket } from '@hono/bun';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './config/env';

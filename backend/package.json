@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "@fal-ai/client": "^1.8.1",
+    "@hono/bun": "^1.0.2",
     "@hono/oauth-providers": "^0.9.0",
     "@hono/zod-openapi": "^1.2.0",
     "@resvg/resvg-wasm": "^2.6.2",
@@ -45,7 +46,7 @@
     "drizzle-kit": "^0.31.8",
     "drizzle-orm": "^0.45.1",
     "esbuild": "^0.28.0",
-    "hono": "^4.11.3",
+    "hono": "^5.0.0",
     "mime-types": "^3.0.0",
     "nanoid": "^6.0.0",
     "nodemailer": "^10.0.0",

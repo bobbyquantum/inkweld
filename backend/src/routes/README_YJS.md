@@ -63,7 +63,7 @@ a socket's awareness states are removed when the socket closes.
 
 ## Bun: LevelDB
 
-`yjs.routes.ts` uses Hono's `upgradeWebSocket` from `hono/bun`. `YjsService`
+`yjs.routes.ts` uses Hono's `upgradeWebSocket` from `@hono/bun`. `YjsService`
 keeps one LevelDB instance per project and tracks writing sessions for the
 stats and activity features.
 
