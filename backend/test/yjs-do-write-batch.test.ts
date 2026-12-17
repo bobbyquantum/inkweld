@@ -9,14 +9,16 @@ import {
 } from '../src/durable-objects/yjs-do-write-batch';
 import * as decoding from 'lib0/decoding';
 
-/** Timers that only fire when the test says so. */
+/** A clock and timers that only move when the test says so. */
 function manualTimers() {
   let next = 1;
-  const timers = new Map<number, { callback: () => void; ms: number }>();
+  let now = 0;
+  const timers = new Map<number, { callback: () => void; at: number }>();
   return {
+    now: () => now,
     setTimer: (callback: () => void, ms: number) => {
       const id = next++;
-      timers.set(id, { callback, ms });
+      timers.set(id, { callback, at: now + ms });
       return id;
     },
     clearTimer: (handle: unknown) => {
@@ -25,14 +27,19 @@ function manualTimers() {
     get active() {
       return timers.size;
     },
-    get intervals() {
-      return [...timers.values()].map((t) => t.ms);
+    /** Delays of the timers now set, from the current time. */
+    get delays() {
+      return [...timers.values()].map((t) => t.at - now);
     },
-    /** Fire every timer set so far (the ones they set wait for the next call). */
-    fire() {
-      const due = [...timers.entries()];
-      for (const [id] of due) timers.delete(id);
-      for (const [, timer] of due) timer.callback();
+    /** Move the clock and fire the timers that are due. */
+    advance(ms: number) {
+      now += ms;
+      for (const [id, timer] of [...timers.entries()]) {
+        if (timer.at <= now) {
+          timers.delete(id);
+          timer.callback();
+        }
+      }
     },
   };
 }
@@ -65,7 +72,7 @@ function setup() {
       rows.push(frame);
       return Promise.resolve();
     },
-    { setTimer: timers.setTimer, clearTimer: timers.clearTimer }
+    { setTimer: timers.setTimer, clearTimer: timers.clearTimer, now: timers.now }
   );
   return { timers, rows, batch };
 }
@@ -82,70 +89,65 @@ function replay(rows: Uint8Array[]): string {
 }
 
 describe('DocWriteBatch', () => {
-  it('writes an update that follows a pause at once and opens a window', async () => {
+  it('writes an update after a pause at once, and sets no timer', async () => {
     const { timers, rows, batch } = setup();
     batch.add(writer().type('a'));
-    await batch.flush();
 
+    expect(timers.active).toBe(0);
+    await batch.flush();
     expect(rows).toHaveLength(1);
     expect(replay(rows)).toBe('a');
   });
 
-  it('opens a window of WRITE_BATCH_INTERVAL_MS', () => {
-    const { timers, batch } = setup();
-    batch.add(writer().type('a'));
-    expect(timers.intervals).toEqual([WRITE_BATCH_INTERVAL_MS]);
+  it('writes edits spaced more than the interval apart one by one, with no timer', async () => {
+    const { timers, rows, batch } = setup();
+    const w = writer();
+    for (const c of 'abc') {
+      batch.add(w.type(c));
+      expect(timers.active).toBe(0);
+      timers.advance(WRITE_BATCH_INTERVAL_MS);
+    }
+    await batch.flush();
+    expect(rows).toHaveLength(3);
   });
 
-  it('merges the updates of a window into one row when it ends', async () => {
+  it('holds the updates that follow a write until the interval has passed, then writes one row', async () => {
     const { timers, rows, batch } = setup();
     const w = writer();
 
     batch.add(w.type('h'));
+    timers.advance(300);
     for (const c of 'ello') batch.add(w.type(c));
     expect(batch.hasPending).toBe(true);
-    timers.fire();
-    await batch.flush();
+    expect(timers.delays).toEqual([WRITE_BATCH_INTERVAL_MS - 300]);
 
+    timers.advance(WRITE_BATCH_INTERVAL_MS - 300);
+    expect(timers.active).toBe(0);
+    await batch.flush();
     expect(rows).toHaveLength(2);
     expect(replay(rows)).toBe('hello');
     expect(replay([rows[1]])).toBe('');
   });
 
-  it('keeps writing one row per window while updates keep coming', async () => {
+  it('writes about one row per interval while updates keep coming, and ends with no timer', async () => {
     const { timers, rows, batch } = setup();
     const w = writer();
 
-    batch.add(w.type('a'));
-    for (let window = 0; window < 3; window++) {
-      for (let i = 0; i < 10; i++) batch.add(w.type('b'));
-      timers.fire();
+    // 100 ms between keystrokes for 3 seconds.
+    for (let i = 0; i < 30; i++) {
+      batch.add(w.type('b'));
+      timers.advance(100);
     }
-    timers.fire(); // a window with nothing in it closes
+    timers.advance(WRITE_BATCH_INTERVAL_MS);
     await batch.flush();
 
-    expect(rows).toHaveLength(4);
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    expect(rows.length).toBeLessThanOrEqual(4);
     expect(timers.active).toBe(0);
-    expect(replay(rows)).toBe('a' + 'b'.repeat(30));
+    expect(replay(rows)).toBe('b'.repeat(30));
   });
 
-  it('writes the next update at once after a window closed empty', async () => {
-    const { timers, rows, batch } = setup();
-    const w = writer();
-
-    batch.add(w.type('a'));
-    timers.fire();
-    expect(timers.active).toBe(0);
-    batch.add(w.type('b'));
-
-    // Not held for a window: already on its way, with a new window open.
-    expect(batch.hasPending).toBe(false);
-    expect(timers.active).toBe(1);
-    await batch.flush();
-    expect(rows).toHaveLength(2);
-  });
-
-  it('flush writes what is collected, closes the window, and waits for the writes', async () => {
+  it('flush writes what is held, cancels the timer, and waits for the writes', async () => {
     const timers = manualTimers();
     const rows: Uint8Array[] = [];
     let release!: () => void;
@@ -157,7 +159,7 @@ describe('DocWriteBatch', () => {
         await gate;
         rows.push(frame);
       },
-      { setTimer: timers.setTimer, clearTimer: timers.clearTimer }
+      { setTimer: timers.setTimer, clearTimer: timers.clearTimer, now: timers.now }
     );
     const w = writer();
     batch.add(w.type('a'));
@@ -178,6 +180,16 @@ describe('DocWriteBatch', () => {
     expect(replay(rows)).toBe('ab');
   });
 
+  it('holds an update that follows a flush by less than the interval', () => {
+    const { timers, batch } = setup();
+    const w = writer();
+    batch.add(w.type('a'));
+    void batch.flush();
+    batch.add(w.type('b'));
+    expect(batch.hasPending).toBe(true);
+    expect(timers.active).toBe(1);
+  });
+
   it('ignores frames that are not sync updates', async () => {
     const { timers, rows, batch } = setup();
     const step2 = encoding.createEncoder();
@@ -191,12 +203,13 @@ describe('DocWriteBatch', () => {
     expect(timers.active).toBe(0);
   });
 
-  it('dispose drops what is collected and ignores later updates', async () => {
+  it('dispose drops what is held and ignores later updates', async () => {
     const { timers, rows, batch } = setup();
     const w = writer();
     batch.add(w.type('a'));
     batch.add(w.type('b'));
     batch.dispose();
+    timers.advance(WRITE_BATCH_INTERVAL_MS);
     batch.add(w.type('c'));
     await batch.flush();
 
@@ -216,6 +229,7 @@ describe('DocWriteBatch', () => {
       {
         setTimer: timers.setTimer,
         clearTimer: timers.clearTimer,
+        now: timers.now,
         onMergeError: (e) => errors.push(e),
       }
     );

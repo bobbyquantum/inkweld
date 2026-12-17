@@ -10,8 +10,10 @@ compacted snapshots. Overview: `docs/site/docs/developer/architecture.md` →
   a full copy of the document per connection and moved the revision token, so
   no document could ever be skipped by the bulk sync planner.
 - **Update rows are written in batches** (`yjs-do-write-batch.ts`): the
-  first update after a pause at once, the rest of each 1-second window merged
-  into one row. Anything that reads the rows or must not lose an edit writes
+  first update after a pause at once, later ones held until a second has
+  passed since the last write and merged into one row. A timer runs only
+  while updates are held, so an isolated edit doesn't delay hibernation.
+  Anything that reads the rows or must not lose an edit writes
   the batches first (`flushWrites`): `GET /api/revisions` and the storage
   diagnostics (`FLUSH_BEFORE_ROUTES`), every HTTP `POST` before it answers
   (no client holds an MCP edit to send again), a closing socket's document,

@@ -7,28 +7,32 @@
  * types. Writing each frame as its own row made rows written the largest
  * storage cost of an editing session.
  *
- * The scheme is the one y-durableobjects 2.x uses for its own storage:
- *  - an update that follows a pause is written at once, and opens a window
- *    of {@link WRITE_BATCH_INTERVAL_MS};
- *  - updates during the window are collected, and when it ends they are
- *    merged (`Y.mergeUpdates`) into one frame, written as one row, and a new
- *    window opens;
- *  - a window that ends with nothing collected closes.
+ * The scheme follows y-durableobjects 2.x:
+ *  - an update more than {@link WRITE_BATCH_INTERVAL_MS} after the last write
+ *    is written at once;
+ *  - an update sooner than that is held, with the ones after it, until the
+ *    interval since the last write has passed; then they are merged
+ *    (`Y.mergeUpdates`) into one frame and written as one row.
  *
  * So a steady typist costs about one row a second, and a single edit costs
  * one row, written immediately. Clients always receive every update at once;
  * only the write to storage waits.
  *
+ * A timer runs only while updates are held. An edit after a pause sets none,
+ * so it leaves hibernation exactly as before; a burst keeps the object awake
+ * for at most one interval after its last edit (y-durableobjects 2.x keeps a
+ * timer after every write).
+ *
  * The stored format is unchanged: a merged row is a sync update frame like
  * any other, so `loadAndReplay`, compaction, revision tokens and older builds
  * read it as before.
  *
- * What is at risk: the updates collected in the current window, if the object
- * crashes or restarts before the window ends. A client that had them sends
+ * What is at risk: the updates being held, if the object
+ * crashes or restarts before they are written. A client that had them sends
  * them again when it reconnects (the server's sync step 1 asks for whatever
  * it is missing). Writes that no client holds (HTTP and MCP edits) are
- * flushed before the request is answered, so they are never at risk. The
- * pending timer keeps the object from hibernating until the window ends.
+ * flushed before the request is answered, so they are never at risk. While
+ * updates are held, their timer keeps the object from hibernating.
  */
 
 import { createDecoder, readVarUint, readVarUint8Array } from 'lib0/decoding';
@@ -71,6 +75,8 @@ export interface DocWriteBatchOptions {
   /** Timer functions, replaceable in tests. */
   setTimer?: (callback: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+  /** Clock in milliseconds, replaceable in tests. */
+  now?: () => number;
   /** Called when merging frames fails; the frames are then written one by one. */
   onMergeError?: (error: unknown) => void;
 }
@@ -78,11 +84,13 @@ export interface DocWriteBatchOptions {
 export class DocWriteBatch {
   private pending: Uint8Array[] = [];
   private timer: unknown = null;
+  private lastWriteAt = Number.NEGATIVE_INFINITY;
   private writes: Promise<void> = Promise.resolve();
   private disposed = false;
   private readonly intervalMs: number;
   private readonly setTimer: (callback: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
+  private readonly now: () => number;
   private readonly onMergeError: (error: unknown) => void;
 
   /**
@@ -97,10 +105,11 @@ export class DocWriteBatch {
     this.setTimer = options.setTimer ?? ((callback, ms) => setTimeout(callback, ms));
     this.clearTimer =
       options.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+    this.now = options.now ?? Date.now;
     this.onMergeError = options.onMergeError ?? (() => {});
   }
 
-  /** True while updates are waiting for the window to end. */
+  /** True while updates are held for a later write. */
   get hasPending(): boolean {
     return this.pending.length > 0;
   }
@@ -112,41 +121,40 @@ export class DocWriteBatch {
    */
   add(frame: Uint8Array): void {
     if (this.disposed || !isSyncUpdateFrame(frame)) return;
-    if (this.timer === null) {
+    if (this.pending.length > 0) {
+      this.pending.push(frame);
+      return;
+    }
+    const wait = this.lastWriteAt + this.intervalMs - this.now();
+    if (wait <= 0) {
       this.enqueue([frame]);
-      this.openWindow();
       return;
     }
     this.pending.push(frame);
+    this.timer = this.setTimer(() => {
+      this.timer = null;
+      this.writePending();
+    }, wait);
   }
 
   /**
-   * Write what is collected now and close the window. Resolves once every
-   * write started so far, this one included, has finished.
+   * Write what is held now. Resolves once every write started so far, this
+   * one included, has finished.
    */
   flush(): Promise<void> {
-    this.closeWindow();
+    this.cancelTimer();
     this.writePending();
     return this.writes;
   }
 
-  /** Drop what is collected without writing it (the project is deleted). */
+  /** Drop what is held without writing it (the project is deleted). */
   dispose(): void {
-    this.closeWindow();
+    this.cancelTimer();
     this.pending = [];
     this.disposed = true;
   }
 
-  private openWindow(): void {
-    this.timer = this.setTimer(() => {
-      this.timer = null;
-      if (this.pending.length === 0) return;
-      this.writePending();
-      this.openWindow();
-    }, this.intervalMs);
-  }
-
-  private closeWindow(): void {
+  private cancelTimer(): void {
     if (this.timer === null) return;
     this.clearTimer(this.timer);
     this.timer = null;
@@ -161,6 +169,7 @@ export class DocWriteBatch {
 
   /** Chain the write after the ones before it, so they finish in order. */
   private enqueue(frames: Uint8Array[]): void {
+    this.lastWriteAt = this.now();
     let rows: Uint8Array[];
     try {
       rows = [mergeUpdateFrames(frames)];
