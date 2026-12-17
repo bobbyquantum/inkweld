@@ -18,6 +18,16 @@ compacted snapshots. Overview: `docs/site/docs/developer/architecture.md` →
   and the rename lock before the copy. `dropDocuments` discards what is
   collected, so call `flushWrites` before it unless storage is being wiped
   (`test/yjs-do-write-batch-do.test.ts`).
+- **Pass the socket as the origin** to `WSSharedDoc.update(message, ws)` and
+  `notify(listener, ws)` (y-durableobjects 2.x). The step 2 answering a
+  socket's step 1 then goes to that socket only, and an update reaches every
+  socket but its sender. Without it, every socket on the document got a copy
+  of each step 2 (`test/yjs-do-sync-origin.test.ts`).
+- **Replay stored rows with `applyPersistedFrame`**
+  (`utils/yjs-persisted-frame.ts`), not `WSSharedDoc.update()`, which throws
+  when Yjs refuses an update. `loadAndReplay` purges a row whose applier
+  throws, so only rows that don't decode are purged; one Yjs refuses is
+  logged and kept, as under y-durableobjects 1.x.
 - **Re-attach hibernated sockets before the document changes.** After a wake,
   `this.connections` and the documents are empty but the sockets are still
   open. `loadDocument` subscribes every open, authenticated socket of that

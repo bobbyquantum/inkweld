@@ -2,7 +2,6 @@ import { describe, it, expect, mock } from 'bun:test';
 import * as Y from 'yjs';
 import * as syncProtocol from 'y-protocols/sync';
 import * as encoding from 'lib0/encoding';
-import * as decoding from 'lib0/decoding';
 import {
   YjsDocStorage,
   persistUpdateKey,
@@ -19,6 +18,7 @@ import {
   type SnapshotDecoder,
 } from '../src/durable-objects/yjs-do-storage';
 import { Y_MESSAGE_SYNC, Y_MESSAGE_AWARENESS } from '../src/utils/yjs-document-utils';
+import { applyPersistedFrame } from '../src/utils/yjs-persisted-frame';
 
 /**
  * applySnapshot stand-in for tests whose storage holds no snapshot. Throwing
@@ -920,25 +920,11 @@ describe('snapshot + wire-frame round trip (production format contract)', () => 
     return encoding.toUint8Array(encoder);
   }
 
-  /**
-   * Faithful replica of y-durableobjects `WSSharedDoc.update()` (which can't
-   * be imported under Bun — its package entry pulls `cloudflare:workers`):
-   * read the varuint message-type header, apply sync messages via
-   * `readSyncMessage`, treat type 1 as an awareness payload, and silently
-   * ignore any other type — exactly the production switch.
-   */
+  /** The applier the Durable Object replays incremental rows with. */
   function applyWireFrame(doc: Y.Doc, frame: Uint8Array): void {
-    const decoder = decoding.createDecoder(frame);
-    const type = decoding.readVarUint(decoder);
-    if (type === Y_MESSAGE_SYNC) {
-      const encoder = encoding.createEncoder();
-      syncProtocol.readSyncMessage(decoder, encoder, doc, null);
-    } else if (type === Y_MESSAGE_AWARENESS) {
-      // Production hands this to applyAwarenessUpdate; reading the
-      // length-prefixed payload is where garbage bytes overrun and throw
-      // lib0's "Unexpected end of array".
-      decoding.readVarUint8Array(decoder);
-    }
+    applyPersistedFrame(doc, frame, (err) => {
+      throw err;
+    });
   }
 
   it('replays a compacted snapshot plus later incrementals into a fresh doc', async () => {

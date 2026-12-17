@@ -61,6 +61,7 @@ import { documentProjectKey, parseDocumentId } from '../utils/yjs-document-id';
 import { MAX_YJS_JSON_DEPTH, isYjsMessageWithinLimits } from '../utils/yjs-message-limits';
 import { YjsDocStorage, COMPACT_THRESHOLD, snapshotKey } from './yjs-do-storage';
 import { DocWriteBatch } from './yjs-do-write-batch';
+import { applyPersistedFrame } from '../utils/yjs-persisted-frame';
 import { safeSend, safeClose } from '../utils/ws-guards';
 import {
   isActiveSiteAdmin,
@@ -2106,47 +2107,21 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   private async loadDocument(documentId: string): Promise<WSSharedDoc> {
     const sharedDoc = new WSSharedDoc();
 
-    // ============================================================
-    // CRITICAL: Disable y-protocols Awareness server-side timers
-    // ============================================================
-    // The Awareness constructor does two things that block hibernation:
-    //
-    //   1. Calls `setLocalState({})` so the local clientID has presence.
-    //   2. Registers a `setInterval` (every ~3s) that:
-    //        a. Renews the local clock every 15s by calling
-    //           `setLocalState(getLocalState())`, which fires an
-    //           awareness `update` event → broadcast to every connected
-    //           client (this is what was producing the "20 outbound
-    //           messages per minute" with zero inbound).
-    //        b. Reaps stale remote awareness states.
-    //
-    // Cloudflare's Hibernation API explicitly states that any active
-    // `setInterval`/`setTimeout` prevents the DO from being evicted
-    // from memory — even if the callback is a no-op. While the timer
-    // is alive, billable Duration (GB-s) accrues continuously.
-    //
-    // The DO has no business publishing its own awareness state
-    // (it's not a "user"); it only relays awareness between clients.
-    // Stale-state cleanup is handled in `cleanupConnection()` when a
-    // socket closes, so we don't need the periodic reaper either.
-    //
-    // Clearing local state + the interval lets the DO hibernate
-    // between client messages and stops the server-originated
-    // outbound broadcast loop.
-    sharedDoc.awareness.setLocalState(null);
-    const checkInterval = (sharedDoc.awareness as unknown as { _checkInterval?: number })
-      ._checkInterval;
-    if (checkInterval !== undefined) {
-      clearInterval(checkInterval);
-    }
-    // ============================================================
+    // WSSharedDoc (y-durableobjects 2.x) stops the y-protocols Awareness
+    // interval and clears the server's own awareness state in its
+    // constructor. The interval would keep the object out of hibernation and
+    // broadcast the server's presence every 15 seconds.
 
     const loadResult = await this.docStorage.loadAndReplay(documentId, {
       // Incremental rows are wire-protocol frames captured from the notify
-      // stream; WSSharedDoc.update() parses that framing.
-      applyFrame: (frame) => sharedDoc.update(frame),
+      // stream. Not WSSharedDoc.update(): since y-durableobjects 2.x it throws
+      // when Yjs refuses an update, and loadAndReplay would purge the row.
+      applyFrame: (frame) =>
+        applyPersistedFrame(sharedDoc, frame, (err) => {
+          projDOLog.error(`Failed to apply a stored update for ${documentId}`, err);
+        }),
       // The snapshot is a raw Y.encodeStateAsUpdate payload with no wire
-      // header — WSSharedDoc.update() would misread its leading client-struct
+      // header — the wire-frame parser would misread its leading client-struct
       // count as a message type and throw or silently drop the whole state.
       applySnapshot: (bytes) => Y.applyUpdate(sharedDoc, bytes),
     });
@@ -2402,7 +2377,10 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     documentId: string,
     options: { skipInitialSync?: boolean } = {}
   ) {
-    // Subscribe to document updates and send to this WebSocket
+    // Subscribe to document updates and send to this WebSocket. Passing `ws`
+    // as the origin means this socket gets only the replies to its own
+    // messages (the sync step 2 for its step 1) and never its own edits back;
+    // every other socket gets its edits. See applyDocumentMessage.
     const unsubscribe = sharedDoc.notify((message: Uint8Array) => {
       if (ws.readyState !== WebSocket.OPEN) {
         // Socket is CLOSING/CLOSED. Unsubscribe immediately so the dead
@@ -2430,7 +2408,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
           /* already unsubscribed */
         }
       }
-    });
+    }, ws);
 
     // Store unsubscribe function and register awareness tracker so we can
     // evict this connection's awareness client IDs on disconnect.
@@ -3391,10 +3369,9 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   /**
    * Dispatch a client frame to the shared document.
    *
-   * y-durableobjects applies awareness messages with `origin = null`, which
-   * prevents our per-socket awareness bookkeeping from tracking client IDs.
-   * We decode awareness messages here and apply them with `origin = ws` so
-   * disconnect cleanup can correctly evict that socket's awareness states.
+   * Awareness messages are applied here with `origin = ws` so disconnect
+   * cleanup can evict that socket's awareness states (y-durableobjects 1.x
+   * applied them with `origin = null`).
    *
    * A message outside the limits in `utils/yjs-message-limits.ts` is dropped
    * before anything is applied, as on Bun (`YjsService.handleMessage`).
@@ -3418,7 +3395,11 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     // Y_MESSAGE_PRESENCE is handled earlier in handleBinaryMessage (before
     // the sharedDoc guard) so presence frames never trigger a document load.
 
-    sharedDoc.update(message);
+    // `ws` is the origin: the sync step 2 that answers a step 1 goes to this
+    // socket only, and an update reaches every socket but this one (it
+    // already has it). Without an origin, every client on the document got a
+    // copy of each step 2, which is a full document for a fresh client.
+    sharedDoc.update(message, ws);
   }
 
   /**
