@@ -60,6 +60,7 @@ import {
 import { documentProjectKey, parseDocumentId } from '../utils/yjs-document-id';
 import { MAX_YJS_JSON_DEPTH, isYjsMessageWithinLimits } from '../utils/yjs-message-limits';
 import { YjsDocStorage, COMPACT_THRESHOLD, snapshotKey } from './yjs-do-storage';
+import { DocWriteBatch } from './yjs-do-write-batch';
 import { safeSend, safeClose } from '../utils/ws-guards';
 import {
   isActiveSiteAdmin,
@@ -113,6 +114,17 @@ import {
  * offending client) almost immediately. See {@link YjsProject.dedupeTimers}.
  */
 const DEDUPE_DEBOUNCE_MS = 300;
+
+/**
+ * HTTP routes that read the stored rows, and so must see the updates the
+ * write batches still hold: revision tokens are the newest row key, and the
+ * storage diagnostics list or measure the rows.
+ */
+const FLUSH_BEFORE_ROUTES: ReadonlySet<string> = new Set([
+  '/api/revisions',
+  '/api/storage-keys',
+  '/api/storage-size',
+]);
 import { checkWsRateLimit } from './ws-rate-limiter';
 import { SESSION_RECHECK_MS } from '../utils/session-validity';
 import { recheckSocketSessions } from '../utils/socket-session-recheck';
@@ -371,6 +383,9 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * hibernation delay it adds is bounded to that window after the last update.
    */
   private readonly dedupeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  /** The update-row batch of each loaded document (see yjs-do-write-batch.ts). */
+  private readonly writeBatches = new Map<string, DocWriteBatch>();
   /**
    * Persistence/replay helper. Decoupled from the DurableObject base class so
    * the storage logic is unit-testable with a mock `DoStorage` — the DO base
@@ -648,7 +663,13 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     const { role } = access;
 
     try {
-      return await this.dispatchHttpRoute(path, method, request, documentId, role);
+      // Reads of the stored rows must see every update made so far.
+      if (FLUSH_BEFORE_ROUTES.has(path)) await this.flushWrites();
+      const response = await this.dispatchHttpRoute(path, method, request, documentId, role);
+      // No client holds an HTTP (MCP) edit, so it is written before the
+      // answer instead of waiting for the batch window.
+      if (method === 'POST') await this.flushWrites();
+      return response;
     } catch (error) {
       projDOLog.error('HTTP API error:', error);
       return new Response(JSON.stringify({ error: 'Internal server error' }), {
@@ -817,8 +838,19 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     this.connections.clear();
   }
 
-  /** Forget every in-memory document (the next access reloads from storage). */
+  /** Write every document's collected updates now. */
+  private async flushWrites(): Promise<void> {
+    await Promise.all(Array.from(this.writeBatches.values(), (batch) => batch.flush()));
+  }
+
+  /**
+   * Forget every in-memory document (the next access reloads from storage).
+   * Updates collected for a batch and not yet written are dropped: call
+   * {@link flushWrites} first unless the storage is about to be wiped.
+   */
   private dropDocuments(): void {
+    for (const batch of this.writeBatches.values()) batch.dispose();
+    this.writeBatches.clear();
     this.documents.clear();
     this.elementSnapshots.clear();
     for (const timer of this.dedupeTimers.values()) clearTimeout(timer);
@@ -920,6 +952,8 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     this.closeAllSockets('error', WS_CLOSE_SERVER_ERROR, 'Project is being renamed');
     // A load compacts the rows it replayed, so wait for loads first.
     await Promise.allSettled(this.documents.values());
+    // The rows are about to be copied: write what the batches collected.
+    await this.flushWrites();
     this.dropDocuments();
     await Promise.allSettled(this.pendingCompactions);
     projDOLog.info(`Project ${this.projectId} locked for rename`);
@@ -2140,27 +2174,40 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       pendingSinceCompact = COMPACT_THRESHOLD - 1;
     }
 
-    sharedDoc.notify((update: Uint8Array) => {
-      // Fire-and-forget durable persist. A rejection here MUST be caught:
-      // `persist()` only guards `storage.put`, but the key build
-      // (`persistUpdateKey`, `crypto.getRandomValues`) and any storage write
-      // that surfaces outside that try can still reject. In workerd an
-      // unhandled rejection in a DO async callback surfaces as an empty
-      // isolate crash (no JS stack) that takes the whole DO down — the
-      // recurring intermittent Wrangler e2e failure. Log and swallow.
-      void this.docStorage
-        .persist(documentId, update)
-        .then((key) => {
+    // Updates are written in batches: see yjs-do-write-batch.ts. The write
+    // runs detached from any request, so it MUST NOT reject: `persist()` only
+    // guards `storage.put`, but the key build (`persistUpdateKey`,
+    // `crypto.getRandomValues`) can still throw. In workerd an unhandled
+    // rejection in a DO async callback surfaces as an empty isolate crash (no
+    // JS stack) that takes the whole DO down — the recurring intermittent
+    // Wrangler e2e failure. Log and swallow.
+    const writeBatch = new DocWriteBatch(
+      async (frame) => {
+        try {
+          const key = await this.docStorage.persist(documentId, frame);
           if (!key) return;
           pendingSinceCompact++;
           if (pendingSinceCompact >= COMPACT_THRESHOLD) {
             pendingSinceCompact = 0;
             void this.compactDocument(documentId, sharedDoc);
           }
-        })
-        .catch((err) => {
+        } catch (err) {
           projDOLog.error(`Failed to persist update for ${documentId}`, err);
-        });
+        }
+      },
+      {
+        onMergeError: (err) =>
+          projDOLog.error(
+            `Failed to merge updates for ${documentId}; writing them one by one`,
+            err
+          ),
+      }
+    );
+    this.writeBatches.get(documentId)?.dispose();
+    this.writeBatches.set(documentId, writeBatch);
+
+    sharedDoc.notify((update: Uint8Array) => {
+      writeBatch.add(update);
       // A sync update to the elements doc may have (re-)introduced duplicate-id
       // rows (e.g. a dirty client reconnecting). Debounce a heal so the burst of
       // frames from one merge collapses to a single pass.
@@ -3404,6 +3451,11 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       }
 
       this.cleanupConnection(ws);
+
+      // Write what the document's batch collected rather than holding it
+      // for the rest of the window: the edits of a client that has left
+      // can't be sent again if the object restarts.
+      if (connInfo) await this.writeBatches.get(connInfo.documentId)?.flush();
 
       // Close WebSocket from server side
       try {
