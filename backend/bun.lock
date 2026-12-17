@@ -25,7 +25,7 @@
         "reflect-metadata": "^0.2.2",
         "sharp": "^0.35.0",
         "ws": "^8.18.3",
-        "y-durableobjects": "^1.0.5",
+        "y-durableobjects": "^2.1.0",
         "y-leveldb": "^0.2.0",
         "y-protocols": "^1.0.7",
         "zod": "^4.3.5",
@@ -825,7 +825,7 @@
 
     "ws": ["ws@8.23.1", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA=="],
 
-    "y-durableobjects": ["y-durableobjects@1.0.5", "", { "dependencies": { "lib0": "^0.2.104", "y-protocols": "^1.0.6", "yjs": "^13.6.24" }, "peerDependencies": { "hono": ">=4.3" } }, "sha512-sFVe7W7894PXjVUrASum+6McKD6OjTvzU3zfPRznsRORiHIiIxDZW8/SZcvNe+gzSWUINl5Gp3V3kH9scdNo1w=="],
+    "y-durableobjects": ["y-durableobjects@2.1.0", "", { "dependencies": { "lib0": "^0.2.104", "y-protocols": "^1.0.6", "yjs": "^13.6.24" }, "peerDependencies": { "hono": ">=4.3" } }, "sha512-q/4YciJJdbcQZcAomEN6NuGDvRlLda6DCtkZAc637nqHNOs6d/q6omRd30EsGGO4OW38wZpfZxwK//x/K6ecuQ=="],
 
     "y-leveldb": ["y-leveldb@0.2.0", "", { "dependencies": { "level": "^8.0.1", "level-read-stream": "^2.0.0", "lib0": "^0.2.31" }, "peerDependencies": { "yjs": "^13.0.0" } }, "sha512-6aubkZQjJu70+mj/4XDQHJ45upbaONKROSCc7b/pcz7Qeb8ZQSxvmylqWZSzl4TrBGwVK+B8qRMcCIgxE2ESug=="],
 
