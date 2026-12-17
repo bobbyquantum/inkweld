@@ -55,6 +55,16 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # openapi-generator-cli downloads its jar from Maven Central on every
+      # run, and Central answers shared runner IPs with 429 often enough to
+      # fail this job for reasons unrelated to the code. Cache the jar, keyed
+      # on the generator version pinned in openapitools.json.
+      - name: Cache openapi-generator jar
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: backend/node_modules/@openapitools/openapi-generator-cli/versions
+          key: openapi-generator-jar-${{ hashFiles('backend/openapitools.json') }}
+
       # `generate:openapi` boots the backend and fetches the spec from it.
       # NODE_ENV=development keeps the config module from demanding a
       # production secret; the throwaway key below is for the same reason.
