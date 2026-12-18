@@ -9,6 +9,17 @@ compacted snapshots. Overview: `docs/site/docs/developer/architecture.md` →
   sync-step-2 reply each connecting client receives. Storing that reply wrote
   a full copy of the document per connection and moved the revision token, so
   no document could ever be skipped by the bulk sync planner.
+- **Update rows are written in batches** (`yjs-do-write-batch.ts`): the
+  first update after a pause at once, later ones held until a second has
+  passed since the last write and merged into one row. A timer runs only
+  while updates are held, so an isolated edit doesn't delay hibernation.
+  Anything that reads the rows or must not lose an edit writes
+  the batches first (`flushWrites`): `GET /api/revisions` and the storage
+  diagnostics (`FLUSH_BEFORE_ROUTES`), every HTTP `POST` before it answers
+  (no client holds an MCP edit to send again), a closing socket's document,
+  and the rename lock before the copy. `dropDocuments` discards what is
+  collected, so call `flushWrites` before it unless storage is being wiped
+  (`test/yjs-do-write-batch-do.test.ts`).
 - **Pass the socket as the origin** to `WSSharedDoc.update(message, ws)` and
   `notify(listener, ws)` (y-durableobjects 2.x). The step 2 answering a
   socket's step 1 then goes to that socket only, and an update reaches every
