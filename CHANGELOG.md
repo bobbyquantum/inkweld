@@ -10,26 +10,26 @@ titles.
 
 ### Features
 
-* **mcp:** agents can read, reply to and resolve comments; delete one comment message ([#1808](https://github.com/bobbyquantum/inkweld/issues/1808)) ([e22aa0b](https://github.com/bobbyquantum/inkweld/commit/e22aa0b54b6e139699e29295180443148ff7dd0d))
-* **templates:** add Novel templates and make Novel the default ([#1811](https://github.com/bobbyquantum/inkweld/issues/1811)) ([fa79206](https://github.com/bobbyquantum/inkweld/commit/fa79206ee4de614cc04efd12febe4e4618cc5cde))
+* 🤖 **mcp:** agents can read, reply to and resolve comments; delete one comment message ([#1808](https://github.com/bobbyquantum/inkweld/issues/1808)) ([e22aa0b](https://github.com/bobbyquantum/inkweld/commit/e22aa0b54b6e139699e29295180443148ff7dd0d))
+* 🧩 **templates:** add Novel templates and make Novel the default ([#1811](https://github.com/bobbyquantum/inkweld/issues/1811)) ([fa79206](https://github.com/bobbyquantum/inkweld/commit/fa79206ee4de614cc04efd12febe4e4618cc5cde))
 
 
 ### Bug Fixes
 
-* **ai:** keep image generation within the profile's size, quality and credits ([#1825](https://github.com/bobbyquantum/inkweld/issues/1825)) ([cf26aaf](https://github.com/bobbyquantum/inkweld/commit/cf26aaffc432bf7dac3b53e53642b8be847da190))
-* **auth:** don't promote an existing account the seeder didn't create ([#1821](https://github.com/bobbyquantum/inkweld/issues/1821)) ([642edf1](https://github.com/bobbyquantum/inkweld/commit/642edf1dc1b45fde6aeb35cd3fd4c350e2304f5c))
-* **cloud-sync:** refuse ids that would escape the Nextcloud app folder ([#1822](https://github.com/bobbyquantum/inkweld/issues/1822)) ([1deee14](https://github.com/bobbyquantum/inkweld/commit/1deee14135457cbb58a015874343d2d7ecf625e3))
-* **editor:** make XML and markdown parsing linear ([#1823](https://github.com/bobbyquantum/inkweld/issues/1823)) ([3762270](https://github.com/bobbyquantum/inkweld/commit/37622706e0aeb320e25ce9f1591b6e6b63ea510b))
-* **publish:** escape plan values in HTML exports ([#1820](https://github.com/bobbyquantum/inkweld/issues/1820)) ([53b743b](https://github.com/bobbyquantum/inkweld/commit/53b743bf516404a316e8010482d90aabbd5991d8))
-* **publish:** escape Typst comment and markup characters in PDF export ([#1824](https://github.com/bobbyquantum/inkweld/issues/1824)) ([367d07f](https://github.com/bobbyquantum/inkweld/commit/367d07fb0863bce5d813ccdb66ffb69d0216d7a5))
-* **publish:** show public readers only published files shared with Anyone ([#1819](https://github.com/bobbyquantum/inkweld/issues/1819)) ([b51ef31](https://github.com/bobbyquantum/inkweld/commit/b51ef312c73839e673e58485f0344ac8a8dca3cd))
-* **sync:** treat LevelDB read and write failures as errors ([#1826](https://github.com/bobbyquantum/inkweld/issues/1826)) ([30479b9](https://github.com/bobbyquantum/inkweld/commit/30479b9ed8fcd84c15af0f262b00cdce8f2d9654))
+* ✨ **ai:** keep image generation within the profile's size, quality and credits ([#1825](https://github.com/bobbyquantum/inkweld/issues/1825)) ([cf26aaf](https://github.com/bobbyquantum/inkweld/commit/cf26aaffc432bf7dac3b53e53642b8be847da190))
+* 🔐 **auth:** don't promote an existing account the seeder didn't create ([#1821](https://github.com/bobbyquantum/inkweld/issues/1821)) ([642edf1](https://github.com/bobbyquantum/inkweld/commit/642edf1dc1b45fde6aeb35cd3fd4c350e2304f5c))
+* ☁️ **cloud-sync:** refuse ids that would escape the Nextcloud app folder ([#1822](https://github.com/bobbyquantum/inkweld/issues/1822)) ([1deee14](https://github.com/bobbyquantum/inkweld/commit/1deee14135457cbb58a015874343d2d7ecf625e3))
+* 📝 **editor:** make XML and markdown parsing linear ([#1823](https://github.com/bobbyquantum/inkweld/issues/1823)) ([3762270](https://github.com/bobbyquantum/inkweld/commit/37622706e0aeb320e25ce9f1591b6e6b63ea510b))
+* 📚 **publish:** escape plan values in HTML exports ([#1820](https://github.com/bobbyquantum/inkweld/issues/1820)) ([53b743b](https://github.com/bobbyquantum/inkweld/commit/53b743bf516404a316e8010482d90aabbd5991d8))
+* 📚 **publish:** escape Typst comment and markup characters in PDF export ([#1824](https://github.com/bobbyquantum/inkweld/issues/1824)) ([367d07f](https://github.com/bobbyquantum/inkweld/commit/367d07fb0863bce5d813ccdb66ffb69d0216d7a5))
+* 📚 **publish:** show public readers only published files shared with Anyone ([#1819](https://github.com/bobbyquantum/inkweld/issues/1819)) ([b51ef31](https://github.com/bobbyquantum/inkweld/commit/b51ef312c73839e673e58485f0344ac8a8dca3cd))
+* 🔄 **sync:** treat LevelDB read and write failures as errors ([#1826](https://github.com/bobbyquantum/inkweld/issues/1826)) ([30479b9](https://github.com/bobbyquantum/inkweld/commit/30479b9ed8fcd84c15af0f262b00cdce8f2d9654))
 
 
 ### Performance Improvements
 
-* **sync:** upgrade y-durableobjects to 2.x and answer each client's sync request on its own socket ([#1834](https://github.com/bobbyquantum/inkweld/issues/1834)) ([a817ea1](https://github.com/bobbyquantum/inkweld/commit/a817ea175e7149984b458b7cb67bc65cdb262462))
-* **sync:** write document edits to Durable Object storage once a second, not once per change ([#1835](https://github.com/bobbyquantum/inkweld/issues/1835)) ([cab4a88](https://github.com/bobbyquantum/inkweld/commit/cab4a88b959fb537ae3d5491d98c8729aed7c4c7))
+* 🔄 **sync:** upgrade y-durableobjects to 2.x and answer each client's sync request on its own socket ([#1834](https://github.com/bobbyquantum/inkweld/issues/1834)) ([a817ea1](https://github.com/bobbyquantum/inkweld/commit/a817ea175e7149984b458b7cb67bc65cdb262462))
+* 🔄 **sync:** write document edits to Durable Object storage once a second, not once per change ([#1835](https://github.com/bobbyquantum/inkweld/issues/1835)) ([cab4a88](https://github.com/bobbyquantum/inkweld/commit/cab4a88b959fb537ae3d5491d98c8729aed7c4c7))
 
 ## [1.0.0-beta.10](https://github.com/bobbyquantum/inkweld/compare/v1.0.0-beta.9...v1.0.0-beta.10) (2026-12-02)
 
