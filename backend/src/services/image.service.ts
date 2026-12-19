@@ -41,6 +41,13 @@ export const MAX_BACKGROUND_UPLOAD_BYTES = 12 * 1024 * 1024;
 export const MAX_BACKGROUND_INPUT_PIXELS = 40_000_000;
 
 /**
+ * Decoded-pixel ceiling for avatars and project covers. Their 10 MB byte cap
+ * does not bound decode cost either, and both are scaled down to a few
+ * megapixels at most, so the background ceiling is ample here too.
+ */
+export const MAX_IMAGE_INPUT_PIXELS = MAX_BACKGROUND_INPUT_PIXELS;
+
+/**
  * Identify an image from its magic bytes.
  *
  * Used instead of trusting the multipart content type, and it is the only
@@ -221,6 +228,7 @@ export class ImageService {
       fit: 'cover',
       format: 'png',
       quality: 90,
+      limitInputPixels: MAX_IMAGE_INPUT_PIXELS,
     });
   }
 
@@ -235,6 +243,7 @@ export class ImageService {
       fit: 'inside', // Don't crop - image is already cropped by frontend
       format: 'jpeg',
       quality: 90,
+      limitInputPixels: MAX_IMAGE_INPUT_PIXELS,
     });
   }
 
@@ -375,6 +384,16 @@ export class ImageService {
       // Check file size (max 10MB)
       if (buffer.length > 10 * 1024 * 1024) {
         return { valid: false, error: 'Image too large (max 10MB)' };
+      }
+
+      // Decoding is what costs memory, and a tiny file can hold a huge image.
+      // Answer here with a 400 rather than let processing throw later.
+      const { width = 0, height = 0 } = metadata;
+      if (width * height > MAX_IMAGE_INPUT_PIXELS) {
+        return {
+          valid: false,
+          error: `Image too large (max ${MAX_IMAGE_INPUT_PIXELS / 1_000_000} megapixels)`,
+        };
       }
 
       return { valid: true };
