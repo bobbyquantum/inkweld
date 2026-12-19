@@ -99,11 +99,14 @@ console.log('🔨 Building binary with embedded frontend...');
 console.log(`   Backend source: ${BACKEND_SRC}`);
 console.log(`   Frontend assets: ${frontendFiles.length} files imported\n`);
 
+// `bun compile` is `bun build --compile --aot`: the server is compiled ahead
+// of time to machine code, for the platform this script runs on. AOT code
+// reports source positions without a sourcemap, and it turns .env autoloading
+// off unless asked, so --compile-autoload-dotenv keeps it on.
 const buildArgs = [
-  'build',
-  '--compile',
+  'compile',
   '--minify',
-  '--sourcemap',
+  '--compile-autoload-dotenv',
   BACKEND_SRC,
   '--outfile',
   OUTPUT_FILE,

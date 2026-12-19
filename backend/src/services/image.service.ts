@@ -1,14 +1,17 @@
-// Lazy-loaded sharp - only works in Node/Bun, not in Workers
-let sharpInstance: typeof import('sharp').default | null = null;
-let sharpLoadAttempted = false;
+// Lazy-loaded sharp - only works in Node/Bun, not in Workers.
+// The load is cached as a promise, not a flag: callers that arrive while the
+// import is still in flight wait for it instead of being told there is no
+// sharp and skipping validation and processing.
+let sharpLoad: Promise<typeof import('sharp').default | null> | null = null;
 
 import { logger } from './logger.service';
 
-async function getSharp() {
-  if (sharpLoadAttempted) return sharpInstance;
+function getSharp(): Promise<typeof import('sharp').default | null> {
+  sharpLoad ??= loadSharp();
+  return sharpLoad;
+}
 
-  sharpLoadAttempted = true;
-
+async function loadSharp(): Promise<typeof import('sharp').default | null> {
   // Check if we're in Workers runtime
   const isWorkers =
     typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
@@ -18,8 +21,7 @@ async function getSharp() {
 
   try {
     const sharpModule = await import('sharp');
-    sharpInstance = sharpModule.default;
-    return sharpInstance;
+    return sharpModule.default;
   } catch {
     return null;
   }
@@ -39,6 +41,13 @@ export const MAX_BACKGROUND_UPLOAD_BYTES = 12 * 1024 * 1024;
  * (an 8K frame is 33 MP) and far below sharp's permissive default.
  */
 export const MAX_BACKGROUND_INPUT_PIXELS = 40_000_000;
+
+/**
+ * Decoded-pixel ceiling for avatars and project covers. Their 10 MB byte cap
+ * does not bound decode cost either, and both are scaled down to a few
+ * megapixels at most, so the background ceiling is ample here too.
+ */
+export const MAX_IMAGE_INPUT_PIXELS = MAX_BACKGROUND_INPUT_PIXELS;
 
 /**
  * Identify an image from its magic bytes.
@@ -221,6 +230,7 @@ export class ImageService {
       fit: 'cover',
       format: 'png',
       quality: 90,
+      limitInputPixels: MAX_IMAGE_INPUT_PIXELS,
     });
   }
 
@@ -235,6 +245,7 @@ export class ImageService {
       fit: 'inside', // Don't crop - image is already cropped by frontend
       format: 'jpeg',
       quality: 90,
+      limitInputPixels: MAX_IMAGE_INPUT_PIXELS,
     });
   }
 
@@ -375,6 +386,16 @@ export class ImageService {
       // Check file size (max 10MB)
       if (buffer.length > 10 * 1024 * 1024) {
         return { valid: false, error: 'Image too large (max 10MB)' };
+      }
+
+      // Decoding is what costs memory, and a tiny file can hold a huge image.
+      // Answer here with a 400 rather than let processing throw later.
+      const { width = 0, height = 0 } = metadata;
+      if (width * height > MAX_IMAGE_INPUT_PIXELS) {
+        return {
+          valid: false,
+          error: `Image too large (max ${MAX_IMAGE_INPUT_PIXELS / 1_000_000} megapixels)`,
+        };
       }
 
       return { valid: true };

@@ -21,7 +21,7 @@ Choose this method when you:
 
 ## Prerequisites
 
-- **Bun 1.4+** - [Install Bun](https://bun.sh/)
+- **Bun 1.5+** - [Install Bun](https://bun.sh/)
 - **Node.js 22.22.3+** (or 24.15+ / 26+) - Required for building the Angular frontend; the Angular CLI rejects other versions
 - **Git** - For cloning the repository
 
@@ -110,6 +110,8 @@ bun run build:binary:full
 ```
 
 This single binary serves both the API and frontend - no additional web server needed.
+
+Both builds use `bun compile`, which compiles the server ahead of time to machine code. The binary runs on the operating system and CPU architecture it was built on, so build it on each platform you want to run it on.
 
 ### Development Build
 

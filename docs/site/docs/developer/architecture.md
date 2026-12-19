@@ -695,7 +695,7 @@ bun run build
 Output:
 
 - **frontend/dist/** - Angular production bundle
-- **backend/dist/** - Bun-optimized backend code (the Docker image instead compiles a single `inkweld-server` binary with `bun build --compile`)
+- **backend/dist/** - Bun-optimized backend code (the Docker image instead compiles a single `inkweld-server` binary with `bun compile`, ahead of time to machine code)
 
 ### Docker Build
 

@@ -2,7 +2,7 @@
 /**
  * Patch native module bindings for Bun binary compilation.
  *
- * When using `bun build --compile`, native .node files need to be directly required
+ * When using `bun compile` (or `bun build --compile`), native .node files need to be directly required
  * (not resolved at runtime via node-gyp-build) for Bun to embed them in the binary.
  *
  * This script patches modules that use node-gyp-build to directly require their prebuilds.
