@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1.29
 #
 # Inkweld Backend Dockerfile
-# Uses Bun's --compile flag to create a single-file executable with embedded native modules.
+# Uses `bun compile` (ahead-of-time compilation to machine code) to create a single-file
+# executable with embedded native modules.
 # This produces a ~200MB image instead of ~1.5GB.
 #
 # The key challenge is native module embedding: node-gyp-build dynamically resolves .node
@@ -13,7 +14,7 @@
 # - This allows CI to build frontend once on AMD64 and share with ARM64 builds
 
 # Frontend builder stage (Angular) - only used when not using pre-built frontend
-FROM oven/bun:1.4.5 AS frontend-builder
+FROM oven/bun:1.5.0 AS frontend-builder
 WORKDIR /app
 
 # Angular CLI 22 requires Node ^22.22.3 || ^24.15.0 || >=26; the bun image's
@@ -81,7 +82,7 @@ RUN if [ "$FRONTEND_PREBUILT" = "false" ]; then \
   fi
 
 # Backend builder stage - produces a single compiled binary
-FROM oven/bun:1.4.5 AS backend-builder
+FROM oven/bun:1.5.0 AS backend-builder
 WORKDIR /app/backend
 
 # Install git for dependencies that need to be cloned
@@ -118,7 +119,7 @@ WORKDIR /app
 RUN bun install --frozen-lockfile --ignore-scripts
 WORKDIR /app/backend
 
-# Determine target architecture for native module patching and Bun compilation
+# Determine target architecture for native module patching
 ARG TARGETARCH
 
 # Patch native modules for Bun binary compilation:
@@ -141,18 +142,23 @@ COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 RUN bun scripts/generate-frontend-imports.ts
 
 # Build TypeScript and compile to single binary
-# The --compile flag creates a standalone executable with embedded Bun runtime
+# `bun compile` (bun build --compile --aot) compiles the server ahead of time
+# to machine code and writes a standalone executable with the Bun runtime.
+# AOT only builds for the machine it runs on, so there is no --target: each
+# architecture is built on its own runner (see release.yml / ci.yml).
 # The patched native module is embedded because it's now a static require
+# AOT also embeds sharp's native module, which the JIT --compile build could
+# not load at run time.
+# --sourcemap is left out: AOT code reports source positions without one.
+# --compile-autoload-dotenv keeps the .env autoloading the JIT build had
+# (AOT turns it off by default).
 # Bun's bundler replaces `process.env.NODE_ENV` with its value at build time,
 # so the compile runs with the NODE_ENV the image runs with. It is set on that
 # command only, not as a stage ENV, so the `bun install` steps above keep
 # devDependencies. Inkweld's own code reads NODE_ENV at run time
 # (src/config/runtime-env.ts); this keeps bundled dependencies in step.
-RUN BUN_TARGET=$([ "${TARGETARCH}" = "arm64" ] && echo "bun-linux-arm64" || echo "bun-linux-x64") && \
-  echo "Compiling with target: $BUN_TARGET" && \
-  bun run build && \
-  NODE_ENV=production bun build --compile --minify --sourcemap \
-  --target="$BUN_TARGET" \
+RUN bun run build && \
+  NODE_ENV=production bun compile --minify --compile-autoload-dotenv \
   ./src/bun-runner.ts \
   --outfile ./inkweld-server
 

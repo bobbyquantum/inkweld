@@ -25,7 +25,7 @@ Before you begin:
 
 1. **Cloudflare Account** - [Sign up free](https://dash.cloudflare.com/sign-up)
 2. **Git** - For cloning the repository
-3. **Bun 1.4+** - Backend runtime and package manager
+3. **Bun 1.5+** - Backend runtime and package manager
 4. **Node.js 22.22.3+** (or 24.15+ / 26+) - Builds the Angular frontend during deploy
 
 :::tip[Free Tier Available]

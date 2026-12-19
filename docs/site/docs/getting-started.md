@@ -9,7 +9,7 @@ sidebar_position: 2
 
 - [Git](https://git-scm.com/)
 - [Node.js](https://nodejs.org/) 22.22.3+, 24.15+ or 26+ (the Angular CLI rejects other versions)
-- [Bun 1.4+](https://bun.sh/) (backend + workspace scripts)
+- [Bun 1.5+](https://bun.sh/) (backend + workspace scripts)
 - [Docker](https://www.docker.com/) optional but recommended for parity testing
 - Cloudflare account (optional, only for the Worker build)
 
