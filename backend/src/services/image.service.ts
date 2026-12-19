@@ -1,14 +1,17 @@
-// Lazy-loaded sharp - only works in Node/Bun, not in Workers
-let sharpInstance: typeof import('sharp').default | null = null;
-let sharpLoadAttempted = false;
+// Lazy-loaded sharp - only works in Node/Bun, not in Workers.
+// The load is cached as a promise, not a flag: callers that arrive while the
+// import is still in flight wait for it instead of being told there is no
+// sharp and skipping validation and processing.
+let sharpLoad: Promise<typeof import('sharp').default | null> | null = null;
 
 import { logger } from './logger.service';
 
-async function getSharp() {
-  if (sharpLoadAttempted) return sharpInstance;
+function getSharp(): Promise<typeof import('sharp').default | null> {
+  sharpLoad ??= loadSharp();
+  return sharpLoad;
+}
 
-  sharpLoadAttempted = true;
-
+async function loadSharp(): Promise<typeof import('sharp').default | null> {
   // Check if we're in Workers runtime
   const isWorkers =
     typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
@@ -18,8 +21,7 @@ async function getSharp() {
 
   try {
     const sharpModule = await import('sharp');
-    sharpInstance = sharpModule.default;
-    return sharpInstance;
+    return sharpModule.default;
   } catch {
     return null;
   }

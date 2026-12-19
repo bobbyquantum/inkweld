@@ -40,3 +40,19 @@ describe('avatar and cover pixel limit', () => {
     expect(await sharp(avatar).metadata()).toMatchObject({ width: 200, height: 200 });
   });
 });
+
+describe('loading sharp', () => {
+  it('validates uploads that arrive while sharp is still loading', async () => {
+    // A fresh copy of the module, so sharp has not been loaded yet.
+    const fresh = (await import(
+      `../src/services/image.service.ts?fresh=${Date.now()}`
+    )) as typeof import('../src/services/image.service');
+    const png = await flatPng(OVER.width, OVER.height);
+    const results = await Promise.all([
+      fresh.imageService.validateImage(png),
+      fresh.imageService.validateImage(png),
+      fresh.imageService.validateImage(png),
+    ]);
+    for (const result of results) expect(result.valid).toBe(false);
+  });
+});
