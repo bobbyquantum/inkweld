@@ -49,6 +49,7 @@ import { writingSessionService } from '../services/writing-session.service';
 import { activityService } from '../services/activity.service';
 import { projectService } from '../services/project.service';
 import { countWords, extractTextContent } from '../mcp/tools/mutation.tools';
+import { clearCommentMarkText } from '../mcp/tools/comment-marks';
 import {
   parseTrackableElementId as parseTrackableElementIdUtil,
   isYjsFrameBlockedForViewer,
@@ -3151,16 +3152,23 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * Sharing may have been turned off while a public viewer's socket was
    * connecting, after the revoke pass that closes public sockets ran. Closes
    * a public viewer's socket and returns true when the project is no longer
-   * public. Members' sockets are left alone.
+   * public. Members' sockets are left alone. For a project that hides its
+   * comments, this also removes comment text from the document before the
+   * viewer is sent any of it.
    */
   private async closeIfNoLongerPublic(
     ws: WebSocket,
     db: D1DatabaseInstance,
     projectDbId: string,
-    isPublicViewer: boolean
+    isPublicViewer: boolean,
+    sharedDoc: WSSharedDoc
   ): Promise<boolean> {
     if (!isPublicViewer) return false;
-    if ((await projectService.findById(db, projectDbId))?.isPublic) return false;
+    const project = await projectService.findById(db, projectDbId);
+    if (project?.isPublic) {
+      if (!project.publicComments) clearCommentMarkText(sharedDoc);
+      return false;
+    }
     safeSend(ws, 'access-denied:forbidden');
     safeClose(ws, WS_CLOSE_FORBIDDEN, 'Public sharing disabled');
     return true;
@@ -3270,7 +3278,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       // Now set up Yjs connection
       const sharedDoc = await this.getOrCreateDocument(connInfo.documentId);
       connInfo.sharedDoc = sharedDoc;
-      if (await this.closeIfNoLongerPublic(ws, db, projectDbId, isPublicViewer)) return;
+      if (await this.closeIfNoLongerPublic(ws, db, projectDbId, isPublicViewer, sharedDoc)) return;
 
       // The client may have disconnected while we awaited document setup.
       // Re-check the socket before doing any further (possibly side-effecting)

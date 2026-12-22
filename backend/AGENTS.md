@@ -93,8 +93,10 @@ LevelDB per project for Yjs documents (Durable Objects on Workers). The root
   XML and the Markdown read drops the rest of the document.
 - **MCP comment tools** (`mcp/tools/comment.tools.ts`): a thread lives in the
   database; the `comment` mark (stored as `comment--<hash>` when marks
-  overlap) only caches preview, count and `resolved`. A tool that changes a
+  overlap) only caches the count and `resolved`. A tool that changes a
   thread changes the database and then refreshes the mark, as the app does.
+  Never put an author name or message text in a stored thread's mark: public
+  readers receive marks even when the project hides comments.
 - **Yjs document ids**: the backend/MCP use `username:slug:elements/` with a
   trailing slash, the frontend without. Not a bug; don't "fix" it.
 - **Read-only sockets**: a viewer's socket may send only sync step 1 and

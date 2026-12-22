@@ -94,8 +94,8 @@ const COMMENT_ID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const PREVIEW_LENGTH = 100;
 
 /**
- * The preview cached on a comment mark for a message: its first 100
- * characters. The MCP comment tools cut it the same way.
+ * The preview cached on a local-only comment's mark: the first 100
+ * characters of its latest message.
  */
 export function commentPreview(text: string): string {
   return text.length > PREVIEW_LENGTH
@@ -220,11 +220,11 @@ export class CommentService {
           text,
         });
 
-        // Apply mark with cached server data
+        // The mark holds no author or text (see updateCommentMarkCache)
         const mark = commentType.create({
           commentId,
-          authorName: thread.authorName,
-          preview: commentPreview(text),
+          authorName: '',
+          preview: '',
           messageCount: 1,
           resolved: false,
           createdAt: new Date(thread.createdAt).getTime(),
@@ -295,6 +295,11 @@ export class CommentService {
 
   /**
    * Update cached attributes on a comment mark (after fetching fresh data).
+   *
+   * Everyone who can open a document receives its marks, including readers
+   * of a public project whose owner hides comments. So a server comment's
+   * mark holds no author name or message text: any an older version left
+   * there are cleared here. A local-only comment has no other store.
    */
   updateCommentMarkCache(
     view: EditorView,
@@ -312,7 +317,12 @@ export class CommentService {
           m.type === commentType && m.attrs['commentId'] === commentId
       );
       if (oldMark) {
-        const newMark = commentType.create({ ...oldMark.attrs, ...updates });
+        const attrs = { ...oldMark.attrs, ...updates };
+        if (!attrs['localOnly']) {
+          attrs['authorName'] = '';
+          attrs['preview'] = '';
+        }
+        const newMark = commentType.create(attrs);
         tr = tr.removeMark(pos, pos + node.nodeSize, oldMark);
         tr = tr.addMark(pos, pos + node.nodeSize, newMark);
       }

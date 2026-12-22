@@ -157,10 +157,7 @@ describe('CommentPopoverComponent', () => {
     });
 
     it('should use the translated fallback when no author is known', () => {
-      fixture.componentRef.setInput(
-        'attrs',
-        makeAttrs({ authorName: undefined as unknown as string })
-      );
+      fixture.componentRef.setInput('attrs', makeAttrs({ authorName: '' }));
       fixture.detectChanges();
       expect(component.threadAuthor()).toBe('Unknown');
     });
@@ -459,7 +456,12 @@ describe('CommentPopoverComponent', () => {
 
       expect(updated).toHaveBeenCalledWith({
         commentId: THREAD_ID,
-        updates: { resolved: true, messageCount: 2, preview: 'agent reply' },
+        updates: {
+          resolved: true,
+          messageCount: 2,
+          authorName: '',
+          preview: '',
+        },
       });
       expect(component.isResolved()).toBe(true);
       const el = fixture.nativeElement as HTMLElement;
@@ -468,7 +470,7 @@ describe('CommentPopoverComponent', () => {
       ).toBeNull();
     });
 
-    it('corrects a stale preview when the count matches', async () => {
+    it('clears an author and preview an older version stored in the mark', async () => {
       const updated = await openServerMark(
         { resolved: false, messageCount: 2, preview: 'older reply' },
         makeServerThread({
@@ -480,13 +482,13 @@ describe('CommentPopoverComponent', () => {
       );
       expect(updated).toHaveBeenCalledWith({
         commentId: THREAD_ID,
-        updates: { preview: 'newer reply' },
+        updates: { authorName: '', preview: '' },
       });
     });
 
     it('emits nothing when the mark matches the thread', async () => {
       const updated = await openServerMark(
-        { resolved: false, messageCount: 1, preview: 'first' },
+        { resolved: false, messageCount: 1, authorName: '', preview: '' },
         makeServerThread({ messages: [serverMessage('m1', 'first')] })
       );
       expect(updated).not.toHaveBeenCalled();
@@ -855,7 +857,7 @@ describe('CommentPopoverComponent', () => {
       expect(mockCommentService.getThread).toHaveBeenCalledTimes(2);
       expect(updatedSpy).toHaveBeenCalledWith({
         commentId: THREAD_ID,
-        updates: { messageCount: 2, preview: 'Second' },
+        updates: { messageCount: 2 },
       });
       await expectThreadBOpen();
     });
@@ -889,7 +891,7 @@ describe('CommentPopoverComponent', () => {
 
       expect(updatedSpy).toHaveBeenCalledWith({
         commentId: THREAD_ID,
-        updates: { messageCount: 3, preview: 'Second' },
+        updates: { messageCount: 3 },
       });
       await expectThreadBOpen();
     });
@@ -1009,7 +1011,7 @@ describe('CommentPopoverComponent', () => {
 
       expect(updatedSpy).toHaveBeenCalledWith({
         commentId: THREAD_ID,
-        updates: { messageCount: 1, preview: 'Keep me' },
+        updates: { messageCount: 1 },
       });
     });
 
@@ -1097,7 +1099,7 @@ describe('CommentPopoverComponent', () => {
       );
       expect(updatedSpy).toHaveBeenCalledWith({
         commentId: THREAD_ID,
-        updates: { messageCount: 1, preview: 'Keep me' },
+        updates: { messageCount: 1 },
       });
       expect(component.messages().map(m => m.id)).toEqual(['sm1']);
     });
