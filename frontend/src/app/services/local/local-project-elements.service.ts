@@ -629,24 +629,18 @@ export class LocalProjectElementsService {
           }
         }
         if ('coverSource' in meta) {
-          if (meta.coverSource === undefined) {
-            connection.projectMetaMap.delete('coverSource');
-          } else {
-            connection.projectMetaMap.set(
-              'coverSource',
-              serializeCoverSource(meta.coverSource)
-            );
-          }
+          setOrDelete(
+            connection.projectMetaMap,
+            'coverSource',
+            meta.coverSource && serializeCoverSource(meta.coverSource)
+          );
         }
         if ('homePage' in meta) {
-          if (meta.homePage === undefined) {
-            connection.projectMetaMap.delete('homePage');
-          } else {
-            connection.projectMetaMap.set(
-              'homePage',
-              serializeHomePage(meta.homePage)
-            );
-          }
+          setOrDelete(
+            connection.projectMetaMap,
+            'homePage',
+            meta.homePage && serializeHomePage(meta.homePage)
+          );
         }
         connection.projectMetaMap.set('updatedAt', new Date().toISOString());
       });
@@ -991,4 +985,14 @@ export class LocalProjectElementsService {
       order: index,
     }));
   }
+}
+
+/** Store a value, or remove the key when there is none. */
+function setOrDelete(
+  map: Y.Map<string>,
+  key: string,
+  value: string | undefined
+): void {
+  if (value === undefined) map.delete(key);
+  else map.set(key, value);
 }
