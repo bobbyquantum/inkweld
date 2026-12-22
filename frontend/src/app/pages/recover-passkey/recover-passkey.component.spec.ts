@@ -51,10 +51,6 @@ describe('RecoverPasskeyComponent', () => {
     fixture.detectChanges();
   });
 
-  it('creates', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('shows error when submitting empty email', async () => {
     component.form.email().value.set('');
     await component.onSubmit();
@@ -90,12 +86,6 @@ describe('RecoverPasskeyComponent', () => {
     expect(component.error()).toBe('Something went wrong. Please try again.');
     expect(component.submitted()).toBe(false);
     expect(component.isSubmitting()).toBe(false);
-  });
-
-  it('exposes isEmailRecoveryEnabled signal from SystemConfigService', () => {
-    expect(component.isEmailRecoveryEnabled()).toBe(true);
-    isEmailRecoveryEnabled.set(false);
-    expect(component.isEmailRecoveryEnabled()).toBe(false);
   });
 
   // Regression guard: the submit path must be wired up in the *template*, not

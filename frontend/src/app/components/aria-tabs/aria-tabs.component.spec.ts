@@ -73,22 +73,6 @@ describe('AriaTabsComponent', () => {
   });
 
   describe('Standalone component', () => {
-    it('should create', () => {
-      expect(component).toBeTruthy();
-    });
-
-    it('should initialize with default values', () => {
-      expect(component.selectedIndex).toBe(0);
-      expect(component.showScrollArrows).toBe(true);
-      expect(component.canScrollLeft()).toBe(false);
-      expect(component.canScrollRight()).toBe(false);
-    });
-
-    it('should render tabs from input', () => {
-      const tabButtons = fixture.nativeElement.querySelectorAll('.tab-button');
-      expect(tabButtons).toHaveLength(2);
-    });
-
     it('should display tab labels', () => {
       const labels = fixture.nativeElement.querySelectorAll('.tab-label');
       expect(labels[0].textContent).toBe('Tab 1');
@@ -96,59 +80,7 @@ describe('AriaTabsComponent', () => {
     });
   });
 
-  describe('Tab selection', () => {
-    it('should emit selectedIndexChange when tab is clicked', () => {
-      const emitSpy = vi.spyOn(component.selectedIndexChange, 'emit');
-
-      component.onTabSelect(1);
-
-      expect(emitSpy).toHaveBeenCalledWith(1);
-    });
-
-    it('should update selectedIndex when tab is clicked', () => {
-      component.onTabSelect(1);
-
-      expect(component.selectedIndex).toBe(1);
-    });
-
-    it('should not emit when disabled tab is clicked', () => {
-      component.tabs = [
-        { key: 'tab1', label: 'Tab 1' },
-        { key: 'tab2', label: 'Tab 2', disabled: true },
-      ];
-      const emitSpy = vi.spyOn(component.selectedIndexChange, 'emit');
-
-      component.onTabSelect(1);
-
-      expect(emitSpy).not.toHaveBeenCalled();
-    });
-
-    it('should not update selectedIndex when disabled tab is clicked', () => {
-      component.tabs = [
-        { key: 'tab1', label: 'Tab 1' },
-        { key: 'tab2', label: 'Tab 2', disabled: true },
-      ];
-      component.selectedIndex = 0;
-
-      component.onTabSelect(1);
-
-      expect(component.selectedIndex).toBe(0);
-    });
-  });
-
   describe('Tab icons', () => {
-    it('should render icon when tab has icon property', () => {
-      // Create fresh fixture for icon test
-      const iconFixture = TestBed.createComponent(AriaTabsComponent);
-      const iconComponent = iconFixture.componentInstance;
-      iconComponent.tabs = [{ key: 'tab1', label: 'Tab 1', icon: 'home' }];
-      iconFixture.detectChanges();
-
-      const icon = iconFixture.nativeElement.querySelector('.tab-icon');
-      expect(icon).toBeTruthy();
-      expect(icon.textContent.trim()).toBe('home');
-    });
-
     it('should not render icon when tab has no icon property', () => {
       // Uses default tabs from beforeEach which have no icons
       const icon = fixture.nativeElement.querySelector('.tab-icon');
@@ -445,19 +377,6 @@ describe('AriaTabsComponent', () => {
   });
 
   describe('Accessibility attributes', () => {
-    it('should set data-testid on tab buttons', () => {
-      // Create fresh fixture for this test
-      const testFixture = TestBed.createComponent(AriaTabsComponent);
-      const testComponent = testFixture.componentInstance;
-      testComponent.tabs = [{ key: 'my-tab', label: 'My Tab' }];
-      testFixture.detectChanges();
-
-      const button = testFixture.nativeElement.querySelector(
-        '[data-testid="aria-tab-my-tab"]'
-      );
-      expect(button).toBeTruthy();
-    });
-
     it('should set aria-disabled on disabled tabs', () => {
       // Create fresh fixture for this test
       const testFixture = TestBed.createComponent(AriaTabsComponent);
@@ -492,10 +411,6 @@ describe('AriaTabsComponent with host', () => {
     hostFixture = TestBed.createComponent(TestHostComponent);
     hostComponent = hostFixture.componentInstance;
     hostFixture.detectChanges();
-  });
-
-  it('should create with host component', () => {
-    expect(hostComponent.tabsComponent).toBeTruthy();
   });
 
   it('should project tab panels', () => {

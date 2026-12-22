@@ -1,5 +1,5 @@
 import { provideZonelessChangeDetection } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import {
   MAT_DIALOG_DATA,
   MatDialogModule,
@@ -15,6 +15,7 @@ import {
 
 describe('AddMediaDialogComponent', () => {
   let component: AddMediaDialogComponent;
+  let fixture: ComponentFixture<AddMediaDialogComponent>;
   let dialogRef: MatDialogRef<AddMediaDialogComponent>;
 
   function setup(data: AddMediaDialogData = { canGenerate: true }) {
@@ -35,21 +36,10 @@ describe('AddMediaDialogComponent', () => {
       ],
     });
 
-    const fixture = TestBed.createComponent(AddMediaDialogComponent);
+    fixture = TestBed.createComponent(AddMediaDialogComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   }
-
-  it('should create', () => {
-    setup();
-    expect(component).toBeTruthy();
-  });
-
-  it('should inject dialog data', () => {
-    setup({ canGenerate: true, generateTooltip: 'AI enabled' });
-    expect(component.data.canGenerate).toBe(true);
-    expect(component.data.generateTooltip).toBe('AI enabled');
-  });
 
   it('should close with upload on select("upload")', () => {
     setup();
@@ -63,9 +53,12 @@ describe('AddMediaDialogComponent', () => {
     expect(dialogRef.close).toHaveBeenCalledWith('generate');
   });
 
-  it('should pass canGenerate=false from dialog data', () => {
+  it('should disable generating when canGenerate is false', () => {
     setup({ canGenerate: false, generateTooltip: 'Not available' });
-    expect(component.data.canGenerate).toBe(false);
-    expect(component.data.generateTooltip).toBe('Not available');
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector(
+      '[data-testid="add-media-generate"]'
+    );
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe('Not available');
   });
 });

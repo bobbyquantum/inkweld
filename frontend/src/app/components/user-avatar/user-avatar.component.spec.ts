@@ -83,10 +83,6 @@ describe('UserAvatarComponent', () => {
     vi.resetAllMocks();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should produce an alt text from the username', () => {
     fixture.componentRef.setInput('username', 'alice');
     expect(component.avatarAlt).toBe('alice avatar');
@@ -140,10 +136,12 @@ describe('UserAvatarComponent', () => {
   });
 
   describe('cleanup on destroy', () => {
-    it('should cleanup component without error', () => {
+    it('should revoke the object URL', async () => {
       component.username = 'testuser';
+      await component.loadAvatar();
+      await vi.waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
       component.ngOnDestroy();
-      expect(component).toBeTruthy();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-0');
     });
   });
 

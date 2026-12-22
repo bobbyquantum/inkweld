@@ -125,12 +125,6 @@ describe('AuthTokenService', () => {
     vi.restoreAllMocks();
   });
 
-  it('should be created', () => {
-    setupMockStorage('local');
-    createServices();
-    expect(service).toBeTruthy();
-  });
-
   describe('local mode', () => {
     beforeEach(() => {
       setupMockStorage('local');
@@ -255,33 +249,6 @@ describe('AuthTokenService', () => {
 
       expect(mockStorage[`srv:${hash2}:auth_token`]).toBe('restored-token');
       expect(service.getToken()).toBe('active-token');
-    });
-  });
-
-  describe('integration', () => {
-    beforeEach(() => {
-      setupMockStorage('local');
-      createServices();
-    });
-
-    it('should handle full token lifecycle in local mode', () => {
-      const token = 'lifecycle-token';
-
-      // Set token
-      service.setToken(token);
-      expect(mockStorage['local:auth_token']).toBe(token);
-
-      // Get token
-      expect(service.getToken()).toBe(token);
-      expect(service.hasToken()).toBe(true);
-
-      // Clear token
-      service.clearToken();
-      expect(mockStorage['local:auth_token']).toBeUndefined();
-
-      // Verify cleared
-      expect(service.getToken()).toBeNull();
-      expect(service.hasToken()).toBe(false);
     });
   });
 

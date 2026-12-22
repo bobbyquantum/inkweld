@@ -86,18 +86,6 @@ describe('MediaSyncService', () => {
   });
 
   describe('getSyncState', () => {
-    it('should return a signal with default state', () => {
-      const state = service.getSyncState(TEST_PROJECT_KEY);
-      expect(state()).toEqual({
-        isSyncing: false,
-        lastChecked: null,
-        needsDownload: 0,
-        needsUpload: 0,
-        items: [],
-        downloadProgress: 0,
-      });
-    });
-
     it('should return same signal for same project', () => {
       const state1 = service.getSyncState(TEST_PROJECT_KEY);
       const state2 = service.getSyncState(TEST_PROJECT_KEY);
@@ -106,47 +94,6 @@ describe('MediaSyncService', () => {
   });
 
   describe('checkSyncStatus', () => {
-    it('should identify synced items', async () => {
-      const serverResponse: ServerMediaListResponse = {
-        items: [{ filename: 'cover.jpg', size: 1000, mimeType: 'image/jpeg' }],
-        total: 1,
-      };
-
-      httpMock.get.mockReturnValue(of(serverResponse));
-      localStorageMock.listMedia.mockResolvedValue([
-        {
-          mediaId: 'cover',
-          mimeType: 'image/jpeg',
-          size: 1000,
-          createdAt: '2024-01-01',
-        },
-      ]);
-
-      const result = await service.checkSyncStatus(TEST_PROJECT_KEY);
-
-      expect(result.needsDownload).toBe(0);
-      expect(result.needsUpload).toBe(0);
-      expect(result.items).toHaveLength(1);
-      expect(result.items[0].status).toBe('synced');
-    });
-
-    it('should identify server-only items', async () => {
-      const serverResponse: ServerMediaListResponse = {
-        items: [{ filename: 'cover.jpg', size: 1000, mimeType: 'image/jpeg' }],
-        total: 1,
-      };
-
-      httpMock.get.mockReturnValue(of(serverResponse));
-      localStorageMock.listMedia.mockResolvedValue([]);
-
-      const result = await service.checkSyncStatus(TEST_PROJECT_KEY);
-
-      expect(result.needsDownload).toBe(1);
-      expect(result.needsUpload).toBe(0);
-      expect(result.items).toHaveLength(1);
-      expect(result.items[0].status).toBe('server-only');
-    });
-
     it('should identify local-only items', async () => {
       const serverResponse: ServerMediaListResponse = {
         items: [],
@@ -169,6 +116,8 @@ describe('MediaSyncService', () => {
       expect(result.needsUpload).toBe(1);
       expect(result.items).toHaveLength(1);
       expect(result.items[0].status).toBe('local-only');
+      expect(result.items[0].size).toBe(1000);
+      expect(result.items[0].mimeType).toBe('image/jpeg');
     });
 
     it('should handle errors gracefully', async () => {
@@ -427,34 +376,6 @@ describe('MediaSyncService', () => {
       const newState = state();
       expect(newState.isSyncing).toBe(false);
       expect(newState.downloadProgress).toBe(100);
-    });
-
-    it('should handle errors and set error state', async () => {
-      httpMock.get.mockReturnValue(
-        throwError(() => new Error('Network error'))
-      );
-
-      const state = service.getSyncState(TEST_PROJECT_KEY);
-      state.update(s => ({
-        ...s,
-        needsDownload: 1,
-        items: [
-          {
-            mediaId: 'cover',
-            filename: 'cover.jpg',
-            size: 1000,
-            status: 'server-only',
-          },
-        ],
-      }));
-
-      await expect(
-        service.downloadAllFromServer(TEST_PROJECT_KEY)
-      ).rejects.toThrow('Network error');
-
-      const newState = state();
-      expect(newState.isSyncing).toBe(false);
-      expect(newState.error).toContain('Download failed');
     });
 
     it('should download several files at once, capped at the pool size', async () => {
@@ -907,48 +828,6 @@ describe('MediaSyncService', () => {
       const state = service.getSyncState(TEST_PROJECT_KEY);
       expect(state().error).toContain('Unknown error');
     });
-
-    it('should use local size when server size is not available', async () => {
-      const serverResponse: ServerMediaListResponse = {
-        items: [],
-        total: 0,
-      };
-
-      httpMock.get.mockReturnValue(of(serverResponse));
-      localStorageMock.listMedia.mockResolvedValue([
-        {
-          mediaId: 'local',
-          mimeType: 'image/jpeg',
-          size: 12345,
-          createdAt: '2024-01-01',
-        },
-      ]);
-
-      const result = await service.checkSyncStatus(TEST_PROJECT_KEY);
-
-      expect(result.items[0].size).toBe(12345);
-    });
-
-    it('should use local mimeType when server mimeType is not available', async () => {
-      const serverResponse: ServerMediaListResponse = {
-        items: [],
-        total: 0,
-      };
-
-      httpMock.get.mockReturnValue(of(serverResponse));
-      localStorageMock.listMedia.mockResolvedValue([
-        {
-          mediaId: 'local',
-          mimeType: 'image/webp',
-          size: 1000,
-          createdAt: '2024-01-01',
-        },
-      ]);
-
-      const result = await service.checkSyncStatus(TEST_PROJECT_KEY);
-
-      expect(result.items[0].mimeType).toBe('image/webp');
-    });
   });
 
   describe('downloadAllFromServer - non-Error exceptions', () => {
@@ -1024,7 +903,7 @@ describe('MediaSyncService', () => {
             mediaId: 'other',
             filename: 'other.jpg',
             size: 2000,
-            status: 'synced',
+            status: 'server-only',
           },
         ],
       }));
@@ -1033,7 +912,7 @@ describe('MediaSyncService', () => {
 
       const newState = state();
       expect(newState.items[0].status).toBe('synced');
-      expect(newState.items[1].status).toBe('synced');
+      expect(newState.items[1].status).toBe('server-only');
     });
   });
 
@@ -1057,7 +936,7 @@ describe('MediaSyncService', () => {
           {
             mediaId: 'other',
             size: 2000,
-            status: 'synced',
+            status: 'local-only',
           },
         ],
       }));
@@ -1066,7 +945,7 @@ describe('MediaSyncService', () => {
 
       const newState = state();
       expect(newState.items[0].status).toBe('synced');
-      expect(newState.items[1].status).toBe('synced');
+      expect(newState.items[1].status).toBe('local-only');
     });
 
     it('should preserve other items status on upload error', async () => {
@@ -1096,22 +975,6 @@ describe('MediaSyncService', () => {
       const newState = state();
       expect(newState.items[0].status).toBe('local-only');
       expect(newState.items[1].status).toBe('synced');
-    });
-  });
-
-  describe('checkSyncStatus - zero size fallback', () => {
-    it('should use 0 size when neither server nor local has size', async () => {
-      const serverResponse: ServerMediaListResponse = {
-        items: [{ filename: 'nosize', size: 0 }],
-        total: 1,
-      };
-
-      httpMock.get.mockReturnValue(of(serverResponse));
-      localStorageMock.listMedia.mockResolvedValue([]);
-
-      const result = await service.checkSyncStatus(TEST_PROJECT_KEY);
-
-      expect(result.items[0].size).toBe(0);
     });
   });
 

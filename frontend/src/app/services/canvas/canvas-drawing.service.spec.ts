@@ -169,12 +169,6 @@ describe('CanvasDrawingService', () => {
     service = TestBed.inject(CanvasDrawingService);
   });
 
-  describe('isDrawing()', () => {
-    it('starts false', () => {
-      expect(service.isDrawing()).toBe(false);
-    });
-  });
-
   describe('start()', () => {
     it.each(['select', 'pan', 'pin', 'text'] as const)(
       'returns false for non-drawing tool %s',
@@ -234,9 +228,8 @@ describe('CanvasDrawingService', () => {
     it('rectSelect with null selectionLayer does not throw', () => {
       renderer.selectionLayer = null;
       pointer.set({ x: 5, y: 5 });
-      expect(() =>
-        service.start('rectSelect', baseSettings, handlers)
-      ).not.toThrow();
+      service.start('rectSelect', baseSettings, handlers);
+      expect(service.isDrawing()).toBe(true);
     });
   });
 
@@ -244,49 +237,13 @@ describe('CanvasDrawingService', () => {
     it('no-ops when pointer is null', () => {
       service.start('draw', baseSettings, handlers);
       pointer.set(null);
-      expect(() => service.move('draw', baseSettings, handlers)).not.toThrow();
-    });
-
-    it('updates free-draw line points on move', () => {
-      service.start('draw', baseSettings, handlers);
-      pointer.set({ x: 30, y: 40 });
-      expect(() => service.move('draw', baseSettings, handlers)).not.toThrow();
-      expect(service.isDrawing()).toBe(true);
-    });
-
-    it('updates line-draw endpoints on move', () => {
-      service.start('line', baseSettings, handlers);
-      pointer.set({ x: 50, y: 60 });
-      expect(() => service.move('line', baseSettings, handlers)).not.toThrow();
-      expect(service.isDrawing()).toBe(true);
-    });
-
-    it.each(['arrow', 'ellipse', 'rect'] as const)(
-      'updates shape %s on move',
-      shapeType => {
-        service.start('shape', { ...baseSettings, shapeType }, handlers);
-        pointer.set({ x: 50, y: 60 });
-        expect(() =>
-          service.move('shape', { ...baseSettings, shapeType }, handlers)
-        ).not.toThrow();
-      }
-    );
-
-    it('updates rectSelect rect on move', () => {
-      service.start('rectSelect', baseSettings, handlers);
-      pointer.set({ x: 50, y: 60 });
-      expect(() =>
-        service.move('rectSelect', baseSettings, handlers)
-      ).not.toThrow();
+      service.move('draw', baseSettings, handlers);
+      service.end('draw', baseSettings, handlers);
+      expect(canvasSvc.addObject).not.toHaveBeenCalled();
     });
   });
 
   describe('end()', () => {
-    it('no-ops when nothing is drawing', () => {
-      expect(() => service.end('draw', baseSettings, handlers)).not.toThrow();
-      expect(service.isDrawing()).toBe(false);
-    });
-
     describe('free-draw', () => {
       it('calls addObject when path has enough points', () => {
         service.start('draw', baseSettings, handlers);

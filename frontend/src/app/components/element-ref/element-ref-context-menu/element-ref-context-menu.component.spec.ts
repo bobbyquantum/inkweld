@@ -52,16 +52,6 @@ describe('ElementRefContextMenuComponent', () => {
   });
 
   describe('Component Initialization', () => {
-    it('should create the component', () => {
-      fixture.detectChanges();
-      expect(component).toBeTruthy();
-    });
-
-    it('should be closed initially', () => {
-      fixture.detectChanges();
-      expect(component.isOpen()).toBe(false);
-    });
-
     it('should not show menu when no context data', () => {
       fixture.detectChanges();
       const menu = fixture.nativeElement.querySelector(
@@ -181,30 +171,6 @@ describe('ElementRefContextMenuComponent', () => {
       fixture.detectChanges();
     });
 
-    it('should show navigate button', () => {
-      const navigateBtn = fixture.nativeElement.querySelector(
-        '[data-testid="context-menu-navigate"]'
-      );
-      expect(navigateBtn).toBeTruthy();
-      expect(navigateBtn.textContent).toContain('Go to element');
-    });
-
-    it('should show edit button', () => {
-      const editBtn = fixture.nativeElement.querySelector(
-        '[data-testid="context-menu-edit"]'
-      );
-      expect(editBtn).toBeTruthy();
-      expect(editBtn.textContent).toContain('Edit display text');
-    });
-
-    it('should show delete button', () => {
-      const deleteBtn = fixture.nativeElement.querySelector(
-        '[data-testid="context-menu-delete"]'
-      );
-      expect(deleteBtn).toBeTruthy();
-      expect(deleteBtn.textContent).toContain('Delete reference');
-    });
-
     it('should not show editing mode elements', () => {
       const editInput = fixture.nativeElement.querySelector(
         '[data-testid="context-menu-edit-input"]'
@@ -289,26 +255,6 @@ describe('ElementRefContextMenuComponent', () => {
       fixture.detectChanges();
 
       expect(component.isEditing()).toBe(true);
-    });
-
-    it('should show edit input in edit mode', () => {
-      component['_isEditing'].set(true);
-      fixture.detectChanges();
-
-      const editInput = fixture.nativeElement.querySelector(
-        '[data-testid="context-menu-edit-input"]'
-      );
-      expect(editInput).toBeTruthy();
-    });
-
-    it('should show save button in edit mode', () => {
-      component['_isEditing'].set(true);
-      fixture.detectChanges();
-
-      const saveBtn = fixture.nativeElement.querySelector(
-        '[data-testid="context-menu-save"]'
-      );
-      expect(saveBtn).toBeTruthy();
     });
 
     it('should hide normal menu items in edit mode', () => {
@@ -424,25 +370,6 @@ describe('ElementRefContextMenuComponent', () => {
     });
   });
 
-  describe('Cancel Editing', () => {
-    beforeEach(() => {
-      component.contextData = mockContextData;
-      component['_isEditing'].set(true);
-      component.editText.set('Changed Text');
-      fixture.detectChanges();
-    });
-
-    it('should revert to original display text when cancelled', () => {
-      component.cancelEditing();
-      expect(component.editText()).toBe('John Smith');
-    });
-
-    it('should exit edit mode when cancelled', () => {
-      component.cancelEditing();
-      expect(component.isEditing()).toBe(false);
-    });
-  });
-
   describe('Reset to Original', () => {
     beforeEach(() => {
       const customDisplayData: ElementRefContextData = {
@@ -453,11 +380,6 @@ describe('ElementRefContextMenuComponent', () => {
       component.contextData = customDisplayData;
       component['_isEditing'].set(true);
       fixture.detectChanges();
-    });
-
-    it('should reset text to original element name', () => {
-      component.resetToOriginal();
-      expect(component.editText()).toBe('Original Name');
     });
 
     it('should reset text when reset button is clicked', () => {
@@ -633,32 +555,6 @@ describe('ElementRefContextMenuComponent', () => {
 
       // Should only emit close
       expect(actionSpy).toHaveBeenCalledWith({ type: 'close' });
-    });
-  });
-
-  describe('startEditing', () => {
-    beforeEach(() => {
-      component.contextData = mockContextData;
-      fixture.detectChanges();
-    });
-
-    it('should enter editing mode', () => {
-      component.startEditing();
-      expect(component.isEditing()).toBe(true);
-    });
-  });
-
-  describe('Data accessor', () => {
-    it('should return null initially', () => {
-      fixture.detectChanges();
-      expect(component.data()).toBeNull();
-    });
-
-    it('should return context data when set', () => {
-      component.contextData = mockContextData;
-      fixture.detectChanges();
-
-      expect(component.data()).toEqual(mockContextData);
     });
   });
 

@@ -72,10 +72,6 @@ describe('ServerInfoBubbleComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('behind Home Assistant ingress', () => {
     let meta: HTMLMetaElement;
 

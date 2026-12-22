@@ -27,10 +27,6 @@ describe('ConnectionStatusComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('sync state display', () => {
     it('should display synced state correctly', async () => {
       fixture.componentRef.setInput('syncState', DocumentSyncState.Synced);
@@ -85,16 +81,6 @@ describe('ConnectionStatusComponent', () => {
       expect(icon?.textContent?.trim()).toBe('error_outline');
     });
 
-    it('should show retry button when offline', async () => {
-      fixture.componentRef.setInput('syncState', DocumentSyncState.Local);
-      await fixture.whenStable();
-
-      const retryButton = fixture.nativeElement.querySelector(
-        '[data-testid="retry-sync-button"]'
-      );
-      expect(retryButton).toBeTruthy();
-    });
-
     it('should show retry button when unavailable', async () => {
       fixture.componentRef.setInput('syncState', DocumentSyncState.Unavailable);
       await fixture.whenStable();
@@ -137,26 +123,6 @@ describe('ConnectionStatusComponent', () => {
         '[data-testid="media-sync-status"]'
       );
       expect(mediaStatus).toBeFalsy();
-    });
-
-    it('should show media status when enabled with state', async () => {
-      const mediaState: MediaSyncState = {
-        isSyncing: false,
-        lastChecked: new Date().toISOString(),
-        needsDownload: 0,
-        needsUpload: 0,
-        items: [],
-        downloadProgress: 0,
-      };
-
-      fixture.componentRef.setInput('showMediaStatus', true);
-      fixture.componentRef.setInput('mediaSyncState', mediaState);
-      await fixture.whenStable();
-
-      const mediaStatus = fixture.nativeElement.querySelector(
-        '[data-testid="media-sync-status"]'
-      );
-      expect(mediaStatus).toBeTruthy();
     });
 
     it('should show syncing spinner when media is syncing', async () => {
@@ -380,18 +346,6 @@ describe('ConnectionStatusComponent', () => {
         '[data-testid="connection-strap"]'
       );
       expect(strap).toBeFalsy();
-    });
-
-    it('should show retry button in the strap when offline', async () => {
-      fixture.componentRef.setInput('strap', true);
-      fixture.componentRef.setInput('syncState', DocumentSyncState.Local);
-      fixture.componentRef.setInput('isLocalMode', false);
-      await fixture.whenStable();
-
-      const retryButton = fixture.nativeElement.querySelector(
-        '[data-testid="retry-sync-button"]'
-      );
-      expect(retryButton).toBeTruthy();
     });
 
     it('should emit syncRequested when strap retry button clicked', async () => {

@@ -270,12 +270,6 @@ describe('HtmlSiteGeneratorService', () => {
     TestBed.resetTestingModule();
   });
 
-  it('should emit initial idle progress', () => {
-    let progress: HtmlSiteProgress | undefined;
-    service.progress$.subscribe(p => (progress = p));
-    expect(progress?.phase).toBe(HtmlSitePhase.Idle);
-  });
-
   describe('generateSite', () => {
     it('should produce a ZIP with index, one page per document, and a stylesheet', async () => {
       const plan = buildPlan([elementItem('doc-1'), elementItem('doc-4')]);

@@ -60,10 +60,6 @@ describe('EditAvatarDialogComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('fileChangeEvent should set imageChangedEvent and fileName', () => {
     const file = new File([''], 'test.png', { type: 'image/png' });
     const input = document.createElement('input');

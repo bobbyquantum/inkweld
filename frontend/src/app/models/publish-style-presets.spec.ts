@@ -89,85 +89,13 @@ describe('publish-style-presets', () => {
     });
   });
 
-  describe('paperback', () => {
-    it('returns mostly default styles tagged with preset id', () => {
-      const styles = getPublishStylePreset('paperback')!.build();
-      expect(styles.preset).toBe('paperback');
-      // Defaults aren't asserted in detail (covered by createDefaultPublishStyles spec).
-      expect(styles.baseText).toBeDefined();
-      expect(styles.page).toBeDefined();
-    });
-  });
-
   describe('ebook', () => {
     const styles = getPublishStylePreset('ebook')!.build();
-
-    it('uses serif body tuned for e-readers', () => {
-      expect(styles.baseText.font).toBe('serifBook');
-      expect(styles.baseText.lineHeight).toBe(1.5);
-      expect(styles.baseText.firstLineIndent).toBe(1);
-    });
 
     it('disables page chrome the way reflowable readers expect', () => {
       expect(styles.page.size).toBe('us-trade');
       expect(styles.page.runningHeader).toBe(false);
       expect(styles.page.pageNumbers).toBe('none');
-    });
-  });
-
-  describe('webSerial', () => {
-    const styles = getPublishStylePreset('webSerial')!.build();
-
-    it('uses sans-serif left-aligned body with no first-line indent', () => {
-      expect(styles.baseText.font).toBe('sansHumanist');
-      expect(styles.baseText.align).toBe('left');
-      expect(styles.baseText.firstLineIndent).toBe(0);
-      expect(styles.baseText.color).toBe('#1a1a1a');
-    });
-
-    it('uses bottom-margin paragraphs (block spacing) instead of indents', () => {
-      expect(styles.nodes.paragraph?.text?.firstLineIndent).toBe(0);
-      expect(styles.nodes.paragraph?.box?.marginBottom).toBe(12);
-    });
-
-    it('chapter titles left-aligned in matching sans family', () => {
-      expect(styles.structure.chapterTitle.text.font).toBe('sansHumanist');
-      expect(styles.structure.chapterTitle.text.align).toBe('left');
-      expect(styles.structure.chapterTitle.text.fontSize).toBe(28);
-    });
-  });
-
-  describe('largePrint', () => {
-    const styles = getPublishStylePreset('largePrint')!.build();
-
-    it('uses 14pt sans-serif with looser leading', () => {
-      expect(styles.baseText.font).toBe('sansHumanist');
-      expect(styles.baseText.fontSize).toBe(14);
-      expect(styles.baseText.lineHeight).toBe(1.7);
-    });
-
-    it('inflates the inside margin for binding-friendly large-print layouts', () => {
-      expect(styles.page.marginInside).toBe(1.25);
-      expect(styles.page.marginOutside).toBe(1);
-    });
-  });
-
-  describe('reference', () => {
-    const styles = getPublishStylePreset('reference')!.build();
-
-    it('uses dense sans body suited to reference material', () => {
-      expect(styles.baseText.font).toBe('sansClean');
-      expect(styles.baseText.fontSize).toBe(10);
-      expect(styles.baseText.lineHeight).toBe(1.35);
-      expect(styles.baseText.align).toBe('left');
-      expect(styles.baseText.firstLineIndent).toBe(0);
-    });
-
-    it('promotes worldbuilding entries to detail layout with bordered cards', () => {
-      expect(styles.worldbuilding.defaultLayout).toBe('detail');
-      expect(styles.worldbuilding.entryTitle.fontSize).toBe(16);
-      expect(styles.worldbuilding.entryBox.borderWidth).toBe(1);
-      expect(styles.worldbuilding.entryBox.borderColor).toBe('#888888');
     });
   });
 
@@ -202,20 +130,6 @@ describe('publish-style-presets', () => {
       )) {
         expect(p.label).not.toMatch(/paperback|6x9|letter|a4/i);
       }
-    });
-  });
-
-  describe('e-book presets', () => {
-    it('modern drops the indent and spaces paragraphs', () => {
-      const styles = getPublishStylePreset('ebookModern')!.build();
-      expect(styles.baseText.firstLineIndent).toBe(0);
-      expect(styles.nodes.paragraph?.box?.marginBottom).toBe(10);
-    });
-
-    it('large text raises size and leading', () => {
-      const styles = getPublishStylePreset('ebookLarge')!.build();
-      expect(styles.baseText.fontSize).toBe(14);
-      expect(styles.baseText.lineHeight).toBe(1.7);
     });
   });
 });

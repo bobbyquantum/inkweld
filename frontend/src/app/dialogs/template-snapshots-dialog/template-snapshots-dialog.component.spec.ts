@@ -65,10 +65,6 @@ describe('TemplateSnapshotsDialogComponent', () => {
     templateSnapshots.listTemplateSnapshots.mockResolvedValue([]);
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should load snapshots on init', async () => {
     const list = [info('a'), info('b')];
     templateSnapshots.listTemplateSnapshots.mockResolvedValue(list);

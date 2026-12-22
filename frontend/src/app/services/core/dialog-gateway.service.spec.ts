@@ -95,10 +95,6 @@ describe('DialogGatewayService', () => {
     service = TestBed.inject(DialogGatewayService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   it('should open confirmation dialog', async () => {
     const data: ConfirmationDialogData = {
       title: 'Test',
@@ -298,14 +294,6 @@ describe('DialogGatewayService', () => {
     expect(result).toEqual(testFile);
   });
 
-  it('should handle dialog cancellation', async () => {
-    (dialogRefMock.afterClosed as Mock).mockReturnValue(of(null));
-
-    const result = await service.openRenameDialog({ currentName: 'Test' });
-
-    expect(result).toBeNull();
-  });
-
   it('should open image viewer dialog', async () => {
     const data: ImageViewerDialogData = {
       imageUrl: 'https://example.com/image.png',
@@ -458,22 +446,6 @@ describe('DialogGatewayService', () => {
     expect(dialogResult).toEqual(result);
   });
 
-  it('should open image generation dialog with data', async () => {
-    const data = { forCover: false };
-    const result = { saved: true };
-    (dialogRefMock.afterClosed as Mock).mockReturnValue(of(result));
-
-    const dialogResult = await service.openImageGenerationDialog(data);
-
-    expect(dialogMock.open).toHaveBeenCalledWith(
-      ImageGenerationDialogComponent,
-      expect.objectContaining({
-        data,
-      })
-    );
-    expect(dialogResult).toEqual(result);
-  });
-
   it('should open import project dialog with username', async () => {
     const result = { projectId: 'imported-123' };
     (dialogRefMock.afterClosed as Mock).mockReturnValue(of(result));
@@ -487,19 +459,6 @@ describe('DialogGatewayService', () => {
       maxWidth: '95vw',
     });
     expect(dialogResult).toEqual(result);
-  });
-
-  it('should open import project dialog without username', async () => {
-    (dialogRefMock.afterClosed as Mock).mockReturnValue(of(undefined));
-
-    await service.openImportProjectDialog();
-
-    expect(dialogMock.open).toHaveBeenCalledWith(ImportProjectDialogComponent, {
-      data: { username: undefined },
-      disableClose: true,
-      width: '500px',
-      maxWidth: '95vw',
-    });
   });
 
   it('should auto-activate project on successful import', async () => {

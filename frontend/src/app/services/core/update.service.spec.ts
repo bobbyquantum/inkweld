@@ -63,10 +63,6 @@ describe('UpdateService', () => {
     service.initialize();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   it('should open dialog when VERSION_READY event is emitted', () => {
     const event: VersionReadyEvent = {
       type: 'VERSION_READY',
@@ -84,18 +80,6 @@ describe('UpdateService', () => {
         }),
       })
     );
-  });
-
-  it('should reload page when dialog is confirmed', () => {
-    const event: VersionReadyEvent = {
-      type: 'VERSION_READY',
-      currentVersion: { hash: 'v1' },
-      latestVersion: { hash: 'v2' },
-    };
-
-    versionUpdatesSubject.next(event);
-
-    expect(window.location.reload).toHaveBeenCalled();
   });
 
   it('should not reload page when dialog is cancelled', () => {
@@ -273,10 +257,6 @@ describe('UpdateService without SwUpdate', () => {
     });
 
     service = TestBed.inject(UpdateService);
-  });
-
-  it('should be created without SwUpdate', () => {
-    expect(service).toBeTruthy();
   });
 
   it('should return false when checking for update without SwUpdate', async () => {

@@ -124,10 +124,6 @@ describe('RegisterDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('onRegistered', () => {
     it('should close dialog and navigate home on successful registration', async () => {
       const mockUser: User = {
@@ -237,15 +233,6 @@ describe('RegisterDialogComponent', () => {
       component.onProvidersLoaded();
 
       expect(component.providersLoaded()).toBe(true);
-    });
-  });
-
-  describe('initialization', () => {
-    it('should detect mobile view for small screens', () => {
-      // ngOnInit already ran in fixture.detectChanges()
-      // The isMobile property is set based on window.innerWidth
-      // We can't easily mock window.innerWidth in jsdom, but we can verify the property exists
-      expect(typeof component.isMobile).toBe('boolean');
     });
   });
 

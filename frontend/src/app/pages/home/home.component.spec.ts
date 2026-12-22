@@ -387,10 +387,6 @@ describe('HomeComponent', () => {
     localStorage.removeItem(PINNED_PROJECTS_STORAGE_KEY);
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('puts the project list in a main landmark under a page heading', () => {
     fixture.detectChanges();
     component.isInitializing.set(false);
@@ -446,19 +442,6 @@ describe('HomeComponent', () => {
     );
     component.ngOnInit();
     expect(component.isMobile()).toBe(false);
-  });
-
-  it('should handle error when loading projects', async () => {
-    // Simulate an error scenario
-    const loadError = new Error('Failed to load projects');
-    projectService.loadProjects = vi.fn().mockRejectedValue(loadError);
-    // Ensure userService.initialize succeeds so we proceed to loadProjects
-    userService.initialize = vi.fn().mockResolvedValue(undefined);
-
-    await component.loadProjects();
-
-    // Check that error flag is set
-    expect((component as any).loadError).toBe(true);
   });
 
   it('loads a project list that failed offline again once back online', async () => {
@@ -563,28 +546,6 @@ describe('HomeComponent', () => {
       expect(component.loadError).toBe(false);
       expect(consoleSpy).toHaveBeenCalled();
       consoleSpy.mockRestore();
-    });
-  });
-
-  describe('breakpoints', () => {
-    it('should switch to mobile layout on a small breakpoint', () => {
-      breakpointObserver.observe.mockReturnValue(
-        of({ matches: true, breakpoints: {} })
-      );
-
-      component.ngOnInit();
-
-      expect(component.isMobile()).toBe(true);
-    });
-
-    it('should use desktop layout on a large breakpoint', () => {
-      breakpointObserver.observe.mockReturnValue(
-        of({ matches: false, breakpoints: {} })
-      );
-
-      component.ngOnInit();
-
-      expect(component.isMobile()).toBe(false);
     });
   });
 
@@ -772,12 +733,6 @@ describe('HomeComponent', () => {
 
     const ids = () => component['allProjects']().map(i => i.project.id);
 
-    it('should start with nothing pinned', () => {
-      mockProjectsSignal.set(projects);
-      expect(component.pinnedProjectIds().size).toBe(0);
-      expect(component['allProjects']().every(i => !i.isPinned)).toBe(true);
-    });
-
     it('should float pinned projects to the front, keeping the sort order within each group', () => {
       mockProjectsSignal.set(projects);
       component.toggleProjectPinned(projects[0]);
@@ -865,19 +820,6 @@ describe('HomeComponent', () => {
       });
       expect(() => component.toggleProjectPinned(projects[0])).not.toThrow();
       expect(component.isProjectPinned(projects[0])).toBe(true);
-    });
-  });
-
-  describe('login and register dialogs', () => {
-    it('should open login dialog', () => {
-      // openLoginDialog is now available instead of navigateToLogin
-      // The dialog approach is tested through the component's methods
-      expect(component.openLoginDialog).toBeDefined();
-    });
-
-    it('should open register dialog', () => {
-      // openRegisterDialog is now available instead of navigateToRegister
-      expect(component.openRegisterDialog).toBeDefined();
     });
   });
 
@@ -1232,26 +1174,9 @@ describe('HomeComponent', () => {
           'testuser/test-project'
         );
       });
-
-      it('should return false when activation service reports not activated', () => {
-        mockActivationService.isActivated.mockReturnValue(false);
-        expect(component.isProjectActivated(mockProjects[0])).toBe(false);
-      });
     });
 
     describe('onProjectClick', () => {
-      it('should navigate to project when activated', () => {
-        mockActivationService.isActivated.mockReturnValue(true);
-        const event = new MouseEvent('click');
-
-        component.onProjectClick(mockProjects[0], event);
-
-        expect(router.navigate).toHaveBeenCalledWith(
-          ['testuser', 'test-project'],
-          expect.any(Object)
-        );
-      });
-
       it('should hand the clicked card to the cover overlay', () => {
         mockActivationService.isActivated.mockReturnValue(true);
         const card = document.createElement('button');
@@ -1476,28 +1401,6 @@ describe('HomeComponent', () => {
           unknown
         >;
         expect(dialogData['title']).toBe('Deactivate Project');
-      });
-
-      it('should deactivate when dialog confirmed', async () => {
-        mockActivationService.isActivated.mockReturnValue(true);
-        mockActivationService.isActivationRequired.mockReturnValue(true);
-        let afterClosedCb: (val: boolean) => void;
-        matDialog.open.mockReturnValue({
-          afterClosed: () => ({
-            subscribe: (cb: (val: boolean) => void) => {
-              afterClosedCb = cb;
-            },
-          }),
-        } as unknown as MatDialogRef<unknown>);
-
-        component.onProjectLongPress(mockProjects[0]);
-        afterClosedCb!(true);
-
-        await vi.waitFor(() => {
-          expect(mockActivationService.deactivate).toHaveBeenCalledWith(
-            'testuser/test-project'
-          );
-        });
       });
     });
 

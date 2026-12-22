@@ -75,11 +75,6 @@ describe('OAuthCallbackComponent', () => {
     }).compileComponents();
   });
 
-  it('should create', () => {
-    createComponent();
-    expect(component).toBeTruthy();
-  });
-
   describe('successful code exchange', () => {
     it('should exchange code for token and navigate home', async () => {
       queryParams.set('code', 'one-time-code-123');

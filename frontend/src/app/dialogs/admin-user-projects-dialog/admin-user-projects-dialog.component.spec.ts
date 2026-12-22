@@ -66,10 +66,6 @@ describe('AdminUserProjectsDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should load and display projects with sizes', async () => {
     expect(adminService.listUserProjects).toHaveBeenCalledWith('u1');
     await fixture.whenStable();

@@ -39,10 +39,6 @@ describe('ColorPickerComponent', () => {
       .componentInstance as NgxInputColorComponent;
   }
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should emit the colour on change', () => {
     const emit = vi.fn();
     component.valueChange.subscribe(emit);

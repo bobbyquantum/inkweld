@@ -38,16 +38,7 @@ describe('CreateSnapshotDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('form initialization', () => {
-    it('should initialize form with empty values', () => {
-      expect(component.model().name).toBe('');
-      expect(component.model().description).toBe('');
-    });
-
     it('should validate name max length', () => {
       component.form.name().value.set('a'.repeat(101));
       expect(component.form.name().invalid()).toBe(true);
@@ -108,18 +99,6 @@ describe('CreateSnapshotDialogComponent', () => {
       });
     });
 
-    it('should set description to undefined when empty', () => {
-      component.form.name().value.set('Test');
-      component.form.description().value.set('');
-
-      component.onSubmit();
-
-      expect(dialogRefMock.close).toHaveBeenCalledWith({
-        name: 'Test',
-        description: undefined,
-      });
-    });
-
     it('should generate ISO date-time name when name is left blank', () => {
       component.form.name().value.set('');
       component.form.description().value.set('Test');
@@ -142,28 +121,6 @@ describe('CreateSnapshotDialogComponent', () => {
   });
 
   describe('dialog data', () => {
-    it('should have access to word count from data', () => {
-      expect(component.data.wordCount).toBe(500);
-    });
-
-    it('should handle undefined word count', async () => {
-      TestBed.resetTestingModule();
-      await TestBed.configureTestingModule({
-        imports: [translocoTestProvider(), CreateSnapshotDialogComponent],
-        providers: [
-          provideZonelessChangeDetection(),
-          { provide: MatDialogRef, useValue: dialogRefMock },
-          { provide: MAT_DIALOG_DATA, useValue: {} },
-        ],
-      }).compileComponents();
-
-      fixture = TestBed.createComponent(CreateSnapshotDialogComponent);
-      component = fixture.componentInstance;
-      fixture.detectChanges();
-
-      expect(component.data.wordCount).toBeUndefined();
-    });
-
     it('should work without any MAT_DIALOG_DATA (reusable for templates)', async () => {
       TestBed.resetTestingModule();
       await TestBed.configureTestingModule({

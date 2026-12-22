@@ -191,10 +191,6 @@ describe('AdminUsersComponent', () => {
     component = fixture.componentInstance;
   }, 10000);
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should load users on init', { timeout: 5000 }, async () => {
     fixture.detectChanges();
     await new Promise(resolve => setTimeout(resolve, 0));

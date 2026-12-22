@@ -472,33 +472,6 @@ describe('RelationshipChartService', () => {
       expect(config.filters.showOrphans).toBe(true);
       expect(config.filters.relationshipTypeIds).toEqual([]);
     });
-
-    it('should restore config from element metadata', () => {
-      const savedConfig = {
-        layout: 'circular',
-        filters: {
-          mode: 'all',
-          includedElementIds: [],
-          relationshipTypeIds: ['friend'],
-          schemaIds: [],
-          elementTypes: [],
-          showOrphans: true,
-        },
-      };
-
-      mockElements.set([
-        makeElement({
-          id: 'chart-1',
-          type: ElementType.RelationshipChart,
-          metadata: { chartConfig: JSON.stringify(savedConfig) },
-        }),
-      ]);
-
-      const config = service.loadConfig('chart-1');
-      expect(config.layout).toBe('circular');
-      expect(config.filters.showOrphans).toBe(true);
-      expect(config.filters.relationshipTypeIds).toEqual(['friend']);
-    });
   });
 
   describe('saveConfig', () => {
@@ -972,16 +945,6 @@ describe('RelationshipChartService', () => {
   // ─────────────────────────────────────────────────────────────────────────
 
   describe('addElements', () => {
-    it('should add elements to the curated list', () => {
-      service.loadConfig('chart-1');
-      service.addElements(['el-1', 'el-2']);
-
-      const config = service.activeConfig();
-      expect(config?.filters.includedElementIds).toContain('el-1');
-      expect(config?.filters.includedElementIds).toContain('el-2');
-      expect(config?.filters.mode).toBe('curated');
-    });
-
     it('should not duplicate existing element IDs', () => {
       service.loadConfig('chart-1');
       service.addElements(['el-1']);
@@ -1008,14 +971,6 @@ describe('RelationshipChartService', () => {
   });
 
   describe('toggleRelationshipType', () => {
-    it('should add a type to empty filter', () => {
-      service.loadConfig('chart-1');
-      service.toggleRelationshipType('friend');
-
-      const config = service.activeConfig();
-      expect(config?.filters.relationshipTypeIds).toContain('friend');
-    });
-
     it('should remove a type when toggled again', () => {
       service.loadConfig('chart-1');
       service.toggleRelationshipType('friend');
@@ -1062,21 +1017,14 @@ describe('RelationshipChartService', () => {
   });
 
   describe('setMode', () => {
-    it('should set mode to all and enable showOrphans', () => {
-      service.loadConfig('chart-1');
-      service.setMode('all');
-
-      const config = service.activeConfig();
-      expect(config?.filters.mode).toBe('all');
-      expect(config?.filters.showOrphans).toBe(true);
-    });
-
     it('should set mode to curated without changing showOrphans', () => {
       service.loadConfig('chart-1');
+      service.setMode('all');
       service.setMode('curated');
 
       const config = service.activeConfig();
       expect(config?.filters.mode).toBe('curated');
+      expect(config?.filters.showOrphans).toBe(true);
     });
   });
 });

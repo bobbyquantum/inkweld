@@ -29,10 +29,6 @@ describe('AiKillSwitchDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should close with false when cancel is clicked', () => {
     component.onCancel();
     expect(mockDialogRef.close).toHaveBeenCalledWith(false);

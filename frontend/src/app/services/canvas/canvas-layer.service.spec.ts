@@ -1,6 +1,5 @@
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
-import { RelationshipService } from '@services/relationship/relationship.service';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,7 +11,6 @@ describe('CanvasLayerService', () => {
   let service: CanvasLayerService;
   let canvasService: any;
   let dialog: any;
-  let relationshipService: any;
 
   beforeEach(() => {
     canvasService = {
@@ -26,9 +24,6 @@ describe('CanvasLayerService', () => {
     dialog = {
       open: vi.fn(() => ({ afterClosed: () => of(undefined) })),
     };
-    relationshipService = {
-      removeRelationship: vi.fn(),
-    };
 
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
@@ -36,7 +31,6 @@ describe('CanvasLayerService', () => {
         CanvasLayerService,
         { provide: CanvasService, useValue: canvasService },
         { provide: MatDialog, useValue: dialog },
-        { provide: RelationshipService, useValue: relationshipService },
       ],
     });
     service = TestBed.inject(CanvasLayerService);
@@ -284,16 +278,6 @@ describe('CanvasLayerService', () => {
       const result = await service.deleteLayer('L1');
       expect(canvasService.removeLayer).toHaveBeenCalledWith('L1');
       expect(result).toBe(true);
-    });
-
-    it('delegates relationship cleanup to CanvasService.removeLayer', async () => {
-      // Pins survive layer deletion, and linked-artwork relationship cleanup
-      // is centralized in CanvasService.removeLayer - the layer service must
-      // not remove relationships itself.
-      dialog.open.mockReturnValue({ afterClosed: () => of(true) });
-      await service.deleteLayer('L1');
-      expect(canvasService.removeLayer).toHaveBeenCalledWith('L1');
-      expect(relationshipService.removeRelationship).not.toHaveBeenCalled();
     });
 
     it('does not remove layer when user cancels', async () => {

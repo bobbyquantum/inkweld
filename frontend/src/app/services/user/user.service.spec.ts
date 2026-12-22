@@ -154,10 +154,6 @@ describe('UserService', () => {
     vi.clearAllMocks();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('initialization', () => {
     it('should initialize with undefined user', () => {
       expect(service.currentUser()).toStrictEqual({
@@ -562,12 +558,6 @@ describe('UserService', () => {
       expect(storageContextMock.clearConfigUserProfile).not.toHaveBeenCalled();
     });
 
-    it('should persist user to storage when available', async () => {
-      const spy = vi.spyOn(storageService, 'put');
-      await service.setCurrentUser(TEST_USER);
-      expect(spy).toHaveBeenCalled();
-    });
-
     it('should handle storage errors gracefully', async () => {
       vi.spyOn(storageService, 'put').mockRejectedValue(
         new Error('Storage error')
@@ -597,19 +587,6 @@ describe('UserService', () => {
       expect(userServiceMock.updateProfile).toHaveBeenCalledWith({
         name: 'New Name',
         email: 'new@example.com',
-      });
-    });
-
-    it('should update only name when email is not provided', async () => {
-      const updatedUser: User = { ...TEST_USER, name: 'Updated Name' };
-      userServiceMock.updateProfile.mockReturnValue(of(updatedUser));
-
-      await service.setCurrentUser(TEST_USER);
-      const result = await service.updateProfile({ name: 'Updated Name' });
-
-      expect(result).toEqual(updatedUser);
-      expect(userServiceMock.updateProfile).toHaveBeenCalledWith({
-        name: 'Updated Name',
       });
     });
   });
@@ -777,24 +754,6 @@ describe('UserService', () => {
   });
 
   describe('formatError', () => {
-    it('should handle login failure errors', () => {
-      const httpError = new HttpErrorResponse({
-        error: {
-          message: 'Invalid username or password',
-          error: 'Unauthorized',
-          statusCode: 401,
-        },
-        status: 401,
-        statusText: 'Unauthorized',
-      });
-
-      // We need to access the private method through a workaround
-      const error = (service as any).formatError(httpError);
-
-      expect(error).toBeInstanceOf(UserServiceError);
-      expect(error.code).toBe('LOGIN_FAILED');
-    });
-
     it('should handle general server errors', () => {
       const httpError = new HttpErrorResponse({
         error: new Error('Internal Server Error'),

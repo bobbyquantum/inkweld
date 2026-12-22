@@ -18,10 +18,6 @@ describe('ErrorTranslationService', () => {
     service = TestBed.inject(ErrorTranslationService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('translate', () => {
     describe('PasskeyError', () => {
       it('should return silent result for CANCELLED code', () => {
@@ -135,33 +131,13 @@ describe('ErrorTranslationService', () => {
     });
 
     describe('unknown errors', () => {
-      it('should return unknown error message for non-typed errors', () => {
-        const error = new Error('Generic error');
+      it.each([
+        ['non-typed errors', new Error('Generic error')],
+        ['string errors', 'Some error string'],
+        ['null', null],
+        ['undefined', undefined],
+      ])('should return unknown error message for %s', (_label, error) => {
         const result = service.translate(error);
-
-        expect(result.message).toBe('Something went wrong. Please try again.');
-        expect(result.shouldRedirect).toBe(false);
-        expect(result.silent).toBe(false);
-      });
-
-      it('should return unknown error message for string errors', () => {
-        const result = service.translate('Some error string');
-
-        expect(result.message).toBe('Something went wrong. Please try again.');
-        expect(result.shouldRedirect).toBe(false);
-        expect(result.silent).toBe(false);
-      });
-
-      it('should return unknown error message for null', () => {
-        const result = service.translate(null);
-
-        expect(result.message).toBe('Something went wrong. Please try again.');
-        expect(result.shouldRedirect).toBe(false);
-        expect(result.silent).toBe(false);
-      });
-
-      it('should return unknown error message for undefined', () => {
-        const result = service.translate(undefined);
 
         expect(result.message).toBe('Something went wrong. Please try again.');
         expect(result.shouldRedirect).toBe(false);

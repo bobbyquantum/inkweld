@@ -45,10 +45,6 @@ describe('ProjectGrantListComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should render a row per grant with title and slug', () => {
     const rows = fixture.nativeElement.querySelectorAll(
       '[data-testid="project-grant-role-select"]'

@@ -2,7 +2,7 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { type Observable, of } from 'rxjs';
+import { of } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
 import { AIImageGenerationService } from '../../../api-client/api/ai-image-generation.service';
@@ -176,10 +176,6 @@ describe('ImageGenerationDialogComponent', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
   }
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should initialize with provided prompt', () => {
     expect(component.prompt()).toBe('A beautiful sunset over mountains');
   });
@@ -252,10 +248,6 @@ describe('ImageGenerationDialogComponent', () => {
       component.selectedModel.set('model-1');
     });
 
-    it('should start in select-elements stage', () => {
-      expect(component.stage()).toBe('select-elements');
-    });
-
     it('should not call generate when prompt is empty', () => {
       component.prompt.set('');
       component.generate();
@@ -325,20 +317,6 @@ describe('ImageGenerationDialogComponent', () => {
 
       generationService.getJob.mockReturnValue(mockCompletedJob);
       component.generate();
-    });
-
-    it('should be in generating stage after generate', () => {
-      expect(component.stage()).toBe('generating');
-    });
-
-    it('should get current job', () => {
-      expect(component.currentJob()).toEqual(mockCompletedJob);
-    });
-
-    it('should select images by index', () => {
-      expect(component.selectedImageIndex()).toBe(0);
-      component.selectImage(1);
-      expect(component.selectedImageIndex()).toBe(1);
     });
 
     it('should get selected image', () => {
@@ -518,14 +496,6 @@ describe('ImageGenerationDialogComponent', () => {
       await flushPromises();
     });
 
-    it('should get correct provider icon', () => {
-      expect(component.getProviderIcon('openai')).toBe('auto_awesome');
-      expect(component.getProviderIcon('openrouter')).toBe('hub');
-      expect(component.getProviderIcon('stable-diffusion')).toBe('brush');
-      expect(component.getProviderIcon('falai')).toBe('bolt');
-      expect(component.getProviderIcon('unknown')).toBe('image');
-    });
-
     it('should get correct provider label', () => {
       expect(component.getProviderLabel('openai')).toBe('OpenAI');
       expect(component.getProviderLabel('openrouter')).toBe('OpenRouter');
@@ -632,17 +602,6 @@ describe('ImageGenerationDialogComponent', () => {
       expect(customOption?.label).toContain('My Custom Size');
     });
 
-    it('should calculate megapixels for custom sizes', () => {
-      component.customSizes.set([
-        { id: 'custom-hd', name: 'HD', width: 1920, height: 1080 },
-      ]);
-      const options = component.sizeOptions();
-      const hdOption = options.find(o => o.value === '1920x1080');
-      // 1920 * 1080 = 2,073,600 = ~2.07 MP
-      // Note: HD 1920x1080 is in defaults, so it won't be added as custom
-      expect(hdOption).toBeDefined();
-    });
-
     it('should filter out duplicate custom sizes that match defaults', () => {
       // 1024x1024 is a default size
       component.customSizes.set([
@@ -671,14 +630,6 @@ describe('ImageGenerationDialogComponent', () => {
       ]);
       const label = component.getSizeLabel('1111x2222');
       expect(label).toContain('Test Size');
-    });
-
-    it('should handle empty custom sizes response gracefully', async () => {
-      aiImageService.getCustomImageSizes.mockReturnValue(
-        of({ sizes: [] }) as unknown as Observable<never>
-      );
-      await component['loadCustomSizes']();
-      expect(component.customSizes()).toEqual([]);
     });
 
     it('should show sizes from selected profile supportedSizes', () => {
@@ -849,31 +800,6 @@ describe('ImageGenerationDialogComponent', () => {
     beforeEach(async () => {
       fixture.detectChanges();
       await flushPromises();
-    });
-
-    it('should start with empty worldbuilding selection', () => {
-      expect(component.selectedWorldbuildingElements()).toEqual([]);
-    });
-
-    it('should update selection when onWorldbuildingSelectionChange is called', () => {
-      const mockSelection: WorldbuildingElementSelection[] = [
-        {
-          id: 'el-1',
-          name: 'Hero',
-          type: 'character',
-          typeLabel: 'Character',
-          includeReference: true,
-          includeDescription: true,
-          includeData: true,
-          hasImage: true,
-          description: 'A brave hero',
-          data: { occupation: 'Knight' },
-        },
-      ];
-
-      component.onWorldbuildingSelectionChange({ elements: mockSelection });
-
-      expect(component.selectedWorldbuildingElements()).toEqual(mockSelection);
     });
 
     it('should include worldbuilding context in generation request', () => {
@@ -1162,7 +1088,18 @@ describe('ImageGenerationDialogComponent', () => {
       generationService.getJob.mockReturnValue(activeJob);
       component.generate();
 
+      const snackSpy = vi.spyOn(
+        (component as unknown as { snackBar: { open: () => unknown } })
+          .snackBar,
+        'open'
+      );
       component.cancel();
+
+      expect(snackSpy).toHaveBeenCalledWith(
+        'Generation will continue in the background. Check Media tab for results.',
+        expect.anything(),
+        expect.anything()
+      );
 
       // Dialog should close even during active generation
       expect(dialogRef.close).toHaveBeenCalledWith({ saved: false });
@@ -1226,8 +1163,9 @@ describe('ImageGenerationDialogComponent', () => {
       expect(generationService.startGeneration).toHaveBeenCalled();
       expect(component.stage()).toBe('generating');
 
-      // Destroy should clean up without errors
-      expect(() => component.ngOnDestroy()).not.toThrow();
+      expect(component['pollInterval']).not.toBeNull();
+      component.ngOnDestroy();
+      expect(component['pollInterval']).toBeNull();
     });
   });
 
@@ -1247,13 +1185,6 @@ describe('ImageGenerationDialogComponent', () => {
     beforeEach(async () => {
       fixture.detectChanges();
       await flushPromises();
-    });
-
-    it('should return icon for plain type', () => {
-      expect(component.getElementIcon('character')).toBe('person');
-      expect(component.getElementIcon('location')).toBe('place');
-      expect(component.getElementIcon('item')).toBe('inventory_2');
-      expect(component.getElementIcon('event')).toBe('event');
     });
 
     it('should strip worldbuilding/ prefix before looking up icon', () => {

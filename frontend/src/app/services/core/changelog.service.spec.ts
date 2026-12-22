@@ -63,10 +63,6 @@ All notable changes to this project will be documented in this file.
     service = TestBed.inject(ChangelogService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('getChangelog', () => {
     it('should fetch and parse changelog from assets', async () => {
       const versions = await new Promise<ChangelogVersion[]>(resolve => {

@@ -176,10 +176,6 @@ describe('ProjectTreeComponent', () => {
     fixture?.destroy();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should initialize with elements from service', () => {
     expect(component.treeElements()).toHaveLength(1);
     expect(component.treeElements()[0].type).toBe('FOLDER');
@@ -269,7 +265,8 @@ describe('ProjectTreeComponent', () => {
 
       const errorMessage = 'Test error';
       errorSignal.set(errorMessage);
-      expect(component.error()).toBe(errorMessage);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain(errorMessage);
 
       errorSignal.set(undefined);
       expect(component.error()).toBeUndefined();
@@ -360,21 +357,6 @@ describe('ProjectTreeComponent', () => {
           'confirmElementMoves',
           true
         );
-        expect(dialogGatewayService.openMoveElementDialog).toHaveBeenCalled();
-        expect(projectStateService.moveElement).toHaveBeenCalled();
-      });
-
-      it('should show the move dialog when confirmElementMoves is enabled', async () => {
-        settingsService.getSetting.mockReturnValue(true); // confirmElementMoves enabled
-        // Set up the dragged node for the test
-        component.draggedNode = mockDto;
-        dialogGatewayService.openMoveElementDialog.mockResolvedValue({
-          dontAskAgain: false,
-        });
-
-        const event = createTestDragEvent();
-        await component.drop(event);
-        expect(projectStateService.isValidDrop).toHaveBeenCalled();
         expect(dialogGatewayService.openMoveElementDialog).toHaveBeenCalled();
         expect(projectStateService.moveElement).toHaveBeenCalled();
       });
@@ -791,18 +773,6 @@ describe('ProjectTreeComponent', () => {
     expect(component.currentDropLevel).toBe(0);
   });
 
-  it('should handle undefined error state', () => {
-    errorSignal.set(undefined);
-    fixture.detectChanges();
-    expect(component.error()).toBeUndefined();
-  });
-
-  it('should toggle expanded state of a node', () => {
-    const node = { ...mockDto, id: 'test-id' };
-    component.toggleExpanded(node);
-    expect(projectStateService.toggleExpanded).toHaveBeenCalledWith('test-id');
-  });
-
   describe('Touch and Click Toggle Handling', () => {
     let node: ProjectElement;
     let mockTouchEvent: TouchEvent;
@@ -955,11 +925,6 @@ describe('ProjectTreeComponent', () => {
     expect(projectStateService.showEditProjectDialog).toHaveBeenCalled();
   });
 
-  it('should open new element dialog when Create button is clicked', () => {
-    component.onCreateNewElement();
-    expect(projectStateService.showNewElementDialog).toHaveBeenCalled();
-  });
-
   describe('Create button placement', () => {
     const scene: ProjectElement = {
       ...mockDto,
@@ -1009,15 +974,6 @@ describe('ProjectTreeComponent', () => {
 
       expect(projectStateService.showNewElementDialog).toHaveBeenCalledWith();
     });
-  });
-
-  it('should render the create footer button when user can write', () => {
-    fixture.detectChanges();
-    const createButton = fixture.nativeElement.querySelector(
-      '[data-testid="create-new-element"]'
-    );
-    expect(createButton).toBeTruthy();
-    expect(createButton?.classList.contains('create-footer')).toBe(true);
   });
 
   it('should open new element dialog when create footer is clicked', () => {
@@ -1154,6 +1110,10 @@ describe('ProjectTreeComponent', () => {
         currentName: node.name,
         title: 'Rename Item',
       });
+      expect(projectStateService.renameNode).toHaveBeenCalledWith(
+        node,
+        'New Name'
+      );
     });
 
     it('should handle cancelled rename', async () => {
@@ -1163,7 +1123,7 @@ describe('ProjectTreeComponent', () => {
       await component.onRename(node);
 
       expect(dialogGatewayService.openRenameDialog).toHaveBeenCalled();
-      // No further action should be taken when rename is cancelled
+      expect(projectStateService.renameNode).not.toHaveBeenCalled();
     });
 
     it('should use correct title for folder nodes', async () => {

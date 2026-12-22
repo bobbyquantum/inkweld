@@ -61,10 +61,6 @@ describe('AppearancePanelComponent', () => {
     vi.unstubAllGlobals();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should load appearance from identity data', async () => {
     const appearance: ElementAppearance = {
       menu: { type: 'color', mode: 'auto', value: '#123456' },

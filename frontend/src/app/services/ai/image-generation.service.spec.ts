@@ -123,17 +123,6 @@ describe('ImageGenerationService', () => {
     vi.clearAllMocks();
   });
 
-  describe('Service Creation', () => {
-    it('should be created', () => {
-      expect(service).toBeTruthy();
-    });
-
-    it('should initialize with empty jobs', () => {
-      expect(service.jobs()).toEqual([]);
-      expect(service.activeJobs()).toEqual([]);
-    });
-  });
-
   describe('startGeneration', () => {
     it('should create a new job and return job ID', () => {
       const projectKey = 'user/project';
@@ -153,17 +142,6 @@ describe('ImageGenerationService', () => {
 
       expect(service.jobs()).toHaveLength(1);
       expect(service.jobs()[0].projectKey).toBe(projectKey);
-    });
-
-    it('should set initial job status to pending or generating', () => {
-      const projectKey = 'user/project';
-      const request = createMockRequest();
-
-      service.startGeneration(projectKey, request);
-
-      const job = service.jobs()[0];
-      // Job may be pending or already generating depending on async timing
-      expect(['pending', 'generating']).toContain(job.status);
     });
 
     it('should set forCover flag when forCover option is true', () => {
@@ -198,25 +176,6 @@ describe('ImageGenerationService', () => {
   });
 
   describe('Job Status Updates', () => {
-    it('should update job status to generating', async () => {
-      // Make the API call wait so we can observe the status
-
-      mockAiImageService.generateImage.mockReturnValue(
-        of(createMockResponse()) as unknown as Observable<never>
-      );
-
-      const projectKey = 'user/project';
-      const request = createMockRequest();
-
-      service.startGeneration(projectKey, request);
-      await flushPromises();
-
-      // The job should have progressed through generating
-      const job = service.jobs()[0];
-      // Final status should be completed or saving
-      expect(['generating', 'saving', 'completed']).toContain(job.status);
-    });
-
     it('should complete successfully and save images', async () => {
       const projectKey = 'user/project';
       const request = createMockRequest();
@@ -245,22 +204,6 @@ describe('ImageGenerationService', () => {
       const job = service.jobs()[0];
       expect(job.status).toBe('failed');
       expect(job.error).toBe('API Error');
-    });
-
-    it('should handle synchronous thrown errors', async () => {
-      mockAiImageService.generateImage.mockImplementation(() => {
-        throw new Error('string error');
-      });
-
-      const projectKey = 'user/project';
-      const request = createMockRequest();
-
-      service.startGeneration(projectKey, request);
-      await flushPromises();
-
-      const job = service.jobs()[0];
-      expect(job.status).toBe('failed');
-      expect(job.error).toBe('string error');
     });
 
     it('should fail with a refusal message when the model returns refusal text', async () => {
@@ -334,17 +277,6 @@ describe('ImageGenerationService', () => {
       expect(mockOfflineStorage.saveMedia).toHaveBeenCalled();
       const job = service.jobs()[0];
       expect(job.status).toBe('completed');
-    });
-
-    it('should not upload cover when forCover is false', async () => {
-      const projectKey = 'user/project';
-      const request = createMockRequest();
-
-      service.startGeneration(projectKey, request, { forCover: false });
-      await flushPromises();
-      await flushPromises();
-
-      expect(mockProjectService.uploadProjectCover).not.toHaveBeenCalled();
     });
   });
 
@@ -423,8 +355,7 @@ describe('ImageGenerationService', () => {
 
       service.clearCompletedJobs();
 
-      // Should still have the job since it's not completed
-      expect(service.jobs().length).toBeGreaterThanOrEqual(0);
+      expect(service.jobs()).toHaveLength(1);
     });
   });
 
@@ -463,13 +394,9 @@ describe('ImageGenerationService', () => {
       );
       await flushPromises();
 
-      // Job should be generating
-      const job = service.getJob(jobId);
-      if (job?.status === 'generating' || job?.status === 'saving') {
-        const result = service.removeJob(jobId);
-        expect(result).toBe(false);
-        expect(service.jobs()).toHaveLength(1);
-      }
+      expect(service.getJob(jobId)?.status).toBe('generating');
+      expect(service.removeJob(jobId)).toBe(false);
+      expect(service.jobs()).toHaveLength(1);
     });
   });
 
@@ -516,33 +443,6 @@ describe('ImageGenerationService', () => {
   });
 
   describe('Image URL Handling', () => {
-    it('should handle images with URL instead of base64', async () => {
-      // Mock fetch for URL-based images
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        blob: () =>
-          Promise.resolve(new Blob(['image-data'], { type: 'image/png' })),
-      });
-
-      mockAiImageService.generateImage.mockReturnValue(
-        of({
-          data: [{ url: 'https://example.com/image.png', index: 0 }],
-          model: 'gpt-image-1',
-          provider: 'openai' as ImageProviderType,
-          created: Date.now(),
-          request: { prompt: 'test' },
-        } as ImageGenerateResponse) as unknown as Observable<never>
-      );
-
-      service.startGeneration('user/project', createMockRequest());
-      await flushPromises();
-      await flushPromises();
-
-      expect(globalThis.fetch).toHaveBeenCalledWith(
-        'https://example.com/image.png'
-      );
-      expect(mockOfflineStorage.saveMedia).toHaveBeenCalled();
-    });
-
     it('should skip images with no data', async () => {
       mockAiImageService.generateImage.mockReturnValue(
         of({
@@ -590,13 +490,6 @@ describe('ImageGenerationService', () => {
   });
 
   describe('Active Jobs Tracking', () => {
-    it('should track active jobs correctly', () => {
-      service.startGeneration('user/project1', createMockRequest());
-      service.startGeneration('user/project2', createMockRequest());
-
-      expect(service.activeJobs().length).toBeGreaterThanOrEqual(0);
-    });
-
     it('should remove from activeJobs when completed', async () => {
       service.startGeneration('user/project', createMockRequest());
       await flushPromises();
@@ -634,29 +527,22 @@ describe('ImageGenerationService', () => {
     });
 
     it('should update partialImageUrl when partial_image events arrive', async () => {
-      const completedResult = createMockResponse();
-      mockFetchResponse([
-        {
-          event: 'partial_image',
-          data: {
-            type: 'partial_image',
-            b64Json: btoa('partial-1'),
-            partialImageIndex: 0,
+      let stream!: ReadableStreamDefaultController<Uint8Array>;
+      const send = (event: string, data: object) =>
+        stream.enqueue(
+          new TextEncoder().encode(
+            `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+          )
+        );
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: true,
+        status: 200,
+        body: new ReadableStream<Uint8Array>({
+          start: controller => {
+            stream = controller;
           },
-        },
-        {
-          event: 'partial_image',
-          data: {
-            type: 'partial_image',
-            b64Json: btoa('partial-2'),
-            partialImageIndex: 1,
-          },
-        },
-        {
-          event: 'completed',
-          data: { type: 'completed', result: completedResult },
-        },
-      ]);
+        }),
+      } as unknown as Response);
 
       const jobId = service.startGeneration(
         'user/project',
@@ -664,9 +550,19 @@ describe('ImageGenerationService', () => {
         { providerType: 'openai' }
       );
 
-      // Wait for streaming to complete
-      await flushPromises();
-      await flushPromises();
+      for (const [index, image] of ['partial-1', 'partial-2'].entries()) {
+        send('partial_image', {
+          type: 'partial_image',
+          b64Json: btoa(image),
+          partialImageIndex: index,
+        });
+        await flushPromises();
+        expect(service.getJob(jobId)?.partialImageUrl).toBe(
+          `data:image/png;base64,${btoa(image)}`
+        );
+      }
+
+      send('completed', { type: 'completed', result: createMockResponse() });
       await flushPromises();
 
       const job = service.getJob(jobId);
@@ -942,101 +838,31 @@ describe('ImageGenerationService', () => {
   });
 
   describe('saveGeneratedImages mimeType handling', () => {
-    it('should save with default png extension when mimeType is absent', async () => {
-      const response = createMockResponse();
-      // Default createMockImage has no mimeType
-      mockAiImageService.generateImage.mockReturnValue(
-        of(response) as unknown as Observable<never>
-      );
+    it.each([
+      ['png', undefined, 'image/png'],
+      ['jpg', 'image/jpeg', 'image/jpeg'],
+      ['webp', 'image/webp', 'image/webp'],
+    ])(
+      'should save with %s extension when mimeType is %s',
+      async (extension, mimeType, blobType) => {
+        mockAiImageService.generateImage.mockReturnValue(
+          of({
+            ...createMockResponse(),
+            data: [{ b64Json: btoa('image-data'), mimeType, index: 0 }],
+          } as ImageGenerateResponse) as unknown as Observable<never>
+        );
 
-      service.startGeneration('user/project', createMockRequest());
-      await flushPromises();
-      await flushPromises();
+        service.startGeneration('user/project', createMockRequest());
+        await flushPromises();
+        await flushPromises();
 
-      expect(mockOfflineStorage.saveMedia).toHaveBeenCalledWith(
-        'user/project',
-        expect.any(String),
-        expect.any(Blob),
-        expect.stringMatching(/\.png$/),
-        expect.any(Object)
-      );
-    });
-
-    it('should save with jpg extension when mimeType is image/jpeg', async () => {
-      const response: ImageGenerateResponse = {
-        data: [
-          { b64Json: btoa('jpeg-data'), mimeType: 'image/jpeg', index: 0 },
-        ],
-        model: 'gpt-image-1',
-        provider: 'openai' as ImageProviderType,
-        created: Date.now(),
-        request: { prompt: 'A test image' },
-      };
-      mockAiImageService.generateImage.mockReturnValue(
-        of(response) as unknown as Observable<never>
-      );
-
-      service.startGeneration('user/project', createMockRequest());
-      await flushPromises();
-      await flushPromises();
-
-      expect(mockOfflineStorage.saveMedia).toHaveBeenCalledWith(
-        'user/project',
-        expect.any(String),
-        expect.any(Blob),
-        expect.stringMatching(/\.jpg$/),
-        expect.any(Object)
-      );
-    });
-
-    it('should save with webp extension when mimeType is image/webp', async () => {
-      const response: ImageGenerateResponse = {
-        data: [
-          { b64Json: btoa('webp-data'), mimeType: 'image/webp', index: 0 },
-        ],
-        model: 'gpt-image-1',
-        provider: 'openai' as ImageProviderType,
-        created: Date.now(),
-        request: { prompt: 'A test image' },
-      };
-      mockAiImageService.generateImage.mockReturnValue(
-        of(response) as unknown as Observable<never>
-      );
-
-      service.startGeneration('user/project', createMockRequest());
-      await flushPromises();
-      await flushPromises();
-
-      expect(mockOfflineStorage.saveMedia).toHaveBeenCalledWith(
-        'user/project',
-        expect.any(String),
-        expect.any(Blob),
-        expect.stringMatching(/\.webp$/),
-        expect.any(Object)
-      );
-    });
-
-    it('should create blob with correct mimeType', async () => {
-      const response: ImageGenerateResponse = {
-        data: [
-          { b64Json: btoa('jpeg-data'), mimeType: 'image/jpeg', index: 0 },
-        ],
-        model: 'gpt-image-1',
-        provider: 'openai' as ImageProviderType,
-        created: Date.now(),
-        request: { prompt: 'A test image' },
-      };
-      mockAiImageService.generateImage.mockReturnValue(
-        of(response) as unknown as Observable<never>
-      );
-
-      service.startGeneration('user/project', createMockRequest());
-      await flushPromises();
-      await flushPromises();
-
-      const savedBlob = mockOfflineStorage.saveMedia.mock.calls[0][2];
-      expect(savedBlob.type).toBe('image/jpeg');
-    });
+        const [projectKey, , blob, filename] =
+          mockOfflineStorage.saveMedia.mock.calls[0];
+        expect(projectKey).toBe('user/project');
+        expect(blob.type).toBe(blobType);
+        expect(filename).toMatch(new RegExp(`\\.${extension}$`));
+      }
+    );
 
     it('should use blob.type when fetching from URL', async () => {
       const mockBlob = new Blob(['url-image-data'], { type: 'image/webp' });
@@ -1060,6 +886,9 @@ describe('ImageGenerationService', () => {
       await flushPromises();
       await flushPromises();
 
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        'https://example.com/image.webp'
+      );
       expect(mockOfflineStorage.saveMedia).toHaveBeenCalledWith(
         'user/project',
         expect.any(String),

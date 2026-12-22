@@ -21,7 +21,6 @@ import { DocumentSyncPlannerService } from '../sync/document-sync-planner.servic
 import {
   ProjectSyncService,
   SyncPhase,
-  type SyncProgress,
   type SyncResult,
 } from './project-sync.service';
 
@@ -165,30 +164,6 @@ describe('ProjectSyncService', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
-  describe('currentProgress', () => {
-    it('should return initial idle progress', () => {
-      const progress = service.currentProgress;
-      expect(progress.phase).toBe(SyncPhase.Idle);
-      expect(progress.overallProgress).toBe(0);
-      expect(progress.message).toBe('Ready');
-    });
-  });
-
-  describe('progress$', () => {
-    it('should emit progress updates', () => {
-      const progressUpdates: SyncProgress[] = [];
-      service.progress$.subscribe(p => progressUpdates.push(p));
-
-      // Initial value
-      expect(progressUpdates.length).toBeGreaterThanOrEqual(1);
-      expect(progressUpdates[0].phase).toBe(SyncPhase.Idle);
-    });
   });
 
   describe('cancel', () => {
@@ -476,17 +451,7 @@ describe('ProjectSyncService', () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain('Test error');
       expect(loggerMock.error).toHaveBeenCalled();
-    });
-
-    it('should set error phase on failure', async () => {
-      projectStateMock.elements = (() => {
-        throw new Error('Test error');
-      }) as unknown as ReturnType<typeof signal<Element[]>>;
-
-      await service.syncDocuments(['doc-1']);
-
-      const progress = service.currentProgress;
-      expect(progress.phase).toBe(SyncPhase.Error);
+      expect(service.currentProgress.phase).toBe(SyncPhase.Error);
     });
   });
 });

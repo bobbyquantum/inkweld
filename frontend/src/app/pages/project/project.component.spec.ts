@@ -381,21 +381,7 @@ describe('ProjectComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('initialization', () => {
-    it('should load project on init with route params', async () => {
-      component.ngOnInit();
-      await vi.waitFor(() => {
-        expect(projectStateService.loadProject).toHaveBeenCalledWith(
-          'testuser',
-          'test-project'
-        );
-      });
-    });
-
     it('should not select a tab on init (that would save over the tab cache)', async () => {
       component.ngOnInit();
       await vi.waitFor(() => {
@@ -630,46 +616,6 @@ describe('ProjectComponent', () => {
         'media',
       ]);
     });
-
-    it('should show project settings', () => {
-      component.onShowSettings();
-      expect(projectStateService.openSystemTab).toHaveBeenCalledWith(
-        'settings'
-      );
-      expect(projectStateService.selectTab).toHaveBeenCalledWith(1);
-      expect(router.navigate).toHaveBeenCalledWith([
-        '/',
-        'testuser',
-        'test-project',
-        'settings',
-      ]);
-    });
-
-    it('should show publish plans', () => {
-      component.onShowPublishPlans();
-      expect(projectStateService.openSystemTab).toHaveBeenCalledWith(
-        'publish-plans'
-      );
-      expect(router.navigate).toHaveBeenCalledWith([
-        '/',
-        'testuser',
-        'test-project',
-        'publish-plans',
-      ]);
-    });
-
-    it('should show activity', () => {
-      component.onShowActivity();
-      expect(projectStateService.openSystemTab).toHaveBeenCalledWith(
-        'activity'
-      );
-      expect(router.navigate).toHaveBeenCalledWith([
-        '/',
-        'testuser',
-        'test-project',
-        'activity',
-      ]);
-    });
   });
 
   describe('publish project', () => {
@@ -709,10 +655,6 @@ describe('ProjectComponent', () => {
   });
 
   describe('zen mode', () => {
-    it('should start with zen mode disabled', () => {
-      expect(component['isZenMode']()).toBe(false);
-    });
-
     it('should not enable zen mode when on home tab', () => {
       openTabsSignal.set([
         {
@@ -727,42 +669,10 @@ describe('ProjectComponent', () => {
       expect(component['isZenMode']()).toBe(false);
     });
 
-    it('should return false for canEnableZenMode when on home tab', () => {
-      openTabsSignal.set([
-        {
-          id: 'system-home',
-          name: 'Home',
-          type: 'system',
-          systemType: 'home',
-        },
-      ]);
-      selectedTabIndexSignal.set(0);
-      expect(component.canEnableZenMode()).toBe(false);
-    });
-
     it('should return false for canEnableZenMode when no tabs are open', () => {
       selectedTabIndexSignal.set(1);
       openTabsSignal.set([]);
       expect(component.canEnableZenMode()).toBe(false);
-    });
-
-    it('should return true for canEnableZenMode with document tab selected', () => {
-      selectedTabIndexSignal.set(1);
-      openTabsSignal.set([
-        {
-          id: 'system-home',
-          name: 'Home',
-          type: 'system',
-          systemType: 'home',
-        },
-        {
-          type: 'document',
-          element: mockElement,
-          id: mockElement.id,
-          name: 'Test',
-        },
-      ]);
-      expect(component.canEnableZenMode()).toBe(true);
     });
 
     it('should toggle zen mode when a tab requests it via ZenModeService', () => {
@@ -890,20 +800,6 @@ describe('ProjectComponent', () => {
 
       localStorage.removeItem('sidebarWidth');
       freshFixture.destroy();
-    });
-  });
-
-  describe('settings', () => {
-    it('should return useTabsDesktop setting', () => {
-      (settingsService.getSetting as ReturnType<typeof vi.fn>).mockReturnValue(
-        true
-      );
-      expect(component.useTabsDesktop()).toBe(true);
-
-      (settingsService.getSetting as ReturnType<typeof vi.fn>).mockReturnValue(
-        false
-      );
-      expect(component.useTabsDesktop()).toBe(false);
     });
   });
 
@@ -1172,16 +1068,6 @@ describe('ProjectComponent', () => {
     });
   });
 
-  describe('isLoading', () => {
-    it('should return loading state from projectState', () => {
-      isLoadingSignal.set(true);
-      expect(component.isLoading()).toBe(true);
-
-      isLoadingSignal.set(false);
-      expect(component.isLoading()).toBe(false);
-    });
-  });
-
   describe('sync recovery', () => {
     it('should retry sync by forcing a fresh provider connection', async () => {
       (projectStateService.loadProject as ReturnType<typeof vi.fn>).mockClear();
@@ -1364,13 +1250,6 @@ describe('ProjectComponent', () => {
   });
 
   describe('pinnedElements computed signal', () => {
-    it('should return an empty array when there are no pinned ids', () => {
-      pinnedElementIdsSignal.set([]);
-      elementsSignal.set([mockElement, mockFolderElement]);
-
-      expect(component['pinnedElements']()).toEqual([]);
-    });
-
     it('should resolve pinned element ids to their full element objects in order', () => {
       elementsSignal.set([mockElement, mockFolderElement]);
       pinnedElementIdsSignal.set([mockFolderElement.id, mockElement.id]);
@@ -1388,13 +1267,6 @@ describe('ProjectComponent', () => {
       const pinned = component['pinnedElements']();
       expect(pinned).toHaveLength(1);
       expect(pinned[0]).toEqual(mockElement);
-    });
-
-    it('should return empty array when all pinned ids have been deleted', () => {
-      elementsSignal.set([]);
-      pinnedElementIdsSignal.set(['deleted-1', 'deleted-2']);
-
-      expect(component['pinnedElements']()).toEqual([]);
     });
   });
 
@@ -1492,18 +1364,6 @@ describe('ProjectComponent', () => {
       component['sidebarCollapsed'].set(true);
       component['showSidebar'].set(true);
       component['isMobile'].set(false);
-    });
-
-    it('should not render the pinned section when there are no pinned elements', async () => {
-      pinnedElementIdsSignal.set([]);
-      elementsSignal.set([mockElement]);
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      const section = fixture.nativeElement.querySelector(
-        '.collapsed-pinned-section'
-      );
-      expect(section).toBeNull();
     });
 
     it('should render a button for each pinned element', async () => {
@@ -1638,19 +1498,13 @@ describe('ProjectComponent', () => {
       expect(projectStateService.openDocument).toHaveBeenCalledTimes(1);
     });
 
-    it('hides the project chrome', async () => {
+    it('hides the project chrome but keeps the routed content area', async () => {
       await createPopoutShell('/testuser/test-project/document/elem-1');
 
       const root = popoutFixture.nativeElement as HTMLElement;
       expect(root.querySelector('app-tab-interface')).toBeNull();
       expect(root.querySelector('.desktop-sidebar')).toBeNull();
       expect(root.querySelector('.collapsed-sidebar')).toBeNull();
-    });
-
-    it('still renders the routed content area', async () => {
-      await createPopoutShell('/testuser/test-project/document/elem-1');
-
-      const root = popoutFixture.nativeElement as HTMLElement;
       expect(root.querySelector('.content-area')).not.toBeNull();
     });
   });

@@ -100,13 +100,6 @@ describe('TutorialService', () => {
   });
 
   describe('navigation between steps', () => {
-    it('next advances one step', () => {
-      service.start('home');
-      service.next();
-
-      expect(service.stepIndex()).toBe(1);
-    });
-
     it('next on the last step completes the tour', () => {
       service.start('home');
       while (!service.isLastStep()) {
@@ -330,10 +323,6 @@ describe('TutorialService', () => {
   });
 
   describe('turning tours off entirely', () => {
-    it('is enabled by default', () => {
-      expect(service.toursEnabled()).toBe(true);
-    });
-
     it('disableTours closes the offered tour and persists the opt-out', () => {
       service.start('home');
 

@@ -92,10 +92,6 @@ describe('OAuthConsentComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('initialization', () => {
     it('should show error when missing required parameters', async () => {
       queryParams$.next({ client_id: 'test-client-id' }); // Missing other required params
@@ -231,18 +227,6 @@ describe('OAuthConsentComponent', () => {
       expect(component.grantRows()).toHaveLength(2);
       expect(component.grantRows()[0]).toEqual(
         expect.objectContaining({ projectId: 'proj-1', role: 'viewer' })
-      );
-    });
-
-    it('should handle shared selection changes', () => {
-      component.onGrantSelectionChange({ projectId: 'proj-2', selected: true });
-      expect(component.projectGrants()[1].selected).toBe(true);
-    });
-
-    it('should handle shared role changes', () => {
-      component.onGrantRoleChange({ projectId: 'proj-1', role: 'editor' });
-      expect(component.projectGrants()[0].role).toBe(
-        ConsentRequestGrantsInnerRole.Editor
       );
     });
 

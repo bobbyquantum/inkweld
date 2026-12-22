@@ -70,14 +70,6 @@ describe('LiveDocumentRegistryService', () => {
     expect(service.hasConnection('u:p:b')).toBe(false);
   });
 
-  it('exposes a local-edit stream', () => {
-    const seen: string[] = [];
-    const sub = service.localEdit$.subscribe(id => seen.push(id));
-    service.localEdit$.next('u:p:d1');
-    sub.unsubscribe();
-    expect(seen).toEqual(['u:p:d1']);
-  });
-
   describe('hasLocalContent', () => {
     // The document id, and its profile-scoped database name ("local:" is the
     // prefix when no configuration is stored)
@@ -118,11 +110,6 @@ describe('LiveDocumentRegistryService', () => {
     it('is false for a schema-only database with no persisted updates', async () => {
       await seedDatabase(NAME, 0);
       expect(await service.hasLocalContent(ID)).toBe(false);
-    });
-
-    it('is true when persisted updates exist', async () => {
-      await seedDatabase(NAME, 2);
-      expect(await service.hasLocalContent(ID)).toBe(true);
     });
 
     it('is false for a database with no object stores at all', async () => {

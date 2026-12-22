@@ -96,10 +96,6 @@ describe('SnapshotsDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should load snapshots on init', async () => {
     await fixture.whenStable();
     expect(snapshotServiceMock.listSnapshots).toHaveBeenCalledWith('doc-1');
@@ -107,7 +103,10 @@ describe('SnapshotsDialogComponent', () => {
   });
 
   it('should sort snapshots by date descending', async () => {
-    await fixture.whenStable();
+    snapshotServiceMock.listSnapshots.mockResolvedValue(
+      [...mockSnapshots].reverse()
+    );
+    await component.loadSnapshots();
     const snapshots = component.snapshots();
     expect(snapshots[0].id).toBe('snap-2'); // Newer first
     expect(snapshots[1].id).toBe('snap-1'); // Older second

@@ -66,11 +66,6 @@ describe('AdminGithubSettingsComponent', () => {
     return fixture;
   }
 
-  it('should create', () => {
-    createComponent();
-    expect(component).toBeTruthy();
-  });
-
   describe('loadConfig', () => {
     it('should show loading state initially', () => {
       createComponent();

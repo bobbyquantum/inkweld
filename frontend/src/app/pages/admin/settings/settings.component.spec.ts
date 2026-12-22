@@ -108,16 +108,6 @@ describe('AdminSettingsComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should load config on init', () => {
-    fixture.detectChanges();
-    flushAllConfigRequests(httpMock);
-    expect(component).toBeTruthy();
-  });
-
   it('should call setConfig when toggle is changed', async () => {
     fixture.detectChanges();
     flushAllConfigRequests(httpMock);

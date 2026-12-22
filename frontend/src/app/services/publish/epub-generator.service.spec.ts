@@ -14,6 +14,7 @@ import {
   BackmatterType,
   ChapterHeadingStyle,
   ChapterNumbering,
+  type FrontmatterItem,
   FrontmatterType,
   PublishFormat,
   type PublishPlan,
@@ -212,22 +213,23 @@ describe('EpubGeneratorService', () => {
     vi.unstubAllGlobals();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
+  type Zip = Awaited<ReturnType<JSZip['loadAsync']>>;
 
-  describe('progress$', () => {
-    it('should emit initial idle state', () => {
-      let progress: EpubProgress | undefined;
-      service.progress$.subscribe(p => {
-        progress = p;
-      });
-
-      expect(progress).toBeDefined();
-      expect(progress!.phase).toBe(EpubPhase.Idle);
-      expect(progress!.message).toBe('Ready');
-    });
-  });
+  async function build(plan: PublishPlan): Promise<{
+    result: EpubResult;
+    zip: Zip;
+    read: (path: string) => Promise<string>;
+  }> {
+    const result = await service.generateEpub(plan);
+    expect(result.success).toBe(true);
+    const zip = await new JSZip().loadAsync(result.file!);
+    const read = async (path: string): Promise<string> => {
+      const file = zip.file(path);
+      expect(file, `missing ${path}`).toBeTruthy();
+      return file!.async('string');
+    };
+    return { result, zip, read };
+  }
 
   describe('cancel', () => {
     it('should update progress to idle with cancelled message', () => {
@@ -278,26 +280,15 @@ describe('EpubGeneratorService', () => {
       expect(result.stats!.generationTimeMs).toBeGreaterThanOrEqual(0);
     });
 
-    it('should emit complete event', async () => {
-      let completedResult: EpubResult | undefined;
-      service.complete$.subscribe(r => {
-        completedResult = r;
-      });
-
-      await service.generateEpub(mockPlan);
-
-      expect(completedResult).toBeDefined();
-      expect(completedResult!.success).toBe(true);
-    });
-
     it('should handle cancellation during generation', async () => {
       const generatePromise = service.generateEpub(mockPlan);
       service.cancel();
 
       const result = await generatePromise;
 
-      // May or may not be cancelled depending on timing
-      expect(result).toBeDefined();
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Generation cancelled');
+      expect(result.file).toBeUndefined();
     });
 
     it('should load cover image when includeCover is true', async () => {
@@ -423,222 +414,229 @@ describe('EpubGeneratorService', () => {
   });
 
   describe('frontmatter items', () => {
-    it('should process title page frontmatter', async () => {
-      const planWithFrontmatter: PublishPlan = {
+    it.each<[string, Partial<FrontmatterItem>, string[]]>([
+      [
+        'dedication',
+        {
+          contentType: FrontmatterType.Dedication,
+          customContent: 'To my readers',
+        },
+        ['ink-frontmatter-dedication', '<p>To my readers</p>'],
+      ],
+      [
+        'custom page',
+        {
+          contentType: FrontmatterType.Custom,
+          customTitle: 'Acknowledgements',
+          customContent: 'Thank you all',
+        },
+        ['Acknowledgements</h2>', '<p>Thank you all</p>'],
+      ],
+    ])('should render the %s', async (_label, item, expected) => {
+      const { zip } = await build({
         ...mockPlan,
         items: [
           {
             id: 'fm-1',
             type: PublishPlanItemType.Frontmatter,
-            contentType: FrontmatterType.TitlePage,
-          },
-          ...mockPlan.items,
+            ...item,
+          } as FrontmatterItem,
         ],
-      };
+      });
 
-      const result = await service.generateEpub(planWithFrontmatter);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should process copyright frontmatter', async () => {
-      const planWithFrontmatter: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'fm-1',
-            type: PublishPlanItemType.Frontmatter,
-            contentType: FrontmatterType.Copyright,
-          },
-          ...mockPlan.items,
-        ],
-      };
-
-      const result = await service.generateEpub(planWithFrontmatter);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should process dedication frontmatter', async () => {
-      const planWithFrontmatter: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'fm-1',
-            type: PublishPlanItemType.Frontmatter,
-            contentType: FrontmatterType.Dedication,
-            customContent: 'To my readers',
-          },
-          ...mockPlan.items,
-        ],
-      };
-
-      const result = await service.generateEpub(planWithFrontmatter);
-
-      expect(result.success).toBe(true);
-    });
-  });
-
-  describe('separator items', () => {
-    it('should process separator items', async () => {
-      const planWithSeparator: PublishPlan = {
-        ...mockPlan,
-        items: [
-          ...mockPlan.items,
-          {
-            id: 'sep-1',
-            type: PublishPlanItemType.Separator,
-            style: SeparatorStyle.SceneBreak,
-          },
-        ],
-      };
-
-      const result = await service.generateEpub(planWithSeparator);
-
-      expect(result.success).toBe(true);
+      const pages = await Promise.all(
+        zip.file(/\.xhtml$/).map(f => f.async('string'))
+      );
+      const page = pages.find(
+        p => p.includes(expected[0]) && p.includes(expected[1])
+      );
+      expect(page).toBeDefined();
     });
   });
 
   describe('chapter numbering', () => {
-    it('should handle numeric chapter numbering', async () => {
-      const planWithNumbering = {
+    it.each([
+      [ChapterNumbering.Numeric, 'Chapter 1: Chapter 1'],
+      [ChapterNumbering.Roman, 'Chapter I: Chapter 1'],
+      [ChapterNumbering.Written, 'Chapter One: Chapter 1'],
+    ])('should list chapters with %s numbering', async (style, expected) => {
+      const { read } = await build({
         ...mockPlan,
-        options: {
-          ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Numeric,
-        },
-        styles: createDefaultPublishStyles(),
-      };
+        options: { ...mockPlan.options, chapterNumbering: style },
+      });
 
-      const result = await service.generateEpub(planWithNumbering);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should handle Roman numeral chapter numbering', async () => {
-      const planWithNumbering = {
-        ...mockPlan,
-        options: {
-          ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Roman,
-        },
-        styles: createDefaultPublishStyles(),
-      };
-
-      const result = await service.generateEpub(planWithNumbering);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should handle written chapter numbering', async () => {
-      const planWithNumbering = {
-        ...mockPlan,
-        options: {
-          ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Written,
-        },
-        styles: createDefaultPublishStyles(),
-      };
-
-      const result = await service.generateEpub(planWithNumbering);
-
-      expect(result.success).toBe(true);
+      expect(await read('OEBPS/nav.xhtml')).toContain(`>${expected}</a>`);
     });
   });
 
   describe('table of contents', () => {
-    it('should include TOC when enabled', async () => {
-      const planWithToc = {
-        ...mockPlan,
-        options: { ...mockPlan.options, includeToc: true },
-        styles: createDefaultPublishStyles(),
-      };
-
-      const result = await service.generateEpub(planWithToc);
-
-      expect(result.success).toBe(true);
-    });
-
     it('should exclude TOC when disabled', async () => {
-      const planWithoutToc = {
+      const planWithoutToc: PublishPlan = {
         ...mockPlan,
         options: { ...mockPlan.options, includeToc: false },
         styles: createDefaultPublishStyles(),
-      };
-
-      const result = await service.generateEpub(planWithoutToc);
-
-      expect(result.success).toBe(true);
-    });
-  });
-
-  describe('multiple chapters', () => {
-    it('should handle plan with multiple element items', async () => {
-      // Note: With mocked IndexedDB returning empty content, chapters won't be
-      // populated. This test verifies the service handles multi-item plans gracefully.
-      const multiChapterPlan: PublishPlan = {
-        ...mockPlan,
         items: [
           {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
+            id: 'toc',
+            type: PublishPlanItemType.TableOfContents,
+            title: 'Contents',
+            depth: 2,
+            includePageNumbers: false,
           },
-          {
-            id: 'item-2',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-2',
-            includeChildren: false,
-            isChapter: true,
-          },
+          ...mockPlan.items,
         ],
       };
 
-      const result = await service.generateEpub(multiChapterPlan);
+      const { read } = await build(planWithoutToc);
 
-      // Service completes successfully even when document content is unavailable
-      expect(result.success).toBe(true);
-      expect(result.stats).toBeDefined();
-      expect(result.stats!.chapterCount).toBeGreaterThanOrEqual(0);
-      expect(result.stats!.documentCount).toBeGreaterThanOrEqual(0);
-    });
-  });
-
-  describe('metadata', () => {
-    it('should include author in metadata', async () => {
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-      // EPUB contains OPF file with metadata
-    });
-
-    it('should include language in metadata', async () => {
-      const planWithLanguage = {
-        ...mockPlan,
-        metadata: { ...mockPlan.metadata, language: 'fr' },
-      };
-
-      const result = await service.generateEpub(planWithLanguage);
-
-      expect(result.success).toBe(true);
+      expect(await read('OEBPS/content.opf')).not.toContain(
+        '<itemref idref="nav"/>'
+      );
     });
   });
 
   describe('ProseMirror conversion', () => {
-    it('should convert heading nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
+    const marked = (types: string[]) => ({
+      type: 'paragraph',
+      content: [{ text: 'Styled', marks: types.map(type => ({ type })) }],
+    });
+
+    it.each<[string, unknown, string]>([
+      [
+        'heading',
+        [
+          {
+            type: 'heading',
+            attrs: { level: 2 },
+            content: [{ text: 'My Heading' }],
+          },
+        ],
+        '<h2 class="ink-doc-heading-2" id="ink-h-1">My Heading</h2>',
+      ],
+      [
+        'blockquote',
+        [
+          {
+            type: 'blockquote',
+            content: [{ type: 'paragraph', content: [{ text: 'A quote' }] }],
+          },
+        ],
+        '<blockquote class="ink-doc-blockquote"><p class="ink-doc-paragraph">A quote</p></blockquote>',
+      ],
+      [
+        'bullet_list',
+        [
+          {
+            type: 'bullet_list',
+            content: [{ type: 'list_item', content: [{ text: 'Item' }] }],
+          },
+        ],
+        '<ul class="ink-doc-bullet-list"><li class="ink-doc-list-item">Item</li></ul>',
+      ],
+      [
+        'ordered_list',
+        [
+          {
+            type: 'ordered_list',
+            content: [{ type: 'list_item', content: [{ text: 'First' }] }],
+          },
+        ],
+        '<ol class="ink-doc-ordered-list"><li class="ink-doc-list-item">First</li></ol>',
+      ],
+      [
+        'code_block',
+        [{ type: 'code_block', content: [{ text: 'const x = 1;' }] }],
+        '<pre class="ink-doc-code-block"><code>const x = 1;</code></pre>',
+      ],
+      ['hard_break', [{ type: 'hard_break' }], '<br />'],
+      [
+        'horizontal_rule',
+        [{ type: 'horizontal_rule' }],
+        '<hr class="ink-doc-horizontal-rule" />',
+      ],
+      [
+        'nodeName instead of type',
+        [{ nodeName: 'paragraph', children: [{ text: 'By nodeName' }] }],
+        '<p class="ink-doc-paragraph">By nodeName</p>',
+      ],
+      [
+        'a top-level object',
         {
-          type: 'heading',
-          attrs: { level: 2 },
-          content: [{ text: 'My Heading' }],
+          type: 'doc',
+          content: [
+            { type: 'paragraph', content: [{ text: 'Single object' }] },
+          ],
         },
-      ]);
+        '<p class="ink-doc-paragraph">Single object</p>',
+      ],
+      ['a string node', ['Plain text node'], 'Plain text node'],
+      [
+        'nested arrays',
+        [[{ type: 'paragraph', content: [{ text: 'Nested' }] }]],
+        '<p class="ink-doc-paragraph">Nested</p>',
+      ],
+      [
+        'bold',
+        [marked(['bold'])],
+        '<p class="ink-doc-paragraph"><strong class="ink-mark-bold">Styled</strong></p>',
+      ],
+      [
+        'italic',
+        [marked(['italic'])],
+        '<p class="ink-doc-paragraph"><em class="ink-mark-italic">Styled</em></p>',
+      ],
+      [
+        'code',
+        [marked(['code'])],
+        '<p class="ink-doc-paragraph"><code class="ink-mark-code">Styled</code></p>',
+      ],
+      [
+        'strike',
+        [marked(['strike'])],
+        '<p class="ink-doc-paragraph"><s class="ink-mark-strike">Styled</s></p>',
+      ],
+      [
+        'underline',
+        [marked(['underline'])],
+        '<p class="ink-doc-paragraph"><u class="ink-mark-underline">Styled</u></p>',
+      ],
+      [
+        'several marks',
+        [marked(['bold', 'italic', 'code'])],
+        '<p class="ink-doc-paragraph"><code class="ink-mark-code"><em class="ink-mark-italic"><strong class="ink-mark-bold">Styled</strong></em></code></p>',
+      ],
+      [
+        'an unknown mark',
+        [marked(['unknown-mark'])],
+        '<p class="ink-doc-paragraph">Styled</p>',
+      ],
+      [
+        'an elementRef with display text',
+        [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'elementRef', attrs: { displayText: 'A Character' } },
+            ],
+          },
+        ],
+        '<p class="ink-doc-paragraph">A Character</p>',
+      ],
+      [
+        'an elementRef without display text',
+        [
+          {
+            type: 'paragraph',
+            content: [{ type: 'elementRef', attrs: { elementId: 'ref-2' } }],
+          },
+        ],
+        '<p class="ink-doc-paragraph"></p>',
+      ],
+    ])('should convert %s', async (_label, content, expected) => {
+      documentServiceMock.getDocumentContent.mockResolvedValue(content);
 
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
+      const { read } = await build(mockPlan);
+      expect(await read('OEBPS/chapter_001.xhtml')).toContain(expected);
     });
 
     it('should convert tables, including header cells and column alignment', async () => {
@@ -736,143 +734,16 @@ describe('EpubGeneratorService', () => {
       expect(styles).toContain('.ink-doc-table');
       expect(styles).toContain('.ink-doc-align-center');
     });
-
-    it('should convert blockquote nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'blockquote',
-          content: [{ type: 'paragraph', content: [{ text: 'A quote' }] }],
-        },
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should convert bullet_list nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'bullet_list',
-          content: [{ type: 'list_item', content: [{ text: 'Item' }] }],
-        },
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should convert ordered_list nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'ordered_list',
-          content: [{ type: 'list_item', content: [{ text: 'First' }] }],
-        },
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should convert code_block nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        { type: 'code_block', content: [{ text: 'const x = 1;' }] },
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should convert hard_break nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        { type: 'hard_break' },
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should convert horizontal_rule nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        { type: 'horizontal_rule' },
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should handle nodeName property (alternative to type)', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        { nodeName: 'paragraph', children: [{ text: 'Text using nodeName' }] },
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should handle object as top-level data', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue({
-        type: 'doc',
-        content: [{ type: 'paragraph', content: [{ text: 'Single object' }] }],
-      });
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should handle array of string nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        'Plain text node',
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it.each<{ label: string; text: string; mark: string }>([
-      { label: 'bold', text: 'Bold text', mark: 'bold' },
-      { label: 'italic', text: 'Italic text', mark: 'italic' },
-      { label: 'code', text: 'inline code', mark: 'code' },
-      { label: 'strikethrough', text: 'deleted text', mark: 'strike' },
-    ])('should handle $label marks', async ({ text, mark }) => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [{ text, marks: [{ type: mark }] }],
-        },
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should handle nested array nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        [{ type: 'paragraph', content: [{ text: 'Nested' }] }],
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
   });
 
   describe('document content handling', () => {
     it('should handle null document content', async () => {
       documentServiceMock.getDocumentContent.mockResolvedValue(null);
 
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
+      const { read } = await build(mockPlan);
+      expect(await read('OEBPS/chapter_001.xhtml')).toContain(
+        'Document is empty'
+      );
     });
 
     it('should handle document content retrieval failure', async () => {
@@ -880,9 +751,10 @@ describe('EpubGeneratorService', () => {
         new Error('Content error')
       );
 
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
+      const { read } = await build(mockPlan);
+      expect(await read('OEBPS/chapter_001.xhtml')).toContain(
+        'Content unavailable'
+      );
     });
 
     it('should handle element that is not found', async () => {
@@ -902,6 +774,7 @@ describe('EpubGeneratorService', () => {
       const result = await service.generateEpub(planWithMissingElement);
 
       expect(result.success).toBe(true);
+      expect(result.stats!.documentCount).toBe(0);
     });
 
     it('should handle title override for elements', async () => {
@@ -919,58 +792,14 @@ describe('EpubGeneratorService', () => {
         ],
       };
 
-      const result = await service.generateEpub(planWithTitleOverride);
-
-      expect(result.success).toBe(true);
+      const { read } = await build(planWithTitleOverride);
+      expect(await read('OEBPS/nav.xhtml')).toContain(
+        '>Custom Chapter Title</a>'
+      );
     });
   });
 
   describe('folder with children', () => {
-    it('should process folder with includeChildren', async () => {
-      const folderElement: Element = {
-        id: 'folder-1',
-        name: 'Part One',
-        type: ElementType.Folder,
-        parentId: null,
-        order: 0,
-        level: 0,
-        expandable: true,
-        version: 1,
-        metadata: {},
-      };
-
-      const childElement: Element = {
-        id: 'child-1',
-        name: 'Chapter in folder',
-        type: ElementType.Item,
-        parentId: 'folder-1',
-        order: 0,
-        level: 1,
-        expandable: false,
-        version: 1,
-        metadata: {},
-      };
-
-      projectStateMock.elements = signal([folderElement, childElement]);
-
-      const planWithFolder: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'folder-1',
-            includeChildren: true,
-            isChapter: false,
-          },
-        ],
-      };
-
-      const result = await service.generateEpub(planWithFolder);
-
-      expect(result.success).toBe(true);
-    });
-
     it('skips notes when expanding folder children', async () => {
       const folderElement: Element = {
         id: 'folder-1',
@@ -1034,47 +863,7 @@ describe('EpubGeneratorService', () => {
     });
   });
 
-  describe('additional frontmatter types', () => {
-    it('should process custom frontmatter', async () => {
-      const planWithCustom: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'fm-1',
-            type: PublishPlanItemType.Frontmatter,
-            contentType: FrontmatterType.Custom,
-            customTitle: 'Acknowledgements',
-            customContent: 'Thank you all',
-          },
-          ...mockPlan.items,
-        ],
-      };
-
-      const result = await service.generateEpub(planWithCustom);
-
-      expect(result.success).toBe(true);
-    });
-  });
-
   describe('additional separator styles', () => {
-    it('should process page break separator', async () => {
-      const planWithPageBreak: PublishPlan = {
-        ...mockPlan,
-        items: [
-          ...mockPlan.items,
-          {
-            id: 'sep-1',
-            type: PublishPlanItemType.Separator,
-            style: SeparatorStyle.PageBreak,
-          },
-        ],
-      };
-
-      const result = await service.generateEpub(planWithPageBreak);
-
-      expect(result.success).toBe(true);
-    });
-
     it('should process chapter break separator', async () => {
       const planWithChapterBreak: PublishPlan = {
         ...mockPlan,
@@ -1088,211 +877,39 @@ describe('EpubGeneratorService', () => {
         ],
       };
 
-      const result = await service.generateEpub(planWithChapterBreak);
-
-      expect(result.success).toBe(true);
+      const { read } = await build(planWithChapterBreak);
+      expect(await read('OEBPS/chapter_001.xhtml')).toContain(
+        '<hr class="ink-chapter-break" />'
+      );
     });
   });
 
   describe('metadata fields', () => {
-    it('should include subtitle when available', async () => {
-      const planWithSubtitle = {
-        ...mockPlan,
-        metadata: {
-          ...mockPlan.metadata,
-          subtitle: 'A Great Adventure',
-        },
-      };
-
-      const result = await service.generateEpub(planWithSubtitle);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should include description when available', async () => {
-      const planWithDescription = {
+    it('should include description and publisher', async () => {
+      const { read } = await build({
         ...mockPlan,
         metadata: {
           ...mockPlan.metadata,
           description: 'An exciting story',
-        },
-      };
-
-      const result = await service.generateEpub(planWithDescription);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should include publisher and ISBN', async () => {
-      const planWithPublisher = {
-        ...mockPlan,
-        metadata: {
-          ...mockPlan.metadata,
           publisher: 'Test Publisher',
-          isbn: '978-1234567890',
         },
-      };
+      });
 
-      const result = await service.generateEpub(planWithPublisher);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should include keywords', async () => {
-      const planWithKeywords = {
-        ...mockPlan,
-        metadata: {
-          ...mockPlan.metadata,
-          keywords: ['fantasy', 'adventure'],
-        },
-      };
-
-      const result = await service.generateEpub(planWithKeywords);
-
-      expect(result.success).toBe(true);
-    });
-  });
-
-  describe('cover image with blob', () => {
-    it('should include cover when blob is available', async () => {
-      const mockCoverBlob = new Blob(['fake image'], { type: 'image/png' });
-      localStorageMock.getMedia.mockResolvedValue(mockCoverBlob);
-
-      const planWithCover = {
-        ...mockPlan,
-        options: { ...mockPlan.options, includeCover: true },
-        styles: createDefaultPublishStyles(),
-      };
-
-      const result = await service.generateEpub(planWithCover);
-
-      expect(result.success).toBe(true);
-    });
-  });
-
-  describe('MARK_TAGS rendering', () => {
-    it('should apply bold mark tags to ProseMirror text nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'text',
-              text: 'Bold text',
-              marks: [{ type: 'bold' }],
-            },
-          ],
-        },
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should apply multiple mark tags to a single text node', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'text',
-              text: 'Bold italic text',
-              marks: [{ type: 'bold' }, { type: 'italic' }],
-            },
-          ],
-        },
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should skip unknown mark types gracefully', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'text',
-              text: 'Styled text',
-              marks: [{ type: 'unknown-mark' }],
-            },
-          ],
-        },
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-  });
-
-  describe('elementRef rendering', () => {
-    it('should render elementRef with displayText as escaped text', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'elementRef',
-              attrs: {
-                elementId: 'ref-1',
-                displayText: 'Referenced Element',
-              },
-            },
-          ],
-        },
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-      expect(result.success).toBe(true);
-    });
-
-    it('should render elementRef without displayText as empty string', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'elementRef',
-              attrs: { elementId: 'ref-2' },
-            },
-          ],
-        },
-      ]);
-
-      const result = await service.generateEpub(mockPlan);
-      expect(result.success).toBe(true);
+      const opf = await read('OEBPS/content.opf');
+      expect(opf).toContain(
+        '<dc:description>An exciting story</dc:description>'
+      );
+      expect(opf).toContain('<dc:publisher>Test Publisher</dc:publisher>');
     });
   });
 
   describe('EPUB package quality', () => {
-    type Zip = Awaited<ReturnType<JSZip['loadAsync']>>;
-
     const JPEG_BYTES = new Uint8Array([
       0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
     ]);
     const PNG_BYTES = new Uint8Array([
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0,
     ]);
-
-    async function build(plan: PublishPlan): Promise<{
-      result: EpubResult;
-      zip: Zip;
-      read: (path: string) => Promise<string>;
-    }> {
-      const result = await service.generateEpub(plan);
-      expect(result.success).toBe(true);
-      const zip = await new JSZip().loadAsync(result.file!);
-      const read = async (path: string): Promise<string> => {
-        const file = zip.file(path);
-        expect(file, `missing ${path}`).toBeTruthy();
-        return file!.async('string');
-      };
-      return { result, zip, read };
-    }
 
     function planWith(
       items: PublishPlan['items'],

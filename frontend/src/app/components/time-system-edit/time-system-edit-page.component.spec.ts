@@ -56,11 +56,6 @@ describe('TimeSystemEditPageComponent', () => {
     vi.clearAllMocks();
   });
 
-  it('renders in create mode', async () => {
-    const { fixture } = await createComponent(null);
-    expect(fixture.nativeElement).toBeTruthy();
-  });
-
   it('shows templates section in create mode', async () => {
     const { fixture } = await createComponent(null);
     const templates = fixture.nativeElement.querySelector(
@@ -84,21 +79,6 @@ describe('TimeSystemEditPageComponent', () => {
       '[data-testid="time-system-edit-error"]'
     );
     expect(error).not.toBeNull();
-  });
-
-  it('isEditMode() returns false in create mode', async () => {
-    const { component } = await createComponent(null);
-    expect(
-      (component as unknown as { isEditMode: () => boolean }).isEditMode()
-    ).toBe(false);
-  });
-
-  it('isEditMode() returns true when systemId is provided', async () => {
-    const existing = { ...GREGORIAN_SYSTEM, id: 'edit-me', isBuiltIn: false };
-    const { component } = await createComponent('edit-me', [existing]);
-    expect(
-      (component as unknown as { isEditMode: () => boolean }).isEditMode()
-    ).toBe(true);
   });
 
   it('initialises blank with default units in create mode', async () => {
@@ -244,26 +224,11 @@ describe('TimeSystemEditPageComponent', () => {
       const preview = (
         component as unknown as { previewText: () => string }
       ).previewText();
-      expect(typeof preview).toBe('string');
+      expect(preview).toBe('Year / 12 × Month / 30 × Day');
     });
   });
 
   describe('describeUnit()', () => {
-    it('returns a description string for a unit', async () => {
-      const { component } = await createComponent(null);
-      const units = (
-        component as unknown as {
-          units: () => Array<{ name: string; subdivision: number | null }>;
-        }
-      ).units();
-      const desc = (
-        component as unknown as {
-          describeUnit: (i: number, u: unknown) => string;
-        }
-      ).describeUnit(0, units[0]);
-      expect(typeof desc).toBe('string');
-    });
-
     it('describes top unit', async () => {
       const { component } = await createComponent(null);
       const units = (
@@ -482,14 +447,4 @@ describe('TimeSystemEditPageComponent', () => {
   });
 
   // ─── previewText edge case ─────────────────────────────────────────────────
-
-  it('previewText shows fallback when no units exist', async () => {
-    const { component } = await createComponent(null);
-    // Remove all but one, then remove that one won't work (min 1)
-    // But we can test with an empty name fallback
-    const preview = (
-      component as unknown as { previewText: () => string }
-    ).previewText();
-    expect(preview.length).toBeGreaterThan(0);
-  });
 });

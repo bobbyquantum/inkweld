@@ -1,10 +1,15 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { Component, provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { GlassCardComponent } from './glass-card.component';
 
+@Component({
+  imports: [GlassCardComponent],
+  template: '<app-glass-card>Hello</app-glass-card>',
+})
+class HostComponent {}
+
 describe('GlassCardComponent', () => {
-  let component: GlassCardComponent;
   let fixture: ComponentFixture<GlassCardComponent>;
 
   beforeEach(async () => {
@@ -14,11 +19,6 @@ describe('GlassCardComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(GlassCardComponent);
-    component = fixture.componentInstance;
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
   });
 
   it('should render a title and icon header', () => {
@@ -40,10 +40,10 @@ describe('GlassCardComponent', () => {
   });
 
   it('should project body content', () => {
-    fixture.nativeElement.innerHTML += '<p class="body-content">Hello</p>';
-    fixture.detectChanges();
+    const host = TestBed.createComponent(HostComponent);
+    host.detectChanges();
     expect(
-      fixture.nativeElement.querySelector('.glass-card-body')
-    ).toBeTruthy();
+      host.nativeElement.querySelector('.glass-card-body').textContent
+    ).toContain('Hello');
   });
 });

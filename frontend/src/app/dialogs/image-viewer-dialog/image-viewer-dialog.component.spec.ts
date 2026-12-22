@@ -118,10 +118,6 @@ describe('ImageViewerDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should display the image', () => {
     const imageElement = fixture.nativeElement.querySelector(
       '.viewer-container img'
@@ -134,12 +130,6 @@ describe('ImageViewerDialogComponent', () => {
   it('should close the dialog when closeDialog is called', () => {
     component.closeDialog();
     expect(mockDialogRef.close).toHaveBeenCalled();
-  });
-
-  it('should initialize zoom and pan at default values', () => {
-    expect(component.zoomLevel()).toBe(1);
-    expect(component.panX()).toBe(0);
-    expect(component.panY()).toBe(0);
   });
 
   it('should zoom in on wheel towards cursor point', () => {
@@ -413,12 +403,6 @@ describe('ImageViewerDialogComponent', () => {
     it('should close with change-image result', () => {
       component.changeImage();
       expect(mockDialogRef.close).toHaveBeenCalledWith('change-image');
-    });
-
-    it('should toggle showInfo', () => {
-      expect(component.showInfo()).toBe(false);
-      component.showInfo.set(true);
-      expect(component.showInfo()).toBe(true);
     });
   });
 

@@ -62,10 +62,6 @@ describe('BackgroundPickerComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('creates', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('renders nothing when personalisation is disabled', () => {
     mockBackgroundService.userBackgroundEnabled.set(false);
     fixture.detectChanges();

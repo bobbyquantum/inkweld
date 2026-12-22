@@ -147,10 +147,6 @@ describe('UserSettingsDialogComponent', () => {
 
   beforeEach(() => createDialog());
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should initialize with account category selected', () => {
     expect(component.selectedCategory).toBe('account');
     expect(renderedPanels()).toEqual(['app-account-settings']);
@@ -173,10 +169,6 @@ describe('UserSettingsDialogComponent', () => {
     component.selectCategory('account');
     expect(component.getEnterAnimationClass()).toBe('slide-from-top');
     expect(component.getLeaveAnimationClass()).toBe('slide-to-bottom');
-  });
-
-  it('should render a nav tab for every panel', () => {
-    expect(tabs()).toHaveLength(PANEL_SELECTORS.length);
   });
 
   it('should switch panels when a nav tab is clicked', async () => {

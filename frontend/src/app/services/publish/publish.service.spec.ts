@@ -366,35 +366,6 @@ describe('PublishService', () => {
     service = TestBed.inject(PublishService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
-  describe('progress$', () => {
-    it('should emit initial idle state', () => {
-      let phase: PublishingPhase | undefined;
-      service.progress$.subscribe(p => (phase = p.phase));
-
-      expect(phase).toBe(PublishingPhase.IDLE);
-    });
-  });
-
-  describe('currentProgress', () => {
-    it('should return current progress state', () => {
-      const progress = service.currentProgress;
-
-      expect(progress).toBeDefined();
-      expect(progress.phase).toBe(PublishingPhase.IDLE);
-      expect(progress.cancellable).toBe(true);
-    });
-  });
-
-  describe('isActive', () => {
-    it('should return false when not publishing', () => {
-      expect(service.isActive).toBe(false);
-    });
-  });
-
   describe('publish', () => {
     it('should fail if plan not found', async () => {
       publishPlanServiceMock.getPlan.mockReturnValue(null);
@@ -413,10 +384,6 @@ describe('PublishService', () => {
   });
 
   describe('cancel', () => {
-    it('should have cancel method', () => {
-      expect(typeof service.cancel).toBe('function');
-    });
-
     it('should set phase to cancelled when cancellable', async () => {
       // Start a publish operation
       const publishPromise = service.publish('plan-1');
@@ -427,20 +394,19 @@ describe('PublishService', () => {
       // Cancel it
       service.cancel();
 
-      // Wait for completion
-      await publishPromise;
+      const result = await publishPromise;
 
-      // Note: The cancel might happen at different phases, so we just verify cancel was called
-      expect(service.currentProgress.phase).toBeDefined();
+      expect(result.cancelled).toBe(true);
+      expect(service.currentProgress.phase).toBe(PublishingPhase.CANCELLED);
+      expect(epubGeneratorMock.generateEpub).not.toHaveBeenCalled();
     });
   });
 
   describe('reset', () => {
-    it('should have reset method', () => {
-      expect(typeof service.reset).toBe('function');
-    });
+    it('should reset progress to idle when not publishing', async () => {
+      await service.publish('plan-1', { skipSync: true });
+      expect(service.currentProgress.phase).toBe(PublishingPhase.COMPLETE);
 
-    it('should reset progress to idle when not publishing', () => {
       service.reset();
 
       expect(service.currentProgress.phase).toBe(PublishingPhase.IDLE);
@@ -692,8 +658,9 @@ describe('PublishService', () => {
 
       const result = await service.publish('plan-1');
 
-      // The result depends on timing, but should handle gracefully
-      expect(result).toBeDefined();
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Network error');
+      expect(epubGeneratorMock.generateEpub).not.toHaveBeenCalled();
     });
   });
 
@@ -704,7 +671,14 @@ describe('PublishService', () => {
 
       await service.publish('plan-1');
 
-      expect(progressUpdates).toContain(PublishingPhase.INITIALIZING);
+      expect([...new Set(progressUpdates)]).toEqual([
+        PublishingPhase.IDLE,
+        PublishingPhase.INITIALIZING,
+        PublishingPhase.SYNCING,
+        PublishingPhase.GENERATING,
+        PublishingPhase.FINALIZING,
+        PublishingPhase.COMPLETE,
+      ]);
     });
 
     it('should include duration in result', async () => {

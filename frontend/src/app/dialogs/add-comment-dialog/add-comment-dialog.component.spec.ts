@@ -23,14 +23,6 @@ describe('AddCommentDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should initialise with empty comment text', () => {
-    expect(component.model().commentText).toBe('');
-  });
-
   describe('onSubmit', () => {
     it('should close dialog with trimmed text when text is non-empty', () => {
       component.form.commentText().value.set('  Hello world  ');

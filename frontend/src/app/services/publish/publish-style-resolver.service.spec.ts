@@ -6,6 +6,7 @@ import {
   DEFAULT_PAGE_STYLE,
   DEFAULT_STRUCTURE_STYLES,
   DEFAULT_WORLDBUILDING_STYLES,
+  type DocNodeKey,
   type PublishStyles,
 } from '@models/publish-style';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -82,10 +83,8 @@ describe('PublishStyleResolverService', () => {
 
     it('handles missing default node entries (returns just base merged with override)', () => {
       const styles = createDefaultPublishStyles();
-      // heading6 may not have explicit default override; resolution must still succeed.
-      const resolved = service.resolveNode(styles, 'heading6');
-      expect(resolved.text).toBeDefined();
-      expect(resolved.box).toBeDefined();
+      const resolved = service.resolveNode(styles, 'unknown' as DocNodeKey);
+      expect(resolved).toEqual({ text: styles.baseText, box: {} });
     });
   });
 

@@ -109,10 +109,6 @@ describe('LoginDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('form validation', () => {
     it('should return false for isFormValid when username is empty', () => {
       component.model.set({ username: '', password: 'password123' });
@@ -188,7 +184,7 @@ describe('LoginDialogComponent', () => {
 
     it('should clear password error when password changes', async () => {
       component.passwordError.set('Some error');
-      component.model.update(m => ({ ...m, username: 'changed' }));
+      component.model.update(m => ({ ...m, password: 'changed' }));
       fixture.detectChanges();
       await fixture.whenStable();
       expect(component.passwordError()).toBeNull();
@@ -213,17 +209,6 @@ describe('LoginDialogComponent', () => {
         'Please enter both username and password.'
       );
       expect(userService.login).not.toHaveBeenCalled();
-    });
-
-    it('should call userService.login with correct credentials', async () => {
-      component.model.set({ username: 'testuser', password: 'password123' });
-
-      component.providersLoaded.set(true);
-      userService.login.mockResolvedValue(undefined);
-
-      await component.onLogin();
-
-      expect(userService.login).toHaveBeenCalledWith('testuser', 'password123');
     });
 
     it('should close dialog on successful login', async () => {
@@ -473,10 +458,6 @@ describe('LoginDialogComponent', () => {
       await component.onPasskeyLogin();
 
       expect(component.isPasskeyLoggingIn()).toBe(false);
-    });
-
-    it('isPasskeySupported reflects PasskeyService.isSupported()', () => {
-      expect(component.isPasskeySupported).toBe(true);
     });
 
     it('isPasskeySupported is false when browser does not support passkeys', () => {

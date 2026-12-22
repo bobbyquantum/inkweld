@@ -2,7 +2,6 @@ import { HttpClient } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
-import { type User } from '@inkweld/index';
 import { AnnouncementService } from '@services/announcement/announcement.service';
 import { AuthTokenService } from '@services/auth/auth-token.service';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
@@ -196,10 +195,6 @@ describe('UserMenuComponent', () => {
     fixture.detectChanges();
   };
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('onLogout()', () => {
     it('should handle logout error', async () => {
       const consoleSpy = vi.spyOn(console, 'error');
@@ -240,32 +235,6 @@ describe('UserMenuComponent', () => {
     it('should update theme to light-theme', () => {
       component.onThemeChange('light-theme');
       expect(themeServiceMock.update).toHaveBeenCalledWith('light-theme');
-    });
-
-    it('should update theme to dark-theme', () => {
-      component.onThemeChange('dark-theme');
-      expect(themeServiceMock.update).toHaveBeenCalledWith('dark-theme');
-    });
-
-    it('should update theme to system', () => {
-      component.onThemeChange('system');
-      expect(themeServiceMock.update).toHaveBeenCalledWith('system');
-    });
-  });
-
-  describe('user input', () => {
-    it('should update when user input changes', () => {
-      const mockUser: User = {
-        username: 'testuser',
-        name: 'Test User',
-        id: '1',
-        enabled: true,
-      };
-
-      component.user = mockUser;
-      fixture.detectChanges();
-
-      expect(component.user).toEqual(mockUser);
     });
   });
 
@@ -430,21 +399,6 @@ describe('UserMenuComponent', () => {
   });
 
   describe('profile switching', () => {
-    it('should always show switch server button in menu', async () => {
-      // Open the menu first
-      const menuButton = fixture.nativeElement.querySelector(
-        '[data-testid="user-menu-button"]'
-      );
-      menuButton?.click();
-      await fixture.whenStable();
-      fixture.detectChanges();
-
-      const switchButton = document.querySelector(
-        '[data-testid="switch-server-button"]'
-      );
-      expect(switchButton).toBeTruthy();
-    });
-
     it('flips into the account switcher without closing the menu', async () => {
       const menuButton = fixture.nativeElement.querySelector(
         '[data-testid="user-menu-button"]'

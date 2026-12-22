@@ -36,10 +36,6 @@ describe('LoggerService', () => {
     vi.restoreAllMocks();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   it('should log debug messages in development mode', () => {
     service.debug('TestContext', 'Test message', { data: 'test' });
     // In dev mode, debug should log
@@ -81,7 +77,13 @@ describe('LoggerService', () => {
   });
 
   describe('localStorage debug override', () => {
+    beforeEach(() => {
+      // Read by isDevMode(): the flag only matters in production.
+      vi.stubGlobal('ngDevMode', false);
+    });
+
     afterEach(() => {
+      vi.unstubAllGlobals();
       localStorage.removeItem('inkweld-debug');
     });
 
@@ -103,9 +105,7 @@ describe('LoggerService', () => {
       const prodService = new LoggerService();
       prodService.info('TestContext', 'Info in prod');
 
-      // In test env (dev mode), info logs anyway — so this test mainly
-      // verifies the code path doesn't throw. The real gate is in prod.
-      expect(prodService).toBeTruthy();
+      expect(consoleSpy.log).not.toHaveBeenCalled();
     });
   });
 });

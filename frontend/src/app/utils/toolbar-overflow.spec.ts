@@ -97,13 +97,6 @@ describe('computeOverflowGroups', () => {
       computeOverflowGroups(input({ priority: [], widths: new Map() })).size
     ).toBe(0);
   });
-
-  it('is stable: recomputing with the same inputs gives the same answer', () => {
-    const args = input({ availableWidth: 250 });
-    expect([...computeOverflowGroups(args)]).toEqual([
-      ...computeOverflowGroups(args),
-    ]);
-  });
 });
 
 describe('sameOverflow', () => {

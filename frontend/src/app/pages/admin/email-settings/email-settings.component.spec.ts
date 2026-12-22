@@ -65,10 +65,6 @@ describe('AdminEmailSettingsComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should load config on init', async () => {
     mockConfigService.getConfig
       .mockResolvedValueOnce({ value: 'true' })

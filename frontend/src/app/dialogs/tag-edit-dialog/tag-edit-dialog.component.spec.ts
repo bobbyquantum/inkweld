@@ -35,10 +35,6 @@ describe('TagEditDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('initialization', () => {
     it('should initialize with default values for new tag', () => {
       expect(component.name()).toBe('');
@@ -148,22 +144,6 @@ describe('TagEditDialogComponent', () => {
           description: undefined,
         })
       );
-    });
-  });
-
-  describe('iconOptions', () => {
-    it('should have icon options available', () => {
-      expect(component.iconOptions.length).toBeGreaterThan(0);
-      expect(component.iconOptions).toContain('star');
-      expect(component.iconOptions).toContain('label');
-    });
-  });
-
-  describe('colorOptions', () => {
-    it('should have 16 color options available', () => {
-      expect(component.colorOptions).toHaveLength(16);
-      expect(component.colorOptions).toContain('#DC143C'); // Crimson
-      expect(component.colorOptions).toContain('#607D8B'); // Blue gray
     });
   });
 });

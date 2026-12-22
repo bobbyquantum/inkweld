@@ -44,10 +44,6 @@ describe('InsertLinkDialogComponent', () => {
       ({ component, closeSpy } = createFixture({}));
     });
 
-    it('should create', () => {
-      expect(component).toBeTruthy();
-    });
-
     it('should not be in editing mode', () => {
       expect((component as unknown as { isEditing: boolean }).isEditing).toBe(
         false

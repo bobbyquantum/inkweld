@@ -58,11 +58,6 @@ describe('ApprovalPendingComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    fixture.detectChanges();
-    expect(component).toBeTruthy();
-  });
-
   it('should extract query parameters from route on init', () => {
     mockActivatedRoute.snapshot.queryParams = {
       username: 'testuser',

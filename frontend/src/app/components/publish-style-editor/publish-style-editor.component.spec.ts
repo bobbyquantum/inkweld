@@ -37,12 +37,6 @@ describe('PublishStyleEditorComponent', () => {
     }).compileComponents();
   });
 
-  it('creates with default styles', () => {
-    const { component } = setupComponent(undefined, { render: true });
-    expect(component).toBeTruthy();
-    expect(component.styles).toBeTruthy();
-  });
-
   describe('preset handling', () => {
     it('selectPreset replaces styles with preset and stamps preset id', () => {
       const { component, emissions } = setupComponent();
@@ -222,18 +216,6 @@ describe('PublishStyleEditorComponent', () => {
       expect(component['pageColumnGap']).toBe(0.25);
     });
 
-    it('updatePage stores the column count and clears the preset', () => {
-      const styles = createDefaultPublishStyles();
-      styles.preset = 'paperback';
-      const { component, emissions } = setupComponent(styles);
-
-      component.updatePage('columns', 2);
-
-      expect(emissions[0].page.columns).toBe(2);
-      expect(emissions[0].preset).toBeUndefined();
-      expect(emissions[0].page.marginTop).toBe(styles.page.marginTop);
-    });
-
     it('shows the column gap control once two columns are chosen', () => {
       const styles = createDefaultPublishStyles();
       styles.page.columns = 2;
@@ -245,18 +227,6 @@ describe('PublishStyleEditorComponent', () => {
       expect(component['pageColumnGap']).toBe(0.4);
       expect(input).not.toBeNull();
       expect(input!.value).toBe('0.4');
-    });
-
-    it('hides the whole page setup (columns included) for reflowable output', () => {
-      const fixture = TestBed.createComponent(PublishStyleEditorComponent);
-      fixture.componentInstance.styles = createDefaultPublishStyles();
-      fixture.componentInstance.reflowable = true;
-      fixture.detectChanges();
-      expect(
-        (fixture.nativeElement as HTMLElement).querySelector(
-          '[data-testid="page-columns-select"]'
-        )
-      ).toBeNull();
     });
   });
 

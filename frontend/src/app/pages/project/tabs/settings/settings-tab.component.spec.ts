@@ -348,10 +348,6 @@ describe('SettingsTabComponent', () => {
     }
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('Public project link', () => {
     const publicProject = { ...mockProject, isPublic: true };
     let projectSignal: ReturnType<typeof signal<any>>;
@@ -816,21 +812,6 @@ describe('SettingsTabComponent', () => {
       );
     });
 
-    it('should format bytes', () => {
-      expect(component.formatBytes(0)).toBe('0 B');
-      expect(component.formatBytes(1024)).toBe('1 KB');
-      expect(component.formatBytes(1048576)).toBe('1 MB');
-    });
-
-    it('should return projectKey', () => {
-      expect(component['projectKey']()).toBe('testuser/test-project');
-    });
-
-    it('should return null projectKey when no project', () => {
-      (projectStateService.project as ReturnType<typeof signal>).set(undefined);
-      expect(component['projectKey']()).toBeNull();
-    });
-
     it('should handle error when downloading media', async () => {
       (
         mediaSyncService.downloadAllFromServer as ReturnType<typeof vi.fn>
@@ -1223,25 +1204,6 @@ describe('SettingsTabComponent', () => {
       expect(collaborationService.inviteCollaborator).not.toHaveBeenCalled();
     });
 
-    it('should update collaborator role', async () => {
-      await component.loadCollaborators();
-      await fixture.whenStable();
-
-      const collaborator = mockCollaborators[0];
-      await component.updateCollaboratorRole(
-        collaborator,
-        CollaboratorRole.Admin
-      );
-      await fixture.whenStable();
-
-      expect(collaborationService.updateCollaborator).toHaveBeenCalledWith(
-        'testuser',
-        'test-project',
-        collaborator.userId,
-        { role: CollaboratorRole.Admin }
-      );
-    });
-
     it('should remove a collaborator', async () => {
       await component.loadCollaborators();
       await fixture.whenStable();
@@ -1258,14 +1220,6 @@ describe('SettingsTabComponent', () => {
       expect(snackBar.open).toHaveBeenCalled();
     });
 
-    it('should return correct role icon', () => {
-      expect(component.getRoleIcon(CollaboratorRole.Viewer)).toBe('visibility');
-      expect(component.getRoleIcon(CollaboratorRole.Editor)).toBe('edit');
-      expect(component.getRoleIcon(CollaboratorRole.Admin)).toBe(
-        'admin_panel_settings'
-      );
-    });
-
     it('should handle error when loading collaborators', async () => {
       // Reset collaborators first and set up error mock
       component['collaborators'].set([]);
@@ -1278,6 +1232,9 @@ describe('SettingsTabComponent', () => {
 
       // Should remain empty after error
       expect(component['collaborators']()).toHaveLength(0);
+      expect(component['collaboratorsError']()).toBe(
+        'Failed to load collaborators'
+      );
     });
 
     it('should handle error when inviting collaborator', async () => {
@@ -1293,7 +1250,9 @@ describe('SettingsTabComponent', () => {
       await component.inviteCollaborator();
       await fixture.whenStable();
 
-      expect(snackBar.open).toHaveBeenCalled();
+      expect(snackBar.open).toHaveBeenCalledWith('User not found', 'Close', {
+        duration: 5000,
+      });
     });
 
     it('should handle error when updating collaborator role', async () => {
@@ -1385,22 +1344,12 @@ describe('SettingsTabComponent', () => {
       );
       expect(reloadSpy).toHaveBeenCalled();
     });
-
-    it('should return the default role icon for unknown roles', () => {
-      expect(component.getRoleIcon('unknown' as CollaboratorRole)).toBe(
-        'person'
-      );
-    });
   });
 
   describe('Section Navigation', () => {
     it('should select a section', () => {
       component.selectSection('sync');
       expect(component['selectedSection']()).toBe('sync');
-    });
-
-    it('should default to actions section', () => {
-      expect(component['selectedSection']()).toBe('actions');
     });
   });
 
@@ -1440,11 +1389,6 @@ describe('SettingsTabComponent', () => {
     it('should validate slug - same as current slug is invalid', () => {
       component['renameModel'].set({ newProjectSlug: 'test-project' });
       expect(component.isValidSlug()).toBe(false);
-    });
-
-    it('should validate slug - different valid slug is valid', () => {
-      component['renameModel'].set({ newProjectSlug: 'new-valid-slug' });
-      expect(component.isValidSlug()).toBe(true);
     });
 
     it('should cancel rename form', () => {

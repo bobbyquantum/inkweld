@@ -152,32 +152,21 @@ describe('AutoSnapshotService', () => {
   });
 
   describe('localEdit$ subscription', () => {
-    it('should mark documents dirty when localEdit$ emits', () => {
-      localEdit$.next('testuser:test-project:doc1');
-      expect(service.getDirtyCount()).toBe(1);
-    });
-
     it('should extract element ID from full document ID', () => {
       localEdit$.next('testuser:test-project:doc1');
       localEdit$.next('testuser:test-project:doc2');
-      expect(service.getDirtyCount()).toBe(2);
-    });
-
-    it('should handle plain element IDs', () => {
+      // A plain element ID is the same document
       localEdit$.next('doc1');
-      expect(service.getDirtyCount()).toBe(1);
+      expect(service.getDirtyCount()).toBe(2);
     });
   });
 
   describe('worldbuilding localEdit$ subscription', () => {
-    it('should mark worldbuilding elements dirty when wbLocalEdit$ emits', () => {
-      wbLocalEdit$.next('testuser:test-project:wb1');
-      expect(service.getDirtyCount()).toBe(1);
-    });
-
     it('should extract element ID from worldbuilding connection key', () => {
       wbLocalEdit$.next('testuser:test-project:wb1');
       wbLocalEdit$.next('testuser:test-project:wb2');
+      // A plain element ID is the same document
+      wbLocalEdit$.next('wb1');
       expect(service.getDirtyCount()).toBe(2);
     });
   });

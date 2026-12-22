@@ -47,11 +47,6 @@ describe('OAuthProviderListComponent', () => {
     // Don't call fixture.detectChanges() here - let individual tests control when ngOnInit runs
   });
 
-  it('should create', () => {
-    fixture.detectChanges();
-    expect(component).toBeTruthy();
-  });
-
   describe('UI and text behavior', () => {
     beforeEach(() => {
       // Set up default mock behavior for UI tests
@@ -59,10 +54,6 @@ describe('OAuthProviderListComponent', () => {
         of({ providers: { github: false, oidc: false } })
       );
       fixture.detectChanges();
-    });
-
-    it('should have isRegisterContext set to false by default', () => {
-      expect(component.isRegisterContext).toBe(false);
     });
 
     it('should detect when any provider is enabled', () => {
@@ -178,13 +169,6 @@ describe('OAuthProviderListComponent', () => {
         writable: true,
         configurable: true,
       });
-    });
-
-    it('should redirect to OAuth provider', () => {
-      component.signInWithProvider('github');
-      expect(mockLocation.href).toBe(
-        'http://localhost:8333/api/v1/auth/github'
-      );
     });
 
     it('should display and start OIDC sign-in', async () => {

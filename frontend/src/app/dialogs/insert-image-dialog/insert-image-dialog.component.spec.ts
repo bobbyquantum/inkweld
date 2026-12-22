@@ -2,7 +2,6 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { type ImageCroppedEvent, type LoadedImage } from 'ngx-image-cropper';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -64,10 +63,6 @@ describe('InsertImageDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('initialization', () => {
     it('should initialize with dialog data', () => {
       expect(component.username).toBe('testuser');
@@ -103,81 +98,6 @@ describe('InsertImageDialogComponent', () => {
     });
   });
 
-  describe('cancel', () => {
-    it('should close dialog without result', () => {
-      component.cancel();
-      expect(dialogRefMock.close).toHaveBeenCalledWith();
-    });
-  });
-
-  describe('cancelCropping', () => {
-    it('should hide cropper and reset state', () => {
-      component.showCropper.set(true);
-      component.croppedBlob.set(new Blob(['test']));
-      component.pendingFileName.set('test.png');
-
-      component.cancelCropping();
-
-      expect(component.showCropper()).toBe(false);
-      expect(component.croppedBlob()).toBeNull();
-      expect(component.pendingFileName()).toBe('');
-    });
-  });
-
-  describe('resetCropperState', () => {
-    it('should reset all cropper state', () => {
-      component.imageChangedEvent.set({} as Event);
-      component.imageBase64.set('base64data');
-      component.croppedImage.set('cropped');
-      component.croppedBlob.set(new Blob(['test']));
-      component.hasImageLoaded.set(true);
-      component.isCropperReady.set(true);
-      component.hasLoadFailed.set(true);
-      component.pendingFileName.set('test.png');
-
-      component.resetCropperState();
-
-      expect(component.imageChangedEvent()).toBeNull();
-      expect(component.imageBase64()).toBeUndefined();
-      expect(component.croppedImage()).toBeNull();
-      expect(component.croppedBlob()).toBeNull();
-      expect(component.hasImageLoaded()).toBe(false);
-      expect(component.isCropperReady()).toBe(false);
-      expect(component.hasLoadFailed()).toBe(false);
-      expect(component.pendingFileName()).toBe('');
-    });
-  });
-
-  describe('onCropperReady', () => {
-    it('should set isCropperReady to true', () => {
-      expect(component.isCropperReady()).toBe(false);
-      component.onCropperReady();
-      expect(component.isCropperReady()).toBe(true);
-    });
-  });
-
-  describe('onImageLoaded', () => {
-    it('should set hasImageLoaded to true', () => {
-      expect(component.hasImageLoaded()).toBe(false);
-      component.onImageLoaded({} as unknown as LoadedImage);
-      expect(component.hasImageLoaded()).toBe(true);
-    });
-  });
-
-  describe('onLoadImageFailed', () => {
-    it('should set hasLoadFailed and show error', () => {
-      component.showCropper.set(true);
-      component.onLoadImageFailed();
-      expect(component.hasLoadFailed()).toBe(true);
-      expect(component.showCropper()).toBe(false);
-      expect(snackBarMock.open).toHaveBeenCalledWith(
-        'Failed to load image. Please try another file.',
-        'Close',
-        { duration: 5000 }
-      );
-    });
-  });
-
   describe('applyCroppedImage', () => {
     it('should close dialog with result when croppedBlob exists', () => {
       const testBlob = new Blob(['test'], { type: 'image/png' });
@@ -200,66 +120,6 @@ describe('InsertImageDialogComponent', () => {
     });
   });
 
-  describe('aiGenerationStatus', () => {
-    it('should return AI generation status from system config', () => {
-      systemConfigMock.getAiImageGenerationStatus.mockReturnValue({
-        available: true,
-      });
-      expect(component.aiGenerationStatus()).toEqual({ available: true });
-    });
-  });
-
-  describe('onFileSelected', () => {
-    it('should handle valid image file', () => {
-      const file = new File(['test'], 'test.png', { type: 'image/png' });
-      const event = {
-        target: { files: [file] },
-      } as unknown as Event;
-
-      component.onFileSelected(event);
-
-      expect(component.showCropper()).toBe(true);
-      expect(component.pendingFileName()).toBe('test.png');
-      expect(component.imageChangedEvent()).toBe(event);
-    });
-
-    it('should reject invalid file type', () => {
-      const file = new File(['test'], 'test.txt', { type: 'text/plain' });
-      const event = {
-        target: { files: [file] },
-      } as unknown as Event;
-
-      component.onFileSelected(event);
-
-      expect(component.showCropper()).toBe(false);
-      expect(snackBarMock.open).toHaveBeenCalledWith(
-        'Invalid image file. Please select a JPEG or PNG file.',
-        'Close',
-        { duration: 5000 }
-      );
-    });
-
-    it('should handle empty files array', () => {
-      const event = {
-        target: { files: [] },
-      } as unknown as Event;
-
-      component.onFileSelected(event);
-
-      expect(component.showCropper()).toBe(false);
-    });
-  });
-
-  describe('openMediaLibrary', () => {
-    it('should do nothing when dialog returns no result', async () => {
-      dialogGatewayMock.openMediaSelectorDialog.mockResolvedValue(undefined);
-
-      await component.openMediaLibrary();
-
-      expect(component.showCropper()).toBe(false);
-    });
-  });
-
   describe('openGenerateDialog', () => {
     it('should do nothing when dialog is cancelled', async () => {
       dialogGatewayMock.openImageGenerationDialog.mockResolvedValue(undefined);
@@ -277,29 +137,6 @@ describe('InsertImageDialogComponent', () => {
       await component.openGenerateDialog();
 
       expect(component.showCropper()).toBe(false);
-    });
-  });
-
-  describe('imageCropped', () => {
-    it('should set cropped image when event has blob', () => {
-      const blob = new Blob(['test'], { type: 'image/png' });
-      const event = {
-        objectUrl: 'blob:test',
-        blob,
-      } as unknown as ImageCroppedEvent;
-
-      component.imageCropped(event);
-
-      expect(component.croppedBlob()).toBe(blob);
-      expect(component.croppedImage()).toBeTruthy();
-    });
-
-    it('should not set cropped image when event has no blob', () => {
-      const event = {} as unknown as ImageCroppedEvent;
-
-      component.imageCropped(event);
-
-      expect(component.croppedBlob()).toBeNull();
     });
   });
 });

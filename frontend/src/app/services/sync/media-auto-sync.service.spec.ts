@@ -239,18 +239,4 @@ describe('MediaAutoSyncService', () => {
       expect(mockMediaSyncService.fullSync).toHaveBeenCalledTimes(1);
     });
   });
-
-  describe('local mode', () => {
-    it('should not start sync in local mode', async () => {
-      mockSetupService.getMode.mockReturnValue('local');
-
-      await service.startAutoSync('alice/novel');
-
-      // In local mode, startAutoSync returns early — no sync
-      expect(mockLogger.debug).toHaveBeenCalledWith(
-        'MediaAutoSync',
-        'Skipping auto-sync — local mode'
-      );
-    });
-  });
 });

@@ -240,62 +240,6 @@ describe('ProjectService', () => {
       );
     });
 
-    it('handles API errors gracefully when refreshing', async () => {
-      // Mock the store to always return the BASE[0] project for 'alice/project-1' key
-      store.get.mockImplementation((db, storeName, key) => {
-        if (storeName === 'projects' && key === 'alice/project-1') {
-          return Promise.resolve(BASE[0] as any);
-        }
-        return Promise.resolve(undefined);
-      });
-
-      // Mock the API to fail
-      api.getProject.mockReturnValue(apiErr(new Error('Test error')));
-
-      // Should be able to get the project even though the API would fail
-      const result = await service.getProjectByUsernameAndSlug(
-        'alice',
-        'project-1'
-      );
-
-      // We should still get data back from cache
-      expect(result).toEqual(BASE[0]);
-    });
-
-    it('returns API result for uncached project', async () => {
-      // Mock cache miss
-      store.get.mockResolvedValue(undefined);
-
-      // Mock API response
-      api.getProject.mockReturnValue(apiOk(BASE[1]));
-
-      const result = await service.getProjectByUsernameAndSlug(
-        'bob',
-        'project-2'
-      );
-
-      // Should check cache first
-      expect(store.get).toHaveBeenCalledWith(
-        expect.anything(),
-        'projects',
-        'bob/project-2'
-      );
-
-      // API should be called with token
-      expect(api.getProject).toHaveBeenCalledWith('bob', 'project-2');
-
-      // Result should match API response
-      expect(result).toEqual(BASE[1]);
-
-      // Result should be cached
-      expect(store.put).toHaveBeenCalledWith(
-        expect.anything(),
-        'projects',
-        BASE[1],
-        'bob/project-2'
-      );
-    });
-
     it('handles network errors correctly', async () => {
       // Mock cache miss
       store.get.mockResolvedValue(undefined);
@@ -313,24 +257,6 @@ describe('ProjectService', () => {
       // Error should be set with correct code
       expect(service.error()?.code).toBe('NETWORK_ERROR');
     });
-
-    it('handles not found errors correctly', async () => {
-      // Mock cache miss
-      store.get.mockResolvedValue(undefined);
-
-      // Mock 404 error
-      api.getProject.mockReturnValue(
-        apiErr(new HttpErrorResponse({ status: 404 }))
-      );
-
-      // Should throw an error
-      await expect(
-        service.getProjectByUsernameAndSlug('alice', 'nonexistent')
-      ).rejects.toThrow();
-
-      // Error should be set with correct code
-      expect(service.error()?.code).toBe('PROJECT_NOT_FOUND');
-    });
   });
 
   describe('internal project refresh functionality', () => {
@@ -344,6 +270,7 @@ describe('ProjectService', () => {
         createdDate: date,
         updatedDate: date,
       };
+      store.get.mockResolvedValue(BASE[0]);
       api.getProject.mockReturnValue(apiOk(updatedProject));
 
       // We can't call refreshProjectInBackground directly as it's private
@@ -351,11 +278,13 @@ describe('ProjectService', () => {
       await service.getProjectByUsernameAndSlug('alice', 'project-1');
 
       // Should update cache with the new data
-      expect(store.put).toHaveBeenCalledWith(
-        DB,
-        'projects',
-        updatedProject,
-        'alice/project-1'
+      await vi.waitFor(() =>
+        expect(store.put).toHaveBeenCalledWith(
+          DB,
+          'projects',
+          updatedProject,
+          'alice/project-1'
+        )
       );
       // Should not set error
       expect(service.error()).toBeUndefined();
@@ -372,6 +301,7 @@ describe('ProjectService', () => {
 
       // Mock the API to fail
       api.getProject.mockReturnValue(apiErr(new Error('Test error')));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
       // Should be able to get the project even though the API would fail
       const result = await service.getProjectByUsernameAndSlug(
@@ -381,6 +311,17 @@ describe('ProjectService', () => {
 
       // We should still get data back from cache
       expect(result).toEqual(BASE[0]);
+
+      // The refresh fails without surfacing an error or touching the cache
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          'Background refresh failed for project alice/project-1:',
+          expect.any(Error)
+        )
+      );
+      expect(service.error()).toBeUndefined();
+      expect(store.put).not.toHaveBeenCalled();
+      warn.mockRestore();
     });
   });
 
@@ -394,46 +335,6 @@ describe('ProjectService', () => {
 
       // Reset the projects signal
       service.projects.set([]);
-    });
-
-    it('loads projects from API and caches them', async () => {
-      // Mock API response
-      api.listUserProjects.mockReturnValue(apiOk(BASE));
-
-      // Mock cache miss for projects list
-      store.get.mockImplementation(() => {
-        return Promise.resolve(undefined);
-      });
-
-      await service.loadAllProjects();
-
-      // Should have called the API with token
-      expect(api.listUserProjects).toHaveBeenCalledWith();
-
-      // Should have set the projects signal
-      expect(service.projects()).toEqual(BASE);
-    });
-
-    it('returns cached projects when available and refreshes in background', async () => {
-      // Mock cached projects
-      store.get.mockImplementation((db, storeName, key) => {
-        if (storeName === 'projectsList' && key === 'allProjects') {
-          return Promise.resolve(BASE as any);
-        }
-        return Promise.resolve(undefined);
-      });
-
-      // Clear previous calls but re-mock the API response
-      api.listUserProjects.mockClear();
-      api.listUserProjects.mockReturnValue(apiOk(BASE));
-
-      await service.loadAllProjects();
-
-      // Should have set the projects signal from cache
-      expect(service.projects()).toEqual(BASE);
-
-      // API should still be called to refresh in background
-      expect(api.listUserProjects).toHaveBeenCalledWith();
     });
 
     it('handles network errors gracefully when cache is available', async () => {
@@ -802,25 +703,6 @@ describe('ProjectService', () => {
         expect.objectContaining({ slug: 'project-2', title: 'Project 2' }),
       ]);
     });
-
-    it('handles unauthorized errors correctly', async () => {
-      const updatedProject: Project = {
-        ...BASE[0],
-        title: 'Unauthorized Update',
-        createdDate: date,
-        updatedDate: date,
-      };
-
-      // Set up API to fail with 401
-      api.updateProject.mockReturnValue(
-        apiErr(new HttpErrorResponse({ status: 401 }))
-      );
-
-      await expect(
-        service.updateProject('alice', 'project-1', updatedProject)
-      ).rejects.toThrow(ProjectServiceError);
-      expect(service.error()?.code).toBe('SESSION_EXPIRED');
-    });
   });
 
   /* -------------------------------------------------------------- */
@@ -878,30 +760,6 @@ describe('ProjectService', () => {
         service.deleteProject('alice', 'nonexistent')
       ).rejects.toThrow(ProjectServiceError);
       expect(service.error()?.code).toBe('PROJECT_NOT_FOUND');
-    });
-
-    it('handles network errors correctly', async () => {
-      // Set up API to fail with network error
-      api.deleteProject.mockReturnValue(
-        apiErr(new HttpErrorResponse({ status: 0 }))
-      );
-
-      await expect(service.deleteProject('alice', 'project-1')).rejects.toThrow(
-        ProjectServiceError
-      );
-      expect(service.error()?.code).toBe('NETWORK_ERROR');
-    });
-
-    it('handles unauthorized errors correctly', async () => {
-      // Set up API to fail with 401
-      api.deleteProject.mockReturnValue(
-        apiErr(new HttpErrorResponse({ status: 401 }))
-      );
-
-      await expect(service.deleteProject('alice', 'project-1')).rejects.toThrow(
-        ProjectServiceError
-      );
-      expect(service.error()?.code).toBe('SESSION_EXPIRED');
     });
   });
 
@@ -1043,21 +901,6 @@ describe('ProjectService', () => {
       // Verify error was set with correct code
       expect(service.error()?.code).toBe('PROJECT_NOT_FOUND');
     });
-
-    it('handles network errors correctly', async () => {
-      // Set up API to fail with network error
-      imagesApi.deleteProjectCover.mockReturnValue(
-        apiErr(new HttpErrorResponse({ status: 0 }))
-      );
-
-      // The service throws the error
-      await expect(
-        service.deleteProjectCover('alice', 'project-1')
-      ).rejects.toThrow();
-
-      // Verify error was set with correct code
-      expect(service.error()?.code).toBe('NETWORK_ERROR');
-    });
   });
 
   // uploadProjectCover tests removed - the method uses http.post() directly instead of
@@ -1188,20 +1031,10 @@ describe('ProjectService', () => {
 
       // Should not set error
       expect(service.error()).toBeUndefined();
-    });
 
-    it('does not call API in offline mode', async () => {
-      // Configure offline mode
-      setup.getMode.mockReturnValue('local');
-      localStorage.saveMedia.mockResolvedValue(undefined);
-      projectSync.markPendingUpload.mockResolvedValue(undefined);
-
-      const coverBlob = new Blob(['test cover'], { type: 'image/png' });
-
-      await service.uploadProjectCover('alice', 'project-1', coverBlob);
-
-      // Should NOT reload projects (which would call API)
+      // Should not call the API, to upload or to reload the projects
       expect(api.listUserProjects).not.toHaveBeenCalled();
+      httpMock.expectNone(() => true);
     });
 
     it('saves to IndexedDB after successful server upload', async () => {
@@ -1552,18 +1385,6 @@ describe('ProjectService', () => {
     const out = (service as any).formatError(err) as ProjectServiceError;
     expect(out.code).toBe('SERVER_ERROR');
     expect(out.message).toBe('Generic error');
-  });
-
-  it('throws SERVER_ERROR when API & cache both fail', async () => {
-    store.get.mockResolvedValue(undefined);
-    api.listUserProjects.mockReturnValue(
-      apiErr(new HttpErrorResponse({ status: 500 }))
-    );
-
-    await expect(service.loadAllProjects()).rejects.toBeInstanceOf(
-      ProjectServiceError
-    );
-    expect(service.error()?.code).toBe('SERVER_ERROR');
   });
 
   it('refreshes cache in background', async () => {

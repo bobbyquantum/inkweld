@@ -111,20 +111,9 @@ describe('AccountSettingsComponent (dialog tab)', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should populate fields from current user on init', () => {
     expect(component.model().displayName).toBe('Test User');
     expect(component.model().email).toBe('test@example.com');
-  });
-
-  it('should reflect local mode from system config', () => {
-    expect(component.isLocalMode()).toBe(false);
-
-    mockSystemConfig.isLocalMode.mockReturnValue(true);
-    expect(component.isLocalMode()).toBe(true);
   });
 
   describe('passkeys section', () => {

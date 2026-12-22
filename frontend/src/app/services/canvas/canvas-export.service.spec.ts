@@ -419,11 +419,14 @@ describe('CanvasExportService', () => {
 
   it('does nothing when stage is null', () => {
     renderer.stage = null;
-    expect(() => service.exportAsPng('x')).not.toThrow();
-    expect(() => service.exportFrameAsPng(frame)).not.toThrow();
+    expect(service.exportAsPng('x')).toBe(false);
+    expect(service.exportFrameAsPng(frame)).toBe(false);
   });
 
   it('does nothing for SVG when no active config', () => {
-    expect(() => service.exportAsSvg('x')).not.toThrow();
+    const createElement = vi.spyOn(document, 'createElement');
+    service.exportAsSvg('x');
+    expect(createElement).not.toHaveBeenCalled();
+    createElement.mockRestore();
   });
 });

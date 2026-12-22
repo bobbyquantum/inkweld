@@ -80,10 +80,6 @@ describe('PublishPlanService', () => {
     service = TestBed.inject(PublishPlanService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('getPlans', () => {
     it('should return all plans from project state', () => {
       const plans = service.getPlans();
@@ -97,11 +93,6 @@ describe('PublishPlanService', () => {
       const plan = service.getPlan('plan-1');
       expect(plan).toEqual(mockPlan);
       expect(projectStateMock.getPublishPlan).toHaveBeenCalledWith('plan-1');
-    });
-
-    it('should return undefined for non-existent plan', () => {
-      const plan = service.getPlan('non-existent');
-      expect(plan).toBeUndefined();
     });
   });
 

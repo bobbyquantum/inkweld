@@ -150,10 +150,6 @@ describe('AppComponent', () => {
     httpTestingController?.verify();
   });
 
-  it('should create the app', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('switches the background surface with authentication state', async () => {
     expect(backgroundService.initialize).toHaveBeenCalled();
     expect(backgroundService.setSurface).toHaveBeenLastCalledWith('login');
@@ -212,19 +208,6 @@ describe('AppComponent', () => {
       expect(toolbar).toBeFalsy();
     });
 
-    it('should show error bar when session expired and not in offline mode', () => {
-      // First set a real user to simulate previous authentication
-      currentUserSignal.set({ name: 'John Doe', username: 'john' });
-      fixture.detectChanges();
-
-      // Then simulate session expiration
-      errorSignal.set(new TestError('SESSION_EXPIRED', 'Session expired'));
-      fixture.detectChanges();
-
-      const toolbar = fixture.debugElement.query(By.css('.auth-error-bar'));
-      expect(toolbar).toBeTruthy();
-    });
-
     it('should not show error bar when session expired but user was never initialized', () => {
       // Set initialized to false to simulate a user who was never authenticated
       initializedSignal.set(false);
@@ -264,13 +247,8 @@ describe('AppComponent', () => {
       expect(toolbar).toBeFalsy();
     });
 
-    it('should handle re-authentication and navigate to welcome', async () => {
-      const reAuthSpy = vi.spyOn(
-        component as AppComponent & {
-          handleReAuthenticate: () => Promise<void>;
-        },
-        'handleReAuthenticate'
-      );
+    it('should log out and leave offline mode on re-authentication', async () => {
+      (component as any).offlineMode.set(true);
 
       await (
         component as AppComponent & {
@@ -278,39 +256,11 @@ describe('AppComponent', () => {
         }
       ).handleReAuthenticate();
 
-      expect(reAuthSpy).toHaveBeenCalled();
       expect(unifiedUserService.logout).toHaveBeenCalled();
       expect((component as any).offlineMode()).toBe(false);
     });
 
-    it('should handle continue offline', () => {
-      const offlineSpy = vi.spyOn(
-        component as AppComponent & { handleContinueOffline: () => void },
-        'handleContinueOffline'
-      );
-      (
-        component as AppComponent & { handleContinueOffline: () => void }
-      ).handleContinueOffline();
-      fixture.detectChanges();
-
-      expect(offlineSpy).toHaveBeenCalled();
-      const toolbar = fixture.debugElement.query(By.css('.auth-error-bar'));
-      expect(toolbar).toBeFalsy();
-    });
-
-    it('should show re-authenticate button when error bar is visible', () => {
-      // First set a real user to simulate previous authentication
-      currentUserSignal.set({ name: 'John Doe', username: 'john' });
-      fixture.detectChanges();
-
-      errorSignal.set(new TestError('SESSION_EXPIRED', 'Session expired'));
-      fixture.detectChanges();
-
-      const button = fixture.debugElement.query(By.css('button'));
-      expect(button?.nativeElement.textContent.trim()).toBe('Re-authenticate');
-    });
-
-    it('should show continue offline button when error bar is visible', () => {
+    it('should offer to re-authenticate or continue offline when the session expired', () => {
       // First set a real user to simulate previous authentication
       currentUserSignal.set({ name: 'John Doe', username: 'john' });
       fixture.detectChanges();
@@ -319,6 +269,9 @@ describe('AppComponent', () => {
       fixture.detectChanges();
 
       const buttons = fixture.debugElement.queryAll(By.css('button'));
+      expect(buttons[0]?.nativeElement.textContent.trim()).toBe(
+        'Re-authenticate'
+      );
       expect(buttons[1]?.nativeElement.textContent.trim()).toBe(
         'Continue Offline'
       );
@@ -348,12 +301,6 @@ describe('AppComponent', () => {
       await fixture.whenStable();
 
       expect(router.navigate).toHaveBeenCalledWith(['/setup']);
-    });
-
-    it('should initialize in server mode by default', () => {
-      // The component already initializes during beforeEach with server mode
-      // Since initialization completes without error, verify the component state
-      expect((component as any).offlineMode()).toBe(false);
     });
 
     it('lets the cloud sync callback through when the app is not yet configured', async () => {

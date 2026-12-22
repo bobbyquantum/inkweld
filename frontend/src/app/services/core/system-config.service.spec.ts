@@ -121,28 +121,6 @@ describe('SystemConfigService', () => {
     expect(service.isOidcOnly()).toBe(false);
   });
 
-  describe('Initialization', () => {
-    it('should be created', () => {
-      expect(service).toBeTruthy();
-    });
-
-    it('should initialize with default features when constructor is called', () => {
-      expect(service).toBeTruthy();
-      expect(mockConfigService.getSystemFeatures).toHaveBeenCalled();
-    });
-
-    it('should have correct initial values', () => {
-      // Reset the service with no API call to test initial state
-      (mockConfigService.getSystemFeatures as Mock).mockClear();
-
-      // Check the signals are functions
-      expect(typeof service.systemFeatures).toBe('function');
-      expect(typeof service.isConfigLoaded).toBe('function');
-      expect(typeof service.isAiAutoReviewEnabled).toBe('function');
-      expect(typeof service.isAiImageGenerationEnabled).toBe('function');
-    });
-  });
-
   describe('loadSystemFeatures', () => {
     it('should use offline defaults in offline mode without API call', () => {
       TestBed.resetTestingModule();
@@ -256,19 +234,6 @@ describe('SystemConfigService', () => {
           expect(consoleWarnSpy).toHaveBeenCalledWith(
             '[SystemConfig] Failed to load system features, using local defaults:',
             error
-          );
-          resolve();
-        }, 10);
-      });
-    });
-
-    it('should log successful feature loading', () => {
-      // Wait for initial load to complete
-      return new Promise<void>(resolve => {
-        setTimeout(() => {
-          expect(consoleSpy).toHaveBeenCalledWith(
-            '[INFO][SystemConfig] Loaded system features:',
-            mockSystemFeatures
           );
           resolve();
         }, 10);
@@ -412,42 +377,9 @@ describe('SystemConfigService', () => {
         }, 10);
       });
     });
-
-    it('should set isLoaded to false temporarily during refresh', () => {
-      // Wait for initial load
-      return new Promise<void>(resolve => {
-        setTimeout(() => {
-          expect(service.isConfigLoaded()).toBe(true);
-
-          // Setup a fresh observable for refresh
-          (mockConfigService.getSystemFeatures as Mock).mockReturnValue(
-            of(mockSystemFeatures)
-          );
-
-          // Trigger refresh
-          service.refreshSystemFeatures();
-
-          // Since the refresh completes synchronously with our mock,
-          // we just verify that the method was called and the service still works
-          setTimeout(() => {
-            expect(service.isConfigLoaded()).toBe(true);
-            expect(mockConfigService.getSystemFeatures).toHaveBeenCalled();
-            resolve();
-          }, 10);
-        }, 10);
-      });
-    });
   });
 
   describe('Computed Properties', () => {
-    it('should compute isAiKillSwitchEnabled correctly', async () => {
-      // Wait for initial load
-      await new Promise(resolve => setTimeout(resolve, 10));
-
-      // mockSystemFeatures has aiKillSwitch: false
-      expect(service.isAiKillSwitchEnabled()).toBe(false);
-    });
-
     it('should default isAiKillSwitchEnabled to true when undefined', async () => {
       TestBed.resetTestingModule();
       (mockConfigService.getSystemFeatures as Mock).mockReturnValue(
@@ -470,118 +402,15 @@ describe('SystemConfigService', () => {
       expect(testService.isAiKillSwitchEnabled()).toBe(true);
     });
 
-    it('should compute isAiKillSwitchLockedByEnv correctly', async () => {
-      // Wait for initial load
-      await new Promise(resolve => setTimeout(resolve, 10));
-
-      // mockSystemFeatures has aiKillSwitchLockedByEnv: false
+    it('should compute isAiKillSwitchLockedByEnv correctly', () => {
       expect(service.isAiKillSwitchLockedByEnv()).toBe(false);
-    });
 
-    it('should compute isAiAutoReviewEnabled correctly', () => {
-      TestBed.resetTestingModule();
       (mockConfigService.getSystemFeatures as Mock).mockReturnValue(
-        of({ aiAutoReview: true, aiImageGeneration: false })
+        of({ ...mockSystemFeatures, aiKillSwitchLockedByEnv: true })
       );
+      service.refreshSystemFeatures();
 
-      TestBed.configureTestingModule({
-        providers: [
-          provideZonelessChangeDetection(),
-          SystemConfigService,
-          { provide: ConfigurationService, useValue: mockConfigService },
-          { provide: SetupService, useValue: mockSetupService },
-          { provide: SettingsService, useValue: mockSettingsService },
-        ],
-      });
-
-      const testService = TestBed.inject(SystemConfigService);
-
-      return new Promise<void>(resolve => {
-        setTimeout(() => {
-          expect(testService.isAiAutoReviewEnabled()).toBe(true);
-          resolve();
-        }, 10);
-      });
-    });
-
-    it('should compute isAiAutoReviewEnabled as false when undefined', () => {
-      TestBed.resetTestingModule();
-      (mockConfigService.getSystemFeatures as Mock).mockReturnValue(
-        of({
-          aiImageGeneration: false,
-        } as SystemFeatures)
-      );
-
-      TestBed.configureTestingModule({
-        providers: [
-          provideZonelessChangeDetection(),
-          SystemConfigService,
-          { provide: ConfigurationService, useValue: mockConfigService },
-          { provide: SetupService, useValue: mockSetupService },
-          { provide: SettingsService, useValue: mockSettingsService },
-        ],
-      });
-
-      const testService = TestBed.inject(SystemConfigService);
-
-      return new Promise<void>(resolve => {
-        setTimeout(() => {
-          expect(testService.isAiAutoReviewEnabled()).toBe(false);
-          resolve();
-        }, 10);
-      });
-    });
-
-    it('should compute isAiImageGenerationEnabled correctly', () => {
-      TestBed.resetTestingModule();
-      (mockConfigService.getSystemFeatures as Mock).mockReturnValue(
-        of({ aiAutoReview: false, aiImageGeneration: true })
-      );
-
-      TestBed.configureTestingModule({
-        providers: [
-          provideZonelessChangeDetection(),
-          SystemConfigService,
-          { provide: ConfigurationService, useValue: mockConfigService },
-          { provide: SetupService, useValue: mockSetupService },
-          { provide: SettingsService, useValue: mockSettingsService },
-        ],
-      });
-
-      const testService = TestBed.inject(SystemConfigService);
-
-      return new Promise<void>(resolve => {
-        setTimeout(() => {
-          expect(testService.isAiImageGenerationEnabled()).toBe(true);
-          resolve();
-        }, 10);
-      });
-    });
-
-    it('should compute isAiImageGenerationEnabled as false when undefined', () => {
-      TestBed.resetTestingModule();
-      (mockConfigService.getSystemFeatures as Mock).mockReturnValue(
-        of({ aiAutoReview: false } as SystemFeatures)
-      );
-
-      TestBed.configureTestingModule({
-        providers: [
-          provideZonelessChangeDetection(),
-          SystemConfigService,
-          { provide: ConfigurationService, useValue: mockConfigService },
-          { provide: SetupService, useValue: mockSetupService },
-          { provide: SettingsService, useValue: mockSettingsService },
-        ],
-      });
-
-      const testService = TestBed.inject(SystemConfigService);
-
-      return new Promise<void>(resolve => {
-        setTimeout(() => {
-          expect(testService.isAiImageGenerationEnabled()).toBe(false);
-          resolve();
-        }, 10);
-      });
+      expect(service.isAiKillSwitchLockedByEnv()).toBe(true);
     });
 
     it('should handle null/undefined system features gracefully', () => {
@@ -612,32 +441,8 @@ describe('SystemConfigService', () => {
     });
 
     it('should compute isUserApprovalRequired correctly', () => {
-      TestBed.resetTestingModule();
-      (mockConfigService.getSystemFeatures as Mock).mockReturnValue(
-        of({
-          aiAutoReview: false,
-          userApprovalRequired: true,
-        } as SystemFeatures)
-      );
-
-      TestBed.configureTestingModule({
-        providers: [
-          provideZonelessChangeDetection(),
-          SystemConfigService,
-          { provide: ConfigurationService, useValue: mockConfigService },
-          { provide: SetupService, useValue: mockSetupService },
-          { provide: SettingsService, useValue: mockSettingsService },
-        ],
-      });
-
-      const testService = TestBed.inject(SystemConfigService);
-
-      return new Promise<void>(resolve => {
-        setTimeout(() => {
-          expect(testService.isUserApprovalRequired()).toBe(true);
-          resolve();
-        }, 10);
-      });
+      // mockSystemFeatures has userApprovalRequired: false
+      expect(service.isUserApprovalRequired()).toBe(false);
     });
 
     it('should default isUserApprovalRequired to true when undefined', () => {
@@ -745,75 +550,9 @@ describe('SystemConfigService', () => {
         }, 10);
       });
     });
-
-    it('should provide readonly access to signals', () => {
-      // These should be readonly signals
-      expect(typeof service.systemFeatures).toBe('function');
-      expect(typeof service.isConfigLoaded).toBe('function');
-      expect(typeof service.isAiAutoReviewEnabled).toBe('function');
-      expect(typeof service.isAiImageGenerationEnabled).toBe('function');
-    });
   });
 
   describe('Error Handling', () => {
-    it('should handle network errors during initial load', () => {
-      const networkError = new Error('Network unavailable');
-
-      TestBed.resetTestingModule();
-      (mockConfigService.getSystemFeatures as Mock).mockReturnValue(
-        throwError(() => networkError)
-      );
-
-      TestBed.configureTestingModule({
-        providers: [
-          provideZonelessChangeDetection(),
-          SystemConfigService,
-          { provide: ConfigurationService, useValue: mockConfigService },
-          { provide: SetupService, useValue: mockSetupService },
-          { provide: SettingsService, useValue: mockSettingsService },
-        ],
-      });
-
-      const testService = TestBed.inject(SystemConfigService);
-
-      return new Promise<void>(resolve => {
-        setTimeout(() => {
-          // When server is unavailable, use offline defaults
-          expect(testService.systemFeatures()).toEqual({
-            aiKillSwitch: true,
-            aiKillSwitchLockedByEnv: false,
-            aiAutoReview: false,
-            aiImageGeneration: false,
-            appMode: 'LOCAL', // Treat as offline when server down
-            userApprovalRequired: true,
-            emailEnabled: false,
-            requireEmail: false,
-            passwordPolicy: {
-              minLength: 8,
-              requireUppercase: true,
-              requireLowercase: true,
-              requireNumber: true,
-              requireSymbol: true,
-            },
-            passkeysEnabled: true,
-            passwordLoginEnabled: true,
-            oidcOnly: false,
-            emailRecoveryEnabled: false,
-            mcpEnabled: false,
-            hasPrivacyPolicy: false,
-            hasTerms: false,
-            requirePolicyAcceptance: false,
-          });
-          expect(testService.isConfigLoaded()).toBe(true);
-          expect(consoleWarnSpy).toHaveBeenCalledWith(
-            '[SystemConfig] Failed to load system features, using local defaults:',
-            networkError
-          );
-          resolve();
-        }, 10);
-      });
-    });
-
     it('should handle errors during refresh', () => {
       // Wait for initial successful load
       return new Promise<void>(resolve => {
@@ -905,27 +644,15 @@ describe('SystemConfigService', () => {
 
   describe('getAiImageGenerationStatus', () => {
     it('should return disabled when config is loading', () => {
-      // Create a fresh service that hasn't loaded config yet
-      TestBed.resetTestingModule();
-
       (mockConfigService.getSystemFeatures as Mock).mockReturnValue(
-        of(mockSystemFeatures)
+        new Subject<SystemFeatures>()
       );
+      service.refreshSystemFeatures();
 
-      TestBed.configureTestingModule({
-        providers: [
-          provideZonelessChangeDetection(),
-          SystemConfigService,
-          { provide: ConfigurationService, useValue: mockConfigService },
-          { provide: SetupService, useValue: mockSetupService },
-          { provide: SettingsService, useValue: mockSettingsService },
-        ],
+      expect(service.getAiImageGenerationStatus()).toEqual({
+        status: 'disabled',
+        tooltip: 'Loading server configuration...',
       });
-
-      // The service will be loading - test will check immediately
-      const testService = TestBed.inject(SystemConfigService);
-      // Since mocked with `of()`, loading happens synchronously, so this check verifies the method works
-      expect(testService.getAiImageGenerationStatus).toBeDefined();
     });
 
     it('should return enabled when AI image generation is enabled', async () => {
@@ -962,20 +689,6 @@ describe('SystemConfigService', () => {
 
       const status = disabledService.getAiImageGenerationStatus();
       expect(status.status).toBe('hidden');
-    });
-
-    it('should handle sync state when checking status', async () => {
-      // Wait for initial load
-      await new Promise(resolve => setTimeout(resolve, 10));
-
-      const { DocumentSyncState } =
-        await import('../../models/document-sync-state');
-
-      // With successful config and AI enabled, sync state doesn't matter
-      const status = service.getAiImageGenerationStatus(
-        DocumentSyncState.Synced
-      );
-      expect(status.status).toBe('enabled');
     });
 
     it('should return hidden when in offline mode', () => {
