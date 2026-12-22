@@ -183,6 +183,9 @@ export class EditProjectDialogComponent implements OnInit {
         }
       }
 
+      // No cover anywhere: asking the server would only return a 404.
+      if (!this.currentCoverMediaId && !this.project.coverImage) return;
+
       // Fall back to server API if local storage has nothing. Cache it under
       // the real cover id so a later cover change is never shadowed.
       const serverMediaId = this.project.coverImage

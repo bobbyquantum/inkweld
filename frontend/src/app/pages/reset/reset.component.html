@@ -39,6 +39,9 @@
           <mat-icon>delete_forever</mat-icon>
           {{ 'app.reset.proceed' | transloco }}
         </button>
+        <a mat-button routerLink="/" data-testid="reset-cancel-link">
+          {{ 'cancel' | transloco }}
+        </a>
       }
     </mat-card-actions>
   </mat-card>

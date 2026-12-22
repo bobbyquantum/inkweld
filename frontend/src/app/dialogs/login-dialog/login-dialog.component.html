@@ -76,6 +76,8 @@
             matInput
             id="login-username-input"
             type="text"
+            autocomplete="username"
+            autocapitalize="none"
             [formField]="form.username"
             data-testid="username-input"
             [attr.aria-label]="'login.username' | transloco" />
@@ -87,6 +89,7 @@
             matInput
             id="login-password-input"
             type="password"
+            autocomplete="current-password"
             [formField]="form.password"
             data-testid="password-input"
             [attr.aria-label]="'login.password' | transloco" />

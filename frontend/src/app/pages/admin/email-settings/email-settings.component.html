@@ -148,7 +148,7 @@
             @if (isSaving()) {
               <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
             } @else {
-              Save SMTP Settings
+              {{ 'admin.email.saveSmtp' | transloco }}
             }
           </button>
 
@@ -157,12 +157,12 @@
             (click)="sendTestEmail()"
             [disabled]="isSendingTest() || !emailEnabled()"
             data-testid="send-test-email-button">
-            <mat-spinner
-              [hidden]="!isSendingTest()"
-              diameter="18"
-              class="button-spinner"></mat-spinner>
-            <mat-icon [hidden]="isSendingTest()">send</mat-icon>
-            <span [hidden]="isSendingTest()">Send Test Email</span>
+            @if (isSendingTest()) {
+              <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
+            } @else {
+              <mat-icon>send</mat-icon>
+            }
+            {{ 'admin.email.sendTest' | transloco }}
           </button>
         </div>
 

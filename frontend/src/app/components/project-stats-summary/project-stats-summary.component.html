@@ -33,7 +33,12 @@
         <div class="stat" data-testid="project-stat-active-days">
           <div class="stat-value">{{ activeDays() }}</div>
           <div class="stat-label">
-            {{ 'project.activity.stats.activeDays' | transloco }}
+            {{
+              (activeDays() === 1
+                ? 'project.activity.stats.activeDay'
+                : 'project.activity.stats.activeDays'
+              ) | transloco
+            }}
           </div>
         </div>
         <div class="stat" data-testid="project-stat-average">

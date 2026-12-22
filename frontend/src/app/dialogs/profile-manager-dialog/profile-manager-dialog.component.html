@@ -26,6 +26,8 @@
             } @else {
               {{ 'dialogs.profileManager.connectedToServer' | transloco }}
             }
+          } @else if (authMode() === 'register') {
+            {{ 'dialogs.profileManager.registerOnServer' | transloco }}
           } @else {
             {{ 'dialogs.profileManager.loginToServer' | transloco }}
           }
@@ -386,7 +388,10 @@
           </div>
         }
 
-        <mat-form-field appearance="outline" class="full-width">
+        <mat-form-field
+          appearance="outline"
+          class="full-width"
+          subscriptSizing="dynamic">
           <mat-label>{{
             'dialogs.profileManager.serverUrlLabel' | transloco
           }}</mat-label>
@@ -405,7 +410,12 @@
               'dialogs.profileManager.serverUrlAria' | transloco
             " />
           @if (connectionError()) {
-            <mat-error>{{ connectionError() }}</mat-error>
+            <mat-hint
+              class="error-hint"
+              role="alert"
+              data-testid="connection-error"
+              >{{ connectionError() }}</mat-hint
+            >
           }
           @if (connectionSuccess()) {
             <mat-hint class="success-hint">
@@ -477,7 +487,10 @@
           {{ 'dialogs.profileManager.localDescription' | transloco }}
         </p>
 
-        <mat-form-field appearance="outline" class="full-width">
+        <mat-form-field
+          appearance="outline"
+          class="full-width"
+          subscriptSizing="dynamic">
           <mat-label>{{
             'dialogs.profileManager.usernameLabel' | transloco
           }}</mat-label>
@@ -495,7 +508,12 @@
               'dialogs.profileManager.usernameAria' | transloco
             " />
           @if (localError()) {
-            <mat-error>{{ localError() }}</mat-error>
+            <mat-hint
+              class="error-hint"
+              role="alert"
+              data-testid="local-profile-error"
+              >{{ localError() }}</mat-hint
+            >
           }
           <mat-hint>{{
             'dialogs.profileManager.usernameHint' | transloco

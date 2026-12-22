@@ -18,6 +18,12 @@
   "projectTree": "Project Tree",
   "projectAria": "Project settings",
   "project": "Project",
+  "resetLocal": {
+    "title": "Reset local data?",
+    "message": "This deletes everything stored on this device for \"{{title}}\" and downloads it again from the server.",
+    "unsynced": "Changes that haven't synced yet will be lost.",
+    "confirm": "Reset"
+  },
   "accountTab": {
     "title": "Account",
     "displayNameLabel": "Display Name",
@@ -277,6 +283,7 @@
     "projectCount": "{{count}} projects",
     "noProjects": "No projects yet",
     "wordsInYear": "{{count}} words written in {{year}}",
+    "activeDay": "active day",
     "activeDays": "active days",
     "currentStreak": "day streak",
     "longestStreak": "longest streak",
@@ -401,13 +408,14 @@
     "rename": {
       "title": "Rename Project URL",
       "warning": "Changing the project slug will change the URL used to access this project. This is similar to renaming a GitHub repository.",
-      "consequenceBookmarks": "Existing bookmarks and links will break",
+      "consequenceBookmarks": "Existing bookmarks and links will stop working once the redirect ends",
       "consequenceResync": "Other users with offline copies will need to re-sync",
       "consequenceRedirect": "The old URL will redirect to the new one temporarily",
       "button": "Rename Project",
       "slugLabel": "New Project Slug",
       "slugPlaceholder": "my-new-project-name",
       "slugHint": "Lowercase letters, numbers, and hyphens only",
+      "slugInvalid": "Use at least 3 characters: lowercase letters, numbers and hyphens.",
       "renamed": "Project renamed to \"{{slug}}\". Redirecting...",
       "failed": "A project with this slug may already exist"
     },
@@ -437,6 +445,7 @@
     "notConnected": "Not connected to a server"
   },
   "collaboration": {
+    "inviteFailed": "Failed to invite collaborator",
     "collaboratorsTitle": "Collaborators",
     "pendingCount": "{{count}} pending",
     "pending": "Pending",

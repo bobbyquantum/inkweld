@@ -2217,6 +2217,29 @@ describe('ProfileManagerDialogComponent', () => {
       );
     });
 
+    it('goes back to the address when no server answers there', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+      );
+      await startMove(null);
+
+      expect(component['currentView']()).toBe('add');
+      expect(component['newServerUrl']()).toBe(TARGET_URL);
+      expect(byTestId('connection-error')?.textContent).toContain(
+        'Unable to reach'
+      );
+      expect(byTestId('migration-username-input')).toBeNull();
+    });
+
+    it('still offers sign-in on a server too old to list its features', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
+      await startMove(null);
+
+      expect(component['currentView']()).toBe('migrate');
+      expect(byTestId('migration-password-input')).not.toBeNull();
+    });
+
     it('offers passkey registration without password fields on a passkey-only server', async () => {
       await startMove(features({ passwordLoginEnabled: false }));
 

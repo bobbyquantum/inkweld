@@ -12,6 +12,7 @@ import {
   MAT_DIALOG_DATA,
   MatDialogClose,
   MatDialogContent,
+  MatDialogRef,
   MatDialogTitle,
 } from '@angular/material/dialog';
 import { MatDividerModule } from '@angular/material/divider';
@@ -69,6 +70,9 @@ export interface UserSettingsDialogData {
 })
 export class UserSettingsDialogComponent implements OnInit, OnDestroy {
   private readonly breakpointObserver = inject(BreakpointObserver);
+  protected readonly dialogRef = inject<
+    MatDialogRef<UserSettingsDialogComponent>
+  >(MatDialogRef, { optional: true });
   private readonly data = inject<UserSettingsDialogData | null>(
     MAT_DIALOG_DATA,
     { optional: true }

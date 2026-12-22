@@ -165,6 +165,19 @@ describe('AdminEmailSettingsComponent', () => {
     expect(component.isSaving()).toBe(false);
   });
 
+  it('shows a spinner on the test button only while sending', async () => {
+    const button = (): HTMLElement =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        '[data-testid="send-test-email-button"]'
+      )!;
+    await fixture.whenStable();
+    expect(button().querySelector('mat-spinner')).toBeNull();
+
+    component.isSendingTest.set(true);
+    await fixture.whenStable();
+    expect(button().querySelector('mat-spinner')).not.toBeNull();
+  });
+
   it('should send test email', async () => {
     await component.sendTestEmail();
 

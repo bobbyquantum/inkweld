@@ -25,7 +25,7 @@
     "clearSearchButton": "Clear Search",
     "noMediaLocal": "No media stored locally for this project.",
     "mediaHint": "Media includes cover images, inline images in documents, and published exports (EPUB, PDF, etc.)",
-    "noMediaFiltered": "No {{filter}} media found.",
+    "noFilterMatch": "No media matches these filters.",
     "addTag": "Add tag",
     "view": "View",
     "download": "Download",

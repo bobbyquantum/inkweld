@@ -15,7 +15,12 @@
         <li>
           <mat-icon>event_available</mat-icon>
           <strong>{{ d.activeDays }}</strong>
-          {{ 'settings.profilePage.activeDays' | transloco }}
+          {{
+            (d.activeDays === 1
+              ? 'settings.profilePage.activeDay'
+              : 'settings.profilePage.activeDays'
+            ) | transloco
+          }}
         </li>
         <li>
           <mat-icon>local_fire_department</mat-icon>

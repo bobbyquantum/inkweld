@@ -21,7 +21,8 @@
     "syncUnavailable": "Unable to connect to server",
     "addItem": "Add item",
     "removeItem": "Remove {{label}} item {{index}}",
-    "addLabel": "Add {{label}}"
+    "addLabel": "Add {{label}}",
+    "selectNone": "None"
   },
   "identityPanel": {
     "collapse": "Collapse",
@@ -143,7 +144,13 @@
     "snapshots": "Template snapshots",
     "editingHint": "Editing schema — changes save automatically.",
     "tabLabel": "Tab label",
-    "tabIcon": "Tab icon"
+    "tabIcon": "Tab icon",
+    "relationshipsInPreview": "Relationships are added on each element, not on the template.",
+    "mediaInPreview": "Media is tagged on each element, not on the template.",
+    "removeLinksTitle": "Delete the field's links?",
+    "removeLinksConfirm": "\"{{field}}\" links elements to each other, and those links are deleted with it.",
+    "linksLostOne": "{{count}} link will be deleted. This can't be undone.",
+    "linksLost": "{{count}} links will be deleted. This can't be undone."
   },
   "schemaSource": {
     "shared": "Shared schema",
@@ -185,6 +192,9 @@
     "noGenerator": "None"
   },
   "generatorEdit": {
+    "discardTitle": "Discard changes?",
+    "discardMessage": "This generator has changes that aren't saved.",
+    "discard": "Discard",
     "back": "Back to generators",
     "createTitle": "Create generator",
     "editTitle": "Edit generator",

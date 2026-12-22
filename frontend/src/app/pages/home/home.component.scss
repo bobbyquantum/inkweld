@@ -137,8 +137,14 @@
 
   .empty-state-actions {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 8px;
     margin-top: 8px;
+
+    button {
+      flex-shrink: 0;
+    }
   }
 }
 
@@ -498,6 +504,13 @@
     background: linear-gradient(135deg, #fff 0%, #e0e0e0 100%);
     background-clip: text;
     -webkit-text-fill-color: transparent;
+
+    // The light theme washes the artwork out to a pale tone.
+    :host-context(body:not(.dark-theme)) & {
+      background: none;
+      color: var(--sys-on-surface);
+      -webkit-text-fill-color: currentcolor;
+    }
 
     @media (max-width: 600px) {
       font-size: 32px;

@@ -72,6 +72,7 @@
   "document": {
     "placeholder": "Type here...",
     "words": "words",
+    "word": "word",
     "manageTags": "Manage tags",
     "manageTagsWithNames": "Manage tags (tagged {{tags}})",
     "openSnapshots": "Open document snapshots",
@@ -108,7 +109,13 @@
     "accept": "Accept",
     "reject": "Reject",
     "undo": "Undo",
-    "failedAction": "Failed to {{action}}. Please try again.",
+    "failed": {
+      "review": "The review couldn't be run. Please try again.",
+      "accept": "The suggestion couldn't be accepted. Please try again.",
+      "reject": "The suggestion couldn't be rejected. Please try again.",
+      "dismiss": "The review couldn't be dismissed. Please try again."
+    },
+    "undoFailed": "This can't be undone: the text has changed since.",
     "severityError": "Error",
     "severityWarning": "Warning",
     "severitySuggestion": "Suggestion"
@@ -125,6 +132,7 @@
     "reply": "Reply",
     "replyPlaceholder": "Reply...",
     "sendReply": "Send reply",
+    "textRemoved": "The commented text was removed",
     "replyCount": "reply",
     "repliesCount": "replies",
     "resolveThread": "Resolve comment thread",

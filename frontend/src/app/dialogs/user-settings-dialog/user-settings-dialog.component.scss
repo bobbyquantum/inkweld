@@ -39,6 +39,9 @@ h2 {
     min-width: 100%;
     border-right: none;
     border-bottom: 1px solid var(--sys-outline-variant);
+    // The panel below is taller than the dialog; without this it squeezes the
+    // tabs until their labels are cut off.
+    flex-shrink: 0;
     padding: 4px 8px;
     display: flex;
     gap: 2px;
@@ -96,7 +99,7 @@ h2 {
   overflow-x: hidden;
 
   &.mobile {
-    padding: 16px 0;
+    padding: 16px;
   }
 }
 

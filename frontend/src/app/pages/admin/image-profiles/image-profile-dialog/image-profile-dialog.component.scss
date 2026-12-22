@@ -30,7 +30,8 @@
 
 .toggles-row {
   display: flex;
-  gap: 24px;
+  flex-wrap: wrap;
+  gap: 8px 24px;
   padding: 8px 0;
 }
 

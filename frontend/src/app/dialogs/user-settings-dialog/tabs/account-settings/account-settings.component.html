@@ -183,8 +183,9 @@
         mat-button
         class="view-profile-link"
         [routerLink]="['/', userService.currentUser().username]"
+        (click)="viewProfile.emit()"
         data-testid="account-view-profile-link">
-        <mat-icon>open_in_new</mat-icon>
+        <mat-icon>person</mat-icon>
         {{ 'settings.accountTab.publicProfile.viewProfile' | transloco }}
       </a>
     </section>

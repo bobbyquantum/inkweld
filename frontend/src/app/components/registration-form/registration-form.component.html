@@ -12,12 +12,14 @@
       <span>{{ serverValidationErrors()['general'][0] }}</span>
     </div>
   }
-  <mat-form-field appearance="outline">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
     <mat-label>{{ 'auth.registration.usernameLabel' | transloco }}</mat-label>
     <input
       matInput
       id="registration-username-input"
       type="text"
+      autocomplete="username"
+      autocapitalize="none"
       [formField]="form.username"
       (blur)="checkUsernameAvailability()"
       [attr.aria-label]="'auth.registration.usernameAria' | transloco"
@@ -75,6 +77,7 @@
       matInput
       id="registration-display-name-input"
       type="text"
+      autocomplete="name"
       [formField]="form.displayName"
       [attr.aria-label]="'auth.registration.displayNameAria' | transloco"
       [attr.data-testid]="testIdPrefix + 'display-name-input'" />
@@ -87,6 +90,7 @@
       matInput
       id="registration-email-input"
       type="email"
+      autocomplete="email"
       [formField]="form.email"
       [attr.aria-label]="'auth.registration.emailAria' | transloco"
       [attr.data-testid]="testIdPrefix + 'email-input'" />
@@ -114,6 +118,7 @@
         matInput
         id="registration-password-input"
         type="password"
+        autocomplete="new-password"
         [formField]="form.password"
         (focus)="onPasswordFocus()"
         (blur)="onPasswordBlur()"
@@ -156,6 +161,7 @@
         matInput
         id="registration-confirm-password-input"
         type="password"
+        autocomplete="new-password"
         [formField]="form.confirmPassword"
         [attr.aria-label]="'auth.registration.confirmPasswordAria' | transloco"
         [attr.data-testid]="testIdPrefix + 'confirm-password-input'" />

@@ -152,6 +152,7 @@
 }
 
 .announcement-preview {
+  white-space: pre-line;
   max-height: 100px;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -282,6 +282,9 @@ describe('AuthInterceptor', () => {
   });
 
   describe('a 401 response', () => {
+    beforeEach(() => sessionStorage.removeItem('oauth_return_url'));
+    afterEach(() => sessionStorage.removeItem('oauth_return_url'));
+
     it('signs out and goes home when it comes from the active server', async () => {
       router.url = '/projects';
       vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -291,6 +294,8 @@ describe('AuthInterceptor', () => {
 
       expect(authTokenService.getToken()).toBeNull();
       expect(router.navigate).toHaveBeenCalledWith(['/']);
+      // Signing in again returns to the page the session expired on
+      expect(sessionStorage.getItem('oauth_return_url')).toBe('/projects');
     });
 
     it('stays on the home page when already there', async () => {
@@ -408,6 +413,7 @@ describe('AuthInterceptor', () => {
       await rejectWith401('https://api.example.com/api/v1/users/me');
 
       expect(router.navigate).toHaveBeenCalledWith(['/']);
+      expect(sessionStorage.getItem('oauth_return_url')).toBeNull();
     });
 
     it('keeps the session when the request was sent without it', async () => {

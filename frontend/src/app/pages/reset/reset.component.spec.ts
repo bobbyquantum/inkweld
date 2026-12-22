@@ -1,5 +1,5 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -41,6 +41,7 @@ describe('ResetComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [translocoTestProvider(), ResetComponent],
+      providers: [provideRouter([])],
     }).compileComponents();
 
     router = TestBed.inject(Router);

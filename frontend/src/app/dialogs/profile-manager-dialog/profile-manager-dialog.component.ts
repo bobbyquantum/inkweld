@@ -611,6 +611,10 @@ export class ProfileManagerDialogComponent {
       const features = await this.setupService.fetchServerFeatures(url);
       // The user may have cancelled or picked another server meanwhile
       if (this.pendingServerUrl !== url) return;
+      if (!features && !(await this.isServerReachable(url))) {
+        if (this.pendingServerUrl === url) this.returnToServerForm();
+        return;
+      }
       this.targetFeatures.set(features);
       if (!this.canRegisterOnTarget()) this.authMode.set('login');
     } finally {
@@ -618,6 +622,27 @@ export class ProfileManagerDialogComponent {
         this.isLoadingTargetFeatures.set(false);
       }
     }
+  }
+
+  /** Whether an Inkweld server answers at `url`. */
+  private async isServerReachable(url: string): Promise<boolean> {
+    try {
+      return (await fetch(`${url}/api/v1/health`)).ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Nobody answered at the address: go back to where it was typed and say so,
+   * rather than ask for an account there.
+   */
+  private returnToServerForm(): void {
+    this.resetMigrationForm();
+    this.currentView.set('add');
+    this.connectionError.set(
+      this.transloco.translate('dialogs.profileManager.serverUnreachable')
+    );
   }
 
   /**

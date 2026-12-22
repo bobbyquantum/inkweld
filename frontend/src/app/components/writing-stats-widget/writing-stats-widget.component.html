@@ -11,7 +11,9 @@
         <mat-icon>insights</mat-icon>
         {{ 'home.writingStats.title' | transloco }}
       </h3>
-      <span class="window-label">Last {{ windowDays }} days</span>
+      <span class="window-label">{{
+        'home.writingStats.window' | transloco: { days: windowDays }
+      }}</span>
     </header>
 
     <section class="stats-row">
@@ -24,7 +26,12 @@
       <div class="stat">
         <div class="stat-value">{{ activeDays() }}</div>
         <div class="stat-label" data-testid="stat-label">
-          {{ 'home.writingStats.activeDays' | transloco }}
+          {{
+            (activeDays() === 1
+              ? 'home.writingStats.activeDay'
+              : 'home.writingStats.activeDays'
+            ) | transloco
+          }}
         </div>
       </div>
       <div class="stat">

@@ -103,6 +103,10 @@
         margin-bottom: 1rem;
       }
 
+      a {
+        color: var(--sys-primary);
+      }
+
       code {
         background: var(--sys-surface-container-highest);
         padding: 0.2rem 0.4rem;

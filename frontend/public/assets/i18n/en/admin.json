@@ -1,6 +1,8 @@
 {
   "nav": {
     "admin": "Admin",
+    "toggle": "Admin menu",
+    "backToHome": "Back to home",
     "users": "Users",
     "settings": "Settings",
     "announcements": "Announcements",
@@ -48,6 +50,8 @@
       "rejected": "Rejected",
       "disabled": "Disabled",
       "admin": "Admin",
+      "toggle": "Admin menu",
+      "backToHome": "Back to home",
       "active": "Active"
     },
     "enabled": "{{name}} has been enabled",
@@ -308,7 +312,7 @@
     "configureFirst": "Configure credentials below first.",
     "setupGuide": "Setup Guide",
     "step1": "Create a GitHub OAuth App",
-    "step1a": "Go to GitHub Developer Settings",
+    "step1a": "Go to",
     "step1b": "Click OAuth Apps → New OAuth App",
     "step1c": "Fill in the form:",
     "step1d": "Application name: Your Inkweld instance name",
