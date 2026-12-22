@@ -462,7 +462,7 @@ When running tests through the Playwright VS Code extension or IDE integration, 
 The Inkweld project provides multiple Playwright configurations:
 
 - **`playwright.online.config.ts`** - Default: starts its own Bun backend (in-memory database) and frontend on free ports
-- **`playwright.local.config.ts`** - Browser-profile tests with no backend; any API request fails the test
+- **`playwright.local.config.ts`** - Browser-profile tests with no backend; an API request fails the test (except with the `localContext` fixture)
 - **`playwright.docker.config.ts`** - Tests in Docker environment
 - **`playwright.wrangler.config.ts`** - Tests with Cloudflare Workers
 - **`playwright.screenshots.config.ts`** - Configuration for screenshot capture
@@ -542,7 +542,7 @@ npx playwright test
 | Config        | Use Case                   | Notes                                             |
 | ------------- | -------------------------- | ------------------------------------------------- |
 | `online`      | Full integration tests     | Starts its own backend and frontend on free ports |
-| `local`       | Browser profiles, offline  | No backend; any API request fails the test        |
+| `local`       | Browser profiles, offline  | No backend; an API request fails the test (not with `localContext`)|
 | `docker`      | Docker containerized tests | Used in CI/CD pipeline                            |
 | `wrangler`    | Cloudflare Workers         | Tests against D1/Durable Objects                  |
 | `screenshots` | Documentation screenshots  | Generates screenshots for docs site               |

@@ -72,7 +72,7 @@ Which fields appear depends on the provider:
 | **Sort Order**                         | All                                    | Lower numbers appear first in the user's profile list.                                                                                             |
 | **Advanced: Model Config JSON**        | All                                    | Provider-specific options as a JSON object, for example `{"quality": "hd", "style": "vivid"}`.                                                     |
 
-The server enforces a profile's sizes, for the app and for direct API calls. A profile with no size list accepts only `auto`, an aspect ratio, or up to 4 megapixels (2048×2048). A `quality` set in **Model Config JSON** can't be changed by the person generating.
+The server enforces a profile's sizes, for the app and for direct API calls. A profile with no size list accepts only its default size, `auto`, an aspect ratio, or up to 4 megapixels (2048×2048). A `quality` set in **Model Config JSON** can't be changed by the person generating.
 
 Each account can start 60 generations an hour through the app or the image API.
 
@@ -137,7 +137,7 @@ Image generation is also gated by the [AI Kill Switch](./ai-kill-switch), which 
 
 - the date and the user who made the request,
 - the profile used and the prompt text,
-- the credits charged (the profile's credit cost, times the number of images returned),
+- the credits charged (the profile's credit cost, times the number of images returned, and at least one),
 - the status: **success**, or **moderated** when the provider returned a text refusal instead of an image,
 - links to the generated image where one was stored, plus the reference images and any moderation message in the underlying record.
 

@@ -19,7 +19,7 @@ The **?** next to the choice explains what Allow AI turns on and tells you wheth
 Where the choice is kept depends on your profile:
 
 - **Inkweld Server**: on your account, so it applies on every device you sign in on. If you change it while offline, it is saved to your account when you reconnect.
-- **Browser and Cloud Sync**: in this browser, so a different browser or device starts on No AI again.
+- **Browser and Cloud Sync**: in this browser, for all the profiles in it, so a different browser or device starts on No AI again. The next server account that signs in here takes over a choice you made this way.
 
 ## What each option does
 

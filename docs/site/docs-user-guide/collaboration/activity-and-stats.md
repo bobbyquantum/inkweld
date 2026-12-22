@@ -14,7 +14,7 @@ Inkweld keeps a running log of meaningful actions inside each project, and aggre
 :::info[Online-only feature]
 Activity and writing statistics are recorded server-side and require a hosted Inkweld instance. They are **not available with a Browser or Cloud Sync profile**: the profile-page widget and activity grid and the project Activity tab are hidden when there is no server.
 
-The writing-statistics widget is only shown to you. The project Activity tab is for people with access to the project, unless the owner has turned on a [public link](./sharing#public-project-link) with **Show activity**. The profile activity grid follows the owner's [profile visibility](../settings/user-settings.md#public-profile): when set to public it is visible to anyone, including visitors who are not signed in.
+The writing-statistics widget is only shown to you. The project Activity tab is for people with access to the project, unless the owner has turned on a [public link](./sharing#public-project-link) with **Show activity**. The profile activity grid follows two settings of its owner: [profile visibility](../settings/user-settings.md#public-profile) and the separate level for writing activity below it. Only when both are public can anyone see it, including visitors who are not signed in.
 :::
 
 ## Writing Statistics Widget

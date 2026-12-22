@@ -37,7 +37,7 @@ Projects shared with you by other users display a **group icon** badge, making i
 
 The top bar gives you quick access to:
 
-- **Search** — Find projects by title, description, URL name or owner (on a phone, tap the search icon first)
+- **Search** — Find projects by title, description, URL name or owner (on a phone, tap the search icon first). Projects shared with you can't be found by description
 - **Sync All** — With a Server profile, brings every project you have downloaded to this device up to date with the server (see below)
 - **Sort** — Choose how projects are ordered (see below)
 - **+ Create** — Opens a menu with **New Project** and **Import Project**. See [Creating Your First Project](./first-project) and [Import & Export](../organizing/import-export)

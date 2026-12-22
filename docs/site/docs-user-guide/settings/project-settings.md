@@ -76,7 +76,7 @@ Click **Project Settings** at the bottom of the project sidebar to open the sett
 | Actions (export / import)                                | Everyone                                              |
 | Templates, Relationships, Tags, Time Systems, Generators | Owner and writers                                     |
 | [Sync](#sync)                                            | Everyone                                              |
-| [Collaboration](#collaboration)                          | Owner only, with an Inkweld Server profile            |
+| [Collaboration](#collaboration)                          | Owner only; needs an Inkweld Server profile           |
 | [MCP](#mcp)                                              | Owner only, when AI and MCP are available (see below) |
 | Danger Zone (rename URL, delete)                         | Owner only                                            |
 

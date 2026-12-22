@@ -597,7 +597,7 @@ account on the instance becomes admin.
 Bootstrap your instance with an initial admin user. Both variables must be set;
 the account is created on startup by the Bun server if it does not exist yet.
 If it exists and its password is still `DEFAULT_ADMIN_PASSWORD`, its admin
-rights are restored on startup.
+rights are restored on startup. Both are skipped while `OIDC_ONLY` is on.
 Cloudflare Workers deployments don't seed an admin — the first user to register
 becomes administrator.
 

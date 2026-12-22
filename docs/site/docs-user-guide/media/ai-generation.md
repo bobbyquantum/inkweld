@@ -45,12 +45,12 @@ This helps the AI understand your characters, locations, etc. You can skip this 
 
 Configure your generation:
 
-| Field             | Description                                                                                  |
-| ----------------- | -------------------------------------------------------------------------------------------- |
-| **Model Profile** | Which AI model to use (configured by admin). You can only choose when there is more than one |
-| **Prompt**        | What you want the image to show. Starts filled in from the elements you selected             |
-| **Size**          | Image dimensions, from the sizes the model profile supports                                  |
-| **Count**         | How many images to generate (1, 2, or 4)                                                     |
+| Field             | Description                                                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Model Profile** | Which AI model to use (configured by admin). You can only choose when there is more than one                                                       |
+| **Prompt**        | What you want the image to show. Starts filled in from the elements you selected                                                                   |
+| **Size**          | Image dimensions, from the sizes the model profile supports. If your administrator added custom sizes, a profile may refuse one it doesn't support |
+| **Count**         | How many images to generate (1, 2, or 4)                                                                                                           |
 
 Depending on the model profile, you may also see **Quality** and **Style** (OpenAI) or a **Negative Prompt** (Stable Diffusion).
 

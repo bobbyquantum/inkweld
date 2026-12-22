@@ -4,7 +4,7 @@
 
 - Nothing needs to be running: each Playwright config starts the servers it
   needs (the frontend for local tests; backend and frontend for online tests;
-  backend and MCP Inspector for MCP tests) on free ports. The screenshots config uses `http://localhost:4200`.
+  backend and MCP Inspector for MCP tests) on free ports. The MCP Inspector's proxy always uses port 6277, so that one must be free. The screenshots config uses `http://localhost:4200`.
 - Run `bun install` (from the repo root) to ensure all dependencies are installed
 - Run `npx playwright install chromium` to install the browser
 
@@ -209,7 +209,7 @@ MCP and 120 s for screenshots.
 | `PLAYWRIGHT_DOCKER_PORT`                               | Pin the port of the Docker suite's container                                                                               |
 | `PLAYWRIGHT_MCP_INSPECTOR_UI_PORT`                     | Pin the port of the MCP Inspector                                                                                          |
 | `E2E_MODE`                                             | `prod` serves the built app from `dist/browser` instead of `ng serve` (used by `npm run e2e:prod`)                         |
-| `API_BASE_URL`                                         | Backend URL the setups and fixtures use; each config sets it, so don't set it yourself                                     |
+| `API_BASE_URL`                                         | Backend URL the setups and fixtures use; each config sets it except the Cloudflare one, where you must set it to the deployed backend                                    |
 | `CLOUDFLARE_FRONTEND_URL`                              | Frontend URL for Cloudflare deployed tests                                                                                 |
 | `CI`                                                   | Set for CI mode (retries, no server reuse)                                                                                 |
 

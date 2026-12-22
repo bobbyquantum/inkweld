@@ -13,7 +13,7 @@ Every prose document in a project is either a **scene** or a **note**. Scenes ar
 
 ## Scenes and Notes
 
-When you create a document, the element type chooser offers **Scene**, **Note** and **Conversation**. A [conversation](../writing/editor#conversations) is a scene written as dialogue between speakers, so everything here about scenes applies to it too. All of them open in the same editor. The difference is what Inkweld does with them:
+When you create a document, the element type chooser offers **Scene**, **Note** and **Conversation**. A [conversation](../writing/editor#conversations) is a scene written as dialogue between speakers, so everything here about scenes applies to it too. All of them open in the same editor. The difference is what Inkweld does with scenes and notes:
 
 |                                       | Scene | Note |
 | ------------------------------------- | :---: | :--: |
@@ -24,7 +24,7 @@ When you create a document, the element type chooser offers **Scene**, **Note** 
 
 To change one into the other, right-click it in the project tree and choose **Convert to Scene** or **Convert to Note**. Documents created before scenes existed, or by an import, have no role. They behave like notes in the corkboard and outline but are still published.
 
-To change how a document is written, choose **Write as Conversation** or **Write as Prose** from the same menu.
+To change how a document is written, choose **Write as Conversation** or **Write as Prose** from the same menu. A scene stays a scene and a note stays a note.
 
 ### The scene strip
 

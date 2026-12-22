@@ -29,7 +29,7 @@ A page with a Browser profile. Used for testing migration scenarios from local t
 
 ### `serverUnavailablePage`
 
-A server-mode page whose API requests are blocked. Its `serverControl` blocks and restores them (all, or chosen endpoints) during a test.
+A server-mode page whose API requests are blocked. Its `serverControl` blocks and restores them (all, or chosen endpoints) during a test. The fixture is typed as `Page`, so cast it first: `serverUnavailablePage as ServerUnavailablePage`.
 
 ## Running Tests
 

@@ -50,13 +50,13 @@ npm run test:packages
 npm run test:scripts
 
 # Backend only
-cd backend && bun run lint && bun test
+(cd backend && bun run lint && bun test)
 
 # Frontend only (lint + unit and story tests)
-cd frontend && npm run lint && npm test
+(cd frontend && npm run lint && npm test)
 
 # E2E (local, then online)
-cd frontend && npm run e2e:ci
+(cd frontend && npm run e2e:ci)
 
 # Docs only, without screenshots
 npm run verify:docs:lite

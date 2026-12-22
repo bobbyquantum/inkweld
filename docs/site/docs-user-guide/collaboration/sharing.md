@@ -58,10 +58,12 @@ Readers can open every document, note, worldbuilding element and canvas, and the
 
 The page is a live, read-only view of the project, so readers see your changes as you make them. They cannot edit anything, and they do not see Project Settings, Publishing or snapshots.
 
-While public access is on, two more switches appear. Both start off:
+While public access is on, two more switches appear. Both are off until you turn them on:
 
 - **Show comments**: readers can see the comments on each document
 - **Show activity**: readers can open the project's [activity feed](./activity-and-stats#project-activity-tab). Comment events are left out unless **Show comments** is on too
+
+Inkweld remembers both switches when you turn **Public access** off, so check them when you turn it on again.
 
 To stop sharing, turn **Public access** off. Anyone who opens the link then sees "This project is not public".
 

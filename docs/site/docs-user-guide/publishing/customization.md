@@ -97,7 +97,7 @@ Below Page setup is a stack of collapsible sections. Each section controls one p
   alt="The Body text section expanded, showing font, size, weight, style, line height, alignment, color, and first-line indent controls"
 />
 
-Every text section gives you the same controls. Leave a control on **Inherit**, or a number or color field blank, to use the value from Body text.
+Every text section gives you the same controls. Leave a control on **Inherit**, or a number or color field blank, to use the section's own default (Heading 1 has a default size, for example) or, where it has none, the value from Body text.
 
 | Control                    | What it does                                                    |
 | -------------------------- | --------------------------------------------------------------- |

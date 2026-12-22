@@ -17,10 +17,10 @@ own.
 Backgrounds are configured per surface, because the two have different
 audiences:
 
-| Surface   | Pages                                                                           | Who can change it                 |
-| --------- | ------------------------------------------------------------------------------- | --------------------------------- |
-| **Login** | Every page while signed out: the welcome page, sign-in, setup, account recovery | Admins only                       |
-| **Home**  | Every page while signed in                                                      | Admins, and users if you allow it |
+| Surface   | Pages                                                                               | Who can change it                 |
+| --------- | ----------------------------------------------------------------------------------- | --------------------------------- |
+| **Login** | Every page while signed out: the welcome page, sign-in, setup, account recovery     | Admins only                       |
+| **Home**  | The bookshelf, new project page, profiles and other full-page views while signed in | Admins, and users if you allow it |
 
 Nobody is signed in when the login pages render, so a user preference can never
 apply there — the login background is always the one you set.

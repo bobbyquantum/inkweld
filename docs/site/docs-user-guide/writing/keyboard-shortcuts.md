@@ -76,15 +76,17 @@ toolbar's table menu.
 
 In a document [written as a conversation](./editor#conversations):
 
-| Action                                               | Windows/Linux              | macOS                        |
-| ---------------------------------------------------- | -------------------------- | ---------------------------- |
-| Start the next speaker's line (at the end of a line) | `Enter`                    | `Enter`                      |
-| Turn an empty line into a description                | `Enter`                    | `Enter`                      |
-| Change who is talking                                | `Tab` or `Shift + Tab`     | `Tab` or `Shift + Tab`       |
-| Turn a description into a spoken line                | `Tab`                      | `Tab`                        |
-| Turn a line into a description (at its start)        | `Backspace`                | `Backspace`                  |
-| Move the line up or down                             | `Alt + ↑` or `Alt + ↓`     | `Option + ↑` or `Option + ↓` |
-| Give a line to someone                               | Type `Name: ` at its start | Type `Name: ` at its start   |
+| Action                                                  | Windows/Linux              | macOS                        |
+| ------------------------------------------------------- | -------------------------- | ---------------------------- |
+| Start the next speaker's line (at the end of a line)    | `Enter`                    | `Enter`                      |
+| Turn an empty line into a description                   | `Enter`                    | `Enter`                      |
+| Change who is talking                                   | `Tab` or `Shift + Tab`     | `Tab` or `Shift + Tab`       |
+| Turn a description into a spoken line (needs a speaker) | `Tab`                      | `Tab`                        |
+| Turn a line into a description (at its start)           | `Backspace`                | `Backspace`                  |
+| Move the line up or down                                | `Alt + ↑` or `Alt + ↓`     | `Option + ↑` or `Option + ↓` |
+| Give a line to someone                                  | Type `Name: ` at its start | Type `Name: ` at its start   |
+
+`Tab` on a description works once the conversation has a speaker; until then, start the line with `Name: `. `Backspace` at the start of a line moves into its note if it has one, and deletes the line if it is empty.
 
 ## Comments
 

@@ -409,9 +409,10 @@ and is not tied to releases.
 
 ### Deploying inkweld.app
 
-Publishing a release deploys it to inkweld.app as well, by fast-forwarding the
-`production` branch to the release tag; see
-[Promoting a release](#promoting-a-release), which also covers doing it by hand.
+A release made by merging the Release Please PR is deployed to inkweld.app as
+well, by fast-forwarding the `production` branch to the release tag. A release
+published any other way (a pushed tag, or `release.yml` run by hand) is not:
+promote it yourself, as [Promoting a release](#promoting-a-release) describes.
 
 ### Repository settings
 

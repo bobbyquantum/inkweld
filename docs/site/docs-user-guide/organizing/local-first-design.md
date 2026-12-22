@@ -29,7 +29,7 @@ This happens automatically—you don't need to "save" manually.
 How far your work travels depends on your [mode](../getting-started/client-mode):
 
 - **Browser** — nothing leaves this browser. There is nothing to sync.
-- **Cloud Sync** — Inkweld mirrors your projects into your own Dropbox, Google Drive or Nextcloud a few seconds after you stop typing, about once a minute while the app is open, and whenever you open it. Use **Sync now** in the user menu to push and pull immediately.
+- **Cloud Sync** — Inkweld mirrors your projects into your own Dropbox, Google Drive or Nextcloud a few seconds after you stop typing, about once a minute while the app is on screen, and whenever you open or return to it. Use **Sync now** in the user menu to push and pull immediately.
 - **Inkweld Server** — Inkweld syncs your changes to an Inkweld server over a live WebSocket connection. This adds backup on the server, access from several devices and real-time collaboration with other users.
 
 In every mode, **local storage happens first**, so even if the connection drops, your work is safe.
@@ -230,7 +230,7 @@ If you'll be working without internet:
 
 1. Download the project to this device if you haven't (**⋮ → Download to this device** on the Bookshelf), or open it while connected
 2. Check that no **Offline** or **Connection Failed** bar is showing at the bottom of the project tree
-3. If you need every image, check that **Needs Download** is zero under [Media Sync](#media-sync)
+3. If you need every image, click **Refresh Status** under [Media Sync](#media-sync) and check that **Needs Download** is zero
 4. You're ready to work offline
 
 ### Checking Sync Status
