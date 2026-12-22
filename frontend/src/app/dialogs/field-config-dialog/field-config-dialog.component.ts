@@ -2,6 +2,7 @@ import {
   type AfterViewInit,
   ChangeDetectionStrategy,
   Component,
+  computed,
   type ElementRef,
   inject,
   signal,
@@ -26,6 +27,8 @@ import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.serv
 export interface FieldConfigDialogData {
   field: FieldSchema;
   fieldTypes: { value: string; label: string }[];
+  /** Keys of the schema's other fields, which this one's may not repeat. */
+  otherFieldKeys?: string[];
 }
 
 export type FieldConfigDialogResult = Partial<FieldSchema>;
@@ -138,6 +141,21 @@ export class FieldConfigDialogComponent implements AfterViewInit {
     });
   }
 
+  /** Whether another field already has this key, or a group of that name. */
+  protected readonly keyTaken = computed(() => {
+    const key = this.key().trim();
+    return (this.data.otherFieldKeys ?? []).some(
+      other =>
+        other === key ||
+        other.startsWith(`${key}.`) ||
+        key.startsWith(`${other}.`)
+    );
+  });
+
+  protected readonly canSave = computed(
+    () => !!this.key().trim() && !!this.label().trim() && !this.keyTaken()
+  );
+
   protected isOptionsType(): boolean {
     return this.type() === 'select' || this.type() === 'multiselect';
   }
@@ -201,33 +219,19 @@ export class FieldConfigDialogComponent implements AfterViewInit {
   }
 
   onSave(): void {
-    const trimmedKey = this.key().trim();
-    if (!trimmedKey) {
-      return;
-    }
+    if (!this.canSave()) return;
 
+    // Always stated, never omitted: the result is merged over the existing
+    // field, so a key left out would keep the value the user just cleared.
     const result: Partial<FieldSchema> = {
-      key: trimmedKey,
+      key: this.key().trim(),
       label: this.label().trim(),
       type: this.type(),
       layout: { span: this.clamp(this.span(), 1, 12) },
+      validation: this.required() ? { required: true } : undefined,
+      placeholder: this.placeholder().trim() || undefined,
+      description: this.description().trim() || undefined,
     };
-
-    // Only store validation when the field is required, so fields edited
-    // without a requirement don't accumulate an empty validation object.
-    if (this.required()) {
-      result.validation = { required: true };
-    }
-
-    const trimmedPlaceholder = this.placeholder().trim();
-    if (trimmedPlaceholder) {
-      result.placeholder = trimmedPlaceholder;
-    }
-
-    const trimmedDescription = this.description().trim();
-    if (trimmedDescription) {
-      result.description = trimmedDescription;
-    }
 
     if (this.isOptionsType()) {
       result.options = this.options()

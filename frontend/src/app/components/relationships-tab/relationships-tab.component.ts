@@ -303,11 +303,22 @@ export class RelationshipsTabComponent {
    */
   async deleteType(type: RelationshipTypeView): Promise<void> {
     if (type.isFieldManaged) return;
+    const inUse = this.relationshipService
+      .getAllRelationships()
+      .filter(r => r.relationshipTypeId === type.id).length;
     const confirmed = await this.dialogGateway.openConfirmationDialog({
       title: this.transloco.translate('relationships.tab.deleteTitle'),
       message: this.transloco.translate('relationships.tab.deleteMessage', {
         name: type.name,
       }),
+      details:
+        inUse > 0
+          ? [
+              this.transloco.translate('relationships.tab.deleteInUse', {
+                count: inUse,
+              }),
+            ]
+          : undefined,
       confirmText: this.transloco.translate('delete'),
       cancelText: this.transloco.translate('cancel'),
     });

@@ -16,6 +16,7 @@ describe('TagEditDialogComponent', () => {
 
   const mockDialogData: TagEditDialogData = {
     isNew: true,
+    otherNames: ['Protagonist'],
   };
 
   beforeEach(async () => {
@@ -165,5 +166,17 @@ describe('TagEditDialogComponent', () => {
       expect(component.colorOptions).toContain('#DC143C'); // Crimson
       expect(component.colorOptions).toContain('#607D8B'); // Blue gray
     });
+  });
+
+  it('refuses a name another tag has', async () => {
+    component.name.set(' protagonist');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="tag-name-taken"]')
+    ).toBeTruthy();
+    component.onSave();
+    expect(dialogRef.close).not.toHaveBeenCalled();
   });
 });

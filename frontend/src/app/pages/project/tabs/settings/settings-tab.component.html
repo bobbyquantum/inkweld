@@ -233,7 +233,7 @@
                 <ng-container *ngTemplateOutlet="collaborationTemplate" />
               </mat-expansion-panel>
 
-              @if (!isAiKillSwitchEnabled()) {
+              @if (!isAiKillSwitchEnabled() && isMcpEnabled()) {
                 <mat-expansion-panel
                   [expanded]="mcpExpanded()"
                   (opened)="mcpExpanded.set(true)"
@@ -978,6 +978,9 @@
                   <mat-select
                     [formField]="inviteForm.inviteRole"
                     data-testid="invite-role-select">
+                    <mat-select-trigger>{{
+                      roleLabel(inviteModel().inviteRole) | transloco
+                    }}</mat-select-trigger>
                     @for (opt of roleOptions; track opt.value) {
                       <mat-option [value]="opt.value">
                         <div class="role-option">
@@ -1008,11 +1011,9 @@
                       <mat-progress-spinner diameter="20" mode="indeterminate">
                       </mat-progress-spinner>
                     } @else {
-                      <ng-container>
-                        <mat-icon>send</mat-icon>
-                        Send Invitation
-                      </ng-container>
+                      <mat-icon>send</mat-icon>
                     }
+                    Send Invitation
                   </button>
                 </div>
               </div>
@@ -1171,9 +1172,18 @@
                   [attr.aria-label]="
                     'settings.dangerZone.rename.slugLabel' | transloco
                   " />
-                <mat-hint>{{
-                  'settings.dangerZone.rename.slugHint' | transloco
-                }}</mat-hint>
+                @if (isSlugMalformed()) {
+                  <mat-hint
+                    class="slug-invalid"
+                    role="alert"
+                    data-testid="slug-invalid">
+                    {{ 'settings.dangerZone.rename.slugInvalid' | transloco }}
+                  </mat-hint>
+                } @else {
+                  <mat-hint>{{
+                    'settings.dangerZone.rename.slugHint' | transloco
+                  }}</mat-hint>
+                }
               </mat-form-field>
 
               @if (renameError()) {
@@ -1202,11 +1212,9 @@
                     <mat-progress-spinner diameter="20" mode="indeterminate">
                     </mat-progress-spinner>
                   } @else {
-                    <ng-container>
-                      <mat-icon>check</mat-icon>
-                      {{ 'settings.dangerZone.rename.button' | transloco }}
-                    </ng-container>
+                    <mat-icon>check</mat-icon>
                   }
+                  {{ 'settings.dangerZone.rename.button' | transloco }}
                 </button>
               </div>
             </div>
@@ -1258,11 +1266,9 @@
               <mat-progress-spinner diameter="20" mode="indeterminate">
               </mat-progress-spinner>
             } @else {
-              <ng-container>
-                <mat-icon>delete_forever</mat-icon>
-                {{ 'settings.dangerZone.delete.button' | transloco }}
-              </ng-container>
+              <mat-icon>delete_forever</mat-icon>
             }
+            {{ 'settings.dangerZone.delete.button' | transloco }}
           </button>
         </div>
       </mat-card-content>

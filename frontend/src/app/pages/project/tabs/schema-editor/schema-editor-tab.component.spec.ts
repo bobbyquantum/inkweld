@@ -31,6 +31,7 @@ describe('SchemaEditorTabComponent', () => {
   let mockProjectState: {
     openTabs: () => { id: string; schema?: ElementTypeSchema }[];
     canWrite: () => boolean;
+    renameSchemaEditorTab: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(async () => {
@@ -42,6 +43,7 @@ describe('SchemaEditorTabComponent', () => {
     mockProjectState = {
       openTabs: () => [],
       canWrite: () => true,
+      renameSchemaEditorTab: vi.fn(),
     };
 
     await TestBed.configureTestingModule({
@@ -77,6 +79,10 @@ describe('SchemaEditorTabComponent', () => {
     component.onSchemaChange(mockSchema);
     expect(mockWorldbuildingService.saveSchemaToLibrary).toHaveBeenCalledWith(
       mockSchema
+    );
+    expect(mockProjectState.renameSchemaEditorTab).toHaveBeenCalledWith(
+      'character',
+      'Character'
     );
   });
 });

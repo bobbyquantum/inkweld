@@ -34,6 +34,7 @@ describe('TagEditorDialogComponent', () => {
           useValue: {
             getTagsForElement: vi.fn().mockReturnValue([]),
             getAllTags: vi.fn().mockReturnValue([]),
+            allTags: vi.fn().mockReturnValue([]),
             getResolvedTagsForElement: vi.fn().mockReturnValue([]),
             getAvailableTagsForElement: vi.fn().mockReturnValue([]),
             addTagToElement: vi.fn().mockResolvedValue(undefined),

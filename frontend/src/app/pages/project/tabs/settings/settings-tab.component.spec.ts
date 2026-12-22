@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -239,6 +240,7 @@ describe('SettingsTabComponent', () => {
 
     exportService = {
       exportProject: vi.fn().mockResolvedValue(undefined),
+      mediaIncomplete: signal(false),
     };
 
     dialog = {
@@ -1282,7 +1284,15 @@ describe('SettingsTabComponent', () => {
     it('should handle error when inviting collaborator', async () => {
       (
         collaborationService.inviteCollaborator as ReturnType<typeof vi.fn>
-      ).mockReturnValue(throwError(() => new Error('User not found')));
+      ).mockReturnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 404,
+              error: { error: 'Not Found', message: 'User not found' },
+            })
+        )
+      );
 
       component.inviteModel.set({
         inviteUsername: 'nonexistent',
@@ -1292,7 +1302,11 @@ describe('SettingsTabComponent', () => {
       await component.inviteCollaborator();
       await fixture.whenStable();
 
-      expect(snackBar.open).toHaveBeenCalled();
+      expect(snackBar.open).toHaveBeenCalledWith(
+        'User not found',
+        expect.anything(),
+        expect.anything()
+      );
     });
 
     it('should handle error when updating collaborator role', async () => {
@@ -1434,6 +1448,17 @@ describe('SettingsTabComponent', () => {
 
       component['renameModel'].set({ newProjectSlug: 'has spaces' });
       expect(component.isValidSlug()).toBe(false);
+    });
+
+    it('says so when a typed slug would be refused', () => {
+      component['renameModel'].set({ newProjectSlug: '' });
+      expect(component.isSlugMalformed()).toBe(false);
+
+      component['renameModel'].set({ newProjectSlug: 'My Book' });
+      expect(component.isSlugMalformed()).toBe(true);
+
+      component['renameModel'].set({ newProjectSlug: 'my-book' });
+      expect(component.isSlugMalformed()).toBe(false);
     });
 
     it('should validate slug - same as current slug is invalid', () => {
@@ -1648,18 +1673,19 @@ describe('SettingsTabComponent', () => {
     });
 
     it('should cancel local data reset when the user rejects confirmation', async () => {
-      const confirmSpy = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
       const getDatabasesSpy = vi.spyOn(component as any, 'getProjectDatabases');
 
       await component.resetLocalData();
 
-      expect(confirmSpy).toHaveBeenCalled();
+      expect(dialogGateway.openConfirmationDialog).toHaveBeenCalled();
       expect(getDatabasesSpy).not.toHaveBeenCalled();
     });
 
     it('should reset local data and schedule a reload', async () => {
       vi.useFakeTimers();
-      vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+      (
+        dialogGateway.openConfirmationDialog as ReturnType<typeof vi.fn>
+      ).mockResolvedValue(true);
       vi.spyOn(component as any, 'getProjectDatabases').mockResolvedValue([
         'db-one',
         'db-two',
@@ -1684,7 +1710,9 @@ describe('SettingsTabComponent', () => {
     });
 
     it('should handle local data reset failures', async () => {
-      vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+      (
+        dialogGateway.openConfirmationDialog as ReturnType<typeof vi.fn>
+      ).mockResolvedValue(true);
       vi.spyOn(component as any, 'getProjectDatabases').mockRejectedValue(
         new Error('db lookup failed')
       );

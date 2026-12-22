@@ -899,4 +899,42 @@ describe('TemplateEditorPageComponent', () => {
       );
     });
   });
+
+  describe('unfinished edits', () => {
+    it('saves the last valid name and says a name is needed', async () => {
+      const emit = vi.fn();
+      component.schemaChange.subscribe(emit);
+      component['onSchemaInfoChange']({ name: ' ', icon: 'star' });
+      component['flushAutosave']();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(emit).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Character', icon: 'star' })
+      );
+      expect(
+        fixture.nativeElement.querySelector('[data-testid="template-error"]')
+      ).toBeTruthy();
+    });
+
+    it('never saves tabs with a repeated field key', () => {
+      const emit = vi.fn();
+      component.schemaChange.subscribe(emit);
+      component['onSchemaEdit']({
+        type: 'update-field',
+        tabKey: 'basic',
+        fieldKey: 'age',
+        patch: { key: 'name' },
+      });
+      expect(emit).not.toHaveBeenCalled();
+      expect(component.validationError()).toBeTruthy();
+
+      component['onSchemaInfoChange']({ description: 'New' });
+      component['flushAutosave']();
+
+      const [saved] = emit.mock.lastCall as [ElementTypeSchema];
+      expect(saved.description).toBe('New');
+      expect(saved.tabs[0].fields.map(f => f.key)).toEqual(['name', 'age']);
+    });
+  });
 });

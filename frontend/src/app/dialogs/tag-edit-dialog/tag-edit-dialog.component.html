@@ -56,6 +56,11 @@
       (input)="name.set($any($event.target).value)"
       data-testid="tag-name-input"
       [placeholder]="'dialogs.tagEdit.namePlaceholder' | transloco" />
+    @if (nameTaken()) {
+      <mat-hint class="name-taken" role="alert" data-testid="tag-name-taken">
+        {{ 'dialogs.tagEdit.nameTaken' | transloco }}
+      </mat-hint>
+    }
   </mat-form-field>
 
   <!-- Description Input -->

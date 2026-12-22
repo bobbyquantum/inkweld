@@ -1,4 +1,5 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -75,6 +76,17 @@ import { TimeSystemsSettingsComponent } from './time-systems-settings/time-syste
  */
 /** A public link's optional extras: the project's comments and activity. */
 type PublicSharingOption = 'publicComments' | 'publicActivity';
+
+/**
+ * What the server said was wrong, when it said so. `error` is only the status
+ * in words ("Not Found") if there is a `message` beside it.
+ */
+function serverErrorMessage(error: unknown): string | null {
+  if (!(error instanceof HttpErrorResponse)) return null;
+  const body = error.error as { error?: unknown; message?: unknown } | null;
+  const text = body?.message ?? body?.error;
+  return typeof text === 'string' ? text : null;
+}
 
 @Component({
   selector: 'app-settings-tab',
@@ -581,11 +593,12 @@ export class SettingsTabComponent implements OnDestroy {
       this.showInviteForm.set(false);
     } catch (error) {
       console.error('Failed to invite collaborator:', error);
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Failed to invite collaborator';
-      this.snackBar.open(message, 'Close', { duration: 5000 });
+      const message: string =
+        serverErrorMessage(error) ??
+        this.transloco.translate('settings.collaboration.inviteFailed');
+      this.snackBar.open(message, this.transloco.translate('close'), {
+        duration: 5000,
+      });
     } finally {
       this.isInviting.set(false);
     }
@@ -709,11 +722,15 @@ export class SettingsTabComponent implements OnDestroy {
     const _projectKey = `${username}/${slug}`;
 
     // Confirm with user
-    const confirmed = globalThis.confirm(
-      `This will delete all locally cached data for "${project.title}" and re-download from the server.\n\n` +
-        `This can fix sync issues but any unsynced local changes will be lost.\n\n` +
-        `Continue?`
-    );
+    const confirmed = await this.dialogGateway.openConfirmationDialog({
+      title: this.transloco.translate('settings.resetLocal.title'),
+      message: this.transloco.translate('settings.resetLocal.message', {
+        title: project.title,
+      }),
+      details: [this.transloco.translate('settings.resetLocal.unsynced')],
+      confirmText: this.transloco.translate('settings.resetLocal.confirm'),
+      cancelText: this.transloco.translate('cancel'),
+    });
 
     if (!confirmed) return;
 
@@ -962,13 +979,18 @@ export class SettingsTabComponent implements OnDestroy {
   // Danger Zone Methods
   // =====================
 
+  /** Whether a slug has been typed that the server would refuse. */
+  isSlugMalformed(): boolean {
+    const slug = this.renameModel().newProjectSlug.trim();
+    return !!slug && !/^[a-z0-9-]{3,}$/.test(slug);
+  }
+
   /**
    * Check if the entered slug is valid
    */
   isValidSlug(): boolean {
     const slug = this.renameModel().newProjectSlug.trim();
-    if (!slug || slug.length < 3) return false;
-    if (!/^[a-z0-9-]+$/.test(slug)) return false;
+    if (!slug || this.isSlugMalformed()) return false;
 
     // Check it's different from current slug
     const project = this.projectState.project();
@@ -1127,9 +1149,16 @@ export class SettingsTabComponent implements OnDestroy {
   async exportProject(): Promise<void> {
     try {
       await this.exportService.exportProject();
-      this.snackBar.open('Project exported successfully', 'Close', {
-        duration: 3000,
-      });
+      const mediaMissing = this.exportService.mediaIncomplete();
+      this.snackBar.open(
+        this.transloco.translate(
+          mediaMissing
+            ? 'project.snackbar.projectExportedMediaMissing'
+            : 'project.snackbar.projectExported'
+        ),
+        this.transloco.translate('close'),
+        { duration: mediaMissing ? 8000 : 3000 }
+      );
     } catch (error) {
       console.error('Export failed:', error);
       this.snackBar.open('Failed to export project', 'Close', {

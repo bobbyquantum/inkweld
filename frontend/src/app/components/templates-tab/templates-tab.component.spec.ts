@@ -32,6 +32,7 @@ describe('TemplatesTabComponent', () => {
     removeTypesForSchema: ReturnType<typeof vi.fn>;
     ensureTypeForField: ReturnType<typeof vi.fn>;
     isRelationshipField: ReturnType<typeof vi.fn>;
+    countLinks: ReturnType<typeof vi.fn>;
   };
 
   const mockProject: Project = {
@@ -99,6 +100,7 @@ describe('TemplatesTabComponent', () => {
     mockRelationshipFieldService = {
       removeTypesForSchema: vi.fn(),
       ensureTypeForField: vi.fn(),
+      countLinks: vi.fn().mockReturnValue(0),
       isRelationshipField: vi
         .fn()
         .mockImplementation(
@@ -352,6 +354,28 @@ describe('TemplatesTabComponent', () => {
       expect(
         mockRelationshipFieldService.removeTypesForSchema
       ).toHaveBeenCalledWith('custom-1');
+    });
+
+    it('says how many elements and links are affected', async () => {
+      mockProjectState.project.set(mockProject);
+      mockProjectState.elements.set([
+        { id: 'a', schemaId: 'custom-1' },
+        { id: 'b', schemaId: 'other' },
+      ]);
+      mockWorldbuildingService.getSchema.mockReturnValue({
+        tabs: [{ key: 'general', fields: [{ key: 'mother' }] }],
+      });
+      mockRelationshipFieldService.countLinks.mockReturnValue(4);
+      mockDialogGateway.openConfirmationDialog.mockResolvedValue(false);
+
+      await component.deleteTemplate(mockCustomTemplate);
+
+      const [{ details }] = mockDialogGateway.openConfirmationDialog.mock
+        .lastCall as [{ details: string[] }];
+      expect(details).toEqual([
+        expect.stringContaining('1'),
+        expect.stringContaining('4'),
+      ]);
     });
 
     it('should keep relationship data when template deletion fails', async () => {

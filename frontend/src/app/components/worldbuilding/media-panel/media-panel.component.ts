@@ -40,6 +40,8 @@ export class MediaPanelComponent {
   elementId = input.required<string>();
   username = input.required<string>();
   slug = input.required<string>();
+  /** Whether the user may tag and untag media. */
+  canWrite = input(true);
 
   private readonly mediaTagService = inject(MediaTagService);
   private readonly localStorage = inject(LocalStorageService);
@@ -101,7 +103,7 @@ export class MediaPanelComponent {
         fileName: mediaId,
         mediaId,
       });
-      if (result === 'delete') {
+      if (result === 'delete' && this.canWrite()) {
         this.removeTag(mediaId);
       }
     }

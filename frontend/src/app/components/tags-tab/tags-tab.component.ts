@@ -26,6 +26,7 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { ProjectSearchService } from '@services/core/project-search.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { TagService } from '@services/tag/tag.service';
+import { contrastText } from '@utils/color';
 import { firstValueFrom } from 'rxjs';
 
 /**
@@ -81,7 +82,7 @@ export class TagsTabComponent {
   readonly hasTags = computed(() => this.tags().length > 0);
 
   readonly filteredTags = computed(() => {
-    const query = this.searchQuery().toLowerCase();
+    const query = this.searchQuery().trim().toLowerCase();
     let result = this.tags();
 
     if (query) {
@@ -145,6 +146,13 @@ export class TagsTabComponent {
     this.tags.set(views);
   }
 
+  /** Names of the project's tags, apart from the one being edited. */
+  private otherTagNames(tagId?: string): string[] {
+    return this.tags()
+      .filter(tag => tag.id !== tagId)
+      .map(tag => tag.name);
+  }
+
   /**
    * Create a new custom tag
    */
@@ -154,7 +162,7 @@ export class TagsTabComponent {
       unknown,
       TagEditDialogResult | undefined
     >(TagEditDialogComponent, {
-      data: { isNew: true },
+      data: { isNew: true, otherNames: this.otherTagNames() },
       width: '500px',
     });
 
@@ -197,6 +205,7 @@ export class TagsTabComponent {
     >(TagEditDialogComponent, {
       data: {
         isNew: false,
+        otherNames: this.otherTagNames(tag.id),
         tag: {
           id: tag.id,
           name: tag.name,
@@ -241,10 +250,13 @@ export class TagsTabComponent {
    */
   async deleteTag(tag: TagView): Promise<void> {
     const confirmed = await this.dialogGateway.openConfirmationDialog({
-      title: 'Delete Tag',
-      message: `Are you sure you want to delete "${tag.name}"? This will remove the tag from ${tag.count} element(s).`,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
+      title: this.transloco.translate('tags.tab.deleteTitle'),
+      message: this.transloco.translate('tags.tab.deleteMessage', {
+        name: tag.name,
+        count: tag.count,
+      }),
+      confirmText: this.transloco.translate('delete'),
+      cancelText: this.transloco.translate('cancel'),
     });
 
     if (!confirmed) {
@@ -300,25 +312,5 @@ export class TagsTabComponent {
   /**
    * Get the contrast text color for a given background color
    */
-  getTextColor(bgColor: string): string {
-    if (!bgColor || typeof bgColor !== 'string') {
-      return '#000000';
-    }
-    // Normalise and expand hex colour
-    let hex = bgColor.replace(/^#/, '');
-    if (hex.length === 3) {
-      hex = hex
-        .split('')
-        .map(c => c + c)
-        .join('');
-    }
-    if (hex.length !== 6 || !/^[\da-f]{6}$/i.test(hex)) {
-      return '#000000';
-    }
-    const r = Number.parseInt(hex.substring(0, 2), 16);
-    const g = Number.parseInt(hex.substring(2, 4), 16);
-    const b = Number.parseInt(hex.substring(4, 6), 16);
-    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    return luminance > 0.5 ? '#000000' : '#ffffff';
-  }
+  readonly getTextColor = contrastText;
 }

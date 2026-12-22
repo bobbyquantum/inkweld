@@ -1,6 +1,7 @@
 <div
   class="worldbuilding-editor-container"
   [class.sidenav-mode]="useSidenav()"
+  [class.read-only]="!projectState.canWrite()"
   data-testid="worldbuilding-editor">
   <div class="wb-layout">
     <!-- Sidenav navigation (desktop / tablet landscape) -->
@@ -104,9 +105,7 @@
                   class="schema-remove-tab"
                   matListItemMeta
                   (click)="onRemoveTab(tab.key); $event.stopPropagation()"
-                  (keydown.enter)="
-                    onRemoveTab(tab.key); $event.stopPropagation()
-                  "
+                  (keydown.enter)="$event.stopPropagation()"
                   [attr.aria-label]="
                     'worldbuilding.schemaEdit.removeTab' | transloco
                   "
@@ -228,6 +227,17 @@
                 >
               </button>
             </div>
+            @if (!useSidenav()) {
+              <!-- The sidenav's own remove button isn't there on a phone. -->
+              <button
+                mat-stroked-button
+                type="button"
+                (click)="onRemoveTab(tab.key)"
+                data-testid="remove-tab-button">
+                <mat-icon>delete</mat-icon>
+                {{ 'worldbuilding.schemaEdit.removeTab' | transloco }}
+              </button>
+            }
           </div>
         }
       </ng-template>
@@ -402,21 +412,40 @@
 
         @if (selectedSection() === 'relationships') {
           <div class="section-content relationships-inline">
-            <app-meta-panel
-              [documentId]="elementId()"
-              [elementId]="elementId()"
-              [isOpen]="true">
-            </app-meta-panel>
+            @if (previewMode()) {
+              <p
+                class="preview-section-hint"
+                data-testid="preview-section-hint">
+                {{
+                  'worldbuilding.schemaEdit.relationshipsInPreview' | transloco
+                }}
+              </p>
+            } @else {
+              <app-meta-panel
+                [documentId]="elementId()"
+                [elementId]="elementId()"
+                [isOpen]="true">
+              </app-meta-panel>
+            }
           </div>
         }
 
         @if (selectedSection() === 'media') {
           <div class="section-content media-inline">
-            <app-media-panel
-              [elementId]="elementId()"
-              [username]="username()"
-              [slug]="slug()">
-            </app-media-panel>
+            @if (previewMode()) {
+              <p
+                class="preview-section-hint"
+                data-testid="preview-section-hint">
+                {{ 'worldbuilding.schemaEdit.mediaInPreview' | transloco }}
+              </p>
+            } @else {
+              <app-media-panel
+                [elementId]="elementId()"
+                [username]="username()"
+                [slug]="slug()"
+                [canWrite]="projectState.canWrite()">
+              </app-media-panel>
+            }
           </div>
         }
 
@@ -569,20 +598,43 @@
             </mat-expansion-panel>
           }
 
+          @if (schema() && schemaEditingEnabled()) {
+            <button
+              mat-stroked-button
+              type="button"
+              class="schema-add-tab"
+              (click)="onAddTab()"
+              data-testid="add-tab-button">
+              <mat-icon>add</mat-icon>
+              {{ 'worldbuilding.schemaEdit.addTab' | transloco }}
+            </button>
+          }
+
           <!-- Relationships panel -->
           <mat-expansion-panel data-testid="accordion-relationships">
             <mat-expansion-panel-header>
               <mat-panel-title>
                 <mat-icon class="panel-title-icon">link</mat-icon>
-                Relationships
+                {{ 'worldbuilding.editor.relationships' | transloco }}
               </mat-panel-title>
             </mat-expansion-panel-header>
             <div class="relationships-inline">
-              <app-meta-panel
-                [documentId]="elementId()"
-                [elementId]="elementId()"
-                [isOpen]="true">
-              </app-meta-panel>
+              @if (previewMode()) {
+                <p
+                  class="preview-section-hint"
+                  data-testid="preview-section-hint">
+                  {{
+                    'worldbuilding.schemaEdit.relationshipsInPreview'
+                      | transloco
+                  }}
+                </p>
+              } @else {
+                <app-meta-panel
+                  [documentId]="elementId()"
+                  [elementId]="elementId()"
+                  [isOpen]="true">
+                </app-meta-panel>
+              }
             </div>
           </mat-expansion-panel>
 
@@ -591,15 +643,24 @@
             <mat-expansion-panel-header>
               <mat-panel-title>
                 <mat-icon class="panel-title-icon">perm_media</mat-icon>
-                Media
+                {{ 'worldbuilding.editor.media' | transloco }}
               </mat-panel-title>
             </mat-expansion-panel-header>
             <div class="media-inline">
-              <app-media-panel
-                [elementId]="elementId()"
-                [username]="username()"
-                [slug]="slug()">
-              </app-media-panel>
+              @if (previewMode()) {
+                <p
+                  class="preview-section-hint"
+                  data-testid="preview-section-hint">
+                  {{ 'worldbuilding.schemaEdit.mediaInPreview' | transloco }}
+                </p>
+              } @else {
+                <app-media-panel
+                  [elementId]="elementId()"
+                  [username]="username()"
+                  [slug]="slug()"
+                  [canWrite]="projectState.canWrite()">
+                </app-media-panel>
+              }
             </div>
           </mat-expansion-panel>
 
@@ -638,27 +699,32 @@
   <!-- Status bar: tags + sync status — always full width -->
   <div class="editor-status-bar" data-testid="editor-status-bar">
     <span class="status-stats">
-      <button
-        class="tag-icons"
-        (click)="openTagsDialog()"
-        [matTooltip]="'worldbuilding.editor.manageTags' | transloco"
-        matTooltipShowDelay="800"
-        type="button">
-        <span>{{ 'worldbuilding.editor.tags' | transloco }}</span>
-        @for (tag of elementTags(); track tag.assignment.id) {
-          <mat-icon
-            aria-hidden="true"
-            class="tag-icon"
-            [style.color]="tag.definition.color"
-            [matTooltip]="tag.definition.name"
-            matTooltipShowDelay="600">
-            label
-          </mat-icon>
-        }
-        <mat-icon aria-hidden="true" class="tag-icon tag-icon-add">
-          label
-        </mat-icon>
-      </button>
+      @if (!previewMode()) {
+        <button
+          class="tag-icons"
+          [disabled]="!projectState.canWrite()"
+          (click)="openTagsDialog()"
+          [matTooltip]="'worldbuilding.editor.manageTags' | transloco"
+          matTooltipShowDelay="800"
+          type="button">
+          <span>{{ 'worldbuilding.editor.tags' | transloco }}</span>
+          @for (tag of elementTags(); track tag.assignment.id) {
+            <mat-icon
+              aria-hidden="true"
+              class="tag-icon"
+              [style.color]="tag.definition.color"
+              [matTooltip]="tag.definition.name"
+              matTooltipShowDelay="600">
+              label
+            </mat-icon>
+          }
+          @if (projectState.canWrite()) {
+            <mat-icon aria-hidden="true" class="tag-icon tag-icon-add">
+              label
+            </mat-icon>
+          }
+        </button>
+      }
     </span>
     <span
       class="sync-status"
@@ -879,7 +945,10 @@
           }
           @switch (field.type) {
             @case ('text') {
-              <mat-form-field appearance="outline" class="full-width">
+              <mat-form-field
+                appearance="outline"
+                class="full-width"
+                [subscriptSizing]="field.description ? 'dynamic' : 'fixed'">
                 <mat-label>{{ field.label }}</mat-label>
                 <input
                   matInput
@@ -887,7 +956,7 @@
                   [attr.data-testid]="'field-input-' + field.key"
                   [formField]="getControl(field.key)"
                   [placeholder]="field.placeholder || ''" />
-                @if (field.generatorId && canRollFields()) {
+                @if (field.generatorId && canEditFields()) {
                   <app-generator-dice
                     matSuffix
                     [generatorId]="field.generatorId"
@@ -901,7 +970,10 @@
             }
 
             @case ('textarea') {
-              <mat-form-field appearance="outline" class="full-width">
+              <mat-form-field
+                appearance="outline"
+                class="full-width"
+                [subscriptSizing]="field.description ? 'dynamic' : 'fixed'">
                 <mat-label>{{ field.label }}</mat-label>
                 <textarea
                   matInput
@@ -913,7 +985,7 @@
                   cdkTextareaAutosize
                   [cdkAutosizeMinRows]="field.rows || 3"
                   [cdkAutosizeMaxRows]="12"></textarea>
-                @if (field.generatorId && canRollFields()) {
+                @if (field.generatorId && canEditFields()) {
                   <app-generator-dice
                     matSuffix
                     [generatorId]="field.generatorId"
@@ -927,7 +999,10 @@
             }
 
             @case ('number') {
-              <mat-form-field appearance="outline" class="full-width">
+              <mat-form-field
+                appearance="outline"
+                class="full-width"
+                [subscriptSizing]="field.description ? 'dynamic' : 'fixed'">
                 <mat-label>{{ field.label }}</mat-label>
                 <input
                   matInput
@@ -942,7 +1017,10 @@
             }
 
             @case ('date') {
-              <mat-form-field appearance="outline" class="full-width">
+              <mat-form-field
+                appearance="outline"
+                class="full-width"
+                [subscriptSizing]="field.description ? 'dynamic' : 'fixed'">
                 <mat-label>{{ field.label }}</mat-label>
                 <input
                   matInput
@@ -957,9 +1035,17 @@
             }
 
             @case ('select') {
-              <mat-form-field appearance="outline" class="full-width">
+              <mat-form-field
+                appearance="outline"
+                class="full-width"
+                [subscriptSizing]="field.description ? 'dynamic' : 'fixed'">
                 <mat-label>{{ field.label }}</mat-label>
                 <mat-select [formField]="getControl(field.key)">
+                  @if (getValue(field.key)) {
+                    <mat-option value="" data-testid="select-clear-option">
+                      {{ 'worldbuilding.editor.selectNone' | transloco }}
+                    </mat-option>
+                  }
                   @for (
                     option of getFieldOptions(field);
                     track getOptionValue(option)
@@ -976,7 +1062,10 @@
             }
 
             @case ('multiselect') {
-              <mat-form-field appearance="outline" class="full-width">
+              <mat-form-field
+                appearance="outline"
+                class="full-width"
+                [subscriptSizing]="field.description ? 'dynamic' : 'fixed'">
                 <mat-label>{{ field.label }}</mat-label>
                 <mat-select
                   [formField]="getMultiControl(field.key)"
@@ -1024,27 +1113,43 @@
                         matInput
                         [attr.id]="'field-' + field.key + '-' + $index"
                         [formField]="control"
-                        [placeholder]="field.placeholder || 'Add item'" />
+                        (keydown.enter)="
+                          $event.preventDefault(); addArrayItem(field.key)
+                        "
+                        [placeholder]="
+                          field.placeholder ||
+                          ('worldbuilding.editor.addItem' | transloco)
+                        " />
                     </mat-form-field>
-                    <button
-                      mat-icon-button
-                      color="warn"
-                      type="button"
-                      (click)="removeArrayItem(field.key, $index)"
-                      [attr.aria-label]="
-                        'Remove ' + field.label + ' item ' + ($index + 1)
-                      ">
-                      <mat-icon>delete</mat-icon>
-                    </button>
+                    @if (canEditFields()) {
+                      <button
+                        mat-icon-button
+                        color="warn"
+                        type="button"
+                        (click)="removeArrayItem(field.key, $index)"
+                        [attr.aria-label]="
+                          'worldbuilding.editor.removeItem'
+                            | transloco
+                              : { label: field.label, index: $index + 1 }
+                        ">
+                        <mat-icon>delete</mat-icon>
+                      </button>
+                    }
                   </div>
                 }
 
-                <button
-                  mat-raised-button
-                  type="button"
-                  (click)="addArrayItem(field.key)">
-                  <mat-icon>add</mat-icon> Add {{ field.label }}
-                </button>
+                @if (canEditFields()) {
+                  <button
+                    mat-raised-button
+                    type="button"
+                    (click)="addArrayItem(field.key)">
+                    <mat-icon>add</mat-icon>
+                    {{
+                      'worldbuilding.editor.addLabel'
+                        | transloco: { label: field.label }
+                    }}
+                  </button>
+                }
               </div>
             }
 
@@ -1080,5 +1185,5 @@
   </div>
 </ng-template>
 
-<app-element-ref-tooltip [tooltipData]="tooltipData()">
+<app-element-ref-tooltip [tooltipData]="tooltipData()" [showHint]="false">
 </app-element-ref-tooltip>

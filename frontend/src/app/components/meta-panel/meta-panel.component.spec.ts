@@ -27,6 +27,8 @@ describe('MetaPanelComponent', () => {
     elements: ReturnType<typeof signal>;
     openDocument: ReturnType<typeof vi.fn>;
     project: ReturnType<typeof signal>;
+    canWrite: ReturnType<typeof signal<boolean>>;
+    trashedElementIds: ReturnType<typeof signal<Set<string>>>;
   };
   let relationshipServiceMock: {
     relationships: ReturnType<typeof signal>;
@@ -53,6 +55,8 @@ describe('MetaPanelComponent', () => {
       elements: signal([]),
       openDocument: vi.fn(),
       project: signal(null),
+      canWrite: signal(true),
+      trashedElementIds: signal(new Set<string>()),
     };
 
     dialogGatewayMock = {
@@ -795,6 +799,44 @@ describe('MetaPanelComponent', () => {
       expect(component.getRelationshipsSummary()).toBe(
         '1 outgoing, 1 incoming'
       );
+    });
+  });
+
+  describe('adding and removing', () => {
+    const link = {
+      id: 'rel-1',
+      sourceElementId: 'test-doc-id',
+      targetElementId: 'other',
+      relationshipTypeId: 'friend',
+    } as ElementRelationship;
+
+    it('does not add the same relationship twice', async () => {
+      relationshipServiceMock.relationships.set([link]);
+      dialogGatewayMock.openAddRelationshipDialog.mockResolvedValue({
+        targetElementId: 'other',
+        relationshipTypeId: 'friend',
+      });
+
+      await component.openAddRelationshipDialog();
+
+      expect(relationshipServiceMock.addRelationship).not.toHaveBeenCalled();
+    });
+
+    it('does not open the dialog without write access', async () => {
+      projectStateMock.canWrite.set(false);
+      await component.openAddRelationshipDialog();
+      expect(
+        dialogGatewayMock.openAddRelationshipDialog
+      ).not.toHaveBeenCalled();
+      expect(component['canRemove'](link, false)).toBe(false);
+    });
+
+    it('removes a backlink only when its element is gone', () => {
+      const backlink = { ...link, sourceElementId: 'author' };
+      expect(component['canRemove'](backlink, true)).toBe(true);
+
+      projectStateMock.trashedElementIds.set(new Set(['author']));
+      expect(component['canRemove'](backlink, true)).toBe(false);
     });
   });
 });

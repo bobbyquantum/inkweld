@@ -59,15 +59,17 @@
         }
 
         <!-- Add relationship button in collapsed mode -->
-        <button
-          mat-icon-button
-          appTooltipAriaLabel
-          class="collapsed-icon-button add-btn"
-          (click)="openAddRelationshipDialog()"
-          [matTooltip]="'relationships.metaPanel.addRelationship' | transloco"
-          data-testid="collapsed-add-relationship-button">
-          <mat-icon>add_link</mat-icon>
-        </button>
+        @if (canWrite()) {
+          <button
+            mat-icon-button
+            appTooltipAriaLabel
+            class="collapsed-icon-button add-btn"
+            (click)="openAddRelationshipDialog()"
+            [matTooltip]="'relationships.metaPanel.addRelationship' | transloco"
+            data-testid="collapsed-add-relationship-button">
+            <mat-icon>add_link</mat-icon>
+          </button>
+        }
       </div>
     </div>
   }
@@ -94,18 +96,20 @@
 
       <div class="panel-content">
         <!-- Add Relationship Button - Always visible at top -->
-        <div class="panel-actions">
-          <button
-            mat-stroked-button
-            (click)="openAddRelationshipDialog()"
-            class="add-relationship-button"
-            data-testid="add-relationship-button">
-            <mat-icon>add</mat-icon>
-            <span>{{
-              'relationships.metaPanel.addRelationshipButton' | transloco
-            }}</span>
-          </button>
-        </div>
+        @if (canWrite()) {
+          <div class="panel-actions">
+            <button
+              mat-stroked-button
+              (click)="openAddRelationshipDialog()"
+              class="add-relationship-button"
+              data-testid="add-relationship-button">
+              <mat-icon>add</mat-icon>
+              <span>{{
+                'relationships.metaPanel.addRelationshipButton' | transloco
+              }}</span>
+            </button>
+          </div>
+        }
 
         <!-- ARIA Accordion for relationship groups -->
         <div
@@ -157,10 +161,7 @@
                         <button
                           type="button"
                           class="item-button"
-                          (click)="navigateToElement(rel, group.isIncoming)"
-                          (keydown.enter)="
-                            navigateToElement(rel, group.isIncoming)
-                          ">
+                          (click)="navigateToElement(rel, group.isIncoming)">
                           <mat-icon class="item-icon">{{
                             getElementIcon(
                               group.isIncoming
@@ -175,6 +176,14 @@
                                 : rel.targetElementId
                             )
                           }}</span>
+                          @if (rel.note) {
+                            <span
+                              class="item-note"
+                              [title]="rel.note"
+                              data-testid="relationship-note"
+                              >{{ rel.note }}</span
+                            >
+                          }
                         </button>
                         <button
                           [attr.aria-label]="'moreOptions' | transloco"
@@ -193,7 +202,7 @@
                               'relationships.metaPanel.goToElement' | transloco
                             }}</span>
                           </button>
-                          @if (!group.isIncoming) {
+                          @if (canRemove(rel, group.isIncoming)) {
                             <button
                               mat-menu-item
                               (click)="deleteRelationship(rel, $event)"

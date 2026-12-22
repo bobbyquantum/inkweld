@@ -3,6 +3,7 @@ import { forEachSequential } from '@inkweld/async';
 import {
   type CreateSnapshotRequest,
   type DocumentSnapshot,
+  type Project,
   SnapshotsService,
   type SnapshotWithContent,
 } from '@inkweld/index';
@@ -14,7 +15,7 @@ import {
   yjsMapToJson,
 } from '@utils/yjs-xml-serializer';
 import { firstValueFrom } from 'rxjs';
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 
 import { LoggerService } from '../core/logger.service';
 import {
@@ -83,6 +84,20 @@ export interface UnifiedSnapshot {
  * own schema copy (`schema` Yjs map) through snapshots and restores.
  */
 const ELEMENT_SCHEMA_SNAPSHOT_KEY = '__elementSchema';
+
+/**
+ * Reserved key that carries the element's identity (`identity` Yjs map: image,
+ * description and appearance) the same way.
+ */
+const ELEMENT_IDENTITY_SNAPSHOT_KEY = '__elementIdentity';
+
+/** Turn plain objects into nested Yjs maps, so their fields sync one by one. */
+function toYjsValue(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  return new Y.Map(
+    Object.entries(value).map(([key, entry]) => [key, toYjsValue(entry)])
+  );
+}
 
 @Injectable({
   providedIn: 'root',
@@ -567,9 +582,15 @@ export class UnifiedSnapshotService {
    * Deletes from local storage and server (if synced and online).
    *
    * @param snapshotId Snapshot ID
+   * @param project Project it belongs to; the open one unless the caller may
+   *   still be running after the user left it
    */
-  async deleteSnapshot(snapshotId: string): Promise<void> {
-    const project = this.projectState.project();
+  async deleteSnapshot(
+    snapshotId: string,
+    project:
+      | Pick<Project, 'username' | 'slug'>
+      | undefined = this.projectState.project()
+  ): Promise<void> {
     if (!project) {
       throw new Error('No active project');
     }
@@ -837,15 +858,18 @@ export class UnifiedSnapshotService {
 
   /**
    * Apply captured worldbuilding JSON to an element doc. The element's schema
-   * copy travels inside the data under a reserved key so older snapshots
-   * (without it) restore unchanged and the schema map is left alone.
+   * copy and identity travel inside the data under reserved keys, so older
+   * snapshots (without them) restore unchanged and those maps are left alone.
    */
   private applyWorldbuildingSnapshot(
     wbYdoc: Y.Doc,
     worldbuildingData: Record<string, unknown>
   ): void {
-    const { [ELEMENT_SCHEMA_SNAPSHOT_KEY]: schemaCopy, ...data } =
-      worldbuildingData;
+    const {
+      [ELEMENT_SCHEMA_SNAPSHOT_KEY]: schemaCopy,
+      [ELEMENT_IDENTITY_SNAPSHOT_KEY]: identity,
+      ...data
+    } = worldbuildingData;
     applyJsonToYjsMap(wbYdoc, wbYdoc.getMap<unknown>('worldbuilding'), data);
     if (schemaCopy && typeof schemaCopy === 'object') {
       const schemaMap = wbYdoc.getMap<unknown>('schema');
@@ -858,6 +882,19 @@ export class UnifiedSnapshotService {
           schemaCopy as Record<string, unknown>
         )) {
           schemaMap.set(key, value);
+        }
+      });
+    }
+    if (identity && typeof identity === 'object') {
+      const identityMap = wbYdoc.getMap<unknown>('identity');
+      wbYdoc.transact(() => {
+        for (const key of Array.from(identityMap.keys())) {
+          identityMap.delete(key);
+        }
+        for (const [key, value] of Object.entries(
+          identity as Record<string, unknown>
+        )) {
+          identityMap.set(key, toYjsValue(value));
         }
       });
     }
@@ -883,6 +920,10 @@ export class UnifiedSnapshotService {
     if (Object.keys(schemaCopy).length > 0) {
       worldbuildingData[ELEMENT_SCHEMA_SNAPSHOT_KEY] = schemaCopy;
     }
+    // Captured even when empty: restoring then clears what was added since.
+    worldbuildingData[ELEMENT_IDENTITY_SNAPSHOT_KEY] = yjsMapToJson(
+      wbYdoc.getMap<unknown>('identity')
+    );
 
     let xmlContent = '';
     let wordCount = 0;

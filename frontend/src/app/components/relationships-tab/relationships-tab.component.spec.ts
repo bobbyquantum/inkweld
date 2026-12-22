@@ -99,6 +99,7 @@ describe('RelationshipsTabComponent', () => {
     relationshipServiceMock = {
       allTypes: allTypesSignal,
       getAllTypes: vi.fn().mockReturnValue(mockTypes),
+      getAllRelationships: vi.fn().mockReturnValue([]),
       getTypeById: vi
         .fn()
         .mockImplementation((id: string) => mockTypes.find(t => t.id === id)),
@@ -327,6 +328,23 @@ describe('RelationshipsTabComponent', () => {
     expect(dialogGatewayMock.openConfirmationDialog).toHaveBeenCalled();
     expect(relationshipServiceMock.removeCustomType).toHaveBeenCalledWith(
       type.id
+    );
+  });
+
+  it('should say how many relationships a deletion hides', async () => {
+    component.loadRelationshipTypes();
+    const type = component.relationshipTypes()[0];
+    relationshipServiceMock.getAllRelationships = vi
+      .fn()
+      .mockReturnValue([
+        { relationshipTypeId: type.id },
+        { relationshipTypeId: 'something-else' },
+      ]);
+
+    await component.deleteType(type);
+
+    expect(dialogGatewayMock.openConfirmationDialog).toHaveBeenCalledWith(
+      expect.objectContaining({ details: [expect.stringContaining('1')] })
     );
   });
 

@@ -25,7 +25,14 @@
         [attr.placeholder]="'templates.editor.fieldKeyPlaceholder' | transloco"
         (input)="key.set($any($event.target).value)"
         data-testid="fc-key" />
-      @if (key().includes('.')) {
+      @if (keyTaken()) {
+        <mat-hint
+          class="fc-key-taken"
+          role="alert"
+          data-testid="fc-key-taken"
+          >{{ 'templates.editor.fieldKeyTaken' | transloco }}</mat-hint
+        >
+      } @else if (key().includes('.')) {
         <mat-hint>{{
           'templates.editor.fieldKeyNestedHint' | transloco
         }}</mat-hint>
@@ -267,7 +274,7 @@
     mat-flat-button
     color="primary"
     type="button"
-    [disabled]="!key().trim()"
+    [disabled]="!canSave()"
     (click)="onSave()"
     data-testid="fc-save">
     {{ 'templates.editor.saveChanges' | transloco }}

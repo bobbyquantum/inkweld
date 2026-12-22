@@ -295,6 +295,7 @@
   cursor: pointer;
   color: var(--sys-on-surface);
   text-align: left;
+  font: inherit;
   font-size: 14px;
   min-width: 0; // Allow text truncation
 
@@ -323,11 +324,26 @@
   white-space: nowrap;
 }
 
+.item-note {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sys-on-surface-variant);
+  font-size: 13px;
+}
+
 .menu-button {
   opacity: 0;
   transition: opacity 0.2s ease;
   flex-shrink: 0;
   margin-right: 4px;
+
+  // Nothing to hover with on a touch screen.
+  @media (hover: none) {
+    opacity: 1;
+  }
 
   &:hover,
   &:focus-visible {

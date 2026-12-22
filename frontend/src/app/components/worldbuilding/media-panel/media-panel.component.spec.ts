@@ -196,4 +196,19 @@ describe('MediaPanelComponent', () => {
       'img-1'
     );
   });
+
+  it('should only show the images without write access', async () => {
+    fixture.componentRef.setInput('canWrite', false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    for (const id of [
+      'tag-media-button',
+      'tag-more-media-button',
+      'remove-media-tag',
+    ]) {
+      expect(
+        fixture.nativeElement.querySelector(`[data-testid="${id}"]`)
+      ).toBeNull();
+    }
+  });
 });

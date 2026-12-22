@@ -32,6 +32,14 @@ import { GradientDesignerComponent } from '../gradient-designer/gradient-designe
 /** Options for the background type picker. */
 const BACKGROUND_TYPES: BackgroundType[] = ['color', 'gradient', 'image'];
 
+const SLOTS = ['value', 'light', 'dark'] as const;
+
+/**
+ * Where a new gradient background starts. The designer shows a random gradient
+ * for an empty value without applying it, so it always gets a real one.
+ */
+const STARTING_GRADIENT = 'linear-gradient(135deg, #6750a4 0%, #7d5260 100%)';
+
 /** The value slot being edited on a background setting. */
 export type BackgroundSlot = 'value' | 'light' | 'dark';
 
@@ -78,6 +86,8 @@ export class AppearanceEditorComponent {
   /** The appearance being edited. */
   value = input<ElementAppearance>({});
   disabled = input<boolean>(false);
+  /** What the appearance belongs to; backgrounds are only recalled within it. */
+  subject = input<string>('');
 
   /** Emits the edited appearance on every change. */
   readonly valueChange = output<ElementAppearance>();
@@ -95,6 +105,12 @@ export class AppearanceEditorComponent {
   readonly types = BACKGROUND_TYPES;
   readonly manualSlots: Array<'light' | 'dark'> = ['light', 'dark'];
 
+  /**
+   * Backgrounds set aside by switching a region off or to another type, so
+   * that switching back brings them back. Lasts as long as the editor is open.
+   */
+  private readonly setAside = new Map<string, BackgroundSetting>();
+
   /** Working copy of the appearance, synced from `value`. */
   protected readonly model = computed<ElementAppearance>(() => ({
     ...this.value(),
@@ -111,12 +127,46 @@ export class AppearanceEditorComponent {
     return stored ? { ...stored } : { type: 'color', mode: 'auto' };
   }
 
+  /**
+   * Switch a region to another type of background. A stored value only means
+   * something for the type it was made for (a gradient is not a colour), so
+   * the old values are set aside and the new type's own ones come back.
+   */
   protected setType(region: AppearanceRegion, type: BackgroundType): void {
-    this.patchSetting(region, { type });
+    const current = this.getSetting(region);
+    if (type === current.type) return;
+    this.setAside.set(this.recallKey(region, current.type), current);
+    const recalled = this.setAside.get(this.recallKey(region, type));
+    const starting = type === 'gradient' ? STARTING_GRADIENT : undefined;
+    this.patchSetting(
+      region,
+      this.fillSlots({
+        ...current,
+        type,
+        value: recalled?.value ?? (recalled ? undefined : starting),
+        light: recalled?.light,
+        dark: recalled?.dark,
+      })
+    );
   }
 
   protected setMode(region: AppearanceRegion, mode: BackgroundMode): void {
-    this.patchSetting(region, { mode });
+    this.patchSetting(
+      region,
+      this.fillSlots({ ...this.getSetting(region), mode })
+    );
+  }
+
+  /** Give the slots the mode shows a value, from the ones it doesn't show. */
+  private fillSlots(setting: BackgroundSetting): BackgroundSetting {
+    const { mode, value, light, dark } = setting;
+    return mode === 'manual'
+      ? { ...setting, light: light ?? value, dark: dark ?? value }
+      : { ...setting, value: value ?? light ?? dark };
+  }
+
+  private recallKey(region: AppearanceRegion, type: string): string {
+    return `${this.subject()}|${region}|${type}`;
   }
 
   protected setIntensity(
@@ -136,13 +186,18 @@ export class AppearanceEditorComponent {
 
   protected setEnabled(region: AppearanceRegion, enabled: boolean): void {
     const deletes: Record<string, true> = {};
+    const recallKey = this.recallKey(region, 'off');
     if (!enabled) {
       deletes[region] = true;
+      this.setAside.set(recallKey, this.getSetting(region));
     }
     this.emit(a => {
       const next = { ...a };
       if (enabled) {
-        next[region] = { type: 'color', mode: 'auto' };
+        next[region] = this.setAside.get(recallKey) ?? {
+          type: 'color',
+          mode: 'auto',
+        };
       } else {
         delete next[region];
       }
@@ -158,20 +213,6 @@ export class AppearanceEditorComponent {
     this.emit(a => {
       const current = a[region] ?? { type: 'color', mode: 'auto' };
       const merged: BackgroundSetting = { ...current, ...patch };
-      // A stored value only means anything for the type it was authored
-      // against: a `linear-gradient(...)` handed to the colour picker is not a
-      // colour, and a bare hex handed to the gradient designer is not a
-      // gradient. Carrying them across a type change left each picker
-      // displaying its own fallback for a value it could not read. Drop them
-      // instead, leaving the region exactly as a freshly enabled one.
-      if (patch.type !== undefined && patch.type !== current.type) {
-        for (const k of ['value', 'light', 'dark'] as const) {
-          if (current[k] !== undefined) {
-            deletes[`${region}.${k}`] = true;
-          }
-          merged[k] = undefined;
-        }
-      }
       const clean: BackgroundSetting = {
         type: merged.type,
         mode: merged.mode,
@@ -179,11 +220,11 @@ export class AppearanceEditorComponent {
       if (merged.intensity !== undefined) {
         clean.intensity = merged.intensity;
       }
-      for (const k of ['value', 'light', 'dark'] as const) {
+      for (const k of SLOTS) {
         const v = merged[k];
-        if (v !== undefined && v !== '') {
+        if (v) {
           clean[k] = v;
-        } else if (v === '') {
+        } else if (v === '' || current[k] !== undefined) {
           deletes[`${region}.${k}`] = true;
         }
       }
