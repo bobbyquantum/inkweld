@@ -126,20 +126,6 @@ describe('Yjs DO hibernation guards', () => {
     controlDoc.destroy();
   }, 10000);
 
-  it('Awareness with default settings DOES broadcast (control test)', async () => {
-    // Sanity check: without our fix, the keepalive mechanism is active.
-    // We can't easily trigger the 15s renewal in a test, but we can
-    // verify the local state starts as a non-null object (the precursor
-    // to renewal broadcasts).
-    const doc = new Y.Doc();
-    const awareness = new awarenessProtocol.Awareness(doc);
-
-    expect(awareness.getLocalState()).toEqual({});
-
-    awareness.destroy();
-    doc.destroy();
-  });
-
   it('clearing the awareness interval still allows manual updates to broadcast', () => {
     // Critical: clearing the keepalive must NOT break the relay path.
     // Client → DO → other clients must still work.

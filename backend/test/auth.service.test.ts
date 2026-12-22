@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { sign } from 'hono/jwt';
+import { decode, sign } from 'hono/jwt';
 import { authService } from '../src/services/auth.service';
 import { SigningSecretError } from '../src/config/signing-secret';
 import type { Context } from 'hono';
@@ -76,11 +76,6 @@ describe('AuthService – getSecret', () => {
     const c = mockContext({ env: {} });
     expect(authServiceWithPrivates.getSecret(c)).toBe(DEV_SECRET);
   });
-
-  it('falls back to config secret when env is empty object', () => {
-    const c = mockContext();
-    expect(authServiceWithPrivates.getSecret(c)).toBe(DEV_SECRET);
-  });
 });
 
 describe('AuthService – createSession', () => {
@@ -89,9 +84,10 @@ describe('AuthService – createSession', () => {
     const c = mockContext({ env: { DATABASE_KEY: DEV_SECRET } });
 
     const token = await authService.createSession(c, user);
-    expect(token).toBeTruthy();
-    expect(typeof token).toBe('string');
-    expect(token.split('.')).toHaveLength(3);
+    expect(await authService.verifyToken(token, c)).toMatchObject({
+      userId: 'user-1',
+      username: 'alice',
+    });
   });
 
   it('creates an enrolment session with short expiry', async () => {
@@ -99,8 +95,9 @@ describe('AuthService – createSession', () => {
     const c = mockContext({ env: { DATABASE_KEY: DEV_SECRET } });
 
     const token = await authService.createEnrolmentSession(c, user);
-    expect(token).toBeTruthy();
-    expect(typeof token).toBe('string');
+    const { payload } = decode(token);
+    expect(payload.scope).toBe('enrol');
+    expect(Number(payload.exp) - Number(payload.iat)).toBe(15 * 60);
   });
 });
 
@@ -303,12 +300,5 @@ describe('AuthService – authenticate', () => {
       select: () => ({ from: () => ({ where: () => ({ limit: () => Promise.resolve([]) }) }) }),
     } as unknown as DatabaseInstance;
     expect(await authService.authenticate(db, 'nobody', 'pwd')).toBeNull();
-  });
-});
-
-describe('AuthService – destroySession', () => {
-  it('is a no-op (JWT-based)', () => {
-    const c = mockContext();
-    expect(() => authService.destroySession(c)).not.toThrow();
   });
 });

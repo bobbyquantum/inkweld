@@ -95,8 +95,11 @@ describe('ProjectService – findByUserId', () => {
     await projectService.create(db, { slug: 'proj-a', title: 'A', userId: USER_ID });
     await projectService.create(db, { slug: 'proj-b', title: 'B', userId: USER_ID });
 
+    await db.update(projects).set({ updatedDate: 2000 }).where(eq(projects.slug, 'proj-a'));
+    await db.update(projects).set({ updatedDate: 1000 }).where(eq(projects.slug, 'proj-b'));
+
     const result = await projectService.findByUserId(db, USER_ID);
-    expect(result).toHaveLength(2);
+    expect(result.map((project) => project.slug)).toEqual(['proj-a', 'proj-b']);
   });
 });
 
@@ -148,6 +151,8 @@ describe('ProjectService – update', () => {
       title: 'Cover Test',
       userId: USER_ID,
     });
+    await projectService.update(db, created.id, { coverImage: 'cover.jpg' });
+    expect((await projectService.findById(db, created.id))?.coverImage).toBe('cover.jpg');
     await projectService.update(db, created.id, { coverImage: null });
     const updated = await projectService.findById(db, created.id);
     expect(updated?.coverImage).toBeNull();
@@ -242,8 +247,11 @@ describe('ProjectService – tombstone operations', () => {
   it('createTombstone replaces existing tombstone for same slug', async () => {
     await projectService.createTombstone(db, USER_ID, 'replaced-slug');
     await projectService.createTombstone(db, USER_ID, 'replaced-slug');
-    const tombstone = await projectService.findTombstone(db, USERNAME, 'replaced-slug');
-    expect(tombstone).toBeDefined();
+    const rows = await db
+      .select()
+      .from(projectTombstones)
+      .where(eq(projectTombstones.slug, 'replaced-slug'));
+    expect(rows).toHaveLength(1);
   });
 
   it('removeTombstone removes existing tombstone', async () => {
@@ -297,12 +305,14 @@ describe('ProjectService – findTombstonesByProjectKeys', () => {
   });
 
   it('excludes non-deleted projects', async () => {
+    await projectService.create(db, { slug: 'existing', title: 'Existing', userId: USER_ID });
+    await projectService.createTombstone(db, USER_ID, 'deleted');
     const result = await projectService.findTombstonesByProjectKeys(
       db,
       [`${USERNAME}/existing`, `${USERNAME}/deleted`],
       USER_ID
     );
-    expect(result).toHaveLength(0);
+    expect(result.map((tombstone) => tombstone.slug)).toEqual(['deleted']);
   });
 });
 

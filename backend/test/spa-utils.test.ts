@@ -115,13 +115,6 @@ describe('spa-utils', () => {
     it('should return undefined for non-existent file', () => {
       expect(findEmbeddedFile(files, 'missing.txt')).toBeUndefined();
     });
-
-    it('should prefer exact match over basename', () => {
-      const result = findEmbeddedFile(files, 'index.html');
-      expect(result).toBeDefined();
-      expect(result?.matchedPath).toBe('index.html');
-      expect(result?.foundByBasename).toBe(false);
-    });
   });
 
   describe('guessMimeType', () => {

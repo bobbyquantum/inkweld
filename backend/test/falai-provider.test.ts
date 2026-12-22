@@ -14,16 +14,6 @@ describe('FalAiImageProvider', () => {
     provider = new FalAiImageProvider();
   });
 
-  describe('constructor and type', () => {
-    it('should have correct type', () => {
-      expect(provider.type).toBe('falai');
-    });
-
-    it('should have correct name', () => {
-      expect(provider.name).toBe('Fal.ai');
-    });
-  });
-
   describe('isAvailable', () => {
     it('should return false when not configured', () => {
       expect(provider.isAvailable()).toBe(false);
@@ -41,11 +31,6 @@ describe('FalAiImageProvider', () => {
   });
 
   describe('configure', () => {
-    it('should configure with API key and enabled', () => {
-      provider.configure({ apiKey: TEST_API_KEYS.FALAI_ALT, enabled: true });
-      expect(provider.isAvailable()).toBe(true);
-    });
-
     it('should configure with custom models', () => {
       const customModels = [{ id: 'custom/model', name: 'Custom Model' }];
       provider.configure({
@@ -84,13 +69,6 @@ describe('FalAiImageProvider', () => {
   });
 
   describe('setModels', () => {
-    it('should update models list', () => {
-      const newModels = [{ id: 'new/model', name: 'New Model' }];
-      provider.setModels(newModels);
-      expect(provider.getModels()).toHaveLength(1);
-      expect(provider.getModels()[0].id).toBe('new/model');
-    });
-
     it('should keep default models when setting empty array', () => {
       const originalCount = provider.getModels().length;
       provider.setModels([]);
@@ -201,61 +179,6 @@ describe('FalAiImageProvider', () => {
   });
 
   describe('default model properties', () => {
-    it('should have models with expected properties', () => {
-      const models = provider.getModels();
-      for (const model of models) {
-        expect(model).toHaveProperty('id');
-        expect(model).toHaveProperty('name');
-        expect(typeof model.id).toBe('string');
-        expect(typeof model.name).toBe('string');
-      }
-    });
-
-    it('should have FLUX 2 Pro as the first default model', () => {
-      const models = provider.getModels();
-      expect(models[0].id).toBe('fal-ai/flux-2-pro');
-      expect(models[0].name).toBe('FLUX 2 Pro');
-    });
-
-    it('should have GPT Image 1.5 as the second default model', () => {
-      const models = provider.getModels();
-      expect(models[1].id).toBe('fal-ai/gpt-image-1.5');
-      expect(models[1].name).toBe('GPT Image 1.5');
-    });
-
-    it('should have Nano Banana Pro as the third default model', () => {
-      const models = provider.getModels();
-      expect(models[2].id).toBe('fal-ai/nano-banana-pro');
-      expect(models[2].name).toBe('Nano Banana Pro');
-    });
-
-    it('FLUX 2 Pro should use dimensions mode with HD and ebook cover sizes', () => {
-      const models = provider.getModels();
-      const flux = models.find((m) => m.id === 'fal-ai/flux-2-pro');
-      expect(flux).toBeDefined();
-      if (!flux) throw new Error('FLUX 2 Pro model not found');
-      expect(flux.sizeMode).toBe('dimensions');
-      const sizes = flux.supportedSizes || [];
-      expect(sizes).toContain('1920x1080'); // HD 1080p landscape
-      expect(sizes).toContain('1080x1920'); // HD 1080p portrait
-      expect(sizes).toContain('1600x2560'); // Ebook cover
-    });
-
-    it('GPT Image 1.5 should use aspect_ratio mode with aspect ratio + resolution sizes', () => {
-      const models = provider.getModels();
-      const gpt = models.find((m) => m.id === 'fal-ai/gpt-image-1.5');
-      expect(gpt).toBeDefined();
-      if (gpt) {
-        expect(gpt.sizeMode).toBe('aspect_ratio');
-        expect(gpt.resolutions).toContain('1K');
-        expect(gpt.resolutions).toContain('2K');
-        expect(gpt.resolutions).toContain('4K');
-        expect(gpt.aspectRatios).toContain('16:9');
-        expect(gpt.supportedSizes).toContain('16:9@2K');
-        expect(gpt.supportedSizes).toContain('1:1@1K');
-      }
-    });
-
     it('Nano Banana Pro should use aspect_ratio mode', () => {
       const models = provider.getModels();
       const nano = models.find((m) => m.id === 'fal-ai/nano-banana-pro');

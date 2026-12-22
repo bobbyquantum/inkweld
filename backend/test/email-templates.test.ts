@@ -8,17 +8,6 @@ import {
 
 describe('Email Templates', () => {
   describe('welcomeEmail', () => {
-    it('should return subject, html, and text', () => {
-      const result = welcomeEmail({
-        userName: 'Alice',
-        loginUrl: 'https://ink.example.com',
-      });
-
-      expect(result.subject).toBe('Welcome to Inkweld!');
-      expect(typeof result.html).toBe('string');
-      expect(typeof result.text).toBe('string');
-    });
-
     it('should include user name in body', () => {
       const result = welcomeEmail({
         userName: 'Bob',
@@ -51,17 +40,6 @@ describe('Email Templates', () => {
   });
 
   describe('awaitingApprovalEmail', () => {
-    it('should return subject, html, and text', () => {
-      const result = awaitingApprovalEmail({
-        userName: 'Charlie',
-        instanceUrl: 'https://ink.example.com',
-      });
-
-      expect(result.subject).toContain('Awaiting Approval');
-      expect(typeof result.html).toBe('string');
-      expect(typeof result.text).toBe('string');
-    });
-
     it('should mention approval in body', () => {
       const result = awaitingApprovalEmail({
         userName: 'Charlie',
@@ -84,18 +62,6 @@ describe('Email Templates', () => {
   });
 
   describe('passwordResetRequestEmail', () => {
-    it('should return subject, html, and text', () => {
-      const result = passwordResetRequestEmail({
-        userName: 'Eve',
-        resetUrl: 'https://ink.example.com/reset-password?token=abc123',
-        expiresInMinutes: 60,
-      });
-
-      expect(result.subject).toBeTruthy();
-      expect(typeof result.html).toBe('string');
-      expect(typeof result.text).toBe('string');
-    });
-
     it('should include reset URL in body', () => {
       const resetUrl = 'https://ink.example.com/reset-password?token=abc123';
       const result = passwordResetRequestEmail({
@@ -121,17 +87,6 @@ describe('Email Templates', () => {
   });
 
   describe('passwordResetConfirmEmail', () => {
-    it('should return subject, html, and text', () => {
-      const result = passwordResetConfirmEmail({
-        userName: 'Frank',
-        loginUrl: 'https://ink.example.com',
-      });
-
-      expect(result.subject).toBeTruthy();
-      expect(typeof result.html).toBe('string');
-      expect(typeof result.text).toBe('string');
-    });
-
     it('should confirm password was changed', () => {
       const result = passwordResetConfirmEmail({
         userName: 'Frank',

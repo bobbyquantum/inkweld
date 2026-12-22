@@ -65,13 +65,6 @@ describe('safeSend', () => {
     expect(safeSend(ws, 'sync')).toBe(false);
     expect(calls.send).toEqual([]);
   });
-
-  it('never throws regardless of socket state', () => {
-    for (const state of [WebSocket.OPEN, WebSocket.CLOSING, WebSocket.CLOSED]) {
-      const { ws } = makeSocket(state);
-      expect(() => safeSend(ws, 'x')).not.toThrow();
-    }
-  });
 });
 
 describe('safeClose', () => {

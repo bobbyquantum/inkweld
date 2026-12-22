@@ -109,17 +109,13 @@ describe('Share Routes', () => {
     expect(loggedIn).toBe(true);
 
     // Write file content directly to storage via the storage service
-    try {
-      const storage = getStorageService();
-      await storage.saveProjectFile(
-        'shareroutes-user',
-        'share-test-project',
-        `published/${fileId}`,
-        Buffer.from('fake epub content')
-      );
-    } catch {
-      // Storage may not be available in all test environments
-    }
+    const storage = getStorageService();
+    await storage.saveProjectFile(
+      'shareroutes-user',
+      'share-test-project',
+      `published/${fileId}`,
+      Buffer.from('fake epub content')
+    );
   });
 
   afterAll(async () => {
@@ -421,14 +417,11 @@ describe('Share Routes', () => {
     });
 
     it('should work without authentication (public route)', async () => {
-      // Even without auth, the route should process the request
       const response = await fetch(`${baseUrl}/api/v1/share/${shareToken}`);
-      // Should be 200 (file found) or 404 (if storage file wasn't written)
-      expect([200, 404]).toContain(response.status);
-      if (response.status === 200) {
-        expect(response.headers.get('content-disposition')).toContain('test-story.epub');
-        expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow');
-      }
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-disposition')).toContain('test-story.epub');
+      expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+      expect(await response.text()).toBe('fake epub content');
     });
   });
 
@@ -459,12 +452,6 @@ describe('Share Routes', () => {
       expect(data.title).toBe('Test Story');
       expect(data.author).toBe('Test Author');
       expect(data.createdAt).toBeDefined();
-    });
-
-    it('should work without authentication (public route)', async () => {
-      // No auth headers - this should still work
-      const response = await fetch(`${baseUrl}/api/v1/share/${shareToken}/info`);
-      expect(response.status).toBe(200);
     });
 
     it('keeps "Anyone with link" files out of search engines', async () => {

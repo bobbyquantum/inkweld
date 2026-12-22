@@ -9,16 +9,6 @@ describe('OpenRouterImageProvider', () => {
     provider = new OpenRouterImageProvider();
   });
 
-  describe('constructor and type', () => {
-    it('should have correct type', () => {
-      expect(provider.type).toBe('openrouter');
-    });
-
-    it('should have correct name', () => {
-      expect(provider.name).toBe('OpenRouter');
-    });
-  });
-
   describe('isAvailable', () => {
     it('should return false when not configured', () => {
       expect(provider.isAvailable()).toBe(false);
@@ -41,11 +31,6 @@ describe('OpenRouterImageProvider', () => {
   });
 
   describe('configure', () => {
-    it('should configure with API key and enabled', () => {
-      provider.configure({ apiKey: TEST_API_KEYS.GENERIC, enabled: true });
-      expect(provider.isAvailable()).toBe(true);
-    });
-
     it('should configure with custom models', () => {
       const customModels = [{ id: 'openrouter/flux', name: 'FLUX' }];
       provider.configure({
@@ -61,12 +46,6 @@ describe('OpenRouterImageProvider', () => {
     it('should keep empty models when configuring without models', () => {
       provider.configure({ apiKey: TEST_API_KEYS.GENERIC, enabled: true });
       // OpenRouter starts with no default models
-      expect(provider.getModels()).toEqual([]);
-    });
-  });
-
-  describe('getModels', () => {
-    it('should return empty array by default (no built-in defaults)', () => {
       expect(provider.getModels()).toEqual([]);
     });
   });

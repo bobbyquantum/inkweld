@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, spyOn } from 'bun:test';
 import { drizzle, type BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
 import { Database as BunDatabase } from 'bun:sqlite';
 import { join } from 'node:path';
+import nodemailer from 'nodemailer';
 import * as schema from '../src/db/schema';
 import { configService } from '../src/services/config.service';
 import { emailService } from '../src/services/email.service';
@@ -13,9 +14,8 @@ let sqlite: BunDatabase;
 /**
  * Integration tests for email.service.ts port validation.
  *
- * These exercise the actual getTransporter() code path (lines 71-73)
- * by calling sendEmail() with various EMAIL_PORT config values.
- * Sending will fail (no real SMTP), but the port parsing still runs.
+ * These exercise the actual getTransporter() code path by calling
+ * sendEmail() with various EMAIL_PORT config values and a fake transport.
  */
 
 beforeAll(async () => {
@@ -41,51 +41,31 @@ afterEach(() => {
 });
 
 describe('EmailService port validation (integration)', () => {
-  it('should create transporter with valid port', async () => {
-    await configService.set(db, 'EMAIL_PORT', '2525');
+  it.each([
+    ['2525', 2525],
+    ['1', 1],
+    ['65535', 65535],
+    ['not-a-number', 587],
+    ['0', 587],
+    ['-25', 587],
+    ['65536', 587],
+  ])('connects with port setting %s on port %d', async (setting, port) => {
+    await configService.set(db, 'EMAIL_PORT', setting);
+    const createTransport = spyOn(nodemailer, 'createTransport').mockReturnValue({
+      sendMail: async () => ({}),
+    } as never);
+    try {
+      const result = await emailService.sendEmail(db, {
+        to: 'user@example.com',
+        subject: 'Test',
+        html: '<p>Test</p>',
+        text: 'Test',
+      });
 
-    // sendEmail will fail on actual sending but exercises getTransporter()
-    const result = await emailService.sendEmail(db, {
-      to: 'user@example.com',
-      subject: 'Test',
-      html: '<p>Test</p>',
-      text: 'Test',
-    });
-
-    // Transport creation succeeded (sendMail failed due to no SMTP server)
-    expect(result.success).toBe(false);
-    expect(result.error).toBeDefined();
-    // The error should be about connection, not port parsing
-    expect(result.error).not.toContain('port');
-  });
-
-  it('should fall back to port 587 for invalid port string', async () => {
-    await configService.set(db, 'EMAIL_PORT', 'not-a-number');
-
-    const result = await emailService.sendEmail(db, {
-      to: 'user@example.com',
-      subject: 'Test',
-      html: '<p>Test</p>',
-      text: 'Test',
-    });
-
-    // Exercises: Number.parseInt('not-a-number', 10) → NaN → fallback to 587
-    expect(result.success).toBe(false);
-    expect(result.error).toBeDefined();
-  });
-
-  it('should fall back to port 587 for out-of-range port', async () => {
-    await configService.set(db, 'EMAIL_PORT', '99999');
-
-    const result = await emailService.sendEmail(db, {
-      to: 'user@example.com',
-      subject: 'Test',
-      html: '<p>Test</p>',
-      text: 'Test',
-    });
-
-    // Exercises: parsedPort > 65535 → fallback to 587
-    expect(result.success).toBe(false);
-    expect(result.error).toBeDefined();
+      expect(result.success).toBe(true);
+      expect(createTransport.mock.lastCall?.[0]).toMatchObject({ host: 'localhost', port });
+    } finally {
+      createTransport.mockRestore();
+    }
   });
 });
