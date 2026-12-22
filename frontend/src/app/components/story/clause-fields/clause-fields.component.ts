@@ -96,7 +96,8 @@ export class ClauseFieldsComponent {
     effect(() => {
       const value = this.value() ?? '';
       untracked(() => {
-        if (value === this.source()) return;
+        // What was sent is trimmed; keep the space the writer has typed.
+        if (value === this.source().trim()) return;
         this.source.set(value);
         this.naming.set(null);
       });
@@ -157,8 +158,11 @@ export class ClauseFieldsComponent {
     this.write((this.clauses() ?? []).filter((_, i) => i !== index));
   }
 
-  protected pickVariable(index: number, name: string): void {
+  protected pickVariable(index: number, select: HTMLSelectElement): void {
+    const name = select.value;
     if (name === NEW_VARIABLE) {
+      // The row keeps its variable until there is a new one.
+      select.value = this.clauses()?.[index]?.name ?? '';
       this.startNaming(index);
       return;
     }

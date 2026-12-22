@@ -25,7 +25,7 @@
     <div class="clause-row" data-testid="clause-row">
       <select
         [attr.aria-label]="'editor.story.fields.variable' | transloco"
-        (change)="pickVariable(i, $any($event.target).value)"
+        (change)="pickVariable(i, $any($event.target))"
         data-testid="clause-variable">
         @if (row.unknown) {
           <option [value]="row.clause.name" selected>

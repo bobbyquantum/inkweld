@@ -30,6 +30,7 @@ describe('condition rows', () => {
     const source = 'charm >= 3 and met and not rude and name != "x"';
     expect(writeConditionClauses(readConditionClauses(source)!)).toBe(source);
     expect(writeConditionClauses([{ name: 'met', op: '!=', value: true }])).toBe('not met');
+    expect(readConditionClauses('met != true')).toEqual([{ name: 'met', op: '==', value: false }]);
   });
 });
 

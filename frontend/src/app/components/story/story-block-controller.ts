@@ -60,6 +60,14 @@ export class StoryBlockController {
   private readonly version = signal(0);
   private readonly anchor = signal<DOMRect | null>(null);
 
+  /** The other chapters, the same list until one is added, moved or removed. */
+  private readonly otherChapterIds = computed(
+    () => this.story.otherChapters().map(({ id }) => id),
+    {
+      equal: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
+    }
+  );
+
   readonly open = computed<OpenStoryBlock | null>(() => {
     this.version();
     const view = this.view();
@@ -83,13 +91,12 @@ export class StoryBlockController {
     effect(() => {
       const view = this.view();
       const id = this.elementId();
-      const chapters = this.story.novel()?.config.chapters ?? [];
+      const chapters = this.otherChapterIds();
       if (!view || !id) return;
-      void this.build
-        .readPassages(chapters.filter(chapter => chapter !== id))
-        .then(passages => {
-          if (this.elementId() === id) this.story.passages.set(passages);
-        });
+      // Reading looks at the project's elements, which change all the time.
+      void untracked(() => this.build.readPassages(chapters)).then(passages => {
+        if (this.elementId() === id) this.story.passages.set(passages);
+      });
     });
 
     // Blocks name variables and other chapters: draw them again when those
@@ -145,8 +152,10 @@ export class StoryBlockController {
     this.anchor.set(null);
     const view = this.view();
     if (!view) return;
-    setEditingStoryBlock(view, null);
+    // A field that loses the focus applies what was typed in it, so the block
+    // has to be known until then.
     view.focus();
+    setEditingStoryBlock(view, null);
   }
 
   setAttrs(attrs: Record<string, string | null>): void {

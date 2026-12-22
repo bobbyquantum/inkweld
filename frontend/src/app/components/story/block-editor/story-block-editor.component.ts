@@ -157,9 +157,16 @@ export class StoryBlockEditorComponent implements AfterViewInit {
   );
 
   ngAfterViewInit(): void {
-    this.host.nativeElement
-      .querySelector<HTMLElement>('select, input, textarea, button')
-      ?.focus({ preventScroll: true });
+    // The first field, or Close when there is none; never Delete.
+    const { nativeElement } = this.host;
+    const first =
+      nativeElement
+        .querySelector('.block-editor__body')
+        ?.querySelector<HTMLElement>('select, input, textarea, button') ??
+      nativeElement.querySelector<HTMLElement>(
+        '[data-testid="story-block-close"]'
+      );
+    first?.focus({ preventScroll: true });
   }
 
   protected set(name: string, value: string | null): void {
