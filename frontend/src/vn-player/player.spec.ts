@@ -57,6 +57,25 @@ afterEach(() => {
   }
 });
 
+/**
+ * Puts the test in charge of the clock the player uses. Intervals stay real:
+ * jsdom starts one when a focused element is removed, and on a fake clock it
+ * would never end, leaving every later spec in the worker without animation
+ * frames.
+ */
+function fakeTime(): void {
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
+  });
+}
+
 /** Storage of a reader who wants words at once, unless told otherwise. */
 function reader(settings: Record<string, string> = {}) {
   return memoryStorage({
@@ -216,7 +235,7 @@ describe('asking the reader', () => {
 
 describe('typing', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
+    fakeTime();
   });
 
   const { story } = novel({
@@ -408,7 +427,7 @@ describe('choices', () => {
   });
 
   it('are finished typing by a number that picks one', () => {
-    vi.useFakeTimers();
+    fakeTime();
     begin(story, { storage: null });
     next();
     expect(press('ArrowDown')).toBe(false);
@@ -419,7 +438,7 @@ describe('choices', () => {
 
 describe('what the reader is told', () => {
   it('shows changes of shown variables for a while', () => {
-    vi.useFakeTimers();
+    fakeTime();
     const { story } = novel(
       {
         a: [
@@ -592,7 +611,7 @@ describe('the stage', () => {
   });
 
   it('changes the backdrop, letting the old one fade out', () => {
-    vi.useFakeTimers();
+    fakeTime();
     begin({ ...story, cover: 'cover.png' });
     next();
     const backdrops = () =>
@@ -679,7 +698,7 @@ describe('the scrolling view', () => {
   });
 
   it('types only the newest line', () => {
-    vi.useFakeTimers();
+    fakeTime();
     begin(story, { storage: null });
     next();
     next();
@@ -798,7 +817,7 @@ describe('autoplay', () => {
   const LONG = 60_000;
 
   beforeEach(() => {
-    vi.useFakeTimers();
+    fakeTime();
   });
 
   function setAutoplay(value: 'on' | 'off'): void {
