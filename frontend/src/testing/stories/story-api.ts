@@ -45,9 +45,12 @@ export const STORY_ROUTES = new InjectionToken<StoryRoutes[]>('STORY_ROUTES', {
   factory: () => [],
 });
 
+/** Address of the mocked server. Nothing is ever sent to it. */
+export const STORY_SERVER_URL = 'https://inkweld.example';
+
 /** True for requests that would go to an Inkweld server. */
-function isApiPath(url: URL): boolean {
-  return url.pathname.includes('/api/');
+function isServerRequest(url: URL): boolean {
+  return url.origin === STORY_SERVER_URL || url.pathname.includes('/api/');
 }
 
 function routeMatches(route: string, method: string, path: string): boolean {
@@ -87,7 +90,7 @@ export function answerStoryRequest(
 }
 
 /**
- * Answers API requests from the story's {@link STORY_ROUTES}, so no story
+ * Answers server requests from the story's {@link STORY_ROUTES}, so no story
  * needs a backend. Static assets (icons, project templates) still load.
  */
 @Injectable()
@@ -97,7 +100,7 @@ export class StoryHttpBackend implements HttpBackend {
 
   handle(request: HttpRequest<unknown>): Observable<HttpEvent<unknown>> {
     const url = new URL(request.urlWithParams, document.baseURI);
-    if (!isApiPath(url)) return this.assets.handle(request);
+    if (!isServerRequest(url)) return this.assets.handle(request);
 
     const answer = answerStoryRequest(this.tables, {
       method: request.method,
@@ -127,7 +130,7 @@ export function mockApiFetch(tables: readonly StoryRoutes[]): () => void {
   const storyFetch: typeof fetch = (input, init) => {
     const request = input instanceof Request ? input : null;
     const url = new URL(request?.url ?? String(input), document.baseURI);
-    if (!isApiPath(url)) return realFetch(input, init);
+    if (!isServerRequest(url)) return realFetch(input, init);
     const answer = answerStoryRequest(tables, {
       method: (init?.method ?? request?.method ?? 'GET').toUpperCase(),
       url,

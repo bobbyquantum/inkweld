@@ -1,18 +1,12 @@
 import {
-  OAuthService,
   type PasskeyListResponse,
   type PublicOAuthSession,
 } from '@inkweld/index';
-import {
-  applicationConfig,
-  type Meta,
-  type StoryObj,
-} from '@storybook/angular-vite';
-import { of } from 'rxjs';
+import { type Meta, type StoryObj } from '@storybook/angular-vite';
 
 import { API_PENDING } from '../../../testing/stories/story-api';
 import {
-  provideStoryApp,
+  storyApp,
   type StoryAppOptions,
 } from '../../../testing/stories/story-app';
 import { AccountSettingsComponent } from './account-settings.component';
@@ -65,19 +59,15 @@ const SESSIONS: PublicOAuthSession[] = [
   },
 ];
 
-/** The sessions endpoint is outside `/api/`, so the story answers it here. */
+/** The page of an account that has connected these apps. */
 const accountPage = (
   sessions: PublicOAuthSession[],
-  options: StoryAppOptions
+  { api, ...options }: StoryAppOptions
 ) =>
-  applicationConfig({
-    providers: [
-      ...provideStoryApp({ mode: 'server', ...options }),
-      {
-        provide: OAuthService,
-        useValue: { listOAuthSessions: () => of(sessions) },
-      },
-    ],
+  storyApp({
+    mode: 'server',
+    ...options,
+    api: { 'GET /oauth/sessions': sessions, ...api },
   });
 
 const meta: Meta<AccountSettingsComponent> = {

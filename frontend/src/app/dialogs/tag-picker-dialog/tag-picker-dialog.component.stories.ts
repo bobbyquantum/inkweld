@@ -2,10 +2,7 @@ import { ElementType } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, screen, userEvent } from 'storybook/test';
 
-import {
-  storyApp,
-  type StoryProject,
-} from '../../../testing/stories/story-app';
+import { type StoryProject } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
 import {
   TagPickerDialogComponent,
@@ -27,14 +24,14 @@ function tagPicker(
   },
   project: StoryProject = 'worldbuilding-demo'
 ): Story {
-  const story = dialogStory(TagPickerDialogComponent, {
-    data,
-    width: '500px',
-  });
-  return {
-    ...story,
-    decorators: [story.decorators ?? [], storyApp({ project })].flat(),
-  };
+  return dialogStory(
+    TagPickerDialogComponent,
+    {
+      data,
+      width: '500px',
+    },
+    { project }
+  );
 }
 
 /** The project's tags first, then every element. */

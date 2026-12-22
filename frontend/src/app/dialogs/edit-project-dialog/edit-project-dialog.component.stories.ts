@@ -1,10 +1,5 @@
-import { DestroyRef, inject } from '@angular/core';
+import { inject } from '@angular/core';
 import { type Project } from '@inkweld/index';
-import {
-  AI_PREFERENCE_KEY,
-  AI_PREFERENCE_UNSYNCED_KEY,
-  SettingsService,
-} from '@services/core/settings.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, screen, userEvent } from 'storybook/test';
@@ -13,7 +8,6 @@ import { apiError } from '../../../testing/stories/story-api';
 import {
   STORY_PROJECT_SLUG,
   STORY_USER,
-  storyApp,
   type StoryAppOptions,
 } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
@@ -25,15 +19,6 @@ const meta: Meta = {
 
 export default meta;
 type Story = StoryObj;
-
-/** Choose Allow AI. The choice is the whole browser's, so take it back after. */
-function allowAi(): void {
-  inject(SettingsService).setAiAllowed(true);
-  inject(DestroyRef).onDestroy(() => {
-    localStorage.removeItem(AI_PREFERENCE_KEY);
-    localStorage.removeItem(AI_PREFERENCE_UNSYNCED_KEY);
-  });
-}
 
 /** A picture from the author's disk: a portrait of the demo world. */
 async function portrait(): Promise<File> {
@@ -58,16 +43,16 @@ const PROJECT: Project = {
 
 /** The dialog in a profile set up by `app`. */
 function editProject(app: StoryAppOptions): Story {
-  const story = dialogStory(EditProjectDialogComponent, {
-    data: PROJECT,
-    disableClose: true,
-    width: '600px',
-    maxWidth: '100vw',
-  });
-  return {
-    ...story,
-    decorators: [story.decorators ?? [], storyApp(app)].flat(),
-  };
+  return dialogStory(
+    EditProjectDialogComponent,
+    {
+      data: PROJECT,
+      disableClose: true,
+      width: '600px',
+      maxWidth: '100vw',
+    },
+    app
+  );
 }
 
 const withCover = editProject({
@@ -142,7 +127,7 @@ export const CropCover: Story = {
 export const WithImageGeneration: Story = editProject({
   mode: 'server',
   api: { 'GET /api/v1/projects/*/*/cover': apiError(404) },
-  setup: allowAi,
+  aiAllowed: true,
 });
 
 /** On a phone, where the cover moves above the form. */

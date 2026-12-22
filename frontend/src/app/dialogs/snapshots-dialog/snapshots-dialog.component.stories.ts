@@ -6,7 +6,6 @@ import { expect, screen, userEvent } from 'storybook/test';
 import {
   STORY_PROJECT_SLUG,
   STORY_USER,
-  storyApp,
   type StoryAppOptions,
 } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
@@ -30,15 +29,15 @@ function snapshotsDialog(app: StoryAppOptions): Story {
     documentId: DOCUMENT_ID,
     currentWordCount: 2418,
   };
-  const story = dialogStory(SnapshotsDialogComponent, {
-    data,
-    width: '550px',
-    autoFocus: false,
-  });
-  return {
-    ...story,
-    decorators: [story.decorators ?? [], storyApp(app)].flat(),
-  };
+  return dialogStory(
+    SnapshotsDialogComponent,
+    {
+      data,
+      width: '550px',
+      autoFocus: false,
+    },
+    app
+  );
 }
 
 /** Three versions of a chapter, made on different days. */

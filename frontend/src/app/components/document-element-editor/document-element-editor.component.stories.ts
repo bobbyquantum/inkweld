@@ -16,7 +16,7 @@ const documentId = (elementId: string) =>
 const waitForText =
   (text: RegExp): Story['play'] =>
   async ({ canvas }) => {
-    const [found] = await canvas.findAllByText(text, {}, { timeout: 10_000 });
+    const [found] = await canvas.findAllByText(text);
     await expect(found).toBeVisible();
   };
 

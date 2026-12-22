@@ -1,7 +1,5 @@
-import { inject } from '@angular/core';
 import { type SystemFeatures } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { ThemeService } from '@themes/theme.service';
 import { expect, screen, userEvent, waitFor } from 'storybook/test';
 
 import {
@@ -9,7 +7,6 @@ import {
   apiError,
   type StoryRoutes,
 } from '../../../testing/stories/story-api';
-import { storyApp } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
 import { LoginDialogComponent } from './login-dialog.component';
 
@@ -20,35 +17,24 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-/** The app registers its logo icons with the theme; keep the story's theme. */
-function registerIcons(): void {
-  const { className } = document.body;
-  inject(ThemeService).initTheme();
-  document.body.className = className;
-}
-
 /** Signed out, on a server with these `features` and answers. */
 function login(
   features: Partial<SystemFeatures> = {},
   api: StoryRoutes = {}
 ): Story {
-  const story = dialogStory(LoginDialogComponent, {
-    autoFocus: true,
-    panelClass: 'login-dialog-panel',
-  });
-  return {
-    ...story,
-    decorators: [
-      story.decorators ?? [],
-      storyApp({
-        mode: 'server',
-        user: null,
-        features,
-        api: { 'GET /api/v1/auth/providers': { providers: {} }, ...api },
-        setup: registerIcons,
-      }),
-    ].flat(),
-  };
+  return dialogStory(
+    LoginDialogComponent,
+    {
+      autoFocus: true,
+      panelClass: 'login-dialog-panel',
+    },
+    {
+      mode: 'server',
+      user: null,
+      features,
+      api: { 'GET /api/v1/auth/providers': { providers: {} }, ...api },
+    }
+  );
 }
 
 /** A password, or a passkey if the author set one up. */

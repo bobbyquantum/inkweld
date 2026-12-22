@@ -1,9 +1,6 @@
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 
-import {
-  storyApp,
-  type StoryAppOptions,
-} from '../../../testing/stories/story-app';
+import { type StoryAppOptions } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
 import {
   type SettingsCategory,
@@ -22,17 +19,17 @@ function settingsDialog(
   selectedCategory: SettingsCategory,
   app: StoryAppOptions = {}
 ): Story {
-  const story = dialogStory(UserSettingsDialogComponent, {
-    data: { selectedCategory },
-    width: '1000px',
-    maxWidth: '90vw',
-    maxHeight: '90vh',
-    panelClass: 'user-settings-dialog-panel',
-  });
-  return {
-    ...story,
-    decorators: [story.decorators ?? [], storyApp(app)].flat(),
-  };
+  return dialogStory(
+    UserSettingsDialogComponent,
+    {
+      data: { selectedCategory },
+      width: '1000px',
+      maxWidth: '90vw',
+      maxHeight: '90vh',
+      panelClass: 'user-settings-dialog-panel',
+    },
+    app
+  );
 }
 
 /** On a server, where the account tab is longest. */

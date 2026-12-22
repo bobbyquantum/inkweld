@@ -1,18 +1,12 @@
 import {
   type AuthorizationInfo,
   type AuthorizationInfoProjectsInner,
-  type ConsentResponse,
-  OAuthService,
 } from '@inkweld/index';
-import {
-  applicationConfig,
-  type Meta,
-  type StoryObj,
-} from '@storybook/angular-vite';
-import { NEVER, type Observable, of, throwError } from 'rxjs';
+import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, userEvent, within } from 'storybook/test';
 
-import { provideStoryApp } from '../../../testing/stories/story-app';
+import { API_PENDING, StoryResponse } from '../../../testing/stories/story-api';
+import { storyApp } from '../../../testing/stories/story-app';
 import { OAuthConsentComponent } from './oauth-consent.component';
 
 const PROJECTS: AuthorizationInfoProjectsInner[] = [
@@ -43,23 +37,16 @@ const REQUEST = {
   code_challenge_method: 'S256',
 };
 
-/** The consent endpoints are outside `/api/`, so the story answers them here. */
+/** A server that describes the request as `info` and answers with `consent`. */
 const consentPage = (
-  info: Observable<AuthorizationInfo>,
-  consent: () => Observable<ConsentResponse> = () => NEVER,
+  info: unknown,
+  consent: unknown = API_PENDING,
   queryParams: Record<string, string> = REQUEST
 ) =>
-  applicationConfig({
-    providers: [
-      ...provideStoryApp({ mode: 'server', route: { queryParams } }),
-      {
-        provide: OAuthService,
-        useValue: {
-          getAuthorizationInfo: () => info,
-          submitConsent: consent,
-        },
-      },
-    ],
+  storyApp({
+    mode: 'server',
+    route: { queryParams },
+    api: { 'GET /oauth/authorize': info, 'POST /oauth/authorize': consent },
   });
 
 async function authorizeAll(canvasElement: HTMLElement): Promise<void> {
@@ -80,7 +67,7 @@ export default meta;
 type Story = StoryObj<OAuthConsentComponent>;
 
 /** An app asks for access; no project is picked yet. */
-export const Default: Story = { decorators: [consentPage(of(INFO))] };
+export const Default: Story = { decorators: [consentPage(INFO)] };
 
 /** The same request on a phone. */
 export const Phone: Story = {
@@ -90,12 +77,12 @@ export const Phone: Story = {
 
 /** The person has no projects to share. */
 export const NoProjects: Story = {
-  decorators: [consentPage(of({ ...INFO, projects: [] }))],
+  decorators: [consentPage({ ...INFO, projects: [] })],
 };
 
 /** All projects picked and the answer on its way to the server. */
 export const Authorizing: Story = {
-  decorators: [consentPage(of(INFO))],
+  decorators: [consentPage(INFO)],
   play: async ({ canvasElement }) => {
     await authorizeAll(canvasElement);
     await expect(
@@ -108,9 +95,9 @@ export const Authorizing: Story = {
 export const Complete: Story = {
   decorators: [
     // Only the fragment differs, so the story's frame stays where it is.
-    consentPage(of(INFO), () =>
-      of({ redirectUri: `${location.href.split('#')[0]}#authorized` })
-    ),
+    consentPage(INFO, {
+      redirectUri: `${location.href.split('#')[0]}#authorized`,
+    }),
   ],
   beforeEach: () => () =>
     history.replaceState(history.state, '', location.href.split('#')[0]),
@@ -126,20 +113,18 @@ export const Complete: Story = {
 export const UnknownApp: Story = {
   decorators: [
     consentPage(
-      throwError(() => ({
-        error: {
-          error: 'invalid_client',
-          error_description: 'Unknown client',
-        },
-      }))
+      new StoryResponse(400, {
+        error: 'invalid_client',
+        error_description: 'Unknown client',
+      })
     ),
   ],
 };
 
 /** Opened without the details an app has to send. */
 export const IncompleteRequest: Story = {
-  decorators: [consentPage(of(INFO), () => NEVER, {})],
+  decorators: [consentPage(INFO, API_PENDING, {})],
 };
 
 /** Reading the request. */
-export const Loading: Story = { decorators: [consentPage(NEVER)] };
+export const Loading: Story = { decorators: [consentPage(API_PENDING)] };

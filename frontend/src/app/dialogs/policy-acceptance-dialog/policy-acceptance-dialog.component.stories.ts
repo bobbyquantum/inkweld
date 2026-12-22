@@ -2,10 +2,7 @@ import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { screen, userEvent } from 'storybook/test';
 
 import { apiError } from '../../../testing/stories/story-api';
-import {
-  storyApp,
-  type StoryAppOptions,
-} from '../../../testing/stories/story-app';
+import { type StoryAppOptions } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
 import {
   PolicyAcceptanceDialogComponent,
@@ -24,28 +21,25 @@ function policyDialog(
   data: Partial<PolicyAcceptanceDialogData> = {},
   api: StoryAppOptions['api'] = {}
 ): Story {
-  const story = dialogStory(PolicyAcceptanceDialogComponent, {
-    data: { version: '2026-01', isUpdate: false, ...data },
-    disableClose: true,
-    width: '480px',
-    maxWidth: '95vw',
-  });
-  return {
-    ...story,
-    decorators: [
-      story.decorators ?? [],
-      storyApp({
-        mode: 'server',
-        features: {
-          hasPrivacyPolicy: true,
-          hasTerms: true,
-          requirePolicyAcceptance: true,
-          policyVersion: '2026-01',
-        },
-        api,
-      }),
-    ].flat(),
-  };
+  return dialogStory(
+    PolicyAcceptanceDialogComponent,
+    {
+      data: { version: '2026-01', isUpdate: false, ...data },
+      disableClose: true,
+      width: '480px',
+      maxWidth: '95vw',
+    },
+    {
+      mode: 'server',
+      features: {
+        hasPrivacyPolicy: true,
+        hasTerms: true,
+        requirePolicyAcceptance: true,
+        policyVersion: '2026-01',
+      },
+      api,
+    }
+  );
 }
 
 const ACCEPT_ROUTE = 'POST /api/v1/users/me/policy-acceptance';

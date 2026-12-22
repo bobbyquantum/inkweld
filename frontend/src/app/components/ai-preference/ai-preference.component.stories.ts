@@ -1,5 +1,3 @@
-import { inject } from '@angular/core';
-import { SettingsService } from '@services/core/settings.service';
 import {
   componentWrapperDecorator,
   type Meta,
@@ -23,9 +21,7 @@ export const NoAi: Story = { decorators: [storyApp()] };
 
 /** After opting in. */
 export const AiAllowed: Story = {
-  decorators: [
-    storyApp({ setup: () => inject(SettingsService).setAiAllowed(true) }),
-  ],
+  decorators: [storyApp({ aiAllowed: true })],
 };
 
 /** The frosted version used over the setup page's background image. */

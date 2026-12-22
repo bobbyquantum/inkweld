@@ -34,12 +34,10 @@ export const Results: Story = {
   play: async () => {
     await userEvent.type(await screen.findByRole('textbox'), 'ferry');
     // The match inside a snippet
-    await waitFor(
-      () =>
-        expect(
-          screen.getAllByText(/^ferry$/i, { selector: 'mark' })[0]
-        ).toBeVisible(),
-      { timeout: 10_000 }
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(/^ferry$/i, { selector: 'mark' })[0]
+      ).toBeVisible()
     );
   },
 };

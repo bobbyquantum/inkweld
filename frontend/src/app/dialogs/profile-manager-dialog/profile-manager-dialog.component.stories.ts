@@ -5,10 +5,7 @@ import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, screen, userEvent } from 'storybook/test';
 
 import { apiError } from '../../../testing/stories/story-api';
-import {
-  storyApp,
-  type StoryAppOptions,
-} from '../../../testing/stories/story-app';
+import { type StoryAppOptions } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
 import {
   ProfileManagerDialogComponent,
@@ -27,17 +24,17 @@ function profileManager(
   data: ProfileManagerDialogData = {},
   app: StoryAppOptions = {}
 ): Story {
-  const story = dialogStory(ProfileManagerDialogComponent, {
-    data,
-    width: '500px',
-    maxWidth: '95vw',
-    maxHeight: '90vh',
-    disableClose: false,
-  });
-  return {
-    ...story,
-    decorators: [story.decorators ?? [], storyApp(app)].flat(),
-  };
+  return dialogStory(
+    ProfileManagerDialogComponent,
+    {
+      data,
+      width: '500px',
+      maxWidth: '95vw',
+      maxHeight: '90vh',
+      disableClose: false,
+    },
+    app
+  );
 }
 
 /** Three more profiles, next to the one that is open. */

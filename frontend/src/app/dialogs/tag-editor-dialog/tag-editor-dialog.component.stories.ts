@@ -1,7 +1,6 @@
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, screen, userEvent } from 'storybook/test';
 
-import { storyApp } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
 import {
   TagEditorDialogComponent,
@@ -17,18 +16,15 @@ type Story = StoryObj;
 
 /** The dialog as the project tree and the media library open it. */
 function tagEditor(data: TagEditorDialogData): Story {
-  const story = dialogStory(TagEditorDialogComponent, {
-    data,
-    width: '450px',
-    autoFocus: false,
-  });
-  return {
-    ...story,
-    decorators: [
-      story.decorators ?? [],
-      storyApp({ project: 'novel-demo' }),
-    ].flat(),
-  };
+  return dialogStory(
+    TagEditorDialogComponent,
+    {
+      data,
+      width: '450px',
+      autoFocus: false,
+    },
+    { project: 'novel-demo' }
+  );
 }
 
 /** A character that already has a tag. */

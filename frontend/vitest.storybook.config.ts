@@ -33,7 +33,8 @@ export default defineConfig({
   },
   test: {
     name: 'storybook',
-    testTimeout: 15000,
+    // Above the 10 s that `findBy…` waits (.storybook/preview.ts)
+    testTimeout: 30_000,
     browser: {
       enabled: true,
       headless: true,

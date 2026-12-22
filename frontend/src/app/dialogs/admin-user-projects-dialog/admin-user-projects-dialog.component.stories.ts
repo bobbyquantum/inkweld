@@ -3,7 +3,6 @@ import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, screen, userEvent } from 'storybook/test';
 
 import { API_PENDING, apiError } from '../../../testing/stories/story-api';
-import { storyApp } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
 import { AdminUserProjectsDialogComponent } from './admin-user-projects-dialog.component';
 
@@ -57,21 +56,18 @@ const PROJECTS: AdminUserProjects = {
 
 /** The dialog for Tomas, with the server's `answer` for his projects. */
 function userProjects(answer: unknown): Story {
-  const story = dialogStory(AdminUserProjectsDialogComponent, {
-    data: { userId: PROJECTS.userId, username: PROJECTS.username },
-    width: '600px',
-  });
-  return {
-    ...story,
-    decorators: [
-      story.decorators ?? [],
-      storyApp({
-        mode: 'server',
-        user: { isAdmin: true },
-        api: { 'GET /api/v1/admin/users/*/projects': answer },
-      }),
-    ].flat(),
-  };
+  return dialogStory(
+    AdminUserProjectsDialogComponent,
+    {
+      data: { userId: PROJECTS.userId, username: PROJECTS.username },
+      width: '600px',
+    },
+    {
+      mode: 'server',
+      user: { isAdmin: true },
+      api: { 'GET /api/v1/admin/users/*/projects': answer },
+    }
+  );
 }
 
 /** Three projects, on the server's default allowance. */

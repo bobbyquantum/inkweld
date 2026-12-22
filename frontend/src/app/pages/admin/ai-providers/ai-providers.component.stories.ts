@@ -1,10 +1,8 @@
-import { inject } from '@angular/core';
 import {
   type ProvidersStatusResponse,
   type ProviderStatus,
 } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { ThemeService } from '@themes/theme.service';
 import { expect, userEvent, within } from 'storybook/test';
 
 import { API_PENDING, apiError } from '../../../../testing/stories/story-api';
@@ -90,19 +88,11 @@ const SOME_CONFIGURED = PROVIDERS.map((provider): ProviderStatus => {
   }
 });
 
-/** The app registers its logo icons with the theme; keep the story's theme. */
-function registerIcons(): void {
-  const { className } = document.body;
-  inject(ThemeService).initTheme();
-  document.body.className = className;
-}
-
 const withProviders = (answer: unknown) =>
   storyApp({
     mode: 'server',
     user: { isAdmin: true },
     api: { 'GET /api/v1/ai/providers/status': answer },
-    setup: registerIcons,
   });
 
 const meta: Meta<AdminAiProvidersComponent> = {

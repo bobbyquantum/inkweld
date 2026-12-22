@@ -39,9 +39,8 @@ export const Cropping: Story = {
       await screen.findByLabelText('Choose avatar image'),
       await portrait()
     );
-    await waitFor(
-      () => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled(),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
     );
   },
 };

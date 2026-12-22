@@ -2,10 +2,7 @@ import { ElementType } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, screen, userEvent, waitFor } from 'storybook/test';
 
-import {
-  storyApp,
-  type StoryProject,
-} from '../../../testing/stories/story-app';
+import { type StoryProject } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
 import {
   ElementPickerDialogComponent,
@@ -20,15 +17,15 @@ export default meta;
 type Story = StoryObj;
 
 function picker(project: StoryProject, data: ElementPickerDialogData): Story {
-  const story = dialogStory(ElementPickerDialogComponent, {
-    data,
-    width: '500px',
-    maxHeight: '80vh',
-  });
-  return {
-    ...story,
-    decorators: [story.decorators ?? [], storyApp({ project })].flat(),
-  };
+  return dialogStory(
+    ElementPickerDialogComponent,
+    {
+      data,
+      width: '500px',
+      maxHeight: '80vh',
+    },
+    { project }
+  );
 }
 
 const pointOfView: ElementPickerDialogData = {

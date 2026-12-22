@@ -15,6 +15,8 @@ import {
 } from '@angular/material/dialog';
 import { moduleMetadata, type StoryObj } from '@storybook/angular-vite';
 
+import { storyApp, type StoryAppOptions } from './story-app';
+
 /** Opens a dialog as the app does, for as long as the story is shown. */
 @Component({
   selector: 'app-story-dialog-host',
@@ -46,14 +48,19 @@ export class StoryDialogHostComponent implements OnInit, OnDestroy {
 /**
  * A story that shows `component` in a real Material dialog. Pass the same
  * `data` and size the app opens it with (see `DialogGatewayService`), so the
- * story shows the dialog as people see it.
+ * story shows the dialog as people see it. Pass `app` to set up the app behind
+ * it, as in {@link storyApp}.
  */
 export function dialogStory<T, D = unknown>(
   component: ComponentType<T>,
-  config: MatDialogConfig<D> = {}
+  config: MatDialogConfig<D> = {},
+  app?: StoryAppOptions
 ): Pick<StoryObj, 'render' | 'decorators' | 'parameters'> {
   return {
-    decorators: [moduleMetadata({ imports: [StoryDialogHostComponent] })],
+    decorators: [
+      moduleMetadata({ imports: [StoryDialogHostComponent] }),
+      ...(app ? [storyApp(app)] : []),
+    ],
     // Docs pages render every story inline, where dialogs would stack up.
     parameters: {
       layout: 'fullscreen',

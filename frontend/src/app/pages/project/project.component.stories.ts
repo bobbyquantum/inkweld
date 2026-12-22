@@ -58,9 +58,7 @@ type Story = StoryObj<ProjectComponent>;
 export const Chapter: Story = {
   decorators: [projectPage('document/doc-chapter-1')],
   play: async ({ canvas }) => {
-    await expect(
-      await canvas.findByTestId('document-editor', {}, { timeout: 10_000 })
-    ).toBeVisible();
+    await expect(await canvas.findByTestId('document-editor')).toBeVisible();
   },
 };
 

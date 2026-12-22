@@ -12,6 +12,7 @@ import {
 import { provideRouter } from '@angular/router';
 import { withThemeByClassName } from '@storybook/addon-themes';
 import { applicationConfig, type Preview } from '@storybook/angular-vite';
+import { configure } from 'storybook/test';
 
 import { API_PROVIDERS } from '../src/app/config/api.config';
 import { StoryHttpBackend } from '../src/testing/stories/story-api';
@@ -20,6 +21,10 @@ import { translocoTestProvider } from '../src/testing/transloco-test-provider';
 
 // The classes src/index.html puts on <body>.
 document.body.classList.add('mat-typography', 'mat-app-background');
+
+// `findBy…` and `waitFor` give up after a second by default, which a story that
+// opens a project can take on a busy machine.
+configure({ asyncUtilTimeout: 10_000 });
 
 const preview: Preview = {
   decorators: [

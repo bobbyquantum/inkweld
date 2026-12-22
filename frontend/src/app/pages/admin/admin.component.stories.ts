@@ -6,7 +6,6 @@ import {
   type Meta,
   type StoryObj,
 } from '@storybook/angular-vite';
-import { ThemeService } from '@themes/theme.service';
 import { expect, userEvent, within } from 'storybook/test';
 
 import {
@@ -26,13 +25,6 @@ const STATS: SystemStats = {
   runtime: 'bun 1.3.4',
 };
 
-/** The app registers its logo icons with the theme; keep the story's theme. */
-function registerIcons(): void {
-  const { className } = document.body;
-  inject(ThemeService).initTheme();
-  document.body.className = className;
-}
-
 /** The admin area at one of its sections. */
 const adminArea = (options: StoryAppOptions = {}) =>
   applicationConfig({
@@ -45,7 +37,6 @@ const adminArea = (options: StoryAppOptions = {}) =>
           'GET /api/v1/admin/stats': STATS,
         },
         setup: () => {
-          registerIcons();
           inject(Router).resetConfig([
             { path: 'system-health', component: AdminSystemHealthComponent },
             { path: '**', component: StoryBlankPageComponent },

@@ -5,7 +5,6 @@ import { API_PENDING } from '../../../testing/stories/story-api';
 import {
   STORY_PROJECT_SLUG,
   STORY_USER,
-  storyApp,
   type StoryAppOptions,
 } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
@@ -28,25 +27,21 @@ function mediaSelector(
   app: StoryAppOptions,
   data: Partial<MediaSelectorDialogData> = {}
 ): Story {
-  const story = dialogStory(MediaSelectorDialogComponent, {
-    data: {
-      username: STORY_USER.username,
-      slug: STORY_PROJECT_SLUG,
-      filterType: 'image',
-      ...data,
-    },
-    width: '600px',
-    maxWidth: '95vw',
-    maxHeight: '80vh',
-  });
-  return {
-    ...story,
-    decorators: [
-      story.decorators ?? [],
-      // The dialog asks for the server's list on every kind of profile.
-      storyApp({ api: { [MEDIA_ROUTE]: { items: [], total: 0 } }, ...app }),
-    ].flat(),
-  };
+  return dialogStory(
+    MediaSelectorDialogComponent,
+    {
+      data: {
+        username: STORY_USER.username,
+        slug: STORY_PROJECT_SLUG,
+        filterType: 'image',
+        ...data,
+      },
+      width: '600px',
+      maxWidth: '95vw',
+      maxHeight: '80vh',
+    }, // The dialog asks for the server's list on every kind of profile.
+    { api: { [MEDIA_ROUTE]: { items: [], total: 0 } }, ...app }
+  );
 }
 
 const serverImages = ['harbour-at-dusk.jpg', 'elara-portrait.png'].map(

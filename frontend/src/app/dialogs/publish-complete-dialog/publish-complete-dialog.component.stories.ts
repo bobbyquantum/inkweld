@@ -7,7 +7,6 @@ import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import {
   STORY_PROJECT_SLUG,
   STORY_USER,
-  storyApp,
   type StoryAppOptions,
 } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
@@ -44,18 +43,18 @@ function publishComplete(
   app: StoryAppOptions,
   file: Partial<PublishedFile> = {}
 ): Story {
-  const story = dialogStory(PublishCompleteDialogComponent, {
-    data: {
-      file: { ...epub, ...file },
-      projectKey: `${STORY_USER.username}/${STORY_PROJECT_SLUG}`,
-      blob: new Blob(['epub'], { type: epub.mimeType }),
+  return dialogStory(
+    PublishCompleteDialogComponent,
+    {
+      data: {
+        file: { ...epub, ...file },
+        projectKey: `${STORY_USER.username}/${STORY_PROJECT_SLUG}`,
+        blob: new Blob(['epub'], { type: epub.mimeType }),
+      },
+      width: '480px',
     },
-    width: '480px',
-  });
-  return {
-    ...story,
-    decorators: [story.decorators ?? [], storyApp(app)].flat(),
-  };
+    app
+  );
 }
 
 /** A Browser profile can only download the file. */

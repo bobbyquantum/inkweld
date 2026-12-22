@@ -1,6 +1,4 @@
-import { inject } from '@angular/core';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { ThemeService } from '@themes/theme.service';
 import { userEvent, within } from 'storybook/test';
 
 import {
@@ -22,19 +20,11 @@ const configRoutes = (values: Record<string, string>): StoryRoutes => ({
   },
 });
 
-/** The app registers its logo icons with the theme; keep the story's theme. */
-function registerIcons(): void {
-  const { className } = document.body;
-  inject(ThemeService).initTheme();
-  document.body.className = className;
-}
-
 const adminApp = (api: StoryRoutes) =>
   storyApp({
     mode: 'server',
     user: { isAdmin: true },
     api,
-    setup: registerIcons,
   });
 
 const meta: Meta<AdminGithubSettingsComponent> = {

@@ -1,4 +1,4 @@
-import { DestroyRef, inject } from '@angular/core';
+import { inject } from '@angular/core';
 import {
   type Collaborator,
   CollaboratorCollaboratorType,
@@ -7,7 +7,6 @@ import {
   type Project,
   ProjectAccessRole,
 } from '@inkweld/index';
-import { SettingsService } from '@services/core/settings.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, userEvent } from 'storybook/test';
@@ -86,6 +85,7 @@ const serverSettings = (
 ) =>
   storyApp({
     mode: 'server',
+    aiAllowed: options.ai,
     route: { queryParams: { section } },
     api: {
       [COLLABORATORS]: PEOPLE,
@@ -102,10 +102,6 @@ const serverSettings = (
         ...PROJECT,
         ...options.project,
       });
-      // The choice is kept in the browser, so put it back for other stories.
-      const settings = inject(SettingsService);
-      settings.setAiAllowed(options.ai ?? false);
-      inject(DestroyRef).onDestroy(() => settings.setAiAllowed(false));
     },
   });
 

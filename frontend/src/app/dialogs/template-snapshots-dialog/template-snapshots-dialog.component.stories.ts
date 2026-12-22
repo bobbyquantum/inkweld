@@ -2,10 +2,7 @@ import { inject } from '@angular/core';
 import { TemplateSnapshotService } from '@services/project/template-snapshot.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 
-import {
-  storyApp,
-  type StoryAppOptions,
-} from '../../../testing/stories/story-app';
+import { type StoryAppOptions } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
 import { TemplateSnapshotsDialogComponent } from './template-snapshots-dialog.component';
 
@@ -20,18 +17,15 @@ type Story = StoryObj;
 
 /** The dialog as the template editor opens it. */
 function templateSnapshots(setup?: StoryAppOptions['setup']): Story {
-  const story = dialogStory(TemplateSnapshotsDialogComponent, {
-    data: { templateId: TEMPLATE_ID },
-    width: '550px',
-    autoFocus: false,
-  });
-  return {
-    ...story,
-    decorators: [
-      story.decorators ?? [],
-      storyApp({ project: 'worldbuilding-demo', setup }),
-    ].flat(),
-  };
+  return dialogStory(
+    TemplateSnapshotsDialogComponent,
+    {
+      data: { templateId: TEMPLATE_ID },
+      width: '550px',
+      autoFocus: false,
+    },
+    { project: 'worldbuilding-demo', setup }
+  );
 }
 
 /** Earlier versions of the character template. */

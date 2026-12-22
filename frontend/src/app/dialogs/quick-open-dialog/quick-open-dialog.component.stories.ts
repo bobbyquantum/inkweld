@@ -10,7 +10,6 @@ import { expect, screen, userEvent } from 'storybook/test';
 import {
   STORY_PROJECT_SLUG,
   STORY_USER,
-  storyApp,
   type StoryAppOptions,
 } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
@@ -49,18 +48,18 @@ function quickOpen(
   mode: QuickOpenDialogData['mode'],
   app: StoryAppOptions = { project: 'novel-demo', setup: openProjectPage }
 ): Story {
-  const story = dialogStory(QuickOpenDialogComponent, {
-    data: { mode },
-    width: '600px',
-    maxWidth: '90vw',
-    maxHeight: '80vh',
-    panelClass: 'quick-open-dialog',
-    autoFocus: 'dialog',
-  });
-  return {
-    ...story,
-    decorators: [story.decorators ?? [], storyApp(app)].flat(),
-  };
+  return dialogStory(
+    QuickOpenDialogComponent,
+    {
+      data: { mode },
+      width: '600px',
+      maxWidth: '90vw',
+      maxHeight: '80vh',
+      panelClass: 'quick-open-dialog',
+      autoFocus: 'dialog',
+    },
+    app
+  );
 }
 
 /** Before anything is typed, the files opened last come first. */

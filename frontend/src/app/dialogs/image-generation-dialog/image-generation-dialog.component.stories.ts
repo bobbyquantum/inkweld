@@ -13,7 +13,6 @@ import {
   apiError,
   type StoryRoutes,
 } from '../../../testing/stories/story-api';
-import { storyApp } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
 import {
   ImageGenerationDialogComponent,
@@ -92,27 +91,24 @@ function generation(
   api: StoryRoutes = {},
   data: ImageGenerationDialogData = { prompt: PROMPT }
 ): Story {
-  const story = dialogStory(ImageGenerationDialogComponent, {
-    data,
-    width: '700px',
-    maxWidth: '95vw',
-    maxHeight: '90vh',
-  });
-  return {
-    ...story,
-    decorators: [
-      story.decorators ?? [],
-      storyApp({
-        project: 'worldbuilding-demo',
-        api: {
-          'GET /api/v1/ai/image/status': STATUS,
-          'GET /api/v1/ai/image/custom-sizes': { sizes: [] },
-          'GET /api/v1/ai/image-profiles': [PAINTERLY, PHOTOGRAPHIC],
-          ...api,
-        },
-      }),
-    ].flat(),
-  };
+  return dialogStory(
+    ImageGenerationDialogComponent,
+    {
+      data,
+      width: '700px',
+      maxWidth: '95vw',
+      maxHeight: '90vh',
+    },
+    {
+      project: 'worldbuilding-demo',
+      api: {
+        'GET /api/v1/ai/image/status': STATUS,
+        'GET /api/v1/ai/image/custom-sizes': { sizes: [] },
+        'GET /api/v1/ai/image-profiles': [PAINTERLY, PHOTOGRAPHIC],
+        ...api,
+      },
+    }
+  );
 }
 
 const openPrompt = async () =>
@@ -128,7 +124,7 @@ export const ChooseContext: Story = {
   ...generation({}, { selectedElementIds: ['char-elara', 'loc-thornwood'] }),
   play: async () => {
     await expect(
-      await screen.findAllByText('Thornwood Forest', {}, { timeout: 5000 })
+      await screen.findAllByText('Thornwood Forest')
     ).not.toHaveLength(0);
   },
 };

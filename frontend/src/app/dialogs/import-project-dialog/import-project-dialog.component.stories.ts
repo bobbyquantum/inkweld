@@ -6,7 +6,6 @@ import { API_PENDING, apiError } from '../../../testing/stories/story-api';
 import {
   STORY_PROJECT_SLUG,
   STORY_USER,
-  storyApp,
   type StoryAppOptions,
 } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
@@ -52,16 +51,16 @@ async function archive(slug: string): Promise<File> {
 
 /** The dialog in a profile set up by `app`. */
 function importProject(app: StoryAppOptions = {}): Story {
-  const story = dialogStory(ImportProjectDialogComponent, {
-    data: { username: STORY_USER.username },
-    disableClose: true,
-    width: '500px',
-    maxWidth: '95vw',
-  });
-  return {
-    ...story,
-    decorators: [story.decorators ?? [], storyApp(app)].flat(),
-  };
+  return dialogStory(
+    ImportProjectDialogComponent,
+    {
+      data: { username: STORY_USER.username },
+      disableClose: true,
+      width: '500px',
+      maxWidth: '95vw',
+    },
+    app
+  );
 }
 
 const chooseFile = async (file: File) =>
@@ -145,7 +144,7 @@ export const Complete: Story = {
   play: async () => {
     await startImport();
     await expect(
-      await screen.findByTestId('import-success', {}, { timeout: 10_000 })
+      await screen.findByTestId('import-success')
     ).toBeInTheDocument();
   },
 };

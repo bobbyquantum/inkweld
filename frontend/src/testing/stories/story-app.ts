@@ -19,6 +19,7 @@ import {
   SystemFeaturesAppMode,
   type User,
 } from '@inkweld/index';
+import { AI_PREFERENCE_KEY } from '@services/core/settings.service';
 import {
   APP_CONFIG_STORAGE_KEY,
   type AppConfigV2,
@@ -36,10 +37,12 @@ import {
 } from '@storybook/angular-vite';
 import { of } from 'rxjs';
 
+import { ThemeService } from '../../themes/theme.service';
 import {
   apiError,
   mockApiFetch,
   STORY_ROUTES,
+  STORY_SERVER_URL,
   type StoryRoutes,
 } from './story-api';
 
@@ -63,6 +66,11 @@ export interface StoryAppOptions {
   user?: Partial<User> | null;
   /** Server features to change, for `server` mode. */
   features?: Partial<SystemFeatures>;
+  /**
+   * Whether the user chose to allow AI. AI features also need the server to
+   * offer them, which {@link STORY_FEATURES} does. Defaults to false.
+   */
+  aiAllowed?: boolean;
   /** Answers of the mocked server, for `server` mode. */
   api?: StoryRoutes;
   /** Demo project to create and open before the story renders. */
@@ -77,9 +85,6 @@ export interface StoryAppOptions {
    */
   setup?: () => void | Promise<void>;
 }
-
-/** Address of the mocked server. Nothing is ever sent to it. */
-export const STORY_SERVER_URL = 'https://inkweld.example';
 
 /** The user every story is signed in as. */
 export const STORY_USER: User = {
@@ -197,6 +202,32 @@ async function sweepStaleData(): Promise<void> {
   }
 }
 
+/**
+ * Preferences belong to the browser, not to the story's profile. Returns a
+ * function that forgets the ones stored since, so the next story starts clean.
+ */
+function trackBrowserPreferences(): () => void {
+  const before = new Set(Object.keys(localStorage));
+  return () => {
+    for (const key of Object.keys(localStorage)) {
+      if (!before.has(key)) localStorage.removeItem(key);
+    }
+  };
+}
+
+/**
+ * Start the theme as the app does, which also registers its logo icons, on
+ * the theme picked in the Storybook toolbar.
+ */
+function startTheme(theme: ThemeService): void {
+  const { classList } = document.body;
+  localStorage.setItem(
+    'user-theme',
+    classList.contains('dark-theme') ? 'dark-theme' : 'light-theme'
+  );
+  theme.initTheme();
+}
+
 function activatedRoute(route: StoryAppOptions['route']): object {
   const params = route?.params ?? {};
   const queryParams = route?.queryParams ?? {};
@@ -271,10 +302,15 @@ export function provideStoryApp(
     provideAppInitializer(async () => {
       const injector = inject(Injector);
       const storage = inject(StorageContextService);
+      const forgetPreferences = trackBrowserPreferences();
+      if (options.aiAllowed) localStorage.setItem(AI_PREFERENCE_KEY, 'allow');
+      else localStorage.removeItem(AI_PREFERENCE_KEY);
+      startTheme(inject(ThemeService));
       const restoreFetch = mockApiFetch(inject(STORY_ROUTES));
       const prefix = storage.prefix();
       inject(DestroyRef).onDestroy(() => {
         restoreFetch();
+        forgetPreferences();
         if (mode !== 'none') void storage.clearPrefixedData(prefix);
       });
       void sweepStaleData();
