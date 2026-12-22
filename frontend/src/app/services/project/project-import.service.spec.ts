@@ -587,6 +587,46 @@ describe('ProjectImportService', () => {
         expect(savedBlob('img-by-extension')?.type).toBe('image/webp');
       });
 
+      it('keeps showing the cover on the home page under its new name', async () => {
+        const image = {
+          id: 'a',
+          type: 'image' as const,
+          width: 'full' as const,
+        };
+        const file = await createTestArchive(
+          {
+            ...coverArchive,
+            project: {
+              ...coverArchive.project,
+              homePage: {
+                blocks: [
+                  { ...image, image: 'media://cover-1700000000000.jpg' },
+                  { ...image, id: 'b', image: 'media://img-1.png' },
+                ],
+              },
+            },
+          },
+          coverFiles
+        );
+        projectService.uploadProjectCover.mockResolvedValue('cover-9.jpg');
+
+        await service.importProject(file, { slug: 'imported-project' });
+
+        expect(localElements.saveProjectMeta).toHaveBeenLastCalledWith(
+          'testuser',
+          'imported-project',
+          {
+            coverMediaId: 'cover-9',
+            homePage: {
+              blocks: [
+                { ...image, image: 'media://cover-9.jpg' },
+                { ...image, id: 'b', image: 'media://img-1.png' },
+              ],
+            },
+          }
+        );
+      });
+
       it("restores the project's own home page", async () => {
         const homePage = {
           blocks: [

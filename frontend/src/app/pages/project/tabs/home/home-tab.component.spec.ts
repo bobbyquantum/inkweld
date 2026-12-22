@@ -559,6 +559,17 @@ describe('HomeTabComponent', () => {
       ).toBe(true);
     });
 
+    it('moves focus into the editor and back', async () => {
+      document.body.append(fixture.nativeElement as HTMLElement);
+      query('customize-home-button')?.click();
+      await fixture.whenStable();
+      expect(document.activeElement?.className).toBe('editor-title');
+
+      query('home-editor-cancel')?.click();
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(query('customize-home-button'));
+    });
+
     it('offers customizing only with write access', () => {
       expect(query('customize-home-button')).toBeTruthy();
       (projectStateService.canWrite as WritableSignal<boolean>).set(false);

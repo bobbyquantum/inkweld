@@ -125,6 +125,7 @@ describe('HomePageEditorComponent', () => {
     fixture.detectChanges();
     await click('home-block-remove');
     expect(types()).toEqual(['pinned', 'header']);
+    expect(document.activeElement).toBe(query('home-editor-block-pinned'));
   });
 
   it('keeps focus on the block that was moved', async () => {

@@ -29,5 +29,11 @@ const homeMarkdown = new Marked({
  * `[innerHTML]` sanitizer.
  */
 export function renderHomeMarkdown(markdown: string): string {
-  return homeMarkdown.parse(markdown) as string;
+  try {
+    return homeMarkdown.parse(markdown) as string;
+  } catch {
+    // Absurdly deep nesting overflows the parser's stack. One such text must
+    // not take the whole page down for everyone.
+    return `<p>${escapeHtml(markdown)}</p>`;
+  }
 }

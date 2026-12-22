@@ -11,7 +11,6 @@ import { stableStringify } from '@utils/schema-hash';
 import { ProjectStateService } from './project-state.service';
 
 interface HomePageDraft {
-  projectKey: string;
   /** The stored page the draft started from, to notice someone else's save. */
   base: string;
   blocks: HomeBlock[];
@@ -26,42 +25,44 @@ interface HomePageDraft {
 @Injectable({ providedIn: 'root' })
 export class HomePageDraftService {
   private readonly projectState = inject(ProjectStateService);
-  private readonly draft = signal<HomePageDraft | null>(null);
+  /** Drafts by project, so editing one project's page leaves another's be. */
+  private readonly drafts = signal<ReadonlyMap<string, HomePageDraft>>(
+    new Map()
+  );
 
   private readonly projectKey = computed(() => {
     const project = this.projectState.project();
     return project ? `${project.username}/${project.slug}` : null;
   });
 
-  /** Blocks of the open project's draft, or null when it isn't being edited. */
-  readonly blocks = computed(() => {
-    const draft = this.draft();
-    return draft?.projectKey === this.projectKey() &&
-      this.projectState.canWrite()
-      ? draft.blocks
-      : null;
+  /** The open project's draft. */
+  private readonly draft = computed(() => {
+    const projectKey = this.projectKey();
+    return projectKey ? (this.drafts().get(projectKey) ?? null) : null;
   });
+
+  /** Blocks of the open project's draft, or null when it isn't being edited. */
+  readonly blocks = computed(() =>
+    this.projectState.canWrite() ? (this.draft()?.blocks ?? null) : null
+  );
 
   /** Start editing the open project's page, or carry on with its draft. */
   start(): void {
-    const projectKey = this.projectKey();
-    if (!projectKey || !this.projectState.canWrite() || this.blocks()) return;
+    if (!this.projectState.canWrite() || this.blocks()) return;
     const page = this.projectState.homePage();
-    this.draft.set({
-      projectKey,
+    this.setDraft({
       base: snapshot(page),
       blocks: page?.blocks ?? defaultHomeBlocks(),
     });
   }
 
   update(change: (blocks: HomeBlock[]) => HomeBlock[]): void {
-    this.draft.update(
-      draft => draft && { ...draft, blocks: change(draft.blocks) }
-    );
+    const draft = this.draft();
+    if (draft) this.setDraft({ ...draft, blocks: change(draft.blocks) });
   }
 
   cancel(): void {
-    this.draft.set(null);
+    this.setDraft(null);
   }
 
   /** Whether the stored page was changed since the draft was started. */
@@ -77,7 +78,19 @@ export class HomePageDraftService {
     this.projectState.setHomePage(
       isDefaultHomePage(page.blocks) ? undefined : page
     );
-    this.draft.set(null);
+    this.setDraft(null);
+  }
+
+  /** Replace or drop the open project's draft. */
+  private setDraft(draft: HomePageDraft | null): void {
+    const projectKey = this.projectKey();
+    if (!projectKey) return;
+    this.drafts.update(drafts => {
+      const next = new Map(drafts);
+      if (draft) next.set(projectKey, draft);
+      else next.delete(projectKey);
+      return next;
+    });
   }
 }
 

@@ -1,8 +1,12 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
+  ElementRef,
   inject,
+  Injector,
   signal,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
@@ -67,6 +71,8 @@ export class HomeTabComponent {
   protected readonly draft = inject(HomePageDraftService);
   private readonly elementNavigation = inject(ElementNavigationService);
   private readonly popout = inject(PopoutService);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   /** While editing: show the page as it would look instead of the editor. */
   protected readonly preview = signal(false);
@@ -111,9 +117,31 @@ export class HomeTabComponent {
       .filter((view): view is HomeBlockView => view !== null);
   });
 
+  constructor() {
+    let wasEditing = false;
+    effect(() => {
+      const editing = this.draft.blocks() !== null;
+      // Save and Cancel go away with the editor they are in.
+      if (wasEditing && !editing) this.focus('.customize-button');
+      wasEditing = editing;
+    });
+  }
+
   protected customize(): void {
     this.preview.set(false);
     this.draft.start();
+    this.focus('.editor-title');
+  }
+
+  /** Move keyboard focus once the page has been redrawn. */
+  private focus(selector: string): void {
+    afterNextRender(
+      () =>
+        this.host.nativeElement
+          .querySelector<HTMLElement>(selector)
+          ?.focus({ preventScroll: true }),
+      { injector: this.injector }
+    );
   }
 
   protected openElement(element: Element): void {

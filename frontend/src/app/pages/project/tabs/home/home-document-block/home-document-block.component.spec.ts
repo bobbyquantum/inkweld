@@ -2,6 +2,7 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { type Element, ElementType } from '@inkweld/index';
+import { DocumentSyncState } from '@models/document-sync-state';
 import { PublicProjectContextService } from '@services/core/public-project-context.service';
 import { SetupService } from '@services/core/setup.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
@@ -45,6 +46,8 @@ describe('HomeDocumentBlockComponent', () => {
   const openElement = vi.fn();
   const getMode = vi.fn();
   const publicLink = signal(false);
+  const syncState = signal(DocumentSyncState.Synced);
+  const mediaSyncVersion = signal(0);
   let fixture: ComponentFixture<HomeDocumentBlockComponent>;
 
   beforeEach(() => {
@@ -56,6 +59,7 @@ describe('HomeDocumentBlockComponent', () => {
     isDocumentUnavailable.mockResolvedValue(false);
     getMode.mockReturnValue('local');
     publicLink.set(false);
+    syncState.set(DocumentSyncState.Synced);
     TestBed.configureTestingModule({
       imports: [translocoTestProvider(), HomeDocumentBlockComponent],
       providers: [
@@ -67,13 +71,14 @@ describe('HomeDocumentBlockComponent', () => {
             project: signal({ username: 'ann', slug: 'novel' }),
             elements: signal([start, ann]),
             isDocumentUnavailable,
+            getSyncState: syncState,
           },
         },
         { provide: DocumentService, useValue: documents },
         { provide: ElementNavigationService, useValue: { openElement } },
         {
           provide: MediaSyncService,
-          useValue: { mediaSyncVersion: signal(0) },
+          useValue: { mediaSyncVersion },
         },
         { provide: SetupService, useValue: { getMode } },
         {
@@ -129,6 +134,51 @@ describe('HomeDocumentBlockComponent', () => {
     getMode.mockReturnValue('server');
     documents.syncDocumentToServer.mockRejectedValue(new Error('offline'));
     expect((await settle()).textContent).toContain('Hello');
+  });
+
+  it('waits for a connection before fetching', async () => {
+    getMode.mockReturnValue('server');
+    syncState.set(DocumentSyncState.Local);
+    await settle();
+    expect(documents.syncDocumentToServer).not.toHaveBeenCalled();
+
+    syncState.set(DocumentSyncState.Synced);
+    await settle();
+    expect(documents.syncDocumentToServer).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call a document empty when fetching it failed', async () => {
+    getMode.mockReturnValue('server');
+    isDocumentUnavailable.mockResolvedValue(true);
+    documents.getDocumentContent.mockResolvedValue(BLANK);
+    documents.syncDocumentToServer.mockImplementation(() => {
+      // The attempt leaves an empty local copy behind.
+      isDocumentUnavailable.mockResolvedValue(false);
+      return Promise.reject(new Error('closed'));
+    });
+    const root = await settle();
+    await settle();
+    expect(
+      root.querySelector('[data-testid="home-document-unavailable"]')
+    ).toBeTruthy();
+  });
+
+  it('shows the fetched text when media arrives during the fetch', async () => {
+    getMode.mockReturnValue('server');
+    let finish = () => {};
+    documents.syncDocumentToServer.mockReturnValue(
+      new Promise<void>(resolve => (finish = resolve))
+    );
+    documents.getDocumentContent.mockResolvedValue(BLANK);
+    const root = await settle();
+    mediaSyncVersion.update(version => version + 1);
+    await settle();
+    expect(root.textContent).toContain('Loading');
+
+    documents.getDocumentContent.mockResolvedValue(STORED);
+    finish();
+    await settle();
+    expect(root.textContent).toContain('Hello');
   });
 
   it.each(['open document', 'public link'])(

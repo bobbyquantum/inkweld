@@ -60,9 +60,11 @@ describe('HomePageDraftService', () => {
     service.start();
     project.set({ username: 'ann', slug: 'other' } as Project);
     expect(service.blocks()).toBeNull();
+    service.start();
+    service.update(() => []);
 
     project.set({ username: 'ann', slug: 'novel' } as Project);
-    expect(service.blocks()).not.toBeNull();
+    expect(service.blocks()).toHaveLength(3);
     canWrite.set(false);
     expect(service.blocks()).toBeNull();
     service.save();

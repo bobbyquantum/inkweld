@@ -28,6 +28,13 @@ describe('renderHomeMarkdown', () => {
     expect(html).toContain('pixel');
   });
 
+  it('falls back to plain text when it cannot be parsed', () => {
+    const text = '>'.repeat(20_000) + '<b>';
+    const html = renderHomeMarkdown(text);
+    expect(html).toContain('&gt;');
+    expect(html).not.toContain('<b>');
+  });
+
   it('shows HTML as typed', () => {
     const html = renderHomeMarkdown('<img src=x onerror=alert(1)> a <b>c</b>');
     expect(html).not.toContain('<img');

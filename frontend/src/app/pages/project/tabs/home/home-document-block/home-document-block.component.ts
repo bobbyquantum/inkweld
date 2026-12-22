@@ -13,6 +13,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { Router } from '@angular/router';
 import { type Element } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
+import { DocumentSyncState } from '@models/document-sync-state';
 import { PublicProjectContextService } from '@services/core/public-project-context.service';
 import { SetupService } from '@services/core/setup.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
@@ -64,7 +65,13 @@ export class HomeDocumentBlockComponent {
   readonly excerpt = input(false);
 
   private readonly content = signal<DocumentContent>({ kind: 'loading' });
-  protected readonly state = computed(() => this.content().kind);
+  protected readonly state = computed(() => {
+    const { kind } = this.content();
+    // Nothing here yet, but the server may still have it.
+    return kind !== 'ready' && this.fetching() === this.documentId()
+      ? 'loading'
+      : kind;
+  });
   protected readonly elementLinks = signal<ReadonlyMap<string, string>>(
     new Map()
   );
@@ -85,18 +92,34 @@ export class HomeDocumentBlockComponent {
       : null;
   });
 
-  /** Document last fetched from the server. */
+  /** Document being fetched from the server. */
+  private readonly fetching = signal<string | null>(null);
+
+  /** Document last fetched, so showing it again doesn't fetch it again. */
   private fetchedId: string | null = null;
 
+  /**
+   * Document that is not on this device and could not be fetched. Trying
+   * leaves an empty local copy behind, which would pass for an empty document.
+   */
+  private missingId: string | null = null;
+
+  /** Number of the latest read; the result of an older one is dropped. */
+  private latestRead = 0;
+
   constructor() {
-    effect(onCleanup => {
+    effect(() => {
       const documentId = this.documentId();
       // Images a media sync has just brought to this device can now show.
       this.mediaSync.mediaSyncVersion();
-      if (!documentId) return;
-      const run = { current: true };
-      onCleanup(() => (run.current = false));
-      untracked(() => void this.load(documentId, run));
+      if (documentId) untracked(() => void this.show(documentId));
+    });
+    effect(() => {
+      const documentId = this.documentId();
+      // Fetch only while connected; going online again tries again.
+      const online =
+        this.projectState.getSyncState() === DocumentSyncState.Synced;
+      if (documentId && online) untracked(() => void this.fetch(documentId));
     });
   }
 
@@ -104,21 +127,30 @@ export class HomeDocumentBlockComponent {
     this.elementNavigation.openElement(this.element());
   }
 
-  private async load(
-    documentId: string,
-    run: { current: boolean }
-  ): Promise<void> {
-    const willFetch = this.shouldFetch(documentId);
-    await this.render(documentId, run, willFetch);
-    if (!willFetch || !run.current) return;
+  private async show(documentId: string): Promise<void> {
+    const read = ++this.latestRead;
+    const content = await this.read(documentId);
+    if (read === this.latestRead) this.content.set(content);
+  }
 
+  private async fetch(documentId: string): Promise<void> {
+    if (!this.shouldFetch(documentId)) return;
     this.fetchedId = documentId;
+    this.fetching.set(documentId);
+    const missing =
+      this.missingId === documentId ||
+      (await this.projectState.isDocumentUnavailable(this.element().id));
     try {
       await this.documentService.syncDocumentToServer(documentId);
+      this.missingId = null;
     } catch {
-      // Offline or refused: what is on this device stays.
+      // Refused or cut off: what is on this device stays.
+      this.fetchedId = null;
+      if (missing) this.missingId = documentId;
     }
-    await this.render(documentId, run, false);
+    if (this.documentId() !== documentId) return;
+    await this.show(documentId);
+    this.fetching.set(null);
   }
 
   /** An open document is already live, and a public link reads the server. */
@@ -131,24 +163,15 @@ export class HomeDocumentBlockComponent {
     );
   }
 
-  private async render(
-    documentId: string,
-    run: { current: boolean },
-    fetching: boolean
-  ): Promise<void> {
-    const content = await this.read(documentId);
-    if (!run.current) return;
-    // Nothing here yet, but the server may still have it.
-    const waiting = fetching && content.kind !== 'ready';
-    this.content.set(waiting ? { kind: 'loading' } : content);
-  }
-
   private async read(documentId: string): Promise<DocumentContent> {
     const elementId = this.element().id;
     try {
       // Asked first: reading a document that isn't here would create an
       // empty local copy of it.
-      if (await this.projectState.isDocumentUnavailable(elementId)) {
+      if (
+        this.missingId === documentId ||
+        (await this.projectState.isDocumentUnavailable(elementId))
+      ) {
         return { kind: 'unavailable' };
       }
       const stored = await this.documentService.getDocumentContent(documentId);

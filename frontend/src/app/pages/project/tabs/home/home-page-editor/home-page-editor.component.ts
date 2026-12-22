@@ -115,7 +115,11 @@ export class HomePageEditorComponent {
   }
 
   protected remove(id: string): void {
+    const index = this.blocks().findIndex(block => block.id === id);
     this.draft.update(blocks => blocks.filter(block => block.id !== id));
+    // The button just used is gone: go on from the block that took its place.
+    const next = this.blocks()[index] ?? this.blocks().at(-1);
+    if (next) this.focusInBlock(next.id, '.block-card');
   }
 
   protected drop(event: CdkDragDrop<unknown>): void {
