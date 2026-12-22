@@ -48,6 +48,15 @@ the view it could render). So no build syncs with another sync protocol:
   stops with status `outdated` (only "Sync now" checks again); a newer one
   raises it. Builds from before the marker ignore it, so a protocol bump must
   also keep them away from what the new protocol writes (new file paths, say).
+- **Other tabs**: `BroadcastSyncProvider` puts the protocol in its channel
+  name, and y-websocket's own channel is named by the socket URL, which carries
+  `syncProtocol`. Tabs of different builds therefore never talk.
+
+**Not covered: the browser's own storage.** Every build of a profile opens the
+same IndexedDB databases, so a tab left on an older build that opens a document
+with newer blocks still deletes them there, and the newer build loads that
+deletion the next time it opens the document. Only reloading the old tab
+prevents it.
 
 `CLIENT_PROTOCOL_VERSION` and the backend's `PROTOCOL_VERSION` must be bumped
 together.
