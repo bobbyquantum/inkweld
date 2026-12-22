@@ -906,15 +906,21 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
       // Key presence distinguishes "leave alone" from "clear".
       coverSource:
         'coverSource' in meta ? meta.coverSource : current?.coverSource,
+      homePage: 'homePage' in meta ? meta.homePage : current?.homePage,
       updatedAt: new Date().toISOString(),
     };
 
     // Update local state immediately
     this.projectMetaSubject.next(updated);
 
+    // The home page is only stored when it is what changed, so saving a new
+    // title can't undo a page saved elsewhere or drop blocks it doesn't know.
+    const { homePage, ...rest } = updated;
+    const stored = 'homePage' in meta ? { ...rest, homePage } : rest;
+
     // Save to offline service asynchronously
     void this.localService
-      .saveProjectMeta(this.currentUsername, this.currentSlug, updated)
+      .saveProjectMeta(this.currentUsername, this.currentSlug, stored)
       .then(() => {
         this.logger.debug('OfflineSync', 'Saved project metadata', updated);
       })

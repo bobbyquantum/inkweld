@@ -1,0 +1,342 @@
+<div class="editor-bar" data-testid="home-editor">
+  <div class="editor-intro">
+    <h2>{{ 'project.homeTab.editor.title' | transloco }}</h2>
+    <p>{{ 'project.homeTab.editor.intro' | transloco }}</p>
+  </div>
+  <div class="editor-actions">
+    <mat-button-toggle-group
+      hideSingleSelectionIndicator
+      [value]="preview()"
+      (change)="preview.set($event.value)">
+      <mat-button-toggle [value]="false" data-testid="home-editor-edit">
+        {{ 'project.homeTab.editor.edit' | transloco }}
+      </mat-button-toggle>
+      <mat-button-toggle [value]="true" data-testid="home-editor-preview">
+        {{ 'project.homeTab.editor.preview' | transloco }}
+      </mat-button-toggle>
+    </mat-button-toggle-group>
+    <span class="spacer"></span>
+    <button
+      mat-button
+      type="button"
+      data-testid="home-editor-cancel"
+      (click)="cancel()">
+      {{ 'project.homeTab.editor.cancel' | transloco }}
+    </button>
+    <button
+      mat-flat-button
+      type="button"
+      data-testid="home-editor-save"
+      [disabled]="blocks().length === 0"
+      (click)="save()">
+      {{ 'project.homeTab.editor.save' | transloco }}
+    </button>
+  </div>
+</div>
+
+@if (!preview()) {
+  <div class="block-list" cdkDropList (cdkDropListDropped)="drop($event)">
+    @for (block of blocks(); track block.id) {
+      <article
+        cdkDrag
+        class="block-card"
+        tabindex="-1"
+        [attr.aria-label]="
+          'project.homeTab.editor.types.' + block.type | transloco
+        "
+        [attr.data-block-id]="block.id"
+        [attr.data-testid]="'home-editor-block-' + block.type">
+        <header class="block-header">
+          <mat-icon
+            cdkDragHandle
+            class="drag-handle"
+            [matTooltip]="'project.homeTab.editor.drag' | transloco"
+            >drag_indicator</mat-icon
+          >
+          <mat-icon class="type-icon">{{ icons[block.type] }}</mat-icon>
+          <h3>
+            {{ 'project.homeTab.editor.types.' + block.type | transloco }}
+          </h3>
+          <button
+            mat-icon-button
+            appTooltipAriaLabel
+            type="button"
+            class="move-up"
+            data-testid="home-block-up"
+            [disabled]="$first"
+            [matTooltip]="'project.homeTab.editor.moveUp' | transloco"
+            (click)="move(block.id, $index, -1)">
+            <mat-icon>arrow_upward</mat-icon>
+          </button>
+          <button
+            mat-icon-button
+            appTooltipAriaLabel
+            type="button"
+            class="move-down"
+            data-testid="home-block-down"
+            [disabled]="$last"
+            [matTooltip]="'project.homeTab.editor.moveDown' | transloco"
+            (click)="move(block.id, $index, 1)">
+            <mat-icon>arrow_downward</mat-icon>
+          </button>
+          <button
+            mat-icon-button
+            appTooltipAriaLabel
+            type="button"
+            data-testid="home-block-remove"
+            [matTooltip]="'project.homeTab.editor.remove' | transloco"
+            (click)="remove(block.id)">
+            <mat-icon>delete</mat-icon>
+          </button>
+        </header>
+
+        <div class="block-fields">
+          @if (block.type !== 'header') {
+            <mat-form-field
+              appearance="outline"
+              class="field"
+              subscriptSizing="dynamic">
+              <mat-label>{{
+                'project.homeTab.editor.heading' | transloco
+              }}</mat-label>
+              <input
+                matInput
+                maxlength="200"
+                data-testid="home-block-title"
+                [value]="block.title ?? ''"
+                (input)="setText(block.id, 'title', $event)" />
+            </mat-form-field>
+          }
+
+          @switch (block.type) {
+            @case ('text') {
+              <mat-form-field
+                appearance="outline"
+                class="field"
+                subscriptSizing="dynamic">
+                <mat-label>{{
+                  'project.homeTab.editor.markdown' | transloco
+                }}</mat-label>
+                <textarea
+                  matInput
+                  cdkTextareaAutosize
+                  cdkAutosizeMinRows="4"
+                  cdkAutosizeMaxRows="24"
+                  maxlength="20000"
+                  data-testid="home-block-markdown"
+                  [value]="block.markdown"
+                  (input)="setText(block.id, 'markdown', $event)"></textarea>
+                <mat-hint>{{
+                  'project.homeTab.editor.markdownHint' | transloco
+                }}</mat-hint>
+              </mat-form-field>
+            }
+            @case ('links') {
+              @if (block.elementIds.length > 0) {
+                <ul class="chosen-list">
+                  @for (id of block.elementIds; track id) {
+                    @let name =
+                      nameOf(id) ??
+                      ('project.homeTab.editor.missingElement' | transloco);
+                    <li>
+                      <span
+                        class="chosen"
+                        [class.missing]="nameOf(id) === null">
+                        {{ name }}
+                      </span>
+                      <button
+                        mat-icon-button
+                        type="button"
+                        [attr.aria-label]="
+                          'project.homeTab.editor.removeElement'
+                            | transloco: { name }
+                        "
+                        (click)="removeLink(block, id)">
+                        <mat-icon>close</mat-icon>
+                      </button>
+                    </li>
+                  }
+                </ul>
+              }
+              <button
+                mat-stroked-button
+                type="button"
+                data-testid="home-block-add-links"
+                (click)="addLinks(block)">
+                <mat-icon>add</mat-icon>
+                {{ 'project.homeTab.editor.chooseElements' | transloco }}
+              </button>
+            }
+            @case ('image') {
+              @if (block.image) {
+                <app-home-image-block
+                  class="image-preview"
+                  [block]="{
+                    id: block.id,
+                    type: 'image',
+                    width: 'full',
+                    image: block.image,
+                  }" />
+              }
+              <button
+                mat-stroked-button
+                type="button"
+                data-testid="home-block-choose-image"
+                (click)="chooseImage(block.id)">
+                <mat-icon>image</mat-icon>
+                {{ 'project.homeTab.editor.chooseImage' | transloco }}
+              </button>
+              <mat-form-field
+                appearance="outline"
+                class="field"
+                subscriptSizing="dynamic">
+                <mat-label>{{
+                  'project.homeTab.editor.alt' | transloco
+                }}</mat-label>
+                <input
+                  matInput
+                  maxlength="500"
+                  data-testid="home-block-alt"
+                  [value]="block.alt ?? ''"
+                  (input)="setText(block.id, 'alt', $event)" />
+                <mat-hint>{{
+                  'project.homeTab.editor.altHint' | transloco
+                }}</mat-hint>
+              </mat-form-field>
+              <mat-form-field
+                appearance="outline"
+                class="field"
+                subscriptSizing="dynamic">
+                <mat-label>{{
+                  'project.homeTab.editor.caption' | transloco
+                }}</mat-label>
+                <input
+                  matInput
+                  maxlength="500"
+                  data-testid="home-block-caption"
+                  [value]="block.caption ?? ''"
+                  (input)="setText(block.id, 'caption', $event)" />
+              </mat-form-field>
+            }
+          }
+
+          @if (
+            block.type === 'folder' ||
+            block.type === 'document' ||
+            block.type === 'image'
+          ) {
+            <div class="chooser">
+              <button
+                mat-stroked-button
+                type="button"
+                data-testid="home-block-choose"
+                (click)="chooseElement(block)">
+                <mat-icon>{{
+                  block.type === 'image' ? 'link' : icons[block.type]
+                }}</mat-icon>
+                @switch (block.type) {
+                  @case ('folder') {
+                    {{ 'project.homeTab.editor.chooseFolder' | transloco }}
+                  }
+                  @case ('document') {
+                    {{ 'project.homeTab.editor.chooseDocument' | transloco }}
+                  }
+                  @case ('image') {
+                    {{ 'project.homeTab.editor.chooseTarget' | transloco }}
+                  }
+                }
+              </button>
+              @if (block.elementId; as id) {
+                <span
+                  class="chosen"
+                  data-testid="home-block-chosen"
+                  [class.missing]="nameOf(id) === null">
+                  {{
+                    nameOf(id) ??
+                      ('project.homeTab.editor.missingElement' | transloco)
+                  }}
+                </span>
+                @if (block.type === 'image') {
+                  <button
+                    mat-icon-button
+                    appTooltipAriaLabel
+                    type="button"
+                    [matTooltip]="
+                      'project.homeTab.editor.clearTarget' | transloco
+                    "
+                    (click)="clearTarget(block.id)">
+                    <mat-icon>close</mat-icon>
+                  </button>
+                }
+              } @else if (block.type !== 'image') {
+                <span class="chosen missing">{{
+                  'project.homeTab.editor.nothingChosen' | transloco
+                }}</span>
+              }
+            </div>
+          }
+
+          @if (block.type === 'document') {
+            <mat-checkbox
+              data-testid="home-block-excerpt"
+              [checked]="block.excerpt ?? false"
+              (change)="setExcerpt(block.id, $event.checked)">
+              {{ 'project.homeTab.editor.excerpt' | transloco }}
+            </mat-checkbox>
+          }
+
+          <mat-button-toggle-group
+            hideSingleSelectionIndicator
+            class="width-toggle"
+            [attr.aria-label]="'project.homeTab.editor.width' | transloco"
+            [value]="block.width"
+            (change)="setWidth(block.id, $event.value)">
+            <mat-button-toggle value="full">
+              {{ 'project.homeTab.editor.full' | transloco }}
+            </mat-button-toggle>
+            <mat-button-toggle value="half" data-testid="home-block-half">
+              {{ 'project.homeTab.editor.half' | transloco }}
+            </mat-button-toggle>
+          </mat-button-toggle-group>
+        </div>
+      </article>
+    } @empty {
+      <p class="no-blocks">
+        {{ 'project.homeTab.editor.noBlocks' | transloco }}
+      </p>
+    }
+  </div>
+
+  <div class="editor-footer">
+    <button
+      mat-stroked-button
+      type="button"
+      data-testid="home-editor-add"
+      [matMenuTriggerFor]="addMenu">
+      <mat-icon>add</mat-icon>
+      {{ 'project.homeTab.editor.addBlock' | transloco }}
+    </button>
+    <mat-menu #addMenu="matMenu" class="home-block-menu">
+      @for (type of addableTypes(); track type) {
+        <button
+          mat-menu-item
+          type="button"
+          [attr.data-testid]="'home-editor-add-' + type"
+          (click)="add(type)">
+          <mat-icon>{{ icons[type] }}</mat-icon>
+          <span>{{ 'project.homeTab.editor.types.' + type | transloco }}</span>
+          <span class="menu-hint">{{
+            'project.homeTab.editor.hints.' + type | transloco
+          }}</span>
+        </button>
+      }
+    </mat-menu>
+    <button
+      mat-button
+      type="button"
+      data-testid="home-editor-reset"
+      (click)="reset()">
+      {{ 'project.homeTab.editor.reset' | transloco }}
+    </button>
+  </div>
+}

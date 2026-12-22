@@ -22,6 +22,7 @@ import {
 } from '@models/canvas.model';
 import { type CanvasContents, type CanvasEdit } from '@models/canvas-edit';
 import type { CoverSource } from '@models/cover-source';
+import type { HomePage } from '@models/home-page';
 import { type ProjectElement } from '@models/project-element';
 import {
   type DocumentFormat,
@@ -400,6 +401,12 @@ export class ProjectStateService implements OnDestroy {
    * Only the project owner may add or remove pins.
    */
   readonly pinnedElementIds = signal<string[]>([]);
+
+  /**
+   * The project's own home page, or undefined for the default one. Stored in
+   * Yjs projectMeta; anyone who can edit the project may change it.
+   */
+  readonly homePage = signal<HomePage | undefined>(undefined);
 
   // Flag to prevent feedback loop when we're the source of metadata changes
   private isUpdatingMeta = false;
@@ -885,6 +892,7 @@ export class ProjectStateService implements OnDestroy {
               this.coverMediaId.set(meta.coverMediaId);
               this.coverSource.set(meta.coverSource);
               this.pinnedElementIds.set(meta.pinnedElementIds ?? []);
+              this.homePage.set(meta.homePage);
 
               // Merge Yjs metadata (name/description) into the project model only
               // when the API project is already loaded, and only when the values
@@ -1023,6 +1031,7 @@ export class ProjectStateService implements OnDestroy {
     this.treeScrollTop = 0;
     this.pinnedElementIds.set([]);
     this.coverSource.set(undefined);
+    this.homePage.set(undefined);
 
     // Clear locally-created element tracking
     this.locallyCreatedElementIds.clear();
@@ -1948,6 +1957,12 @@ export class ProjectStateService implements OnDestroy {
     this.coverSource.set(source);
     if (!this.syncProvider?.isConnected()) return;
     this.writeProjectMeta({ coverMediaId, coverSource: source });
+  }
+
+  /** Replace the project's home page; undefined goes back to the default. */
+  setHomePage(page: HomePage | undefined): void {
+    this.homePage.set(page);
+    this.writeProjectMeta({ homePage: page });
   }
 
   /** Write metadata without the subscription echoing it back into signals. */

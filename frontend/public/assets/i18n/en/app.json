@@ -75,6 +75,7 @@
     "openPublishing": "Open publishing",
     "openActivity": "Open activity",
     "openProjectSettings": "Open project settings",
+    "customizeHome": "Customize project home",
     "keywords": {
       "quickOpen": "open file document jump switch",
       "projectSearch": "find full-text everywhere",
@@ -89,7 +90,8 @@
       "find": "search replace",
       "media": "images files library",
       "publishing": "export epub pdf publish",
-      "projectSettings": "preferences options rename"
+      "projectSettings": "preferences options rename",
+      "customizeHome": "landing page blocks layout dashboard edit"
     }
   }
 }

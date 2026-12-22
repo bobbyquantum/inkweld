@@ -221,6 +221,7 @@ export class ProjectExportService {
           description: project.description ?? undefined,
           slug: slug,
           hasCover: mediaManifest.some(m => m.mediaId.startsWith('cover')),
+          homePage: this.projectState.homePage(),
         },
         elements: elements.map(e => this.elementToArchive(e)),
         documents,

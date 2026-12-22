@@ -1,0 +1,29 @@
+@switch (state()) {
+  @case ('ready') {
+    <app-home-rich-text
+      data-testid="home-document-text"
+      [html]="text().html"
+      [elementLinks]="elementLinks()" />
+    @if (text().truncated) {
+      <button
+        mat-button
+        type="button"
+        class="open-document"
+        data-testid="home-document-open"
+        (click)="open()">
+        {{ 'project.homeTab.openDocument' | transloco }}
+      </button>
+    }
+  }
+  @case ('loading') {
+    <p class="note">{{ 'project.homeTab.documentLoading' | transloco }}</p>
+  }
+  @case ('empty') {
+    <p class="note">{{ 'project.homeTab.documentEmpty' | transloco }}</p>
+  }
+  @case ('unavailable') {
+    <p class="note" data-testid="home-document-unavailable">
+      {{ 'project.homeTab.documentUnavailable' | transloco }}
+    </p>
+  }
+}

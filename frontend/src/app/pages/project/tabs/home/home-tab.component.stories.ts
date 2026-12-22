@@ -1,11 +1,13 @@
 import { signal } from '@angular/core';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { type Element, ElementType, type Project } from '@inkweld/index';
+import { type HomePage } from '@models/home-page';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SetupService } from '@services/core/setup.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
 import { ElementNavigationService } from '@services/project/element-navigation.service';
+import { HomePageDraftService } from '@services/project/home-page-draft.service';
 import { ProjectService } from '@services/project/project.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RecentFilesService } from '@services/project/recent-files.service';
@@ -74,6 +76,38 @@ const PINNED_ELEMENTS = [
   makeElement('e4', 'Timeline of the crossing'),
 ];
 
+/** A folder and what is in it. */
+const CAST = [
+  { ...makeElement('f1', 'Cast'), type: ElementType.Folder, level: 0 },
+  { ...makeElement('c1', 'Ines Vell'), level: 1 },
+  { ...makeElement('c2', 'Harbourmaster Dray'), level: 1 },
+  { ...makeElement('c3', 'The cartographer'), level: 1 },
+];
+
+const CUSTOM_PAGE: HomePage = {
+  blocks: [
+    { id: 'header', type: 'header', width: 'full' },
+    {
+      id: 'intro',
+      type: 'text',
+      width: 'half',
+      title: 'Read this first',
+      markdown:
+        'Working notes for **The Weaving**. Please keep spoilers out of the ' +
+        'outline.\n\n- Drafts go in *Manuscript*\n- Questions go in comments',
+    },
+    {
+      id: 'links',
+      type: 'links',
+      width: 'half',
+      title: 'Where to start',
+      elementIds: ['e1', 'e2', 'e4'],
+    },
+    { id: 'cast', type: 'folder', width: 'full', elementId: 'f1' },
+    { id: 'recent', type: 'recent', width: 'full' },
+  ],
+};
+
 const RECENT_FILES = [
   { id: 'e2', name: 'Chapter 1 — The Harbour', type: ElementType.Item },
   { id: 'e5', name: 'Chapter 2 — Low Water', type: ElementType.Item },
@@ -89,6 +123,8 @@ interface StubOptions {
   pinned?: Element[];
   recent?: typeof RECENT_FILES;
   canWrite?: boolean;
+  homePage?: HomePage;
+  editing?: boolean;
 }
 
 const noop = () => undefined;
@@ -101,10 +137,12 @@ function stubProviders(options: StubOptions = {}) {
     pinned = PINNED_ELEMENTS,
     recent = RECENT_FILES,
     canWrite = true,
+    homePage,
+    editing = false,
   } = options;
 
   const project = makeProject(title, description);
-  const elements = [...pinned];
+  const elements = [...pinned, ...CAST];
 
   const projectState = {
     project: signal(project),
@@ -112,6 +150,8 @@ function stubProviders(options: StubOptions = {}) {
     coverMediaId: signal(hasCover ? 'story-cover' : undefined),
     pinnedElementIds: signal(pinned.map(element => element.id)),
     canWrite: signal(canWrite),
+    homePage: signal(homePage),
+    isDocumentUnavailable: () => Promise.resolve(false),
     showEditProjectDialog: noop,
   };
 
@@ -138,6 +178,15 @@ function stubProviders(options: StubOptions = {}) {
     { provide: ProjectService, useValue: {} },
     { provide: DialogGatewayService, useValue: {} },
     { provide: MatSnackBar, useValue: { open: noop } },
+    // Created here, not from root, so it gets the stubbed project state.
+    {
+      provide: HomePageDraftService,
+      useFactory: () => {
+        const draft = new HomePageDraftService();
+        if (editing) draft.start();
+        return draft;
+      },
+    },
   ];
 }
 
@@ -251,4 +300,44 @@ export const DesktopReadOnly: Story = {
     moduleMetadata({ providers: stubProviders({ canWrite: false }) }),
   ],
   render: () => ({ template: shell(false) }),
+};
+
+/** A page the project's owner put together. */
+export const DesktopCustom: Story = {
+  name: 'Desktop / Custom page',
+  decorators: [
+    moduleMetadata({ providers: stubProviders({ homePage: CUSTOM_PAGE }) }),
+  ],
+  render: () => ({ template: shell(false) }),
+};
+
+export const MobileCustom: Story = {
+  name: 'Mobile / Custom page',
+  globals: { viewport: { value: 'mobile2', isRotated: false } },
+  decorators: [
+    moduleMetadata({ providers: stubProviders({ homePage: CUSTOM_PAGE }) }),
+  ],
+  render: () => ({ template: shell(true) }),
+};
+
+/** The page's editor, with a block of most kinds. */
+export const DesktopEditing: Story = {
+  name: 'Desktop / Editing',
+  decorators: [
+    moduleMetadata({
+      providers: stubProviders({ homePage: CUSTOM_PAGE, editing: true }),
+    }),
+  ],
+  render: () => ({ template: shell(false) }),
+};
+
+export const MobileEditing: Story = {
+  name: 'Mobile / Editing',
+  globals: { viewport: { value: 'mobile2', isRotated: false } },
+  decorators: [
+    moduleMetadata({
+      providers: stubProviders({ homePage: CUSTOM_PAGE, editing: true }),
+    }),
+  ],
+  render: () => ({ template: shell(true) }),
 };

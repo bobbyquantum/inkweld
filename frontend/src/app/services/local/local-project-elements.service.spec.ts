@@ -789,6 +789,31 @@ describe('LocalProjectElementsService', () => {
     });
   });
 
+  it('stores the home page, keeps it when absent and deletes it when cleared', async () => {
+    const homePage = {
+      blocks: [
+        {
+          id: 'a',
+          type: 'text' as const,
+          width: 'full' as const,
+          markdown: 'Hi',
+        },
+      ],
+    };
+    await service.loadElements(TEST_USERNAME, TEST_SLUG);
+
+    await service.saveProjectMeta(TEST_USERNAME, TEST_SLUG, { homePage });
+    await service.saveProjectMeta(TEST_USERNAME, TEST_SLUG, {
+      description: 'changed',
+    });
+    expect(service.projectMeta()?.homePage).toEqual(homePage);
+
+    await service.saveProjectMeta(TEST_USERNAME, TEST_SLUG, {
+      homePage: undefined,
+    });
+    expect(service.projectMeta()?.homePage).toBeUndefined();
+  });
+
   describe('pinnedElementIds in saveProjectMeta / extractProjectMeta', () => {
     it('should store and retrieve pinnedElementIds', async () => {
       await service.loadElements(TEST_USERNAME, TEST_SLUG);

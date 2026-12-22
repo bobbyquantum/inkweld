@@ -587,6 +587,32 @@ describe('ProjectImportService', () => {
         expect(savedBlob('img-by-extension')?.type).toBe('image/webp');
       });
 
+      it("restores the project's own home page", async () => {
+        const homePage = {
+          blocks: [
+            { id: 'a', type: 'text', width: 'full', markdown: 'Hi' },
+            { id: 'b', type: 'nonsense' },
+          ],
+        };
+        const file = await createTestArchive({
+          ...coverArchive,
+          project: { ...mockProject, homePage },
+          media: [],
+        } as unknown as typeof coverArchive);
+
+        await service.importProject(file, { slug: 'imported-project' });
+
+        expect(localElements.saveProjectMeta).toHaveBeenCalledWith(
+          'testuser',
+          'imported-project',
+          {
+            name: mockProject.title,
+            description: mockProject.description,
+            homePage: { blocks: [homePage.blocks[0]] },
+          }
+        );
+      });
+
       it.each([
         ['offline', true],
         ['server', false],

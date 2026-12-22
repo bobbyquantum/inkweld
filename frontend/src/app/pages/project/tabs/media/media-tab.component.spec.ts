@@ -90,6 +90,7 @@ describe('MediaTabComponent', () => {
       getSyncState: signal(DocumentSyncState.Synced),
       elements: signal([]),
       coverMediaId: signal(undefined),
+      homePage: signal(undefined),
     };
 
     localStorage = {
@@ -751,6 +752,23 @@ describe('MediaTabComponent', () => {
       const usages = await getUsagesFor(TARGET_MEDIA_ID);
 
       expect(usages).toContain('Used as the project cover image');
+    });
+
+    it('detects an image on the project home page', async () => {
+      (projectStateService.homePage as ReturnType<typeof signal>).set({
+        blocks: [
+          {
+            id: 'a',
+            type: 'image',
+            width: 'full',
+            image: `media://${TARGET_MEDIA_ID}.png`,
+          },
+        ],
+      });
+
+      const usages = await getUsagesFor(TARGET_MEDIA_ID);
+
+      expect(usages).toContain('Shown on the project home page');
     });
 
     it('should detect canvas image usage', async () => {

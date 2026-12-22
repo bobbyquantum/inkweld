@@ -15,6 +15,46 @@
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Block layout
+//
+// `half` blocks share a row; one without a neighbour grows to fill it, so
+// Recent takes the whole width when nothing is pinned.
+// ─────────────────────────────────────────────────────────────────────────────
+
+.home-blocks {
+  --home-gap: 24px;
+
+  flex-shrink: 0;
+  display: flex;
+  flex-flow: row wrap;
+  align-items: flex-start;
+  gap: var(--home-gap);
+
+  @media (max-width: 759px) {
+    --home-gap: 12px;
+  }
+}
+
+.home-block {
+  flex: 1 1 100%;
+  min-width: 0;
+  box-sizing: border-box;
+
+  &.half {
+    flex-basis: calc(50% - var(--home-gap) / 2);
+
+    @media (max-width: 759px) {
+      flex-basis: 100%;
+    }
+  }
+}
+
+.customize-button {
+  flex-shrink: 0;
+  align-self: flex-end;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Project header
 //
 // Cover, title and description are a single card. The cover sets the card's
@@ -139,31 +179,15 @@
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Pinned / Recent
+// Cards (every block but the header)
 // ─────────────────────────────────────────────────────────────────────────────
 
-.columns-container {
-  display: flex;
-  flex-direction: row;
-  align-items: flex-start;
-  gap: 24px;
-  width: 100%;
-
-  @media (max-width: 759px) {
-    flex-direction: column;
-    gap: 12px;
-  }
-}
-
 .home-column {
-  flex: 1;
-  min-width: 0; /* Prevents flex items from overflowing */
   background-color: var(--sys-surface);
   border-radius: 8px;
   padding: 16px;
 
   @media (max-width: 759px) {
-    width: 100%;
     padding: 12px;
   }
 }
@@ -180,6 +204,21 @@
   h3 {
     margin: 0;
     font-size: 1rem;
+  }
+
+  .heading-link {
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      text-decoration: underline;
+    }
   }
 
   @media (max-width: 759px) {

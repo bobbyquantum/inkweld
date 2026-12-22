@@ -20,6 +20,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslocoModule } from '@jsverse/transloco';
+import { StorageContextService } from '@services/core/storage-context.service';
 import {
   LocalStorageService,
   type MediaInfo,
@@ -82,6 +83,7 @@ export class MediaSelectorDialogComponent implements OnInit, OnDestroy {
   private readonly data = inject<MediaSelectorDialogData>(MAT_DIALOG_DATA);
   private readonly localStorage = inject(LocalStorageService);
   private readonly mediaSync = inject(MediaSyncService);
+  private readonly storageContext = inject(StorageContextService);
 
   readonly title = this.data.title || 'Select Image';
   readonly multiSelect = this.data.multiSelect ?? false;
@@ -169,6 +171,8 @@ export class MediaSelectorDialogComponent implements OnInit, OnDestroy {
    * Check server for additional media items not in local storage
    */
   private async checkServerMedia(localItems: MediaItem[]): Promise<void> {
+    // A Browser or Cloud Sync profile has no server to ask.
+    if (!this.storageContext.isServerMode()) return;
     try {
       const syncState = await this.mediaSync.checkSyncStatus(this.projectKey);
 

@@ -6,6 +6,7 @@ import {
   type RelationshipTypeDefinition,
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
+import { parseHomePage, serializeHomePage } from '@models/home-page';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import {
   readTrashEntries,
@@ -637,6 +638,16 @@ export class LocalProjectElementsService {
             );
           }
         }
+        if ('homePage' in meta) {
+          if (meta.homePage === undefined) {
+            connection.projectMetaMap.delete('homePage');
+          } else {
+            connection.projectMetaMap.set(
+              'homePage',
+              serializeHomePage(meta.homePage)
+            );
+          }
+        }
         connection.projectMetaMap.set('updatedAt', new Date().toISOString());
       });
 
@@ -669,6 +680,7 @@ export class LocalProjectElementsService {
       description: map.get('description') || '',
       coverMediaId: map.get('coverMediaId'),
       coverSource: parseCoverSource(map.get('coverSource')),
+      homePage: parseHomePage(map.get('homePage')),
       pinnedElementIds: (() => {
         const raw = map.get('pinnedElementIds');
         if (!raw) return undefined;

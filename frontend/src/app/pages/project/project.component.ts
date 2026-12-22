@@ -48,6 +48,7 @@ import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
 import { DocumentService } from '@services/project/document.service';
 import { ElementNavigationService } from '@services/project/element-navigation.service';
+import { HomePageDraftService } from '@services/project/home-page-draft.service';
 import { ProjectExportService } from '@services/project/project-export.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { ZenModeService } from '@services/project/zen-mode.service';
@@ -138,6 +139,7 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   private readonly tutorialService = inject(TutorialService);
   private readonly popoutService = inject(PopoutService);
   private readonly zenModeService = inject(ZenModeService);
+  private readonly homePageDraft = inject(HomePageDraftService);
   protected readonly publicContext = inject(PublicProjectContextService);
   private readonly browserTitle = inject(Title);
 
@@ -603,6 +605,10 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
         }
       },
       goHome: () => this.goHome(),
+      customizeHome: () => {
+        this.homePageDraft.start();
+        this.goHome();
+      },
       showMedia: () => this.onShowMediaLibrary(),
       showPublishing: () => this.onShowPublishPlans(),
       showActivity: () => this.onShowActivity(),

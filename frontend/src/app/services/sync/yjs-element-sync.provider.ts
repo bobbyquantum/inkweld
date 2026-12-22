@@ -31,6 +31,7 @@ import {
   type RelationshipTypeDefinition,
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
+import { parseHomePage, serializeHomePage } from '@models/home-page';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import {
   applyTrashChange,
@@ -1052,6 +1053,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       // Key presence distinguishes "leave alone" from "clear".
       coverSource:
         'coverSource' in meta ? meta.coverSource : current?.coverSource,
+      homePage: 'homePage' in meta ? meta.homePage : current?.homePage,
       updatedAt: new Date().toISOString(),
     };
 
@@ -1082,6 +1084,16 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
           metaMap.delete('coverSource');
         } else {
           metaMap.set('coverSource', serializeCoverSource(updated.coverSource));
+        }
+        // Only when it is what changed: writing it back with, say, a new title
+        // would undo a page someone else saved meanwhile, and lose blocks
+        // from a newer version of the app.
+        if ('homePage' in meta) {
+          if (meta.homePage === undefined) {
+            metaMap.delete('homePage');
+          } else {
+            metaMap.set('homePage', serializeHomePage(meta.homePage));
+          }
         }
         metaMap.set('updatedAt', updated.updatedAt);
       });
@@ -2021,6 +2033,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
         }
       })(),
       coverSource: parseCoverSource(metaMap.get('coverSource')),
+      homePage: parseHomePage(metaMap.get('homePage')),
       updatedAt: metaMap.get('updatedAt') ?? new Date().toISOString(),
     };
   }

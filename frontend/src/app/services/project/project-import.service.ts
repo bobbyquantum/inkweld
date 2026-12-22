@@ -6,6 +6,7 @@ import {
   type RelationshipTypeDefinition,
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
+import { parseHomePage } from '@models/home-page';
 import { type MediaTag } from '@models/media-tag.model';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import JSZip from '@progress/jszip-esm';
@@ -717,6 +718,17 @@ export class ProjectImportService {
         slug,
         archive.publishPlans
       );
+    }
+
+    // Import the project's own home page. The name goes with it: a server
+    // project reads no metadata from the document until it has one.
+    const homePage = parseHomePage(archive.project.homePage);
+    if (homePage) {
+      await this.localElements.saveProjectMeta(username, slug, {
+        name: archive.project.title,
+        description: archive.project.description,
+        homePage,
+      });
     }
   }
 
