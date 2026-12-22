@@ -1,0 +1,478 @@
+/**
+ * Plays a compiled {@link Story}.
+ *
+ * The engine only decides what comes next; it draws nothing and keeps
+ * everything that can change in {@link StoryState}, which is plain JSON.
+ * Saving, going back and testing from a given place are all "put this state
+ * back".
+ */
+import { coerceValue, type NovelVariable } from './config';
+import {
+  applyEffect,
+  evaluate,
+  type Expression,
+  isTruthy,
+  parseCondition,
+  parseEffects,
+  type StoryScope,
+  type StoryValue,
+} from './expression';
+import type {
+  Story,
+  StoryChapter,
+  StoryChoice,
+  StoryStep,
+  StoryTarget,
+  StoryText,
+} from './story';
+
+export type StageSide = 'left' | 'right';
+
+/** Who is standing on a side, and in which of their pictures. */
+export interface StageActor {
+  speaker: string;
+  image: string;
+}
+
+/** Where to go back to after a passage. */
+interface Frame {
+  /** The menu that led to the passage. */
+  menu: number;
+}
+
+export interface StoryState {
+  chapter: number;
+  /** Index of the next step to run. */
+  step: number;
+  /** Menus to come back to; all in the current chapter. */
+  stack: Frame[];
+  /** The last menu shown in this chapter, for "back to the choices". */
+  lastMenu: number | null;
+  variables: Record<string, StoryValue>;
+  /** Times each chapter and passage has been entered. */
+  seen: Record<string, number>;
+  /** Choices picked so far, as `chapterId/menu/choice`. */
+  picked: Record<string, true>;
+  background: string;
+  stage: Partial<Record<StageSide, StageActor>>;
+  ended: boolean;
+}
+
+export interface MenuOption {
+  index: number;
+  text: StoryText;
+  /** `false` when shown but greyed out. */
+  available: boolean;
+  /** Picked before. */
+  picked: boolean;
+  /** Condition to describe to the reader, when there is one. */
+  when?: string;
+}
+
+/** A variable the reader is told about. */
+export interface VariableChange {
+  name: string;
+  from: StoryValue;
+  to: StoryValue;
+}
+
+/** What to show the reader now. */
+export type StoryMoment = (
+  | { type: 'chapter'; number: number; title: string }
+  | {
+      type: 'line';
+      speaker: string;
+      text: StoryText;
+      note?: string;
+      unseen?: 'os' | 'vo';
+    }
+  | { type: 'narration'; text: StoryText }
+  | { type: 'heading'; text: StoryText }
+  | { type: 'picture'; src: string; alt: string }
+  | { type: 'menu'; options: MenuOption[] }
+  | { type: 'end'; label?: string }
+  /** The story went round in circles without showing anything. */
+  | { type: 'stuck' }
+) & { changes?: VariableChange[] };
+
+/** Steps without anything to show before the engine calls it a loop. */
+const MAX_SILENT_STEPS = 5000;
+
+type ConditionCache = Map<string, Expression | null>;
+
+export class StoryEngine {
+  private current: StoryState;
+  private changes: VariableChange[] = [];
+  private readonly conditions: ConditionCache = new Map();
+  private readonly shown: Set<string>;
+
+  constructor(
+    readonly story: Story,
+    private readonly random: () => number = Math.random,
+  ) {
+    this.current = initialState(story);
+    this.shown = new Set(story.variables.filter((v) => v.shown).map((v) => v.name));
+  }
+
+  /** A copy of the state, to save or come back to. */
+  get state(): StoryState {
+    return copyState(this.current);
+  }
+
+  restore(state: StoryState): void {
+    this.current = copyState(state);
+    this.changes = [];
+  }
+
+  /** Start over, with answers for the variables the reader is asked for. */
+  start(answers: Record<string, string> = {}): StoryMoment {
+    this.current = initialState(this.story);
+    this.changes = [];
+    for (const { name, type } of this.story.variables) {
+      if (Object.hasOwn(answers, name)) {
+        this.current.variables[name] = coerceValue(answers[name], type);
+      }
+    }
+    return this.enterChapter(0);
+  }
+
+  /** Start at a chapter, or a passage in it, to try it out. */
+  startAt(chapterId: string, passageId?: string): StoryMoment {
+    this.current = initialState(this.story);
+    this.changes = [];
+    const chapter = this.story.chapters.findIndex((c) => c.id === chapterId);
+    if (chapter === -1) return this.enterChapter(0);
+    if (!passageId) return this.enterChapter(chapter);
+    this.current.chapter = chapter;
+    this.goToPassage(passageId);
+    this.current.background = this.backgroundBefore(this.current.step);
+    return this.advance();
+  }
+
+  /** The backdrop last set above a step, for starting in mid-chapter. */
+  private backgroundBefore(step: number): string {
+    const above = this.chapter?.steps.slice(0, step) ?? [];
+    const last = above.findLast((s) => s.type === 'background');
+    return last?.type === 'background' ? last.src : '';
+  }
+
+  setVariable(name: string, value: StoryValue): void {
+    this.current.variables[name] = value;
+  }
+
+  /** Run to the next thing to show. */
+  advance(): StoryMoment {
+    for (let count = 0; count < MAX_SILENT_STEPS; count++) {
+      if (this.current.ended) return this.moment({ type: 'end' });
+      const step = this.chapter?.steps[this.current.step];
+      const moment = step ? this.run(step) : this.leaveSection();
+      if (moment) return moment;
+    }
+    return this.moment({ type: 'stuck' });
+  }
+
+  /**
+   * The menu that comes straight after the line being shown, if one does, so
+   * the reader can see both at once. Otherwise nothing changes.
+   */
+  menuAhead(): StoryMoment | null {
+    const before = this.state;
+    const moment = this.advance();
+    if (moment.type === 'menu') return moment;
+    this.restore(before);
+    return null;
+  }
+
+  /** Pick an option of the menu being shown. */
+  choose(index: number): StoryMoment {
+    const menu = this.current.lastMenu;
+    const step = menu === null ? undefined : this.chapter?.steps[menu];
+    const choice = step?.type === 'menu' ? step.choices[index] : undefined;
+    if (menu === null || !choice) return this.advance();
+    this.current.picked[this.choiceKey(menu, index)] = true;
+    if (choice.effects) this.apply(choice.effects);
+    return this.follow(choice.target, { menu }) ?? this.advance();
+  }
+
+  /** Whether a condition holds now. A blank or broken one does. */
+  holds(when: string | undefined): boolean {
+    if (!when) return true;
+    let expression = this.conditions.get(when);
+    if (expression === undefined) {
+      const parsed = parseCondition(when);
+      expression = parsed.ok ? parsed.value : null;
+      this.conditions.set(when, expression);
+    }
+    return !expression || isTruthy(evaluate(expression, this.scope));
+  }
+
+  private get chapter(): StoryChapter | undefined {
+    return this.story.chapters[this.current.chapter];
+  }
+
+  private readonly scope: StoryScope = {
+    get: (name) =>
+      Object.hasOwn(this.current.variables, name) ? this.current.variables[name] : undefined,
+    seen: (id) => (Object.hasOwn(this.current.seen, id) ? this.current.seen[id] : 0),
+    random: () => this.random(),
+  };
+
+  /** Attach what has changed since the last moment. */
+  private moment(moment: StoryMoment): StoryMoment {
+    const changes = this.changes.filter((change) => change.from !== change.to);
+    this.changes = [];
+    return changes.length > 0 ? { ...moment, changes } : moment;
+  }
+
+  private run(step: StoryStep): StoryMoment | null {
+    this.current.step++;
+    switch (step.type) {
+      case 'line':
+        this.takeStage(step.speaker, step.note, !!step.unseen);
+        return this.moment(step);
+      case 'narration':
+      case 'heading':
+      case 'picture':
+        return this.moment(step);
+      case 'menu':
+        return this.openMenu(step.choices);
+      case 'jump':
+        return this.holds(step.when) ? this.follow(step.target, null, step.label) : null;
+      case 'return':
+        return this.leaveSection();
+      default:
+        this.runSilently(step);
+        return null;
+    }
+  }
+
+  private runSilently(step: StoryStep): void {
+    switch (step.type) {
+      case 'break':
+        this.current.stage = {};
+        break;
+      case 'background':
+        this.current.background = step.src;
+        this.current.stage = {};
+        break;
+      case 'set':
+        this.apply(step.effects);
+        break;
+      case 'test':
+        if (!this.holds(step.when)) this.current.step = step.otherwise;
+        break;
+      case 'skip':
+        this.current.step = step.to;
+        break;
+    }
+  }
+
+  /** Show a menu, or pass it by when it has nothing the reader can pick. */
+  private openMenu(choices: StoryChoice[]): StoryMoment | null {
+    const menu = this.current.step - 1;
+    const options: MenuOption[] = [];
+    choices.forEach((choice, index) => {
+      const picked = this.choiceKey(menu, index) in this.current.picked;
+      const available = this.holds(choice.when);
+      if ((picked && choice.once) || (!available && choice.hide)) return;
+      options.push({
+        index,
+        text: choice.text,
+        available,
+        picked,
+        ...(choice.when ? { when: choice.when } : {}),
+      });
+    });
+    if (!options.some((option) => option.available)) return null;
+    this.current.lastMenu = menu;
+    return this.moment({ type: 'menu', options });
+  }
+
+  private choiceKey(menu: number, index: number): string {
+    return `${this.chapter?.id ?? ''}/${menu}/${index}`;
+  }
+
+  /**
+   * Go to `target`. `from` is the menu it was picked in: a passage reached
+   * that way ends by returning to just below the menu.
+   */
+  private follow(target: StoryTarget, from: Frame | null, label?: string): StoryMoment | null {
+    switch (target.to) {
+      case 'below':
+        return null;
+      case 'passage':
+        return this.followToPassage(target, from);
+      case 'chapter': {
+        const index = this.story.chapters.findIndex((c) => c.id === target.chapter);
+        return index === -1 ? null : this.enterChapter(index);
+      }
+      case 'choices':
+        this.backToMenu(from);
+        return null;
+      case 'next':
+        return this.enterChapter(this.current.chapter + 1);
+      case 'end':
+        this.current.ended = true;
+        return this.moment({ type: 'end', ...(label ? { label } : {}) });
+    }
+  }
+
+  private followToPassage(
+    target: { id: string; chapter?: string },
+    from: Frame | null,
+  ): StoryMoment | null {
+    const index = target.chapter
+      ? this.story.chapters.findIndex((c) => c.id === target.chapter)
+      : this.current.chapter;
+    const exists = this.story.chapters[index]?.passages.some((p) => p.id === target.id);
+    if (!exists) return null;
+    if (index === this.current.chapter) {
+      if (from) this.current.stack.push(from);
+    } else {
+      this.moveToChapter(index);
+    }
+    this.goToPassage(target.id);
+    return null;
+  }
+
+  private goToPassage(id: string): void {
+    const passage = this.chapter?.passages.find((p) => p.id === id);
+    if (!passage) return;
+    this.current.step = passage.at;
+    this.markSeen(id);
+  }
+
+  /** Reopen the menu that led here, or the last one shown in this chapter. */
+  private backToMenu(from: Frame | null): void {
+    const frame = from ?? this.current.stack.pop();
+    const menu = frame?.menu ?? this.current.lastMenu;
+    if (menu !== null) this.current.step = menu;
+  }
+
+  /** The end of a passage or chapter. */
+  private leaveSection(): StoryMoment | null {
+    const frame = this.current.stack.pop();
+    if (!frame) return this.enterChapter(this.current.chapter + 1);
+    this.current.step = frame.menu + 1;
+    return null;
+  }
+
+  private moveToChapter(index: number): void {
+    this.current.chapter = index;
+    this.current.step = 0;
+    this.current.stack = [];
+    this.current.lastMenu = null;
+    this.current.stage = {};
+  }
+
+  private enterChapter(index: number): StoryMoment {
+    const chapter = this.story.chapters[index];
+    if (!chapter) {
+      this.current.ended = true;
+      return this.moment({ type: 'end' });
+    }
+    this.moveToChapter(index);
+    this.current.background = '';
+    this.markSeen(chapter.id);
+    const first = chapter.passages.find((passage) => passage.at === 0);
+    if (first) this.markSeen(first.id);
+    return this.moment({ type: 'chapter', number: index + 1, title: chapter.title });
+  }
+
+  private markSeen(id: string): void {
+    this.current.seen[id] = this.scope.seen(id) + 1;
+  }
+
+  private apply(source: string): void {
+    const parsed = parseEffects(source);
+    if (!parsed.ok) return;
+    for (const effect of parsed.value) {
+      const from = this.scope.get(effect.name) ?? false;
+      const declared = this.story.variables.find((v) => v.name === effect.name);
+      const value = applyEffect(effect, this.scope);
+      const to = declared ? coerceValue(value, declared.type) : value;
+      this.current.variables[effect.name] = to;
+      if (this.shown.has(effect.name)) this.changes.push({ name: effect.name, from, to });
+    }
+  }
+
+  /** Put the speaker on stage in the right picture, if they have one. */
+  private takeStage(speaker: string, note: string | undefined, unseen: boolean): void {
+    const member = this.story.cast[speaker];
+    if (unseen || !member || member.side === 'none') return;
+    const image = portraitFor(member, note);
+    const { stage } = this.current;
+    const standing = sideOf(stage, speaker);
+    if (!image) return;
+    const side = standing ?? this.pickSide(speaker, member.side);
+    // Whoever spoke last is the one to keep when a third person arrives.
+    this.current.stage = { ...stage, [side]: { speaker, image } };
+  }
+
+  private pickSide(speaker: string, wanted: 'auto' | StageSide | 'none'): StageSide {
+    if (wanted === 'left' || wanted === 'right') return wanted;
+    if (speaker === this.story.protagonist) return 'right';
+    const { left, right } = this.current.stage;
+    // With a protagonist, the right is theirs and others share the left.
+    if (!left || this.story.protagonist) return 'left';
+    if (!right) return 'right';
+    return this.previousSpeaker() === left.speaker ? 'right' : 'left';
+  }
+
+  /** Speaker of the line before the one being shown. */
+  private previousSpeaker(): string | undefined {
+    const steps = this.chapter?.steps ?? [];
+    for (let index = this.current.step - 2; index >= 0; index--) {
+      const step = steps[index];
+      if (step.type === 'line') return step.speaker;
+      if (step.type === 'break' || step.type === 'return') return undefined;
+    }
+    return undefined;
+  }
+}
+
+function sideOf(stage: StoryState['stage'], speaker: string): StageSide | undefined {
+  if (stage.left?.speaker === speaker) return 'left';
+  return stage.right?.speaker === speaker ? 'right' : undefined;
+}
+
+/** The picture whose expression the note mentions, else the usual one. */
+export function portraitFor(
+  member: Story['cast'][string],
+  note: string | undefined,
+): string {
+  const words = note?.toLocaleLowerCase() ?? '';
+  const expression = words
+    ? member.expressions.find((e) => words.includes(e.name.trim().toLocaleLowerCase()))
+    : undefined;
+  return expression?.image ?? member.portrait;
+}
+
+/** Copy what changes in place; frames and actors are only ever replaced. */
+function copyState(state: StoryState): StoryState {
+  return {
+    ...state,
+    stack: [...state.stack],
+    variables: { ...state.variables },
+    seen: { ...state.seen },
+    picked: { ...state.picked },
+    stage: { ...state.stage },
+  };
+}
+
+function initialState(story: Story): StoryState {
+  return {
+    chapter: 0,
+    step: 0,
+    stack: [],
+    lastMenu: null,
+    variables: Object.fromEntries(
+      story.variables.map((v: NovelVariable) => [v.name, v.initial]),
+    ),
+    seen: {},
+    picked: {},
+    background: '',
+    stage: {},
+    ended: false,
+  };
+}

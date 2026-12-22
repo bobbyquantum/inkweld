@@ -135,6 +135,13 @@ function renderBlockElement(node: AstElement, ctx: RenderContext): string {
       return renderTable(node, ctx);
     case 'speech':
       return renderSpeech(node, ctx);
+    case 'passage':
+      return `### ${renderInlineNodes(node.children, ctx).trim()}`;
+    case 'choice':
+      return `- ${renderInlineNodes(node.children, ctx).trim()}`;
+    case 'story_step':
+      // Instructions to the player have no words to show.
+      return '';
     default:
       // Unknown block: best-effort render its children.
       if (node.children.length === 0) return '';

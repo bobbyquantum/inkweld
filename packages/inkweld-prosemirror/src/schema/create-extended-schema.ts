@@ -9,6 +9,7 @@
  *   - `comment` mark (overlapping comment highlights)
  *   - `link` mark (overridden for opener protection)
  *   - `speech` / `parenthetical` / `dialogue` nodes (conversations)
+ *   - `choice` / `passage` / `story_step` nodes (branching stories)
  *
  * IMPORTANT — the factory returns SPECS, not a constructed `Schema`
  * instance. The host application constructs the `Schema` itself using
@@ -36,6 +37,7 @@ import {
   elementRefNodeSpec,
 } from './element-ref-spec';
 import { secureLinkMarkSpec } from './secure-link-spec';
+import { storyNodeSpecs } from './story-spec';
 import {
   autoReviewMarkSpec,
   AUTO_REVIEW_MARK_NAME,
@@ -70,6 +72,7 @@ export function createExtendedSchemaSpec({
       ...baseNodes,
       [ELEMENT_REF_NODE_NAME]: elementRefNodeSpec,
       ...conversationNodeSpecs,
+      ...storyNodeSpecs,
     },
     marks: {
       ...baseMarks,

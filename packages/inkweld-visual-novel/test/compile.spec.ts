@@ -1,0 +1,233 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  compileNovel,
+  createNovelConfig,
+  type DocNode,
+  fillPlaceholders,
+  formatTarget,
+  parseTarget,
+  placeholdersIn,
+  textOf,
+} from '../src';
+import { choice, jump, novel, p, passage, playThrough, say, step, variable, words } from './helpers';
+
+describe('targets', () => {
+  it.each(['', '@choices', '@next', '@end', 'foundry', 'chapter:c1', 'chapter:c1#foundry'])(
+    'reads and writes "%s"',
+    (target) => {
+      expect(formatTarget(parseTarget(target))).toBe(target);
+    },
+  );
+  it('does not mistake inherited property names for special targets', () => {
+    expect(parseTarget('toString')).toEqual({ to: 'passage', id: 'toString' });
+  });
+});
+
+describe('text', () => {
+  it('keeps styles, line breaks and references, and trims the ends', () => {
+    const node: DocNode = {
+      type: 'paragraph',
+      content: [
+        { type: 'text', text: '  Hello ' },
+        { type: 'text', text: 'there', marks: [{ type: 'strong' }, { type: 'em' }, { type: 'link' }] },
+        { type: 'hard_break' },
+        { type: 'elementRef', attrs: { displayText: 'Juno' } },
+        { type: 'text', text: '. ' },
+      ],
+    };
+    expect(textOf(node)).toEqual([
+      { text: 'Hello ' },
+      { text: 'there', style: 'bi' },
+      { text: '\nJuno.' },
+    ]);
+  });
+
+  it('finds and fills placeholders, leaving unknown ones alone', () => {
+    expect(placeholdersIn('Hi {name}, {not this} {x1}')).toEqual(['name', 'x1']);
+    expect(fillPlaceholders('Hi {name} {x}', (n) => (n === 'name' ? 'Dubs' : undefined))).toBe(
+      'Hi Dubs {x}',
+    );
+  });
+});
+
+describe('compiling a chapter', () => {
+  it('turns every kind of prose block into something to read', () => {
+    const { story, issues } = novel({
+      a: [
+        { type: 'heading', content: words('Chapter a') },
+        { type: 'heading', content: words('The pad') },
+        p('Dust.'),
+        p(''),
+        {
+          type: 'bullet_list',
+          content: [{ type: 'list_item', content: [p('One')] }, { type: 'list_item', content: [p('Two')] }],
+        },
+        { type: 'blockquote', content: [p('Quoted')] },
+        { type: 'paragraph', content: [{ type: 'image', attrs: { src: 'media:x', alt: 'Pad' } }] },
+        { type: 'horizontal_rule' },
+        say('Juno', 'Welcome.', 'forced cheer', { extension: 'os' }),
+        say('Juno', ''),
+      ],
+    });
+    expect(issues).toEqual([]);
+    expect(story.chapters[0].steps).toEqual([
+      { type: 'heading', text: [{ text: 'The pad' }] },
+      { type: 'narration', text: [{ text: 'Dust.' }] },
+      { type: 'narration', text: [{ text: '• ' }, { text: 'One' }] },
+      { type: 'narration', text: [{ text: '• ' }, { text: 'Two' }] },
+      { type: 'narration', text: [{ text: 'Quoted' }] },
+      { type: 'picture', src: 'media:x', alt: 'Pad' },
+      { type: 'break' },
+      {
+        type: 'line',
+        speaker: 'name:juno',
+        text: [{ text: 'Welcome.' }],
+        note: 'forced cheer',
+        unseen: 'os',
+      },
+      { type: 'return' },
+    ]);
+  });
+
+  it('groups neighbouring choices, ignoring blank lines between them', () => {
+    const { story } = novel({
+      a: [choice('A'), p(''), choice('B', { once: 'true', locked: 'hide' }), p('Then'), choice('C')],
+    });
+    const menus = story.chapters[0].steps.filter((s) => s.type === 'menu');
+    expect(menus.map((m) => m.choices.length)).toEqual([2, 1]);
+    expect(menus[0].choices[1]).toMatchObject({ once: true, hide: true });
+  });
+
+  it('does not join a choice after "end if" to one inside it', () => {
+    const compiled = novel(
+      { a: [step('if', { when: 'met' }), choice('A'), step('endif'), choice('B')] },
+      { variables: [variable('met', false)] },
+    );
+    expect(playThrough(compiled)).toEqual(['# Chapter a', 'B']);
+  });
+});
+
+describe('the cast', () => {
+  it('uses linked names and pictures, then the config over both', () => {
+    const { story } = compileNovel({
+      id: 'n',
+      name: 'N',
+      config: {
+        ...createNovelConfig(),
+        cast: [
+          {
+            key: 'id:juno',
+            color: '#112233',
+            side: 'left',
+            portrait: '',
+            expressions: [
+              { name: 'wry', image: 'wry.png' },
+              { name: ' ', image: 'x' },
+            ],
+          },
+        ],
+        protagonist: 'name:dubs',
+      },
+      chapters: [
+        { id: 'a', title: 'A', content: [say('Old name', 'Hi', '', { speakerId: 'juno' })] },
+      ],
+      speakerName: (id) => (id === 'juno' ? 'Juno' : undefined),
+      speakerImage: (id) => `media:${id}`,
+    });
+    expect(story.cast['id:juno']).toEqual({
+      name: 'Juno',
+      color: '#112233',
+      side: 'left',
+      portrait: 'media:juno',
+      expressions: [{ name: 'wry', image: 'wry.png' }],
+    });
+    expect(story.cast['name:dubs']).toMatchObject({ name: 'dubs', portrait: '' });
+  });
+});
+
+describe('problems', () => {
+  const codes = (chapters: Record<string, DocNode[] | null>, config = {}) =>
+    novel(chapters, config).issues.map((i) => [i.code, i.detail].filter(Boolean).join(' '));
+
+  it('reports links that lead nowhere', () => {
+    expect(
+      codes({
+        a: [
+          choice('x', { target: 'gone' }),
+          choice('y', { target: 'chapter:zz' }),
+          choice('z', { target: 'chapter:b#gone' }),
+          choice('fine', { target: 'chapter:b#here' }),
+        ],
+        b: [passage('here'), p('Hi')],
+      }),
+    ).toEqual(['brokenLink gone', 'brokenLink chapter:zz', 'brokenLink chapter:b#gone']);
+  });
+
+  it('says where a problem is', () => {
+    const { issues } = novel({ a: [p('x'), passage('one'), choice('y', { when: 'trust >' })] });
+    expect(issues).toEqual([
+      {
+        code: 'badExpression',
+        severity: 'error',
+        chapterId: 'a',
+        block: 2,
+        passageId: 'one',
+        detail: 'trust >',
+        error: 'unfinished',
+      },
+    ]);
+  });
+
+  it('reports undeclared variables wherever they are used', () => {
+    expect(
+      codes(
+        {
+          a: [
+            p('Hello {who}'),
+            step('set', { effects: 'known = other' }),
+            step('if', { when: 'trust > 1' }),
+            step('endif'),
+          ],
+        },
+        { variables: [variable('known', false)] },
+      ),
+    ).toEqual(['unknownVariable who', 'unknownVariable other', 'unknownVariable trust']);
+  });
+
+  it('checks passages named in seen()', () => {
+    expect(
+      codes({ a: [jump('p', { when: 'seen("p") or seen("a") or seen("q")' }), passage('p'), p('x')] }),
+    ).toEqual(['unknownPassageInCondition q']);
+  });
+
+  it('reports structure mistakes and still compiles', () => {
+    expect(
+      codes({
+        a: [
+          step('else'),
+          step('endif'),
+          choice(''),
+          step('if', { when: 'true' }),
+          p('x'),
+          passage('p'),
+          p('y'),
+          passage('p'),
+          passage(''),
+        ],
+        b: [],
+        c: null,
+      }),
+    ).toEqual([
+      'strayStep else',
+      'strayStep endif',
+      'emptyChoice',
+      'unclosedIf',
+      'duplicatePassage p',
+      'passageWithoutId',
+      'emptyChapter',
+      'missingChapter Chapter c',
+    ]);
+    expect(codes({})).toEqual(['noChapters']);
+  });
+});
