@@ -98,17 +98,17 @@ describe('AnnouncementCardComponent', () => {
   describe('typeLabel', () => {
     it('should return Maintenance for maintenance type', () => {
       component.announcement = { ...mockAnnouncement, type: 'maintenance' };
-      expect(component.typeLabel).toBe('Maintenance');
+      expect(component.typeLabel).toBe('home.announcements.type.maintenance');
     });
 
     it('should return Update for update type', () => {
       component.announcement = { ...mockAnnouncement, type: 'update' };
-      expect(component.typeLabel).toBe('Update');
+      expect(component.typeLabel).toBe('home.announcements.type.update');
     });
 
     it('should return Announcement for announcement type', () => {
       component.announcement = { ...mockAnnouncement, type: 'announcement' };
-      expect(component.typeLabel).toBe('Announcement');
+      expect(component.typeLabel).toBe('home.announcements.type.announcement');
     });
 
     it('should return Announcement for unknown type', () => {
@@ -116,7 +116,7 @@ describe('AnnouncementCardComponent', () => {
         ...mockAnnouncement,
         type: 'unknown' as any,
       };
-      expect(component.typeLabel).toBe('Announcement');
+      expect(component.typeLabel).toBe('home.announcements.type.announcement');
     });
   });
 

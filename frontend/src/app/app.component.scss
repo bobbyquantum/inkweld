@@ -6,15 +6,15 @@
   z-index: 10000;
   padding: 8px 16px;
   border-radius: 4px;
-  background: var(--mat-sys-inverse-surface);
-  color: var(--mat-sys-inverse-on-surface);
-  font: var(--mat-sys-label-large);
+  background: var(--sys-inverse-surface);
+  color: var(--sys-inverse-on-surface);
+  font: var(--sys-label-large);
   text-decoration: none;
   transform: translateY(calc(-100% - 16px));
 
   &:focus {
     transform: none;
-    outline: 2px solid var(--mat-sys-primary);
+    outline: 2px solid var(--sys-primary);
     outline-offset: 2px;
   }
 }

@@ -20,8 +20,12 @@
 
   &.unread {
     border-left: 4px solid var(--sys-primary);
-    background-color: var(--sys-primary-container);
-    color: var(--sys-on-primary-container);
+    // The app-wide card style sets its background as !important
+    background: color-mix(
+      in srgb,
+      var(--sys-primary) 14%,
+      var(--sys-surface)
+    ) !important;
   }
 
   &.priority-high {

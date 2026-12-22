@@ -116,7 +116,7 @@ describe('ThemeService', () => {
 
   it('should register custom icons on initialization', () => {
     service.initTheme();
-    expect(matIconRegistry.addSvgIconLiteral).toHaveBeenCalledTimes(5);
+    expect(matIconRegistry.addSvgIconLiteral).toHaveBeenCalledTimes(6);
     expect(domSanitizer.bypassSecurityTrustHtml).toHaveBeenCalled();
   });
 

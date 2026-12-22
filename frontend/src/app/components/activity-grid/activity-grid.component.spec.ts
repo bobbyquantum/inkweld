@@ -178,6 +178,19 @@ describe('ActivityGridComponent', () => {
     );
   });
 
+  it('scrolls to the latest weeks where the year does not fit', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(
+      28 + 53 * 13
+    );
+    await setup(makeYear());
+    const scroller = (fixture.nativeElement as HTMLElement).querySelector(
+      '.grid-scroller'
+    );
+    expect(scroller?.scrollLeft).toBe(28 + 53 * 13 - 300);
+    vi.restoreAllMocks();
+  });
+
   it('renders one rect per day with level attributes', async () => {
     await setup(makeYear());
     const el: HTMLElement = fixture.nativeElement;

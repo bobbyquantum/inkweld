@@ -41,7 +41,7 @@
         </div>
       </div>
       @if (bestDay(); as best) {
-        <div class="stat" [matTooltip]="best.day">
+        <div class="stat" [matTooltip]="(best.day | date: 'mediumDate') ?? ''">
           <div class="stat-value">{{ best.words | number }}</div>
           <div class="stat-label" data-testid="stat-label">
             {{ 'home.writingStats.bestDay' | transloco }}

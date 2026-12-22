@@ -11,7 +11,9 @@
       }
     </h3>
     @if (data(); as d) {
-      <ul class="streaks" aria-label="Streaks">
+      <ul
+        class="streaks"
+        [attr.aria-label]="'settings.profilePage.streaksAria' | transloco">
         <li>
           <mat-icon>event_available</mat-icon>
           <strong>{{ d.activeDays }}</strong>
@@ -37,7 +39,7 @@
   </header>
 
   <div class="grid-body">
-    <div class="grid-scroller" (mouseleave)="onGridLeave()">
+    <div #scroller class="grid-scroller" (mouseleave)="onGridLeave()">
       @if (loading()) {
         <div class="grid-loading" data-testid="activity-loading">
           <mat-spinner diameter="24" />
@@ -126,8 +128,10 @@
                     }
             }}</strong>
             <span class="tooltip-sub">{{
-              'settings.profilePage.tooltipSessions'
-                | transloco: { count: h.cell.sessions }
+              (h.cell.sessions === 1
+                ? 'settings.profilePage.tooltipSession'
+                : 'settings.profilePage.tooltipSessions'
+              ) | transloco: { count: h.cell.sessions }
             }}</span>
           } @else {
             {{
@@ -140,7 +144,9 @@
     </div>
 
     @if (years().length > 1) {
-      <nav class="year-picker" aria-label="Year">
+      <nav
+        class="year-picker"
+        [attr.aria-label]="'settings.profilePage.yearAria' | transloco">
         @for (y of years(); track y) {
           <button
             type="button"

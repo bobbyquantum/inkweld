@@ -194,9 +194,13 @@
     "pinFallback": "Pin",
     "linkedTooltip": "Linked to element",
     "placePin": "Place Pin",
+    "newPin": "New Pin",
+    "editTitle": "Edit Pin",
     "labelRequired": "Label is required"
   },
   "textDialog": {
+    "addTitle": "Add Text",
+    "editTitle": "Edit Text",
     "textLabel": "Text",
     "textAria": "Text",
     "textPlaceholder": "Enter text",
@@ -220,6 +224,7 @@
   },
   "effectsDialog": {
     "title": "Effects",
+    "range": "{{min}} to {{max}}",
     "apply": "Apply",
     "shadow": "Drop shadow",
     "shadowColor": "Shadow color",

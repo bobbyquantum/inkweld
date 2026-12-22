@@ -39,7 +39,7 @@
     "descriptionLabel": "Description",
     "descriptionAria": "Description",
     "noItems": "No items added yet",
-    "noItemsHint": "Use \"Add documents\" to pick what to publish, drag folders and documents from the project tree, or add everything",
+    "noItemsHint": "Choose \"Add\", then \"Add documents\", to pick what to publish. You can also drag folders and documents from the project tree, or add everything",
     "addEverything": "Add everything (incl. README & worldbuilding)",
     "addEverythingHint": "Adds every prose document and worldbuilding entry, including the README. Notes are skipped.",
     "alreadyIncluded": "“{{name}}” is already included in this plan",
@@ -123,6 +123,7 @@
     },
     "stats": {
       "items": "Items",
+      "words": "Words",
       "pages": "Pages",
       "documents": "{{count}} documents",
       "entries": "{{count}} entries",

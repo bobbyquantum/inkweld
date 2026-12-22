@@ -124,6 +124,7 @@
     "panelTitle": "Comments",
     "closePanel": "Close panel",
     "noComments": "No comments yet",
+    "loadFailed": "Couldn't load the comments",
     "hint": "Select text and press Ctrl+Alt+M to add a comment",
     "resolved": "Resolved",
     "resolve": "Resolve",
@@ -151,6 +152,8 @@
     "tooltip": {
       "shownAs": "(shown as \"{{text}}\")",
       "loadingPreview": "Loading preview...",
+      "deleted": "This element has been deleted",
+      "word": "word",
       "words": "words",
       "hint": "Click to edit • Right-click for options"
     },

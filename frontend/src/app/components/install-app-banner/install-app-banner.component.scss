@@ -70,6 +70,11 @@
     margin-bottom: 16px;
   }
 
+  // Its full width would push it onto a line below the icon
+  .install-text {
+    flex-basis: 0;
+  }
+
   .install-actions {
     width: 100%;
     justify-content: flex-end;

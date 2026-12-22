@@ -631,6 +631,18 @@ body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
   padding-top: 8px;
 }
 
+/* Material spaces a title with an inline-block strut. It sat a word space in
+   front of a title that starts on its own line in the template, which put that
+   title 6px right of the content, and did nothing for flex titles, which then
+   touched the top of the dialog. */
+.cdk-overlay-container .mat-mdc-dialog-title {
+  --mat-dialog-headline-padding: 22px 24px 13px;
+
+  &::before {
+    display: none;
+  }
+}
+
 /* The M3 themes give `color="warn"` no style of its own, so buttons that
    delete things looked like any other. */
 .mat-warn {

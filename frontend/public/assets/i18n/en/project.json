@@ -187,6 +187,7 @@
     "title": "Activity",
     "refresh": "Refresh",
     "loadFailed": "Could not load activity",
+    "loadFailedHint": "Check your connection and try again.",
     "retry": "Retry",
     "noActivity": "No activity yet",
     "noActivityHint": "Edits, comments, snapshots and other changes will appear here.",
@@ -201,6 +202,7 @@
       "bestDay": "best day",
       "sparklineLabel": "Daily words written over the last {{days}} days",
       "contributors": "Contributors",
+      "deletedUser": "Deleted user",
       "moreContributors": "+{{count}} more"
     },
     "events": {
@@ -324,7 +326,17 @@
     "popoutBlocked": "Your browser blocked the new window. Allow pop-ups for this site to open a document in its own window."
   },
   "projectCard": {
-    "sharedBy": "Shared by {{username}}"
+    "sharedBy": "Shared by {{username}}",
+    "sync": {
+      "waiting": "Waiting...",
+      "metadata": "Syncing metadata...",
+      "structure": "Syncing structure...",
+      "documents": "Syncing documents...",
+      "media": "Syncing media...",
+      "worldbuilding": "Syncing worldbuilding...",
+      "synced": "Synced!",
+      "failed": "Sync failed"
+    }
   },
   "projectCover": {
     "loading": "Loading...",

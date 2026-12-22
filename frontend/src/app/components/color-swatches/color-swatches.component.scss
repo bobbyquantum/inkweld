@@ -11,6 +11,8 @@
   height: 28px;
   border-radius: 4px;
   border: 2px solid transparent;
+  // Pale colours need an edge to be seen against the page
+  box-shadow: 0 0 0 1px var(--sys-outline-variant);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -39,8 +41,6 @@
   font-size: 14px;
   width: 14px;
   height: 14px;
-  color: #fff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 .mode-toggle {
   display: flex;
@@ -91,16 +91,4 @@
 .picker-wrap {
   margin-top: 8px;
   min-width: 260px;
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
 }
