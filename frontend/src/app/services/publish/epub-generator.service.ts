@@ -1643,8 +1643,9 @@ export class EpubGeneratorService {
     }
     if (tab.canvasImage) {
       const href = await this.resolveImage(tab.canvasImage);
+      const alt = escapeXml(`${entry.title}: ${tab.label}`);
       return href
-        ? `<img class="ink-wb-canvas" src="${href}" alt="${escapeXml(`${entry.title}: ${tab.label}`)}" />`
+        ? `<img class="ink-wb-canvas" src="${href}" alt="${alt}" />`
         : '';
     }
     const parts = ['<dl class="ink-wb-fields">'];

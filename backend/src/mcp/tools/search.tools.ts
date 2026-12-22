@@ -662,6 +662,16 @@ function collectElementMatches(
 // search_worldbuilding tool
 // ============================================
 
+/** The highest scoring result of each element, in first-seen order. */
+function bestResultPerElement<T extends SearchResult>(results: T[]): T[] {
+  const best = new Map<string, T>();
+  for (const result of results) {
+    const existing = best.get(result.elementId);
+    if (!existing || result.score > existing.score) best.set(result.elementId, result);
+  }
+  return [...best.values()];
+}
+
 registerTool({
   tool: {
     name: 'search_worldbuilding',
@@ -774,19 +784,9 @@ registerTool({
       collectElementMatches(results, elem, data, query, fields, includeFullContent);
     }
 
-    // Deduplicate by elementId, keeping highest score
-    const deduped = new Map<string, EnrichedResult>();
-    for (const r of results) {
-      const existing = deduped.get(r.elementId);
-      if (!existing || r.score > existing.score) {
-        deduped.set(r.elementId, r);
-      }
-    }
-
-    // Sort and limit
-    const sortedResults = Array.from(deduped.values())
-      .sort((a, b) => b.score - a.score)
-      .slice(0, limit);
+    // Best match of each element, best first
+    const matches = bestResultPerElement(results).sort((a, b) => b.score - a.score);
+    const sortedResults = matches.slice(0, limit);
 
     // Add full worldbuilding data if requested
     if (includeFullContent) {
@@ -799,11 +799,11 @@ registerTool({
       content: [
         {
           type: 'text',
-          text: `Found ${deduped.size} worldbuilding entries matching "${query}"${includeFullContent ? ' (with full content)' : ''}`,
+          text: `Found ${matches.length} worldbuilding entries matching "${query}"${includeFullContent ? ' (with full content)' : ''}`,
         },
       ],
       structuredContent: {
-        total: deduped.size,
+        total: matches.length,
         results: sortedResults,
       },
     };
@@ -1127,6 +1127,32 @@ registerTool({
 // get_document_content tool
 // ============================================
 
+const DOCUMENT_FORMATS = ['prosemirror_xml', 'markdown', 'text'] as const;
+type DocumentFormat = (typeof DOCUMENT_FORMATS)[number];
+
+/**
+ * The format asked for; the canonical, lossless XML when none is. MCP runtimes
+ * don't always enforce input schemas, so it is validated here too.
+ */
+function readDocumentFormat(
+  args: Record<string, unknown>
+): { format: DocumentFormat } | { error: string } {
+  const raw = typeof args.format === 'string' && args.format ? args.format : 'prosemirror_xml';
+  const format = DOCUMENT_FORMATS.find((allowed) => allowed === raw);
+  return format
+    ? { format }
+    : { error: `invalid format "${raw}". Expected one of ${DOCUMENT_FORMATS.join(', ')}.` };
+}
+
+/** What a reply says it holds the text of. */
+function proseIdentity(element: { id: string; name: string }, tabKey: string | null) {
+  return {
+    elementId: element.id,
+    elementName: element.name,
+    ...(tabKey === null ? {} : { tabKey }),
+  };
+}
+
 registerTool({
   tool: {
     name: 'get_document_content',
@@ -1165,25 +1191,14 @@ registerTool({
     const { username, slug } = result.project;
 
     const elementId = typeof args.elementId === 'string' ? args.elementId : '';
-    // Callers that omit the format receive the canonical, lossless XML.
-    // MCP runtimes don't always enforce input schemas, so we validate here too.
-    const rawFormat =
-      typeof args.format === 'string' && args.format ? args.format : 'prosemirror_xml';
-    const allowedFormats = ['prosemirror_xml', 'markdown', 'text'] as const;
-    if (!(allowedFormats as readonly string[]).includes(rawFormat)) {
+    const requestedFormat = readDocumentFormat(args);
+    if ('error' in requestedFormat) {
       return {
-        content: [
-          {
-            type: 'text',
-            text: `Error: invalid format "${rawFormat}". Expected one of ${allowedFormats.join(
-              ', '
-            )}.`,
-          },
-        ],
+        content: [{ type: 'text', text: `Error: ${requestedFormat.error}` }],
         isError: true,
       };
     }
-    const format = rawFormat as (typeof allowedFormats)[number];
+    const { format } = requestedFormat;
 
     if (!elementId) {
       return {
@@ -1214,17 +1229,12 @@ registerTool({
       };
     }
 
-    if (tabKey !== null) {
-      const problem = await checkElementTab(ctx, username, slug, element, tabKey, 'prose');
-      if (problem) {
-        return { content: [{ type: 'text', text: `Error: ${problem}` }], isError: true };
-      }
+    const problem =
+      tabKey === null ? null : await checkElementTab(ctx, username, slug, element, tabKey, 'prose');
+    if (problem) {
+      return { content: [{ type: 'text', text: `Error: ${problem}` }], isError: true };
     }
-    const identity = {
-      elementId,
-      elementName: element.name,
-      ...(tabKey === null ? {} : { tabKey }),
-    };
+    const identity = proseIdentity(element, tabKey);
 
     if (sectionAddress.address) {
       return readDocumentSection(

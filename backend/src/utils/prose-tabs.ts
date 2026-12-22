@@ -23,8 +23,7 @@ export interface ProseTabSource {
  */
 export function readProseTabs(doc: ProseTabSource): Record<string, string> {
   const tabs: [string, string][] = [];
-  // The names are copied first: reading a fragment can replace its entry.
-  for (const name of [...doc.share.keys()]) {
+  for (const name of doc.share.keys()) {
     const tabKey = proseTabKeyOfFragment(name);
     if (tabKey === null) continue;
     const fragment = doc.getXmlFragment(proseTabFragmentName(tabKey));

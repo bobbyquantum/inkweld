@@ -1655,6 +1655,29 @@ registerTool({
 // update_document_content tool
 // ============================================
 
+/**
+ * Replace the text of a document, or of a prose tab, and return the word count
+ * it had, so the activity event records a real delta. The count of a document
+ * is best effort: when it can't be read it is 0 and `reliable` is false, which
+ * the event's metadata tells the activity feed and the stats widget.
+ */
+async function replaceProse(
+  ctx: McpContext,
+  username: string,
+  slug: string,
+  elementId: string,
+  tabKey: string | null,
+  xmlContent: string
+): Promise<{ preWordCount: number; reliable: boolean }> {
+  if (tabKey !== null) {
+    const preWordCount = await replaceProseTab(ctx, username, slug, elementId, tabKey, xmlContent);
+    return { preWordCount, reliable: true };
+  }
+  const before = await readPreUpdateWordCount(ctx, username, slug, elementId);
+  await runtimeUpdateDocumentContent(ctx, username, slug, elementId, xmlContent);
+  return before;
+}
+
 registerTool({
   tool: {
     name: 'update_document_content',
@@ -1758,26 +1781,14 @@ The content replaces the entire document. To change one part of a long document,
       // <element_ref> nodes again).
       const xmlContent = format === 'markdown' ? markdownInputToXml(content) : content;
 
-      // Read the pre-update word count so the activity event records a real
-      // delta instead of always 0. Best-effort: on failure the prior count
-      // defaults to 0 and `preWordCountReliable` is false, which we flag in
-      // the recorded metadata so downstream consumers (activity feed, stats
-      // widget) can distinguish a real delta from a fallback estimate.
-      let preWordCount: number;
-      let preWordCountReliable = true;
-      if (tabKey === null) {
-        ({ preWordCount, reliable: preWordCountReliable } = await readPreUpdateWordCount(
-          ctx,
-          username,
-          slug,
-          elementId
-        ));
-
-        // Apply the content update via Yjs
-        await runtimeUpdateDocumentContent(ctx, username, slug, elementId, xmlContent);
-      } else {
-        preWordCount = await replaceProseTab(ctx, username, slug, elementId, tabKey, xmlContent);
-      }
+      const { preWordCount, reliable: preWordCountReliable } = await replaceProse(
+        ctx,
+        username,
+        slug,
+        elementId,
+        tabKey,
+        xmlContent
+      );
 
       // Calculate word count from the new content
       const textContent = xmlContentToText(xmlContent);

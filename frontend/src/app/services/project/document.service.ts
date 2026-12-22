@@ -1058,16 +1058,7 @@ export class DocumentService {
     let connection = this.connections.get(documentId);
 
     // If connection exists and editor already has y-sync plugin, don't re-add plugins
-    if (
-      connection &&
-      editor.view.state.plugins.some(p => {
-        const key = p.spec?.key;
-        if (!key) return false;
-        if (typeof key === 'string') return key === 'y-sync$';
-        // PluginKey - check the key property name via string representation
-        return 'key' in key && (key as { key: string }).key === 'y-sync$';
-      })
-    ) {
+    if (connection && this.hasSyncPlugin(editor)) {
       this.logger.info(
         'DocumentService',
         `Collaboration already set up for ${documentId}, skipping plugin setup`
@@ -1192,6 +1183,17 @@ export class DocumentService {
         );
       }
     }
+  }
+
+  /** Whether an editor is already bound to a Yjs document. */
+  private hasSyncPlugin(editor: Editor): boolean {
+    return editor.view.state.plugins.some(p => {
+      const key = p.spec?.key;
+      if (!key) return false;
+      if (typeof key === 'string') return key === 'y-sync$';
+      // PluginKey - check the key property name via string representation
+      return 'key' in key && (key as { key: string }).key === 'y-sync$';
+    });
   }
 
   /**

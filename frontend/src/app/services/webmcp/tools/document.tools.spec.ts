@@ -189,7 +189,7 @@ describe('document tools', () => {
       expect(tabXml()).toBe(
         '<paragraph>Raised <strong>ashore</strong>.</paragraph>'
       );
-      expect(elenaDoc.getXmlFragment('prosemirror').length).toBe(0);
+      expect(elenaDoc.getXmlFragment('prosemirror')).toHaveLength(0);
     });
 
     it('changes one section', async () => {
