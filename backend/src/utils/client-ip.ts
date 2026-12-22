@@ -87,3 +87,32 @@ export function getClientIp(c: Context): string | undefined {
 
   return getSocketAddress(c);
 }
+
+/** The eight 16-bit groups of an IPv6 address, or null when it is not one. */
+function ipv6Groups(address: string): number[] | null {
+  const parse = (part: string): number[] =>
+    part === '' ? [] : part.split(':').map((group) => Number.parseInt(group, 16));
+  const halves = address.split('::');
+  if (halves.length > 2) return null;
+  const head = parse(halves[0]);
+  const tail = halves.length === 2 ? parse(halves[1]) : [];
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 2 ? missing < 1 : missing !== 0) return null;
+  const groups = [...head, ...Array.from({ length: missing }, () => 0), ...tail];
+  return groups.every((group) => group >= 0 && group <= 0xffff) ? groups : null;
+}
+
+/**
+ * The part of a client address to count requests by. One IPv6 customer
+ * normally holds a whole /64 and can use a new address for every request, so
+ * IPv6 addresses count by their /64. IPv4 addresses, IPv4-mapped ones
+ * (`::ffff:203.0.113.5`) and anything unreadable count as they are.
+ */
+export function rateLimitAddress(ip: string): string {
+  const address = ip.replace(/^\[|\]$/g, '').split('%')[0];
+  if (!address.includes(':') || address.includes('.')) return ip;
+  const groups = ipv6Groups(address);
+  if (!groups) return ip;
+  const network = groups.slice(0, 4).map((group) => group.toString(16));
+  return `${network.join(':')}::/64`;
+}

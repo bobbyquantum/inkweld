@@ -18,6 +18,7 @@ import { projectService } from '../../services/project.service';
 import { getStorageService } from '../../services/storage.service';
 import { quotaService } from '../../services/quota.service';
 import { QuotaExceededError } from '../../errors';
+import { isProjectMediaName } from '../../utils/storage-segment';
 import { storedProjectFileSize } from '../../utils/quota-context';
 import { updateWorldbuilding, updateProjectMetaCoverMediaId } from './yjs-runtime';
 import type {
@@ -162,11 +163,7 @@ function parseMediaFilename(
     return null;
   }
 
-  if (resolved.includes('/') || resolved.includes('\\') || resolved.includes('..')) {
-    return null;
-  }
-
-  return resolved;
+  return isProjectMediaName(resolved) ? resolved : null;
 }
 
 function isTextLikeMime(mimeType: string): boolean {
@@ -653,7 +650,9 @@ registerTool({
 
     try {
       const storageService = getStorageServiceForContext(ctx);
-      const files = await storageService.listProjectFiles(username, slug, prefix);
+      const files = (await storageService.listProjectFiles(username, slug, prefix)).filter((file) =>
+        isProjectMediaName(file.filename)
+      );
 
       const filtered = includeNonMedia
         ? files
