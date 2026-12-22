@@ -13,10 +13,10 @@
         <mat-icon>{{ getStatusIcon() }}</mat-icon>
       </button>
 
-      <mat-menu #profileMenu="matMenu" class="profile-menu">
+      <mat-menu #profileMenu="matMenu" class="server-profile-menu">
         <div class="menu-header">
           <span class="header-title">{{
-            'settings.serverBubble.currentProfile' | transloco
+            'settings.connectionTab.connections' | transloco
           }}</span>
         </div>
 
@@ -30,16 +30,19 @@
             <span class="profile-name">{{
               getProfileDisplayName(profile)
             }}</span>
-            @if (profile.id === activeProfile()?.id) {
-              <mat-icon class="check-icon">check</mat-icon>
-            }
-            @if (hasTokenForProfile(profile)) {
-              <mat-icon
-                class="auth-indicator"
-                [matTooltip]="'settings.serverBubble.loggedIn' | transloco">
-                person
-              </mat-icon>
-            }
+            <!-- In a span: a menu item moves bare icons to its front -->
+            <span class="profile-trailing">
+              @if (profile.id === activeProfile()?.id) {
+                <mat-icon class="check-icon">check</mat-icon>
+              }
+              @if (hasTokenForProfile(profile)) {
+                <mat-icon
+                  class="auth-indicator"
+                  [matTooltip]="'settings.serverBubble.loggedIn' | transloco">
+                  person
+                </mat-icon>
+              }
+            </span>
           </button>
         }
       </mat-menu>

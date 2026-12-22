@@ -225,11 +225,18 @@
       class="submit-button"
       [attr.data-testid]="testIdPrefix + 'register-button'">
       @if (!isRegistering()) {
-        <span>{{ submitButtonText }}</span>
+        <span>{{
+          submitButtonText || ('auth.registration.submitButton' | transloco)
+        }}</span>
       }
       @if (isRegistering()) {
-        <mat-spinner diameter="18"></mat-spinner>
-        <span>{{ registeringText }}</span>
+        <span class="registering">
+          <mat-spinner diameter="18"></mat-spinner>
+          {{
+            registeringText ||
+              ('auth.registration.registeringButton' | transloco)
+          }}
+        </span>
       }
     </button>
   }
@@ -246,7 +253,7 @@
     </div>
     <ul class="requirements-list">
       @for (
-        requirement of passwordRequirements | keyvalue;
+        requirement of passwordRequirements | keyvalue: null;
         track requirement.key
       ) {
         @if (requirement.value.enabled) {
@@ -255,7 +262,7 @@
               {{ requirement.value.met ? 'check_circle' : 'cancel' }}
             </mat-icon>
             <span class="requirement-text">{{
-              requirement.value.message
+              requirement.value.messageKey | transloco: requirement.value.params
             }}</span>
           </li>
         }

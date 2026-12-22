@@ -356,7 +356,9 @@
   }
 }
 
-.profile-intro {
+// Two classes: `.field-hint` comes later and would clear the margin, and the
+// next field's floating label would touch this text.
+.field-hint.profile-intro {
   display: block;
   padding-top: 0;
   margin-bottom: 28px;

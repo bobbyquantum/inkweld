@@ -3,7 +3,7 @@
     <div class="error">
       <h2>{{ 'auth.oauthCallback.signInFailed' | transloco }}</h2>
       <p>{{ errorMessage() }}</p>
-      <a href="/">{{ 'auth.oauthCallback.returnHome' | transloco }}</a>
+      <a routerLink="/">{{ 'auth.oauthCallback.returnHome' | transloco }}</a>
     </div>
   } @else {
     <mat-spinner diameter="40"></mat-spinner>

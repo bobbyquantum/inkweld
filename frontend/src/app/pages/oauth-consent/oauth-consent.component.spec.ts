@@ -102,7 +102,9 @@ describe('OAuthConsentComponent', () => {
       fixture.detectChanges();
       await fixture.whenStable();
 
-      expect(component.error()).toBe('Missing required OAuth parameters');
+      expect(component.error()).toContain(
+        'The link that brought you here is incomplete'
+      );
       expect(component.loading()).toBe(false);
     });
 

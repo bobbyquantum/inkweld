@@ -85,20 +85,23 @@
           </p>
 
           <div class="project-selection">
-            <div class="selection-actions">
-              <button mat-button type="button" (click)="selectAll()">
-                <mat-icon>select_all</mat-icon>
-                {{ 'auth.oauthConsent.selectAll' | transloco }}
-              </button>
-              <button mat-button type="button" (click)="deselectAll()">
-                <mat-icon>deselect</mat-icon>
-                {{ 'auth.oauthConsent.deselectAll' | transloco }}
-              </button>
-            </div>
+            @if (grantRows().length > 0) {
+              <div class="selection-actions">
+                <button mat-button type="button" (click)="selectAll()">
+                  <mat-icon>select_all</mat-icon>
+                  {{ 'auth.oauthConsent.selectAll' | transloco }}
+                </button>
+                <button mat-button type="button" (click)="deselectAll()">
+                  <mat-icon>deselect</mat-icon>
+                  {{ 'auth.oauthConsent.deselectAll' | transloco }}
+                </button>
+              </div>
+            }
 
             <app-project-grant-list
               [grants]="grantRows()"
               [showSelect]="true"
+              emptyKey="auth.oauthConsent.noProjects"
               [showAllProjects]="true"
               [accessAllProjects]="accessAllProjects()"
               [defaultRole]="defaultRole()"

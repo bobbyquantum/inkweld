@@ -67,21 +67,19 @@
       } @else {
         <div class="success-container" data-testid="recover-success">
           <mat-icon class="success-icon">mark_email_read</mat-icon>
-          <h2>Check Your Email</h2>
-          <p>
-            If an account with that email address exists, we've sent a passkey
-            recovery link. Please check your inbox (and spam folder).
-          </p>
-          <p class="hint">The link will expire in 60 minutes.</p>
+          <h2>{{ 'auth.forgotPassword.checkEmailTitle' | transloco }}</h2>
+          <p>{{ 'auth.passkeyRecovery.emailSentMessage' | transloco }}</p>
+          <p class="hint">{{ 'auth.forgotPassword.linkExpiry' | transloco }}</p>
           <p class="hint">
-            For security, the link will let you enrol a <strong>new</strong>
-            passkey but will not remove your existing ones.
+            {{ 'auth.passkeyRecovery.emailSentHint' | transloco }}
           </p>
         </div>
       }
 
       <div class="back-link">
-        <a routerLink="/" data-testid="back-to-login">Back to home</a>
+        <a routerLink="/" data-testid="back-to-login">{{
+          'auth.legal.backHome' | transloco
+        }}</a>
       </div>
       <app-legal-links />
     </mat-card-content>

@@ -121,8 +121,10 @@
                     <div class="stat-item">
                       <mat-icon>book</mat-icon>
                       <span>{{
-                        'settings.profilePage.projectCount'
-                          | transloco: { count: projects().length }
+                        (projects().length === 1
+                          ? 'settings.profilePage.projectCountOne'
+                          : 'settings.profilePage.projectCount'
+                        ) | transloco: { count: projects().length }
                       }}</span>
                     </div>
                   }
@@ -210,9 +212,11 @@
                         class="project-card"
                         [routerLink]="projectLink(project.slug)">
                         <h4 class="project-title">{{ project.title }}</h4>
-                        <p class="project-description">
-                          {{ project.description || ('none' | transloco) }}
-                        </p>
+                        @if (project.description) {
+                          <p class="project-description">
+                            {{ project.description }}
+                          </p>
+                        }
                       </a>
                     }
                   </div>

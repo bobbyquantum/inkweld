@@ -9,7 +9,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { AuthTokenService } from '@services/auth/auth-token.service';
 import {
   getLocalConfigDisplayName,
@@ -40,6 +40,7 @@ import { appUrl, isHomeAssistantIngress } from '@utils/app-base';
 export class ServerInfoBubbleComponent {
   private readonly storageContext = inject(StorageContextService);
   private readonly authTokenService = inject(AuthTokenService);
+  private readonly transloco = inject(TranslocoService);
 
   /** Served through Home Assistant ingress, where the bubble has no use. */
   protected readonly ingress = isHomeAssistantIngress();
@@ -69,9 +70,9 @@ export class ServerInfoBubbleComponent {
       return getLocalConfigDisplayName(profile);
     }
     if (profile.type === 'cloud') {
-      return profile.displayName || 'Cloud Sync';
+      return profile.displayName || this.cloudLabel();
     }
-    return profile.displayName || profile.serverUrl || 'Server';
+    return profile.displayName || profile.serverUrl || this.serverLabel();
   }
 
   /**
@@ -79,16 +80,25 @@ export class ServerInfoBubbleComponent {
    */
   getShortDisplayName(): string {
     const profile = this.activeProfile();
-    if (!profile) return 'Not configured';
-    if (profile.type === 'local') return 'Local';
-    if (profile.type === 'cloud') return profile.displayName || 'Cloud Sync';
+    if (!profile) {
+      return this.transloco.translate('settings.serverBubble.notConfigured');
+    }
+    if (profile.type !== 'server') return this.getProfileDisplayName(profile);
     // Extract hostname from URL
     try {
       const url = new URL(profile.serverUrl ?? '');
       return url.hostname;
     } catch {
-      return profile.displayName || 'Server';
+      return profile.displayName || this.serverLabel();
     }
+  }
+
+  private cloudLabel(): string {
+    return this.transloco.translate('settings.connectionTab.cloudMode');
+  }
+
+  private serverLabel(): string {
+    return this.transloco.translate('settings.serverBubble.server');
   }
 
   /**

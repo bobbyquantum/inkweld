@@ -115,6 +115,29 @@ describe('MessagesComponent', () => {
     consoleSpy.mockRestore();
   });
 
+  it('says a failed load failed instead of "no messages", and retries', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockAnnouncementService.loadAnnouncements.mockRejectedValueOnce(
+      new Error('down')
+    );
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const state = (id: string) => root.querySelector(`[data-testid="${id}"]`);
+    expect(state('messages-error-state')).not.toBeNull();
+    expect(state('messages-empty-state')).toBeNull();
+
+    (state('messages-retry') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(state('messages-error-state')).toBeNull();
+    expect(state('messages-empty-state')).not.toBeNull();
+    consoleSpy.mockRestore();
+  });
+
   it('should return true for hasAnnouncements when announcements exist', () => {
     mockAnnouncementService.announcements.set([
       { id: '1', title: 'Test', content: 'Content' },

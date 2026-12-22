@@ -193,7 +193,7 @@ export class UserMenuComponent implements OnInit {
     if (mode === 'server') {
       return {
         icon: 'cloud_done',
-        text: 'Connected',
+        text: this.transloco.translate('settings.connectionTab.connected'),
         cssClass: 'online',
       };
     }
@@ -202,7 +202,7 @@ export class UserMenuComponent implements OnInit {
     }
     return {
       icon: 'computer',
-      text: 'Browser · this device only',
+      text: this.transloco.translate('settings.connectionTab.localStatus'),
       cssClass: 'local',
     };
   }
@@ -211,35 +211,41 @@ export class UserMenuComponent implements OnInit {
   private cloudStatus(): { icon: string; text: string; cssClass: string } {
     switch (this.cloudSync.status()) {
       case 'syncing':
-        return { icon: 'cloud_sync', text: 'Syncing…', cssClass: 'online' };
+        return {
+          icon: 'cloud_sync',
+          text: this.transloco.translate('settings.connectionTab.cloudSyncing'),
+          cssClass: 'online',
+        };
       case 'synced':
         return {
           icon: 'cloud_done',
-          text: 'Cloud Sync · up to date',
+          text: this.transloco.translate('settings.connectionTab.cloudSynced'),
           cssClass: 'online',
         };
       case 'offline':
         return {
           icon: 'cloud_off',
-          text: 'Cloud Sync · offline',
+          text: this.transloco.translate('settings.connectionTab.cloudOffline'),
           cssClass: 'local',
         };
       case 'error':
         return {
           icon: 'cloud_alert',
-          text: 'Cloud Sync · error',
+          text: this.transloco.translate('settings.connectionTab.cloudError'),
           cssClass: 'local',
         };
       case 'disconnected':
         return {
           icon: 'cloud_off',
-          text: 'Cloud Sync · reconnect needed',
+          text: this.transloco.translate(
+            'settings.connectionTab.cloudDisconnected'
+          ),
           cssClass: 'local',
         };
       case 'paused':
         return {
           icon: 'cloud_off',
-          text: 'Cloud Sync · paused, sync now to resume',
+          text: this.transloco.translate('settings.connectionTab.cloudPaused'),
           cssClass: 'local',
         };
       case 'outdated':
@@ -249,7 +255,11 @@ export class UserMenuComponent implements OnInit {
           cssClass: 'local',
         };
       default:
-        return { icon: 'cloud_sync', text: 'Cloud Sync', cssClass: 'local' };
+        return {
+          icon: 'cloud_sync',
+          text: this.transloco.translate('settings.connectionTab.cloudMode'),
+          cssClass: 'local',
+        };
     }
   }
 
@@ -264,14 +274,18 @@ export class UserMenuComponent implements OnInit {
    */
   getCurrentServerName(): string {
     const profile = this.activeProfile();
-    if (!profile) return 'Not configured';
+    if (!profile)
+      return this.transloco.translate('settings.serverBubble.notConfigured');
 
     if (profile.type === 'local') {
       return getLocalConfigDisplayName(profile);
     }
 
     if (profile.type === 'cloud') {
-      return profile.displayName ?? 'Cloud Sync';
+      return (
+        profile.displayName ??
+        this.transloco.translate<string>('settings.connectionTab.cloudMode')
+      );
     }
 
     // Use display name if set, otherwise extract hostname from URL
@@ -283,7 +297,7 @@ export class UserMenuComponent implements OnInit {
       const url = new URL(profile.serverUrl ?? '');
       return url.hostname;
     } catch {
-      return 'Server';
+      return this.transloco.translate('settings.serverBubble.server');
     }
   }
 
@@ -309,8 +323,10 @@ export class UserMenuComponent implements OnInit {
     if (profile.type === 'local') {
       return {
         name: user?.name ?? getLocalConfigDisplayName(profile),
-        subtitle: handle ? `${handle} · this browser` : 'This browser only',
-        kind: 'Browser',
+        subtitle: handle
+          ? `${handle} · ${this.transloco.translate<string>('settings.connectionTab.thisBrowser')}`
+          : this.transloco.translate('settings.connectionTab.thisBrowserOnly'),
+        kind: this.transloco.translate('settings.connectionTab.localMode'),
         icon: 'computer',
         isActive,
         hasAuth: true, // Local mode doesn't need auth
@@ -318,26 +334,33 @@ export class UserMenuComponent implements OnInit {
     }
 
     if (profile.type === 'cloud') {
-      const provider = profile.displayName ?? 'Cloud Sync';
+      const provider =
+        profile.displayName ??
+        this.transloco.translate<string>('settings.connectionTab.cloudMode');
       return {
         name: user?.name ?? provider,
         subtitle: [handle, provider, profile.cloudAccountLabel ?? null]
           .filter(Boolean)
           .join(' · '),
-        kind: 'Cloud Sync',
+        kind: this.transloco.translate('settings.connectionTab.cloudMode'),
         icon: 'cloud_sync',
         isActive,
         hasAuth: this.cloudTokens.has(profile.id),
       };
     }
 
-    const serverName = profile.displayName ?? profile.serverUrl ?? 'Server';
+    const serverLabel = this.transloco.translate<string>(
+      'settings.serverBubble.server'
+    );
+    const serverName = profile.displayName ?? profile.serverUrl ?? serverLabel;
     return {
       name: user?.name ?? serverName,
       subtitle: handle
         ? `${handle} · ${serverName}`
-        : `${serverName} · not logged in`,
-      kind: 'Server',
+        : hasAuth
+          ? serverName
+          : `${serverName} · ${this.transloco.translate<string>('settings.connectionTab.notLoggedIn')}`,
+      kind: serverLabel,
       icon: 'dns',
       isActive,
       hasAuth,

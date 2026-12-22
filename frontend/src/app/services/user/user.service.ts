@@ -20,6 +20,8 @@ import {
   firstValueFrom,
   type Observable,
   retry,
+  shareReplay,
+  tap,
   throwError,
 } from 'rxjs';
 
@@ -53,6 +55,8 @@ const USER_CACHE_DB_BASE_NAME = 'userCache';
 
 const CACHE_KEY = 'currentUser';
 const MAX_RETRIES = 3;
+/** How long someone found to have no picture is not asked about again */
+const MISSING_AVATAR_MS = 5 * 60_000;
 /**
  * Set when someone signs out behind Home Assistant ingress, so the next load
  * doesn't sign them straight back in. Per tab (sessionStorage): opening
@@ -73,6 +77,12 @@ export class UserService {
   private readonly authTokenService = inject(AuthTokenService);
   private readonly storageContext = inject(StorageContextService);
   private readonly destroyRef = inject(DestroyRef);
+
+  /** Avatar requests under way, and the answers for people without one */
+  private readonly avatarRequests = new Map<
+    string,
+    { blob: Observable<Blob>; until: number }
+  >();
 
   /**
    * Re-checks the session once the server is reachable again, after a start
@@ -557,14 +567,42 @@ export class UserService {
     }
   }
 
+  /**
+   * A comment thread or a member list shows the same person many times over, so
+   * requests under way are shared, and someone without a picture is not asked
+   * about again for a while.
+   */
   getUserAvatar(username: string): Observable<Blob> {
-    return this.userAPI.getUserAvatar(username);
+    const known = this.avatarRequests.get(username);
+    if (known && Date.now() < known.until) return known.blob;
+
+    const forget = () => this.avatarRequests.delete(username);
+    const blob = this.userAPI.getUserAvatar(username).pipe(
+      tap({
+        // From here on the picture is in the device's own cache
+        complete: forget,
+        error: (error: unknown) => {
+          if (error instanceof HttpErrorResponse && error.status === 404) {
+            this.avatarRequests.set(username, {
+              blob,
+              until: Date.now() + MISSING_AVATAR_MS,
+            });
+          } else {
+            forget();
+          }
+        },
+      }),
+      shareReplay(1)
+    );
+    this.avatarRequests.set(username, { blob, until: Infinity });
+    return blob;
   }
 
   uploadAvatar(file: File): Observable<unknown> {
     // Note: File upload still uses HttpClient as generated client may not handle FormData properly
     const formData = new FormData();
     formData.append('avatar', file);
+    this.avatarRequests.clear();
     const url = `${this.userAPI.configuration.basePath}/api/v1/users/avatar`;
     return this.http.post(url, formData, {
       withCredentials: true,

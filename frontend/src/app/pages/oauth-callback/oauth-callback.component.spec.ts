@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import { AuthTokenService } from '@services/auth/auth-token.service';
 import { SetupService } from '@services/core/setup.service';
 import { UserService } from '@services/user/user.service';
@@ -37,7 +37,6 @@ describe('OAuthCallbackComponent', () => {
   beforeEach(async () => {
     queryParams = new Map<string, string>();
 
-    mockRouter = { navigate: vi.fn().mockResolvedValue(true) };
     mockHttp = {
       post: vi.fn().mockReturnValue(of({ token: 'jwt-token-123' })),
     };
@@ -56,7 +55,7 @@ describe('OAuthCallbackComponent', () => {
       imports: [translocoTestProvider(), OAuthCallbackComponent],
       providers: [
         provideZonelessChangeDetection(),
-        { provide: Router, useValue: mockRouter },
+        provideRouter([]),
         { provide: HttpClient, useValue: mockHttp },
         { provide: AuthTokenService, useValue: mockAuthTokenService },
         { provide: SetupService, useValue: mockSetupService },
@@ -73,6 +72,11 @@ describe('OAuthCallbackComponent', () => {
         },
       ],
     }).compileComponents();
+    mockRouter = {
+      navigate: vi
+        .spyOn(TestBed.inject(Router), 'navigate')
+        .mockResolvedValue(true),
+    };
   });
 
   it('should create', () => {
@@ -128,7 +132,6 @@ describe('OAuthCallbackComponent', () => {
     it.each([
       'github_auth_failed',
       'oidc_auth_failed',
-      'account_disabled',
       'some_unknown_error',
       // An Object.prototype key must not be taken for a known code.
       'constructor',
@@ -139,6 +142,16 @@ describe('OAuthCallbackComponent', () => {
       expect(component.errorMessage()).toBe(
         'Something went wrong. Please try again.'
       );
+    });
+
+    it.each([
+      ['access_denied', 'Sign-in was cancelled'],
+      ['account_disabled', 'Your account has been disabled'],
+    ])('says what happened for %s', (errorCode, text) => {
+      queryParams.set('error', errorCode);
+      createComponent();
+
+      expect(component.errorMessage()).toContain(text);
     });
 
     it('explains that another account uses the email address when the email is in use', () => {
@@ -162,7 +175,9 @@ describe('OAuthCallbackComponent', () => {
     it('should show error when no code or error param present', () => {
       createComponent();
 
-      expect(component.errorMessage()).toBe('Sign-in failed');
+      expect(component.errorMessage()).toBe(
+        'The sign-in response was incomplete. Please try again.'
+      );
     });
 
     it('should clear token and show error when code exchange fails', async () => {

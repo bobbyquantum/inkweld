@@ -25,6 +25,20 @@
         <mat-spinner diameter="40"></mat-spinner>
         <p>{{ 'messages.loading' | transloco }}</p>
       </div>
+    } @else if (loadFailed()) {
+      <div class="empty-state" data-testid="messages-error-state" role="alert">
+        <mat-icon class="empty-icon">error_outline</mat-icon>
+        <h2>{{ 'messages.loadFailed' | transloco }}</h2>
+        <p>{{ 'errors.unknown' | transloco }}</p>
+        <button
+          mat-stroked-button
+          color="primary"
+          (click)="loadMessages()"
+          data-testid="messages-retry">
+          <mat-icon>refresh</mat-icon>
+          {{ 'retry' | transloco }}
+        </button>
+      </div>
     } @else if (!hasAnnouncements) {
       <div class="empty-state" data-testid="messages-empty-state">
         <mat-icon class="empty-icon">inbox</mat-icon>
