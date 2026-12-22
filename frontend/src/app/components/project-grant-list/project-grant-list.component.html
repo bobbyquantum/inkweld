@@ -49,7 +49,7 @@
             [checked]="grant.selected"
             [disabled]="readonly()"
             (change)="onSelectionChange(grant.projectId, $event.checked)"
-            [attr.aria-label]="
+            [aria-label]="
               'settings.authorizedAppsTab.grantSelectionAria'
                 | transloco: { project: grant.projectTitle }
             "

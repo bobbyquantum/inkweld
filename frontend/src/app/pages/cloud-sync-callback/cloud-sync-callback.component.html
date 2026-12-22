@@ -24,7 +24,9 @@
       </a>
     </div>
   } @else {
-    <mat-spinner diameter="40"></mat-spinner>
+    <mat-spinner
+      diameter="40"
+      [attr.aria-label]="'loading' | transloco"></mat-spinner>
     <p data-testid="cloud-sync-callback-status">
       {{
         'app.cloudSyncCallback.connecting'

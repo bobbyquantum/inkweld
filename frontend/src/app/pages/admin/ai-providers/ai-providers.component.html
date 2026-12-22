@@ -6,7 +6,9 @@
 
   @if (isLoading()) {
     <div class="loading-container" data-testid="ai-providers-loading">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'admin.aiProviders.loading' | transloco }}</p>
     </div>
   } @else if (error()) {
@@ -182,7 +184,9 @@
                     [disabled]="provider.isSaving || !provider.apiKey.trim()"
                     data-testid="ai-provider-key-save">
                     @if (provider.isSaving) {
-                      <mat-spinner diameter="20"></mat-spinner>
+                      <mat-spinner
+                        diameter="20"
+                        [attr.aria-label]="'loading' | transloco"></mat-spinner>
                     } @else {
                       {{ 'save' | transloco }}
                     }
@@ -232,7 +236,9 @@
                     [disabled]="provider.isSaving || !provider.endpoint.trim()"
                     data-testid="ai-provider-endpoint-save">
                     @if (provider.isSaving) {
-                      <mat-spinner diameter="20"></mat-spinner>
+                      <mat-spinner
+                        diameter="20"
+                        [attr.aria-label]="'loading' | transloco"></mat-spinner>
                     } @else {
                       {{ 'save' | transloco }}
                     }
@@ -284,7 +290,9 @@
                     [disabled]="provider.isSaving || !provider.accountId.trim()"
                     data-testid="ai-provider-account-id-save">
                     @if (provider.isSaving) {
-                      <mat-spinner diameter="20"></mat-spinner>
+                      <mat-spinner
+                        diameter="20"
+                        [attr.aria-label]="'loading' | transloco"></mat-spinner>
                     } @else {
                       {{ 'save' | transloco }}
                     }

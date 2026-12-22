@@ -211,7 +211,7 @@ describe('TagsTabComponent', () => {
 
     it('should return white for dark backgrounds', () => {
       expect(component.getTextColor('#000000')).toBe('#ffffff');
-      expect(component.getTextColor('#1E90FF')).toBe('#ffffff');
+      expect(component.getTextColor('#DC143C')).toBe('#ffffff');
     });
   });
 

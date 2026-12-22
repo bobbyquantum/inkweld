@@ -155,7 +155,8 @@
       <mat-progress-bar
         mode="determinate"
         [value]="progressValue"
-        class="scan-bar">
+        class="scan-bar"
+        [attr.aria-label]="'loading' | transloco">
       </mat-progress-bar>
       <span class="progress-label">
         {{
@@ -170,7 +171,12 @@
   <!-- Results -->
   <div
     class="results-container"
-    role="listbox"
+    [attr.role]="results.length > 0 ? 'listbox' : null"
+    [attr.aria-label]="
+      results.length > 0
+        ? ('dialogs.projectSearch.resultsAria' | transloco)
+        : null
+    "
     data-testid="project-search-results"
     (scroll)="onResultsScroll($event)">
     @for (

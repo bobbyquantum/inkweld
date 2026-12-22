@@ -53,12 +53,19 @@ export function adjustGradient(input: string, amount: number): string {
   });
 }
 
-/** Black or white, whichever reads better on the given hex colour. */
+/**
+ * Black or white text for the given hex colour: whichever has the higher
+ * WCAG contrast ratio, so it is at least 4.5 to 1 on any background.
+ */
 export function contrastText(background: string): '#000000' | '#ffffff' {
   const hex = normalizeHex(background ?? '');
   if (!hex) return '#000000';
-  const channel = (i: number) => Number.parseInt(hex.slice(i, i + 2), 16);
+  const linear = (i: number) => {
+    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
   const luminance =
-    (0.299 * channel(1) + 0.587 * channel(3) + 0.114 * channel(5)) / 255;
-  return luminance > 0.5 ? '#000000' : '#ffffff';
+    0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5);
+  // Where (1 + 0.05) / (L + 0.05) equals (L + 0.05) / (0 + 0.05)
+  return luminance > 0.179 ? '#000000' : '#ffffff';
 }

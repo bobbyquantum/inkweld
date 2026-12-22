@@ -20,7 +20,9 @@
 
   @if (loading()) {
     <div class="comment-panel__loading">
-      <mat-spinner diameter="24"></mat-spinner>
+      <mat-spinner
+        diameter="24"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   } @else if (loadFailed()) {
     <div class="comment-panel__empty" data-testid="comment-panel-error">

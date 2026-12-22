@@ -306,7 +306,7 @@ test.describe('OAuth Consent Screen', () => {
     await test.step('shows error for missing required parameters', async () => {
       await page.goto('/oauth/authorize?client_id=test');
       await expect(
-        page.getByText('Missing required OAuth parameters')
+        page.getByText('The link that brought you here is incomplete')
       ).toBeVisible();
     });
   });

@@ -10,7 +10,9 @@
 
   @if (isLoading()) {
     <div class="loading-container" data-testid="authorized-apps-loading">
-      <mat-spinner diameter="32"></mat-spinner>
+      <mat-spinner
+        diameter="32"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   } @else if (sessions().length === 0) {
     <div class="empty-state" data-testid="authorized-apps-empty">
@@ -89,7 +91,9 @@
                 "
                 data-testid="authorized-app-disconnect">
                 @if (revokingSessionId() === session.id) {
-                  <mat-spinner diameter="18"></mat-spinner>
+                  <mat-spinner
+                    diameter="18"
+                    [attr.aria-label]="'loading' | transloco"></mat-spinner>
                 } @else {
                   <mat-icon>link_off</mat-icon>
                 }
@@ -101,7 +105,9 @@
             <div class="session-details" data-testid="authorized-app-details">
               @if (isLoadingDetails()) {
                 <div class="loading-container">
-                  <mat-spinner diameter="24"></mat-spinner>
+                  <mat-spinner
+                    diameter="24"
+                    [attr.aria-label]="'loading' | transloco"></mat-spinner>
                 </div>
               } @else {
                 <div class="grants-header">
@@ -165,7 +171,11 @@
                       "
                       data-testid="authorized-app-confirm-add">
                       @if (addingProject()) {
-                        <mat-spinner diameter="18"></mat-spinner>
+                        <mat-spinner
+                          diameter="18"
+                          [attr.aria-label]="
+                            'loading' | transloco
+                          "></mat-spinner>
                       } @else {
                         <mat-icon>check</mat-icon>
                       }

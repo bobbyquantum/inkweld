@@ -1,7 +1,9 @@
 <main id="main-content" class="oauth-consent-container">
   @if (loading()) {
     <div class="dialog-wrapper">
-      <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+      <mat-progress-bar
+        mode="indeterminate"
+        [attr.aria-label]="'loading' | transloco"></mat-progress-bar>
     </div>
   } @else if (error()) {
     <div class="dialog-wrapper">

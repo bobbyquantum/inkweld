@@ -21,7 +21,9 @@
   data-testid="image-gen-dialog-content">
   @if (isLoadingStatus()) {
     <div class="loading-container">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'media.imageGeneration.loadingConfig' | transloco }}</p>
     </div>
   } @else if (!status()?.available) {
@@ -35,7 +37,9 @@
     </div>
   } @else if (isLoadingProfiles()) {
     <div class="loading-container">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'media.imageGeneration.loadingProfiles' | transloco }}</p>
     </div>
   } @else if (profiles().length === 0) {
@@ -457,19 +461,25 @@
                       "
                       class="partial-image" />
                     <div class="partial-overlay">
-                      <mat-spinner diameter="28"></mat-spinner>
+                      <mat-spinner
+                        diameter="28"
+                        [attr.aria-label]="'loading' | transloco"></mat-spinner>
                       <span>{{ currentJob()?.message }}</span>
                     </div>
                   </div>
                 } @else {
-                  <mat-spinner diameter="48"></mat-spinner>
+                  <mat-spinner
+                    diameter="48"
+                    [attr.aria-label]="'loading' | transloco"></mat-spinner>
                   <p class="status-message">{{ currentJob()?.message }}</p>
                 }
                 <p class="status-hint">
                   {{ 'media.imageGeneration.backgroundHint' | transloco }}
                 </p>
               } @else if (currentJob()?.status === 'saving') {
-                <mat-spinner diameter="32"></mat-spinner>
+                <mat-spinner
+                  diameter="32"
+                  [attr.aria-label]="'loading' | transloco"></mat-spinner>
                 <p class="status-message">{{ currentJob()?.message }}</p>
               } @else if (currentJob()?.status === 'failed') {
                 @if (currentJob()?.message === 'Content blocked') {

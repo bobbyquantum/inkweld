@@ -41,7 +41,9 @@
         <!-- Preview content (async loaded) -->
         @if (isLoadingPreview()) {
           <div class="tooltip-preview loading">
-            <mat-spinner diameter="16"></mat-spinner>
+            <mat-spinner
+              diameter="16"
+              [attr.aria-label]="'loading' | transloco"></mat-spinner>
             <span>{{
               'editor.elementRef.tooltip.loadingPreview' | transloco
             }}</span>

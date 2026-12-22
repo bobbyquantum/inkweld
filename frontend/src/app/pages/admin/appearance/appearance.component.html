@@ -1,7 +1,9 @@
 <div class="appearance-container" data-testid="appearance-container">
   @if (isLoading()) {
     <div class="loading-container" data-testid="appearance-loading">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   } @else if (error()) {
     <mat-card class="error-card" data-testid="appearance-error">

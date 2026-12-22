@@ -38,7 +38,9 @@
 
   @if (isLoading()) {
     <div class="loading-container" data-testid="ai-settings-loading">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'admin.aiSettings.loading' | transloco }}</p>
     </div>
   } @else if (error()) {
@@ -119,7 +121,9 @@
 
           @if (isLoadingProfiles()) {
             <div class="profiles-loading">
-              <mat-spinner diameter="32"></mat-spinner>
+              <mat-spinner
+                diameter="32"
+                [attr.aria-label]="'loading' | transloco"></mat-spinner>
               <span>{{ 'admin.aiSettings.loadingProfiles' | transloco }}</span>
             </div>
           } @else {

@@ -92,7 +92,9 @@
                     job.status === 'generating' ||
                     job.status === 'saving'
                   ) {
-                    <mat-spinner diameter="24"></mat-spinner>
+                    <mat-spinner
+                      diameter="24"
+                      [attr.aria-label]="'loading' | transloco"></mat-spinner>
                   } @else if (job.status === 'completed') {
                     <mat-icon class="status-icon success"
                       >check_circle</mat-icon
@@ -147,7 +149,9 @@
       <!-- Loading state -->
       @if (isLoading()) {
         <div class="loading-container">
-          <mat-spinner diameter="40"></mat-spinner>
+          <mat-spinner
+            diameter="40"
+            [attr.aria-label]="'loading' | transloco"></mat-spinner>
           <p>{{ 'media.tab.loadingMedia' | transloco }}</p>
         </div>
       }

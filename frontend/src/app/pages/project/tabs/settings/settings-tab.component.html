@@ -378,7 +378,10 @@
         <mat-card-content>
           @if (isLoadingStorageSize()) {
             <div class="loading-state" data-testid="storage-size-loading">
-              <mat-progress-spinner diameter="24" mode="indeterminate">
+              <mat-progress-spinner
+                diameter="24"
+                mode="indeterminate"
+                [attr.aria-label]="'loading' | transloco">
               </mat-progress-spinner>
               <span>{{ 'settings.storageSize.loading' | transloco }}</span>
             </div>
@@ -507,7 +510,8 @@
             @if (state.isSyncing) {
               <mat-progress-bar
                 mode="determinate"
-                [value]="state.downloadProgress">
+                [value]="state.downloadProgress"
+                [attr.aria-label]="'loading' | transloco">
               </mat-progress-bar>
               <p class="sync-progress-text">
                 {{
@@ -565,7 +569,10 @@
             </div>
           } @else {
             <div class="loading-state">
-              <mat-progress-spinner diameter="24" mode="indeterminate">
+              <mat-progress-spinner
+                diameter="24"
+                mode="indeterminate"
+                [attr.aria-label]="'loading' | transloco">
               </mat-progress-spinner>
               <span>{{ 'settings.mediaSync.checking' | transloco }}</span>
             </div>
@@ -621,7 +628,10 @@
           [disabled]="isResettingLocalData()"
           data-testid="reset-local-data-button">
           @if (isResettingLocalData()) {
-            <mat-progress-spinner diameter="20" mode="indeterminate">
+            <mat-progress-spinner
+              diameter="20"
+              mode="indeterminate"
+              [attr.aria-label]="'loading' | transloco">
             </mat-progress-spinner>
           } @else {
             <mat-icon>delete_sweep</mat-icon>
@@ -676,15 +686,14 @@
               <mat-progress-spinner
                 diameter="20"
                 mode="indeterminate"
-                data-testid="public-sharing-spinner">
+                data-testid="public-sharing-spinner"
+                [attr.aria-label]="'loading' | transloco">
               </mat-progress-spinner>
             }
             <mat-slide-toggle
               [checked]="!!projectState.project()?.isPublic"
               [disabled]="isUpdatingPublicSharing() || !projectState.isOwner()"
-              [attr.aria-label]="
-                'project.publicSharing.toggleLabel' | transloco
-              "
+              [aria-label]="'project.publicSharing.toggleLabel' | transloco"
               (change)="onPublicSharingToggle($event)"
               data-testid="toggle-public-sharing"></mat-slide-toggle>
           </div>
@@ -706,7 +715,7 @@
                   [disabled]="
                     isUpdatingPublicSharing() || !projectState.isOwner()
                   "
-                  [attr.aria-label]="option.label | transloco"
+                  [aria-label]="option.label | transloco"
                   (change)="onPublicSharingOptionToggle(option.key, $event)"
                   [attr.data-testid]="
                     'toggle-' + option.key
@@ -752,7 +761,10 @@
     @if (currentMode === 'server') {
       @if (isLoadingCollaborators()) {
         <div class="loading-state">
-          <mat-progress-spinner diameter="32" mode="indeterminate">
+          <mat-progress-spinner
+            diameter="32"
+            mode="indeterminate"
+            [attr.aria-label]="'loading' | transloco">
           </mat-progress-spinner>
           <span>{{ 'settings.collaboration.loading' | transloco }}</span>
         </div>
@@ -1065,7 +1077,10 @@
                     (click)="inviteCollaborator()"
                     data-testid="send-invite-button">
                     @if (isInviting()) {
-                      <mat-progress-spinner diameter="20" mode="indeterminate">
+                      <mat-progress-spinner
+                        diameter="20"
+                        mode="indeterminate"
+                        [attr.aria-label]="'loading' | transloco">
                       </mat-progress-spinner>
                     } @else {
                       <mat-icon>send</mat-icon>
@@ -1265,7 +1280,10 @@
                   (click)="renameProject()"
                   data-testid="confirm-rename-button">
                   @if (isRenaming()) {
-                    <mat-progress-spinner diameter="20" mode="indeterminate">
+                    <mat-progress-spinner
+                      diameter="20"
+                      mode="indeterminate"
+                      [attr.aria-label]="'loading' | transloco">
                     </mat-progress-spinner>
                   } @else {
                     <mat-icon>check</mat-icon>
@@ -1319,7 +1337,10 @@
             [disabled]="isDeleting()"
             data-testid="delete-project-button">
             @if (isDeleting()) {
-              <mat-progress-spinner diameter="20" mode="indeterminate">
+              <mat-progress-spinner
+                diameter="20"
+                mode="indeterminate"
+                [attr.aria-label]="'loading' | transloco">
               </mat-progress-spinner>
             } @else {
               <mat-icon>delete_forever</mat-icon>

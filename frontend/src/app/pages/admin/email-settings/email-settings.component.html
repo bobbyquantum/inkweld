@@ -1,7 +1,9 @@
 <div class="email-settings-container" data-testid="email-settings-page">
   @if (isLoading()) {
     <div class="loading-container">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   } @else if (error()) {
     <mat-card class="error-card">
@@ -158,7 +160,10 @@
             [disabled]="isSaving()"
             data-testid="save-smtp-button">
             @if (isSaving()) {
-              <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
+              <mat-spinner
+                diameter="18"
+                class="button-spinner"
+                [attr.aria-label]="'loading' | transloco"></mat-spinner>
             } @else {
               {{ 'admin.email.saveSmtp' | transloco }}
             }
@@ -170,7 +175,10 @@
             [disabled]="isSendingTest() || !emailEnabled()"
             data-testid="send-test-email-button">
             @if (isSendingTest()) {
-              <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
+              <mat-spinner
+                diameter="18"
+                class="button-spinner"
+                [attr.aria-label]="'loading' | transloco"></mat-spinner>
             } @else {
               <mat-icon>send</mat-icon>
             }

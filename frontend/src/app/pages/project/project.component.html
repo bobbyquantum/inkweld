@@ -9,7 +9,9 @@
 } @else {
   @if (projectState.isLoading()) {
     <div class="loading-indicator">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   }
 
@@ -34,7 +36,9 @@
             </app-document-element-editor>
           } @placeholder {
             <div class="zen-editor-placeholder">
-              <mat-spinner diameter="40"></mat-spinner>
+              <mat-spinner
+                diameter="40"
+                [attr.aria-label]="'loading' | transloco"></mat-spinner>
             </div>
           }
         }
@@ -69,7 +73,9 @@
               (documentOpened)="onDocumentOpened($event)"></app-project-tree>
           } @placeholder {
             <div class="tree-placeholder">
-              <mat-spinner diameter="30"></mat-spinner>
+              <mat-spinner
+                diameter="30"
+                [attr.aria-label]="'loading' | transloco"></mat-spinner>
             </div>
           }
           <!-- Connection Status -->
@@ -386,7 +392,9 @@
                     "></app-project-tree>
                 } @placeholder {
                   <div class="tree-placeholder">
-                    <mat-spinner diameter="30"></mat-spinner>
+                    <mat-spinner
+                      diameter="30"
+                      [attr.aria-label]="'loading' | transloco"></mat-spinner>
                   </div>
                 }
                 <!-- Connection Status -->

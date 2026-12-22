@@ -3,7 +3,7 @@
     color: var(--sys-primary);
   }
   &.offline mat-icon {
-    color: var(--sys-outline);
+    color: var(--sys-on-surface-variant);
   }
   &.unavailable mat-icon {
     color: var(--sys-error);
@@ -147,7 +147,7 @@
 
 .status-offline {
   .status-icon {
-    color: var(--sys-outline);
+    color: var(--sys-on-surface-variant);
   }
   .status-text {
     color: var(--sys-on-surface-variant);

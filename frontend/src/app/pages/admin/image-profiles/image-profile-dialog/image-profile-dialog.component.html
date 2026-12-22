@@ -123,7 +123,9 @@
             @if (isLoadingModels()) {
               <mat-option disabled>
                 <div class="loading-option">
-                  <mat-spinner diameter="20"></mat-spinner>
+                  <mat-spinner
+                    diameter="20"
+                    [attr.aria-label]="'loading' | transloco"></mat-spinner>
                   <span>{{
                     'admin.imageProfile.loadingModels' | transloco
                   }}</span>
@@ -242,7 +244,9 @@
 
         @if (isLoadingModelMetadata()) {
           <div class="loading-option" data-testid="model-sizes-loading">
-            <mat-spinner diameter="20"></mat-spinner>
+            <mat-spinner
+              diameter="20"
+              [attr.aria-label]="'loading' | transloco"></mat-spinner>
             <span>{{
               'admin.imageProfile.loadingModelSizes' | transloco
             }}</span>

@@ -28,7 +28,9 @@
            icon slot (NG8011) -->
       @if (isDeleting()) {
         <span class="deleting">
-          <mat-spinner diameter="18"></mat-spinner>
+          <mat-spinner
+            diameter="18"
+            [attr.aria-label]="'loading' | transloco"></mat-spinner>
           {{ 'settings.deleteAccount.deleting' | transloco }}
         </span>
       } @else {

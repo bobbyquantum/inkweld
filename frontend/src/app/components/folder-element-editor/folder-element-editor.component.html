@@ -1,7 +1,9 @@
 <div class="folder-editor-container">
   @if (isLoading()) {
     <div class="loading-overlay">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   }
 
@@ -35,28 +37,28 @@
         <mat-button-toggle
           value="corkboard"
           [matTooltip]="'project.folder.viewCorkboard' | transloco"
-          [attr.aria-label]="'project.folder.viewCorkboard' | transloco"
+          [aria-label]="'project.folder.viewCorkboard' | transloco"
           data-testid="folder-view-corkboard">
           <mat-icon>dashboard</mat-icon>
         </mat-button-toggle>
         <mat-button-toggle
           value="outline"
           [matTooltip]="'project.folder.viewOutline' | transloco"
-          [attr.aria-label]="'project.folder.viewOutline' | transloco"
+          [aria-label]="'project.folder.viewOutline' | transloco"
           data-testid="folder-view-outline">
           <mat-icon>table_rows</mat-icon>
         </mat-button-toggle>
         <mat-button-toggle
           value="grid"
           [matTooltip]="'project.folder.viewGrid' | transloco"
-          [attr.aria-label]="'project.folder.viewGrid' | transloco"
+          [aria-label]="'project.folder.viewGrid' | transloco"
           data-testid="folder-view-grid">
           <mat-icon>grid_view</mat-icon>
         </mat-button-toggle>
         <mat-button-toggle
           value="list"
           [matTooltip]="'project.folder.viewList' | transloco"
-          [attr.aria-label]="'project.folder.viewList' | transloco"
+          [aria-label]="'project.folder.viewList' | transloco"
           data-testid="folder-view-list">
           <mat-icon>view_list</mat-icon>
         </mat-button-toggle>

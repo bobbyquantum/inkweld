@@ -13,7 +13,9 @@
 
   @if (isLoading()) {
     <div class="loading-container">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'admin.announcements.loading' | transloco }}</p>
     </div>
   } @else if (loadFailed()) {

@@ -1,7 +1,9 @@
 <div class="users-container" data-testid="admin-users-page">
   @if (isLoading()) {
     <div class="loading-container" data-testid="admin-loading">
-      <mat-spinner diameter="48"></mat-spinner>
+      <mat-spinner
+        diameter="48"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'admin.users.loading' | transloco }}</p>
     </div>
   } @else if (error()) {
@@ -258,7 +260,9 @@
               <!-- Load more indicator -->
               @if (isLoadingMore()) {
                 <div class="loading-more" data-testid="loading-more">
-                  <mat-spinner diameter="24"></mat-spinner>
+                  <mat-spinner
+                    diameter="24"
+                    [attr.aria-label]="'loading' | transloco"></mat-spinner>
                   <span>{{ 'admin.users.loadingMore' | transloco }}</span>
                 </div>
               }

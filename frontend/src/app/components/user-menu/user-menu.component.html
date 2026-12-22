@@ -191,7 +191,8 @@
                 [matBadgeHidden]="unreadCount() === 0"
                 matBadgeColor="warn"
                 matBadgeSize="small"
-                aria-hidden="false">
+                [attr.aria-label]="'unread' | transloco"
+                [attr.aria-hidden]="unreadCount() === 0">
                 mail
               </mat-icon>
               <span>{{ 'messages.title' | transloco }}</span>

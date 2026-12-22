@@ -22,7 +22,9 @@
   <main id="main-content" class="messages-content">
     @if (announcementService.isLoading()) {
       <div class="loading-container">
-        <mat-spinner diameter="40"></mat-spinner>
+        <mat-spinner
+          diameter="40"
+          [attr.aria-label]="'loading' | transloco"></mat-spinner>
         <p>{{ 'messages.loading' | transloco }}</p>
       </div>
     } @else if (loadFailed()) {

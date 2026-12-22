@@ -1,7 +1,9 @@
 <div class="github-settings-container" data-testid="github-settings-page">
   @if (isLoading()) {
     <div class="loading-container">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   } @else if (error()) {
     <mat-card class="error-card">
@@ -182,7 +184,8 @@
                   @if (isSaving()) {
                     <mat-spinner
                       diameter="18"
-                      class="button-spinner"></mat-spinner>
+                      class="button-spinner"
+                      [attr.aria-label]="'loading' | transloco"></mat-spinner>
                   } @else {
                     {{ 'admin.github.saveCredentials' | transloco }}
                   }

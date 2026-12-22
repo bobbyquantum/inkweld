@@ -130,6 +130,7 @@
           <div
             class="layers-list"
             [class.section-collapsed]="isSectionCollapsed('layers')"
+            role="listbox"
             [attr.aria-label]="'canvas.sidebar.layersAria' | transloco">
             @for (layer of sortedLayers(); track layer.id) {
               <div
@@ -241,7 +242,12 @@
           <div
             class="objects-list"
             [class.section-collapsed]="isSectionCollapsed('objects')"
-            [attr.aria-label]="'canvas.sidebar.objectsAria' | transloco">
+            [attr.role]="activeLayerObjects().length > 0 ? 'listbox' : null"
+            [attr.aria-label]="
+              activeLayerObjects().length > 0
+                ? ('canvas.sidebar.objectsAria' | transloco)
+                : null
+            ">
             @for (obj of activeLayerObjects(); track obj.id) {
               <div
                 role="option"

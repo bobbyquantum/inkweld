@@ -212,7 +212,9 @@
           (click)="begin($event)">
           @if (downloading()) {
             <span class="cover-open__busy">
-              <mat-spinner diameter="18" />
+              <mat-spinner
+                diameter="18"
+                [attr.aria-label]="'loading' | transloco" />
               {{ 'home.coverOpen.downloading' | transloco }}
             </span>
           } @else if (cover.activated()) {

@@ -231,7 +231,9 @@
       }
       @if (isRegistering()) {
         <span class="registering">
-          <mat-spinner diameter="18"></mat-spinner>
+          <mat-spinner
+            diameter="18"
+            [attr.aria-label]="'loading' | transloco"></mat-spinner>
           {{
             registeringText ||
               ('auth.registration.registeringButton' | transloco)

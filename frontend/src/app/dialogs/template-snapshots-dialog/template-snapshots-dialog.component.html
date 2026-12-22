@@ -3,7 +3,9 @@
 <mat-dialog-content class="snapshots-content">
   @if (loading()) {
     <div class="loading-state">
-      <mat-progress-spinner diameter="30"></mat-progress-spinner>
+      <mat-progress-spinner
+        diameter="30"
+        [attr.aria-label]="'loading' | transloco"></mat-progress-spinner>
     </div>
   } @else if (error(); as error) {
     <div class="error-state">{{ error }}</div>

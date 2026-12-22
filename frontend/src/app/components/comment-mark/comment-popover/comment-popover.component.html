@@ -10,7 +10,9 @@
   data-testid="comment-popover">
   @if (loading()) {
     <div class="comment-popover__loading">
-      <mat-spinner diameter="24"></mat-spinner>
+      <mat-spinner
+        diameter="24"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   } @else {
     <div class="comment-popover__header">

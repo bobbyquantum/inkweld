@@ -1,6 +1,6 @@
 @if (loading()) {
   <mat-card class="stats-widget loading" data-testid="stats-widget-loading">
-    <mat-spinner diameter="28" />
+    <mat-spinner diameter="28" [attr.aria-label]="'loading' | transloco" />
   </mat-card>
 } @else if (errored()) {
   <!-- Hidden on error so the rest of the home page is unaffected. -->

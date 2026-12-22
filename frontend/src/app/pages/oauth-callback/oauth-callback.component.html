@@ -6,7 +6,9 @@
       <a routerLink="/">{{ 'auth.oauthCallback.returnHome' | transloco }}</a>
     </div>
   } @else {
-    <mat-spinner diameter="40"></mat-spinner>
+    <mat-spinner
+      diameter="40"
+      [attr.aria-label]="'loading' | transloco"></mat-spinner>
     <p>{{ 'auth.oauthCallback.completing' | transloco }}</p>
   }
 </main>

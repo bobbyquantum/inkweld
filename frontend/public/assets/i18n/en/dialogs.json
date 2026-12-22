@@ -297,6 +297,7 @@
   "projectSearch": {
     "placeholder": "Search document text…",
     "searchAria": "Search document text",
+    "resultsAria": "Search results",
     "clearSearch": "Clear search",
     "hideFilters": "Hide filters",
     "showFilters": "Show filters",

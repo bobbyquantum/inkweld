@@ -30,7 +30,11 @@
   </mat-form-field>
 
   <!-- Element list -->
-  <div class="element-list" role="listbox" data-testid="element-picker-list">
+  <div
+    class="element-list"
+    [attr.role]="filteredElements().length > 0 ? 'listbox' : null"
+    [attr.aria-label]="filteredElements().length > 0 ? title : null"
+    data-testid="element-picker-list">
     @for (element of filteredElements(); track element.id) {
       <div
         class="element-item"

@@ -4,7 +4,9 @@
 <mat-dialog-content>
   @if (isLoading()) {
     <div class="loading-state" data-testid="admin-user-projects-loading">
-      <mat-spinner diameter="32"></mat-spinner>
+      <mat-spinner
+        diameter="32"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'admin.projects.loading' | transloco }}</p>
     </div>
   } @else if (error()) {
@@ -71,7 +73,9 @@
           [disabled]="isSavingQuota()"
           data-testid="admin-quota-save">
           @if (isSavingQuota()) {
-            <mat-spinner diameter="18"></mat-spinner>
+            <mat-spinner
+              diameter="18"
+              [attr.aria-label]="'loading' | transloco"></mat-spinner>
           } @else {
             {{ 'admin.users.setQuota' | transloco }}
           }

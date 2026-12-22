@@ -3,7 +3,7 @@
     class="stats-summary loading"
     data-testid="project-stats-loading"
     aria-busy="true">
-    <mat-spinner diameter="24" />
+    <mat-spinner diameter="24" [attr.aria-label]="'loading' | transloco" />
   </section>
 } @else if (errored()) {
   <!-- Hidden on error so the activity feed below stays usable. -->

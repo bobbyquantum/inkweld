@@ -32,7 +32,12 @@
   <div
     class="popup-results"
     id="element-ref-results"
-    role="listbox"
+    [attr.role]="results().length > 0 ? 'listbox' : null"
+    [attr.aria-label]="
+      results().length > 0
+        ? ('editor.elementRef.popup.searchAria' | transloco)
+        : null
+    "
     data-testid="element-ref-results">
     @if (results().length === 0) {
       <div class="no-results" data-testid="element-ref-no-results">

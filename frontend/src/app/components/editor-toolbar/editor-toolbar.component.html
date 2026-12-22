@@ -206,7 +206,7 @@
         ngToolbarWidget
         value="left"
         #alignLeft="ngToolbarWidget"
-        [attr.aria-checked]="textAlign() === 'left'"
+        [attr.aria-pressed]="textAlign() === 'left'"
         (click)="setAlign('left')"
         [matTooltip]="'editor.toolbar.alignLeft' | transloco">
         <mat-icon>format_align_left</mat-icon>
@@ -216,7 +216,7 @@
         ngToolbarWidget
         value="center"
         #alignCenter="ngToolbarWidget"
-        [attr.aria-checked]="textAlign() === 'center'"
+        [attr.aria-pressed]="textAlign() === 'center'"
         (click)="setAlign('center')"
         [matTooltip]="'editor.toolbar.center' | transloco">
         <mat-icon>format_align_center</mat-icon>
@@ -226,7 +226,7 @@
         ngToolbarWidget
         value="right"
         #alignRight="ngToolbarWidget"
-        [attr.aria-checked]="textAlign() === 'right'"
+        [attr.aria-pressed]="textAlign() === 'right'"
         (click)="setAlign('right')"
         [matTooltip]="'editor.toolbar.alignRight' | transloco">
         <mat-icon>format_align_right</mat-icon>
@@ -236,7 +236,7 @@
         ngToolbarWidget
         value="justify"
         #alignJustify="ngToolbarWidget"
-        [attr.aria-checked]="textAlign() === 'justify'"
+        [attr.aria-pressed]="textAlign() === 'justify'"
         (click)="setAlign('justify')"
         [matTooltip]="'editor.toolbar.justify' | transloco">
         <mat-icon>format_align_justify</mat-icon>

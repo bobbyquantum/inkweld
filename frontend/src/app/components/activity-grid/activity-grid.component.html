@@ -42,7 +42,9 @@
     <div #scroller class="grid-scroller" (mouseleave)="onGridLeave()">
       @if (loading()) {
         <div class="grid-loading" data-testid="activity-loading">
-          <mat-spinner diameter="24" />
+          <mat-spinner
+            diameter="24"
+            [attr.aria-label]="'loading' | transloco" />
         </div>
       }
       @if (cells().length > 0) {

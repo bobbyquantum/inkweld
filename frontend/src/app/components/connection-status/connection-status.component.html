@@ -98,7 +98,10 @@
         [matTooltip]="mediaTooltip()"
         data-testid="media-sync-status">
         @if (mediaSyncState()?.isSyncing) {
-          <mat-spinner diameter="14" class="status-spinner"></mat-spinner>
+          <mat-spinner
+            diameter="14"
+            class="status-spinner"
+            [attr.aria-label]="'loading' | transloco"></mat-spinner>
         } @else {
           <mat-icon class="status-icon media-icon">{{ mediaIcon() }}</mat-icon>
         }

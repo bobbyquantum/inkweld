@@ -216,6 +216,7 @@
         }}</span>
         <div
           class="span-grid"
+          role="group"
           [attr.aria-label]="'templates.editor.layoutSpanLabel' | transloco"
           data-testid="fc-span">
           @for (cell of spanCells; track $index) {
@@ -223,6 +224,7 @@
               type="button"
               class="span-cell"
               [class.selected]="$index < span()"
+              [attr.aria-pressed]="$index + 1 === span()"
               (click)="onSpanCell($index)"
               [attr.aria-label]="
                 ('templates.editor.layoutSpanLabel' | transloco) +
@@ -237,7 +239,8 @@
             (pointerdown)="startSpanDrag($event)"
             (pointermove)="updateSpanDrag($event)"
             (pointerup)="endSpanDrag($event)"
-            [attr.aria-label]="'templates.editor.spanDragAria' | transloco"
+            [matTooltip]="'templates.editor.spanDragAria' | transloco"
+            aria-hidden="true"
             data-testid="fc-span-handle">
             <mat-icon aria-hidden="true">drag_indicator</mat-icon>
           </div>

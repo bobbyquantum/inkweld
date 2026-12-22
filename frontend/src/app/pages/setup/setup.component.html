@@ -58,7 +58,9 @@
       </mat-card-header>
 
       @if (isLoading() || configLoading() || isConnectingCloud()) {
-        <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+        <mat-progress-bar
+          mode="indeterminate"
+          [attr.aria-label]="'loading' | transloco"></mat-progress-bar>
       }
 
       <mat-card-content>

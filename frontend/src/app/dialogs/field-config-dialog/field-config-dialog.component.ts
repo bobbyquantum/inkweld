@@ -19,6 +19,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslocoModule } from '@jsverse/transloco';
 import { type FieldSchema } from '@models/schema-types';
 import { GeneratorLibraryService } from '@services/generator/generator-library.service';
@@ -51,6 +52,7 @@ export type FieldConfigDialogResult = Partial<FieldSchema>;
     MatSelectModule,
     MatCheckboxModule,
     MatIconModule,
+    MatTooltipModule,
     TranslocoModule,
   ],
 })

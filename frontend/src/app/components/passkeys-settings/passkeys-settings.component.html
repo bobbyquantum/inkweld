@@ -35,7 +35,9 @@
     </mat-card>
   } @else if (loading()) {
     <div class="loading-state">
-      <mat-spinner diameter="32"></mat-spinner>
+      <mat-spinner
+        diameter="32"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <span>{{ 'auth.passkeys.loading' | transloco }}</span>
     </div>
   } @else if (error()) {

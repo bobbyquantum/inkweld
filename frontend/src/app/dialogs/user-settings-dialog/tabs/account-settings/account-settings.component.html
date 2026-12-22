@@ -202,7 +202,10 @@
       [disabled]="isSaving()"
       data-testid="account-save-button">
       @if (isSaving()) {
-        <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
+        <mat-spinner
+          diameter="18"
+          class="button-spinner"
+          [attr.aria-label]="'loading' | transloco"></mat-spinner>
       } @else {
         {{ 'settings.accountTab.save' | transloco }}
       }

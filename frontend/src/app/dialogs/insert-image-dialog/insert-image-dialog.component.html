@@ -86,7 +86,8 @@
   @if (isLoading()) {
     <mat-progress-bar
       mode="indeterminate"
-      class="loading-bar"></mat-progress-bar>
+      class="loading-bar"
+      [attr.aria-label]="'loading' | transloco"></mat-progress-bar>
   }
 
   <input

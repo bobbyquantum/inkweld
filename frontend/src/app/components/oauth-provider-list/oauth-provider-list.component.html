@@ -8,7 +8,8 @@
       <div class="loading-spinner">
         <mat-progress-spinner
           mode="indeterminate"
-          diameter="24"></mat-progress-spinner>
+          diameter="24"
+          [attr.aria-label]="'loading' | transloco"></mat-progress-spinner>
         <span>{{ 'auth.oauth.loadingOptions' | transloco }}</span>
       </div>
     } @else {

@@ -14,7 +14,9 @@
           (click)="onRereview()"
           data-testid="auto-review-rereview-btn">
           @if (reviewing()) {
-            <mat-spinner diameter="18"></mat-spinner>
+            <mat-spinner
+              diameter="18"
+              [attr.aria-label]="'loading' | transloco"></mat-spinner>
           } @else {
             <mat-icon>autorenew</mat-icon>
           }
@@ -45,7 +47,9 @@
       <div
         class="auto-review-panel__loading"
         data-testid="auto-review-panel-loading">
-        <mat-spinner diameter="24"></mat-spinner>
+        <mat-spinner
+          diameter="24"
+          [attr.aria-label]="'loading' | transloco"></mat-spinner>
         <p>{{ 'editor.autoReview.reviewing' | transloco }}</p>
       </div>
     } @else if (!hasReviewed() && totalCount() === 0) {
@@ -94,7 +98,9 @@
                 (click)="onClearRejections()"
                 data-testid="auto-review-reset-rejections-btn">
                 @if (clearingRejections()) {
-                  <mat-spinner diameter="14"></mat-spinner>
+                  <mat-spinner
+                    diameter="14"
+                    [attr.aria-label]="'loading' | transloco"></mat-spinner>
                 } @else {
                   <mat-icon>delete_outline</mat-icon>
                 }
@@ -213,7 +219,11 @@
                           (click)="onAccept(s, $event)"
                           data-testid="auto-review-accept-btn">
                           @if (processingId() === s.id) {
-                            <mat-spinner diameter="16"></mat-spinner>
+                            <mat-spinner
+                              diameter="16"
+                              [attr.aria-label]="
+                                'loading' | transloco
+                              "></mat-spinner>
                           } @else {
                             <mat-icon>check</mat-icon>
                           }

@@ -66,7 +66,10 @@ describe('contrastText', () => {
   it.each([
     ['#FFD700', '#000000'],
     ['#fff', '#000000'],
-    ['#228B22', '#ffffff'],
+    ['#228B22', '#000000'],
+    ['#1E90FF', '#000000'],
+    ['#DC143C', '#ffffff'],
+    ['#000', '#ffffff'],
     ['not a colour', '#000000'],
   ])('reads on %s as %s', (background, text) => {
     expect(contrastText(background)).toBe(text);
