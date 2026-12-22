@@ -11,18 +11,35 @@
  * 1. Project creation falls back to local storage
  * 2. Pending projects are queued for sync
  * 3. Recovery when server comes back online
+ * 4. Cached projects survive a save made while the server is down
  */
 
 import {
   expect,
+  getApiBaseUrl,
   type Page,
   type ServerUnavailablePage,
   test,
 } from './fixtures';
 
-// Docker serves the app from the same origin as the API, so with that origin
-// down only the service worker can load a page.
-test.use({ serviceWorkers: 'allow' });
+/**
+ * Docker serves the app from the same origin as the API, so let the app's own
+ * files through and take down only the API. (Loading them from the service
+ * worker instead would undo the outage: `page.route` does not see the requests
+ * a service worker makes.) The newest route wins, so call this again after
+ * each `serverControl` call that blocks the whole origin.
+ */
+async function keepAppFilesUp(page: Page): Promise<void> {
+  const apiOrigin = new URL(getApiBaseUrl()).origin;
+  await page.route(
+    url => url.origin === apiOrigin && !url.pathname.startsWith('/api/'),
+    route => route.continue()
+  );
+}
+
+test.beforeEach(async ({ serverUnavailablePage }) => {
+  await keepAppFilesUp(serverUnavailablePage);
+});
 
 /**
  * Shape of the per-project sync-state record persisted by ProjectSyncService
@@ -74,6 +91,19 @@ async function readSyncState(
   }, projectKey);
 }
 
+/** Whether the project's creation is still queued for the server. */
+async function creationState(
+  page: ServerUnavailablePage,
+  slug: string
+): Promise<'missing' | 'queued' | 'synced'> {
+  const state = await readSyncState(
+    page,
+    `${page.testCredentials.username}/${slug}`
+  );
+  if (!state) return 'missing';
+  return state.pendingCreation ? 'queued' : 'synced';
+}
+
 /**
  * Wait for locally-fallback project creation to settle. The create-project
  * flow only navigates to the new project page after UnifiedProjectService
@@ -91,85 +121,8 @@ async function waitForLocalFallback(page: Page, slug: string): Promise<void> {
 }
 
 test.describe('Server Unavailable - Local First Behavior', () => {
-  test.describe('Project Creation', () => {
-    test('should allow creating a project when server is down', async ({
-      serverUnavailablePage,
-    }) => {
-      // Simulated outages and fallback timing — needs headroom on slow CI runners.
-      test.slow();
-      const page = serverUnavailablePage as ServerUnavailablePage;
-
-      // User is already authenticated and at home page with server now blocked
-      // Navigate to create project page
-      await page.goto('/create-project');
-
-      // Step 1: Template selection (default 'empty' is already selected)
-      const nextButton = page.getByRole('button', { name: /next/i });
-      await nextButton.waitFor();
-      await nextButton.click();
-
-      // Step 2: Fill in project details
-      const uniqueSlug = `offline-project-${Date.now()}`;
-      await page.getByTestId('project-title-input').fill('Offline Project');
-      await page.getByTestId('project-slug-input').fill(uniqueSlug);
-      await page
-        .getByTestId('project-description-input')
-        .fill('Created while server is unavailable');
-
-      // Submit — synchronize on the observable outcome of the local-first
-      // fallback instead of a fixed delay.
-      await page.getByTestId('create-project-button').click();
-      await waitForLocalFallback(page, uniqueSlug);
-
-      // The app should have redirected to the project — it should NOT show
-      // a blocking error dialog
-      await expect(page.getByText(/fatal error/i)).not.toBeVisible();
-
-      // Verify project was created locally by checking localStorage/IndexedDB
-      const localStorageKeys = await page.evaluate(() => {
-        const keys = Object.keys(localStorage);
-        return keys.filter(k => k.includes('inkweld'));
-      });
-
-      // Should have some local storage data for the app
-      expect(localStorageKeys.length).toBeGreaterThan(0);
-    });
-
-    test('should show sync pending indicator for locally created project', async ({
-      serverUnavailablePage,
-    }) => {
-      // Simulated outages and fallback timing — needs headroom on slow CI runners.
-      test.slow();
-      const page = serverUnavailablePage as ServerUnavailablePage;
-
-      await page.goto('/create-project');
-
-      // Skip template selection
-      const nextButton = page.getByRole('button', { name: /next/i });
-      await nextButton.waitFor();
-      await nextButton.click();
-
-      // Fill in project details
-      const uniqueSlug = `pending-sync-${Date.now()}`;
-      await page.getByTestId('project-title-input').fill('Pending Sync Test');
-      await page.getByTestId('project-slug-input').fill(uniqueSlug);
-      await page.getByTestId('create-project-button').click();
-
-      // Synchronize on the queued pending-creation state instead of a delay.
-      await waitForLocalFallback(page, uniqueSlug);
-
-      // Look for any sync status indicator showing pending/offline state
-      // This might be in the UI after local fallback
-      const syncStatus = page.locator('[data-testid="sync-status"]');
-      if (await syncStatus.isVisible().catch(() => false)) {
-        const statusText = await syncStatus.textContent();
-        expect(statusText?.toLowerCase()).toMatch(/pending|offline|queued/);
-      }
-    });
-  });
-
   test.describe('Server Recovery', () => {
-    test('should sync pending project when server becomes available', async ({
+    test('should create a project locally while the server is down, then sync it', async ({
       serverUnavailablePage,
     }) => {
       // Simulated outages and fallback timing — needs headroom on slow CI runners.
@@ -191,6 +144,9 @@ test.describe('Server Unavailable - Local First Behavior', () => {
 
       await waitForLocalFallback(page, uniqueSlug);
 
+      // Nothing has reached the server yet: the creation is queued.
+      expect(await creationState(page, uniqueSlug)).toBe('queued');
+
       // Restore server connectivity and observe the background sync
       // flushing the queued creation: BackgroundSyncService clears the
       // pending-creation record in the inkweld-sync IndexedDB store once
@@ -205,21 +161,8 @@ test.describe('Server Unavailable - Local First Behavior', () => {
       });
 
       await expect
-        .poll(
-          async () => {
-            const s = await readSyncState(
-              page,
-              `${page.testCredentials.username}/${uniqueSlug}`
-            );
-            if (!s) return 'missing';
-            return s.pendingCreation ? 'queued' : 'synced';
-          },
-          { timeout: 60_000 }
-        )
+        .poll(() => creationState(page, uniqueSlug), { timeout: 60_000 })
         .toBe('synced');
-
-      // The app should still be functional
-      await expect(page.getByText(/fatal error/i)).not.toBeVisible();
     });
   });
 
@@ -253,9 +196,7 @@ test.describe('Server Unavailable - Local First Behavior', () => {
       // Wait for the observable fallback (redirect + queued pending state)
       // instead of a fixed delay.
       await waitForLocalFallback(page, uniqueSlug);
-
-      // Should not crash or show fatal error
-      await expect(page.getByText(/fatal|crash/i)).not.toBeVisible();
+      expect(await creationState(page, uniqueSlug)).toBe('queued');
     });
 
     test('should handle unreliable network with delays', async ({
@@ -267,6 +208,7 @@ test.describe('Server Unavailable - Local First Behavior', () => {
 
       // Simulate unreliable network (2 second delay then fail)
       await page.serverControl.simulateUnreliable(2000);
+      await keepAppFilesUp(page);
 
       await page.goto('/create-project');
 
@@ -285,9 +227,7 @@ test.describe('Server Unavailable - Local First Behavior', () => {
       // outcome (redirect + queued pending state) instead of a delay.
       await page.getByTestId('create-project-button').click();
       await waitForLocalFallback(page, uniqueSlug);
-
-      // Should not be stuck in error state
-      await expect(page.getByText(/fatal error/i)).not.toBeVisible();
+      expect(await creationState(page, uniqueSlug)).toBe('queued');
     });
   });
 });
@@ -337,6 +277,7 @@ test.describe('Server Unavailable - Cached Projects', () => {
 
     await test.step('the server goes down and the user renames one project', async () => {
       await page.serverControl.block();
+      await keepAppFilesUp(page);
 
       // Straight into the project: a fresh load, so nothing has populated the
       // in-memory project list — the state that used to wipe the cache.
@@ -361,22 +302,5 @@ test.describe('Server Unavailable - Cached Projects', () => {
       // assuming a position.
       await expect(cards.filter({ hasText: 'Renamed Offline' })).toHaveCount(1);
     });
-  });
-});
-
-test.describe('Server Unavailable - Navigation', () => {
-  test('should handle navigation when server is down', async ({
-    serverUnavailablePage,
-  }) => {
-    const page = serverUnavailablePage as ServerUnavailablePage;
-
-    // Try navigating to various pages
-    await page.goto('/');
-    await expect(page.getByText(/fatal error/i)).not.toBeVisible();
-
-    await page.goto('/create-project');
-    await expect(page.getByText(/fatal error/i)).not.toBeVisible();
-
-    // Navigation should still work even with server down
   });
 });

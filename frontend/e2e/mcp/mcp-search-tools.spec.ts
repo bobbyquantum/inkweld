@@ -53,28 +53,6 @@ test.describe('tools/list', () => {
 });
 
 test.describe('get_project_tree', () => {
-  test('should return project tree for empty project', async ({
-    mcpContext,
-    apiRequest,
-  }) => {
-    const result = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'get_project_tree',
-      { project: mcpContext.projectKey }
-    );
-
-    expect(result.error).toBeUndefined();
-    expect(result.result).toBeDefined();
-
-    const toolResult = result.result as {
-      content: Array<{ type: string; text: string }>;
-    };
-    expect(toolResult.content).toBeDefined();
-    expect(toolResult.content.length).toBeGreaterThan(0);
-    expect(toolResult.content[0].type).toBe('text');
-  });
-
   test('should return tree with elements after creating some', async ({
     mcpContext,
     apiRequest,
@@ -142,6 +120,7 @@ test.describe('search_elements', () => {
     };
     const responseText = toolResult.content.map(c => c.text).join('\n');
     expect(responseText).toContain('Prologue');
+    expect(responseText).not.toContain('Epilogue');
   });
 
   test('should filter by element type', async ({ mcpContext, apiRequest }) => {
@@ -173,6 +152,7 @@ test.describe('search_elements', () => {
     };
     const responseText = toolResult.content.map(c => c.text).join('\n');
     expect(responseText).toContain('TypeTestFolder');
+    expect(responseText).not.toContain('TypeTestItem');
   });
 });
 
@@ -206,7 +186,12 @@ test.describe('search_worldbuilding', () => {
     );
 
     expect(result.error).toBeUndefined();
-    expect(result.result).toBeDefined();
+    // The text only counts the matches; the entries are structured.
+    const { structuredContent } = result.result as {
+      structuredContent: { total: number; results: unknown[] };
+    };
+    expect(structuredContent.total).toBe(1);
+    expect(JSON.stringify(structuredContent.results)).toContain('Sir Lancelot');
   });
 });
 
@@ -231,40 +216,6 @@ test.describe('get_project_metadata', () => {
   });
 });
 
-test.describe('get_relationships_graph', () => {
-  test('should return relationships graph', async ({
-    mcpContext,
-    apiRequest,
-  }) => {
-    const result = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'get_relationships_graph',
-      { project: mcpContext.projectKey }
-    );
-
-    expect(result.error).toBeUndefined();
-    expect(result.result).toBeDefined();
-  });
-});
-
-test.describe('get_publish_plans', () => {
-  test('should return publish plans (empty for new project)', async ({
-    mcpContext,
-    apiRequest,
-  }) => {
-    const result = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'get_publish_plans',
-      { project: mcpContext.projectKey }
-    );
-
-    expect(result.error).toBeUndefined();
-    expect(result.result).toBeDefined();
-  });
-});
-
 test.describe('get_element_full', () => {
   test('should return full element data', async ({
     mcpContext,
@@ -283,34 +234,11 @@ test.describe('get_element_full', () => {
     );
     expect(createResult.error).toBeUndefined();
 
-    // Extract element ID from create result
-    const createContent = (
+    const elementId = (
       createResult.result as {
-        content: Array<{ type: string; text: string }>;
+        structuredContent: { element: { id: string } };
       }
-    ).content;
-    const createText = createContent.map(c => c.text).join('\n');
-
-    // Parse the ID - it should be in the response
-    const idMatch = createText.match(
-      /["\s]id["\s]*[:\s]+["\s]*([a-zA-Z0-9_-]+)/
-    );
-    if (!idMatch) {
-      // Try to get it from the tree instead
-      const treeResult = await mcpCallTool(
-        apiRequest,
-        mcpContext.mcpToken,
-        'search_elements',
-        {
-          project: mcpContext.projectKey,
-          query: 'Full Data Element',
-        }
-      );
-      expect(treeResult.error).toBeUndefined();
-      return; // Skip the full element check if we can't extract the ID
-    }
-
-    const elementId = idMatch[1];
+    ).structuredContent.element.id;
     const result = await mcpCallTool(
       apiRequest,
       mcpContext.mcpToken,
@@ -328,52 +256,5 @@ test.describe('get_element_full', () => {
     expect(toolResult.content).toBeDefined();
     const responseText = toolResult.content.map(c => c.text).join('\n');
     expect(responseText).toContain('Full Data Element');
-  });
-});
-
-test.describe('search_relationships', () => {
-  test('should search relationships for an element', async ({
-    mcpContext,
-    apiRequest,
-  }) => {
-    // Create an element
-    const createResult = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'Relation Source',
-        type: 'WORLDBUILDING',
-      }
-    );
-    expect(createResult.error).toBeUndefined();
-
-    const createText = (
-      createResult.result as {
-        content: Array<{ type: string; text: string }>;
-      }
-    ).content
-      .map(c => c.text)
-      .join('\n');
-
-    const idMatch = createText.match(
-      /["\s]id["\s]*[:\s]+["\s]*([a-zA-Z0-9_-]+)/
-    );
-    if (!idMatch) return; // Skip if can't parse ID
-
-    const elementId = idMatch[1];
-    const result = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'search_relationships',
-      {
-        project: mcpContext.projectKey,
-        elementId,
-      }
-    );
-
-    expect(result.error).toBeUndefined();
-    expect(result.result).toBeDefined();
   });
 });

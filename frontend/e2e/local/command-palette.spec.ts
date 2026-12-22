@@ -70,6 +70,13 @@ test.describe('Command palette', () => {
     await expect(dialog).toHaveAttribute('data-mode', 'files');
     await expect(page.getByTestId('quick-open-commands-hint')).toBeVisible();
 
+    await test.step('? types a question mark instead of opening the shortcut sheet', async () => {
+      await expect(search).toBeFocused();
+      await page.keyboard.press('?');
+      await expect(search).toHaveValue('?');
+      await expect(page.getByTestId('keyboard-shortcuts-dialog')).toBeHidden();
+    });
+
     await search.fill('>');
     await expect(dialog).toHaveAttribute('data-mode', 'commands');
     await expect(
@@ -152,28 +159,11 @@ test.describe('Keyboard shortcut sheet', () => {
       await page.keyboard.press('Escape');
       await expect(sheet).toBeHidden();
     });
-  });
 
-  test('should not open with ? while typing in a text field', async ({
-    localPageWithProject: page,
-  }) => {
-    await openProject(page);
-
-    await page.keyboard.press('Control+p');
-    const search = page.getByTestId('quick-open-search');
-    await expect(search).toBeFocused();
-    await page.keyboard.press('?');
-    await expect(search).toHaveValue('?');
-    await expect(page.getByTestId('keyboard-shortcuts-dialog')).toBeHidden();
-  });
-
-  test('should open from the account menu', async ({
-    localPageWithProject: page,
-  }) => {
-    await openProject(page);
-
-    await page.getByTestId('user-menu-button').first().click();
-    await page.getByTestId('keyboard-shortcuts-menu-item').click();
-    await expect(page.getByTestId('keyboard-shortcuts-dialog')).toBeVisible();
+    await test.step('the account menu opens it too', async () => {
+      await page.getByTestId('user-menu-button').first().click();
+      await page.getByTestId('keyboard-shortcuts-menu-item').click();
+      await expect(sheet).toBeVisible();
+    });
   });
 });

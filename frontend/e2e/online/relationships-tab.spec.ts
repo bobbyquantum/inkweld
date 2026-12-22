@@ -102,8 +102,8 @@ test.describe('Relationships Tab', () => {
   test('relationship types CRUD lifecycle, validation, and constraints', async ({
     authenticatedPage: page,
   }) => {
-    // Twelve scenarios on one project, most of them a dialog round trip of about
-    // 2 s. That is 24 s on an idle machine and about 40 s in a full parallel run.
+    // Many scenarios on one project, most of them a dialog round trip of
+    // about 2 s, which adds up in a full parallel run.
     test.slow();
 
     // ---- One-time setup: project + navigation -------------------------------
@@ -125,42 +125,30 @@ test.describe('Relationships Tab', () => {
 
     // ---- Create -------------------------------------------------------------
     const createdName = uniqueName('Nemesis of');
-    await test.step('creates a new relationship type and shows snackbar', async () => {
-      await createRelationshipType(page, createdName, 'Hunted by');
+    await test.step('creates a type with a custom icon and color, and shows a snackbar', async () => {
+      // iconIndex=2 (group), colorIndex=0 (Crimson)
+      await createRelationshipType(page, createdName, 'Hunted by', {
+        iconIndex: 2,
+        colorIndex: 0,
+      });
       await expect(
         page
           .locator('.mat-mdc-snack-bar-container')
           .filter({ hasText: 'Created relationship type' })
       ).toBeVisible();
-      await expect(
-        page
-          .getByTestId('relationship-type-title')
-          .filter({ hasText: new RegExp(`^${createdName}$`) })
-      ).toBeVisible();
     });
 
-    await test.step('shows type details (category badge + inverse meta) on cards', async () => {
+    await test.step('shows the type details (icon, category badge, inverse) on its card', async () => {
       const card = page
         .getByTestId('relationship-type-card')
         .filter({ hasText: createdName })
         .first();
       await expect(card).toBeVisible();
       await expect(card.getByTestId('type-category-badge')).toBeVisible();
-      await expect(card.getByTestId('type-inverse-meta')).toContainText('↔');
-    });
-
-    await test.step('creates a type with a custom icon and color', async () => {
-      const name = uniqueName('Allied with');
-      // iconIndex=2 (group), colorIndex=0 (Crimson)
-      await createRelationshipType(page, name, 'Allied by', {
-        iconIndex: 2,
-        colorIndex: 0,
-      });
-      await expect(
-        page
-          .getByTestId('relationship-type-title')
-          .filter({ hasText: new RegExp(`^${name}$`) })
-      ).toBeVisible();
+      await expect(card.getByTestId('type-inverse-meta')).toContainText(
+        '↔ Hunted by'
+      );
+      await expect(card.locator('mat-icon').first()).toHaveText('group');
     });
 
     await test.step('cancels creating a type when clicking cancel', async () => {
@@ -182,11 +170,16 @@ test.describe('Relationships Tab', () => {
       expect(finalCount).toBe(initialCount);
     });
 
-    await test.step('disables save button when name or inverse is empty', async () => {
+    await test.step('offers endpoint constraints, and disables save until name and inverse are filled', async () => {
       await page.getByTestId('create-type-button').click();
       await expect(
         page.getByTestId('edit-relationship-type-dialog-content')
       ).toBeVisible();
+
+      await expect(page.getByTestId('source-endpoint-section')).toBeVisible();
+      await expect(page.getByTestId('target-endpoint-section')).toBeVisible();
+      await expect(page.getByTestId('source-any-type-toggle')).toBeVisible();
+      await expect(page.getByTestId('target-any-type-toggle')).toBeVisible();
 
       await expect(page.getByTestId('rel-dialog-save')).toBeDisabled();
 
@@ -250,26 +243,10 @@ test.describe('Relationships Tab', () => {
       ).toBeVisible();
     });
 
-    await test.step('exposes per-project edit/clone/delete actions on each type', async () => {
-      const typeName = uniqueName('Editable Type');
-      await createRelationshipType(page, typeName, 'Editable Inverse');
-
-      const typeCard = page
-        .getByTestId('relationship-type-card')
-        .filter({ hasText: typeName });
-      await expect(typeCard).toBeVisible();
-      await expect(typeCard.getByTestId('edit-type-button')).toBeVisible();
-      await expect(typeCard.getByTestId('clone-type-button')).toBeVisible();
-      await expect(typeCard.getByTestId('delete-type-button')).toBeVisible();
-    });
-
     await test.step('cancels editing without applying changes', async () => {
-      const typeName = uniqueName('Cancel Edit Type');
-      await createRelationshipType(page, typeName, 'Edit Inverse');
-
       const typeCard = page
         .getByTestId('relationship-type-card')
-        .filter({ hasText: typeName });
+        .filter({ hasText: createdName });
       await typeCard.getByTestId('edit-type-button').click();
       await expect(
         page.getByTestId('edit-relationship-type-dialog-content')
@@ -284,8 +261,9 @@ test.describe('Relationships Tab', () => {
       await expect(
         page
           .getByTestId('relationship-type-title')
-          .filter({ hasText: typeName })
+          .filter({ hasText: createdName })
       ).toBeVisible();
+      await expect(page.getByText('Should Not Save')).toHaveCount(0);
     });
 
     // ---- Duplicate ----------------------------------------------------------
@@ -329,24 +307,6 @@ test.describe('Relationships Tab', () => {
           .getByTestId('relationship-type-title')
           .filter({ hasText: new RegExp(`^${duplicateName}$`) })
       ).toBeVisible();
-    });
-
-    // ---- Endpoint schema constraints ---------------------------------------
-    await test.step('shows source/target schema constraint sections in editor', async () => {
-      await page.getByTestId('create-type-button').click();
-      await expect(
-        page.getByTestId('edit-relationship-type-dialog-content')
-      ).toBeVisible();
-
-      await expect(page.getByTestId('source-endpoint-section')).toBeVisible();
-      await expect(page.getByTestId('target-endpoint-section')).toBeVisible();
-      await expect(page.getByTestId('source-any-type-toggle')).toBeVisible();
-      await expect(page.getByTestId('target-any-type-toggle')).toBeVisible();
-
-      await page.getByTestId('rel-dialog-cancel').click();
-      await expect(
-        page.getByTestId('edit-relationship-type-dialog-content')
-      ).not.toBeVisible();
     });
 
     // ---- Delete (last, since it removes a type) -----------------------------

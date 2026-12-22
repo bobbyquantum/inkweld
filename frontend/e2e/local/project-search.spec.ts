@@ -5,8 +5,7 @@
  * (Cmd/Ctrl + Shift + F) works correctly for finding content across
  * all documents in a project.
  *
- * Consolidated from 9 individual tests into 3 grouped tests using
- * `test.step()` to share fixture setup.
+ * One test, so the project and its documents are only set up once.
  */
 import { type Page } from '@playwright/test';
 
@@ -47,12 +46,19 @@ async function createDocumentWithContent(
 }
 
 test.describe('Project Search', () => {
-  test('dialog lifecycle: toolbar open, shortcut open, focus, empty state, Escape', async ({
+  test('opens in a project only; finds content, arrow keys, click opens the result', async ({
     localPageWithProject: page,
   }) => {
-    await openProject(page);
-
     const dialog = page.getByTestId('project-search-dialog');
+    const input = page.getByTestId('project-search-input');
+    const results = page.getByTestId('project-search-results');
+
+    await test.step('the shortcut does nothing on the projects list', async () => {
+      await pressShortcut(page, 'Shift+f');
+      await expect(dialog).not.toBeVisible();
+    });
+
+    await openProject(page);
 
     await test.step('toolbar button opens the dialog', async () => {
       const searchButton = page.getByTestId('toolbar-project-search-button');
@@ -65,11 +71,6 @@ test.describe('Project Search', () => {
       await expect(page.getByTestId('project-search-input')).toBeFocused();
     });
 
-    await test.step('empty state with no query renders the dialog only', async () => {
-      // No query typed yet — dialog visible, no results section needed.
-      await expect(dialog).toBeVisible();
-    });
-
     await test.step('Escape closes the dialog', async () => {
       await page.keyboard.press('Escape');
       await expect(dialog).not.toBeVisible();
@@ -80,16 +81,6 @@ test.describe('Project Search', () => {
       await expect(dialog).toBeVisible();
       await page.keyboard.press('Escape');
     });
-  });
-
-  test('search across documents: find content, navigate with arrows, click opens result', async ({
-    localPageWithProject: page,
-  }) => {
-    await openProject(page);
-
-    const dialog = page.getByTestId('project-search-dialog');
-    const input = page.getByTestId('project-search-input');
-    const results = page.getByTestId('project-search-results');
 
     // Seed three documents with distinct keywords for the steps below.
     await createDocumentWithContent(
@@ -145,12 +136,5 @@ test.describe('Project Search', () => {
       await firstResult.click();
       await expect(dialog).not.toBeVisible();
     });
-  });
-
-  test('does not open outside of a project', async ({ localPage: page }) => {
-    // We are on the projects list page, not inside a project; the global
-    // shortcut should be a no-op so users don't get confused.
-    await pressShortcut(page, 'Shift+f');
-    await expect(page.getByTestId('project-search-dialog')).not.toBeVisible();
   });
 });

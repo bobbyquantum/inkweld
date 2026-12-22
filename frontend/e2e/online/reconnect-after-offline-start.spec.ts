@@ -12,20 +12,16 @@ import { expect, getApiBaseUrl, test } from './fixtures';
  * offline for good: the first WebSocket handshake failed before any reconnect
  * handling was installed, so only Retry or a reload brought it back.
  *
- * The online suite serves the app with `ng serve` (no service worker), so the
- * page can't load with the whole network down. Instead the server is made
- * unreachable for the reload — its HTTP API aborted and its Yjs WebSockets
- * closed — which is what an offline start looks like to the app, and the
- * browser is then taken offline and back online to fire the real events.
+ * The page can't load with the whole network down, so the server is made
+ * unreachable for the reload instead: its HTTP API aborted and its Yjs
+ * WebSockets closed, which is what an offline start looks like to the app. Only
+ * the API: Docker serves the app itself from the same origin. The browser is
+ * then taken offline and back online to fire the real events.
  */
-
-// Docker serves the app from the same origin as the API, so with that origin
-// down only the service worker can load a page.
-test.use({ serviceWorkers: 'allow' });
 
 /** Makes the API server unreachable for one page while `down` is true. */
 async function controlServer(page: Page) {
-  const apiUrl = getApiBaseUrl();
+  const apiRoutes = `${getApiBaseUrl()}/api/**`;
   let down = false;
   const abortApi = (route: { abort: (code: string) => Promise<void> }) =>
     route.abort('connectionfailed');
@@ -41,11 +37,11 @@ async function controlServer(page: Page) {
   return {
     async takeDown(): Promise<void> {
       down = true;
-      await page.route(`${apiUrl}/**`, abortApi);
+      await page.route(apiRoutes, abortApi);
     },
     async bringUp(): Promise<void> {
       down = false;
-      await page.unroute(`${apiUrl}/**`, abortApi);
+      await page.unroute(apiRoutes, abortApi);
     },
   };
 }

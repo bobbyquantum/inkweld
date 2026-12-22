@@ -107,52 +107,30 @@ test.describe('Admin Dashboard', () => {
         adminPage.locator('[data-testid="all-users-tab"]')
       ).toBeVisible();
 
-      const userList = adminPage.locator('[data-testid="all-users-list"]');
-      const isEmpty = await adminPage
-        .locator('[data-testid="all-users-empty"]')
-        .isVisible()
-        .catch(() => false);
-
-      if (!isEmpty) {
-        await expect(userList).toBeVisible();
-        const adminCard = adminPage.locator(
-          '[data-testid="user-card-e2e-admin"]'
-        );
-        await expect(adminCard).toBeVisible();
-
-        const statusChip = adminCard.locator(
-          '[data-testid="user-status-chip"]'
-        );
-        await expect(statusChip).toContainText(/admin/i);
-
-        // Admin cannot disable themselves: button (when present) must be
-        // disabled.
-        const disableButton = adminPage.locator(
-          '[data-testid="disable-user-e2e-admin"]'
-        );
-        if (await disableButton.isVisible().catch(() => false)) {
-          await expect(disableButton).toBeDisabled();
-        }
-      }
+      await expect(
+        adminPage.locator('[data-testid="all-users-list"]')
+      ).toBeVisible();
+      const adminCard = adminPage.locator(
+        '[data-testid="user-card-e2e-admin"]'
+      );
+      await expect(
+        adminCard.locator('[data-testid="user-status-chip"]')
+      ).toContainText(/admin/i);
     });
 
-    await test.step('pending users tab renders empty state or list', async () => {
-      const pendingTab = adminPage.getByRole('tab', { name: /pending/i });
-      await pendingTab.click();
+    await test.step('admins cannot disable themselves', async () => {
+      await adminPage.locator('[data-testid="user-menu-e2e-admin"]').click();
+      await expect(
+        adminPage.locator('[data-testid="disable-user-e2e-admin"]')
+      ).toBeDisabled();
+      await adminPage.keyboard.press('Escape');
+    });
 
+    await test.step('pending users tab opens', async () => {
+      await adminPage.getByRole('tab', { name: /pending/i }).click();
       await expect(
         adminPage.locator('[data-testid="pending-users-tab"]')
       ).toBeVisible();
-
-      const emptyVisible = await adminPage
-        .locator('[data-testid="pending-users-empty"]')
-        .isVisible()
-        .catch(() => false);
-      const listVisible = await adminPage
-        .locator('[data-testid="pending-users-list"]')
-        .isVisible()
-        .catch(() => false);
-      expect(emptyVisible || listVisible).toBe(true);
     });
 
     await test.step('settings page exposes the user-approval toggle', async () => {

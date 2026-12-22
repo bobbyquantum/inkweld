@@ -1,143 +1,86 @@
 /**
  * Cover Sync Tests - Online Mode
  *
- * Tests that verify the automatic cover media sync on the home screen:
- * - Covers are synced in the background when arriving at the home screen
- * - Already-cached covers are not re-downloaded
- * - Projects without covers are handled gracefully
+ * Verifies that covers reach this device through the home screen: one it
+ * doesn't have is downloaded on arrival and kept for the next visit, and a
+ * project without a cover asks for nothing.
  */
 import { generateUniqueSlug } from '../common';
-import { expect, test } from './fixtures';
+import { expect, getApiBaseUrl, test } from './fixtures';
 
 test.describe('Cover Auto-Sync on Home Screen', () => {
-  test('should show project cards without covers gracefully', async ({
-    authenticatedPage: page,
-  }) => {
-    // Create a project without a cover
-    const uniqueSlug = generateUniqueSlug('no-cover-sync');
-    await page.goto('/create-project');
-    await page.getByRole('button', { name: /next/i }).click();
-    await page.getByTestId('project-title-input').fill('No Cover Project');
-    await page.getByTestId('project-slug-input').fill(uniqueSlug);
-    await page.getByTestId('create-project-button').click();
-    await page.waitForURL(new RegExp(uniqueSlug));
-
-    // Capture console errors
-    const consoleErrors: string[] = [];
-    page.on('console', msg => {
-      if (msg.type() === 'error') {
-        consoleErrors.push(msg.text());
-      }
-    });
-
-    // Navigate to home screen
-    await page.goto('/');
-
-    // Project card should display with a fallback/placeholder (no crash)
-    const projectCard = page.getByTestId('project-card').first();
-    await expect(projectCard).toBeVisible();
-
-    // No errors related to cover sync should appear
-    const coverSyncErrors = consoleErrors.filter(
-      e => e.includes('CoverSync') || e.includes('cover-sync')
-    );
-    expect(coverSyncErrors).toHaveLength(0);
-  });
-
-  test('should not make cover media requests for projects without covers', async ({
-    authenticatedPage: page,
-  }) => {
-    // Create a project (no cover uploaded)
-    const uniqueSlug = generateUniqueSlug('cached-cover');
-    await page.goto('/create-project');
-    await page.getByRole('button', { name: /next/i }).click();
-    await page.getByTestId('project-title-input').fill('Cached Cover Test');
-    await page.getByTestId('project-slug-input').fill(uniqueSlug);
-    await page.getByTestId('create-project-button').click();
-    await page.waitForURL(new RegExp(uniqueSlug));
-
-    // First visit to home
-    await page.goto('/');
-    await expect(page.getByTestId('project-card').first()).toBeVisible();
-
-    // Track media requests on second visit
-    const mediaRequests: string[] = [];
-    page.on('request', request => {
-      const url = request.url();
-      if (
-        url.includes(`/api/v1/media/`) &&
-        url.includes(uniqueSlug) &&
-        url.includes('cover')
-      ) {
-        mediaRequests.push(url);
-      }
-    });
-
-    // Navigate away and back to home
-    await page.goto('/create-project');
-    await page.goto('/');
-    await expect(page.getByTestId('project-card').first()).toBeVisible();
-
-    // coverImage is null on this project, so the sync service skips it entirely
-    // No cover media requests should be made
-    expect(mediaRequests).toHaveLength(0);
-  });
-
-  test('should trigger cover sync requests on home screen for projects with covers', async ({
+  test('downloads a missing cover once and skips projects without one', async ({
     authenticatedPage: page,
   }) => {
     const { username } = page.testCredentials;
+    const coverSlug = generateUniqueSlug('with-cover');
+    const plainSlug = generateUniqueSlug('no-cover');
 
-    // Create a project
-    const uniqueSlug = generateUniqueSlug('sync-trigger');
-    await page.goto('/create-project');
-    await page.getByRole('button', { name: /next/i }).click();
-    await page.getByTestId('project-title-input').fill('Sync Trigger Test');
-    await page.getByTestId('project-slug-input').fill(uniqueSlug);
-    await page.getByTestId('create-project-button').click();
-    await page.waitForURL(new RegExp(uniqueSlug));
+    // Set up on the server only, so this device has never seen the cover.
+    // Sent from inside the page, as the app does, to pass the CSRF check.
+    const statuses = await page.evaluate(
+      async ({ api, user, slugs }) => {
+        const auth = {
+          Authorization: `Bearer ${localStorage.getItem('srv:server-1:auth_token')}`,
+        };
+        const results: number[] = [];
+        for (const slug of slugs) {
+          const created = await fetch(`${api}/api/v1/projects`, {
+            method: 'POST',
+            headers: { ...auth, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ slug, title: slug }),
+          });
+          results.push(created.status);
+        }
 
-    // Upload a small cover directly via the media endpoint (no image processing)
-    const smallJpeg = Buffer.from(
-      '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//AP//AP//AP//AP//AP//AP//AP//AP//AP//AP//AP//AP//AP//AP//' +
-        'AP//AP//AP//AP//AP//AP//AP//AP//AP//AP/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAB//EABQQAQAA' +
-        'AAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AN//Z',
-      'base64'
+        const canvas = new OffscreenCanvas(40, 64);
+        canvas.getContext('2d')!.fillRect(0, 0, 40, 64);
+        const form = new FormData();
+        form.append(
+          'cover',
+          new File([await canvas.convertToBlob()], 'cover.png', {
+            type: 'image/png',
+          })
+        );
+        const uploaded = await fetch(
+          `${api}/api/v1/projects/${user}/${slugs[0]}/cover`,
+          { method: 'POST', headers: auth, body: form }
+        );
+        results.push(uploaded.status);
+        return results;
+      },
+      { api: getApiBaseUrl(), user: username, slugs: [coverSlug, plainSlug] }
     );
-    const coverFilename = `cover-${Date.now()}.jpg`;
+    expect(statuses).toEqual([201, 201, 200]);
 
-    const uploadResponse = await page.request.post(
-      `/api/v1/media/${username}/${uniqueSlug}`,
-      {
-        multipart: {
-          file: {
-            name: coverFilename,
-            mimeType: 'image/jpeg',
-            buffer: smallJpeg,
-          },
-        },
+    // The card's own cover endpoint and the background media sync can both be
+    // first to fetch it.
+    const coverRequests: string[] = [];
+    page.on('request', request => {
+      const { pathname } = new URL(request.url());
+      if (/\/api\/v1\/(projects\/.+\/cover|media\/.+)$/.test(pathname)) {
+        coverRequests.push(pathname);
       }
-    );
+    });
+    const card = (slug: string) =>
+      page.getByTestId('project-card').filter({ hasText: slug }).first();
+    const coverImage = page.getByTestId('project-cover-image');
 
-    if (!uploadResponse.ok()) {
-      // If media upload isn't available, skip the rest
-      test.skip();
-      return;
-    }
+    await test.step('the first visit downloads the cover', async () => {
+      await page.goto('/');
+      await expect(coverImage).toHaveCount(1);
+      await expect(coverImage).toBeVisible();
+      await expect(card(plainSlug)).toBeVisible();
+      expect(coverRequests).not.toEqual([]);
+      expect(coverRequests.filter(url => url.includes(plainSlug))).toEqual([]);
+    });
 
-    // Set the coverImage field by updating the project via direct DB manipulation
-    // isn't possible via API, but the project list endpoint returns coverImage from DB.
-    // Instead, verify that the sync service makes the right requests when
-    // coverImage IS set. We can do this by checking the app's behavior:
-    // The project was created without a cover, and we uploaded media but didn't
-    // set coverImage on the project. So the sync service won't download it.
-    // This test just verifies the upload + home screen flow doesn't crash.
-
-    // Navigate to home
-    await page.goto('/');
-
-    // Project card should be visible
-    const projectCard = page.getByTestId('project-card').first();
-    await expect(projectCard).toBeVisible();
+    await test.step('the next visit shows it from this device', async () => {
+      coverRequests.length = 0;
+      await page.reload();
+      await expect(coverImage).toBeVisible();
+      await expect(card(plainSlug)).toBeVisible();
+      expect(coverRequests).toEqual([]);
+    });
   });
 });

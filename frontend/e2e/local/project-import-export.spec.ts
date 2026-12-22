@@ -4,8 +4,8 @@
  * Tests that verify project export and import functionality
  * works correctly in pure local mode without any server connection.
  *
- * Consolidated from 8 individual tests into 3 grouped tests using
- * `test.step()` to share project-open + settings-tab navigation.
+ * One test, so the project is only created and exported once: the archive,
+ * the import dialog's checks, then the import itself.
  */
 import { type Page } from '@playwright/test';
 import * as fs from 'fs';
@@ -60,12 +60,10 @@ async function exportToTempFile(
  * Verify a ZIP and extract its manifest.json (cross-platform via JSZip).
  */
 async function verifyZipContents(zipPath: string): Promise<{
-  files: string[];
   manifest?: Record<string, unknown>;
 }> {
   const zipData = fs.readFileSync(zipPath);
   const zip = await JSZip.loadAsync(zipData);
-  const files = Object.keys(zip.files).filter(name => !zip.files[name].dir);
 
   let manifest: Record<string, unknown> | undefined;
   const manifestFile = zip.file('manifest.json');
@@ -74,45 +72,26 @@ async function verifyZipContents(zipPath: string): Promise<{
     manifest = JSON.parse(manifestContent) as Record<string, unknown>;
   }
 
-  return { files, manifest };
+  return { manifest };
 }
 
-test.describe('Local Project Export', () => {
-  test('export produces valid ZIP with manifest and project entries', async ({
+test.describe('Local Project Export and Import', () => {
+  test('export, import dialog checks, and import under a new slug', async ({
     localPageWithProject: page,
   }) => {
     await openProject(page);
+    const { filePath: exportedFile, filename } = await exportToTempFile(
+      page,
+      'export'
+    );
 
-    const { filePath, filename } = await exportToTempFile(page, 'export');
-
-    await test.step('download has expected filename', () => {
+    await test.step('the export is a ZIP with the project manifest', async () => {
       expect(filename).toMatch(/test-project.*\.zip$/);
-    });
-
-    await test.step('manifest.json exists with correct metadata', async () => {
-      const { files, manifest } = await verifyZipContents(filePath);
-      expect(files).toContain('manifest.json');
-      expect(manifest).toBeDefined();
+      const { manifest } = await verifyZipContents(exportedFile);
       expect(manifest?.['version']).toBe(1);
       expect(manifest?.['originalSlug']).toBe('test-project');
       expect(manifest?.['projectTitle']).toBe('Test Project');
     });
-
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-  });
-});
-
-test.describe('Local Project Import', () => {
-  test('import dialog UX: open, cancel, invalid ZIP error, slug validation, slug collision', async ({
-    localPageWithProject: page,
-  }) => {
-    await openProject(page);
-
-    // Pre-export an archive once for the dialog-driven steps below.
-    const { filePath: exportedFile } = await exportToTempFile(
-      page,
-      'dialog-ux'
-    );
 
     await test.step('settings → import opens the import dialog', async () => {
       await openActionsTab(page);
@@ -168,46 +147,12 @@ test.describe('Local Project Import', () => {
       await expect(page.getByTestId('import-start-button')).toBeDisabled();
     });
 
-    if (fs.existsSync(exportedFile)) fs.unlinkSync(exportedFile);
-  });
-});
-
-test.describe('Export/Import Round-Trip', () => {
-  test('round-trip: export → import with new slug → second project exists with original title', async ({
-    localPageWithProject: page,
-  }) => {
-    await openProject(page);
-
-    // Export the fixture project to disk.
-    const { filePath: exportedFile } = await exportToTempFile(
-      page,
-      'roundtrip'
-    );
-
-    // Capture the original title from the manifest for later verification.
-    const { manifest: originalManifest } =
-      await verifyZipContents(exportedFile);
-    expect(originalManifest).toBeDefined();
-    const projectTitle = originalManifest?.['projectTitle'];
-    const originalTitle =
-      typeof projectTitle === 'string' ? projectTitle : 'Test Project';
-
     const newSlug = `roundtrip-${Date.now()}`;
 
-    await test.step('upload exported file and configure new slug', async () => {
-      await openActionsTab(page);
-      await page.getByTestId('import-project-button').click();
-      await expect(page.getByTestId('import-drop-zone')).toBeVisible();
-
-      await page.getByTestId('import-file-input').setInputFiles(exportedFile);
+    await test.step('start import and confirm success dialog reports the new slug', async () => {
       await expect(page.getByTestId('import-archive-info')).toBeVisible();
-      await expect(page.getByTestId('import-slug-input')).toBeVisible();
-
       await page.getByTestId('import-slug-input').fill(newSlug);
       await expect(page.getByTestId('import-start-button')).toBeEnabled();
-    });
-
-    await test.step('start import and confirm success dialog reports the new slug', async () => {
       await page.getByTestId('import-start-button').click();
       await expect(page.getByTestId('import-success')).toBeVisible();
       await expect(page.getByTestId('import-result-slug')).toContainText(
@@ -226,16 +171,9 @@ test.describe('Export/Import Round-Trip', () => {
       );
       await expect(projectCards).toHaveCount(2);
 
-      const allCards = await projectCards.all();
-      let found = false;
-      for (const card of allCards) {
-        const text = await card.textContent();
-        if (text?.includes(originalTitle)) {
-          found = true;
-          break;
-        }
-      }
-      expect(found).toBe(true);
+      await expect(
+        projectCards.filter({ hasText: 'Test Project' })
+      ).toHaveCount(2);
     });
 
     if (fs.existsSync(exportedFile)) fs.unlinkSync(exportedFile);

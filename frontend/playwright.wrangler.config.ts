@@ -42,6 +42,9 @@ process.env['PLAYWRIGHT_BACKEND_PORT'] = String(BACKEND_PORT);
 export default defineConfig({
   testDir: './e2e/online',
 
+  /* Needs the mock LLM, which only the online suite starts */
+  testIgnore: '**/auto-review.spec.ts',
+
   /* Global setup to initialize D1 database */
   globalSetup: require.resolve('./e2e/wrangler-setup.ts'),
 

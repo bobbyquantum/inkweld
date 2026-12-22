@@ -211,49 +211,30 @@ async function openImageGenDialog(page: Page): Promise<void> {
 
 test.describe('Image Generation - Admin Profile Management', () => {
   /**
-   * Single admin session: AI Settings + AI Providers UI checks, profile
-   * created via API and seen in admin UI, create-profile UI dialog
-   * opens & cancels. Replaces 4 separate adminPage tests.
+   * Single admin session: a stored provider key shows as configured, a
+   * profile created via API is seen in the admin UI, and the create-profile
+   * dialog opens & cancels.
    */
-  test('admin AI settings: pages, providers, profile creation (API + UI)', async ({
+  test('admin AI settings: provider key state, profile list, create dialog', async ({
     adminPage,
   }) => {
     const testProfileName = `E2E-Admin-Test-${Date.now()}`;
 
-    await test.step('AI Settings page exposes Image Model Profiles section', async () => {
+    await test.step('AI Providers page shows a stored OpenAI key as configured', async () => {
+      await setProviderApiKey(adminPage, 'openai', FAKE_API_KEYS.openai);
+
       await navigateToAdminViaMenu(adminPage);
-      await adminPage.locator('[data-testid="admin-nav-ai"]').click();
-      await adminPage.waitForURL('**/admin/ai');
-
-      const profilesCard = adminPage.locator('mat-card', {
-        hasText: 'Image Model Profiles',
-      });
-      await expect(profilesCard).toBeVisible();
-      await expect(
-        adminPage.locator('[data-testid="create-profile-button"]')
-      ).toBeVisible();
-    });
-
-    await test.step('AI Providers page shows OpenAI key configured/not-configured state', async () => {
       await adminPage.locator('[data-testid="admin-nav-ai-providers"]').click();
       await adminPage.waitForURL('**/admin/ai-providers');
 
-      const openaiCard = adminPage.locator(
-        '[data-testid="ai-provider-card-openai"]'
-      );
-      await expect(openaiCard).toBeVisible();
-
-      const keyConfigured = openaiCard.locator(
-        '[data-testid="ai-provider-key-configured"]'
-      );
-      const keyNotConfigured = openaiCard.locator(
-        '[data-testid="ai-provider-key-not-configured"]'
-      );
-      await expect(keyConfigured.or(keyNotConfigured)).toBeVisible();
+      await expect(
+        adminPage
+          .locator('[data-testid="ai-provider-card-openai"]')
+          .locator('[data-testid="ai-provider-key-configured"]')
+      ).toBeVisible();
     });
 
     await test.step('profile created via API appears in the admin UI', async () => {
-      await setProviderApiKey(adminPage, 'openai', FAKE_API_KEYS.openai);
       await createImageProfile(adminPage, {
         ...USER_TEST_PROFILE,
         name: testProfileName,

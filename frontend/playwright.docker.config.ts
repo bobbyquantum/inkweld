@@ -35,6 +35,9 @@ export default (async () => {
     // Reuse the online tests - Docker serves both frontend and API on the allocated port
     testDir: './e2e/online',
 
+    /* Needs the mock LLM, which only the online suite starts */
+    testIgnore: '**/auto-review.spec.ts',
+
     /* Fail the build on CI if you accidentally left test.only in the source code. */
     forbidOnly: !!process.env['CI'],
 

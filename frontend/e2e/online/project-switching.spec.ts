@@ -9,105 +9,70 @@
  *   tabs from the previous project may appear in the new project,
  *   potentially causing navigation to the wrong project.
  */
-import { createProject, expect, test } from './fixtures';
+import { openProjectFromGrid } from '../common/test-helpers';
+import { createProject, expect, type Page, test } from './fixtures';
+
+/** The project with this title is open, not another one. */
+async function expectOpenProject(
+  page: Page,
+  title: string,
+  slug: string
+): Promise<void> {
+  await expect(page.getByTestId('project-tree')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/${slug}(/|$)`));
+  await expect(page).toHaveTitle(new RegExp(title));
+}
 
 test.describe('Project Switching Bug Prevention', () => {
-  test('should not navigate to wrong project when switching', async ({
+  test('opens the chosen project, without tabs from the previous one', async ({
     authenticatedPage: page,
   }) => {
     const { username } = page.testCredentials;
+    const home = page.getByTestId('home-tab-content');
+    const readmeTab = page.getByTestId('tab-README');
 
-    // Create first project
-    await createProject(page, 'Test Project One', 'test-one');
-
-    // Navigate back home
-    await page.goto('/');
-    await expect(page).toHaveURL(/\/$/);
-
-    // Create second project
-    await createProject(page, 'Test Project Two', 'test-two');
-
-    // Load project 1
-    await page.goto(`/${username}/test-one`);
-    await expect(page).toHaveURL(/.*test-one.*/);
-    expect(page.url()).toContain('test-one');
-
-    // Navigate home
-    await page.goto('/');
-    await expect(page).toHaveURL(/\/$/);
-
-    // Load project 2 (where bug would occur)
-    await page.goto(`/${username}/test-two`);
-    await expect(page).toHaveURL(/.*test-two.*/);
-
-    // Verify we're on the correct project
-    const finalUrl = page.url();
-    expect(finalUrl).toContain('test-two');
-    expect(finalUrl).not.toContain('test-one');
-  });
-
-  test('should handle multiple project switches correctly', async ({
-    authenticatedPage: page,
-  }) => {
-    const { username } = page.testCredentials;
-
-    // Create three projects
-    for (let i = 1; i <= 3; i++) {
-      await createProject(page, `Test Project ${i}`, `test-${i}`);
-      await page.goto('/');
-      await expect(page).toHaveURL(/\/$/);
-    }
-
-    // Navigate through all projects
-    for (let i = 1; i <= 3; i++) {
-      await page.goto(`/${username}/test-${i}`);
-      await expect(page).toHaveURL(new RegExp(`.*test-${i}.*`));
-      expect(page.url()).toContain(`test-${i}`);
-    }
-
-    // Go back to first project
-    await page.goto(`/${username}/test-1`);
-    await expect(page).toHaveURL(/.*test-1.*/);
-
-    const finalUrl = page.url();
-    expect(finalUrl).toContain('test-1');
-    expect(finalUrl).not.toContain('test-2');
-    expect(finalUrl).not.toContain('test-3');
-  });
-
-  test('should show correct project title after back-and-forth switching', async ({
-    authenticatedPage: page,
-  }) => {
-    const { username } = page.testCredentials;
-
-    await createProject(page, 'Alpha Project', 'alpha');
-    await page.goto('/');
     await createProject(page, 'Beta Project', 'beta');
+    await expectOpenProject(page, 'Beta Project', 'beta');
+    await createProject(page, 'Alpha Project', 'alpha');
+    await expectOpenProject(page, 'Alpha Project', 'alpha');
 
-    // Open Alpha
-    await page.goto(`/${username}/alpha`);
-    await expect(page).toHaveURL(/.*alpha.*/);
-    expect(page.url()).toContain('alpha');
+    const switchTo = async (title: string) => {
+      await page.getByTestId('sidebar-exit-button').click();
+      await page.waitForURL('/');
+      await openProjectFromGrid(
+        page,
+        page.getByRole('button', { name: `Open project ${title}` })
+      );
+    };
 
-    // Back to home
-    await page.goto('/');
-    await expect(page).toHaveURL(/\/$/);
+    await test.step('open a document in Alpha', async () => {
+      await page.getByTestId('element-README').click();
+      await expect(page).toHaveURL(/\/alpha\/document\/[^/]+$/);
+      await expect(readmeTab).toBeVisible();
+    });
 
-    // Open Beta
-    await page.goto(`/${username}/beta`);
-    await expect(page).toHaveURL(/.*beta.*/);
-    expect(page.url()).toContain('beta');
+    await test.step('Beta, opened from the project list, has none of its tabs', async () => {
+      await switchTo('Beta Project');
+      await expectOpenProject(page, 'Beta Project', 'beta');
+      await expect(home).toBeVisible();
+      await expect(readmeTab).toHaveCount(0);
+    });
 
-    // Back to home
-    await page.goto('/');
-    await expect(page).toHaveURL(/\/$/);
+    await test.step('back in Alpha, its own document is open', async () => {
+      await switchTo('Alpha Project');
+      await expectOpenProject(page, 'Alpha Project', 'alpha');
+      await expect(page).toHaveURL(/\/alpha\/document\/[^/]+$/);
+      await expect(readmeTab).toBeVisible();
+    });
 
-    // Open Alpha again (critical check)
-    await page.goto(`/${username}/alpha`);
-    await expect(page).toHaveURL(/.*alpha.*/);
+    await test.step('the same holds when loading each project by its URL', async () => {
+      await page.goto(`/${username}/beta`);
+      await expectOpenProject(page, 'Beta Project', 'beta');
+      await expect(home).toBeVisible();
+      await expect(readmeTab).toHaveCount(0);
 
-    const finalUrl = page.url();
-    expect(finalUrl).toContain('alpha');
-    expect(finalUrl).not.toContain('beta');
+      await page.goto(`/${username}/alpha`);
+      await expectOpenProject(page, 'Alpha Project', 'alpha');
+    });
   });
 });

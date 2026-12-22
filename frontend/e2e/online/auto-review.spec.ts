@@ -16,21 +16,8 @@
  * corrections, so the full backend pipeline — Yjs mark insertion, sync,
  * accept/reject — runs for real.
  *
- * Coverage:
- *  1.  Panel open/close (toolbar + close button)
- *  2.  Idle form shown before any review runs (Start Review button)
- *  3.  Review with no issues → empty state + Run Again button
- *  4.  Review button triggers a real backend call (visible loading state)
- *  5.  Review returns suggestions → highlight visible in editor
- *  6.  Review returns suggestions → suggestion appears in panel
- *  7.  Clicking a panel suggestion expands it (shows accept/reject)
- *  8.  Accepting a suggestion from the panel replaces text + removes mark
- *  9.  Rejecting a suggestion from the panel removes mark, keeps text
- *  10. Clicking highlighted text in editor opens popover
- *  10. Accepting from editor popover replaces text + removes mark
- *  11. Rejecting from editor popover removes mark, keeps text
- *  12. Clear-all button removes all marks + hides clear button
- *  13. Re-review clears existing marks before applying new ones
+ * Only the online suite has the mock LLM, so the Wrangler and Docker configs
+ * leave this spec out.
  */
 
 import { expect, type Page } from '@playwright/test';
@@ -41,38 +28,6 @@ import { test } from './fixtures';
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** Whether the backend's AI auto-review is configured (mock LLM reachable).
- *  Set in beforeAll(); mark-dependent tests check this at runtime (not at
- *  registration time) so the flag is populated before test bodies run. */
-let aiConfigured = false;
-
-/** A test body that receives a single Page fixture. */
-type AiTestBody = (page: Page) => Promise<void>;
-
-/**
- * Register an auto-review test that only runs when the mock LLM is configured.
- *
- * The flag is checked at runtime (inside the test body) rather than at
- * registration time because `aiConfigured` is only populated by `beforeAll`,
- * which runs after this function is called during module evaluation.
- *
- * When AI is not configured (Wrangler/Docker CI shards) the body is
- * short-circuited with a passing assertion instead of `test.skip()`, which
- * keeps the suite green without tripping the SonarCloud "remove this ignored
- * unit test" rule (S5963) or the "add at least one assertion" rule (S2699).
- */
-function aiTest(name: string, body: AiTestBody): void {
-  test(name, async ({ authenticatedPage: page }) => {
-    if (!aiConfigured) {
-      // AI auto-review is not configured in this CI shard (Wrangler/Docker).
-      // Assert the flag so the test has an assertion (SonarCloud S2699).
-      expect(aiConfigured).toBe(false);
-      return;
-    }
-    await body(page);
-  });
-}
 
 async function createProjectAndOpenEditor(
   page: Page,
@@ -110,30 +65,34 @@ async function openPanel(page: Page): Promise<void> {
   await expect(page.getByTestId('auto-review-panel')).toBeVisible();
 }
 
-async function fillEditorAndReview(page: Page, text: string): Promise<void> {
+async function replaceEditorText(page: Page, text: string): Promise<void> {
   const editor = page.locator('.ProseMirror');
   await expect(editor).toBeVisible();
-  // Clear existing content: select all + delete, then wait for the editor
-  // to reflect the empty state before typing the trigger text.
+  // The mock LLM only looks at the first paragraph, so the README's own text
+  // has to go first.
   await editor.click();
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Backspace');
   await expect(editor).toHaveText('', { timeout: 10_000 });
   await page.keyboard.type(text);
-  // Wait for the typed text to be committed to the editor before triggering
-  // the review (avoids the LLM seeing a partial paragraph).
+  // Reviewing earlier could show the LLM half a sentence.
   await expect(editor).toContainText(text, { timeout: 10_000 });
+}
 
-  // Trigger the review.
+async function fillEditorAndReview(page: Page, text: string): Promise<void> {
+  await replaceEditorText(page, text);
   await page.getByTestId('auto-review-btn').click();
 
-  // Wait for highlights to appear in the editor (Yjs sync from backend).
-  await expect
-    .poll(
-      async () => (await page.getByTestId('auto-review-highlight').count()) > 0,
-      { timeout: 90_000, intervals: [500, 1000, 2000] }
-    )
-    .toBeTruthy();
+  // The backend writes the marks, and Yjs brings them to the editor.
+  await expect(page.getByTestId('auto-review-highlight').first()).toBeVisible({
+    timeout: 90_000,
+  });
+}
+
+async function expectNoHighlights(page: Page): Promise<void> {
+  await expect(page.getByTestId('auto-review-highlight')).toHaveCount(0, {
+    timeout: 30_000,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -143,413 +102,168 @@ async function fillEditorAndReview(page: Page, text: string): Promise<void> {
 test.describe('AI Auto-Review — Online Mode', () => {
   // AI is opt-in per user; these tests are about a user who allowed it.
   test.use({ allowAi: true });
-  // Serial mode: each auto-review test creates a project, types text, calls
-  // the mock LLM, and waits for Yjs sync. Running 16+ tests in parallel
-  // overwhelms the single-threaded backend's Yjs processing, causing 60s
-  // timeouts. Serial execution adds ~2m total but eliminates sync contention.
+  // One at a time: each test makes the single-threaded backend review and sync
+  // a document, and many at once ran into timeouts.
   test.describe.configure({ timeout: 120_000, mode: 'serial' });
 
-  test.beforeAll(async () => {
-    const apiUrl = process.env['API_BASE_URL'] ?? 'http://localhost:9333';
-    try {
-      const res = await fetch(`${apiUrl}/api/v1/config/features`);
-      if (res.ok) {
-        const data = (await res.json()) as { aiAutoReview?: boolean };
-        aiConfigured = data.aiAutoReview === true;
-      }
-    } catch {
-      // Backend not reachable — mark tests will fail
-    }
-  });
+  test('opens and closes the panel, and reports a text without issues', async ({
+    authenticatedPage: page,
+  }) => {
+    await createProjectAndOpenEditor(page, `auto-review-panel-${Date.now()}`);
+    const panel = page.getByTestId('auto-review-panel');
+    const toolbarButton = page.getByTestId('toolbar-auto-review');
 
-  aiTest('auto-review panel opens and closes via toolbar', async page => {
-    const slug = `auto-review-${Date.now()}`;
-    await createProjectAndOpenEditor(page, slug);
-
-    await expect(page.getByTestId('auto-review-panel')).not.toBeVisible();
-
-    await page.getByTestId('toolbar-auto-review').click();
-    await expect(page.getByTestId('auto-review-panel')).toBeVisible();
-
-    await page.getByTestId('toolbar-auto-review').click();
-    await expect(page.getByTestId('auto-review-panel')).not.toBeVisible();
-  });
-
-  aiTest('auto-review panel can be closed via close button', async page => {
-    const slug = `auto-review-close-${Date.now()}`;
-    await createProjectAndOpenEditor(page, slug);
-
-    await page.getByTestId('toolbar-auto-review').click();
-    await expect(page.getByTestId('auto-review-panel')).toBeVisible();
-
-    await page.getByTestId('auto-review-panel-close').click();
-    await expect(page.getByTestId('auto-review-panel')).not.toBeVisible();
-  });
-
-  aiTest(
-    'auto-review panel shows the review form before any review runs',
-    async page => {
-      const slug = `auto-review-form-${Date.now()}`;
-      await createProjectAndOpenEditor(page, slug);
-
-      const editor = page.locator('.ProseMirror');
-      await expect(editor).toBeVisible();
-      await editor.click();
-      await page.keyboard.type('A flawless sentence with no triggers.');
-
+    await test.step('the toolbar button toggles the panel', async () => {
+      await expect(panel).not.toBeVisible();
       await openPanel(page);
+      await toolbarButton.click();
+      await expect(panel).not.toBeVisible();
+    });
 
-      // Idle state: the review "form" with a Start Review button is shown,
-      // not the post-review empty state.
+    await test.step('the close button closes it', async () => {
+      await openPanel(page);
+      await page.getByTestId('auto-review-panel-close').click();
+      await expect(panel).not.toBeVisible();
+    });
+
+    await test.step('before a review it shows the form', async () => {
+      await openPanel(page);
       await expect(page.getByTestId('auto-review-panel-form')).toBeVisible();
-      await expect(page.getByTestId('auto-review-btn')).toBeVisible();
       await expect(
         page.getByTestId('auto-review-panel-empty')
       ).not.toBeVisible();
-    }
-  );
+    });
 
-  aiTest(
-    'review with no issues shows the empty state and a Run Again button',
-    async page => {
-      const slug = `auto-review-no-issues-${Date.now()}`;
-      await createProjectAndOpenEditor(page, slug);
-      await openPanel(page);
-
-      // Text with no trigger phrases → mock LLM returns no corrections.
-      const editor = page.locator('.ProseMirror');
-      await editor.click();
-      await page.keyboard.type('A flawless sentence with no triggers.');
-
+    await test.step('a review that finds nothing says so', async () => {
+      // No trigger phrases, so the mock LLM returns no corrections.
+      await replaceEditorText(page, 'A flawless sentence with no triggers.');
       await page.getByTestId('auto-review-btn').click();
 
-      // Loading state briefly, then the post-review empty state.
-      await expect
-        .poll(
-          async () =>
-            (await page.getByTestId('auto-review-panel-empty').isVisible()) ||
-            (await page.getByTestId('auto-review-panel-suggestion').count()) >
-              0,
-          { timeout: 60_000, intervals: [250, 500, 1000] }
-        )
-        .toBeTruthy();
-
-      // No trigger phrases → no suggestions → empty state with Run Again.
-      await expect(page.getByTestId('auto-review-panel-empty')).toBeVisible();
+      await expect(page.getByTestId('auto-review-panel-empty')).toBeVisible({
+        timeout: 60_000,
+      });
       await expect(page.getByTestId('auto-review-run-again-btn')).toBeVisible();
-    }
-  );
+    });
+  });
 
-  aiTest(
-    'review triggers loading state and shows suggestion in panel',
-    async page => {
-      const slug = `auto-review-call-${Date.now()}`;
-      await createProjectAndOpenEditor(page, slug);
-      await openPanel(page);
-
-      // Mark the editor with a trigger phrase the mock LLM recognises.
-      // Clear existing content first — the README doc has initial text that
-      // would shift the trigger phrase to a non-zero paragraph index, causing
-      // the mock LLM (which only fires for paragraph_index 0) to produce no
-      // corrections.
-      const editor = page.locator('.ProseMirror');
-      await editor.click();
-      await page.keyboard.press('Control+a');
-      await page.keyboard.press('Backspace');
-      await expect(editor).toHaveText('', { timeout: 10_000 });
-      await page.keyboard.type('This are a test.');
-      await expect(editor).toContainText('This are a test.', {
-        timeout: 10_000,
-      });
-
-      // Kick off the review and wait for the backend request to fire.
-      const reviewRequest = page.waitForRequest(
-        '**/api/v1/projects/**/auto-review/review'
-      );
-      await page.getByTestId('auto-review-btn').click();
-      await reviewRequest;
-
-      // The loading state should render immediately.
-      await expect(page.getByTestId('auto-review-panel-loading')).toBeVisible({
-        timeout: 10_000,
-      });
-
-      // The panel should display at least one suggestion after the review
-      // completes (Yjs sync → marks visible in ProseMirror doc).
-      await expect
-        .poll(
-          async () =>
-            (await page.getByTestId('auto-review-panel-suggestion').count()) >
-            0,
-          { timeout: 60_000, intervals: [250, 500, 1000] }
-        )
-        .toBeTruthy();
-    }
-  );
-
-  aiTest('review creates a visible highlight in the editor', async page => {
-    const slug = `auto-review-highlight-${Date.now()}`;
-    await createProjectAndOpenEditor(page, slug);
+  test('accepting a suggestion in the panel replaces the text', async ({
+    authenticatedPage: page,
+  }) => {
+    await createProjectAndOpenEditor(page, `auto-review-accept-${Date.now()}`);
     await openPanel(page);
-
     await fillEditorAndReview(page, 'This are a test.');
 
-    // The highlight should have the `auto-review-highlight` class and a
-    // stable id stored in the `data-auto-review-id` attribute.
     const highlight = page.getByTestId('auto-review-highlight').first();
-    await expect(highlight).toBeVisible();
     await expect(highlight).toHaveAttribute('data-auto-review-id', /.+/);
     await expect(highlight).toContainText('This are');
+
+    await page.getByTestId('auto-review-panel-suggestion').first().click();
+    await page.getByTestId('auto-review-accept-btn').click();
+
+    await expectNoHighlights(page);
+    await expect(page.locator('.ProseMirror')).toContainText('This is a test.');
+    // An accepted item may stay in the panel, greyed out with an undo button.
+    await expect(
+      page.locator(
+        '[data-testid="auto-review-panel-suggestion"]:not(.auto-review-panel__suggestion--accepted)'
+      )
+    ).toHaveCount(0);
   });
 
-  aiTest(
-    'clicking a panel suggestion expands it with accept/reject buttons',
-    async page => {
-      const slug = `auto-review-expand-${Date.now()}`;
-      await createProjectAndOpenEditor(page, slug);
-      await openPanel(page);
+  test('rejecting a suggestion in the panel keeps the text', async ({
+    authenticatedPage: page,
+  }) => {
+    await createProjectAndOpenEditor(page, `auto-review-reject-${Date.now()}`);
+    await openPanel(page);
+    await fillEditorAndReview(page, 'This are a test.');
 
-      await fillEditorAndReview(page, 'This are a test.');
+    await page.getByTestId('auto-review-panel-suggestion').first().click();
+    await page.getByTestId('auto-review-reject-btn').click();
 
-      const suggestion = page
-        .getByTestId('auto-review-panel-suggestion')
-        .first();
-      await expect(suggestion).toBeVisible();
-      await suggestion.click();
+    await expectNoHighlights(page);
+    await expect(page.locator('.ProseMirror')).toContainText(
+      'This are a test.'
+    );
+    // A rejected item may stay in the panel, greyed out with an undo button.
+    await expect(
+      page.locator(
+        '[data-testid="auto-review-panel-suggestion"]:not(.auto-review-panel__suggestion--rejected)'
+      )
+    ).toHaveCount(0);
+  });
 
-      await expect(page.getByTestId('auto-review-accept-btn')).toBeVisible();
-      await expect(page.getByTestId('auto-review-reject-btn')).toBeVisible();
-    }
-  );
+  test('the popover on a highlight can be closed, then used to accept', async ({
+    authenticatedPage: page,
+  }) => {
+    await createProjectAndOpenEditor(page, `auto-review-popover-${Date.now()}`);
+    await openPanel(page);
+    await fillEditorAndReview(page, 'This are a test.');
+    const highlight = page.getByTestId('auto-review-highlight').first();
+    const popover = page.getByTestId('auto-review-popover');
 
-  aiTest(
-    'accepting a suggestion from the panel replaces text and removes the mark',
-    async page => {
-      const slug = `auto-review-accept-panel-${Date.now()}`;
-      await createProjectAndOpenEditor(page, slug);
-      await openPanel(page);
+    // Closing keeps the mark, as it does for the comment popover.
+    await highlight.click();
+    await expect(popover).toBeVisible();
+    await page.getByTestId('auto-review-popover-close').click();
+    await expect(popover).not.toBeVisible();
+    await expect(highlight).toBeVisible();
 
-      await fillEditorAndReview(page, 'This are a test.');
+    await highlight.click();
+    await page.getByTestId('auto-review-popover-accept').click();
+    await expectNoHighlights(page);
+    await expect(page.locator('.ProseMirror')).toContainText('This is a test.');
+  });
 
-      const suggestion = page
-        .getByTestId('auto-review-panel-suggestion')
-        .first();
-      await suggestion.click();
-      await page.getByTestId('auto-review-accept-btn').click();
+  test('rejecting from the popover keeps the text', async ({
+    authenticatedPage: page,
+  }) => {
+    await createProjectAndOpenEditor(
+      page,
+      `auto-review-popover-reject-${Date.now()}`
+    );
+    await openPanel(page);
+    await fillEditorAndReview(page, 'This are a test.');
 
-      // Mark disappears from the editor after Yjs sync.
-      await expect
-        .poll(
-          async () =>
-            (await page.getByTestId('auto-review-highlight').count()) === 0,
-          { timeout: 30_000, intervals: [250, 500, 1000] }
-        )
-        .toBeTruthy();
+    await page.getByTestId('auto-review-highlight').first().click();
+    await page.getByTestId('auto-review-popover-reject').click();
 
-      // The (now replaced) text should be "This is a test." somewhere in the
-      // editor's visible text — the suggestion was applied server-side.
-      const editor = page.locator('.ProseMirror');
-      await expect(editor).toContainText('This is a test.');
+    await expectNoHighlights(page);
+    await expect(page.locator('.ProseMirror')).toContainText(
+      'This are a test.'
+    );
+  });
 
-      // The active suggestion should be gone from the panel.
-      // (The accepted item may remain in the panel as a "resolved" entry with
-      // an undo button — exclude those via the :not() selector.)
-      await expect(
-        page.locator(
-          '[data-testid="auto-review-panel-suggestion"]:not(.auto-review-panel__suggestion--accepted)'
-        )
-      ).toHaveCount(0);
-    }
-  );
+  test('a second review replaces the marks, and dismissing removes them', async ({
+    authenticatedPage: page,
+  }) => {
+    await createProjectAndOpenEditor(
+      page,
+      `auto-review-rereview-${Date.now()}`
+    );
+    await openPanel(page);
+    await fillEditorAndReview(page, 'This are a test.');
+    const highlight = page.getByTestId('auto-review-highlight').first();
+    const firstId = await highlight.getAttribute('data-auto-review-id');
 
-  aiTest(
-    'rejecting a suggestion from the panel removes the mark but keeps the text',
-    async page => {
-      const slug = `auto-review-reject-panel-${Date.now()}`;
-      await createProjectAndOpenEditor(page, slug);
-      await openPanel(page);
-
-      await fillEditorAndReview(page, 'This are a test.');
-
-      const suggestion = page
-        .getByTestId('auto-review-panel-suggestion')
-        .first();
-      await suggestion.click();
-      await page.getByTestId('auto-review-reject-btn').click();
-
-      // Mark disappears from the editor after Yjs sync.
-      await expect
-        .poll(
-          async () =>
-            (await page.getByTestId('auto-review-highlight').count()) === 0,
-          { timeout: 30_000, intervals: [250, 500, 1000] }
-        )
-        .toBeTruthy();
-
-      // The text remains unchanged (rejection does not apply corrections).
-      const editor = page.locator('.ProseMirror');
-      await expect(editor).toContainText('This are a test.');
-
-      // The active suggestion should be gone from the panel.
-      // (The rejected item may remain as a "resolved" entry with an undo
-      // button — exclude those.)
-      await expect(
-        page.locator(
-          '[data-testid="auto-review-panel-suggestion"]:not(.auto-review-panel__suggestion--rejected)'
-        )
-      ).toHaveCount(0);
-    }
-  );
-
-  aiTest(
-    'clicking highlighted text opens the editor popover with accept/reject',
-    async page => {
-      const slug = `auto-review-popover-${Date.now()}`;
-      await createProjectAndOpenEditor(page, slug);
-      await openPanel(page);
-
-      await fillEditorAndReview(page, 'This are a test.');
-
-      const highlight = page.getByTestId('auto-review-highlight').first();
-      await expect(highlight).toBeVisible();
-      await highlight.click();
-
-      await expect(page.getByTestId('auto-review-popover')).toBeVisible();
-      await expect(
-        page.getByTestId('auto-review-popover-accept')
-      ).toBeVisible();
-      await expect(
-        page.getByTestId('auto-review-popover-reject')
-      ).toBeVisible();
-
-      // Closing the popover should NOT remove the highlight (matches the
-      // comment-popover behaviour where closing keeps the mark).
-      await page.getByTestId('auto-review-popover-close').click();
-      await expect(page.getByTestId('auto-review-popover')).not.toBeVisible();
-      await expect(highlight).toBeVisible();
-    }
-  );
-
-  aiTest(
-    'accepting from the editor popover replaces text and removes the mark',
-    async page => {
-      const slug = `auto-review-popover-accept-${Date.now()}`;
-      await createProjectAndOpenEditor(page, slug);
-      await openPanel(page);
-
-      await fillEditorAndReview(page, 'This are a test.');
-
-      await page.getByTestId('auto-review-highlight').first().click();
-      await page.getByTestId('auto-review-popover-accept').click();
-
-      await expect
-        .poll(
-          async () =>
-            (await page.getByTestId('auto-review-highlight').count()) === 0,
-          { timeout: 30_000, intervals: [250, 500, 1000] }
-        )
-        .toBeTruthy();
-
-      const editor = page.locator('.ProseMirror');
-      await expect(editor).toContainText('This is a test.');
-    }
-  );
-
-  aiTest(
-    'rejecting from the editor popover removes the mark but keeps the text',
-    async page => {
-      const slug = `auto-review-popover-reject-${Date.now()}`;
-      await createProjectAndOpenEditor(page, slug);
-      await openPanel(page);
-
-      await fillEditorAndReview(page, 'This are a test.');
-
-      await page.getByTestId('auto-review-highlight').first().click();
-      await page.getByTestId('auto-review-popover-reject').click();
-
-      await expect
-        .poll(
-          async () =>
-            (await page.getByTestId('auto-review-highlight').count()) === 0,
-          { timeout: 30_000, intervals: [250, 500, 1000] }
-        )
-        .toBeTruthy();
-
-      const editor = page.locator('.ProseMirror');
-      await expect(editor).toContainText('This are a test.');
-    }
-  );
-
-  aiTest(
-    'dismiss review button removes all marks and returns to idle form',
-    async page => {
-      const slug = `auto-review-clear-${Date.now()}`;
-      await createProjectAndOpenEditor(page, slug);
-      await openPanel(page);
-
-      await fillEditorAndReview(page, 'This are a test.');
-
-      // The dismiss button in the header is visible once a review has run.
-      await expect(
-        page.getByTestId('auto-review-dismiss-header-btn')
-      ).toBeVisible();
-
-      // Wait for the clear API call (non-intercepting — page.route breaks
-      // the request under CI prod-build serial execution).
-      const clearRequest = page.waitForRequest(
-        '**/api/v1/projects/**/auto-review/clear'
+    await test.step('review again', async () => {
+      await page.getByTestId('auto-review-rereview-btn').click();
+      await expect(highlight).not.toHaveAttribute(
+        'data-auto-review-id',
+        firstId ?? '',
+        { timeout: 60_000 }
       );
-      await page.getByTestId('auto-review-dismiss-header-btn').click();
-      await clearRequest;
-
-      await expect
-        .poll(
-          async () =>
-            (await page.getByTestId('auto-review-highlight').count()) === 0,
-          { timeout: 30_000, intervals: [250, 500, 1000] }
-        )
-        .toBeTruthy();
-
-      // After dismissing the review, the panel returns to the idle form.
-      await expect(page.getByTestId('auto-review-panel-form')).toBeVisible();
-      await expect(
-        page.getByTestId('auto-review-panel-empty')
-      ).not.toBeVisible();
-    }
-  );
-
-  aiTest(
-    're-review clears existing marks before applying new ones',
-    async page => {
-      const slug = `auto-review-rereview-${Date.now()}`;
-      await createProjectAndOpenEditor(page, slug);
-      await openPanel(page);
-
-      await fillEditorAndReview(page, 'This are a test.');
-
-      // After first review, one suggestion + clear-button shown.
+      await expect(highlight).toContainText('This are');
       await expect(
         page.getByTestId('auto-review-panel-suggestion')
       ).toHaveCount(1);
+    });
 
-      // Re-run the review via the header re-review button (not the idle
-      // form's Start Review button, which isn't visible during active review).
-      await page.getByTestId('auto-review-rereview-btn').click();
-
-      await expect
-        .poll(
-          async () =>
-            (await page.getByTestId('auto-review-highlight').count()) > 0,
-          { timeout: 60_000, intervals: [250, 500, 1000] }
-        )
-        .toBeTruthy();
-
-      // The id may have changed (regenerated server-side), but the
-      // highlight should still reference "This are".
-      const highlight = page.getByTestId('auto-review-highlight').first();
-      await expect(highlight).toContainText('This are');
-    }
-  );
+    await test.step('dismiss the review', async () => {
+      await page.getByTestId('auto-review-dismiss-header-btn').click();
+      await expectNoHighlights(page);
+      await expect(page.getByTestId('auto-review-panel-form')).toBeVisible();
+    });
+  });
 
   test('toolbar auto-review button is hidden when AI is disabled', async ({
     adminPage: page,
@@ -569,9 +283,7 @@ test.describe('AI Auto-Review — Online Mode', () => {
     const configUrl = `${apiUrl}/api/v1/admin/config/AI_TEXT_ENABLED`;
     const headers = { Authorization: `Bearer ${token}` };
 
-    // Remember the flag so it can be put back exactly. Forcing it to 'true'
-    // afterwards turned AI on for backends where it was off (Wrangler), so a
-    // retry of this serial suite ran the real AI tests there.
+    // Remember the flag so it can be put back exactly.
     const original = (await (
       await page.request.get(configUrl, { headers })
     ).json()) as { value: string; source: string };

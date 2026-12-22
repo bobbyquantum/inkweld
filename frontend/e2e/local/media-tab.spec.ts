@@ -10,14 +10,11 @@
  *
  * These tests use REAL demo images from assets/demo_covers and assets/demo_images
  *
- * NOTE: Tests are consolidated into two `test()` blocks using `test.step()`.
- *
- * - Test A covers Navigation + Empty State (no media seeded).
- * - Test B seeds a single gallery (1 cover + 2 inline images + 2 published
- *   EPUBs, all uniquely named) and walks through display, status bar,
- *   filtering, search, search-empty, clear-search, search+filter,
- *   image preview, download, and finally delete (which mutates count and
- *   must run last).
+ * One test: the empty state first, then a seeded gallery (1 cover + 2 inline
+ * images + 2 published EPUBs, all uniquely named) walked through display,
+ * status bar, filtering, search, search-empty, clear-search, search+filter,
+ * image preview, download, and finally delete (which mutates count and must
+ * run last).
  */
 import {
   DEMO_ASSETS,
@@ -61,17 +58,16 @@ async function selectCategoryFilter(
 }
 
 test.describe('Media Tab', () => {
-  test('navigation and empty state when no media exists', async ({
+  test('empty state, then a full gallery: display, filter, search, preview, download, delete', async ({
     localPageWithProject: page,
   }) => {
+    // Navigate to the project to obtain its key
     await openProjectFromGrid(page);
     await page.waitForURL(/\/.+\/.+/);
     await page.waitForLoadState('domcontentloaded');
 
-    await test.step('media library button visible in sidebar', async () => {
-      const mediaButton = page.getByTestId('sidebar-media-button');
-      await expect(mediaButton).toBeVisible();
-    });
+    const url = page.url();
+    const projectKey = getProjectKeyFromUrl(url);
 
     await test.step('navigate to media tab and see search header', async () => {
       const mediaButton = page.getByTestId('sidebar-media-button');
@@ -88,18 +84,6 @@ test.describe('Media Tab', () => {
         page.getByText(/No media stored locally for this project/i)
       ).toBeVisible();
     });
-  });
-
-  test('full media gallery: display, filter, search, preview, download, delete', async ({
-    localPageWithProject: page,
-  }) => {
-    // Navigate to the project to obtain its key
-    await openProjectFromGrid(page);
-    await page.waitForURL(/\/.+\/.+/);
-    await page.waitForLoadState('domcontentloaded');
-
-    const url = page.url();
-    const projectKey = getProjectKeyFromUrl(url);
 
     // ── Seed a single gallery: 1 cover + 2 inline images + 2 published EPUBs ──
     // Filenames are chosen so that search ("hero", "scene-one", "alpha")

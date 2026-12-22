@@ -48,23 +48,18 @@ async function seedPreference(
 }
 
 test.describe('Background personalisation (local mode)', () => {
-  test('paints the bundled default with no server involved', async ({
+  test('resolves the default and stored presets without a server', async ({
     localPage: page,
   }) => {
     await page.goto('/');
     await page.waitForLoadState('domcontentloaded');
 
-    expect(await backgroundVar(page)).toContain('home_background.png');
-    await expect
-      .poll(() => paintedBackground(page))
-      .toContain('home_background.png');
-  });
-
-  test('applies a stored preset without contacting a server', async ({
-    localPage: page,
-  }) => {
-    await page.goto('/');
-    await page.waitForLoadState('domcontentloaded');
+    await test.step('paints the bundled default when nothing is stored', async () => {
+      expect(await backgroundVar(page)).toContain('home_background.png');
+      await expect
+        .poll(() => paintedBackground(page))
+        .toContain('home_background.png');
+    });
 
     await test.step('a chosen preset survives a reload', async () => {
       await seedPreference(page, { kind: 'preset', presetId: 'forest' });

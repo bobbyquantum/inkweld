@@ -10,7 +10,7 @@ import { expect, openUserSettings, test } from './fixtures';
  */
 
 test.describe('Interactive Tutorial', () => {
-  test('auto-offers the home tour once and remembers dismissal', async ({
+  test('auto-offers the home tour once; it can still be started by hand', async ({
     localPage: page,
   }) => {
     // Re-enable auto-start. Init-script execution order is not guaranteed,
@@ -37,6 +37,16 @@ test.describe('Interactive Tutorial', () => {
     await page.reload();
     await expect(page.getByTestId('empty-state')).toBeVisible();
     await expect(page.getByTestId('tutorial-overlay')).toHaveCount(0);
+
+    // The empty-state button and the account menu still start it
+    await page.getByTestId('take-tour-button').click();
+    await expect(card).toBeVisible();
+    await page.getByTestId('tutorial-close-button').click();
+    await expect(page.getByTestId('tutorial-overlay')).toHaveCount(0);
+
+    await page.getByTestId('user-menu-button').click();
+    await page.getByTestId('tutorial-menu-item').click();
+    await expect(card).toContainText('Welcome to Inkweld!');
   });
 
   test('walks through the home tour to completion', async ({
@@ -72,27 +82,6 @@ test.describe('Interactive Tutorial', () => {
     await page.reload();
     await expect(page.getByTestId('empty-state')).toBeVisible();
     await expect(page.getByTestId('tutorial-overlay')).toHaveCount(0);
-  });
-
-  test('replays the home tour from the account menu and the empty state', async ({
-    localPage: page,
-  }) => {
-    // Auto-start stays off (fixture default) — explicit entry points only
-    await expect(page.getByTestId('tutorial-overlay')).toHaveCount(0);
-
-    // Empty-state button starts the tour
-    await page.getByTestId('take-tour-button').click();
-    await expect(page.getByTestId('tutorial-card')).toBeVisible();
-    await page.getByTestId('tutorial-close-button').click();
-    await expect(page.getByTestId('tutorial-overlay')).toHaveCount(0);
-
-    // Account menu entry point works even after dismissal
-    await page.getByTestId('user-menu-button').click();
-    await page.getByTestId('tutorial-menu-item').click();
-    await expect(page.getByTestId('tutorial-card')).toBeVisible();
-    await expect(page.getByTestId('tutorial-card')).toContainText(
-      'Welcome to Inkweld!'
-    );
   });
 
   test('turns every tour off from the first offer, and back on in settings', async ({
