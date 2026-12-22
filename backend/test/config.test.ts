@@ -261,10 +261,29 @@ describe('ConfigService', () => {
         category: 'ai',
       });
 
-      // Should fall back to default/env without throwing
+      // No environment variable and no default: the key counts as not set.
       const result = await configService.get(db, 'AI_OPENAI_API_KEY');
-      expect(result).toBeDefined();
-      // The value might be the malformed string or a default, but shouldn't throw
+      expect(result.value).toBe('');
+      expect(result.source).toBe('default');
+    });
+
+    it('should use the environment variable when decryption fails', async () => {
+      await db.insert(config).values({
+        key: 'AI_OPENAI_API_KEY',
+        value: 'invalid:encrypted:format',
+        encrypted: true,
+        category: 'ai',
+      });
+      process.env['OPENAI_API_KEY'] = 'sk-from-env';
+      try {
+        const { AI_OPENAI_API_KEY: result } = await configService.getMany(db, [
+          'AI_OPENAI_API_KEY',
+        ]);
+        expect(result.value).toBe('sk-from-env');
+        expect(result.source).toBe('environment');
+      } finally {
+        delete process.env['OPENAI_API_KEY'];
+      }
     });
   });
 
@@ -329,7 +348,8 @@ describe('ConfigService', () => {
       );
 
       const result = await configService.get(db, 'OIDC_CLIENT_SECRET');
-      expect(result.value).not.toBe('client-secret-2');
+      // Not the ciphertext: it would be sent to the provider as the secret.
+      expect(result.value).toBe('');
       expect(await storedValue('OIDC_CLIENT_SECRET')).toBe(before);
       // A second read gives the same answer.
       expect((await configService.get(db, 'OIDC_CLIENT_SECRET')).value).toBe(result.value);

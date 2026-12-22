@@ -118,8 +118,10 @@ describe('ThemeService', () => {
   });
 
   it('should clean up event listeners on destroy', () => {
+    const [event, listener] = addEventListenerSpy.mock.calls[0];
     service.ngOnDestroy();
-    expect(removeEventListenerSpy).toHaveBeenCalled();
+    // The same function: removing a different one leaves the listener on.
+    expect(removeEventListenerSpy).toHaveBeenCalledWith(event, listener);
   });
 
   it('should handle theme switching between light and dark', () => {
@@ -142,18 +144,13 @@ describe('ThemeService', () => {
   });
 
   it('should update body class when system theme changes and theme is system', () => {
-    // First set to system theme
     service.update('system');
     addClassSpy.mockClear();
 
-    // Simulate system theme change event by triggering the listener
-    const changeHandler = addEventListenerSpy.mock.calls.find(
-      (call: any[]) => call[0] === 'change'
-    )?.[1];
+    const [event, listener] = addEventListenerSpy.mock.calls[0];
+    expect(event).toBe('change');
+    listener();
 
-    changeHandler({ matches: false });
-
-    // Should have updated body class
     expect(addClassSpy).toHaveBeenCalledWith(document.body, 'dark-theme');
   });
 
@@ -164,12 +161,9 @@ describe('ThemeService', () => {
     // Clear the mock call history
     addClassSpy.mockClear();
 
-    // Simulate system theme change event
-    const changeHandler = addEventListenerSpy.mock.calls.find(
-      (call: any[]) => call[0] === 'change'
-    )?.[1];
-
-    changeHandler({ matches: true });
+    const [event, listener] = addEventListenerSpy.mock.calls[0];
+    expect(event).toBe('change');
+    listener();
 
     // Explicit dark-theme should remain dark regardless of system theme change
     expect(service.isDarkMode()).toBe(true);
