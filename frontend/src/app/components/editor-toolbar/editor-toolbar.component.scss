@@ -108,7 +108,6 @@
   }
 
   // Pressed state for toggle buttons
-  &[aria-pressed='true'],
   &[aria-pressed='true'] {
     background-color: var(--sys-secondary-container);
     color: var(--sys-on-secondary-container);

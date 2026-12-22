@@ -353,13 +353,14 @@ export class UserMenuComponent implements OnInit {
       'settings.serverBubble.server'
     );
     const serverName = profile.displayName ?? profile.serverUrl ?? serverLabel;
+    const signedOut = this.transloco.translate<string>(
+      'settings.connectionTab.notLoggedIn'
+    );
+    const signedInSubtitle = handle ? `${handle} · ${serverName}` : serverName;
     return {
       name: user?.name ?? serverName,
-      subtitle: handle
-        ? `${handle} · ${serverName}`
-        : hasAuth
-          ? serverName
-          : `${serverName} · ${this.transloco.translate<string>('settings.connectionTab.notLoggedIn')}`,
+      subtitle:
+        handle || hasAuth ? signedInSubtitle : `${serverName} · ${signedOut}`,
       kind: serverLabel,
       icon: 'dns',
       isActive,
