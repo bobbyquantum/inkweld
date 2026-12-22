@@ -91,6 +91,18 @@ describe('GitHub sign-in callback', () => {
     return oauthLoginCodeService.redeem(db, location.searchParams.get('code') ?? '', 'github');
   }
 
+  it('returns to the app when the user cancels at GitHub', async () => {
+    const response = await app.request(
+      '/api/v1/auth/github?error=access_denied&error_description=denied&state=gh-state',
+      { headers: { Cookie: 'state=gh-state' } }
+    );
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe(
+      `${SITE}/oauth/callback?error=access_denied&provider=github`
+    );
+  });
+
   it('does not attach GitHub to an existing account with the same verified email', async () => {
     const existing = await userService.create(
       db,
@@ -225,7 +237,7 @@ describe('GitHub sign-in callback', () => {
 
     const location = await callback();
 
-    expect(location.href).toBe(`${SITE}/?error=account_disabled`);
+    expect(location.href).toBe(`${SITE}/oauth/callback?error=account_disabled&provider=github`);
     expect(await db.select().from(schema.oauthLoginCodes)).toHaveLength(0);
   });
 
@@ -238,7 +250,7 @@ describe('GitHub sign-in callback', () => {
 
       const location = await callback();
 
-      expect(location.href).toBe(`${SITE}/?error=github_auth_failed`);
+      expect(location.href).toBe(`${SITE}/oauth/callback?error=github_auth_failed&provider=github`);
       expect(await db.select().from(schema.oauthLoginCodes)).toHaveLength(0);
     } finally {
       failure.mockRestore();

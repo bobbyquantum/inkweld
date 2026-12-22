@@ -42,6 +42,48 @@ export function readElementsSnapshot(doc: Y.Doc): ElementsSnapshot {
   return { elements, trashRoots };
 }
 
+/** Elements that are new or renamed; one restored from the Trash is new. */
+function createdOrRenamed(prev: ElementsSnapshot, next: ElementsSnapshot): ElementActivity[] {
+  const events: ElementActivity[] = [];
+  for (const [id, element] of next.elements) {
+    const entity = { entityId: id, entityName: element.name || null };
+    const before = prev.elements.get(id);
+    if (before) {
+      if (before.name === element.name) continue;
+      const metadata = { oldName: before.name, newName: element.name };
+      events.push({ eventType: 'element_renamed', ...entity, metadata });
+      continue;
+    }
+    const root = prev.trashRoots.get(id);
+    if (isBelowRoot(id, root, next)) continue;
+    const metadata = { elementType: element.type, ...(root ? { restored: true } : {}) };
+    events.push({ eventType: 'element_created', ...entity, metadata });
+  }
+  return events;
+}
+
+/** Elements that are gone, to the Trash or for good. */
+function deleted(prev: ElementsSnapshot, next: ElementsSnapshot): ElementActivity[] {
+  const events: ElementActivity[] = [];
+  for (const [id, element] of prev.elements) {
+    if (next.elements.has(id)) continue;
+    const root = next.trashRoots.get(id);
+    if (isBelowRoot(id, root, prev)) continue;
+    events.push({
+      eventType: 'element_deleted',
+      entityId: id,
+      entityName: element.name || null,
+      metadata: { elementType: element.type, ...(root ? { trashed: true } : {}) },
+    });
+  }
+  return events;
+}
+
+/** Whether the element moved along with the subtree root that gets the event. */
+function isBelowRoot(id: string, root: string | undefined, snapshot: ElementsSnapshot): boolean {
+  return root !== undefined && root !== id && snapshot.elements.has(root);
+}
+
 /**
  * The activity events for the change from `prev` to `next`: elements created,
  * renamed and deleted. A move to or from the Trash is one event for the
@@ -52,42 +94,5 @@ export function elementActivityBetween(
   prev: ElementsSnapshot,
   next: ElementsSnapshot
 ): ElementActivity[] {
-  const events: ElementActivity[] = [];
-
-  for (const [id, element] of next.elements) {
-    const before = prev.elements.get(id);
-    if (before) {
-      if (before.name !== element.name) {
-        events.push({
-          eventType: 'element_renamed',
-          entityId: id,
-          entityName: element.name || null,
-          metadata: { oldName: before.name, newName: element.name },
-        });
-      }
-      continue;
-    }
-    const root = prev.trashRoots.get(id);
-    if (root && root !== id && next.elements.has(root)) continue;
-    events.push({
-      eventType: 'element_created',
-      entityId: id,
-      entityName: element.name || null,
-      metadata: { elementType: element.type, ...(root ? { restored: true } : {}) },
-    });
-  }
-
-  for (const [id, element] of prev.elements) {
-    if (next.elements.has(id)) continue;
-    const root = next.trashRoots.get(id);
-    if (root && root !== id && prev.elements.has(root)) continue;
-    events.push({
-      eventType: 'element_deleted',
-      entityId: id,
-      entityName: element.name || null,
-      metadata: { elementType: element.type, ...(root ? { trashed: true } : {}) },
-    });
-  }
-
-  return events;
+  return [...createdOrRenamed(prev, next), ...deleted(prev, next)];
 }
