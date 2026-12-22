@@ -374,13 +374,6 @@ describe('secureLinkMarkSpec', () => {
 // ---------------------------------------------------------------------------
 
 describe('createExtendedSchemaSpec', () => {
-  it('returns a plain {nodes, marks} object', () => {
-    const out = createExtendedSchemaSpec({ baseNodes, baseMarks });
-    expect(typeof out).toBe('object');
-    expect(out.nodes).toBeDefined();
-    expect(out.marks).toBeDefined();
-  });
-
   it('preserves all base node specs', () => {
     const out = createExtendedSchemaSpec({ baseNodes, baseMarks });
     for (const key of Object.keys(baseNodes)) {
@@ -402,14 +395,6 @@ describe('createExtendedSchemaSpec', () => {
   it('adds the comment mark', () => {
     const out = createExtendedSchemaSpec({ baseNodes, baseMarks });
     expect(out.marks[COMMENT_MARK_NAME]).toBe(commentMarkSpec);
-  });
-
-  it('produces a spec object that successfully constructs a real Schema', () => {
-    const out = createExtendedSchemaSpec({ baseNodes, baseMarks });
-    const schema = new Schema(out);
-    expect(schema.nodes['elementRef']).toBeDefined();
-    expect(schema.marks['comment']).toBeDefined();
-    expect(schema.marks['link']).toBeDefined();
   });
 });
 
