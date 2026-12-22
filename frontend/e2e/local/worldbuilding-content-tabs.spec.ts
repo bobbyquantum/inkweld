@@ -124,6 +124,27 @@ test.describe('Prose and canvas tabs', () => {
       await expect(prose(page)).toHaveText(SECOND_TEXT);
     });
 
+    await test.step('a snapshot of the element brings its prose back', async () => {
+      await page.getByTestId('toolbar-snapshots').click();
+      await page.getByTestId('create-snapshot-btn').click();
+      await page.getByTestId('create-snapshot-submit-btn').click();
+      await expect(page.getByTestId('snapshot-name-input')).toBeHidden();
+      await page.getByTestId('close-snapshots-dialog').click();
+      await expect(page.getByTestId('close-snapshots-dialog')).toBeHidden();
+
+      await prose(page).click();
+      await page.keyboard.press('End');
+      await page.keyboard.type(' Or did they?');
+      await expect(prose(page)).toHaveText(`${SECOND_TEXT} Or did they?`);
+
+      await page.getByTestId('toolbar-snapshots').click();
+      await page.locator('[data-testid^="snapshot-menu-"]').click();
+      await page.locator('[data-testid^="restore-snapshot-"]').click();
+      await page.getByTestId('confirm-restore-btn').click();
+      // In the editor that is open, without reopening the tab.
+      await expect(prose(page)).toHaveText(SECOND_TEXT);
+    });
+
     await test.step('both are published', async () => {
       const [, username, slug] = new URL(page.url()).pathname.split('/');
       await page.goto(`/${username}/${slug}/publish-plans`);
