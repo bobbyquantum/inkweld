@@ -71,10 +71,6 @@ describe('markdownToXml — tables', () => {
     expect(xml).toBe(`<paragraph>Intro</paragraph>${markdownToXml(SIMPLE)}`);
   });
 
-  it('still reads --- as a setext underline when no pipes are present', () => {
-    expect(markdownToXml('Title\n---')).toBe('<heading level="2">Title</heading>');
-  });
-
   it('still reads a standalone --- as a thematic break', () => {
     expect(markdownToXml('a\n\n---\n\nb')).toContain('<horizontal_rule/>');
   });

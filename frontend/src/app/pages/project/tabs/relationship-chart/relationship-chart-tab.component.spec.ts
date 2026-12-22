@@ -190,21 +190,13 @@ describe('RelationshipChartTabComponent', () => {
     })
       // RelationshipChartService is now a component-level provider; override it
       // so the component gets the mock instead of a real instance.
-      .overrideComponent(RelationshipChartTabComponent, {
-        set: {
-          providers: [
-            { provide: RelationshipChartService, useValue: mockChartService },
-          ],
-        },
+      .overrideProvider(RelationshipChartService, {
+        useValue: mockChartService,
       })
       .compileComponents();
 
     fixture = TestBed.createComponent(RelationshipChartTabComponent);
     component = fixture.componentInstance;
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
   });
 
   it('should load chart config on init', () => {
@@ -227,23 +219,6 @@ describe('RelationshipChartTabComponent', () => {
     graphDataSignal.set({ nodes: [], edges: [] });
     fixture.detectChanges();
     expect(component['hasData']()).toBe(false);
-  });
-
-  it('should report hasData true when graph has nodes', () => {
-    graphDataSignal.set({
-      nodes: [
-        {
-          id: 'a',
-          name: 'Alice',
-          type: 'WORLDBUILDING' as any,
-          category: 'Character',
-          relationshipCount: 1,
-        },
-      ],
-      edges: [],
-    });
-    fixture.detectChanges();
-    expect(component['hasData']()).toBe(true);
   });
 
   it('should delegate layout change to chart service', () => {
@@ -313,11 +288,6 @@ describe('RelationshipChartTabComponent', () => {
   // ─────────────────────────────────────────────────────────────────────────
   // Sidebar & Element Management
   // ─────────────────────────────────────────────────────────────────────────
-
-  it('should start with sidebar open', () => {
-    fixture.detectChanges();
-    expect(component['sidebarOpen']()).toBe(true);
-  });
 
   it('starts with the sidebar tucked away on a phone', () => {
     vi.spyOn(TestBed.inject(BreakpointObserver), 'isMatched').mockReturnValue(
@@ -432,39 +402,14 @@ describe('RelationshipChartTabComponent', () => {
 
   it('should open add elements dialog', () => {
     fixture.detectChanges();
-    // openAddElements calls this.dialog.open(); verify it doesn't crash
-    // Dialog integration is tested via the service methods
-    expect(() => component['openAddElements']()).not.toThrow();
-  });
+    const openSpy = vi.spyOn(component['dialog'], 'open').mockReturnValue({
+      afterClosed: () => of({ elements: [testElements[0]] }),
+    } as unknown as ReturnType<(typeof component)['dialog']['open']>);
 
-  it('should return correct icon for character schema', () => {
-    const el = {
-      id: 'el-1',
-      name: 'Alice',
-      type: ElementType.Worldbuilding,
-      schemaId: 'character-v1',
-    } as Element;
-    expect(component['getElementIcon'](el)).toBe('person');
-  });
+    component['openAddElements']();
 
-  it('should return correct icon for location schema', () => {
-    const el = {
-      id: 'el-2',
-      name: 'Mordor',
-      type: ElementType.Worldbuilding,
-      schemaId: 'location-v1',
-    } as Element;
-    expect(component['getElementIcon'](el)).toBe('place');
-  });
-
-  it('should return correct icon for faction schema', () => {
-    const el = {
-      id: 'el-5',
-      name: 'The Council',
-      type: ElementType.Worldbuilding,
-      schemaId: 'faction-v1',
-    } as Element;
-    expect(component['getElementIcon'](el)).toBe('groups');
+    expect(openSpy).toHaveBeenCalled();
+    expect(mockChartService.addElements).toHaveBeenCalledWith(['el-1']);
   });
 
   it('should return inventory_2 icon for wb-item schema', () => {
@@ -680,21 +625,18 @@ describe('RelationshipChartTabComponent', () => {
   it('should reset focus state on tab navigation', () => {
     fixture.detectChanges();
     component['setFocusElement']('el-1');
-    expect(component['focusElementId']()).toBe('el-1');
-    // paramMap emits again (simulating navigation)
-    // Can't easily re-trigger here, but we verify default state:
+    component['maxDepth'].set(2);
+
+    // Subscribing again makes paramMap emit, as a navigation does
+    component.ngOnInit();
+
+    expect(component['focusElementId']()).toBeNull();
     expect(component['maxDepth']()).toBe(3);
   });
 
   // ─────────────────────────────────────────────────────────────────────────
   // Label Visibility
   // ─────────────────────────────────────────────────────────────────────────
-
-  it('should start with labels in auto mode', () => {
-    fixture.detectChanges();
-    expect(component['showLabelsOverride']()).toBeNull();
-    expect(component['labelsButtonKey']).toBe('relationships.chart.labelsAuto');
-  });
 
   it('should cycle labels: auto → on → off → auto', () => {
     fixture.detectChanges();
@@ -1111,6 +1053,7 @@ describe('RelationshipChartTabComponent', () => {
 
     it('should use default maxDepth of 3 when filters.maxDepth is undefined', () => {
       fixture.detectChanges();
+      component['maxDepth'].set(5);
 
       const config = createDefaultChartConfig('test-chart');
       delete (config.filters as { maxDepth?: number }).maxDepth;

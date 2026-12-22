@@ -9,8 +9,7 @@
  * the project sidebar is visible.  The toolbar container is then constrained
  * via injected CSS to trigger overflow behaviour without resizing the window.
  *
- * Consolidated from 8 individual tests into 3 grouped tests using
- * `test.step()` to share the (project + new doc + editor focus) setup.
+ * One test, to share the (project + new doc + editor focus) setup.
  */
 import { type Page } from '@playwright/test';
 
@@ -94,7 +93,7 @@ async function removeToolbarConstraint(page: Page): Promise<void> {
 }
 
 test.describe('Toolbar Overflow', () => {
-  test('wide viewport: all groups visible, no overflow button, single-row height', async ({
+  test('groups move into the overflow menu when narrow and back when wide', async ({
     localPageWithProject: page,
   }) => {
     await openEditorInProject(page, 'Wide Toolbar Test');
@@ -120,14 +119,7 @@ test.describe('Toolbar Overflow', () => {
       expect(box).not.toBeNull();
       expect(box!.height).toBeLessThanOrEqual(60);
     });
-  });
 
-  test('narrow toolbar: overflow button appears, opens menu, action invokes, single-row height preserved', async ({
-    localPageWithProject: page,
-  }) => {
-    await openEditorInProject(page, 'Narrow Toolbar Test');
-
-    const toolbar = page.getByTestId('editor-toolbar');
     const overflowBtn = page.getByTestId('toolbar-overflow-btn');
 
     // Type some text first so the undo action in the overflow menu has
@@ -145,8 +137,6 @@ test.describe('Toolbar Overflow', () => {
       await overflowBtn.click();
       const overflowSections = page.locator('[data-testid^="overflow-"]');
       await expect(overflowSections.first()).toBeVisible();
-      const count = await overflowSections.count();
-      expect(count).toBeGreaterThan(0);
 
       // Close the menu before continuing so the next click is a fresh open.
       await page.keyboard.press('Escape');
@@ -170,58 +160,35 @@ test.describe('Toolbar Overflow', () => {
       await overflowUndo.click();
       await expect(editor).not.toContainText('Hello overflow');
     });
-  });
 
-  test('narrow toolbar: overflow button never collides with the pinned comments toggle', async ({
-    localPageWithProject: page,
-  }) => {
-    await openEditorInProject(page, 'Collision Test');
-
-    const overflowBtn = page.getByTestId('toolbar-overflow-btn');
-    const commentsBtn = page.getByTestId('toolbar-comments');
-
-    // Sweep the intermediate widths where the old gap-less width maths
-    // pushed the tail of the flex row into the padding-right reserved for
-    // the pinned comments/auto-review toggles.
-    for (const width of [640, 680, 700, 720]) {
-      await constrainToolbarWidth(page, width);
-      await expect(overflowBtn).toBeVisible();
-
-      const commentsBox = await commentsBtn.boundingBox();
-      expect(commentsBox).not.toBeNull();
-
-      // Poll the collision predicate: the toolbar recalculates over two
-      // animation frames, so a single geometry read can race the layout.
-      await expect
-        .poll(async () => {
-          const overflowBox = await overflowBtn.boundingBox();
-          return overflowBox
-            ? overflowBox.x + overflowBox.width
-            : Number.POSITIVE_INFINITY;
-        })
-        .toBeLessThanOrEqual(commentsBox!.x);
-    }
-  });
-
-  test('dynamic resize: overflow appears on constrain, disappears on release', async ({
-    localPageWithProject: page,
-  }) => {
-    await openEditorInProject(page, 'Resize Test');
-
-    const overflowBtn = page.getByTestId('toolbar-overflow-btn');
-
-    await test.step('starts at full width with no overflow button', async () => {
-      await expect(overflowBtn).not.toBeVisible();
-    });
-
-    await test.step('constraining triggers the overflow button', async () => {
-      await constrainToolbarWidth(page, 250);
-      await expect(overflowBtn).toBeVisible();
-    });
-
-    await test.step('removing the constraint hides the overflow button again', async () => {
+    await test.step('widening it again hides the overflow button', async () => {
       await removeToolbarConstraint(page);
       await expect(overflowBtn).not.toBeVisible();
+    });
+
+    await test.step('the overflow button never collides with the pinned comments toggle', async () => {
+      const commentsBtn = page.getByTestId('toolbar-comments');
+      // Sweep the intermediate widths where the old gap-less width maths
+      // pushed the tail of the flex row into the padding-right reserved for
+      // the pinned comments/auto-review toggles.
+      for (const width of [640, 680, 700, 720]) {
+        await constrainToolbarWidth(page, width);
+        await expect(overflowBtn).toBeVisible();
+
+        const commentsBox = await commentsBtn.boundingBox();
+        expect(commentsBox).not.toBeNull();
+
+        // Poll the collision predicate: the toolbar recalculates over two
+        // animation frames, so a single geometry read can race the layout.
+        await expect
+          .poll(async () => {
+            const overflowBox = await overflowBtn.boundingBox();
+            return overflowBox
+              ? overflowBox.x + overflowBox.width
+              : Number.POSITIVE_INFINITY;
+          })
+          .toBeLessThanOrEqual(commentsBox!.x);
+      }
     });
   });
 });

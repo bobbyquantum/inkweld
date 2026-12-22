@@ -1,7 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { CanvasService } from '@services/canvas/canvas.service';
 import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
-import { RelationshipService } from '@services/relationship/relationship.service';
 import type Konva from 'konva';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -52,7 +51,6 @@ describe('CanvasSelectionService', () => {
   let transformerNodes: ReturnType<typeof vi.fn>;
   let selectionBatchDraw: ReturnType<typeof vi.fn>;
   let removeObject: ReturnType<typeof vi.fn>;
-  let removeRelationship: ReturnType<typeof vi.fn>;
   let getIntersection: ReturnType<typeof vi.fn>;
   let getPointerPosition: ReturnType<typeof vi.fn>;
   let konvaNodes: Map<string, MockNode>;
@@ -63,7 +61,6 @@ describe('CanvasSelectionService', () => {
     transformerNodes = vi.fn();
     selectionBatchDraw = vi.fn();
     removeObject = vi.fn();
-    removeRelationship = vi.fn();
     getIntersection = vi.fn();
     getPointerPosition = vi.fn();
     konvaNodes = new Map();
@@ -96,17 +93,12 @@ describe('CanvasSelectionService', () => {
       removeObject,
     };
 
-    const relationshipService = {
-      removeRelationship,
-    };
-
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
       providers: [
         CanvasSelectionService,
         { provide: CanvasRendererService, useValue: renderer },
         { provide: CanvasService, useValue: canvasService },
-        { provide: RelationshipService, useValue: relationshipService },
       ],
     });
 
@@ -229,19 +221,10 @@ describe('CanvasSelectionService', () => {
     expect(selectionBatchDraw).toHaveBeenCalled();
   });
 
-  it('deleteObject calls removeObject for non-pin', () => {
+  it('deleteObject removes the object', () => {
     activeConfigSig = { objects: [{ id: 'o1', type: 'shape' }] };
     service.deleteObject('o1');
     expect(removeObject).toHaveBeenCalledWith('o1');
-    expect(removeRelationship).not.toHaveBeenCalled();
-  });
-
-  it('deleteObject removes pin relationship for pins', () => {
-    activeConfigSig = {
-      objects: [{ id: 'pin-1', type: 'pin' }],
-    };
-    service.deleteObject('pin-1');
-    expect(removeObject).toHaveBeenCalledWith('pin-1');
   });
 
   it('deleteObject still removes object if not in active config', () => {

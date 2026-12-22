@@ -85,10 +85,6 @@ describe('AdminImageAuditsComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('ngOnInit', () => {
     it('should load audits on init', async () => {
       fixture.detectChanges();

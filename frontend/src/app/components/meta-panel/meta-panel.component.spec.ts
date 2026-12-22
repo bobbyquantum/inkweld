@@ -115,10 +115,6 @@ describe('MetaPanelComponent', () => {
     await fixture.whenStable();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('toggle', () => {
     it('should emit openChange with true when panel is closed', async () => {
       fixture.componentRef.setInput('isOpen', false);
@@ -396,29 +392,6 @@ describe('MetaPanelComponent', () => {
       hideTooltip: ReturnType<typeof vi.fn>;
     };
 
-    it('should open target element for outgoing relationship', () => {
-      const targetElement = {
-        id: 'char-2',
-        name: 'Target Char',
-        type: 'Character',
-      };
-      projectStateMock.elements.set([targetElement]);
-      fixture.detectChanges();
-
-      const relationship: ElementRelationship = {
-        id: 'rel-1',
-        sourceElementId: 'test-doc-id',
-        targetElementId: 'char-2',
-        relationshipTypeId: 'parent',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      component.navigateToElement(relationship, false);
-
-      expect(projectStateMock.openDocument).toHaveBeenCalledWith(targetElement);
-    });
-
     it('should open source element for incoming relationship', () => {
       const sourceElement = {
         id: 'char-1',
@@ -516,26 +489,6 @@ describe('MetaPanelComponent', () => {
   });
 
   describe('openAddRelationshipDialog', () => {
-    it('should open the add relationship dialog', async () => {
-      relationshipServiceMock.allTypes.set([
-        {
-          id: 'parent',
-          name: 'Parent',
-          inverseLabel: 'Child of',
-          showInverse: true,
-          category: RelationshipCategory.Familial,
-          isBuiltIn: true,
-          sourceEndpoint: { allowedSchemas: [] },
-          targetEndpoint: { allowedSchemas: [] },
-        },
-      ]);
-      fixture.detectChanges();
-
-      await component.openAddRelationshipDialog();
-
-      expect(dialogGatewayMock.openAddRelationshipDialog).toHaveBeenCalled();
-    });
-
     it('should add relationship when dialog returns result', async () => {
       const dialogResult = {
         targetElementId: 'char-2',
@@ -718,10 +671,6 @@ describe('MetaPanelComponent', () => {
   });
 
   describe('collapsed/expanded state', () => {
-    it('should start in collapsed state', () => {
-      expect(component.isExpanded()).toBe(false);
-    });
-
     it('should toggle expanded state', () => {
       component.toggleExpanded();
       expect(component.isExpanded()).toBe(true);

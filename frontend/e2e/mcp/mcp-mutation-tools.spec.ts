@@ -1,3 +1,5 @@
+import { type APIRequestContext } from '@playwright/test';
+
 import { expect, mcpCallTool, test } from './fixtures';
 
 /**
@@ -7,254 +9,154 @@ import { expect, mcpCallTool, test } from './fixtures';
  * to the MCP Streamable HTTP endpoint.
  */
 
-test.describe('create_element', () => {
-  test('should create a folder element', async ({ mcpContext, apiRequest }) => {
-    const result = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'New Chapter',
-        type: 'FOLDER',
-      }
-    );
+interface TreeNode {
+  name: string;
+  children: TreeNode[];
+}
 
-    expect(result.error).toBeUndefined();
-    expect(result.result).toBeDefined();
+interface Target {
+  apiRequest: APIRequestContext;
+  mcpContext: { mcpToken: string; projectKey: string };
+}
 
-    const toolResult = result.result as {
-      content: Array<{ type: string; text: string }>;
-    };
-    const responseText = toolResult.content.map(c => c.text).join('\n');
-    expect(responseText).toContain('New Chapter');
+/** Call a tool that must succeed; returns its structured result. */
+async function callOk<T>(
+  { apiRequest, mcpContext }: Target,
+  name: string,
+  args: Record<string, unknown> = {}
+): Promise<T> {
+  const response = await mcpCallTool(apiRequest, mcpContext.mcpToken, name, {
+    project: mcpContext.projectKey,
+    ...args,
   });
+  expect(response.error).toBeUndefined();
+  const result = response.result as {
+    content: Array<{ text: string }>;
+    isError?: boolean;
+    structuredContent?: unknown;
+  };
+  expect(result.isError, result.content[0]?.text).toBeFalsy();
+  return result.structuredContent as T;
+}
 
-  test('should create an item element', async ({ mcpContext, apiRequest }) => {
-    const result = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'Scene 1',
-        type: 'ITEM',
-      }
-    );
+/** Create an element and return its id. */
+async function createElement(
+  target: Target,
+  name: string,
+  type: 'FOLDER' | 'ITEM' | 'WORLDBUILDING',
+  parentId?: string
+): Promise<string> {
+  const { element } = await callOk<{ element: { id: string } }>(
+    target,
+    'create_element',
+    { name, type, ...(parentId ? { parentId } : {}) }
+  );
+  return element.id;
+}
 
-    expect(result.error).toBeUndefined();
-    const toolResult = result.result as {
-      content: Array<{ type: string; text: string }>;
-    };
-    expect(toolResult.content).toBeDefined();
-    const responseText = toolResult.content.map(c => c.text).join('\n');
-    expect(responseText).toContain('Scene 1');
+/** The project tree as "Parent/Child" paths, top to bottom. */
+async function treePaths(target: Target): Promise<string[]> {
+  const { tree } = await callOk<{ tree: TreeNode[] }>(
+    target,
+    'get_project_tree'
+  );
+  return tree.flatMap(function paths(node: TreeNode): string[] {
+    return [
+      node.name,
+      ...node.children.flatMap(paths).map(path => `${node.name}/${path}`),
+    ];
   });
+}
 
-  test('should create a worldbuilding element', async ({
+test.describe('tree tools', () => {
+  test('creates elements of each type, at the root and in a folder', async ({
     mcpContext,
     apiRequest,
   }) => {
-    const result = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'Dragon King',
-        type: 'WORLDBUILDING',
-      }
-    );
+    const target = { mcpContext, apiRequest };
+    const before = await treePaths(target);
 
-    expect(result.error).toBeUndefined();
-    const toolResult = result.result as {
-      content: Array<{ type: string; text: string }>;
-    };
-    const responseText = toolResult.content.map(c => c.text).join('\n');
-    expect(responseText).toContain('Dragon King');
+    const folder = await createElement(target, 'New Chapter', 'FOLDER');
+    await createElement(target, 'Dragon King', 'WORLDBUILDING');
+    await createElement(target, 'Scene 1', 'ITEM', folder);
+
+    expect(await treePaths(target)).toEqual([
+      ...before,
+      'New Chapter',
+      'New Chapter/Scene 1',
+      'Dragon King',
+    ]);
   });
 
-  test('should create element under parent', async ({
+  test('renames and deletes an element', async ({ mcpContext, apiRequest }) => {
+    const target = { mcpContext, apiRequest };
+    const before = await treePaths(target);
+    const elementId = await createElement(target, 'Original Name', 'ITEM');
+
+    await callOk(target, 'update_element', { elementId, name: 'Updated Name' });
+    expect(await treePaths(target)).toEqual([...before, 'Updated Name']);
+
+    await callOk(target, 'delete_element', { elementId });
+    expect(await treePaths(target)).toEqual(before);
+  });
+
+  test('sorts, reorders and moves elements', async ({
     mcpContext,
     apiRequest,
   }) => {
-    // Create parent folder
-    const parentResult = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'Parent Folder',
-        type: 'FOLDER',
-      }
-    );
-    expect(parentResult.error).toBeUndefined();
+    const target = { mcpContext, apiRequest };
+    const folder = await createElement(target, 'Fruit', 'FOLDER');
+    await createElement(target, 'Pear', 'ITEM', folder);
+    await createElement(target, 'Apple', 'ITEM', folder);
+    const mango = await createElement(target, 'Mango', 'ITEM', folder);
+    const inFruit = async () =>
+      (await treePaths(target)).filter(path => path.startsWith('Fruit/'));
 
-    // Extract parent ID
-    const parentText = (
-      parentResult.result as {
-        content: Array<{ type: string; text: string }>;
-      }
-    ).content
-      .map(c => c.text)
-      .join('\n');
-    const parentIdMatch = parentText.match(
-      /["\s]id["\s]*[:\s]+["\s]*([a-zA-Z0-9_-]+)/
-    );
+    await callOk(target, 'sort_elements', { parentId: folder, sortBy: 'name' });
+    expect(await inFruit()).toEqual([
+      'Fruit/Apple',
+      'Fruit/Mango',
+      'Fruit/Pear',
+    ]);
 
-    if (parentIdMatch) {
-      // Create child under parent
-      const childResult = await mcpCallTool(
-        apiRequest,
-        mcpContext.mcpToken,
-        'create_element',
-        {
-          project: mcpContext.projectKey,
-          name: 'Child Item',
-          type: 'ITEM',
-          parentId: parentIdMatch[1],
-        }
-      );
-      expect(childResult.error).toBeUndefined();
-    }
+    await callOk(target, 'reorder_element', { elementId: mango, position: 0 });
+    expect(await inFruit()).toEqual([
+      'Fruit/Mango',
+      'Fruit/Apple',
+      'Fruit/Pear',
+    ]);
+
+    const basket = await createElement(target, 'Basket', 'FOLDER');
+    await callOk(target, 'move_elements', {
+      elementIds: [mango],
+      newParentId: basket,
+    });
+    expect(await inFruit()).toEqual(['Fruit/Apple', 'Fruit/Pear']);
+    expect(await treePaths(target)).toContain('Basket/Mango');
   });
-});
 
-test.describe('update_element', () => {
-  test('should rename an element', async ({ mcpContext, apiRequest }) => {
-    // Create element
-    const createResult = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'Original Name',
-        type: 'ITEM',
-      }
-    );
-    expect(createResult.error).toBeUndefined();
-
-    const createText = (
-      createResult.result as {
-        content: Array<{ type: string; text: string }>;
-      }
-    ).content
-      .map(c => c.text)
-      .join('\n');
-    const idMatch = createText.match(
-      /["\s]id["\s]*[:\s]+["\s]*([a-zA-Z0-9_-]+)/
-    );
-
-    if (idMatch) {
-      const result = await mcpCallTool(
-        apiRequest,
-        mcpContext.mcpToken,
-        'update_element',
-        {
-          project: mcpContext.projectKey,
-          elementId: idMatch[1],
-          name: 'Updated Name',
-        }
-      );
-
-      expect(result.error).toBeUndefined();
-      const toolResult = result.result as {
-        content: Array<{ type: string; text: string }>;
-      };
-      const responseText = toolResult.content.map(c => c.text).join('\n');
-      expect(responseText).toContain('Updated Name');
-    }
-  });
-});
-
-test.describe('delete_element', () => {
-  test('should delete an element', async ({ mcpContext, apiRequest }) => {
-    // Create element to delete
-    const createResult = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'To Be Deleted',
-        type: 'ITEM',
-      }
-    );
-    expect(createResult.error).toBeUndefined();
-
-    const createText = (
-      createResult.result as {
-        content: Array<{ type: string; text: string }>;
-      }
-    ).content
-      .map(c => c.text)
-      .join('\n');
-    const idMatch = createText.match(
-      /["\s]id["\s]*[:\s]+["\s]*([a-zA-Z0-9_-]+)/
-    );
-
-    if (idMatch) {
-      const result = await mcpCallTool(
-        apiRequest,
-        mcpContext.mcpToken,
-        'delete_element',
-        {
-          project: mcpContext.projectKey,
-          elementId: idMatch[1],
-        }
-      );
-      expect(result.error).toBeUndefined();
-
-      // Verify deletion - search should not find it
-      const searchResult = await mcpCallTool(
-        apiRequest,
-        mcpContext.mcpToken,
-        'search_elements',
-        {
-          project: mcpContext.projectKey,
-          query: 'To Be Deleted',
-        }
-      );
-      expect(searchResult.error).toBeUndefined();
-    }
-  });
-});
-
-test.describe('sort_elements', () => {
-  test('should sort elements alphabetically', async ({
+  test('replaces all elements with a new set', async ({
     mcpContext,
     apiRequest,
   }) => {
-    // Create elements in reverse order
-    await mcpCallTool(apiRequest, mcpContext.mcpToken, 'create_element', {
-      project: mcpContext.projectKey,
-      name: 'Zebra',
-      type: 'ITEM',
-    });
-    await mcpCallTool(apiRequest, mcpContext.mcpToken, 'create_element', {
-      project: mcpContext.projectKey,
-      name: 'Apple',
-      type: 'ITEM',
-    });
-    await mcpCallTool(apiRequest, mcpContext.mcpToken, 'create_element', {
-      project: mcpContext.projectKey,
-      name: 'Mango',
-      type: 'ITEM',
+    const target = { mcpContext, apiRequest };
+    await createElement(target, 'Old Element', 'ITEM');
+
+    await callOk(target, 'replace_all_elements', {
+      elements: [
+        { id: 'new-1', name: 'Act 1', type: 'FOLDER', level: 0 },
+        { id: 'new-2', name: 'Scene 1', type: 'ITEM', level: 1 },
+        { id: 'new-3', name: 'Act 2', type: 'FOLDER', level: 0 },
+        { id: 'new-4', name: 'Scene 2', type: 'ITEM', level: 1 },
+      ],
     });
 
-    const result = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'sort_elements',
-      {
-        project: mcpContext.projectKey,
-        sortBy: 'name',
-      }
-    );
-
-    expect(result.error).toBeUndefined();
+    expect(await treePaths(target)).toEqual([
+      'Act 1',
+      'Act 1/Scene 1',
+      'Act 2',
+      'Act 2/Scene 2',
+    ]);
   });
 });
 
@@ -341,53 +243,6 @@ test.describe('tags', () => {
 });
 
 test.describe('update_worldbuilding', () => {
-  test('should update worldbuilding fields', async ({
-    mcpContext,
-    apiRequest,
-  }) => {
-    const createResult = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'Character Elara',
-        type: 'WORLDBUILDING',
-      }
-    );
-    expect(createResult.error).toBeUndefined();
-
-    const createText = (
-      createResult.result as {
-        content: Array<{ type: string; text: string }>;
-      }
-    ).content
-      .map(c => c.text)
-      .join('\n');
-    const idMatch = createText.match(
-      /["\s]id["\s]*[:\s]+["\s]*([a-zA-Z0-9_-]+)/
-    );
-
-    if (idMatch) {
-      const result = await mcpCallTool(
-        apiRequest,
-        mcpContext.mcpToken,
-        'update_worldbuilding',
-        {
-          project: mcpContext.projectKey,
-          elementId: idMatch[1],
-          fields: {
-            description: 'A brave warrior from the northern lands',
-            occupation: 'Knight',
-            age: '32',
-          },
-        }
-      );
-
-      expect(result.error).toBeUndefined();
-    }
-  });
-
   /**
    * Regression test for bug: update_worldbuilding writes to wrong Yjs map
    *
@@ -562,278 +417,50 @@ test.describe('update_worldbuilding', () => {
   });
 });
 
-test.describe('create_relationship & delete_relationship', () => {
-  test('should create and delete a relationship', async ({
+test.describe('relationships', () => {
+  test('creates, finds and deletes a relationship', async ({
     mcpContext,
     apiRequest,
   }) => {
-    // Create two worldbuilding elements
-    const source = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'Alliance Source',
-        type: 'WORLDBUILDING',
-      }
+    const target = { mcpContext, apiRequest };
+    const sourceId = await createElement(
+      target,
+      'Alliance Source',
+      'WORLDBUILDING'
     );
-    expect(source.error).toBeUndefined();
-
-    const target = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'Alliance Target',
-        type: 'WORLDBUILDING',
-      }
+    const targetId = await createElement(
+      target,
+      'Alliance Target',
+      'WORLDBUILDING'
     );
-    expect(target.error).toBeUndefined();
-
-    const sourceText = (
-      source.result as { content: Array<{ type: string; text: string }> }
-    ).content
-      .map(c => c.text)
-      .join('\n');
-    const targetText = (
-      target.result as { content: Array<{ type: string; text: string }> }
-    ).content
-      .map(c => c.text)
-      .join('\n');
-
-    const sourceId = sourceText.match(
-      /["\s]id["\s]*[:\s]+["\s]*([a-zA-Z0-9_-]+)/
-    );
-    const targetId = targetText.match(
-      /["\s]id["\s]*[:\s]+["\s]*([a-zA-Z0-9_-]+)/
-    );
-
-    if (sourceId && targetId) {
-      // Create relationship
-      const createRel = await mcpCallTool(
-        apiRequest,
-        mcpContext.mcpToken,
-        'create_relationship',
-        {
-          project: mcpContext.projectKey,
-          sourceId: sourceId[1],
-          targetId: targetId[1],
-          type: 'ally_of',
-          details: 'Sworn allies since the Great War',
-        }
-      );
-      expect(createRel.error).toBeUndefined();
-
-      // Extract relationship ID
-      const relText = (
-        createRel.result as {
-          content: Array<{ type: string; text: string }>;
-        }
-      ).content
-        .map(c => c.text)
-        .join('\n');
-
-      const relIdMatch = relText.match(
-        /(?:relationship[Ii]d|"id")["\s]*[:\s]+["\s]*([a-zA-Z0-9_-]+)/
+    const found = () =>
+      callOk<{ relationships: Array<{ id: string; targetName: string }> }>(
+        target,
+        'search_relationships',
+        { elementId: sourceId }
       );
 
-      if (relIdMatch) {
-        // Delete relationship
-        const deleteRel = await mcpCallTool(
-          apiRequest,
-          mcpContext.mcpToken,
-          'delete_relationship',
-          {
-            project: mcpContext.projectKey,
-            relationshipId: relIdMatch[1],
-          }
-        );
-        expect(deleteRel.error).toBeUndefined();
+    const { relationship } = await callOk<{ relationship: { id: string } }>(
+      target,
+      'create_relationship',
+      {
+        sourceId,
+        targetId,
+        type: 'ally_of',
+        details: 'Sworn allies since the Great War',
       }
-    }
-  });
-});
+    );
+    expect((await found()).relationships).toEqual([
+      expect.objectContaining({
+        id: relationship.id,
+        targetName: 'Alliance Target',
+      }),
+    ]);
 
-test.describe('replace_all_elements', () => {
-  test('should replace all elements with a new set', async ({
-    mcpContext,
-    apiRequest,
-  }) => {
-    // First create some elements
-    await mcpCallTool(apiRequest, mcpContext.mcpToken, 'create_element', {
-      project: mcpContext.projectKey,
-      name: 'Old Element',
-      type: 'ITEM',
+    await callOk(target, 'delete_relationship', {
+      relationshipId: relationship.id,
     });
-
-    // Replace all with new elements
-    const result = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'replace_all_elements',
-      {
-        project: mcpContext.projectKey,
-        elements: [
-          { id: 'new-1', name: 'Act 1', type: 'FOLDER', level: 0 },
-          { id: 'new-2', name: 'Scene 1', type: 'ITEM', level: 1 },
-          { id: 'new-3', name: 'Act 2', type: 'FOLDER', level: 0 },
-          { id: 'new-4', name: 'Scene 2', type: 'ITEM', level: 1 },
-        ],
-      }
-    );
-
-    expect(result.error).toBeUndefined();
-
-    // Verify the new structure
-    const tree = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'get_project_tree',
-      { project: mcpContext.projectKey }
-    );
-    expect(tree.error).toBeUndefined();
-
-    const treeText = (
-      tree.result as { content: Array<{ type: string; text: string }> }
-    ).content
-      .map(c => c.text)
-      .join('\n');
-    expect(treeText).toContain('Act 1');
-    expect(treeText).toContain('Act 2');
-  });
-});
-
-test.describe('move_elements', () => {
-  test('should move elements to a new parent', async ({
-    mcpContext,
-    apiRequest,
-  }) => {
-    // Create structure: folder + item at root
-    const folderResult = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'Target Folder',
-        type: 'FOLDER',
-      }
-    );
-    expect(folderResult.error).toBeUndefined();
-
-    const itemResult = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'Movable Item',
-        type: 'ITEM',
-      }
-    );
-    expect(itemResult.error).toBeUndefined();
-
-    // Extract IDs
-    const folderText = (
-      folderResult.result as {
-        content: Array<{ type: string; text: string }>;
-      }
-    ).content
-      .map(c => c.text)
-      .join('\n');
-    const itemText = (
-      itemResult.result as {
-        content: Array<{ type: string; text: string }>;
-      }
-    ).content
-      .map(c => c.text)
-      .join('\n');
-
-    const folderId = folderText.match(
-      /["\s]id["\s]*[:\s]+["\s]*([a-zA-Z0-9_-]+)/
-    );
-    const itemId = itemText.match(/["\s]id["\s]*[:\s]+["\s]*([a-zA-Z0-9_-]+)/);
-
-    if (folderId && itemId) {
-      const result = await mcpCallTool(
-        apiRequest,
-        mcpContext.mcpToken,
-        'move_elements',
-        {
-          project: mcpContext.projectKey,
-          elementIds: [itemId[1]],
-          newParentId: folderId[1],
-        }
-      );
-      expect(result.error).toBeUndefined();
-    }
-  });
-});
-
-test.describe('reorder_element', () => {
-  test('should reorder an element within siblings', async ({
-    mcpContext,
-    apiRequest,
-  }) => {
-    // Create multiple elements
-    const first = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'First',
-        type: 'ITEM',
-      }
-    );
-    const second = await mcpCallTool(
-      apiRequest,
-      mcpContext.mcpToken,
-      'create_element',
-      {
-        project: mcpContext.projectKey,
-        name: 'Second',
-        type: 'ITEM',
-      }
-    );
-
-    expect(first.error).toBeUndefined();
-    expect(second.error).toBeUndefined();
-
-    const firstText = (
-      first.result as { content: Array<{ type: string; text: string }> }
-    ).content
-      .map(c => c.text)
-      .join('\n');
-    const secondText = (
-      second.result as { content: Array<{ type: string; text: string }> }
-    ).content
-      .map(c => c.text)
-      .join('\n');
-
-    const firstId = firstText.match(
-      /["\s]id["\s]*[:\s]+["\s]*([a-zA-Z0-9_-]+)/
-    );
-    const secondId = secondText.match(
-      /["\s]id["\s]*[:\s]+["\s]*([a-zA-Z0-9_-]+)/
-    );
-
-    if (firstId && secondId) {
-      // Move second before first
-      const result = await mcpCallTool(
-        apiRequest,
-        mcpContext.mcpToken,
-        'reorder_element',
-        {
-          project: mcpContext.projectKey,
-          elementId: secondId[1],
-          position: 0,
-        }
-      );
-      expect(result.error).toBeUndefined();
-    }
+    expect((await found()).relationships).toEqual([]);
   });
 });
 

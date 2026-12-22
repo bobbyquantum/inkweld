@@ -4,7 +4,6 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
 import {
   createDefaultPublishPlan,
-  PublishFormat,
   type PublishPlan,
 } from '@models/publish-plan';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
@@ -14,7 +13,6 @@ import { UnifiedUserService } from '@services/user/unified-user.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
-import { FileSizePipe } from '../../../../pipes/file-size.pipe';
 import { PublishPlansListTabComponent } from './publish-plans-list-tab.component';
 
 describe('PublishPlansListTabComponent', () => {
@@ -76,10 +74,6 @@ describe('PublishPlansListTabComponent', () => {
     component = fixture.componentInstance;
     fixture.detectChanges();
   }, 10000);
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
 
   it('should display plan cards', () => {
     const cards = fixture.nativeElement.querySelectorAll(
@@ -164,13 +158,6 @@ describe('PublishPlansListTabComponent', () => {
     expect(component['expandedPlanId']()).toBeNull();
   });
 
-  it('should format file size via FileSizePipe', () => {
-    const pipe = new FileSizePipe();
-    expect(pipe.transform(500)).toBe('500 Bytes');
-    expect(pipe.transform(1024)).toBe('1 KB');
-    expect(pipe.transform(1048576)).toBe('1 MB');
-  });
-
   it('should load publish history with a slash-form project key', () => {
     expect(mockPublishedFilesService.loadFiles).toHaveBeenCalledWith(
       'user/proj'
@@ -242,15 +229,6 @@ describe('PublishPlansListTabComponent', () => {
     expect(badge).toBeTruthy();
   });
 
-  it('should map formats to icons', () => {
-    expect(component.getFormatIcon(PublishFormat.EPUB)).toBe('book');
-    expect(component.getFormatIcon(PublishFormat.PDF_SIMPLE)).toBe(
-      'picture_as_pdf'
-    );
-    expect(component.getFormatIcon(PublishFormat.HTML_SITE)).toBe('web');
-    expect(component.getFormatIcon('unknown')).toBe('insert_drive_file');
-  });
-
   it('should render a single create button in each state', () => {
     let buttons = fixture.nativeElement.querySelectorAll(
       '[data-testid="create-publish-plan-button"]'
@@ -281,13 +259,5 @@ describe('PublishPlansListTabComponent', () => {
       fixture.nativeElement.querySelector('[data-testid="delete-plan-button"]')
         .disabled
     ).toBe(true);
-  });
-
-  it('should format format names', () => {
-    expect(component.formatFormatName(PublishFormat.EPUB)).toBe('EPUB');
-    expect(component.formatFormatName(PublishFormat.PDF_SIMPLE)).toBe('PDF');
-    expect(component.formatFormatName(PublishFormat.HTML)).toBe('HTML');
-    expect(component.formatFormatName(PublishFormat.MARKDOWN)).toBe('Markdown');
-    expect(component.formatFormatName('unknown')).toBe('unknown');
   });
 });

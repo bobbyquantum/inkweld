@@ -60,10 +60,14 @@ describe('Media Routes', () => {
     await stopTestServer();
   });
 
-  it('should upload an image successfully', async () => {
+  it.each([
+    ['test-image.png', 'image/png', 'fake-image-content'],
+    ['test-book.pdf', 'application/pdf', 'fake-pdf-content'],
+    ['test-book.epub', 'application/epub+zip', 'fake-epub-content'],
+    ['test-book.md', 'text/markdown', '# Markdown content'],
+  ])('should upload %s successfully', async (filename, type, content) => {
     const formData = new FormData();
-    const blob = new Blob(['fake-image-content'], { type: 'image/png' });
-    formData.append('file', blob, 'test-image.png');
+    formData.append('file', new Blob([content], { type }), filename);
 
     const { response, json } = await client.request(`/api/v1/media/${username}/${slug}`, {
       method: 'POST',
@@ -72,52 +76,7 @@ describe('Media Routes', () => {
 
     expect(response.status).toBe(200);
     const data = (await json()) as { filename: string };
-    expect(data.filename).toBe('test-image.png');
-  });
-
-  it('should upload a PDF successfully', async () => {
-    const formData = new FormData();
-    const blob = new Blob(['fake-pdf-content'], { type: 'application/pdf' });
-    formData.append('file', blob, 'test-book.pdf');
-
-    const { response, json } = await client.request(`/api/v1/media/${username}/${slug}`, {
-      method: 'POST',
-      body: formData,
-    });
-
-    expect(response.status).toBe(200);
-    const data = (await json()) as { filename: string };
-    expect(data.filename).toBe('test-book.pdf');
-  });
-
-  it('should upload an EPUB successfully', async () => {
-    const formData = new FormData();
-    const blob = new Blob(['fake-epub-content'], { type: 'application/epub+zip' });
-    formData.append('file', blob, 'test-book.epub');
-
-    const { response, json } = await client.request(`/api/v1/media/${username}/${slug}`, {
-      method: 'POST',
-      body: formData,
-    });
-
-    expect(response.status).toBe(200);
-    const data = (await json()) as { filename: string };
-    expect(data.filename).toBe('test-book.epub');
-  });
-
-  it('should upload a Markdown file successfully', async () => {
-    const formData = new FormData();
-    const blob = new Blob(['# Markdown content'], { type: 'text/markdown' });
-    formData.append('file', blob, 'test-book.md');
-
-    const { response, json } = await client.request(`/api/v1/media/${username}/${slug}`, {
-      method: 'POST',
-      body: formData,
-    });
-
-    expect(response.status).toBe(200);
-    const data = (await json()) as { filename: string };
-    expect(data.filename).toBe('test-book.md');
+    expect(data.filename).toBe(filename);
   });
 
   it('should list uploaded media including PDF and EPUB', async () => {

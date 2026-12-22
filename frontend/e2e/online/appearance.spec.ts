@@ -428,24 +428,5 @@ test.describe('Appearance: customizable backgrounds', () => {
         authenticatedPage.getByTestId('background-picker')
       ).toBeHidden();
     });
-
-    await test.step('restores the server defaults for later tests', async () => {
-      await gotoAppearance(adminPage);
-      await adminPage
-        .getByTestId('toggle-user-backgrounds')
-        .locator('button')
-        .click();
-      await expect(
-        adminPage.getByTestId('toggle-user-backgrounds').locator('button')
-      ).toHaveAttribute('aria-checked', 'true');
-
-      const uploadToggle = adminPage
-        .getByTestId('toggle-user-uploads')
-        .locator('button');
-      if ((await uploadToggle.getAttribute('aria-checked')) === 'true') {
-        await uploadToggle.click();
-      }
-      await expect(uploadToggle).toHaveAttribute('aria-checked', 'false');
-    });
   });
 });

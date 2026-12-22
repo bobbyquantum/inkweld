@@ -225,10 +225,6 @@ describe('CreateProjectComponent', () => {
     fixture.detectChanges();
   }, 10000);
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('choosing a template', () => {
     beforeEach(async () => {
       // the catalog loads after the first render
@@ -342,12 +338,6 @@ describe('CreateProjectComponent', () => {
         'ttrpg-demo'
       );
     });
-  });
-
-  it('should initialize form with default values', () => {
-    expect(component.model().title).toBe('');
-    expect(component.model().slug).toBe('');
-    expect(component.model().description).toBe('');
   });
 
   it('should generate slug from title', () => {

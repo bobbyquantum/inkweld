@@ -66,11 +66,6 @@ describe('TimeSystemsSettingsComponent', () => {
     vi.clearAllMocks();
   });
 
-  it('renders without errors', async () => {
-    const { fixture } = await createComponent();
-    expect(fixture.nativeElement).toBeTruthy();
-  });
-
   it('shows empty state when no systems installed', async () => {
     const { fixture } = await createComponent([]);
     fixture.detectChanges();
@@ -124,7 +119,18 @@ describe('TimeSystemsSettingsComponent', () => {
     }).compileComponents();
     const fixture = TestBed.createComponent(TimeSystemsSettingsComponent);
     fixture.detectChanges();
-    expect(fixture.nativeElement).toBeTruthy();
+
+    fixture.nativeElement
+      .querySelector('[data-testid="time-systems-install-template"]')
+      .click();
+    fixture.detectChanges();
+
+    const names = ['tpl-1', 'tpl-2'].map(id =>
+      document
+        .querySelector(`[data-testid="time-systems-template-${id}"]`)
+        ?.textContent?.trim()
+    );
+    expect(names).toEqual(['Gregorian', 'Stardate']);
   });
 
   it('shows read-only members the list without any actions', async () => {

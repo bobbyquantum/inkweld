@@ -136,7 +136,11 @@ export class UserMenuComponent implements OnInit {
     // fresh while a server is being talked to anyway (Browser and Cloud Sync
     // profiles never contact one on their own)
     if (this.setupService.getMode() === 'server') {
-      void this.announcementService.loadUnreadCount();
+      // The About page shows this menu to signed-out visitors too. Asking for
+      // their unread count gets a 401, which sends them to the home page.
+      if (this.authTokenService.hasToken()) {
+        void this.announcementService.loadUnreadCount();
+      }
       void this.appModePolicy.ready();
     }
   }

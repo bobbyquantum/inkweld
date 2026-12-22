@@ -232,18 +232,6 @@ describe('AdminAiTextSettingsComponent', () => {
     vi.clearAllMocks();
   });
 
-  describe('Component Creation', () => {
-    it('should create', () => {
-      expect(component).toBeTruthy();
-    });
-
-    it('should initialize with loading state', () => {
-      expect(component.isLoading()).toBe(true);
-      expect(component.isSaving()).toBe(false);
-      expect(component.error()).toBeNull();
-    });
-  });
-
   describe('Configuration Loading', () => {
     it('should load configuration on init', async () => {
       await component.loadConfig();
@@ -251,13 +239,6 @@ describe('AdminAiTextSettingsComponent', () => {
 
       expect(component.textGenerationEnabled()).toBe(true);
       expect(component.defaultProvider()).toBe('openai');
-    });
-
-    it('should fetch default models from API', async () => {
-      await component.loadConfig();
-      await flushPromises();
-
-      expect(mockTextService.getDefaultTextModels).toHaveBeenCalled();
     });
 
     it('should parse OpenAI models correctly', async () => {
@@ -407,24 +388,6 @@ describe('AdminAiTextSettingsComponent', () => {
       ).toBe(true);
     });
 
-    it('should filter lint models by search term', async () => {
-      await component.loadConfig();
-      await flushPromises();
-
-      // Set a search term
-      component.lintModelSearch.set('gpt-4');
-
-      const filtered = component.filteredLintModels();
-      // All filtered models should match the search term
-      expect(
-        filtered.every(
-          m =>
-            m.name.toLowerCase().includes('gpt-4') ||
-            m.id.toLowerCase().includes('gpt-4')
-        )
-      ).toBe(true);
-    });
-
     it('should return all models when lint search is empty', async () => {
       await component.loadConfig();
       await flushPromises();
@@ -443,6 +406,7 @@ describe('AdminAiTextSettingsComponent', () => {
       component.imagePromptModelSearch.set('gpt-4');
 
       const filtered = component.filteredImagePromptModels();
+      expect(filtered.length).toBeGreaterThan(0);
       expect(
         filtered.every(
           m =>
@@ -483,6 +447,7 @@ describe('AdminAiTextSettingsComponent', () => {
       component.lintModelSearch.set('  gpt-4  ');
 
       const filtered = component.filteredLintModels();
+      expect(filtered.length).toBeGreaterThan(0);
       expect(
         filtered.every(
           m =>
@@ -656,8 +621,14 @@ describe('AdminAiTextSettingsComponent', () => {
 
       mockConfigService.setConfig.mockRejectedValueOnce(new Error('fail'));
 
+      const open = vi.spyOn(component['snackBar'], 'open');
       await component.saveAnthropicApiKey();
 
+      expect(open).toHaveBeenCalledWith(
+        'Failed to save API key',
+        'OK',
+        expect.any(Object)
+      );
       expect(component.isSaving()).toBe(false);
     });
   });

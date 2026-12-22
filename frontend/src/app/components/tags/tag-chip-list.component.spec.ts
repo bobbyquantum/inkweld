@@ -73,28 +73,6 @@ describe('TagChipListComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  describe('inputs', () => {
-    it('should have default label', () => {
-      expect(component.label()).toBe('Tags');
-    });
-
-    it('should have readonly false by default', () => {
-      expect(component.readonly()).toBe(false);
-    });
-
-    it('should have compact false by default', () => {
-      expect(component.compact()).toBe(false);
-    });
-
-    it('should allow custom tags by default', () => {
-      expect(component.allowCustomTags()).toBe(true);
-    });
-  });
-
   describe('resolvedTags', () => {
     it('should get resolved tags for element', () => {
       const tags = component.resolvedTags();
@@ -235,9 +213,9 @@ describe('TagChipListComponent', () => {
 
     it('should filter tags by name matching input', () => {
       component.tagInputValue.set('comp');
-      const filtered = component.filteredTags();
-      // The component's computed uses tagInputValue at read time
-      expect(filtered.length).toBeGreaterThanOrEqual(0);
+      expect(component.filteredTags()).toEqual([mockTags[1]]);
+      component.tagInputValue.set('hero');
+      expect(component.filteredTags()).toEqual([]);
     });
   });
 

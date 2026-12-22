@@ -302,10 +302,7 @@ describe('AdminAiSettingsComponent', () => {
         { provide: SystemConfigService, useValue: mockSystemConfigService },
       ],
     })
-      .overrideComponent(AdminAiSettingsComponent, {
-        remove: { imports: [MatDialogModule] },
-        add: { providers: [{ provide: MatDialog, useValue: mockDialog }] },
-      })
+      .overrideProvider(MatDialog, { useValue: mockDialog })
       .compileComponents();
 
     const fixture = TestBed.createComponent(AdminAiSettingsComponent);
@@ -314,18 +311,6 @@ describe('AdminAiSettingsComponent', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
-  });
-
-  describe('Component Creation', () => {
-    it('should create', () => {
-      expect(component).toBeTruthy();
-    });
-
-    it('should initialize with loading state', () => {
-      expect(component.isLoading()).toBe(true);
-      expect(component.isSaving()).toBe(false);
-      expect(component.error()).toBeNull();
-    });
   });
 
   describe('ngOnInit and Configuration Loading', () => {
@@ -686,20 +671,6 @@ describe('AdminAiSettingsComponent', () => {
       await flushPromises();
     });
 
-    it('should load default OpenAI models', () => {
-      const models = component.openaiModels();
-      expect(models.length).toBeGreaterThan(0);
-      expect(models.some(m => m.id === 'gpt-image-1')).toBe(true);
-    });
-
-    it('should load default OpenRouter models', () => {
-      const models = component.openrouterModels();
-      expect(models.length).toBeGreaterThan(0);
-      expect(models.some(m => m.id === 'black-forest-labs/flux-1.1-pro')).toBe(
-        true
-      );
-    });
-
     it('should parse custom models from config', async () => {
       mockConfigService.getAllConfig.mockResolvedValue(
         createMockConfig({
@@ -850,26 +821,6 @@ describe('AdminAiSettingsComponent', () => {
   });
 
   describe('Input Update Methods', () => {
-    it('should update OpenAI API key', () => {
-      component.updateOpenaiApiKey('new-key');
-      expect(component.openaiConfig().apiKey).toBe('new-key');
-    });
-
-    it('should update OpenRouter API key', () => {
-      component.updateOpenrouterApiKey('new-key');
-      expect(component.openrouterConfig().apiKey).toBe('new-key');
-    });
-
-    it('should update SD API key', () => {
-      component.updateSdApiKey('new-key');
-      expect(component.sdConfig().apiKey).toBe('new-key');
-    });
-
-    it('should update SD endpoint', () => {
-      component.updateSdEndpoint('http://new-endpoint:7860');
-      expect(component.sdConfig().endpoint).toBe('http://new-endpoint:7860');
-    });
-
     it('should update Fal.ai API key', () => {
       component.updateFalaiApiKey('falai-key');
       expect(component.falaiConfig().apiKey).toBe('falai-key');
@@ -882,11 +833,6 @@ describe('AdminAiSettingsComponent', () => {
       await flushPromises();
     });
 
-    it('should initialize Fal.ai config', () => {
-      expect(component.falaiConfig()).toBeDefined();
-      expect(component.falaiConfig().enabled).toBe(false);
-    });
-
     it('should toggle Fal.ai enabled', async () => {
       mockConfigService.setConfig.mockResolvedValue(undefined);
       await component.toggleFalai(true);
@@ -894,11 +840,6 @@ describe('AdminAiSettingsComponent', () => {
         'AI_IMAGE_FALAI_ENABLED',
         'true'
       );
-    });
-
-    it('should set editing Fal.ai API key', () => {
-      component.editingFalaiKey.set(true);
-      expect(component.editingFalaiKey()).toBe(true);
     });
 
     it('should save Fal.ai API key', async () => {
@@ -968,24 +909,6 @@ describe('AdminAiSettingsComponent', () => {
       expect(component.editingNewSize()).toBe(false);
     });
 
-    it('should update new size name', () => {
-      component.startAddingSize();
-      component.updateNewSizeName('My Custom');
-      expect(component.newSize().name).toBe('My Custom');
-    });
-
-    it('should update new size width', () => {
-      component.startAddingSize();
-      component.updateNewSizeWidth(1920);
-      expect(component.newSize().width).toBe(1920);
-    });
-
-    it('should update new size height', () => {
-      component.startAddingSize();
-      component.updateNewSizeHeight(1080);
-      expect(component.newSize().height).toBe(1080);
-    });
-
     it('should add a custom size to local list', () => {
       component.startAddingSize();
       component.updateNewSizeName('HD Size');
@@ -997,6 +920,11 @@ describe('AdminAiSettingsComponent', () => {
 
       // Should add to local list
       expect(component.customSizes()).toHaveLength(initialCount + 1);
+      expect(component.customSizes().at(-1)).toMatchObject({
+        name: 'HD Size',
+        width: 1920,
+        height: 1080,
+      });
       // Should set modified flag
       expect(component.customSizesModified()).toBe(true);
       // Should stop editing

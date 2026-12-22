@@ -50,18 +50,6 @@ describe('createCommentPlugin', () => {
     container?.remove();
   });
 
-  it('should create a plugin with the correct key', () => {
-    const plugin = createCommentPlugin();
-    expect(plugin.spec.key).toBe(commentPluginKey);
-  });
-
-  it('should initialise with activeCommentId as null', () => {
-    const result = createViewWithPlugin();
-    container = result.container;
-    const pluginState = commentPluginKey.getState(result.view.state);
-    expect(pluginState?.activeCommentId).toBeNull();
-  });
-
   it('should update activeCommentId via meta', () => {
     const result = createViewWithPlugin();
     container = result.container;

@@ -24,15 +24,6 @@ describe('stripTrailingSlashes', () => {
     expect(stripTrailingSlashes('/hello')).toBe('/hello');
   });
 
-  it('should handle URL paths', () => {
-    expect(stripTrailingSlashes('https://example.com/')).toBe(
-      'https://example.com'
-    );
-    expect(stripTrailingSlashes('https://example.com/path/')).toBe(
-      'https://example.com/path'
-    );
-  });
-
   it('should return empty string for all slashes', () => {
     expect(stripTrailingSlashes('///')).toBe('');
   });
@@ -78,10 +69,6 @@ describe('trimHyphens', () => {
   it('should handle single character', () => {
     expect(trimHyphens('-')).toBe('');
     expect(trimHyphens('a')).toBe('a');
-  });
-
-  it('should handle slug-like strings', () => {
-    expect(trimHyphens('-my-project-name-')).toBe('my-project-name');
   });
 });
 

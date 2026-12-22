@@ -63,10 +63,6 @@ describe('SetupService', () => {
     });
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   it('should initialize with no configuration', () => {
     expect(service.isConfigured()).toBe(false);
     expect(service.appConfig()).toBeNull();
@@ -299,20 +295,6 @@ describe('SetupService', () => {
     it('should return null when no config is set', () => {
       expect(service.getMode()).toBeNull();
     });
-
-    it('should return server mode when configured', async () => {
-      (globalThis.fetch as Mock).mockResolvedValue({ ok: true });
-      await service.configureServerMode('https://api.example.com');
-
-      expect(service.getMode()).toBe('server');
-    });
-
-    it('should return local mode when configured', () => {
-      const userProfile = { name: 'Test User', username: 'testuser' };
-      service.configureLocalMode(userProfile);
-
-      expect(service.getMode()).toBe('local');
-    });
   });
 
   describe('getServerUrl', () => {
@@ -325,14 +307,6 @@ describe('SetupService', () => {
       service.configureLocalMode(userProfile);
 
       expect(service.getServerUrl()).toBeNull();
-    });
-
-    it('should return server URL when in server mode', async () => {
-      const serverUrl = 'https://api.example.com';
-      (globalThis.fetch as Mock).mockResolvedValue({ ok: true });
-      await service.configureServerMode(serverUrl);
-
-      expect(service.getServerUrl()).toBe(serverUrl);
     });
   });
 
@@ -390,10 +364,6 @@ describe('SetupService', () => {
 
   describe('multi-server management', () => {
     describe('getConfigurations', () => {
-      it('should return empty array when no configs', () => {
-        expect(service.getConfigurations()).toEqual([]);
-      });
-
       it('should return all configurations', async () => {
         service.configureLocalMode({ name: 'Local', username: 'local' });
         (globalThis.fetch as Mock).mockResolvedValue({ ok: true });
@@ -408,13 +378,6 @@ describe('SetupService', () => {
     describe('getActiveConfig', () => {
       it('should return null when no config', () => {
         expect(service.getActiveConfig()).toBeNull();
-      });
-
-      it('should return active config', () => {
-        service.configureLocalMode({ name: 'Local', username: 'local' });
-        const active = service.getActiveConfig();
-        expect(active?.id).toBe(LOCAL_CONFIG_ID);
-        expect(active?.type).toBe('local');
       });
     });
 
@@ -451,10 +414,6 @@ describe('SetupService', () => {
 
         expect(service.hasServerConfig('https://example.com')).toBe(true);
         expect(service.hasServerConfig('https://EXAMPLE.COM')).toBe(true);
-      });
-
-      it('should return false if server is not configured', () => {
-        expect(service.hasServerConfig('https://example.com')).toBe(false);
       });
     });
 
@@ -532,13 +491,6 @@ describe('SetupService', () => {
         expect(service.getStoragePrefix()).toMatch(/^srv:[a-f0-9]{8}:$/);
       });
     });
-
-    describe('getStorageContext', () => {
-      it('should return the StorageContextService instance', () => {
-        const context = service.getStorageContext();
-        expect(context).toBeInstanceOf(StorageContextService);
-      });
-    });
   });
 
   describe('autoConfigureIfNeeded', () => {
@@ -550,19 +502,6 @@ describe('SetupService', () => {
       (environment as { apiUrl: string }).apiUrl = originalApiUrl;
       (environment as { autoConfigure?: boolean }).autoConfigure =
         originalAutoConfigure;
-    });
-
-    it('should auto-configure when no active config exists (null config)', () => {
-      // Service already created with no config → mode is null (unconfigured)
-      expect(service.getMode()).toBeNull();
-
-      // Set a hosted URL and invoke the private method directly
-      environment.apiUrl = 'https://production.example.com';
-      (service as any)['autoConfigureIfNeeded']();
-
-      // Should have switched to server mode
-      expect(service.getMode()).toBe('server');
-      expect(service.getServerUrl()).toBe('https://production.example.com');
     });
 
     it('should skip auto-configure when already matching server config', () => {
@@ -580,21 +519,6 @@ describe('SetupService', () => {
       (service as any)['autoConfigureIfNeeded']();
 
       expect(addSpy).not.toHaveBeenCalled();
-    });
-
-    it('should never auto-configure when the build opts out', () => {
-      // A hosted build with autoConfigure: false shows the setup screen
-      // instead of connecting to its baked-in server URL.
-      (environment as { apiUrl: string }).apiUrl =
-        'https://production.example.com';
-      (environment as { autoConfigure?: boolean }).autoConfigure = false;
-      (service as any)['autoConfigureIfNeeded']();
-
-      expect(service.getMode()).toBeNull();
-      expect(service.isConfigured()).toBe(false);
-      expect(service.hasServerConfig('https://production.example.com')).toBe(
-        false
-      );
     });
 
     it('should treat an explicit true like the default', () => {

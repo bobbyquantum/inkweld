@@ -53,10 +53,6 @@ describe('CanvasTextDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should initialize text control with provided text', () => {
     expect(component['form'].text().value()).toBe('Hello');
   });
@@ -131,15 +127,5 @@ describe('CanvasTextDialogComponent', () => {
   it('should update color on colorChange', () => {
     component['onColorChange']('#00FF00');
     expect(component['selectedColor']).toBe('#00FF00');
-  });
-
-  it('should use custom confirm label', () => {
-    const dataWithLabel: CanvasTextDialogData = {
-      ...mockData,
-      confirmLabel: 'Save',
-    };
-    TestBed.resetTestingModule();
-    // Verify the data interface accepts confirmLabel
-    expect(dataWithLabel.confirmLabel).toBe('Save');
   });
 });

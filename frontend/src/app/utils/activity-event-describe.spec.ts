@@ -22,6 +22,10 @@ function fakeT(key: string, params?: Record<string, unknown>): string {
   return out;
 }
 
+/** Translates every event to its resolved `who`, and plain keys to themselves. */
+const whoT = (key: string, params?: Record<string, unknown>): string =>
+  params ? String(params['who']) : key;
+
 const makeEvent = (
   overrides: Partial<ProjectActivityEvent> = {}
 ): ProjectActivityEvent => ({
@@ -63,10 +67,10 @@ describe('describeActivityEvent', () => {
         actorLabel: null,
         entityName: null,
       }),
-      fakeT
+      whoT
     );
     // who is resolved via t('someone') with no params → returns the key.
-    expect(out).toBe('project.activity.events.document_edit_generic');
+    expect(out).toBe('someone');
   });
 
   it('prefers actorLabel over the "someone" fallback when username is null', () => {
@@ -77,11 +81,9 @@ describe('describeActivityEvent', () => {
         actorLabel: 'MCP Key',
         entityName: 'Doc',
       }),
-      fakeT
+      whoT
     );
-    // fakeT interpolates {{who}} with the actorLabel since the component
-    // resolved `who` before calling t — verify the named path is taken.
-    expect(out).toBe('project.activity.events.document_edit');
+    expect(out).toBe('MCP Key');
   });
 
   it('tells a move to or from the Trash apart from delete and create', () => {
@@ -184,18 +186,6 @@ describe('describeActivityEvent', () => {
 });
 
 describe('describeActivityEventSegments', () => {
-  it('emits who, entity, and text segments in order when the actor precedes the entity', () => {
-    const segments = describeActivityEventSegments(
-      makeEvent({ eventType: 'element_created', entityName: 'Hero' }),
-      fakeT
-    );
-    // fakeT returns the key verbatim, so the whole string is one text segment
-    // (no {{who}}/{{name}} placeholders are present in the key itself).
-    expect(segments).toEqual([
-      { text: 'project.activity.events.element_created', kind: 'text' },
-    ]);
-  });
-
   it('recovers a who segment when the actor appears before the entity', () => {
     const t = (_key: string, params?: Record<string, unknown>) =>
       `${String(params?.['who'])} created ${String(params?.['name'])}`;

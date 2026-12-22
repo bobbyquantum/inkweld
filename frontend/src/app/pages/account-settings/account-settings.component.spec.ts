@@ -13,7 +13,6 @@ import { translocoTestProvider } from '../../../testing/transloco-test-provider'
 import { AccountSettingsComponent } from './account-settings.component';
 
 describe('AccountSettingsComponent (page)', () => {
-  let component: AccountSettingsComponent;
   let fixture: ComponentFixture<AccountSettingsComponent>;
 
   beforeEach(async () => {
@@ -43,12 +42,7 @@ describe('AccountSettingsComponent (page)', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(AccountSettingsComponent);
-    component = fixture.componentInstance;
     fixture.detectChanges();
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
   });
 
   it('should render the authorized-apps section', () => {

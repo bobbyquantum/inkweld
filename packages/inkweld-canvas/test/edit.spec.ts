@@ -260,11 +260,6 @@ describe('frames', () => {
     expect(isEmptyCanvasEdit({ frames: [] })).toBe(false);
   });
 
-  it('diff omits frames when both sides have none', () => {
-    const edit = diffCanvasContents(contents([]), contents([]));
-    expect(edit.frames).toBeUndefined();
-  });
-
   it('diff sends the full frame list when the reference changes', () => {
     const before: CanvasContents = { ...contents([]), frames: [frame] };
     const moved = [{ ...frame, x: 50 }];

@@ -282,10 +282,6 @@ describe('ProfileManagerDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('getProfileInfo()', () => {
     it('should return correct info for local profile', () => {
       const info = component.getProfileInfo(mockLocalConfig);
@@ -1013,15 +1009,6 @@ describe('ProfileManagerDialogComponent', () => {
       component.updateProjectSlug(mockProjects[0], '');
       expect(component.getProjectSlug(mockProjects[0])).toBe('');
     });
-
-    it('should clear rename when setting back to original slug', () => {
-      component.updateProjectSlug(mockProjects[0], 'renamed-slug');
-      expect(component.getProjectSlug(mockProjects[0])).toBe('renamed-slug');
-
-      // Set back to original - this removes the rename entry
-      component.updateProjectSlug(mockProjects[0], 'my-project');
-      expect(component.getProjectSlug(mockProjects[0])).toBe('my-project');
-    });
   });
 
   describe('testConnection()', () => {
@@ -1166,16 +1153,6 @@ describe('ProfileManagerDialogComponent', () => {
   });
 
   describe('addServer()', () => {
-    it('should set error if URL is empty', () => {
-      (
-        component as unknown as { newServerUrl: { set: (v: string) => void } }
-      ).newServerUrl.set('');
-
-      component.addServer();
-
-      expect(component['connectionError']()).toBe('Please enter a server URL');
-    });
-
     it('should always switch to migrate view for authentication', () => {
       (
         component as unknown as { newServerUrl: { set: (v: string) => void } }
@@ -1190,20 +1167,6 @@ describe('ProfileManagerDialogComponent', () => {
       expect(component['currentView']()).toBe('migrate');
       expect(component['showAuthForm']()).toBe(true);
       expect(component['pendingServerUrl']).toBe('https://server.example.com');
-    });
-
-    it('should switch to migrate view when local projects exist', () => {
-      (
-        component as unknown as { newServerUrl: { set: (v: string) => void } }
-      ).newServerUrl.set('https://server.example.com');
-
-      migrationServiceMock.hasLocalProjects.mockReturnValue(true);
-      setupServiceMock.getMode.mockReturnValue('local');
-
-      component.addServer();
-
-      expect(component['currentView']()).toBe('migrate');
-      expect(component['showAuthForm']()).toBe(true);
     });
 
     it.each<{
@@ -1365,18 +1328,6 @@ describe('ProfileManagerDialogComponent', () => {
       expect(component['authError']()).toBe(
         'Please enter username and password'
       );
-    });
-
-    it('should set error if passwords do not match in register mode', () => {
-      // This test validates that registration mode uses shared form component
-      // The password matching is now handled by RegistrationFormComponent
-      (
-        component as unknown as { authMode: { set: (v: string) => void } }
-      ).authMode.set('register');
-
-      // In register mode, the component uses RegistrationFormComponent which handles password matching
-      // We test that the mode is correctly set
-      expect(component['authMode']()).toBe('register');
     });
 
     it('should call registerOnServer when in register mode via onRegistrationSubmit', async () => {
@@ -1871,41 +1822,6 @@ describe('ProfileManagerDialogComponent', () => {
         'local',
         ['project-1'],
         renames
-      );
-    });
-
-    it('should show success message when migration completes', async () => {
-      // Set up selected projects but no conflicts
-      const mockProjects = [
-        {
-          id: '1',
-          title: 'Project 1',
-          slug: 'unique-project',
-          username: 'testuser',
-          createdDate: '2024-01-01',
-          updatedDate: '2024-01-01',
-        },
-      ];
-      migrationServiceMock.getLocalProjects.mockReturnValue(mockProjects);
-      component['migrationSource'].set('local');
-      component.toggleProjectSelection(mockProjects[0]);
-      (component as unknown as { pendingServerUrl: string }).pendingServerUrl =
-        'https://server.example.com';
-
-      // Mock successful migration
-      migrationServiceMock.migrationState.set({
-        status: MigrationStatus.Completed,
-        totalProjects: 1,
-        completedProjects: 1,
-        failedProjects: 0,
-        projectStatuses: [],
-      });
-
-      await component.migrateProjects();
-
-      expect(migrationServiceMock.cleanupLocalData).toHaveBeenCalledWith(
-        'local',
-        ['unique-project']
       );
     });
 

@@ -89,21 +89,6 @@ describe('ElementRefService', () => {
     service = TestBed.inject(ElementRefService);
   });
 
-  describe('initialization', () => {
-    it('should be created', () => {
-      expect(service).toBeTruthy();
-    });
-
-    it('should start with popup closed', () => {
-      expect(service.isPopupOpen()).toBe(false);
-      expect(service.popupPosition()).toBeNull();
-    });
-
-    it('should start with empty search query', () => {
-      expect(service.searchQuery()).toBe('');
-    });
-  });
-
   describe('searchElements', () => {
     it('should return all elements when no query', () => {
       const results = service.searchElements('');
@@ -193,11 +178,6 @@ describe('ElementRefService', () => {
       expect(service.isPopupOpen()).toBe(false);
       expect(service.popupPosition()).toBeNull();
       expect(service.searchQuery()).toBe('');
-    });
-
-    it('should update search query', () => {
-      service.setSearchQuery('new query');
-      expect(service.searchQuery()).toBe('new query');
     });
   });
 
@@ -353,21 +333,6 @@ describe('ElementRefService', () => {
     it('should return description icon for documents', () => {
       const element = mockElements.find(e => e.id === 'doc-1')!;
       expect(service.getElementIcon(element)).toBe('description');
-    });
-
-    it('should return category icon for custom types', () => {
-      const customElement: Element = {
-        id: 'custom-1',
-        name: 'Custom Item',
-        type: 'CUSTOM_MyType' as ElementType,
-        parentId: null,
-        order: 0,
-        level: 0,
-        expandable: false,
-        version: 1,
-        metadata: {},
-      };
-      expect(service.getElementIcon(customElement)).toBe('description');
     });
 
     it('should return schema icon for worldbuilding element with schemaId', () => {

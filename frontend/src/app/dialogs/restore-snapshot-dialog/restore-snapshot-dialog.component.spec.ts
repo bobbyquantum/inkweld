@@ -51,20 +51,6 @@ describe('RestoreSnapshotDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  describe('dialog data', () => {
-    it('should have access to snapshot from data', () => {
-      expect(component.data.snapshot).toEqual(mockSnapshot);
-    });
-
-    it('should have access to current word count from data', () => {
-      expect(component.data.currentWordCount).toBe(1500);
-    });
-  });
-
   describe('onConfirm', () => {
     it('should close dialog with true', () => {
       component.onConfirm();
@@ -85,17 +71,8 @@ describe('RestoreSnapshotDialogComponent', () => {
     it('should format date string correctly', () => {
       const result = component.formatDate('2024-01-15T10:30:00Z');
 
-      // The exact format depends on locale, but it should be a non-empty string
-      expect(result).toBeTruthy();
-      expect(typeof result).toBe('string');
-    });
-
-    it('should format Date object correctly', () => {
-      const date = new Date('2024-01-15T10:30:00Z');
-      const result = component.formatDate(date);
-
-      expect(result).toBeTruthy();
-      expect(typeof result).toBe('string');
+      // The exact format depends on locale
+      expect(result).toContain('2024');
     });
 
     it('should handle invalid date gracefully', () => {
@@ -125,7 +102,9 @@ describe('RestoreSnapshotDialogComponent', () => {
       component = fixture.componentInstance;
       fixture.detectChanges();
 
-      expect(component.data.currentWordCount).toBeUndefined();
+      expect(fixture.nativeElement.textContent).not.toContain(
+        'Current document:'
+      );
     });
   });
 });

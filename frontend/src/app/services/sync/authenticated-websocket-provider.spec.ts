@@ -368,74 +368,29 @@ describe('authenticated-websocket-provider', () => {
       expect(mockProvider._destroySpy).toHaveBeenCalledTimes(1);
     });
 
-    it('should reject with Error.message when connection-error is an Error object', async () => {
-      const authToken = 'test-token';
-      const wsUrl = 'ws://localhost:8333/api/v1/ws/yjs?documentId=test:doc:id';
+    it.each([
+      ['an Error', new Error('SSL handshake failed'), 'SSL handshake failed'],
+      ['a string', 'Network timeout', 'Network timeout'],
+      ['an Event', { type: 'error', target: null }, 'Connection error'],
+    ])(
+      'should reject with a readable message when connection-error is %s',
+      async (_label, error, message) => {
+        const providerPromise = createAuthenticatedWebsocketProvider(
+          'ws://localhost:8333/api/v1/ws/yjs?documentId=test:doc:id',
+          '',
+          mockDoc,
+          'test-token'
+        );
 
-      const providerPromise = createAuthenticatedWebsocketProvider(
-        wsUrl,
-        '',
-        mockDoc,
-        authToken
-      );
+        mockProviderInstances[0]._listeners
+          .get('connection-error')
+          ?.forEach(cb => cb(error));
 
-      const mockProvider = mockProviderInstances[0];
-      expect(mockProvider).toBeDefined();
-
-      // Emit connection-error with an Error object before auth completes
-      const errorListeners = mockProvider._listeners.get('connection-error');
-      errorListeners?.forEach(cb => cb(new Error('SSL handshake failed')));
-
-      await expect(providerPromise).rejects.toThrow(
-        'WebSocket connection error: SSL handshake failed'
-      );
-    });
-
-    it('should reject with string message when connection-error is a string', async () => {
-      const authToken = 'test-token';
-      const wsUrl = 'ws://localhost:8333/api/v1/ws/yjs?documentId=test:doc:id';
-
-      const providerPromise = createAuthenticatedWebsocketProvider(
-        wsUrl,
-        '',
-        mockDoc,
-        authToken
-      );
-
-      const mockProvider = mockProviderInstances[0];
-      expect(mockProvider).toBeDefined();
-
-      // Emit connection-error with a plain string
-      const errorListeners = mockProvider._listeners.get('connection-error');
-      errorListeners?.forEach(cb => cb('Network timeout'));
-
-      await expect(providerPromise).rejects.toThrow(
-        'WebSocket connection error: Network timeout'
-      );
-    });
-
-    it('should reject with generic message when connection-error is an Event', async () => {
-      const authToken = 'test-token';
-      const wsUrl = 'ws://localhost:8333/api/v1/ws/yjs?documentId=test:doc:id';
-
-      const providerPromise = createAuthenticatedWebsocketProvider(
-        wsUrl,
-        '',
-        mockDoc,
-        authToken
-      );
-
-      const mockProvider = mockProviderInstances[0];
-      expect(mockProvider).toBeDefined();
-
-      // Emit connection-error with an Event-like object (neither Error nor string)
-      const errorListeners = mockProvider._listeners.get('connection-error');
-      errorListeners?.forEach(cb => cb({ type: 'error', target: null }));
-
-      await expect(providerPromise).rejects.toThrow(
-        'WebSocket connection error: Connection error'
-      );
-    });
+        await expect(providerPromise).rejects.toThrow(
+          `WebSocket connection error: ${message}`
+        );
+      }
+    );
 
     it('should reject when WebSocket is not available after connect', async () => {
       const authToken = 'test-token';
@@ -514,11 +469,10 @@ describe('authenticated-websocket-provider', () => {
         options
       );
 
-      // Verify the provider was created with correct options
-      const mockProvider = mockProviderInstances[0];
-      expect(mockProvider).toBeDefined();
-      // The provider should have been created with connect: false
-      // This is verified by checking the provider exists and was created
+      expect(mockProviderInstances[0]._options).toMatchObject({
+        resyncInterval: 5000,
+        connect: false,
+      });
     });
 
     it('pins shouldReconnect to the y-websocket 3.1 permanent band (4400-4499)', () => {

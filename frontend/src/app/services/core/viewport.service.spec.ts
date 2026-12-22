@@ -59,10 +59,6 @@ describe('ViewportService', () => {
   });
 
   describe('initialization', () => {
-    it('should be created', () => {
-      expect(service).toBeTruthy();
-    });
-
     it('should register event listeners on visualViewport', () => {
       expect(mockVisualViewport.addEventListener).toHaveBeenCalledWith(
         'resize',

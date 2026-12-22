@@ -87,11 +87,6 @@ describe('ElementRefPopupComponent', () => {
   });
 
   describe('Component Initialization', () => {
-    it('should create the component', () => {
-      fixture.detectChanges();
-      expect(component).toBeTruthy();
-    });
-
     it('should position popup at provided coordinates', () => {
       fixture.componentRef.setInput('position', { x: 150, y: 300 });
       fixture.detectChanges();
@@ -178,17 +173,6 @@ describe('ElementRefPopupComponent', () => {
       );
     });
 
-    it('should display element icons in results', () => {
-      mockElementRefService.searchElements.mockReturnValue(mockResults);
-      fixture.detectChanges();
-
-      component.query.set('char');
-      fixture.detectChanges();
-
-      const icons = fixture.nativeElement.querySelectorAll('.result-icon');
-      expect(icons).toHaveLength(3);
-    });
-
     it('should display element paths in results', () => {
       mockElementRefService.searchElements.mockReturnValue(mockResults);
       fixture.detectChanges();
@@ -223,16 +207,6 @@ describe('ElementRefPopupComponent', () => {
       const paths = fixture.nativeElement.querySelectorAll('.result-path');
       expect(paths).toHaveLength(0);
     });
-
-    it('should format element types', () => {
-      mockElementRefService.searchElements.mockReturnValue(mockResults);
-      fixture.detectChanges();
-
-      component.query.set('test');
-      fixture.detectChanges();
-
-      expect(mockElementRefService.formatElementType).toHaveBeenCalled();
-    });
   });
 
   describe('Keyboard Navigation', () => {
@@ -241,10 +215,6 @@ describe('ElementRefPopupComponent', () => {
       fixture.detectChanges();
       component.query.set('test');
       fixture.detectChanges();
-    });
-
-    it('should select first result by default', () => {
-      expect(component.selectedIndex()).toBe(0);
     });
 
     it('should navigate down with ArrowDown key', () => {
@@ -462,17 +432,6 @@ describe('ElementRefPopupComponent', () => {
     });
   });
 
-  describe('selectResult method', () => {
-    it('should emit selected event with result', () => {
-      fixture.detectChanges();
-      const selectedSpy = vi.spyOn(component.selected, 'emit');
-
-      component.selectResult(mockResults[0]);
-
-      expect(selectedSpy).toHaveBeenCalledWith(mockResults[0]);
-    });
-  });
-
   describe('formatType method', () => {
     beforeEach(() => {
       fixture.detectChanges();
@@ -486,40 +445,6 @@ describe('ElementRefPopupComponent', () => {
         ElementType.Item
       );
       expect(result).toBe('item');
-    });
-
-    it('should format folder type', () => {
-      mockElementRefService.formatElementType.mockReturnValue('folder');
-      const result = component.formatType(ElementType.Folder);
-
-      expect(mockElementRefService.formatElementType).toHaveBeenCalledWith(
-        ElementType.Folder
-      );
-      expect(result).toBe('folder');
-    });
-  });
-
-  describe('ngOnDestroy', () => {
-    it('should complete without error', () => {
-      fixture.detectChanges();
-      expect(() => {
-        component.ngOnDestroy();
-      }).not.toThrow();
-    });
-  });
-
-  describe('Keyboard hints display', () => {
-    it('should display keyboard navigation hints', () => {
-      fixture.detectChanges();
-
-      const hints = fixture.nativeElement.querySelector('.popup-hints');
-      expect(hints).toBeTruthy();
-      expect(hints.textContent).toContain('↑↓');
-      expect(hints.textContent).toContain('Navigate');
-      expect(hints.textContent).toContain('Enter');
-      expect(hints.textContent).toContain('Select');
-      expect(hints.textContent).toContain('Esc');
-      expect(hints.textContent).toContain('Cancel');
     });
   });
 

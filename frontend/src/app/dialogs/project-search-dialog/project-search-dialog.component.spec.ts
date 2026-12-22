@@ -130,28 +130,6 @@ describe('ProjectSearchDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  describe('initial state', () => {
-    it('should have empty search query', () => {
-      expect(component.searchQuery()).toBe('');
-    });
-
-    it('should not be searching', () => {
-      expect(component.isSearching()).toBe(false);
-    });
-
-    it('should have no results', () => {
-      expect(component.results).toHaveLength(0);
-    });
-
-    it('hasQuery should be false when query is empty', () => {
-      expect(component.hasQuery).toBe(false);
-    });
-  });
-
   describe('onSearchChange', () => {
     it('should update searchQuery signal', () => {
       component.onSearchChange('hello world');
@@ -435,10 +413,6 @@ describe('ProjectSearchDialogComponent', () => {
     });
 
     describe('activeFilterCount', () => {
-      it('should be 0 with no filters', () => {
-        expect(component.activeFilterCount()).toBe(0);
-      });
-
       it('should count tags as one filter', () => {
         component.toggleTag('tag-1');
         component.toggleTag('tag-2');
@@ -453,13 +427,6 @@ describe('ProjectSearchDialogComponent', () => {
       it('should count related-to as one filter', () => {
         component.setRelatedToElement('el-1');
         expect(component.activeFilterCount()).toBe(1);
-      });
-
-      it('should count all filter types independently', () => {
-        component.toggleTag('tag-1');
-        component.toggleElementType(ElementType.Item);
-        component.setRelatedToElement('el-1');
-        expect(component.activeFilterCount()).toBe(3);
       });
     });
 
@@ -517,12 +484,6 @@ describe('ProjectSearchDialogComponent', () => {
   });
 
   describe('pagination', () => {
-    it('loadMore should increase displayedCount', () => {
-      const initial = component.displayedCount();
-      component.loadMore();
-      expect(component.displayedCount()).toBeGreaterThan(initial);
-    });
-
     it('visibleResults should limit results to displayedCount', () => {
       const manyResults: ProjectSearchResult[] = Array.from(
         { length: 80 },

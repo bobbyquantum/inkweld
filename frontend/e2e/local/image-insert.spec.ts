@@ -2,10 +2,8 @@
  * Image Insert Feature Tests - Local Mode
  *
  * Tests that verify image insertion functionality works correctly,
- * including the toolbar button, paste functionality, and keyboard shortcut.
- *
- * Consolidated from 8 individual tests (one skipped) into 3 grouped tests
- * using `test.step()`. Document creation is shared per group.
+ * including the toolbar button, keyboard shortcut, upload and crop. (Pasting
+ * is not covered: Playwright cannot put an image on the clipboard here.)
  */
 import { type Page } from '@playwright/test';
 
@@ -71,16 +69,12 @@ function dataUrlToBuffer(dataUrl: string): Buffer {
 }
 
 test.describe('Image Insert', () => {
-  test('dialog UX: toolbar button, dialog open/cancel, keyboard shortcut', async ({
+  test('open and cancel the dialog, upload, crop, insert, resize handles, reload', async ({
     localPageWithProject: page,
   }) => {
-    await createDocumentAndFocus(page, 'Image Dialog UX Test');
+    await createDocumentAndFocus(page, 'Image Insert Test');
 
     const imageButton = page.getByTestId('toolbar-image');
-
-    await test.step('image button is visible in the editor toolbar', async () => {
-      await expect(imageButton).toBeVisible();
-    });
 
     await test.step('clicking the toolbar button opens the Insert Image dialog', async () => {
       await imageButton.click();
@@ -108,20 +102,11 @@ test.describe('Image Insert', () => {
         page.getByRole('heading', { name: 'Insert Image' })
       ).toBeVisible();
     });
-  });
-
-  test('upload + crop flow: shows cropper, Back returns to main, Insert places image, persists after reload', async ({
-    localPageWithProject: page,
-  }) => {
-    await createDocumentAndFocus(page, 'Image Persist Test');
 
     const fileInput = page.getByTestId('insert-image-file-input');
     const insertButton = page.getByTestId('insert-image-apply');
 
     await test.step('uploading a file shows the cropper view', async () => {
-      await page.getByTestId('toolbar-image').click();
-      await expect(page.getByRole('dialog')).toBeVisible();
-
       const buffer = dataUrlToBuffer(
         await createTestImageDataUrl(page, 'blue', 300, 200)
       );
@@ -195,19 +180,6 @@ test.describe('Image Insert', () => {
       await page.reload();
       await page.waitForLoadState('domcontentloaded');
 
-      // Navigate back into the project if reload landed us on the home page.
-      if (!page.url().includes('test-project')) {
-        await openProjectFromGrid(page);
-        await expect(page.getByTestId('project-tree')).toBeVisible();
-      }
-
-      const docTreeItem = page
-        .locator('[data-testid="tree-item"]')
-        .filter({ hasText: 'Image Persist Test' });
-      if (await docTreeItem.isVisible()) {
-        await docTreeItem.click();
-      }
-
       await expect(page.locator('ngx-editor')).toBeVisible();
 
       const reloadedImage = page.locator(
@@ -215,29 +187,5 @@ test.describe('Image Insert', () => {
       );
       await expect(reloadedImage.first()).toBeVisible();
     });
-  });
-
-  // Clipboard API paste tests are skipped due to browser permission restrictions
-  // in Playwright. The image paste functionality is tested manually.
-  test.skip('clipboard paste inserts an image', async ({
-    localPageWithProject: page,
-  }) => {
-    await createDocumentAndFocus(page, 'Image Paste Test');
-
-    const dataUrl = await createTestImageDataUrl(page, 'purple', 100, 100);
-
-    await page.evaluate(async (imageDataUrl: string) => {
-      const response = await fetch(imageDataUrl);
-      const blob = await response.blob();
-      const clipboardItem = new ClipboardItem({ [blob.type]: blob });
-      await navigator.clipboard.write([clipboardItem]);
-    }, dataUrl);
-
-    const editor = page.locator('ngx-editor .ProseMirror');
-    await editor.click();
-    await expect(editor).toBeFocused();
-    await page.keyboard.press('Control+KeyV');
-
-    await expect(page.locator('ngx-editor .ProseMirror img')).toBeVisible();
   });
 });

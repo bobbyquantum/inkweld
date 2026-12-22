@@ -99,19 +99,6 @@ describe('FindPlugin', () => {
     }
   });
 
-  describe('createFindPlugin', () => {
-    it('should create a plugin with initial empty state', () => {
-      const view = createEditorWithText('Hello world');
-      const state = getFindState(view);
-
-      expect(state).toBeDefined();
-      expect(state?.query).toBe('');
-      expect(state?.matches).toEqual([]);
-      expect(state?.currentMatchIndex).toBe(-1);
-      expect(state?.caseSensitive).toBe(false);
-    });
-  });
-
   describe('dispatchSearch', () => {
     it('should find matches in the document', () => {
       const view = createEditorWithText('Hello world, hello everyone');
@@ -326,19 +313,6 @@ describe('FindPlugin', () => {
   });
 
   describe('decorations', () => {
-    it('should create decorations for matches', () => {
-      const view = createEditorWithText('test test');
-      dispatchSearch(view, 'test');
-
-      const state = getFindState(view);
-      expect(state?.decorations).toBeDefined();
-
-      // Check that decorations exist by verifying the decoration set is not empty
-      const decos = state?.decorations.find();
-      expect(decos).toBeDefined();
-      expect(decos?.length).toBe(2);
-    });
-
     it('should have different class for current match', () => {
       const view = createEditorWithText('test test');
       dispatchSearch(view, 'test');
@@ -353,6 +327,12 @@ describe('FindPlugin', () => {
       // First match at currentMatchIndex (0) should be current, second should not
       // Verify by checking that currentMatchIndex is 0
       expect(state?.currentMatchIndex).toBe(0);
+
+      expect(
+        [...view.dom.querySelectorAll('.find-match')].map(el =>
+          el.classList.contains('find-match-current')
+        )
+      ).toEqual([true, false]);
 
       // The decoration positions should match the matches array
       const firstDeco = decos?.[0];

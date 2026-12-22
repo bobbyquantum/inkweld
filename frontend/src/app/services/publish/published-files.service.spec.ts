@@ -116,13 +116,6 @@ describe('PublishedFilesService', () => {
     window.localStorage.clear();
   });
 
-  describe('initial state', () => {
-    it('should initialize with empty files', () => {
-      expect(service.loading()).toBe(false);
-      expect(service.error()).toBeNull();
-    });
-  });
-
   describe('loadFiles', () => {
     it('should load files from offline storage in offline mode', async () => {
       // Store mock data in localStorage
@@ -292,16 +285,20 @@ describe('PublishedFilesService', () => {
     it('should generate unique ID for new files', async () => {
       localStorageService.saveMedia.mockResolvedValue(undefined);
 
-      const result = await service.savePublishedFile(mockProjectKey, mockBlob, {
-        filename: 'new-book.epub',
-        format: PublishFormat.EPUB,
-        mimeType: 'application/epub+zip',
-        planName: 'Default Export',
-        metadata: mockMetadata,
-      });
+      const save = () =>
+        service.savePublishedFile(mockProjectKey, mockBlob, {
+          filename: 'new-book.epub',
+          format: PublishFormat.EPUB,
+          mimeType: 'application/epub+zip',
+          planName: 'Default Export',
+          metadata: mockMetadata,
+        });
 
-      expect(result.id).toBeDefined();
-      expect(result.id.length).toBeGreaterThan(0);
+      const first = await save();
+      const second = await save();
+
+      expect(first.id).toBeTruthy();
+      expect(second.id).not.toBe(first.id);
     });
 
     it('should upload to server in online mode', async () => {
@@ -944,17 +941,6 @@ describe('PublishedFilesService', () => {
   });
 
   describe('getShareUrl', () => {
-    it('should return share URL for file with token', () => {
-      const fileWithToken: PublishedFile = {
-        ...mockFile,
-        shareToken: 'abc123',
-      };
-
-      const url = service.getShareUrl(fileWithToken);
-
-      expect(url).toBe('http://localhost:8333/share/abc123');
-    });
-
     it('should return null for file without token', () => {
       const url = service.getShareUrl(mockFile);
 

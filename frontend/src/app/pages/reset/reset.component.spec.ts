@@ -62,10 +62,6 @@ describe('ResetComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should display warning message', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.textContent).toContain(
@@ -194,12 +190,13 @@ describe('ResetComponent', () => {
         Document.prototype,
         'cookie'
       );
-      let cookieStore = 'session=abc123; token=xyz789';
+      const cookieStore = 'session=abc123; token=xyz789';
+      const written: string[] = [];
 
       Object.defineProperty(document, 'cookie', {
         get: () => cookieStore,
-        set: val => {
-          cookieStore = val;
+        set: (val: string) => {
+          written.push(val);
         },
         configurable: true,
       });
@@ -211,6 +208,11 @@ describe('ResetComponent', () => {
         Object.defineProperty(document, 'cookie', originalCookie);
       }
 
+      for (const name of ['session', 'token']) {
+        expect(written).toContain(
+          `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/`
+        );
+      }
       expect(router.navigate).toHaveBeenCalledWith(['/setup']);
     });
   });

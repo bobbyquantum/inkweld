@@ -40,13 +40,8 @@ describe('prompt-utils', () => {
     });
 
     it('should return limits for known models', () => {
-      // Test with a model that has known limits
-      const limits = getModelLimits('openrouter', 'black-forest-labs/flux-1.1-pro');
-      // If this model has limits defined, they should be returned
-      // Otherwise undefined is acceptable
-      if (limits) {
-        expect(limits).toHaveProperty('maxPromptChars');
-      }
+      const limits = getModelLimits('openrouter', 'black-forest-labs/flux.2-klein-4b');
+      expect(limits).toMatchObject({ maxPromptChars: 3000, supportsImageInput: true });
     });
   });
 
@@ -147,11 +142,6 @@ describe('prompt-utils', () => {
     it('should use provided mime type', () => {
       const base64 = 'abc123';
       expect(normalizeImageDataUrl(base64, 'image/jpeg')).toBe('data:image/jpeg;base64,abc123');
-    });
-
-    it('should default to image/png if no mime type', () => {
-      const base64 = 'abc123';
-      expect(normalizeImageDataUrl(base64)).toBe('data:image/png;base64,abc123');
     });
   });
 

@@ -110,10 +110,6 @@ describe('AuthInterceptor', () => {
     vi.restoreAllMocks();
   });
 
-  it('should be created', () => {
-    expect(interceptor).toBeTruthy();
-  });
-
   describe('attaching the session token', () => {
     it('adds it to absolute URLs on the active server', () => {
       signInTo('https://api.example.com');

@@ -6,6 +6,7 @@ import {
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { TagEditDialogComponent } from '@dialogs/tag-edit-dialog/tag-edit-dialog.component';
 import { type TagDefinition, type TagIndexEntry } from '@models/tag.model';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { ProjectSearchService } from '@services/core/project-search.service';
@@ -120,28 +121,6 @@ describe('TagsTabComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  describe('initialization', () => {
-    it('should have tags signal', () => {
-      expect(component.tags).toBeDefined();
-    });
-
-    it('should have empty search query by default', () => {
-      expect(component.searchQuery()).toBe('');
-    });
-
-    it('should have isLoading false by default', () => {
-      expect(component.isLoading()).toBe(false);
-    });
-
-    it('should have error null by default', () => {
-      expect(component.error()).toBeNull();
-    });
-  });
-
   describe('hasTags computed', () => {
     it('should return true when tags exist', () => {
       component.tags.set([
@@ -231,6 +210,7 @@ describe('TagsTabComponent', () => {
         'Dismiss',
         { duration: 3000 }
       );
+      expect(mockProjectSearch.open).not.toHaveBeenCalled();
     });
 
     it('should open project search with the tag pre-selected', () => {
@@ -265,29 +245,23 @@ describe('TagsTabComponent', () => {
         { duration: 3000 }
       );
     });
-
-    it('should not open project search when tag has no elements', () => {
-      component.viewTaggedElements({
-        id: 'tag-1',
-        name: 'Empty',
-        icon: 'star',
-        color: '#FFF',
-        count: 0,
-        elementIds: [],
-      });
-      expect(mockProjectSearch.open).not.toHaveBeenCalled();
-    });
   });
 
   describe('loadTags', () => {
-    it('should set isLoading true then false', () => {
+    it('should load the tags sorted by name', () => {
+      component.tags.set([]);
       component.loadTags();
-      expect(component.isLoading()).toBe(false); // Already finished in sync mode
+      expect(component.tags().map(t => t.name)).toEqual([
+        'Complete',
+        'Protagonist',
+      ]);
     });
 
-    it('should not throw when project is null', () => {
+    it('should not load tags when project is null', () => {
       (mockProjectState.project as ReturnType<typeof signal>).set(null);
-      expect(() => component.loadTags()).not.toThrow();
+      component.tags.set([]);
+      component.loadTags();
+      expect(component.tags()).toEqual([]);
     });
   });
 
@@ -316,11 +290,6 @@ describe('TagsTabComponent', () => {
   });
 
   describe('createTag', () => {
-    it('should open tag edit dialog', async () => {
-      await component.createTag();
-      expect(mockDialog.open).toHaveBeenCalled();
-    });
-
     it('should create tag on successful dialog', async () => {
       await component.createTag();
       expect(mockTagService.createCustomTag).toHaveBeenCalled();
@@ -351,7 +320,16 @@ describe('TagsTabComponent', () => {
         elementIds: [],
       };
       await component.editTag(tag);
-      expect(mockDialog.open).toHaveBeenCalled();
+      expect(mockDialog.open).toHaveBeenCalledWith(
+        TagEditDialogComponent,
+        expect.objectContaining({
+          data: {
+            isNew: false,
+            otherNames: ['Complete', 'Protagonist'],
+            tag: expect.objectContaining({ id: '1', name: 'Test' }),
+          },
+        })
+      );
     });
 
     it('should update tag on successful dialog', async () => {
@@ -369,19 +347,6 @@ describe('TagsTabComponent', () => {
   });
 
   describe('deleteTag', () => {
-    it('should show confirmation dialog', async () => {
-      const tag = {
-        id: '1',
-        name: 'Test',
-        icon: 'star',
-        color: '#FFF',
-        count: 0,
-        elementIds: [],
-      };
-      await component.deleteTag(tag);
-      expect(mockDialogGateway.openConfirmationDialog).toHaveBeenCalled();
-    });
-
     it('should delete tag when confirmed', async () => {
       const tag = {
         id: '1',

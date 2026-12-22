@@ -4,11 +4,7 @@
  * Tests that verify the quick file open functionality (Cmd/Ctrl + P)
  * works correctly for fast navigation within projects.
  *
- * Consolidated from 9 individual tests into 3 grouped tests using
- * `test.step()`. The first group exercises dialog lifecycle on an
- * empty project; the second seeds a few documents and exercises
- * search/filter; the third reuses the seeded documents to exercise
- * result navigation and selection.
+ * One test, so the project and its documents are only created once.
  */
 import { type Page } from '@playwright/test';
 
@@ -40,7 +36,7 @@ async function createDocument(page: Page, name: string): Promise<void> {
 }
 
 test.describe('Quick Open', () => {
-  test('dialog lifecycle: open shortcut, Escape, recent files, clear button', async ({
+  test('open, clear and close; search, no match; arrow keys, Enter and click', async ({
     localPageWithProject: page,
   }) => {
     await openProject(page);
@@ -52,10 +48,6 @@ test.describe('Quick Open', () => {
       await pressShortcut(page, 'p');
       await expect(dialog).toBeVisible();
       await expect(search).toBeFocused();
-    });
-
-    await test.step('results container is visible (recent files area)', async () => {
-      await expect(page.getByTestId('quick-open-results')).toBeVisible();
     });
 
     await test.step('clear button clears the search input', async () => {
@@ -70,49 +62,23 @@ test.describe('Quick Open', () => {
       await page.keyboard.press('Escape');
       await expect(dialog).not.toBeVisible();
     });
-  });
 
-  test('search filters results and shows empty state when no match', async ({
-    localPageWithProject: page,
-  }) => {
-    await openProject(page);
-
-    // Seed a document we can search for.
-    await createDocument(page, 'Searchable Document');
-
-    const dialog = page.getByTestId('quick-open-dialog');
-    const search = page.getByTestId('quick-open-search');
-    const results = page.getByTestId('quick-open-results');
-
-    await test.step('filters results to matching documents as user types', async () => {
-      await pressShortcut(page, 'p');
-      await expect(dialog).toBeVisible();
-
-      await search.fill('Search');
-      await expect(results).toContainText('Searchable');
-    });
-
-    await test.step('shows "No files match" empty state for non-matching query', async () => {
-      await search.fill('xyznonexistent123');
-      await expect(results).toContainText('No files match');
-    });
-  });
-
-  test('navigation and selection: arrow keys, Enter, click', async ({
-    localPageWithProject: page,
-  }) => {
-    await openProject(page);
-
-    // Seed two documents we can navigate between.
     await createDocument(page, 'Alpha Doc');
     await createDocument(page, 'Beta Doc');
+    await page.getByTestId('toolbar-home-button').click();
+    await expect(page).not.toHaveURL(/\/document\//);
 
-    const dialog = page.getByTestId('quick-open-dialog');
-    const search = page.getByTestId('quick-open-search');
-
-    await test.step('ArrowDown / ArrowUp move selection between results', async () => {
+    await test.step('typing filters the results; ArrowDown / ArrowUp move the selection', async () => {
       await pressShortcut(page, 'p');
       await expect(dialog).toBeVisible();
+
+      await search.fill('xyznonexistent123');
+      const results = page.getByTestId('quick-open-results');
+      await expect(results).toContainText('No files match');
+
+      await search.fill('Alph');
+      await expect(results).toContainText('Alpha Doc');
+      await expect(results).not.toContainText('Beta Doc');
 
       await search.fill('Doc');
       const firstResult = page.getByTestId('quick-open-result-0');
@@ -131,6 +97,7 @@ test.describe('Quick Open', () => {
       // on sort). Pressing Enter should close the dialog and navigate.
       await page.keyboard.press('Enter');
       await expect(dialog).not.toBeVisible();
+      await expect(page).toHaveURL(/\/document\//);
     });
 
     await test.step('clicking a result opens it and closes the dialog', async () => {
@@ -144,6 +111,7 @@ test.describe('Quick Open', () => {
 
       await page.getByTestId('quick-open-result-0').click();
       await expect(dialog).not.toBeVisible();
+      await expect(page).toHaveURL(/\/document\//);
     });
   });
 });

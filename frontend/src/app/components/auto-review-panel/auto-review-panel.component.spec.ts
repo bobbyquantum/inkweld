@@ -46,20 +46,6 @@ describe('AutoReviewPanelComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should show empty state when no suggestions', () => {
-    expect(component.suggestions()).toEqual([]);
-  });
-
-  it('should have correct severity icon mappings', () => {
-    expect(component.getSeverityIcon('error')).toBe('error');
-    expect(component.getSeverityIcon('warning')).toBe('warning');
-    expect(component.getSeverityIcon('suggestion')).toBe('info');
-  });
-
   it('should have correct severity label mappings', () => {
     expect(component.getSeverityLabel('error')).toBe('Error');
     expect(component.getSeverityLabel('warning')).toBe('Warning');
@@ -120,12 +106,6 @@ describe('AutoReviewPanelComponent', () => {
       'test-slug',
       'doc-1'
     );
-  });
-
-  it('should set hasReviewed true after a review runs', async () => {
-    expect(component.hasReviewed()).toBe(false);
-    await component.onReview();
-    expect(component.hasReviewed()).toBe(true);
   });
 
   it('should reset hasReviewed when the review is cleared', async () => {

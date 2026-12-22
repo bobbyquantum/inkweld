@@ -33,11 +33,6 @@ describe('StorageService', () => {
     indexedDB = new IDBFactory();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-    expect(service.isAvailable()).toBe(true);
-  });
-
   it('should initialize database with stores', async () => {
     const db = await service.initializeDatabase({
       dbName: TEST_DB,
@@ -146,12 +141,12 @@ describe('StorageService', () => {
         stores: { testStore: null },
       };
 
-      await service.initializeDatabase(config);
+      const closed = await service.initializeDatabase(config);
       service.closeDatabase(TEST_DB);
 
       // Reinitialize should create a new connection
       const db = await service.initializeDatabase(config);
-      expect(db).toBeTruthy();
+      expect(db).not.toBe(closed);
     });
 
     it('should handle closing non-existent database', () => {

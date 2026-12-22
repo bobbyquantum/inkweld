@@ -117,20 +117,6 @@ describe('ImportProjectDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  describe('initialization', () => {
-    it('should create', () => {
-      expect(component).toBeTruthy();
-    });
-
-    it('should start at file-select step', () => {
-      expect(component.step()).toBe('file-select');
-    });
-
-    it('should initialize slug form field', () => {
-      expect(component.form.slug).toBeDefined();
-    });
-  });
-
   describe('drag and drop', () => {
     it('should set isDragOver on dragover', () => {
       const event = {
@@ -198,30 +184,6 @@ describe('ImportProjectDialogComponent', () => {
 
       await vi.waitFor(() => {
         expect(component.parseError()).toContain('ZIP');
-      });
-    });
-
-    it('should transition to configure step after successful parse', async () => {
-      const file = new File(['test'], 'test.zip', { type: 'application/zip' });
-      const input = { files: [file] } as unknown as HTMLInputElement;
-      const event = { target: input } as unknown as Event;
-
-      component.onFileSelected(event);
-
-      await vi.waitFor(() => {
-        expect(component.step()).toBe('configure');
-      });
-    });
-
-    it('should set archive preview data after successful parse', async () => {
-      const file = new File(['test'], 'test.zip', { type: 'application/zip' });
-      const input = { files: [file] } as unknown as HTMLInputElement;
-      const event = { target: input } as unknown as Event;
-
-      component.onFileSelected(event);
-
-      await vi.waitFor(() => {
-        expect(component.archivePreview()).toEqual(mockPreview);
       });
     });
 

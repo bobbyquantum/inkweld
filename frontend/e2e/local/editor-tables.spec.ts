@@ -49,16 +49,12 @@ async function insertTable(page: Page): Promise<void> {
 }
 
 test.describe('Editor Tables', () => {
-  test('insert: toolbar menu creates a 3x3 table with a header row', async ({
+  test('insert, edit, reload, row and column commands, delete', async ({
     localPageWithProject: page,
   }) => {
-    await createDocumentAndFocus(page, 'Table Insert Test');
+    await createDocumentAndFocus(page, 'Table Test');
 
     const editor = page.locator('ngx-editor .ProseMirror');
-
-    await test.step('table button is visible in the editor toolbar', async () => {
-      await expect(page.getByTestId('toolbar-table')).toBeVisible();
-    });
 
     await test.step('row and column commands are disabled outside a table', async () => {
       await openTableMenu(page);
@@ -92,15 +88,6 @@ test.describe('Editor Tables', () => {
       await expect(page.getByTestId('table-delete')).toBeEnabled();
       await page.keyboard.press('Escape');
     });
-  });
-
-  test('edit: typing, Tab navigation, and row/column commands', async ({
-    localPageWithProject: page,
-  }) => {
-    await createDocumentAndFocus(page, 'Table Edit Test');
-
-    const editor = page.locator('ngx-editor .ProseMirror');
-    await insertTable(page);
 
     await test.step('typing into a cell keeps the text in that cell', async () => {
       await editor.locator('table th').first().click();
@@ -112,6 +99,25 @@ test.describe('Editor Tables', () => {
       await page.keyboard.press('Tab');
       await page.keyboard.type('Age');
       await expect(editor.locator('table th').nth(1)).toHaveText('Age');
+    });
+
+    await test.step('table and cell content are still there after reload', async () => {
+      await editor.locator('table td').first().click();
+      await page.keyboard.type('Alice');
+      await expect(editor.locator('table td').first()).toHaveText('Alice');
+
+      await page.reload();
+      await expect(editor.locator('table')).toBeVisible();
+
+      // Shape is preserved: 3 rows, header row intact.
+      await expect(editor.locator('table tr')).toHaveCount(3);
+      await expect(editor.locator('table th')).toHaveCount(3);
+      await expect(editor.locator('table td')).toHaveCount(6);
+
+      // ...and so is the text, including the empty cells around it.
+      await expect(editor.locator('table th').first()).toHaveText('Name');
+      await expect(editor.locator('table th').nth(1)).toHaveText('Age');
+      await expect(editor.locator('table td').first()).toHaveText('Alice');
     });
 
     await test.step('adding a row grows the table', async () => {
@@ -143,44 +149,6 @@ test.describe('Editor Tables', () => {
       await openTableMenu(page);
       await page.getByTestId('table-delete').click();
       await expect(editor.locator('table')).toHaveCount(0);
-    });
-  });
-
-  test('persistence: a table with content survives a reload', async ({
-    localPageWithProject: page,
-  }) => {
-    await createDocumentAndFocus(page, 'Table Persist Test');
-
-    const editor = page.locator('ngx-editor .ProseMirror');
-    await insertTable(page);
-
-    await test.step('fill the header and a body cell', async () => {
-      await editor.locator('table th').first().click();
-      await page.keyboard.type('Character');
-      await editor.locator('table td').first().click();
-      await page.keyboard.type('Alice');
-
-      await expect(editor.locator('table th').first()).toHaveText('Character');
-      await expect(editor.locator('table td').first()).toHaveText('Alice');
-    });
-
-    await test.step('table and cell content are still there after reload', async () => {
-      await page.reload();
-      await expect(page.locator('ngx-editor')).toBeVisible();
-
-      const reloaded = page.locator('ngx-editor .ProseMirror');
-      await expect(reloaded.locator('table')).toBeVisible();
-
-      // Shape is preserved: 3 rows, header row intact.
-      await expect(reloaded.locator('table tr')).toHaveCount(3);
-      await expect(reloaded.locator('table th')).toHaveCount(3);
-      await expect(reloaded.locator('table td')).toHaveCount(6);
-
-      // ...and so is the text, including the empty cells around it.
-      await expect(reloaded.locator('table th').first()).toHaveText(
-        'Character'
-      );
-      await expect(reloaded.locator('table td').first()).toHaveText('Alice');
     });
   });
 });

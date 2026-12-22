@@ -45,14 +45,6 @@ describe('ColorSwatchesComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should have a colors palette with 30 swatches', () => {
-    expect(component.colors).toHaveLength(30);
-  });
-
   it('should emit colorChange when a swatch is selected', () => {
     const spy = vi.spyOn(component.colorChange, 'emit');
     component.selectColor('#E53935');

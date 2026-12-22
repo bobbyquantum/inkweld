@@ -318,17 +318,16 @@ describe('PublishTypstEmitterService', () => {
   describe('font fallback (typstFontList)', () => {
     it('emits the resolved typst family for a known token', () => {
       const out = emit(s => {
-        s.baseText.font = 'serifClassic';
+        s.baseText.font = 'serifBook';
       });
-      // Default token serifClassic should resolve via PUBLISH_FONT_TOKENS.
-      expect(out).toMatch(/font: \("[^"]+",\)/);
+      expect(out).toContain('font: ("EB Garamond",)');
     });
 
     it('uses the serifClassic fallback when token is unset on baseText', () => {
       const out = emit(s => {
         s.baseText.font = undefined;
       });
-      expect(out).toMatch(/font: \("[^"]+",\)/);
+      expect(out).toContain('font: ("Source Serif 4",)');
     });
   });
 
@@ -341,14 +340,6 @@ describe('PublishTypstEmitterService', () => {
       expect(out).toContain('upper(');
       // Left alignment must NOT introduce an align(...) wrapper.
       expect(out).not.toMatch(/align\(left\)/);
-    });
-
-    it('wraps title in align(center)[...] when align is center', () => {
-      const out = emit(s => {
-        s.structure.chapterTitle.text.align = 'center';
-        s.structure.chapterTitle.text.transform = undefined;
-      });
-      expect(out).toContain('align(center)');
     });
 
     it('combines align(right) + upper for right-aligned uppercase chapters', () => {

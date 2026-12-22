@@ -38,10 +38,6 @@ describe('PresenceIndicatorComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should return correct initials for usernames', () => {
     expect(component.getInitials('Alice')).toBe('AL');
     expect(component.getInitials('Bob Smith')).toBe('BS');

@@ -431,11 +431,11 @@ describe('MediaSelectorDialogComponent', () => {
     });
 
     it('needsDownload returns false for local items', () => {
-      expect(component.needsDownload(mockMediaItems[0] as never)).toBe(false);
+      expect(component.needsDownload(mockMediaItems[0])).toBe(false);
     });
 
     it('isDownloading returns false for items not being downloaded', () => {
-      expect(component.isDownloading(mockMediaItems[0] as never)).toBe(false);
+      expect(component.isDownloading(mockMediaItems[0])).toBe(false);
     });
 
     it('downloadItem tracks downloading state and calls mediaSync', async () => {

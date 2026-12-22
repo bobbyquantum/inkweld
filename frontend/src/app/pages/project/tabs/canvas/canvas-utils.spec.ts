@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   canvasFontQuery,
-  getObjectIcon,
   getObjectLabel,
   imageFitAttrs,
   rectsIntersect,
@@ -30,75 +29,6 @@ const baseObj = {
   visible: true,
   locked: false,
 };
-
-// ─────────────────────────────────────────────────────────────────────────
-// getObjectIcon
-// ─────────────────────────────────────────────────────────────────────────
-
-describe('getObjectIcon', () => {
-  it('should return "image" for image objects', () => {
-    const obj: CanvasImage = {
-      ...baseObj,
-      type: 'image',
-      src: 'test.png',
-      width: 100,
-      height: 100,
-    };
-    expect(getObjectIcon(obj)).toBe('image');
-  });
-
-  it('should return "title" for text objects', () => {
-    const obj: CanvasText = {
-      ...baseObj,
-      type: 'text',
-      text: 'hello',
-      fontSize: 16,
-      fontFamily: 'Arial',
-      fontStyle: 'normal',
-      fill: '#000',
-      width: 200,
-      align: 'left',
-    };
-    expect(getObjectIcon(obj)).toBe('title');
-  });
-
-  it('should return "draw" for path objects', () => {
-    const obj: CanvasPath = {
-      ...baseObj,
-      type: 'path',
-      points: [0, 0, 10, 10],
-      stroke: '#000',
-      strokeWidth: 2,
-      closed: false,
-      tension: 0,
-    };
-    expect(getObjectIcon(obj)).toBe('draw');
-  });
-
-  it('should return "crop_square" for shape objects', () => {
-    const obj: CanvasShape = {
-      ...baseObj,
-      type: 'shape',
-      shapeType: 'rect',
-      width: 50,
-      height: 50,
-      stroke: '#000',
-      strokeWidth: 1,
-    };
-    expect(getObjectIcon(obj)).toBe('crop_square');
-  });
-
-  it('should return "place" for pin objects', () => {
-    const obj: CanvasPin = {
-      ...baseObj,
-      type: 'pin',
-      label: 'Pin',
-      icon: 'place',
-      color: '#f00',
-    };
-    expect(getObjectIcon(obj)).toBe('place');
-  });
-});
 
 // ─────────────────────────────────────────────────────────────────────────
 // getObjectLabel

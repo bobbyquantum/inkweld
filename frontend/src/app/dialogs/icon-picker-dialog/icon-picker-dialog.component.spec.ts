@@ -36,17 +36,8 @@ describe('IconPickerDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should seed the selection from the current icon', () => {
     expect(component['selected']()).toBe('person');
-  });
-
-  it('should update the selection when an icon is chosen', () => {
-    component['choose']('map');
-    expect(component['selected']()).toBe('map');
   });
 
   it('should close with the selected icon on confirm', () => {

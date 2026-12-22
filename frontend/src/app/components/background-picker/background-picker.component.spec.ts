@@ -4,7 +4,7 @@ import {
   signal,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { BackgroundService } from '@services/core/background.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -55,22 +55,11 @@ describe('BackgroundPickerComponent', () => {
     })
       // MatSnackBarModule provides MatSnackBar at component level, which would
       // out-rank a TestBed provider — drop the module and inject the mock there.
-      .overrideComponent(BackgroundPickerComponent, {
-        remove: { imports: [MatSnackBarModule] },
-        add: {
-          providers: [
-            { provide: MatSnackBar, useValue: { open: snackBarOpen } },
-          ],
-        },
-      })
+      .overrideProvider(MatSnackBar, { useValue: { open: snackBarOpen } })
       .compileComponents();
 
     fixture = TestBed.createComponent(BackgroundPickerComponent);
     component = fixture.componentInstance;
-  });
-
-  it('creates', () => {
-    expect(component).toBeTruthy();
   });
 
   it('renders nothing when personalisation is disabled', () => {

@@ -161,16 +161,6 @@ describe('RelationshipsTabComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should load relationship types on init', () => {
-    component.loadRelationshipTypes();
-
-    expect(component.relationshipTypes()).toHaveLength(2);
-  });
-
   it('should sort types by category then name', () => {
     component.loadRelationshipTypes();
 
@@ -181,12 +171,6 @@ describe('RelationshipsTabComponent', () => {
   });
 
   // ── createType ─────────────────────────────────────────────────────────────
-
-  it('should open the editor dialog when creating a type', async () => {
-    await component.createType();
-
-    expect(dialogMock.open).toHaveBeenCalled();
-  });
 
   it('should call addCustomType with dialog result on create', async () => {
     await component.createType();
@@ -525,13 +509,6 @@ describe('RelationshipsTabComponent', () => {
 
     component.searchQuery.set('family');
     expect(component.filteredTypes().map(t => t.id)).toEqual(['parent']);
-  });
-
-  it('should show error state', () => {
-    component.error.set('Test error');
-    fixture.detectChanges();
-
-    expect(component.error()).toBe('Test error');
   });
 
   it('should refresh the list', () => {

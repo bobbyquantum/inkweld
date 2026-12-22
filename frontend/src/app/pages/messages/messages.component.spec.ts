@@ -44,10 +44,6 @@ describe('MessagesComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should load messages on init', async () => {
     fixture.detectChanges();
     await fixture.whenStable();
@@ -156,11 +152,5 @@ describe('MessagesComponent', () => {
     mockAnnouncementService.hasUnread.set(true);
 
     expect(component.hasUnread).toBe(true);
-  });
-
-  it('should return false for hasUnread when no unread announcements', () => {
-    mockAnnouncementService.hasUnread.set(false);
-
-    expect(component.hasUnread).toBe(false);
   });
 });

@@ -7,6 +7,7 @@ import {
 } from '@services/core/project-cover-open.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   computeCoverOpenGeometry,
@@ -186,6 +187,9 @@ describe('ProjectCoverOpenComponent', () => {
 
     fixture = TestBed.createComponent(ProjectCoverOpenComponent);
     fixture.detectChanges();
+
+    // The overlay waits for frames and timers; don't wait for real.
+    skipTimerWaits();
   });
 
   afterEach(() => {

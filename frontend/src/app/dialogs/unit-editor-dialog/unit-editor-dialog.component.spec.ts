@@ -47,11 +47,6 @@ describe('UnitEditorDialogComponent', () => {
     TestBed.resetTestingModule();
   });
 
-  it('renders without errors', async () => {
-    const { fixture } = await createComponent();
-    expect(fixture.nativeElement).toBeTruthy();
-  });
-
   it('shows subdivision field for non-top unit', async () => {
     const { fixture } = await createComponent();
     const sub = fixture.nativeElement.querySelector(
@@ -123,14 +118,6 @@ describe('UnitEditorDialogComponent', () => {
   });
 
   describe('onSave()', () => {
-    it('closes the dialog with the unit on save', async () => {
-      const { component, closeSpy } = await createComponent();
-      (component as unknown as { onSave: () => void }).onSave();
-      expect(closeSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'save' })
-      );
-    });
-
     it('does not close when canSave() is false', async () => {
       const data = makeData({ seed: makeSeed({ name: '' }) });
       const { component, closeSpy } = await createComponent(data);

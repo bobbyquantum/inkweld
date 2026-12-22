@@ -67,8 +67,8 @@ describe('UnifiedProjectService', () => {
     const errorSignal = signal(null);
 
     const localProjectsSignal = signal([mockOfflineProject]);
-    const offlineIsLoadingSignal = signal(false);
-    const offlineInitializedSignal = signal(true);
+    const offlineIsLoadingSignal = signal(true);
+    const offlineInitializedSignal = signal(false);
 
     setupService = {
       getMode: vi.fn().mockReturnValue('server'),
@@ -190,10 +190,6 @@ describe('UnifiedProjectService', () => {
     service = TestBed.inject(UnifiedProjectService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('server mode', () => {
     beforeEach(() => {
       setupService.getMode.mockReturnValue('server');
@@ -309,19 +305,15 @@ describe('UnifiedProjectService', () => {
     });
 
     it('should return offline isLoading', () => {
-      expect(service.isLoading()).toBe(false);
+      expect(service.isLoading()).toBe(true);
     });
 
     it('should return offline initialized', () => {
-      expect(service.initialized()).toBe(true);
+      expect(service.initialized()).toBe(false);
     });
 
     it('should return undefined error in offline mode', () => {
       expect(service.error()).toBeUndefined();
-    });
-
-    it('should compute hasProjects correctly', () => {
-      expect(service.hasProjects()).toBe(true);
     });
 
     it('should load projects from offline service', async () => {
@@ -435,19 +427,6 @@ describe('UnifiedProjectService', () => {
     it('should return empty array when getting projects by username', () => {
       const projects = service.getProjectsByUsername('user');
       expect(projects).toEqual([]);
-    });
-  });
-
-  describe('getMode', () => {
-    it('should return current mode', () => {
-      setupService.getMode.mockReturnValue('server');
-      expect(service.getMode()).toBe('server');
-
-      setupService.getMode.mockReturnValue('local');
-      expect(service.getMode()).toBe('local');
-
-      setupService.getMode.mockReturnValue(null);
-      expect(service.getMode()).toBeNull();
     });
   });
 

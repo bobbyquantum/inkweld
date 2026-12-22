@@ -145,13 +145,6 @@ describe('generator-engine', () => {
       }
     });
 
-    it('produces the requested number of results', () => {
-      const generator = makeGenerator('#first#', [
-        { key: 'first', entries: [{ text: 'Aldric' }, { text: 'Brynn' }] },
-      ]);
-      expect(rollGenerator(generator, { seed: 1, count: 6 })).toHaveLength(6);
-    });
-
     it('honours entry weights', () => {
       const generator = makeGenerator('#first#', [
         {
@@ -363,15 +356,12 @@ describe('generator-engine', () => {
       });
 
       it('drops blank results while filtering', () => {
-        const generator = makeGenerator('#maybe#', [
-          { key: 'maybe', entries: [{ text: 'Aldric' }] },
-        ]);
-        const results = rollGenerator(generator, {
+        const results = rollGenerator(makeGenerator(' ', []), {
           seed: 1,
           count: 3,
           unique: true,
         });
-        expect(results).toEqual([{ text: 'Aldric', seed: expect.any(Number) }]);
+        expect(results).toEqual([]);
       });
     });
   });

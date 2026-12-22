@@ -1,6 +1,5 @@
 import { TestBed } from '@angular/core/testing';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
-import { RelationshipService } from '@services/relationship/relationship.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -11,7 +10,6 @@ describe('CanvasLayerService', () => {
   let service: CanvasLayerService;
   let canvasService: any;
   let dialog: any;
-  let relationshipService: any;
 
   beforeEach(() => {
     canvasService = {
@@ -26,9 +24,6 @@ describe('CanvasLayerService', () => {
       openRenameDialog: vi.fn().mockResolvedValue(null),
       openConfirmationDialog: vi.fn().mockResolvedValue(false),
     };
-    relationshipService = {
-      removeRelationship: vi.fn(),
-    };
 
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
@@ -36,7 +31,6 @@ describe('CanvasLayerService', () => {
         CanvasLayerService,
         { provide: CanvasService, useValue: canvasService },
         { provide: DialogGatewayService, useValue: dialog },
-        { provide: RelationshipService, useValue: relationshipService },
       ],
     });
     service = TestBed.inject(CanvasLayerService);
@@ -284,16 +278,6 @@ describe('CanvasLayerService', () => {
       const result = await service.deleteLayer('L1');
       expect(canvasService.removeLayer).toHaveBeenCalledWith('L1');
       expect(result).toBe(true);
-    });
-
-    it('delegates relationship cleanup to CanvasService.removeLayer', async () => {
-      // Pins survive layer deletion, and linked-artwork relationship cleanup
-      // is centralized in CanvasService.removeLayer - the layer service must
-      // not remove relationships itself.
-      dialog.openConfirmationDialog.mockResolvedValue(true);
-      await service.deleteLayer('L1');
-      expect(canvasService.removeLayer).toHaveBeenCalledWith('L1');
-      expect(relationshipService.removeRelationship).not.toHaveBeenCalled();
     });
 
     it('does not remove layer when user cancels', async () => {

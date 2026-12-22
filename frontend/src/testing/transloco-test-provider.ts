@@ -47,6 +47,27 @@ const enTranslations = {
   tutorial: tutorialEn,
 };
 
+/** `{ a: { b: 'x' } }` to `{ 'a.b': 'x' }`, the form Transloco stores. */
+function flattenKeys(
+  source: Record<string, unknown>,
+  prefix = '',
+  out: Record<string, string> = {}
+): Record<string, string> {
+  for (const [key, value] of Object.entries(source)) {
+    if (typeof value === 'object' && value !== null) {
+      flattenKeys(value as Record<string, unknown>, `${prefix}${key}.`, out);
+    } else {
+      out[`${prefix}${key}`] = value as string;
+    }
+  }
+  return out;
+}
+
+// Transloco would flatten the translations again for every TestBed that loads
+// them. Flatten them once here and tell it so (`flatten.aot`): thousands of
+// tests each build a TestBed.
+const flatEnTranslations = flattenKeys(enTranslations);
+
 export function translocoTestProvider() {
   return TranslocoTestingModule.forRoot({
     translocoConfig: {
@@ -60,11 +81,12 @@ export function translocoTestProvider() {
         useFallbackTranslation: true,
         allowEmpty: false,
       },
+      flatten: { aot: true },
       scopes: {
         autoPrefixKeys: false,
       },
     },
     preloadLangs: true,
-    langs: { en: enTranslations },
+    langs: { en: flatEnTranslations },
   });
 }

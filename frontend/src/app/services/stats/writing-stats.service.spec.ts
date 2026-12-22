@@ -43,10 +43,6 @@ describe('WritingStatsService', () => {
     httpController.verify();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('getProjectStats', () => {
     const mockResponse: ProjectStatsResponse = {
       projectId: 'p-1',

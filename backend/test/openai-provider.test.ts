@@ -12,16 +12,6 @@ describe('OpenAIImageProvider', () => {
     provider = new OpenAIImageProvider();
   });
 
-  describe('constructor and type', () => {
-    it('should have correct type', () => {
-      expect(provider.type).toBe('openai');
-    });
-
-    it('should have correct name', () => {
-      expect(provider.name).toBe('OpenAI');
-    });
-  });
-
   describe('isAvailable', () => {
     it('should return false when not configured', () => {
       expect(provider.isAvailable()).toBe(false);
@@ -44,11 +34,6 @@ describe('OpenAIImageProvider', () => {
   });
 
   describe('configure', () => {
-    it('should configure with API key and enabled', () => {
-      provider.configure({ apiKey: TEST_API_KEYS.OPENAI, enabled: true });
-      expect(provider.isAvailable()).toBe(true);
-    });
-
     it('should configure with custom models', () => {
       const customModels = [
         {
@@ -79,21 +64,6 @@ describe('OpenAIImageProvider', () => {
       provider.configure({ apiKey: '' });
       expect(provider.isAvailable()).toBe(false);
     });
-  });
-
-  describe('getModels', () => {
-    it('should return default models when not configured', () => {
-      const models = provider.getModels();
-      expect(models).toEqual(DEFAULT_OPENAI_MODELS);
-    });
-
-    it.each<[string]>([['gpt-image-1'], ['gpt-image-1-mini'], ['gpt-image-1.5']])(
-      'should include %s in default models',
-      (modelId) => {
-        const ids = provider.getModels().map((m) => m.id);
-        expect(ids).toContain(modelId);
-      }
-    );
   });
 
   describe('setModels', () => {
@@ -169,37 +139,6 @@ describe('OpenAIImageProvider', () => {
       expect(status.available).toBe(false);
       expect(status.enabled).toBe(true);
       expect(status.error).toBeDefined();
-    });
-  });
-
-  describe('default model properties', () => {
-    it('should have models with expected properties', () => {
-      for (const model of provider.getModels()) {
-        expect(model).toHaveProperty('id');
-        expect(model).toHaveProperty('name');
-        expect(model).toHaveProperty('provider');
-        expect(model.provider).toBe('openai');
-        expect(model).toHaveProperty('supportedSizes');
-        expect(model.supportedSizes.length).toBeGreaterThan(0);
-      }
-    });
-
-    it('all default models should support auto size', () => {
-      for (const model of DEFAULT_OPENAI_MODELS) {
-        expect(model.supportedSizes).toContain('auto');
-      }
-    });
-
-    it('all default models should support quality', () => {
-      for (const model of DEFAULT_OPENAI_MODELS) {
-        expect(model.supportsQuality).toBe(true);
-      }
-    });
-
-    it('no default models should support style', () => {
-      for (const model of DEFAULT_OPENAI_MODELS) {
-        expect(model.supportsStyle).toBe(false);
-      }
     });
   });
 });

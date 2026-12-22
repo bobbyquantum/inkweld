@@ -19,11 +19,7 @@ import { LoggerService } from '../core/logger.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
-import {
-  MarkdownGeneratorService,
-  MarkdownPhase,
-  type MarkdownProgress,
-} from './markdown-generator.service';
+import { MarkdownGeneratorService } from './markdown-generator.service';
 import { WorldbuildingPublishRendererService } from './worldbuilding-publish-renderer.service';
 
 describe('MarkdownGeneratorService', () => {
@@ -168,50 +164,12 @@ describe('MarkdownGeneratorService', () => {
     vi.unstubAllGlobals();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
-  describe('progress$', () => {
-    it('should emit initial idle state', () => {
-      let progress: MarkdownProgress | undefined;
-      service.progress$.subscribe(p => (progress = p));
-
-      expect(progress).toBeDefined();
-      expect(progress!.phase).toBe(MarkdownPhase.Idle);
-      expect(progress!.overallProgress).toBe(0);
-    });
-  });
-
-  describe('complete$', () => {
-    it('should be an observable', () => {
-      expect(service.complete$).toBeDefined();
-      expect(typeof service.complete$.subscribe).toBe('function');
-    });
-  });
-
   describe('generateMarkdown', () => {
-    it('should generate markdown with empty plan', async () => {
-      const result = await service.generateMarkdown(mockPlan);
-
-      expect(result).toBeDefined();
-      expect(result.success).toBe(true);
-      expect(result.warnings).toBeDefined();
-    });
-
     it('should generate filename from title', async () => {
       const result = await service.generateMarkdown(mockPlan);
 
       expect(result.filename).toContain('test-book');
       expect(result.filename).toContain('.md');
-    });
-
-    it('should include stats in result', async () => {
-      const result = await service.generateMarkdown(mockPlan);
-
-      expect(result.stats).toBeDefined();
-      expect(result.stats!.wordCount).toBeGreaterThanOrEqual(0);
-      expect(result.stats!.generationTimeMs).toBeGreaterThanOrEqual(0);
     });
 
     it('should return blob file', async () => {
@@ -221,38 +179,26 @@ describe('MarkdownGeneratorService', () => {
       expect(result.file!.type).toContain('text/markdown');
     });
 
-    it('should handle plan with frontmatter', async () => {
-      const planWithFrontmatter: PublishPlan = {
+    it.each([
+      [
+        SeparatorStyle.PageBreak,
+        '<div style="page-break-after: always;"></div>',
+      ],
+      [SeparatorStyle.ChapterBreak, '---'],
+      [SeparatorStyle.SceneBreak, '* * *'],
+    ])('should render a %s separator', async (style, expected) => {
+      const empty = await service.generateMarkdown(mockPlan);
+      const result = await service.generateMarkdown({
         ...mockPlan,
-        items: [
-          {
-            id: 'front-1',
-            type: PublishPlanItemType.Frontmatter,
-            contentType: FrontmatterType.TitlePage,
-          },
-        ],
-      };
-
-      const result = await service.generateMarkdown(planWithFrontmatter);
+        items: [{ id: 'sep-1', type: PublishPlanItemType.Separator, style }],
+      });
 
       expect(result.success).toBe(true);
-    });
-
-    it('should handle plan with separator', async () => {
-      const planWithSeparator: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'sep-1',
-            type: PublishPlanItemType.Separator,
-            style: SeparatorStyle.SceneBreak,
-          },
-        ],
-      };
-
-      const result = await service.generateMarkdown(planWithSeparator);
-
-      expect(result.success).toBe(true);
+      // The YAML header is fenced with "---" too, so look only at the body.
+      const header = (await empty.file!.text()).trim();
+      const text = await result.file!.text();
+      expect(text.startsWith(header)).toBe(true);
+      expect(text.slice(header.length)).toContain(expected);
     });
 
     it('should handle errors gracefully', async () => {
@@ -264,30 +210,6 @@ describe('MarkdownGeneratorService', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toBeDefined();
-    });
-
-    it('should include TOC when enabled', async () => {
-      const planWithToc: PublishPlan = {
-        ...mockPlan,
-        options: { ...mockPlan.options, includeToc: true },
-        styles: createDefaultPublishStyles(),
-      };
-
-      const result = await service.generateMarkdown(planWithToc);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should skip TOC when disabled', async () => {
-      const planWithoutToc: PublishPlan = {
-        ...mockPlan,
-        options: { ...mockPlan.options, includeToc: false },
-        styles: createDefaultPublishStyles(),
-      };
-
-      const result = await service.generateMarkdown(planWithoutToc);
-
-      expect(result.success).toBe(true);
     });
 
     it('should process element with document content', async () => {
@@ -308,28 +230,6 @@ describe('MarkdownGeneratorService', () => {
 
       expect(result.success).toBe(true);
       expect(result.stats!.documentCount).toBe(1);
-    });
-
-    it('should handle Table of Contents item', async () => {
-      const planWithToc: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'toc-1',
-            type: PublishPlanItemType.TableOfContents,
-            title: 'Contents',
-            depth: 2,
-            includePageNumbers: false,
-          },
-        ],
-      };
-
-      const result = await service.generateMarkdown(planWithToc);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      // Real TOC is generated — check for the heading
-      expect(text).toContain('## Table of Contents');
     });
 
     it('should omit the Table of Contents item when includeToc is off', async () => {
@@ -480,44 +380,6 @@ describe('MarkdownGeneratorService', () => {
       expect(text).toContain('### Aria Voss');
     });
 
-    it('should handle chapter break separator', async () => {
-      const planWithChapterBreak: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'sep-1',
-            type: PublishPlanItemType.Separator,
-            style: SeparatorStyle.ChapterBreak,
-          },
-        ],
-      };
-
-      const result = await service.generateMarkdown(planWithChapterBreak);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('---');
-    });
-
-    it('should handle page break separator', async () => {
-      const planWithPageBreak: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'sep-1',
-            type: PublishPlanItemType.Separator,
-            style: SeparatorStyle.PageBreak,
-          },
-        ],
-      };
-
-      const result = await service.generateMarkdown(planWithPageBreak);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('page-break-after');
-    });
-
     it('should handle copyright frontmatter', async () => {
       const planWithCopyright: PublishPlan = {
         ...mockPlan,
@@ -593,14 +455,14 @@ describe('MarkdownGeneratorService', () => {
       );
     });
 
-    it('should format chapters with numeric numbering', async () => {
-      const planWithNumbering: PublishPlan = {
+    it.each([
+      [ChapterNumbering.Numeric, 'Chapter 1:'],
+      [ChapterNumbering.Roman, 'Chapter I:'],
+      [ChapterNumbering.Written, 'Chapter One:'],
+    ])('should format chapters with %s numbering', async (style, expected) => {
+      const result = await service.generateMarkdown({
         ...mockPlan,
-        options: {
-          ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Numeric,
-        },
-        styles: createDefaultPublishStyles(),
+        options: { ...mockPlan.options, chapterNumbering: style },
         items: [
           {
             id: 'toc',
@@ -617,13 +479,10 @@ describe('MarkdownGeneratorService', () => {
             isChapter: true,
           },
         ],
-      };
-
-      const result = await service.generateMarkdown(planWithNumbering);
+      });
 
       expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Chapter 1:');
+      expect(await result.file!.text()).toContain(expected);
     });
 
     describe('chapterHeadingStyle option', () => {
@@ -691,72 +550,6 @@ describe('MarkdownGeneratorService', () => {
       });
     });
 
-    it('should format chapters with Roman numeral numbering', async () => {
-      const planWithNumbering: PublishPlan = {
-        ...mockPlan,
-        options: {
-          ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Roman,
-        },
-        styles: createDefaultPublishStyles(),
-        items: [
-          {
-            id: 'toc',
-            type: PublishPlanItemType.TableOfContents,
-            title: 'Contents',
-            depth: 2,
-            includePageNumbers: false,
-          },
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateMarkdown(planWithNumbering);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Chapter I:');
-    });
-
-    it('should format chapters with written numbering', async () => {
-      const planWithNumbering: PublishPlan = {
-        ...mockPlan,
-        options: {
-          ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Written,
-        },
-        styles: createDefaultPublishStyles(),
-        items: [
-          {
-            id: 'toc',
-            type: PublishPlanItemType.TableOfContents,
-            title: 'Contents',
-            depth: 2,
-            includePageNumbers: false,
-          },
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateMarkdown(planWithNumbering);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Chapter One:');
-    });
-
     it('should include metadata keywords in frontmatter', async () => {
       const planWithKeywords: PublishPlan = {
         ...mockPlan,
@@ -791,6 +584,10 @@ describe('MarkdownGeneratorService', () => {
       const result = await service.generateMarkdown(planWithMissingElement);
 
       expect(result.success).toBe(true);
+      const empty = await service.generateMarkdown(mockPlan);
+      expect((await result.file!.text()).trim()).toBe(
+        (await empty.file!.text()).trim()
+      );
     });
 
     it('should handle document content retrieval failure', async () => {
@@ -985,7 +782,7 @@ describe('MarkdownGeneratorService', () => {
 
       expect(result.success).toBe(true);
       const text = await result.file!.text();
-      expect(text).toContain('> ');
+      expect(text).toContain('> A famous quote');
     });
 
     it('should convert bullet_list nodes', async () => {
@@ -1100,7 +897,7 @@ describe('MarkdownGeneratorService', () => {
 
       expect(result.success).toBe(true);
       const text = await result.file!.text();
-      expect(text).toContain('---');
+      expect(text).toMatch(/^---\n[\s\S]*\n---\n[\s\S]*\n---/);
     });
 
     it('should convert hard_break nodes', async () => {
@@ -1131,6 +928,7 @@ describe('MarkdownGeneratorService', () => {
       const result = await service.generateMarkdown(planWithElement);
 
       expect(result.success).toBe(true);
+      expect(await result.file!.text()).toMatch(/Line one.*\nLine two/);
     });
 
     it.each<{ label: string; text: string; mark: string; expected: string }>([
@@ -1488,6 +1286,7 @@ describe('MarkdownGeneratorService', () => {
       const result = await service.generateMarkdown(planWithElement);
 
       expect(result.success).toBe(true);
+      expect(await result.file!.text()).toContain('***Mixed format***');
     });
 
     it('should handle ngx-editor mark format with type as object', async () => {
@@ -1606,6 +1405,7 @@ describe('MarkdownGeneratorService', () => {
       const result = await service.generateMarkdown(planWithElement);
 
       expect(result.success).toBe(true);
+      expect(await result.file!.text()).toContain('Single object');
     });
 
     it('should handle array of string nodes', async () => {
@@ -1629,6 +1429,7 @@ describe('MarkdownGeneratorService', () => {
       const result = await service.generateMarkdown(planWithElement);
 
       expect(result.success).toBe(true);
+      expect(await result.file!.text()).toContain('Plain text node');
     });
 
     it('should handle nested array nodes', async () => {
@@ -1652,6 +1453,7 @@ describe('MarkdownGeneratorService', () => {
       const result = await service.generateMarkdown(planWithElement);
 
       expect(result.success).toBe(true);
+      expect(await result.file!.text()).toContain('Nested');
     });
   });
 
@@ -1714,12 +1516,14 @@ describe('MarkdownGeneratorService', () => {
   });
 
   describe('written number conversion', () => {
-    it('should convert numbers 20-59 correctly', async () => {
-      // Create 25 chapters to test numbers in 20s range
+    it.each([
+      [25, 'Chapter Twenty-Five:'],
+      [60, 'Chapter 60:'], // Numbers from 60 up stay numeric.
+    ])('should number chapter %i as "%s"', async (count, expected) => {
       const elements: Element[] = [];
-      const items: (typeof mockPlan.items)[0][] = [];
+      const items: PublishPlan['items'] = [];
 
-      for (let i = 0; i < 25; i++) {
+      for (let i = 0; i < count; i++) {
         elements.push({
           id: `doc-${i}`,
           name: `Chapter ${i + 1}`,
@@ -1731,7 +1535,6 @@ describe('MarkdownGeneratorService', () => {
           version: 1,
           metadata: {},
         });
-
         items.push({
           id: `item-${i}`,
           type: PublishPlanItemType.Element,
@@ -1740,16 +1543,14 @@ describe('MarkdownGeneratorService', () => {
           isChapter: true,
         });
       }
-
       projectStateMock.elements = signal(elements);
 
-      const planWithManyChapters: PublishPlan = {
+      const result = await service.generateMarkdown({
         ...mockPlan,
         options: {
           ...mockPlan.options,
           chapterNumbering: ChapterNumbering.Written,
         },
-        styles: createDefaultPublishStyles(),
         items: [
           {
             id: 'toc',
@@ -1760,68 +1561,10 @@ describe('MarkdownGeneratorService', () => {
           },
           ...items,
         ],
-      };
-
-      const result = await service.generateMarkdown(planWithManyChapters);
+      });
 
       expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Chapter Twenty-Five:');
-    });
-
-    it('should fall back to numeric for numbers >= 60', async () => {
-      // Create 60 chapters to trigger the fallback
-      const elements: Element[] = [];
-      const items: (typeof mockPlan.items)[0][] = [];
-
-      for (let i = 0; i < 60; i++) {
-        elements.push({
-          id: `doc-${i}`,
-          name: `Chapter ${i + 1}`,
-          type: ElementType.Item,
-          parentId: null,
-          order: i,
-          level: 0,
-          expandable: false,
-          version: 1,
-          metadata: {},
-        });
-
-        items.push({
-          id: `item-${i}`,
-          type: PublishPlanItemType.Element,
-          elementId: `doc-${i}`,
-          includeChildren: false,
-          isChapter: true,
-        });
-      }
-
-      projectStateMock.elements = signal(elements);
-
-      const planWithManyChapters: PublishPlan = {
-        ...mockPlan,
-        options: {
-          ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Written,
-        },
-        styles: createDefaultPublishStyles(),
-        items: [
-          {
-            id: 'toc',
-            type: PublishPlanItemType.TableOfContents,
-            title: 'Contents',
-            depth: 2,
-            includePageNumbers: false,
-          },
-          ...items,
-        ],
-      };
-
-      const result = await service.generateMarkdown(planWithManyChapters);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Chapter 60:');
+      expect(await result.file!.text()).toContain(expected);
     });
   });
 });

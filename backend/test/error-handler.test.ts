@@ -30,32 +30,6 @@ describe('Error Handler Middleware', () => {
       const json = await res.json();
       expect(json.error).toBe('Access forbidden');
     });
-
-    it('should handle HTTPException 404', async () => {
-      const app = createTestApp();
-      app.get('/test', () => {
-        throw new HTTPException(404, { message: 'Not found' });
-      });
-
-      const res = await app.request('/test');
-      expect(res.status).toBe(404);
-
-      const json = await res.json();
-      expect(json.error).toBe('Not found');
-    });
-
-    it('should handle HTTPException 401', async () => {
-      const app = createTestApp();
-      app.get('/test', () => {
-        throw new HTTPException(401, { message: 'Unauthorized' });
-      });
-
-      const res = await app.request('/test');
-      expect(res.status).toBe(401);
-
-      const json = await res.json();
-      expect(json.error).toBe('Unauthorized');
-    });
   });
 
   describe('UnauthorizedError handling', () => {

@@ -94,19 +94,6 @@ describe('AdminComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should have current user from service', () => {
-    expect(component.currentUser()).toEqual(CURRENT_USER);
-  });
-
-  it('should handle null current user', () => {
-    userServiceMock.currentUser.set(null);
-    expect(component.currentUser()).toBeNull();
-  });
-
   it('should expose kill switch status', () => {
     expect(component.isAiKillSwitchEnabled()).toBe(false);
     systemConfigMock.isAiKillSwitchEnabled.set(true);

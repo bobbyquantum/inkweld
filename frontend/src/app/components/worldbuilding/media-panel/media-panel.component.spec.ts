@@ -52,11 +52,6 @@ describe('MediaPanelComponent', () => {
     fixture.componentRef.setInput('slug', 'test-project');
   });
 
-  it('should create', () => {
-    fixture.detectChanges();
-    expect(component).toBeTruthy();
-  });
-
   it('should show empty state when no media is tagged', () => {
     fixture.detectChanges();
     const empty = fixture.nativeElement.querySelector('.media-panel-empty');

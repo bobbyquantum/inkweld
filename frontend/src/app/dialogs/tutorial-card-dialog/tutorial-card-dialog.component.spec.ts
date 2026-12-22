@@ -5,7 +5,7 @@ import {
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -67,14 +67,7 @@ describe('TutorialCardDialogComponent', () => {
     })
       // MatSnackBarModule provides MatSnackBar at component level, which would
       // out-rank a TestBed provider — drop the module and inject the mock there.
-      .overrideComponent(TutorialCardDialogComponent, {
-        remove: { imports: [MatSnackBarModule] },
-        add: {
-          providers: [
-            { provide: MatSnackBar, useValue: { open: snackBarOpen } },
-          ],
-        },
-      });
+      .overrideProvider(MatSnackBar, { useValue: { open: snackBarOpen } });
 
     tutorial = TestBed.inject(TutorialService);
     tutorial.start('home');

@@ -40,11 +40,7 @@ describe('AdminGithubSettingsComponent', () => {
         { provide: SetupService, useValue: mockSetupService },
       ],
     })
-      .overrideComponent(AdminGithubSettingsComponent, {
-        add: {
-          providers: [{ provide: MatSnackBar, useValue: mockSnackBar }],
-        },
-      })
+      .overrideProvider(MatSnackBar, { useValue: mockSnackBar })
       .compileComponents();
   });
 
@@ -69,11 +65,6 @@ describe('AdminGithubSettingsComponent', () => {
     fixture.detectChanges();
     return fixture;
   }
-
-  it('should create', () => {
-    createComponent();
-    expect(component).toBeTruthy();
-  });
 
   describe('loadConfig', () => {
     it('should show loading state initially', () => {

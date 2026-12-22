@@ -37,11 +37,6 @@ describe('MediaFilterPanelComponent', () => {
     fixture.detectChanges();
   }
 
-  it('should create', () => {
-    setup();
-    expect(component).toBeTruthy();
-  });
-
   describe('activeFilterCount', () => {
     it('should return 0 when no filters active', () => {
       setup();
@@ -206,14 +201,6 @@ describe('MediaFilterPanelComponent', () => {
       component.closePanel.subscribe(spy);
       component.onClose();
       expect(spy).toHaveBeenCalled();
-    });
-  });
-
-  describe('categories', () => {
-    it('should have predefined categories', () => {
-      setup();
-      expect(component.categories).toHaveLength(6);
-      expect(component.categories[0]).toBe('all');
     });
   });
 });

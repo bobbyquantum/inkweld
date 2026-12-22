@@ -131,19 +131,8 @@ describe('ImageProfileDialogComponent', () => {
       });
     });
 
-    it('should create', () => {
-      expect(component).toBeTruthy();
-    });
-
     it('should be in create mode', () => {
       expect(component.isEditMode).toBe(false);
-    });
-
-    it('should have empty form fields', () => {
-      expect(component.model().name).toBe('');
-      expect(component.model().provider).toBe('');
-      expect(component.model().modelId).toBe('');
-      expect(component.model().enabled).toBe(true);
     });
 
     it('should require name and provider', () => {
@@ -318,12 +307,6 @@ describe('ImageProfileDialogComponent', () => {
       });
     });
 
-    it('should indicate browsable providers', () => {
-      expect(component.browsableProviders).toContain('openrouter');
-      expect(component.browsableProviders).toContain('falai');
-      expect(component.browsableProviders).not.toContain('openai');
-    });
-
     it('should not allow browsing for non-browsable providers', () => {
       component.form.provider().value.set('openai');
       expect(component.canBrowseModels()).toBe(false);
@@ -437,12 +420,6 @@ describe('ImageProfileDialogComponent', () => {
       const loadSpy = vi.spyOn(component, 'loadModelsForProvider');
       component.onProviderChange();
       expect(loadSpy).not.toHaveBeenCalled();
-    });
-
-    it('should update search term on input', () => {
-      const event = { target: { value: 'test search' } } as unknown as Event;
-      component.onModelSearchInput(event);
-      expect(component.modelSearchTerm()).toBe('test search');
     });
 
     it('should keep filtering by text typed while the list was loading', async () => {

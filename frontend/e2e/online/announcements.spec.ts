@@ -139,11 +139,10 @@ async function publishAnnouncement(page: Page, title: string): Promise<void> {
 test.describe('Admin Announcements', () => {
   /**
    * Full admin-side announcements lifecycle on a single admin session:
-   * page renders → create button visible → empty-or-list state → open
-   * dialog → create private → create+publish public → delete one.
-   * Replaces 7 separate adminPage-based tests.
+   * page renders → create a draft → create+publish public → delete the
+   * draft.
    */
-  test('admin announcements page: navigate, create dialog, CRUD lifecycle', async ({
+  test('admin announcements page: navigate, create, publish, delete', async ({
     adminPage,
   }) => {
     await test.step('navigate to admin announcements page from sidebar', async () => {
@@ -156,51 +155,16 @@ test.describe('Admin Announcements', () => {
       ).toBeVisible();
     });
 
-    await test.step('shows either empty state or announcements list', async () => {
-      const emptyState = adminPage.getByTestId('announcements-empty-state');
-      const announcementsList = adminPage.locator(
-        '[data-testid="admin-announcements-list"]'
-      );
-
-      await Promise.race([
-        emptyState.waitFor().catch(() => {}),
-        announcementsList.waitFor().catch(() => {}),
-      ]);
-
-      const isEmptyVisible = await emptyState.isVisible().catch(() => false);
-      const isListVisible = await announcementsList
-        .isVisible()
-        .catch(() => false);
-      expect(isEmptyVisible || isListVisible).toBe(true);
-    });
-
-    await test.step('opens create dialog', async () => {
-      await adminPage
-        .locator('[data-testid="create-announcement-btn"]')
-        .click();
-      await expect(
-        adminPage.locator('[data-testid="announcement-title-input"]')
-      ).toBeVisible();
-      await expect(
-        adminPage.locator('[data-testid="announcement-content-input"]')
-      ).toBeVisible();
-      // Close dialog before re-opening via the helper.
-      await adminPage.keyboard.press('Escape');
-      await expect(
-        adminPage.locator('[data-testid="announcement-title-input"]')
-      ).not.toBeVisible();
-    });
-
-    await test.step('creates a private announcement', async () => {
-      const data = {
-        title: `Test Announcement ${Date.now()}`,
-        content: `Private content ${Date.now()}`,
-      };
-      await fillAndSubmitAnnouncementForm(adminPage, data);
+    const draftTitle = `Test Announcement ${Date.now()}`;
+    await test.step('creates an announcement', async () => {
+      await fillAndSubmitAnnouncementForm(adminPage, {
+        title: draftTitle,
+        content: `Draft content ${Date.now()}`,
+      });
       await expect(
         adminPage.locator('[data-testid="admin-announcements-list"]')
       ).toBeVisible();
-      await expect(adminPage.getByText(data.title)).toBeVisible();
+      await expect(adminPage.getByText(draftTitle)).toBeVisible();
     });
 
     await test.step('creates and publishes a public announcement', async () => {
@@ -220,16 +184,10 @@ test.describe('Admin Announcements', () => {
       await expect(card.getByTestId('public-chip').first()).toBeVisible();
     });
 
-    await test.step('deletes a freshly-created announcement', async () => {
-      const data = {
-        title: `Delete Me ${Date.now()}`,
-        content: 'Will be deleted',
-      };
-      await fillAndSubmitAnnouncementForm(adminPage, data);
-
+    await test.step('deletes an announcement', async () => {
       const card = adminPage
         .getByTestId('announcement-card')
-        .filter({ hasText: data.title });
+        .filter({ hasText: draftTitle });
       await expect(card).toBeVisible();
 
       const moreButton = card.locator('button[mat-icon-button]', {
@@ -246,56 +204,7 @@ test.describe('Admin Announcements', () => {
         .filter({ hasText: /deleted/i })
         .waitFor();
 
-      await expect(adminPage.getByText(data.title).first()).not.toBeVisible();
-    });
-  });
-});
-
-test.describe('User Messages', () => {
-  /**
-   * User-side messages flow: menu item visible → click navigates → page
-   * renders empty state or list. Replaces 3 separate tests.
-   */
-  test('user messages: menu link, navigation, page renders', async ({
-    authenticatedPage,
-  }) => {
-    await test.step('Messages link in user menu navigates to /messages', async () => {
-      await authenticatedPage
-        .locator('[data-testid="user-menu-button"]')
-        .click();
-
-      const messagesLink = authenticatedPage.locator(
-        '[data-testid="messages-menu-link"]'
-      );
-      await expect(messagesLink).toBeVisible();
-      await messagesLink.click();
-
-      await expect(authenticatedPage).toHaveURL(/.*\/messages/);
-      await expect(
-        authenticatedPage.locator('[data-testid="messages-page"]')
-      ).toBeVisible();
-    });
-
-    await test.step('messages page shows empty state or list', async () => {
-      // Reload via direct nav to assert the page also renders standalone.
-      await authenticatedPage.goto('/messages');
-      await expect(
-        authenticatedPage.locator('[data-testid="messages-page"]')
-      ).toBeVisible();
-
-      const emptyState = authenticatedPage.getByTestId('messages-empty-state');
-      const messagesList = authenticatedPage.locator(
-        '[data-testid="messages-list"]'
-      );
-
-      await Promise.race([
-        emptyState.waitFor().catch(() => {}),
-        messagesList.waitFor().catch(() => {}),
-      ]);
-
-      const isEmptyVisible = await emptyState.isVisible().catch(() => false);
-      const isListVisible = await messagesList.isVisible().catch(() => false);
-      expect(isEmptyVisible || isListVisible).toBe(true);
+      await expect(adminPage.getByText(draftTitle)).toHaveCount(0);
     });
   });
 });
@@ -304,8 +213,7 @@ test.describe('Published Announcement Visibility', () => {
   /**
    * Single admin publishes ONE public announcement, then we verify both
    * the anonymous public feed AND the authenticated user's messages flow
-   * (mark-all-as-read) against the same data. Combines public-feed,
-   * unread-badge and mark-as-read tests.
+   * (menu link, list, mark-all-as-read) against the same data.
    */
   test('public announcement appears in anon feed and can be marked read by users', async ({
     adminPage,
@@ -325,49 +233,48 @@ test.describe('Published Announcement Visibility', () => {
       await publishAnnouncement(adminPage, testData.title);
     });
 
-    await test.step('anonymous home page surfaces the announcement (when feed is shown)', async () => {
+    await test.step('anonymous home page shows it in the feed', async () => {
       await anonymousPage.goto('/');
-
-      const feed = anonymousPage.locator('[data-testid="announcement-feed"]');
-      // Give the feed a chance to render, but stay tolerant of configs
-      // where the home feed is hidden entirely.
-      await feed.waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {});
-      const isFeedVisible = await feed.isVisible().catch(() => false);
-      if (isFeedVisible) {
-        await expect(anonymousPage.getByText(testData.title)).toBeVisible();
-      }
-      // If the feed is hidden the test is still valid: home may suppress
-      // the feed in some configurations.
+      await expect(
+        anonymousPage
+          .locator('[data-testid="announcement-feed"]')
+          .getByText(testData.title)
+      ).toBeVisible();
     });
 
-    await test.step('authenticated user can mark all messages as read', async () => {
-      await authenticatedPage.goto('/messages');
-
+    await test.step('a user opens Messages from the user menu and sees it', async () => {
+      // Reload first: the page was opened before the announcement existed.
+      await authenticatedPage.reload();
       await authenticatedPage
-        .locator('[data-testid="messages-page"]')
-        .waitFor();
+        .locator('[data-testid="user-menu-button"]')
+        .click();
+      await authenticatedPage
+        .locator('[data-testid="messages-menu-link"]')
+        .click();
 
+      await expect(authenticatedPage).toHaveURL(/.*\/messages/);
+      await expect(
+        authenticatedPage
+          .locator('[data-testid="messages-list"]')
+          .getByText(testData.title)
+      ).toBeVisible();
+    });
+
+    await test.step('the user marks all messages as read', async () => {
       const markAllButton = authenticatedPage.locator(
         '[data-testid="mark-all-read-btn"]'
       );
+      await expect(markAllButton).toBeVisible();
 
-      const isButtonVisible = await markAllButton
-        .isVisible()
-        .catch(() => false);
-
-      if (isButtonVisible) {
-        // The button disappears when `hasUnread` flips to false, which
-        // requires the mark-all-read API call to complete and zoneless CD
-        // to flush. Under wrangler dev (D1 + DO) load the API call can
-        // fail transiently (network/DO restart) — retry the click until
-        // the button actually disappears.
-        await expect(async () => {
-          if (await markAllButton.isVisible().catch(() => false)) {
-            await markAllButton.click();
-          }
-          await expect(markAllButton).not.toBeVisible();
-        }).toPass({ timeout: 60000 });
-      }
+      // The button disappears when `hasUnread` flips to false, which
+      // requires the mark-all-read API call to complete and zoneless CD
+      // to flush. Under wrangler dev (D1 + DO) load the API call can
+      // fail transiently (network/DO restart) — retry the click until
+      // the button actually disappears.
+      await expect(async () => {
+        if (await markAllButton.isVisible()) await markAllButton.click();
+        await expect(markAllButton).not.toBeVisible();
+      }).toPass({ timeout: 60000 });
     });
   });
 });

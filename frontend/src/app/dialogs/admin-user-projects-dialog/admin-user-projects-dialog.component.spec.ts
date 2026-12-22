@@ -58,18 +58,12 @@ describe('AdminUserProjectsDialogComponent', () => {
         },
       ],
     })
-      .overrideComponent(AdminUserProjectsDialogComponent, {
-        add: { providers: [{ provide: MatSnackBar, useValue: snackBar }] },
-      })
+      .overrideProvider(MatSnackBar, { useValue: snackBar })
       .compileComponents();
 
     fixture = TestBed.createComponent(AdminUserProjectsDialogComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
   });
 
   it('should load and display projects with sizes', async () => {

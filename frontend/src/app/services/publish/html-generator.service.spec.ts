@@ -24,8 +24,6 @@ import { ProjectStateService } from '../project/project-state.service';
 import {
   escapeStyleElementText,
   HtmlGeneratorService,
-  HtmlPhase,
-  type HtmlProgress,
   safeWorldbuildingLayout,
   sanitizeCssColor,
 } from './html-generator.service';
@@ -188,28 +186,6 @@ describe('HtmlGeneratorService', () => {
     vi.unstubAllGlobals();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
-  describe('progress$', () => {
-    it('should emit initial idle state', () => {
-      let progress: HtmlProgress | undefined;
-      service.progress$.subscribe(p => (progress = p));
-
-      expect(progress).toBeDefined();
-      expect(progress!.phase).toBe(HtmlPhase.Idle);
-      expect(progress!.overallProgress).toBe(0);
-    });
-  });
-
-  describe('complete$', () => {
-    it('should be an observable', () => {
-      expect(service.complete$).toBeDefined();
-      expect(typeof service.complete$.subscribe).toBe('function');
-    });
-  });
-
   describe('generateHtml', () => {
     it('escapes the plan language in the html element', async () => {
       const plan: PublishPlan = {
@@ -225,27 +201,11 @@ describe('HtmlGeneratorService', () => {
       expect(text).toContain('<html lang="en&quot;&gt;');
     });
 
-    it('should generate HTML with empty plan', async () => {
-      const result = await service.generateHtml(mockPlan);
-
-      expect(result).toBeDefined();
-      expect(result.success).toBe(true);
-      expect(result.warnings).toBeDefined();
-    });
-
     it('should generate filename from title', async () => {
       const result = await service.generateHtml(mockPlan);
 
       expect(result.filename).toContain('test-book');
       expect(result.filename).toContain('.html');
-    });
-
-    it('should include stats in result', async () => {
-      const result = await service.generateHtml(mockPlan);
-
-      expect(result.stats).toBeDefined();
-      expect(result.stats!.wordCount).toBeGreaterThanOrEqual(0);
-      expect(result.stats!.generationTimeMs).toBeGreaterThanOrEqual(0);
     });
 
     it('should return blob file', async () => {
@@ -255,38 +215,18 @@ describe('HtmlGeneratorService', () => {
       expect(result.file!.type).toContain('text/html');
     });
 
-    it('should handle plan with frontmatter', async () => {
-      const planWithFrontmatter: PublishPlan = {
+    it.each([
+      [SeparatorStyle.PageBreak, '<div class="ink-page-break"></div>'],
+      [SeparatorStyle.ChapterBreak, '<hr class="ink-chapter-break" />'],
+      [SeparatorStyle.SceneBreak, '<div class="ink-scene-break">* * *</div>'],
+    ])('should render a %s separator', async (style, expected) => {
+      const result = await service.generateHtml({
         ...mockPlan,
-        items: [
-          {
-            id: 'front-1',
-            type: PublishPlanItemType.Frontmatter,
-            contentType: FrontmatterType.TitlePage,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithFrontmatter);
+        items: [{ id: 'sep-1', type: PublishPlanItemType.Separator, style }],
+      });
 
       expect(result.success).toBe(true);
-    });
-
-    it('should handle plan with separator', async () => {
-      const planWithSeparator: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'sep-1',
-            type: PublishPlanItemType.Separator,
-            style: SeparatorStyle.PageBreak,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithSeparator);
-
-      expect(result.success).toBe(true);
+      expect(await result.file!.text()).toContain(expected);
     });
 
     it('should handle errors gracefully', async () => {
@@ -395,63 +335,6 @@ describe('HtmlGeneratorService', () => {
       expect(text).toContain(`id="${anchor}"`);
     });
 
-    it('should handle chapter break separator', async () => {
-      const planWithChapterBreak: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'sep-1',
-            type: PublishPlanItemType.Separator,
-            style: SeparatorStyle.ChapterBreak,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithChapterBreak);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('chapter-break');
-    });
-
-    it('should handle scene break separator', async () => {
-      const planWithSceneBreak: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'sep-1',
-            type: PublishPlanItemType.Separator,
-            style: SeparatorStyle.SceneBreak,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithSceneBreak);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('scene-break');
-    });
-
-    it('should handle copyright frontmatter', async () => {
-      const planWithCopyright: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'fm-1',
-            type: PublishPlanItemType.Frontmatter,
-            contentType: FrontmatterType.Copyright,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithCopyright);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('copyright');
-    });
-
     it('should handle dedication frontmatter', async () => {
       const planWithDedication: PublishPlan = {
         ...mockPlan,
@@ -495,14 +378,14 @@ describe('HtmlGeneratorService', () => {
       expect(text).toContain('Thank you all');
     });
 
-    it('should format chapters with numeric numbering', async () => {
-      const planWithNumbering: PublishPlan = {
+    it.each([
+      [ChapterNumbering.Numeric, 'Chapter 1:'],
+      [ChapterNumbering.Roman, 'Chapter I:'],
+      [ChapterNumbering.Written, 'Chapter One:'],
+    ])('should format chapters with %s numbering', async (style, expected) => {
+      const result = await service.generateHtml({
         ...mockPlan,
-        options: {
-          ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Numeric,
-        },
-        styles: createDefaultPublishStyles(),
+        options: { ...mockPlan.options, chapterNumbering: style },
         items: [
           {
             id: 'toc',
@@ -519,13 +402,10 @@ describe('HtmlGeneratorService', () => {
             isChapter: true,
           },
         ],
-      };
-
-      const result = await service.generateHtml(planWithNumbering);
+      });
 
       expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Chapter 1:');
+      expect(await result.file!.text()).toContain(expected);
     });
 
     describe('page columns', () => {
@@ -633,91 +513,6 @@ describe('HtmlGeneratorService', () => {
       });
     });
 
-    it('should format chapters with Roman numeral numbering', async () => {
-      const planWithNumbering: PublishPlan = {
-        ...mockPlan,
-        options: {
-          ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Roman,
-        },
-        styles: createDefaultPublishStyles(),
-        items: [
-          {
-            id: 'toc',
-            type: PublishPlanItemType.TableOfContents,
-            title: 'Contents',
-            depth: 2,
-            includePageNumbers: false,
-          },
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithNumbering);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Chapter I:');
-    });
-
-    it('should format chapters with written numbering', async () => {
-      const planWithNumbering: PublishPlan = {
-        ...mockPlan,
-        options: {
-          ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Written,
-        },
-        styles: createDefaultPublishStyles(),
-        items: [
-          {
-            id: 'toc',
-            type: PublishPlanItemType.TableOfContents,
-            title: 'Contents',
-            depth: 2,
-            includePageNumbers: false,
-          },
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithNumbering);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Chapter One:');
-    });
-
-    it('should handle element that is not found', async () => {
-      const planWithMissingElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'non-existent-id',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithMissingElement);
-
-      expect(result.success).toBe(true);
-    });
-
     it('should handle document content retrieval failure', async () => {
       documentServiceMock.getDocumentContent.mockRejectedValue(
         new Error('Content error')
@@ -787,7 +582,7 @@ describe('HtmlGeneratorService', () => {
 
       expect(result.success).toBe(true);
       const text = await result.file!.text();
-      expect(text).toContain('cover-image');
+      expect(text).toContain('class="cover-image"');
     });
 
     it('sets the cover full width on the first page when asked, with no title page needed', async () => {
@@ -947,35 +742,6 @@ describe('HtmlGeneratorService', () => {
   });
 
   describe('ProseMirror conversion', () => {
-    it('should convert heading nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'heading',
-          attrs: { level: 2 },
-          content: [{ text: 'My Heading' }],
-        },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('<h2 class="ink-doc-heading-2" id="my-heading">');
-    });
-
     it('should convert tables, including header cells and column alignment', async () => {
       documentServiceMock.getDocumentContent.mockResolvedValue([
         {
@@ -1107,34 +873,6 @@ describe('HtmlGeneratorService', () => {
       expect(text).not.toContain('color: red');
     });
 
-    it('should convert blockquote nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'blockquote',
-          content: [{ type: 'paragraph', content: [{ text: 'A quote' }] }],
-        },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('<blockquote class="ink-doc-blockquote">');
-    });
-
     it('should convert bullet_list nodes', async () => {
       documentServiceMock.getDocumentContent.mockResolvedValue([
         {
@@ -1162,34 +900,6 @@ describe('HtmlGeneratorService', () => {
       const text = await result.file!.text();
       expect(text).toContain('<ul class="ink-doc-bullet-list">');
       expect(text).toContain('<li class="ink-doc-list-item">');
-    });
-
-    it('should convert ordered_list nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'ordered_list',
-          content: [{ type: 'list_item', content: [{ text: 'First' }] }],
-        },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('<ol class="ink-doc-ordered-list">');
     });
 
     it('should convert hard_break nodes', async () => {
@@ -1291,6 +1001,9 @@ describe('HtmlGeneratorService', () => {
       const result = await service.generateHtml(planWithElement);
 
       expect(result.success).toBe(true);
+      expect(await result.file!.text()).toContain(
+        '<p class="ink-doc-paragraph">Single object</p>'
+      );
     });
 
     it('should handle array of string nodes', async () => {
@@ -1339,6 +1052,9 @@ describe('HtmlGeneratorService', () => {
       const result = await service.generateHtml(planWithElement);
 
       expect(result.success).toBe(true);
+      expect(await result.file!.text()).toContain(
+        '<p class="ink-doc-paragraph">Nested</p>'
+      );
     });
 
     it('should escape HTML special characters', async () => {
@@ -1462,11 +1178,14 @@ describe('HtmlGeneratorService', () => {
   });
 
   describe('written number conversion', () => {
-    it('should convert numbers 20-59 correctly', async () => {
+    it.each([
+      [25, 'Chapter Twenty-Five:'],
+      [60, 'Chapter 60:'], // Numbers from 60 up stay numeric.
+    ])('should number chapter %i as "%s"', async (count, expected) => {
       const elements: Element[] = [];
-      const items: (typeof mockPlan.items)[0][] = [];
+      const items: PublishPlan['items'] = [];
 
-      for (let i = 0; i < 25; i++) {
+      for (let i = 0; i < count; i++) {
         elements.push({
           id: `doc-${i}`,
           name: `Chapter ${i + 1}`,
@@ -1478,7 +1197,6 @@ describe('HtmlGeneratorService', () => {
           version: 1,
           metadata: {},
         });
-
         items.push({
           id: `item-${i}`,
           type: PublishPlanItemType.Element,
@@ -1487,16 +1205,14 @@ describe('HtmlGeneratorService', () => {
           isChapter: true,
         });
       }
-
       projectStateMock.elements = signal(elements);
 
-      const planWithManyChapters: PublishPlan = {
+      const result = await service.generateHtml({
         ...mockPlan,
         options: {
           ...mockPlan.options,
           chapterNumbering: ChapterNumbering.Written,
         },
-        styles: createDefaultPublishStyles(),
         items: [
           {
             id: 'toc',
@@ -1507,67 +1223,10 @@ describe('HtmlGeneratorService', () => {
           },
           ...items,
         ],
-      };
-
-      const result = await service.generateHtml(planWithManyChapters);
+      });
 
       expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Chapter Twenty-Five:');
-    });
-
-    it('should fall back to numeric for numbers >= 60', async () => {
-      const elements: Element[] = [];
-      const items: (typeof mockPlan.items)[0][] = [];
-
-      for (let i = 0; i < 60; i++) {
-        elements.push({
-          id: `doc-${i}`,
-          name: `Chapter ${i + 1}`,
-          type: ElementType.Item,
-          parentId: null,
-          order: i,
-          level: 0,
-          expandable: false,
-          version: 1,
-          metadata: {},
-        });
-
-        items.push({
-          id: `item-${i}`,
-          type: PublishPlanItemType.Element,
-          elementId: `doc-${i}`,
-          includeChildren: false,
-          isChapter: true,
-        });
-      }
-
-      projectStateMock.elements = signal(elements);
-
-      const planWithManyChapters: PublishPlan = {
-        ...mockPlan,
-        options: {
-          ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Written,
-        },
-        styles: createDefaultPublishStyles(),
-        items: [
-          {
-            id: 'toc',
-            type: PublishPlanItemType.TableOfContents,
-            title: 'Contents',
-            depth: 2,
-            includePageNumbers: false,
-          },
-          ...items,
-        ],
-      };
-
-      const result = await service.generateHtml(planWithManyChapters);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Chapter 60:');
+      expect(await result.file!.text()).toContain(expected);
     });
   });
 
@@ -1693,54 +1352,45 @@ describe('HtmlGeneratorService', () => {
   });
 
   describe('edge cases', () => {
-    it('should handle unknown plan item types', async () => {
-      const planWithUnknown: PublishPlan = {
+    it.each([
+      [
+        'an element that is not found',
+        {
+          id: 'item-1',
+          type: PublishPlanItemType.Element,
+          elementId: 'non-existent-id',
+          includeChildren: false,
+          isChapter: true,
+        },
+      ],
+      ['an unknown item type', { id: 'item-1', type: 'unknown' }],
+      [
+        'an unknown separator style',
+        {
+          id: 'item-1',
+          type: PublishPlanItemType.Separator,
+          style: 'unknown',
+        },
+      ],
+      [
+        'an unknown frontmatter type',
+        {
+          id: 'item-1',
+          type: PublishPlanItemType.Frontmatter,
+          contentType: 'unknown',
+        },
+      ],
+    ])('should render nothing for %s', async (_label, item) => {
+      const empty = await service.generateHtml(mockPlan);
+      const result = await service.generateHtml({
         ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: 'unknown' as PublishPlanItemType,
-          } as unknown as (typeof mockPlan.items)[0],
-        ],
-      };
-
-      const result = await service.generateHtml(planWithUnknown);
+        items: [item as PublishPlan['items'][0]],
+      });
 
       expect(result.success).toBe(true);
-    });
-
-    it('should handle unknown separator styles', async () => {
-      const planWithUnknownSeparator: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Separator,
-            style: 'unknown' as SeparatorStyle,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithUnknownSeparator);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should handle unknown frontmatter types', async () => {
-      const planWithUnknownFrontmatter: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Frontmatter,
-            contentType: 'unknown' as FrontmatterType,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithUnknownFrontmatter);
-
-      expect(result.success).toBe(true);
+      expect((await result.file!.text()).trim()).toBe(
+        (await empty.file!.text()).trim()
+      );
     });
 
     it('should handle prosemirror data returning empty string', async () => {
@@ -1762,99 +1412,39 @@ describe('HtmlGeneratorService', () => {
       const result = await service.generateHtml(planWithElement);
 
       expect(result.success).toBe(true);
+      expect(await result.file!.text()).toContain('Document is empty');
     });
 
-    it('should render elementRef nodes with display text', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
+    it.each([
+      [{ displayText: 'Chapter One', elementId: 'el-1' }, 'Chapter One'],
+      [{ elementId: 'el-1' }, ''],
+      [undefined, ''],
+    ])(
+      'should render an elementRef with attrs %o as "%s"',
+      async (attrs, text) => {
+        documentServiceMock.getDocumentContent.mockResolvedValue([
+          { type: 'paragraph', content: [{ type: 'elementRef', attrs }] },
+        ]);
+
+        const result = await service.generateHtml({
+          ...mockPlan,
+          items: [
             {
-              type: 'elementRef',
-              attrs: { displayText: 'Chapter One', elementId: 'el-1' },
+              id: 'item-1',
+              type: PublishPlanItemType.Element,
+              elementId: 'doc-1',
+              includeChildren: false,
+              isChapter: true,
             },
           ],
-        },
-      ]);
+        });
 
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should render elementRef nodes without display text as empty', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'elementRef',
-              attrs: { elementId: 'el-1' },
-            },
-          ],
-        },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should render elementRef nodes without attrs', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'elementRef',
-            },
-          ],
-        },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-    });
+        expect(result.success).toBe(true);
+        expect(await result.file!.text()).toContain(
+          `<p class="ink-doc-paragraph">${text}</p>`
+        );
+      }
+    );
   });
 
   describe('rich content rendering', () => {

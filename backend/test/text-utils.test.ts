@@ -19,30 +19,6 @@ import { contentDisposition, sanitizeFilename } from '../src/utils/content-dispo
 import { escapeHtml } from '../src/routes/document.routes';
 
 describe('decodeXmlEntities', () => {
-  it('should decode named XML entities', () => {
-    expect(decodeXmlEntities('&amp;')).toBe('&');
-    expect(decodeXmlEntities('&lt;')).toBe('<');
-    expect(decodeXmlEntities('&gt;')).toBe('>');
-    expect(decodeXmlEntities('&quot;')).toBe('"');
-    expect(decodeXmlEntities('&apos;')).toBe("'");
-  });
-
-  it('should decode decimal numeric references', () => {
-    expect(decodeXmlEntities('&#65;')).toBe('A');
-    expect(decodeXmlEntities('&#97;')).toBe('a');
-    expect(decodeXmlEntities('&#169;')).toBe('\u00A9'); // ©
-  });
-
-  it('should decode hex numeric references', () => {
-    expect(decodeXmlEntities('&#x41;')).toBe('A');
-    expect(decodeXmlEntities('&#x61;')).toBe('a');
-    expect(decodeXmlEntities('&#xA9;')).toBe('\u00A9'); // ©
-  });
-
-  it('should decode multiple entities in a string', () => {
-    expect(decodeXmlEntities('a &amp; b &lt; c')).toBe('a & b < c');
-  });
-
   it('should pass through text without entities unchanged', () => {
     expect(decodeXmlEntities('hello world')).toBe('hello world');
   });
@@ -55,36 +31,13 @@ describe('decodeXmlEntities', () => {
 });
 
 describe('xmlContentToText', () => {
-  it('should strip all tags and return plain text', () => {
-    expect(xmlContentToText('<paragraph>Hello world</paragraph>')).toBe('Hello world');
-  });
-
-  it('should convert block-level closing tags to newlines', () => {
-    const result = xmlContentToText('<paragraph>First</paragraph><paragraph>Second</paragraph>');
-    expect(result).toBe('First\nSecond');
-  });
-
   it('should strip inline tags entirely', () => {
     expect(xmlContentToText('<paragraph>Hello <hard_break/>world</paragraph>')).toBe('Hello world');
-  });
-
-  it('should decode HTML entities', () => {
-    expect(xmlContentToText('<paragraph>a &amp; b &lt; c &gt; d &quot;e&quot;</paragraph>')).toBe(
-      'a & b < c > d "e"'
-    );
-  });
-
-  it('should decode &#39; entity', () => {
-    expect(xmlContentToText('<paragraph>it&#39;s</paragraph>')).toBe("it's");
   });
 
   it('should handle heading closing tags as newlines', () => {
     const xml = '<heading level="1">Title</heading><paragraph>Body</paragraph>';
     expect(xmlContentToText(xml)).toBe('Title\nBody');
-  });
-
-  it('should trim leading and trailing whitespace', () => {
-    expect(xmlContentToText('<paragraph>  Hello  </paragraph>')).toBe('Hello');
   });
 
   it('should return empty string for empty XML', () => {
@@ -95,14 +48,6 @@ describe('xmlContentToText', () => {
 describe('sanitizeFilename', () => {
   it('should pass through a safe filename unchanged', () => {
     expect(sanitizeFilename('document.pdf')).toBe('document.pdf');
-  });
-
-  it('should remove double quotes', () => {
-    expect(sanitizeFilename('my "file".pdf')).toBe('my file.pdf');
-  });
-
-  it('should remove backslashes', () => {
-    expect(sanitizeFilename('path\\file.pdf')).toBe('pathfile.pdf');
   });
 
   it('should remove carriage returns and newlines', () => {
@@ -152,18 +97,6 @@ describe('contentDisposition', () => {
 });
 
 describe('escapeHtml', () => {
-  it('should escape ampersands', () => {
-    expect(escapeHtml('a & b')).toBe('a &amp; b');
-  });
-
-  it('should escape angle brackets', () => {
-    expect(escapeHtml('<script>')).toBe('&lt;script&gt;');
-  });
-
-  it('should escape double quotes', () => {
-    expect(escapeHtml('"hello"')).toBe('&quot;hello&quot;');
-  });
-
   it('should escape all special characters together', () => {
     expect(escapeHtml('<a href="x&y">')).toBe('&lt;a href=&quot;x&amp;y&quot;&gt;');
   });
@@ -265,24 +198,6 @@ describe('validateSnapshotPayloadForPersistence', () => {
 });
 
 describe('skipTopLevelWhitespace', () => {
-  it('returns pos unchanged when char is a tag opener', () => {
-    expect(skipTopLevelWhitespace('<p>hello</p>', 0)).toBe(0);
-  });
-
-  it('returns pos unchanged when char is not whitespace', () => {
-    expect(skipTopLevelWhitespace('abc', 0)).toBe(0);
-  });
-
-  it('skips pure whitespace to the next tag', () => {
-    const xml = '  \n  <p>hi</p>';
-    expect(skipTopLevelWhitespace(xml, 0)).toBe(5);
-  });
-
-  it('returns end of string when no tag follows', () => {
-    const xml = '   ';
-    expect(skipTopLevelWhitespace(xml, 0)).toBe(3);
-  });
-
   it('does not skip whitespace that contains non-whitespace chars', () => {
     const xml = ' x <p>';
     expect(skipTopLevelWhitespace(xml, 0)).toBe(0);

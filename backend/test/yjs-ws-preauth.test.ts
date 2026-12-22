@@ -79,7 +79,8 @@ describe('Yjs WebSocket pre-auth limits', () => {
     expect(c.texts).toContain('access-denied:queue-overflow');
   }, 10000);
 
-  it(
+  // These two wait out the real deadline, so they wait at the same time.
+  it.concurrent(
     'keeps an authenticated socket open past the pre-auth deadline',
     async () => {
       const c = await connectYjsSocket(baseUrl, fixture.documentId);
@@ -99,7 +100,7 @@ describe('Yjs WebSocket pre-auth limits', () => {
     PREAUTH_TIMEOUT_MS + 5000
   );
 
-  it(
+  it.concurrent(
     'closes a socket that never sends a token once the deadline passes',
     async () => {
       const c = await connectYjsSocket(baseUrl, fixture.documentId);

@@ -17,6 +17,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
 
+import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   ARCHIVE_VERSION,
@@ -243,6 +244,9 @@ describe('ProjectExportService', () => {
     });
 
     service = TestBed.inject(ProjectExportService);
+
+    // JSZip yields to a timer between chunks; don't wait for real.
+    skipTimerWaits();
   });
 
   afterEach(() => {

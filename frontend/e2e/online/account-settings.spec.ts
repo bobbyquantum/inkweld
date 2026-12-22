@@ -1,89 +1,22 @@
 /**
  * Account Settings Tests - Online Mode
  *
- * Tests that verify the account settings page works correctly
- * with the real backend, including OAuth session management.
+ * `oauth-mcp.spec.ts` covers connecting and revoking apps.
  */
 import { expect, test } from './fixtures';
 
 test.describe('Account Settings Page', () => {
-  test('should navigate to account settings directly', async ({
-    authenticatedPage: page,
-  }) => {
-    // Navigate directly to settings page (the user menu "Settings" opens a dialog,
-    // not this page — /settings is for OAuth/account management)
-    await page.goto('/settings');
-    await page.waitForLoadState('domcontentloaded');
-
-    // Should be on the settings page
-    await expect(page).toHaveURL(/\/settings/);
-  });
-
-  test('should display the account settings page with proper header', async ({
+  test('should show that a new user has no connected apps', async ({
     authenticatedPage: page,
   }) => {
     await page.goto('/settings');
-    await page.waitForLoadState('domcontentloaded');
-
-    // Should show the page with a toolbar/header
-    await expect(page.locator('mat-toolbar, .settings-header')).toBeVisible();
+    await expect(page.getByTestId('authorized-apps-empty')).toBeVisible();
   });
 
-  test('should show empty state when no OAuth apps are connected', async ({
-    authenticatedPage: page,
-  }) => {
-    await page.goto('/settings');
-
-    // Should show empty state or the connected apps list
-    // A fresh test user should have no connected OAuth apps
-    const emptyState = page.getByTestId('authorized-apps-empty');
-    const sessionsList = page.getByTestId('authorized-apps-list');
-
-    // Either empty state or sessions list should be visible
-    await expect(emptyState.or(sessionsList).first()).toBeVisible();
-  });
-
-  test('should navigate back from account settings', async ({
-    authenticatedPage: page,
-  }) => {
-    await page.goto('/settings');
-    await page.waitForLoadState('domcontentloaded');
-
-    // Click the back button
-    const backButton = page.locator(
-      'button[aria-label*="back" i], button:has(mat-icon:text("arrow_back"))'
-    );
-    if (
-      await backButton
-        .first()
-        .isVisible()
-        .catch(() => false)
-    ) {
-      await backButton.first().click();
-
-      // Should navigate away from settings
-      await expect(page).not.toHaveURL(/\/settings/);
-    }
-  });
-
-  test('should require authentication to access account settings', async ({
+  test('should send an anonymous visitor home', async ({
     anonymousPage: page,
   }) => {
-    // Try to access settings without authentication
     await page.goto('/settings');
-
-    // Should redirect to home page for unauthenticated users
     await expect(page).toHaveURL('/');
-  });
-
-  test('should display Connected Apps section heading', async ({
-    authenticatedPage: page,
-  }) => {
-    await page.goto('/settings');
-
-    // Should display the connected apps section
-    await expect(page.locator('body')).toContainText(
-      /connected apps|oauth|authorized/i
-    );
   });
 });

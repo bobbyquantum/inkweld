@@ -56,10 +56,6 @@ describe('CanvasFrameDialogComponent', () => {
       await setup(baseData);
     });
 
-    it('should create', () => {
-      expect(component).toBeTruthy();
-    });
-
     it('should initialize the model from the dialog data', () => {
       expect(component.model()).toEqual({
         name: 'Frame 1',

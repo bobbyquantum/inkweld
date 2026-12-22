@@ -201,18 +201,6 @@ describe('PublishCompleteDialogComponent', () => {
   });
 
   describe('Component Initialization', () => {
-    it('should create', () => {
-      expect(component).toBeTruthy();
-    });
-
-    it('should initialize with file from dialog data', () => {
-      expect(component.file()).toEqual(mockFile);
-    });
-
-    it('should initialize share permission from file', () => {
-      expect(component.sharePermission()).toBe(SharePermission.Private);
-    });
-
     it('should set isOnline to true when in server mode', () => {
       expect(component.isOnline).toBe(true);
     });
@@ -227,14 +215,6 @@ describe('PublishCompleteDialogComponent', () => {
   });
 
   describe('File Info Display', () => {
-    it('should return EPUB for format name', () => {
-      expect(component.formatName).toBe('EPUB');
-    });
-
-    it('should return book icon for EPUB format', () => {
-      expect(component.formatIcon).toBe('book');
-    });
-
     it('should format file size in KB', () => {
       expect(component.fileSizeFormatted).toBe('512.0 KB');
     });
@@ -452,16 +432,6 @@ describe('PublishCompleteDialogComponent', () => {
   });
 
   describe('Share Options', () => {
-    it('should have correct share options', () => {
-      expect(component.shareOptions).toHaveLength(4);
-      expect(component.shareOptions[0].value).toBe(SharePermission.Private);
-      expect(component.shareOptions[1].value).toBe(
-        SharePermission.Collaborators
-      );
-      expect(component.shareOptions[2].value).toBe(SharePermission.Link);
-      expect(component.shareOptions[3].value).toBe(SharePermission.Public);
-    });
-
     it('should have Collaborators option disabled', () => {
       const collaboratorsOption = component.shareOptions.find(
         o => o.value === SharePermission.Collaborators

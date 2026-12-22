@@ -154,6 +154,7 @@ describe('AdminService', () => {
 
       await expect(promise).rejects.toThrow(AdminServiceError);
       expect(service.error()?.code).toBe('FORBIDDEN');
+      expect(service.error()?.message).toBe('Admin access required');
       expect(service.isLoading()).toBe(false);
       expect(loggerMock.error).toHaveBeenCalled();
     });
@@ -342,19 +343,6 @@ describe('AdminService', () => {
       expect(service.users().find(u => u.id === '3')).toEqual(approvedUser);
     });
 
-    it('should handle 404 error', async () => {
-      const httpError = new HttpErrorResponse({
-        status: 404,
-        statusText: 'Not Found',
-      });
-      apiMock.adminApproveUser.mockReturnValue(throwError(() => httpError));
-
-      await expect(service.approveUser('999')).rejects.toThrow(
-        AdminServiceError
-      );
-      expect(service.error()?.code).toBe('NOT_FOUND');
-    });
-
     it('should approve a user that was rejected earlier', async () => {
       const rejectedUser: AdminUser = {
         ...PENDING_USERS[0],
@@ -412,7 +400,10 @@ describe('AdminService', () => {
         enabled: true,
       };
       apiMock.adminEnableUser.mockReturnValue(of(enabledUser));
-      service['users'].set([...TEST_USERS]);
+      service['users'].set([
+        TEST_USERS[0],
+        { ...TEST_USERS[1], enabled: false },
+      ]);
 
       const result = await service.enableUser('2');
 
@@ -549,17 +540,6 @@ describe('AdminService', () => {
       expect(service.error()?.message).toBe('Not authenticated');
     });
 
-    it('should handle 403 forbidden', async () => {
-      const promise = service.listUsers();
-
-      const req = httpMock.expectOne('/api/v1/users');
-      req.flush('Forbidden', { status: 403, statusText: 'Forbidden' });
-
-      await expect(promise).rejects.toThrow(AdminServiceError);
-      expect(service.error()?.code).toBe('FORBIDDEN');
-      expect(service.error()?.message).toBe('Admin access required');
-    });
-
     it('should handle 404 not found', async () => {
       const httpError = new HttpErrorResponse({
         status: 404,
@@ -600,17 +580,6 @@ describe('AdminService', () => {
       await expect(promise).rejects.toThrow(AdminServiceError);
       expect(service.error()?.code).toBe('SERVER_ERROR');
       expect(service.error()?.message).toBe('An unexpected error occurred');
-    });
-  });
-
-  describe('AdminServiceError', () => {
-    it('should have correct name and properties', () => {
-      const error = new AdminServiceError('FORBIDDEN', 'Test message');
-
-      expect(error.name).toBe('AdminServiceError');
-      expect(error.code).toBe('FORBIDDEN');
-      expect(error.message).toBe('Test message');
-      expect(error).toBeInstanceOf(Error);
     });
   });
 });

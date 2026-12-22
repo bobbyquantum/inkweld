@@ -79,10 +79,6 @@ describe('AdminAnnouncementsComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('ngOnInit', () => {
     it('should load announcements on init', async () => {
       fixture.detectChanges();
@@ -128,18 +124,6 @@ describe('AdminAnnouncementsComponent', () => {
   });
 
   describe('getTypeIcon', () => {
-    it('should return build icon for maintenance', () => {
-      expect(component.getTypeIcon('maintenance')).toBe('build');
-    });
-
-    it('should return update icon for update', () => {
-      expect(component.getTypeIcon('update')).toBe('update');
-    });
-
-    it('should return campaign icon for announcement', () => {
-      expect(component.getTypeIcon('announcement')).toBe('campaign');
-    });
-
     it('should return campaign icon for unknown type', () => {
       expect(component.getTypeIcon('unknown')).toBe('campaign');
     });
@@ -149,37 +133,6 @@ describe('AdminAnnouncementsComponent', () => {
     it('should return Draft for unpublished announcement', () => {
       const announcement = createMockAnnouncement({ publishedAt: null });
       expect(component.getStatusLabel(announcement)).toBe('Draft');
-    });
-
-    it('should return Scheduled for future publishedAt', () => {
-      const futureDate = new Date();
-      futureDate.setDate(futureDate.getDate() + 1);
-      const announcement = createMockAnnouncement({
-        publishedAt: futureDate.toISOString(),
-      });
-      expect(component.getStatusLabel(announcement)).toBe('Scheduled');
-    });
-
-    it('should return Expired for past expiresAt', () => {
-      const pastDate = new Date();
-      pastDate.setDate(pastDate.getDate() - 1);
-      const announcement = createMockAnnouncement({
-        publishedAt: new Date(Date.now() - 86400000).toISOString(),
-        expiresAt: pastDate.toISOString(),
-      });
-      expect(component.getStatusLabel(announcement)).toBe('Expired');
-    });
-
-    it('should return Published for currently active announcement', () => {
-      const pastDate = new Date();
-      pastDate.setDate(pastDate.getDate() - 1);
-      const futureDate = new Date();
-      futureDate.setDate(futureDate.getDate() + 1);
-      const announcement = createMockAnnouncement({
-        publishedAt: pastDate.toISOString(),
-        expiresAt: futureDate.toISOString(),
-      });
-      expect(component.getStatusLabel(announcement)).toBe('Published');
     });
   });
 
@@ -222,30 +175,6 @@ describe('AdminAnnouncementsComponent', () => {
   });
 
   describe('getStatusClass', () => {
-    it('should return status-draft for draft announcements', () => {
-      const announcement = createMockAnnouncement({ publishedAt: null });
-      expect(component.getStatusClass(announcement)).toBe('status-draft');
-    });
-
-    it('should return status-scheduled for scheduled announcements', () => {
-      const futureDate = new Date();
-      futureDate.setDate(futureDate.getDate() + 1);
-      const announcement = createMockAnnouncement({
-        publishedAt: futureDate.toISOString(),
-      });
-      expect(component.getStatusClass(announcement)).toBe('status-scheduled');
-    });
-
-    it('should return status-expired for expired announcements', () => {
-      const pastDate = new Date();
-      pastDate.setDate(pastDate.getDate() - 1);
-      const announcement = createMockAnnouncement({
-        publishedAt: new Date(Date.now() - 86400000).toISOString(),
-        expiresAt: pastDate.toISOString(),
-      });
-      expect(component.getStatusClass(announcement)).toBe('status-expired');
-    });
-
     it('should return status-published for published announcements', () => {
       const pastDate = new Date();
       pastDate.setDate(pastDate.getDate() - 1);

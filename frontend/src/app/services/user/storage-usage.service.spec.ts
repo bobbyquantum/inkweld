@@ -101,14 +101,14 @@ describe('StorageUsageService', () => {
     await service.load('user-1');
     expect(service.usage()).toEqual(USAGE);
 
-    // Simulate the next sign-in: the service should clear the previous
-    // account's value before storing the new one.
-    getMyStorageUsage.mockReturnValue(
-      of({ ...USAGE, usedBytes: 10, quotaBytes: 9999 })
-    );
-    // Reset is observable synchronously at the start of load, so assert via a
-    // spy on the signal transition by checking the final value is the new one.
-    await service.load('user-2');
+    const response = new Subject<StorageUsage>();
+    getMyStorageUsage.mockReturnValue(response);
+    const loaded = service.load('user-2');
+    expect(service.usage()).toBeUndefined();
+
+    response.next({ ...USAGE, usedBytes: 10, quotaBytes: 9999 });
+    response.complete();
+    await loaded;
     expect(service.usage()?.usedBytes).toBe(10);
   });
 

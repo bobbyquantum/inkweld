@@ -7,7 +7,7 @@ LevelDB per project for Yjs documents (Durable Objects on Workers). The root
 
 ## Conventions
 
-- **Run on Bun**: `bun run dev` (localhost:8333), `bun test`, `bun run lint`.
+- **Run on Bun**: `bun run dev` (localhost:8333), `bun run test`, `bun run lint`.
   Not `npm` or `node`.
 - **Type imports**: import Hono and Request/Response types with `import type`.
 - **NODE_ENV**: read it through `config/runtime-env.ts`, never as

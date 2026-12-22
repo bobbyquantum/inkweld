@@ -21,6 +21,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockDeep } from 'vitest-mock-extended';
 
+import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { UserProfileComponent } from './user-profile.component';
 
@@ -96,6 +97,7 @@ describe('UserProfileComponent', () => {
       ],
     }).compileComponents();
 
+    skipTimerWaits();
     fixture = TestBed.createComponent(UserProfileComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();

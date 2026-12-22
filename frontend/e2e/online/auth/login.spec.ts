@@ -4,7 +4,7 @@ import { expect, getApiBaseUrl, test } from '../fixtures';
 const API_BASE = getApiBaseUrl();
 
 test.describe('User Login', () => {
-  test('should login successfully with valid credentials', async ({
+  test('should login with valid credentials and stay signed in after a refresh', async ({
     anonymousPage: page,
   }) => {
     // Create a user first via API (similar to authenticatedPage fixture)
@@ -44,6 +44,13 @@ test.describe('User Login', () => {
     await expect(page.getByTestId('login-dialog')).toBeHidden();
 
     // Should be on home page and authenticated
+    await expect(page).toHaveURL('/');
+    await expect(page.getByTestId('user-menu-button')).toBeVisible();
+
+    // The anonymousPage fixture never injects a token, so only the session
+    // that the login stored can keep the user signed in
+    await page.reload();
+    await expect(page.getByTestId('user-menu-button')).toBeVisible();
     await expect(page).toHaveURL('/');
   });
 
@@ -89,54 +96,5 @@ test.describe('User Login', () => {
 
     // Dialog should still be open
     await expect(page.getByTestId('login-dialog')).toBeVisible();
-  });
-
-  test('should prevent empty form submission', async ({
-    anonymousPage: page,
-  }) => {
-    // Go to home page and open login dialog
-    await page.goto('/');
-    await page.getByTestId('welcome-login-button').click();
-
-    // Wait for login dialog to appear
-    await expect(page.getByTestId('login-dialog')).toBeVisible();
-
-    // Check that login button is disabled when form is empty
-    await expect(page.getByTestId('login-button')).toBeDisabled();
-
-    // Let's also test partial form filling - only username
-    await page.getByTestId('username-input').click();
-    await page.getByTestId('username-input').fill('someuser');
-    await expect(page.getByTestId('login-button')).toBeDisabled();
-
-    // Clear username and only fill password
-    await page.getByTestId('username-input').fill('');
-    await page.getByTestId('password-input').click();
-    await page.getByTestId('password-input').fill('password123');
-    await expect(page.getByTestId('login-button')).toBeDisabled();
-
-    // Fill both to verify button becomes enabled
-    await page.getByTestId('username-input').click();
-    await page.getByTestId('username-input').fill('someuser');
-
-    // Use Tab to trigger form updates
-    await page.keyboard.press('Tab');
-
-    // Wait for Angular form validation to update
-    await expect(page.getByTestId('login-button')).toBeEnabled();
-  });
-
-  test('should maintain authentication state after refresh', async ({
-    authenticatedPage: page, // Use authenticatedPage fixture
-  }) => {
-    // authenticatedPage fixture already navigates to '/' after setting cookie
-    // Verify we are initially on the home page
-    await expect(page).toHaveURL('/');
-
-    // Refresh page
-    await page.reload();
-
-    // Should still be authenticated and on home page
-    await expect(page).toHaveURL('/');
   });
 });

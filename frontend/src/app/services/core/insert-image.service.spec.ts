@@ -16,14 +16,6 @@ describe('InsertImageService', () => {
     service = TestBed.inject(InsertImageService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
-  it('should have initial triggerCount of 0', () => {
-    expect(service.triggerCount()).toBe(0);
-  });
-
   it('should increment triggerCount when trigger is called', () => {
     expect(service.triggerCount()).toBe(0);
 

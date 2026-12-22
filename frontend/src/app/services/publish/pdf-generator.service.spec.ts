@@ -21,6 +21,7 @@ import {
   BackmatterType,
   ChapterHeadingStyle,
   ChapterNumbering,
+  type FrontmatterItem,
   FrontmatterType,
   PublishFormat,
   type PublishPlan,
@@ -235,9 +236,21 @@ describe('PdfGeneratorService', () => {
     vi.unstubAllGlobals();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
+  /** Generate a PDF for the plan and return the Typst markup it compiled. */
+  async function compiledMarkup(plan: PublishPlan): Promise<string> {
+    const result = await service.generatePdf(plan);
+    expect(result.success).toBe(true);
+    const prefix = 'Compiling Typst markup:\n';
+    const logged = (loggerMock.debug.mock.calls as unknown[][])
+      .map(args => args[1])
+      .filter(
+        (msg): msg is string =>
+          typeof msg === 'string' && msg.startsWith(prefix)
+      )
+      .at(-1);
+    expect(logged).toBeDefined();
+    return logged!.slice(prefix.length);
+  }
 
   describe('escapeTypst', () => {
     const escape = (text: string): string =>
@@ -277,19 +290,6 @@ describe('PdfGeneratorService', () => {
       expect(marked({ text: 'x*y', marks: ['code', 'bold'] })).toBe(
         '*#raw("x*y");*'
       );
-    });
-  });
-
-  describe('progress$', () => {
-    it('should emit initial idle state', () => {
-      let progress: PdfProgress | undefined;
-      service.progress$.subscribe(p => {
-        progress = p;
-      });
-
-      expect(progress).toBeDefined();
-      expect(progress!.phase).toBe(PdfPhase.Idle);
-      expect(progress!.message).toBe('Ready');
     });
   });
 
@@ -342,18 +342,6 @@ describe('PdfGeneratorService', () => {
       expect(result.stats!.generationTimeMs).toBeGreaterThanOrEqual(0);
     });
 
-    it('should emit complete event', async () => {
-      let completedResult: PdfResult | undefined;
-      service.complete$.subscribe(r => {
-        completedResult = r;
-      });
-
-      await service.generatePdf(mockPlan);
-
-      expect(completedResult).toBeDefined();
-      expect(completedResult!.success).toBe(true);
-    });
-
     it('should handle cancellation during generation', async () => {
       // Start generation
       const generatePromise = service.generatePdf(mockPlan);
@@ -363,8 +351,9 @@ describe('PdfGeneratorService', () => {
 
       const result = await generatePromise;
 
-      // May or may not be cancelled depending on timing
-      expect(result).toBeDefined();
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Generation cancelled');
+      expect(result.file).toBeUndefined();
     });
 
     it('should load cover image when includeCover is true', async () => {
@@ -705,26 +694,6 @@ describe('PdfGeneratorService', () => {
     });
   });
 
-  describe('frontmatter items', () => {
-    it('should process title page frontmatter', async () => {
-      const planWithFrontmatter: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'fm-1',
-            type: PublishPlanItemType.Frontmatter,
-            contentType: FrontmatterType.TitlePage,
-          },
-          ...mockPlan.items,
-        ],
-      };
-
-      const result = await service.generatePdf(planWithFrontmatter);
-
-      expect(result.success).toBe(true);
-    });
-  });
-
   describe('page columns', () => {
     async function markupFor(columns: 1 | 2 | undefined): Promise<string> {
       const styles = createDefaultPublishStyles();
@@ -794,215 +763,159 @@ describe('PdfGeneratorService', () => {
   });
 
   describe('separator items', () => {
-    it('should process separator items', async () => {
-      const planWithSeparator: PublishPlan = {
+    it.each([
+      [SeparatorStyle.SceneBreak, String.raw`#scene-break([\* \* \*])`],
+      [SeparatorStyle.PageBreak, '#pagebreak(weak: true)'],
+      [SeparatorStyle.ChapterBreak, '#pagebreak(weak: true)'],
+    ])('should end with a %s separator', async (style, expected) => {
+      const markup = await compiledMarkup({
         ...mockPlan,
         items: [
           ...mockPlan.items,
-          {
-            id: 'sep-1',
-            type: PublishPlanItemType.Separator,
-            style: SeparatorStyle.SceneBreak,
-          },
+          { id: 'sep-1', type: PublishPlanItemType.Separator, style },
         ],
-      };
+      });
 
-      const result = await service.generatePdf(planWithSeparator);
-
-      expect(result.success).toBe(true);
+      expect(markup.trimEnd().endsWith(expected)).toBe(true);
     });
   });
 
   describe('chapter numbering', () => {
-    it('should handle numeric chapter numbering', async () => {
-      const planWithNumbering = {
+    it.each([
+      [ChapterNumbering.Numeric, 'Chapter 1'],
+      [ChapterNumbering.Roman, 'Chapter I'],
+      [ChapterNumbering.Written, 'Chapter One'],
+    ])('should number chapters with %s numbering', async (style, expected) => {
+      const markup = await compiledMarkup({
         ...mockPlan,
         options: {
           ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Numeric,
+          chapterNumbering: style,
+          chapterHeadingStyle: ChapterHeadingStyle.ChapterNumber,
         },
-        styles: createDefaultPublishStyles(),
-      };
+      });
 
-      const result = await service.generatePdf(planWithNumbering);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should handle Roman numeral chapter numbering', async () => {
-      const planWithNumbering = {
-        ...mockPlan,
-        options: {
-          ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Roman,
-        },
-        styles: createDefaultPublishStyles(),
-      };
-
-      const result = await service.generatePdf(planWithNumbering);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should handle written chapter numbering', async () => {
-      const planWithNumbering = {
-        ...mockPlan,
-        options: {
-          ...mockPlan.options,
-          chapterNumbering: ChapterNumbering.Written,
-        },
-        styles: createDefaultPublishStyles(),
-      };
-
-      const result = await service.generatePdf(planWithNumbering);
-
-      expect(result.success).toBe(true);
+      expect(markup).toContain(`#chapter-title[${expected}]`);
     });
   });
 
   describe('ProseMirror conversion', () => {
-    it('should convert heading nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'heading',
-          attrs: { level: 2 },
-          content: [{ text: 'My Heading' }],
-        },
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
+    const marked = (types: string[]) => ({
+      type: 'paragraph',
+      content: [{ text: 'Styled', marks: types.map(type => ({ type })) }],
     });
 
-    it('should convert blockquote nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
+    it.each<[string, unknown, string]>([
+      [
+        'heading',
+        [
+          {
+            type: 'heading',
+            attrs: { level: 2 },
+            content: [{ text: 'My Heading' }],
+          },
+        ],
+        '#doc-heading-2[My Heading]',
+      ],
+      [
+        'blockquote',
+        [
+          {
+            type: 'blockquote',
+            content: [{ type: 'paragraph', content: [{ text: 'A quote' }] }],
+          },
+        ],
+        '#doc-blockquote[A quote]',
+      ],
+      [
+        'bullet_list',
+        [
+          {
+            type: 'bullet_list',
+            content: [{ type: 'list_item', content: [{ text: 'Item' }] }],
+          },
+        ],
+        '- Item\n',
+      ],
+      [
+        'ordered_list',
+        [
+          {
+            type: 'ordered_list',
+            content: [{ type: 'list_item', content: [{ text: 'First' }] }],
+          },
+        ],
+        '+ First\n',
+      ],
+      [
+        'code_block',
+        [{ type: 'code_block', content: [{ text: 'const x = 1;' }] }],
+        '#doc-code-block("const x = 1;")',
+      ],
+      ['hard_break', [{ type: 'hard_break' }], ' #h(0pt) \\ \n'],
+      [
+        'horizontal_rule',
+        [{ type: 'horizontal_rule' }],
+        '#line(length: 100%, stroke: 0.5pt + gray)',
+      ],
+      [
+        'nodeName instead of type',
+        [{ nodeName: 'paragraph', children: [{ text: 'By nodeName' }] }],
+        '\nBy nodeName\n',
+      ],
+      [
+        'a top-level object',
         {
-          type: 'blockquote',
+          type: 'doc',
           content: [
-            { type: 'paragraph', content: [{ text: 'A famous quote' }] },
+            { type: 'paragraph', content: [{ text: 'Single object' }] },
           ],
         },
-      ]);
+        '\nSingle object\n',
+      ],
+      ['a string node', ['Plain text node'], '\nPlain text node\n'],
+      [
+        'nested arrays',
+        [[{ type: 'paragraph', content: [{ text: 'Nested' }] }]],
+        '\nNested\n',
+      ],
+      ['bold', [marked(['bold'])], '\n*Styled*\n'],
+      ['italic', [marked(['italic'])], '\n_Styled_\n'],
+      ['code', [marked(['code'])], '\n#raw("Styled");\n'],
+      ['strike', [marked(['strike'])], '\n#strike[Styled]\n'],
+      ['underline', [marked(['underline'])], '\n#underline[Styled]\n'],
+      [
+        'several marks',
+        [marked(['bold', 'italic', 'code'])],
+        '\n_*#raw("Styled");*_\n',
+      ],
+      ['an unknown mark', [marked(['unknown-mark'])], '\nStyled\n'],
+      [
+        'an elementRef with display text',
+        [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'elementRef', attrs: { displayText: 'A Character' } },
+            ],
+          },
+        ],
+        '\nA Character\n',
+      ],
+      [
+        'an elementRef without display text',
+        [
+          {
+            type: 'paragraph',
+            content: [{ type: 'elementRef', attrs: { elementId: 'ref-2' } }],
+          },
+        ],
+        '\n#v(0.5em)\n',
+      ],
+    ])('should convert %s', async (_label, content, expected) => {
+      documentServiceMock.getDocumentContent.mockResolvedValue(content);
 
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should convert bullet_list nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'bullet_list',
-          content: [{ type: 'list_item', content: [{ text: 'Item' }] }],
-        },
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should convert ordered_list nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'ordered_list',
-          content: [{ type: 'list_item', content: [{ text: 'First' }] }],
-        },
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should convert code_block nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        { type: 'code_block', content: [{ text: 'const x = 1;' }] },
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should convert hard_break nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        { type: 'hard_break' },
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should convert horizontal_rule nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        { type: 'horizontal_rule' },
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should handle nodeName property (alternative to type)', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        { nodeName: 'paragraph', children: [{ text: 'Text using nodeName' }] },
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should handle object as top-level data', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue({
-        type: 'doc',
-        content: [{ type: 'paragraph', content: [{ text: 'Single object' }] }],
-      });
-
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should handle array of string nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        'Plain text node',
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it.each<{ label: string; text: string; mark: string }>([
-      { label: 'bold', text: 'Bold text', mark: 'bold' },
-      { label: 'italic', text: 'Italic text', mark: 'italic' },
-      { label: 'code', text: 'inline code', mark: 'code' },
-      { label: 'strikethrough', text: 'deleted text', mark: 'strike' },
-    ])('should handle $label marks', async ({ text, mark }) => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [{ text, marks: [{ type: mark }] }],
-        },
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should handle nested array nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        [{ type: 'paragraph', content: [{ text: 'Nested' }] }],
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
+      expect(await compiledMarkup(mockPlan)).toContain(expected);
     });
   });
 
@@ -1010,9 +923,9 @@ describe('PdfGeneratorService', () => {
     it('should handle null document content', async () => {
       documentServiceMock.getDocumentContent.mockResolvedValue(null);
 
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
+      expect(await compiledMarkup(mockPlan)).toContain(
+        '#emph[Document is empty]'
+      );
     });
 
     it('should handle document content retrieval failure', async () => {
@@ -1020,9 +933,9 @@ describe('PdfGeneratorService', () => {
         new Error('Content error')
       );
 
-      const result = await service.generatePdf(mockPlan);
-
-      expect(result.success).toBe(true);
+      expect(await compiledMarkup(mockPlan)).toContain(
+        '#emph[Content unavailable]'
+      );
     });
 
     it('should handle element that is not found', async () => {
@@ -1039,9 +952,8 @@ describe('PdfGeneratorService', () => {
         ],
       };
 
-      const result = await service.generatePdf(planWithMissingElement);
-
-      expect(result.success).toBe(true);
+      const markup = await compiledMarkup(planWithMissingElement);
+      expect(markup).toBe(await compiledMarkup({ ...mockPlan, items: [] }));
     });
 
     it('should handle title override for elements', async () => {
@@ -1059,9 +971,14 @@ describe('PdfGeneratorService', () => {
         ],
       };
 
-      const result = await service.generatePdf(planWithTitleOverride);
-
-      expect(result.success).toBe(true);
+      const markup = await compiledMarkup({
+        ...planWithTitleOverride,
+        options: {
+          ...mockPlan.options,
+          chapterHeadingStyle: ChapterHeadingStyle.DocumentName,
+        },
+      });
+      expect(markup).toContain('#chapter-title[Custom Chapter Title]');
     });
   });
 
@@ -1106,9 +1023,12 @@ describe('PdfGeneratorService', () => {
         ],
       };
 
-      const result = await service.generatePdf(planWithFolder);
-
-      expect(result.success).toBe(true);
+      expect(await compiledMarkup(planWithFolder)).toContain(
+        'Sample document text content.'
+      );
+      expect(documentServiceMock.getDocumentContent).toHaveBeenCalledWith(
+        'testuser:test-project:child-1'
+      );
     });
   });
 
@@ -1230,61 +1150,53 @@ describe('PdfGeneratorService', () => {
   });
 
   describe('additional frontmatter types', () => {
-    it('should process copyright frontmatter', async () => {
-      const planWithCopyright: PublishPlan = {
+    it.each<[string, Partial<FrontmatterItem>, string[]]>([
+      [
+        'title page',
+        { contentType: FrontmatterType.TitlePage },
+        ['[Test Book]', '[A Great Adventure]', '[Test Author]'],
+      ],
+      [
+        'copyright page',
+        { contentType: FrontmatterType.Copyright },
+        ['All rights reserved.', 'Published by Test Publisher', 'ISBN: 978'],
+      ],
+      [
+        'dedication',
+        {
+          contentType: FrontmatterType.Dedication,
+          customContent: 'To my readers',
+        },
+        ['#align(center)[#emph[To my readers]]'],
+      ],
+      [
+        'custom page',
+        {
+          contentType: FrontmatterType.Custom,
+          customTitle: 'Acknowledgements',
+          customContent: 'Thank you all',
+        },
+        ['= Acknowledgements\n\nThank you all'],
+      ],
+    ])('should render the %s', async (_label, item, expected) => {
+      const markup = await compiledMarkup({
         ...mockPlan,
+        metadata: {
+          ...mockPlan.metadata,
+          subtitle: 'A Great Adventure',
+          publisher: 'Test Publisher',
+          isbn: '978-1234567890',
+        },
         items: [
           {
             id: 'fm-1',
             type: PublishPlanItemType.Frontmatter,
-            contentType: FrontmatterType.Copyright,
-          },
-          ...mockPlan.items,
+            ...item,
+          } as FrontmatterItem,
         ],
-      };
+      });
 
-      const result = await service.generatePdf(planWithCopyright);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should process dedication frontmatter', async () => {
-      const planWithDedication: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'fm-1',
-            type: PublishPlanItemType.Frontmatter,
-            contentType: FrontmatterType.Dedication,
-            customContent: 'To my readers',
-          },
-          ...mockPlan.items,
-        ],
-      };
-
-      const result = await service.generatePdf(planWithDedication);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should process custom frontmatter', async () => {
-      const planWithCustom: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'fm-1',
-            type: PublishPlanItemType.Frontmatter,
-            contentType: FrontmatterType.Custom,
-            customTitle: 'Acknowledgements',
-            customContent: 'Thank you all',
-          },
-          ...mockPlan.items,
-        ],
-      };
-
-      const result = await service.generatePdf(planWithCustom);
-
-      expect(result.success).toBe(true);
+      for (const text of expected) expect(markup).toContain(text);
     });
   });
 
@@ -1350,105 +1262,7 @@ describe('PdfGeneratorService', () => {
     );
   });
 
-  describe('additional separator styles', () => {
-    it('should process page break separator', async () => {
-      const planWithPageBreak: PublishPlan = {
-        ...mockPlan,
-        items: [
-          ...mockPlan.items,
-          {
-            id: 'sep-1',
-            type: PublishPlanItemType.Separator,
-            style: SeparatorStyle.PageBreak,
-          },
-        ],
-      };
-
-      const result = await service.generatePdf(planWithPageBreak);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should process chapter break separator', async () => {
-      const planWithChapterBreak: PublishPlan = {
-        ...mockPlan,
-        items: [
-          ...mockPlan.items,
-          {
-            id: 'sep-1',
-            type: PublishPlanItemType.Separator,
-            style: SeparatorStyle.ChapterBreak,
-          },
-        ],
-      };
-
-      const result = await service.generatePdf(planWithChapterBreak);
-
-      expect(result.success).toBe(true);
-    });
-  });
-
-  describe('metadata fields', () => {
-    it('should include subtitle when available', async () => {
-      const planWithSubtitle = {
-        ...mockPlan,
-        metadata: {
-          ...mockPlan.metadata,
-          subtitle: 'A Great Adventure',
-        },
-      };
-
-      const result = await service.generatePdf(planWithSubtitle);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should include description when available', async () => {
-      const planWithDescription = {
-        ...mockPlan,
-        metadata: {
-          ...mockPlan.metadata,
-          description: 'An exciting story',
-        },
-      };
-
-      const result = await service.generatePdf(planWithDescription);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should include publisher and ISBN', async () => {
-      const planWithPublisher = {
-        ...mockPlan,
-        metadata: {
-          ...mockPlan.metadata,
-          publisher: 'Test Publisher',
-          isbn: '978-1234567890',
-        },
-      };
-
-      const result = await service.generatePdf(planWithPublisher);
-
-      expect(result.success).toBe(true);
-    });
-  });
-
   describe('cover image with blob', () => {
-    it('should include cover when blob is available', async () => {
-      const mockCoverBlob = new Blob(['fake image'], { type: 'image/png' });
-      localStorageMock.getMedia.mockResolvedValue(mockCoverBlob);
-
-      const planWithCover = {
-        ...mockPlan,
-        options: { ...mockPlan.options, includeCover: true },
-        styles: createDefaultPublishStyles(),
-      };
-
-      const result = await service.generatePdf(planWithCover);
-
-      expect(result.success).toBe(true);
-    });
-
     it('refers to the cover by an absolute path', async () => {
       // typst.ts compiles from a file in /tmp, so a relative "cover.jpg"
       // resolves to /tmp/cover.jpg and never finds the mapped image.
@@ -1510,116 +1324,7 @@ describe('PdfGeneratorService', () => {
     });
   });
 
-  describe('ProseMirror mark and elementRef handling', () => {
-    it('should render elementRef with displayText', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'elementRef',
-              attrs: {
-                elementId: 'ref-1',
-                displayText: 'A Character',
-              },
-            },
-          ],
-        },
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-      expect(result.success).toBe(true);
-    });
-
-    it('should render elementRef without displayText as empty', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'elementRef',
-              attrs: { elementId: 'ref-2' },
-            },
-          ],
-        },
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-      expect(result.success).toBe(true);
-    });
-
-    it('should apply underline mark as typst function', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'text',
-              text: 'Underlined text',
-              marks: [{ type: 'underline' }],
-            },
-          ],
-        },
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-      expect(result.success).toBe(true);
-    });
-
-    it('should apply multiple marks in sequence', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'text',
-              text: 'Multi-mark text',
-              marks: [{ type: 'bold' }, { type: 'italic' }, { type: 'code' }],
-            },
-          ],
-        },
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-      expect(result.success).toBe(true);
-    });
-
-    it('should skip unknown mark types', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              type: 'text',
-              text: 'Unknown mark text',
-              marks: [{ type: 'custom-mark' }],
-            },
-          ],
-        },
-      ]);
-
-      const result = await service.generatePdf(mockPlan);
-      expect(result.success).toBe(true);
-    });
-  });
-
   describe('images', () => {
-    /** Generate a PDF for the plan and return the Typst markup it compiled. */
-    async function compiledMarkup(plan: PublishPlan): Promise<string> {
-      const result = await service.generatePdf(plan);
-      expect(result.success).toBe(true);
-      const prefix = 'Compiling Typst markup:\n';
-      const logged = (loggerMock.debug.mock.calls as unknown[][])
-        .map(args => args[1])
-        .filter(
-          (msg): msg is string =>
-            typeof msg === 'string' && msg.startsWith(prefix)
-        )
-        .at(-1);
-      expect(logged).toBeDefined();
-      return logged!.slice(prefix.length);
-    }
-
     const pngBlob = () =>
       new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
 

@@ -133,10 +133,6 @@ describe('AuthorizedAppsComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should not contact the server outside a server profile', async () => {
     isServerMode.set(false);
 
@@ -165,8 +161,14 @@ describe('AuthorizedAppsComponent', () => {
 
     fixture.detectChanges();
     await fixture.whenStable();
+    fixture.detectChanges();
 
     expect(component.sessions()).toEqual([]);
+    expect(
+      fixture.nativeElement.querySelector(
+        '[data-testid="authorized-apps-empty"]'
+      )
+    ).toBeTruthy();
   });
 
   it('should handle load sessions error', async () => {

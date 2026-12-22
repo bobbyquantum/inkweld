@@ -29,24 +29,10 @@ describe('ThemeToggleComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('onThemeChange', () => {
     it('should call themeService.update with light-theme', () => {
       component.onThemeChange('light-theme');
       expect(themeServiceMock.update).toHaveBeenCalledWith('light-theme');
-    });
-
-    it('should call themeService.update with dark-theme', () => {
-      component.onThemeChange('dark-theme');
-      expect(themeServiceMock.update).toHaveBeenCalledWith('dark-theme');
-    });
-
-    it('should call themeService.update with system', () => {
-      component.onThemeChange('system');
-      expect(themeServiceMock.update).toHaveBeenCalledWith('system');
     });
   });
 });

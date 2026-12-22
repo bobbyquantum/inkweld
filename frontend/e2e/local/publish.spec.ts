@@ -4,13 +4,13 @@
  * Tests that verify publishing documents to PDF, EPUB, Markdown, and HTML
  * work correctly in pure local mode without any server connection.
  *
- * NOTE: Tests are consolidated into three `test()` blocks using `test.step()`,
- * so the project + plan setup cost is paid once per group rather than once
- * per individual test case.
+ * NOTE: Tests use `test.step()`, so the project + plan setup cost is paid
+ * once per group rather than once per individual test case.
  *
- * - Test A: plan creation, metadata, format selection, empty states (no content)
- * - Test B: add content → generate → download → remove content → auto-save reload
- * - Test C: drag-and-drop scenarios (folder rejection + two document drags)
+ * - Test A: a plan's life, from empty to generated and downloaded, then
+ *   emptied again and reloaded
+ * - Test B: drag-and-drop from the project tree (a folder + two documents)
+ * - Test C: add everything lists a top-level folder as one item
  */
 import { type Page } from '@playwright/test';
 
@@ -138,30 +138,20 @@ test.describe('Local Publishing Workflow', () => {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Test A: plan creation + metadata + format selection + empty states
+  // Test A: metadata + format → add content → generate → download → remove →
+  // auto-save reload
   // ───────────────────────────────────────────────────────────────────────────
 
-  test('plan creation, metadata, format selection, and empty states', async ({
+  test('metadata, format, add content, generate, download, remove, auto-save reload', async ({
     localPageWithProject: page,
   }) => {
-    // Open project and navigate to Publishing tab
+    // Open project, create a doc, and open a publish plan
     await openProjectFromGrid(page);
     await page.waitForURL(/\/.+\/.+/);
+    await createDocumentElement(page, 'TestDoc');
     await navigateToPublishingTab(page);
-
-    await test.step('publishing tab shows the create button', async () => {
-      await expect(
-        page.getByTestId('create-publish-plan-button')
-      ).toBeVisible();
-    });
-
-    // Create a publish plan to use for the rest of this test
     await page.getByTestId('create-publish-plan-button').click();
     await expect(page.getByTestId('publish-plan-container')).toBeVisible();
-
-    await test.step('plan opens with default values (name input visible)', async () => {
-      await expect(page.getByTestId('plan-name-input')).toBeVisible();
-    });
 
     await test.step('update plan metadata (book title + author)', async () => {
       const titleInput = page.getByTestId('book-title-input');
@@ -192,30 +182,6 @@ test.describe('Local Publishing Workflow', () => {
       await expect(page.getByTestId('generate-button')).toBeDisabled();
       await expect(page.getByTestId('generate-hint')).toBeVisible();
     });
-  });
-
-  // ───────────────────────────────────────────────────────────────────────────
-  // Test B: add content → generate → download → remove → auto-save reload
-  // ───────────────────────────────────────────────────────────────────────────
-
-  test('add content, generate, download, remove, auto-save reload', async ({
-    localPageWithProject: page,
-  }) => {
-    // Capture console errors for the generation step
-    const consoleErrors: string[] = [];
-    page.on('console', msg => {
-      if (msg.type() === 'error') {
-        consoleErrors.push(msg.text());
-      }
-    });
-
-    // Open project, create a doc, and open a publish plan
-    await openProjectFromGrid(page);
-    await page.waitForURL(/\/.+\/.+/);
-    await createDocumentElement(page, 'TestDoc');
-    await navigateToPublishingTab(page);
-    await page.getByTestId('create-publish-plan-button').click();
-    await expect(page.getByTestId('publish-plan-container')).toBeVisible();
 
     await test.step('add everything fills the content list', async () => {
       await selectSection(page, 'contents');
@@ -228,14 +194,6 @@ test.describe('Local Publishing Workflow', () => {
     await test.step('generate publication shows complete dialog with file info', async () => {
       await selectSection(page, 'publish');
       await page.getByTestId('generate-button').click();
-
-      // Generate button may go disabled OR hidden — either is fine.
-      await page
-        .getByTestId('generate-button')
-        .waitFor({ state: 'attached' })
-        .catch(() => {
-          /* may detach */
-        });
 
       const dialogOrError = await Promise.race([
         page
@@ -274,12 +232,7 @@ test.describe('Local Publishing Workflow', () => {
 
       // Close the publish-complete dialog so the backdrop doesn't block
       // subsequent interactions.
-      const doneButton = page.getByTestId('done-button');
-      if (await doneButton.isVisible()) {
-        await doneButton.click();
-      } else {
-        await page.keyboard.press('Escape');
-      }
+      await page.getByTestId('done-button').click();
       await expect(
         page.getByTestId('publish-complete-dialog-title')
       ).not.toBeVisible();
@@ -331,7 +284,7 @@ test.describe('Local Publishing Workflow', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Test C: drag-and-drop from project tree (a folder + two docs)
+  // Test B: drag-and-drop from project tree (a folder + two docs)
   // ───────────────────────────────────────────────────────────────────────────
 
   test('drag from project tree: folders and documents are added', async ({
@@ -397,7 +350,7 @@ test.describe('Local Publishing Workflow', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Test D: add everything lists a top-level folder as one item
+  // Test C: add everything lists a top-level folder as one item
   // ───────────────────────────────────────────────────────────────────────────
 
   test('add everything lists top-level folders whole', async ({

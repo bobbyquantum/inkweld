@@ -2,12 +2,14 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test'
 import { drizzle, type BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
 import { Database as BunDatabase } from 'bun:sqlite';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import * as bcrypt from 'bcryptjs';
 import * as schema from '../src/db/schema';
 import { users, passwordResetTokens } from '../src/db/schema';
 import { configService } from '../src/services/config.service';
+import { passwordResetService } from '../src/services/password-reset.service';
 import { config } from '../src/db/schema/config';
 import { TEST_PASSWORDS } from './test-credentials';
 
@@ -52,28 +54,6 @@ beforeEach(async () => {
 });
 
 describe('Password Reset Tokens Schema', () => {
-  it('should insert and retrieve a token', async () => {
-    const tokenHash = 'a'.repeat(64);
-    const now = Math.floor(Date.now() / 1000);
-
-    await db.insert(passwordResetTokens).values({
-      userId: testUserId,
-      tokenHash,
-      expiresAt: now + 3600,
-      createdAt: now,
-    });
-
-    const result = await db
-      .select()
-      .from(passwordResetTokens)
-      .where(eq(passwordResetTokens.userId, testUserId))
-      .limit(1);
-
-    expect(result).toHaveLength(1);
-    expect(result[0].tokenHash).toBe(tokenHash);
-    expect(result[0].usedAt).toBeNull();
-  });
-
   it('should cascade delete tokens when user is deleted', async () => {
     const tokenHash = 'b'.repeat(64);
     const now = Math.floor(Date.now() / 1000);
@@ -92,31 +72,6 @@ describe('Password Reset Tokens Schema', () => {
     const result = await db.select().from(passwordResetTokens);
     expect(result).toHaveLength(0);
   });
-
-  it('should mark token as used', async () => {
-    const tokenHash = 'c'.repeat(64);
-    const now = Math.floor(Date.now() / 1000);
-
-    await db.insert(passwordResetTokens).values({
-      userId: testUserId,
-      tokenHash,
-      expiresAt: now + 3600,
-      createdAt: now,
-    });
-
-    await db
-      .update(passwordResetTokens)
-      .set({ usedAt: now })
-      .where(eq(passwordResetTokens.tokenHash, tokenHash));
-
-    const result = await db
-      .select()
-      .from(passwordResetTokens)
-      .where(eq(passwordResetTokens.tokenHash, tokenHash))
-      .limit(1);
-
-    expect(result[0].usedAt).toBe(now);
-  });
 });
 
 describe('Password Reset Config', () => {
@@ -133,154 +88,72 @@ describe('Password Reset Config', () => {
 });
 
 describe('Password Reset Integration', () => {
-  it('should hash tokens with SHA-256', async () => {
-    const { createHash } = await import('node:crypto');
-    const rawToken = 'test-token-value-12345';
-    const hash = createHash('sha256').update(rawToken).digest('hex');
+  const rawToken = 'f'.repeat(64);
+  const refused = { success: false, error: 'Invalid or expired reset link' };
 
-    // SHA-256 produces a 64-char hex string
-    expect(hash).toHaveLength(64);
-
-    // Same input produces same hash
-    const hash2 = createHash('sha256').update(rawToken).digest('hex');
-    expect(hash).toBe(hash2);
-
-    // Different input produces different hash
-    const hash3 = createHash('sha256').update('different-token').digest('hex');
-    expect(hash).not.toBe(hash3);
-  });
-
-  it('should store and look up a hashed token', async () => {
-    const { createHash, randomBytes } = await import('node:crypto');
-    const rawToken = randomBytes(32).toString('hex');
-    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+  async function plantToken(values: { expiresIn: number; usedAt?: number }): Promise<void> {
     const now = Math.floor(Date.now() / 1000);
-
     await db.insert(passwordResetTokens).values({
       userId: testUserId,
-      tokenHash,
-      expiresAt: now + 3600,
-      createdAt: now,
-    });
-
-    // Look up by hashed token (same as service does)
-    const records = await db
-      .select()
-      .from(passwordResetTokens)
-      .where(eq(passwordResetTokens.tokenHash, tokenHash))
-      .limit(1);
-
-    expect(records).toHaveLength(1);
-    expect(records[0].userId).toBe(testUserId);
-    expect(records[0].expiresAt).toBe(now + 3600);
-    expect(records[0].usedAt).toBeNull();
-  });
-
-  it('should not find an expired token in a validity check', async () => {
-    const { createHash, randomBytes } = await import('node:crypto');
-    const rawToken = randomBytes(32).toString('hex');
-    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
-    const now = Math.floor(Date.now() / 1000);
-
-    // Insert an already-expired token
-    await db.insert(passwordResetTokens).values({
-      userId: testUserId,
-      tokenHash,
-      expiresAt: now - 1, // expired 1 second ago
+      tokenHash: createHash('sha256').update(rawToken).digest('hex'),
+      expiresAt: now + values.expiresIn,
       createdAt: now - 3600,
+      usedAt: values.usedAt,
     });
+  }
 
-    const records = await db
-      .select()
-      .from(passwordResetTokens)
-      .where(eq(passwordResetTokens.tokenHash, tokenHash))
-      .limit(1);
+  async function passwordIs(password: string): Promise<boolean> {
+    const [user] = await db.select().from(users).where(eq(users.id, testUserId));
+    return bcrypt.compare(password, user.password ?? '');
+  }
 
-    expect(records).toHaveLength(1);
-    // Verify the service would reject it due to expiry
-    expect(records[0].expiresAt).toBeLessThan(now);
+  it('should refuse an expired token', async () => {
+    await plantToken({ expiresIn: -10 });
+
+    expect(await passwordResetService.resetPassword(db, rawToken, TEST_PASSWORDS.NEW)).toEqual(
+      refused
+    );
+    expect(await passwordIs(TEST_PASSWORDS.OLD)).toBe(true);
   });
 
   it('should not allow reuse of a used token', async () => {
-    const { createHash, randomBytes } = await import('node:crypto');
-    const rawToken = randomBytes(32).toString('hex');
-    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
-    const now = Math.floor(Date.now() / 1000);
+    await plantToken({ expiresIn: 3600 });
 
-    await db.insert(passwordResetTokens).values({
-      userId: testUserId,
-      tokenHash,
-      expiresAt: now + 3600,
-      createdAt: now,
-      usedAt: now, // already used
+    expect(await passwordResetService.resetPassword(db, rawToken, TEST_PASSWORDS.NEW)).toEqual({
+      success: true,
     });
+    expect(await passwordIs(TEST_PASSWORDS.NEW)).toBe(true);
 
-    const records = await db
-      .select()
-      .from(passwordResetTokens)
-      .where(eq(passwordResetTokens.tokenHash, tokenHash))
-      .limit(1);
-
-    expect(records).toHaveLength(1);
-    // Service would reject because usedAt is not null
-    expect(records[0].usedAt).not.toBeNull();
+    expect(await passwordResetService.resetPassword(db, rawToken, TEST_PASSWORDS.ALT)).toEqual(
+      refused
+    );
+    expect(await passwordIs(TEST_PASSWORDS.NEW)).toBe(true);
   });
 
   it('should cleanup expired tokens', async () => {
     const now = Math.floor(Date.now() / 1000);
-
-    // Insert expired token
-    await db.insert(passwordResetTokens).values({
+    const token = (name: string, expiresAt: number, usedAt?: number) => ({
       userId: testUserId,
-      tokenHash: 'expired'.padEnd(64, '0'),
-      expiresAt: now - 100,
+      tokenHash: name.padEnd(64, '0'),
+      expiresAt,
       createdAt: now - 4000,
+      usedAt,
     });
+    await db
+      .insert(passwordResetTokens)
+      .values([
+        token('expired', now - 100),
+        token('valid', now + 3600),
+        token('used-today', now + 3600, now - 60),
+        token('used-long-ago', now + 3600, now - 90_000),
+      ]);
 
-    // Insert valid token
-    await db.insert(passwordResetTokens).values({
-      userId: testUserId,
-      tokenHash: 'valid00'.padEnd(64, '0'),
-      expiresAt: now + 3600,
-      createdAt: now,
-    });
-
-    // Delete expired tokens (same logic as service.cleanup)
-    const { lt } = await import('drizzle-orm');
-    await db.delete(passwordResetTokens).where(lt(passwordResetTokens.expiresAt, now));
+    await passwordResetService.cleanup(db);
 
     const remaining = await db.select().from(passwordResetTokens);
-    expect(remaining).toHaveLength(1);
-    expect(remaining[0].tokenHash).toBe('valid00'.padEnd(64, '0'));
-  });
-
-  it('should delete existing tokens when generating a new one for same user', async () => {
-    const now = Math.floor(Date.now() / 1000);
-
-    // Insert an old token
-    await db.insert(passwordResetTokens).values({
-      userId: testUserId,
-      tokenHash: 'old0000'.padEnd(64, '0'),
-      expiresAt: now + 1800,
-      createdAt: now - 1800,
-    });
-
-    // Simulate service behavior: delete existing tokens then insert new one
-    await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, testUserId));
-
-    await db.insert(passwordResetTokens).values({
-      userId: testUserId,
-      tokenHash: 'new0000'.padEnd(64, '0'),
-      expiresAt: now + 3600,
-      createdAt: now,
-    });
-
-    const records = await db
-      .select()
-      .from(passwordResetTokens)
-      .where(eq(passwordResetTokens.userId, testUserId));
-
-    expect(records).toHaveLength(1);
-    expect(records[0].tokenHash).toBe('new0000'.padEnd(64, '0'));
+    expect(remaining.map((row) => row.tokenHash.replace(/0+$/, '')).sort()).toEqual([
+      'used-today',
+      'valid',
+    ]);
   });
 });

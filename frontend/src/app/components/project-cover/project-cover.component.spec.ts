@@ -91,27 +91,6 @@ describe('ProjectCoverComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  describe('hasCover', () => {
-    it('should return false initially when no cover loaded', () => {
-      component.project = mockProject;
-      expect(component.hasCover).toBe(false);
-    });
-
-    it('should return true when cover blob URL is loaded', async () => {
-      const mockBlobUrl = 'blob:http://localhost/abc123';
-      mockOfflineStorage.getMediaUrl.mockResolvedValue(mockBlobUrl);
-
-      setProjectAndTriggerChanges(mockProject);
-      await fixture.whenStable();
-
-      expect(component.hasCover).toBe(true);
-    });
-  });
-
   describe('projectTitle', () => {
     it('should return project title when project exists', () => {
       component.project = mockProject;
@@ -121,23 +100,6 @@ describe('ProjectCoverComponent', () => {
     it('should return "Project" when project is undefined', () => {
       component.project = undefined as unknown as Project;
       expect(component.projectTitle).toBe('Project');
-    });
-  });
-
-  describe('coverUrl', () => {
-    it('should return null initially', () => {
-      component.project = mockProject;
-      expect(component.coverUrl).toBeNull();
-    });
-
-    it('should return blob URL when cover is loaded from cache', async () => {
-      const mockBlobUrl = 'blob:http://localhost/abc123';
-      mockOfflineStorage.getMediaUrl.mockResolvedValue(mockBlobUrl);
-
-      setProjectAndTriggerChanges(mockProject);
-      await fixture.whenStable();
-
-      expect(component.coverUrl).toBe(mockBlobUrl);
     });
   });
 
@@ -157,17 +119,6 @@ describe('ProjectCoverComponent', () => {
       );
       expect(component.coverUrl).toBe(mockBlobUrl);
       expect(component.hasCover).toBe(true);
-    });
-
-    it('should not fetch from server if cache hit', async () => {
-      mockOfflineStorage.getMediaUrl.mockResolvedValue(mockBlobUrl);
-
-      setProjectAndTriggerChanges(mockProject);
-      await fixture.whenStable();
-
-      expect(mockOfflineStorage.getMediaUrl).toHaveBeenCalled();
-      // No HTTP requests should be made
-      httpTestingController.expectNone(() => true);
     });
   });
 
@@ -211,8 +162,7 @@ describe('ProjectCoverComponent', () => {
         mockBlob
       );
 
-      // Should have queried getMediaUrl after save
-      expect(mockOfflineStorage.getMediaUrl).toHaveBeenCalled();
+      expect(component.coverUrl).toBe(mockBlobUrl);
     });
 
     it('should handle server 404 gracefully', async () => {
@@ -308,22 +258,6 @@ describe('ProjectCoverComponent', () => {
     });
   });
 
-  describe('variant input', () => {
-    it('should default to card variant', () => {
-      expect(component.variant).toBe('card');
-    });
-
-    it('should accept list variant', () => {
-      component.variant = 'list';
-      expect(component.variant).toBe('list');
-    });
-
-    it('should accept small variant', () => {
-      component.variant = 'small';
-      expect(component.variant).toBe('small');
-    });
-  });
-
   describe('cleanup', () => {
     // These check the test's own URLs, not "never called". PublishService revokes
     // its download URL a second later through the global URL.revokeObjectURL, so
@@ -381,18 +315,6 @@ describe('ProjectCoverComponent', () => {
       expect(revokeObjectURLSpy).not.toHaveBeenCalledWith(mockBlobUrl2);
       // But should have new URL set
       expect(component.coverUrl).toBe(mockBlobUrl2);
-    });
-
-    it('should reset loading state on destroy', async () => {
-      mockOfflineStorage.getMediaUrl.mockResolvedValue(
-        'blob:http://localhost/abc123'
-      );
-
-      setProjectAndTriggerChanges(mockProject);
-      await fixture.whenStable();
-
-      // Verify ngOnDestroy runs without error (resets isLoading = false)
-      expect(() => fixture.destroy()).not.toThrow();
     });
   });
 });

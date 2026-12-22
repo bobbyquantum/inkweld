@@ -128,10 +128,6 @@ describe('AdminAiProvidersComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('initialization', () => {
     it('should load providers on init', async () => {
       component.ngOnInit();

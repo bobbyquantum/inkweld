@@ -66,12 +66,6 @@ describe('LocalSnapshotService', () => {
     vi.restoreAllMocks();
   });
 
-  describe('initial state', () => {
-    it('should initialize with hasPendingSync as false', () => {
-      expect(service.hasPendingSync()).toBe(false);
-    });
-  });
-
   describe('createSnapshot', () => {
     it('should create a new snapshot and store it', async () => {
       storageService.put.mockResolvedValue(undefined);
@@ -175,6 +169,7 @@ describe('LocalSnapshotService', () => {
 
       expect(result.documentId).toBe('doc-1');
       expect(result.name).toBe('Imported Snapshot');
+      expect(result.xmlContent).toBe('<doc><p>Imported</p></doc>');
       expect(result.synced).toBe(false);
       expect(storageService.put).toHaveBeenCalled();
     });
@@ -440,23 +435,6 @@ describe('LocalSnapshotService', () => {
         'Failed to check pending sync status',
         expect.anything()
       );
-    });
-  });
-
-  describe('importSnapshot with legacy format', () => {
-    it('should import a snapshot with xmlContent', async () => {
-      storageService.put.mockResolvedValue(undefined);
-      storageService.getAll.mockResolvedValue([]);
-
-      const xmlContent = '<doc><p>Test content</p></doc>';
-      const result = await service.importSnapshot('testuser/test-project', {
-        documentId: 'doc-1',
-        name: 'Test Snapshot',
-        xmlContent: xmlContent,
-        createdAt: '2024-01-01T00:00:00.000Z',
-      });
-
-      expect(result.xmlContent).toEqual(xmlContent);
     });
   });
 });

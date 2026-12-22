@@ -48,18 +48,6 @@ describe('createAutoReviewPlugin', () => {
     container?.remove();
   });
 
-  it('should create a plugin with the correct key', () => {
-    const plugin = createAutoReviewPlugin();
-    expect(plugin.spec.key).toBe(autoReviewPluginKey);
-  });
-
-  it('should initialise with activeSuggestionId as null', () => {
-    const result = createViewWithPlugin();
-    container = result.container;
-    const pluginState = autoReviewPluginKey.getState(result.view.state);
-    expect(pluginState?.activeSuggestionId).toBeNull();
-  });
-
   it('should update activeSuggestionId via meta', () => {
     const result = createViewWithPlugin();
     container = result.container;

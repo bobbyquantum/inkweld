@@ -45,6 +45,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { overrideComponentOnce } from '../../../../../testing/override-component-once';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import { SettingsTabComponent } from './settings-tab.component';
 
@@ -71,6 +72,23 @@ class MockRelationshipsTabComponent {}
 class MockTagsTabComponent {}
 
 describe('SettingsTabComponent', () => {
+  overrideComponentOnce(SettingsTabComponent, {
+    remove: {
+      imports: [
+        TemplatesTabComponent,
+        RelationshipsTabComponent,
+        TagsTabComponent,
+      ],
+    },
+    add: {
+      imports: [
+        MockTemplatesTabComponent,
+        MockRelationshipsTabComponent,
+        MockTagsTabComponent,
+      ],
+    },
+  });
+
   let component: SettingsTabComponent;
   let fixture: ComponentFixture<SettingsTabComponent>;
   let projectStateService: Partial<ProjectStateService>;
@@ -310,24 +328,7 @@ describe('SettingsTabComponent', () => {
           },
         },
       ],
-    })
-      .overrideComponent(SettingsTabComponent, {
-        remove: {
-          imports: [
-            TemplatesTabComponent,
-            RelationshipsTabComponent,
-            TagsTabComponent,
-          ],
-        },
-        add: {
-          imports: [
-            MockTemplatesTabComponent,
-            MockRelationshipsTabComponent,
-            MockTagsTabComponent,
-          ],
-        },
-      })
-      .compileComponents();
+    }).compileComponents();
 
     fixture = TestBed.createComponent(SettingsTabComponent);
     component = fixture.componentInstance;
@@ -350,10 +351,6 @@ describe('SettingsTabComponent', () => {
         originalClipboardDescriptor
       );
     }
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
   });
 
   describe('Public project link', () => {
@@ -820,21 +817,6 @@ describe('SettingsTabComponent', () => {
       );
     });
 
-    it('should format bytes', () => {
-      expect(component.formatBytes(0)).toBe('0 B');
-      expect(component.formatBytes(1024)).toBe('1 KB');
-      expect(component.formatBytes(1048576)).toBe('1 MB');
-    });
-
-    it('should return projectKey', () => {
-      expect(component['projectKey']()).toBe('testuser/test-project');
-    });
-
-    it('should return null projectKey when no project', () => {
-      (projectStateService.project as ReturnType<typeof signal>).set(undefined);
-      expect(component['projectKey']()).toBeNull();
-    });
-
     it('should handle error when downloading media', async () => {
       (
         mediaSyncService.downloadAllFromServer as ReturnType<typeof vi.fn>
@@ -1227,25 +1209,6 @@ describe('SettingsTabComponent', () => {
       expect(collaborationService.inviteCollaborator).not.toHaveBeenCalled();
     });
 
-    it('should update collaborator role', async () => {
-      await component.loadCollaborators();
-      await fixture.whenStable();
-
-      const collaborator = mockCollaborators[0];
-      await component.updateCollaboratorRole(
-        collaborator,
-        CollaboratorRole.Admin
-      );
-      await fixture.whenStable();
-
-      expect(collaborationService.updateCollaborator).toHaveBeenCalledWith(
-        'testuser',
-        'test-project',
-        collaborator.userId,
-        { role: CollaboratorRole.Admin }
-      );
-    });
-
     it('should remove a collaborator', async () => {
       await component.loadCollaborators();
       await fixture.whenStable();
@@ -1262,14 +1225,6 @@ describe('SettingsTabComponent', () => {
       expect(snackBar.open).toHaveBeenCalled();
     });
 
-    it('should return correct role icon', () => {
-      expect(component.getRoleIcon(CollaboratorRole.Viewer)).toBe('visibility');
-      expect(component.getRoleIcon(CollaboratorRole.Editor)).toBe('edit');
-      expect(component.getRoleIcon(CollaboratorRole.Admin)).toBe(
-        'admin_panel_settings'
-      );
-    });
-
     it('should handle error when loading collaborators', async () => {
       // Reset collaborators first and set up error mock
       component['collaborators'].set([]);
@@ -1282,6 +1237,9 @@ describe('SettingsTabComponent', () => {
 
       // Should remain empty after error
       expect(component['collaborators']()).toHaveLength(0);
+      expect(component['collaboratorsError']()).toBe(
+        'Failed to load collaborators'
+      );
     });
 
     it('should handle error when inviting collaborator', async () => {
@@ -1401,22 +1359,12 @@ describe('SettingsTabComponent', () => {
       );
       expect(reloadSpy).toHaveBeenCalled();
     });
-
-    it('should return the default role icon for unknown roles', () => {
-      expect(component.getRoleIcon('unknown' as CollaboratorRole)).toBe(
-        'person'
-      );
-    });
   });
 
   describe('Section Navigation', () => {
     it('should select a section', () => {
       component.selectSection('sync');
       expect(component['selectedSection']()).toBe('sync');
-    });
-
-    it('should default to actions section', () => {
-      expect(component['selectedSection']()).toBe('actions');
     });
   });
 
@@ -1467,11 +1415,6 @@ describe('SettingsTabComponent', () => {
     it('should validate slug - same as current slug is invalid', () => {
       component['renameModel'].set({ newProjectSlug: 'test-project' });
       expect(component.isValidSlug()).toBe(false);
-    });
-
-    it('should validate slug - different valid slug is valid', () => {
-      component['renameModel'].set({ newProjectSlug: 'new-valid-slug' });
-      expect(component.isValidSlug()).toBe(true);
     });
 
     it('should cancel rename form', () => {

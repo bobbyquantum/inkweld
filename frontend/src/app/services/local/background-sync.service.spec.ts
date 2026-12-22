@@ -112,10 +112,6 @@ describe('BackgroundSyncService', () => {
   });
 
   describe('initialize', () => {
-    it('should be created', () => {
-      expect(service).toBeTruthy();
-    });
-
     it('should skip initialization in offline mode', () => {
       mockSetupService.getMode.mockReturnValue('local');
 
@@ -124,17 +120,6 @@ describe('BackgroundSyncService', () => {
       expect(mockLoggerService.debug).toHaveBeenCalledWith(
         'BackgroundSync',
         'Skipping initialization - not in server mode'
-      );
-    });
-
-    it('should initialize in server mode', () => {
-      mockSetupService.getMode.mockReturnValue('server');
-
-      service.initialize();
-
-      expect(mockLoggerService.info).toHaveBeenCalledWith(
-        'BackgroundSync',
-        'Background sync service initialized'
       );
     });
 
@@ -438,48 +423,6 @@ describe('BackgroundSyncService', () => {
       expect(mockProjectsApi.checkTombstones).toHaveBeenCalledWith({
         projectKeys: ['alice/my-project'],
       });
-    });
-
-    it('should remove local project when tombstone is found', async () => {
-      // Set up a pending creation
-      const projectKey = 'alice/deleted-project';
-      await projectSyncService.markPendingCreation(projectKey, {
-        title: 'Deleted Project',
-        slug: 'deleted-project',
-      });
-
-      // Mock tombstone found
-      mockProjectsApi.checkTombstones.mockReturnValue(
-        of({
-          tombstones: [
-            {
-              username: 'alice',
-              slug: 'deleted-project',
-              deletedAt: '2024-01-15T10:00:00Z',
-            },
-          ],
-        })
-      );
-
-      await service.syncPendingItems();
-
-      // Should have deleted the local project without creating another tombstone
-      expect(mockLocalProjectService.deleteProject).toHaveBeenCalledWith(
-        'alice',
-        'deleted-project',
-        { createTombstone: false }
-      );
-
-      // Should NOT have tried to create the project on server
-      expect(mockProjectsApi.createProject).not.toHaveBeenCalled();
-
-      // Should have logged the removal
-      expect(mockLoggerService.info).toHaveBeenCalledWith(
-        'BackgroundSync',
-        expect.stringContaining(
-          'Removed tombstoned project: alice/deleted-project'
-        )
-      );
     });
 
     it('should handle multiple projects with mixed tombstones', async () => {

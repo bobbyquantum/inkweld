@@ -13,7 +13,8 @@ import {
 /**
  * MCP Authentication E2E Tests
  *
- * Tests access-token auth, the full OAuth PKCE flow, and token refresh
+ * Tests access-token auth (the fixture gets its token through the full PKCE
+ * flow), token refresh and revocation, and read-only grants
  * against the real MCP server (stateless protocol 2026-07-28).
  */
 test.describe('Access Token Authentication', () => {
@@ -45,125 +46,9 @@ test.describe('Access Token Authentication', () => {
       '1.0.0'
     );
   });
-
-  test('should not mint an Mcp-Session-Id header on discover', async ({
-    mcpContext,
-    apiRequest,
-  }) => {
-    const response = await apiRequest.post(`${API_BASE}/api/v1/ai/mcp`, {
-      headers: {
-        Authorization: `Bearer ${mcpContext.mcpToken}`,
-        'Content-Type': 'application/json',
-        'MCP-Protocol-Version': MCP_PROTOCOL_VERSION,
-        'Mcp-Method': 'server/discover',
-      },
-      data: {
-        jsonrpc: '2.0',
-        method: 'server/discover',
-        params: {
-          _meta: {
-            'io.modelcontextprotocol/protocolVersion': MCP_PROTOCOL_VERSION,
-            'io.modelcontextprotocol/clientInfo': {
-              name: 'e2e-test',
-              version: '1.0.0',
-            },
-            'io.modelcontextprotocol/clientCapabilities': {},
-          },
-        },
-        id: 1,
-      },
-    });
-
-    expect(response.ok()).toBeTruthy();
-    const sessionId = response.headers()['mcp-session-id'];
-    expect(sessionId).toBeUndefined();
-  });
-
-  test('should reject unsupported protocol version', async ({
-    mcpContext,
-    apiRequest,
-  }) => {
-    const result = await mcpRequest(
-      apiRequest,
-      mcpContext.mcpToken,
-      'tools/list',
-      {},
-      1,
-      {
-        'io.modelcontextprotocol/protocolVersion': '2025-11-25',
-      }
-    );
-
-    expect(result.error).toBeDefined();
-    expect(result.error!.code).toBe(-32022); // UnsupportedProtocolVersion
-  });
-
-  test('should return 202 for notifications', async ({
-    mcpContext,
-    apiRequest,
-  }) => {
-    // Notifications have no id field. In the stateless protocol the core has
-    // no client-sent notifications, but the transport still accepts a
-    // notification POST with 202.
-    const response = await apiRequest.post(`${API_BASE}/api/v1/ai/mcp`, {
-      headers: {
-        Authorization: `Bearer ${mcpContext.mcpToken}`,
-        'Content-Type': 'application/json',
-        'MCP-Protocol-Version': MCP_PROTOCOL_VERSION,
-      },
-      data: {
-        jsonrpc: '2.0',
-        method: 'notifications/cancelled',
-        params: {
-          requestId: 999,
-          _meta: {
-            'io.modelcontextprotocol/protocolVersion': MCP_PROTOCOL_VERSION,
-          },
-        },
-      },
-    });
-
-    expect(response.status()).toBe(202);
-  });
-
-  test('should reject unknown methods', async ({ mcpContext, apiRequest }) => {
-    const result = await mcpRequest(
-      apiRequest,
-      mcpContext.mcpToken,
-      'nonexistent/method'
-    );
-
-    expect(result.error).toBeDefined();
-    expect(result.error!.code).toBe(-32601); // METHOD_NOT_FOUND
-  });
 });
 
-test.describe('OAuth PKCE Authorization Flow', () => {
-  test('should complete full PKCE auth code flow and use token for MCP', async ({
-    mcpContext,
-    apiRequest,
-  }) => {
-    // Perform the complete OAuth flow
-    const oauth = await performOAuthFlow(
-      apiRequest,
-      mcpContext.authToken,
-      mcpContext.projectSlug
-    );
-
-    expect(oauth.accessToken).toBeDefined();
-    expect(oauth.refreshToken).toBeDefined();
-    expect(oauth.clientId).toBeDefined();
-
-    // Use the OAuth token for MCP discovery
-    const discoverResult = await mcpDiscover(apiRequest, oauth.accessToken);
-    expect(discoverResult.error).toBeUndefined();
-
-    const result = discoverResult.result as {
-      supportedVersions: string[];
-    };
-    expect(result.supportedVersions).toContain(MCP_PROTOCOL_VERSION);
-  });
-
+test.describe('OAuth Tokens', () => {
   test('should refresh OAuth token', async ({ mcpContext, apiRequest }) => {
     const oauth = await performOAuthFlow(
       apiRequest,
@@ -209,8 +94,11 @@ test.describe('OAuth PKCE Authorization Flow', () => {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       data: `token=${oauth.refreshToken}&client_id=${oauth.clientId}`,
     });
-    // RFC 7009: always returns 200
+    // RFC 7009: always returns 200, so check that access really ended
     expect(revokeResponse.ok()).toBeTruthy();
+    const result = await mcpDiscover(apiRequest, oauth.accessToken);
+    expect(result.error).toBeDefined();
+    expect(result.result).toBeUndefined();
   });
 });
 

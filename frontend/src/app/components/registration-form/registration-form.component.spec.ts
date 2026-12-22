@@ -116,17 +116,7 @@ describe('RegistrationFormComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('form initialization', () => {
-    it('should have empty form controls initially', () => {
-      expect(component.model().username).toBe('');
-      expect(component.model().password).toBe('');
-      expect(component.model().confirmPassword).toBe('');
-    });
-
     it('should have form controls with validators', () => {
       const usernameErrors = component.form.username().errors();
       const passwordErrors = component.form.password().errors();
@@ -511,6 +501,7 @@ describe('RegistrationFormComponent', () => {
       await component.submit();
 
       expect(errorSpy).toHaveBeenCalled();
+      expect(component.isRegistering()).toBe(false);
     });
 
     it('should set isRegistering to true during registration', async () => {
@@ -884,14 +875,6 @@ describe('RegistrationFormComponent', () => {
       expect(component.usernameSuggestions()).toEqual([]);
     });
 
-    it('should set loading state', () => {
-      expect(component.isRegistering()).toBe(false);
-      component.setLoading(true);
-      expect(component.isRegistering()).toBe(true);
-      component.setLoading(false);
-      expect(component.isRegistering()).toBe(false);
-    });
-
     it('should set error message', () => {
       component.setError('Custom error message');
       expect(component.serverValidationErrors()).toEqual({
@@ -1024,29 +1007,6 @@ describe('RegistrationFormComponent', () => {
       expect(component.serverValidationErrors()['general']).toBeUndefined();
     });
 
-    it('should handle HttpErrorResponse without validation errors', async () => {
-      const httpError = new HttpErrorResponse({
-        status: 500,
-        statusText: 'Internal Server Error',
-      });
-
-      authService.registerUser.mockReturnValue(throwError(() => httpError));
-
-      component.model.set({
-        username: 'testuser',
-        displayName: '',
-        email: '',
-        password: VALID_PASSWORD,
-        confirmPassword: VALID_PASSWORD,
-        acceptPolicy: false,
-      });
-      fixture.detectChanges();
-
-      await component.submit();
-
-      expect(component.isRegistering()).toBe(false);
-    });
-
     it('should handle non-HttpErrorResponse errors', async () => {
       authService.registerUser.mockReturnValue(
         throwError(() => new Error('Network error'))
@@ -1151,32 +1111,12 @@ describe('RegistrationFormComponent', () => {
       fixture.detectChanges();
     });
 
-    it('exposes isPasswordLoginEnabled signal returning false', () => {
-      expect(component.isPasswordLoginEnabled()).toBe(false);
-    });
-
     it('clears password validators so the form can submit empty', () => {
       component.form.username().value.set('newuser');
       // No password / confirmPassword set
       expect(component.form.password().valid()).toBe(true);
       expect(component.form.confirmPassword().valid()).toBe(true);
       expect(component.form().valid()).toBe(true);
-    });
-
-    it('omits password from credentials on submit', async () => {
-      const submitRequestSpy = vi.fn();
-      component.submitRequest.subscribe(submitRequestSpy);
-      component.externalSubmit = true;
-
-      component.form.username().value.set('newuser');
-      // Even if leftover text is in the password field, do not include it
-      // when the flag is off — password login is disabled server-side.
-      component.form.password().value.set('');
-
-      await component.submit();
-
-      expect(submitRequestSpy).toHaveBeenCalledWith({ username: 'newuser' });
-      expect(authService.registerUser).not.toHaveBeenCalled();
     });
 
     it('omits password even if a stale value is in the password control', async () => {

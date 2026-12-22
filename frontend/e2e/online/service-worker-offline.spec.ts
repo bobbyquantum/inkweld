@@ -1,8 +1,8 @@
 /**
  * Service Worker Offline Tests
  *
- * These need the production build, which only the Docker suite serves: the
- * other suites sharing this folder use `ng serve`, which has no service worker.
+ * These need the production build, which the Docker suite and CI (E2E_MODE=prod)
+ * serve; `ng serve` has no service worker.
  * The build rewrites files after `ng build` (`compress-wasm.js`), and a hash in
  * `ngsw.json` that doesn't match what the browser receives degrades the worker
  * in a way that only shows once the network is gone.
@@ -81,6 +81,9 @@ async function exportPdf(page: Page): Promise<number> {
   ).not.toBeVisible();
   return pdf.length;
 }
+
+// The configs block service workers for every other spec.
+test.use({ serviceWorkers: 'allow' });
 
 test.describe('Service worker offline support', () => {
   // Skipped outside the Docker suite: the other suites sharing this folder use

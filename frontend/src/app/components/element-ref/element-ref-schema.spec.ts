@@ -8,8 +8,6 @@ import { ElementType } from '../../../api-client';
 import {
   ELEMENT_REF_NODE_NAME,
   elementRefNodeSpec,
-  elementRefSchemaExtension,
-  elementRefStyles,
 } from './element-ref-schema';
 
 describe('element-ref-schema', () => {
@@ -38,8 +36,9 @@ describe('element-ref-schema', () => {
 
     describe('parseDOM', () => {
       it('should have parseDOM configuration', () => {
-        expect(elementRefNodeSpec.parseDOM).toBeDefined();
-        expect(elementRefNodeSpec.parseDOM!.length).toBeGreaterThan(0);
+        expect(elementRefNodeSpec.parseDOM![0].tag).toBe(
+          'span[data-element-ref]'
+        );
       });
 
       it('should parse element ref from DOM', () => {
@@ -261,24 +260,6 @@ describe('element-ref-schema', () => {
   describe('exports', () => {
     it('should export ELEMENT_REF_NODE_NAME constant', () => {
       expect(ELEMENT_REF_NODE_NAME).toBe('elementRef');
-    });
-
-    it('should export elementRefSchemaExtension', () => {
-      expect(elementRefSchemaExtension).toBeDefined();
-      expect(elementRefSchemaExtension.nodes).toBeDefined();
-      expect(elementRefSchemaExtension.nodes.elementRef).toBe(
-        elementRefNodeSpec
-      );
-    });
-
-    it('should export elementRefStyles', () => {
-      expect(elementRefStyles).toBeDefined();
-      expect(typeof elementRefStyles).toBe('string');
-      expect(elementRefStyles).toContain('.element-ref');
-      expect(elementRefStyles).toContain('.element-ref--worldbuilding');
-      expect(elementRefStyles).toContain('.element-ref--item');
-      expect(elementRefStyles).toContain('.element-ref--deleted');
-      expect(elementRefStyles).toContain('.element-ref--has-note');
     });
   });
 });

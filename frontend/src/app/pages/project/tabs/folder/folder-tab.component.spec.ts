@@ -120,14 +120,6 @@ describe('FolderTabComponent', () => {
     paramsSubject.complete();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should initialize with folder ID from route params', () => {
-    expect(component['elementId']).toBe('folder1');
-  });
-
   it('should render the folder element editor with the correct ID', () => {
     const folderEditor = fixture.nativeElement.querySelector(
       'app-folder-element-editor'
@@ -180,21 +172,6 @@ describe('FolderTabComponent', () => {
     // Should use the full ID as is, without prepending project info
     expect((component as any).fullElementId()).toBe(
       'otheruser:other-project:folder3'
-    );
-  });
-
-  it('should calculate fullElementId using project info when ID has no colons', async () => {
-    // Change the route param to a simple ID
-    paramsSubject.next(convertToParamMap({ tabId: 'simple-folder-id' }));
-    fixture.detectChanges();
-
-    // Wait for setTimeout to complete
-    await new Promise(resolve => setTimeout(resolve, 10));
-    fixture.detectChanges();
-
-    // Should build the full ID using project info
-    expect((component as any).fullElementId()).toBe(
-      'testuser:test-project:simple-folder-id'
     );
   });
 

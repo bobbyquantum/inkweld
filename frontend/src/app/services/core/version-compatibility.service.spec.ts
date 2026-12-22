@@ -75,14 +75,6 @@ describe('Version Compatibility Functions', () => {
       expect(version).toMatch(/^\d+\.\d+\.\d+/);
     });
   });
-
-  describe('CLIENT_PROTOCOL_VERSION', () => {
-    it('should be a positive integer', () => {
-      expect(typeof CLIENT_PROTOCOL_VERSION).toBe('number');
-      expect(CLIENT_PROTOCOL_VERSION).toBeGreaterThan(0);
-      expect(Number.isInteger(CLIENT_PROTOCOL_VERSION)).toBe(true);
-    });
-  });
 });
 
 describe('VersionCompatibilityService', () => {
@@ -109,20 +101,6 @@ describe('VersionCompatibilityService', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  describe('getClientVersion', () => {
-    it('should return the client version', () => {
-      const version = service.getClientVersion();
-      expect(typeof version).toBe('string');
-      expect(version).toMatch(/^\d+\.\d+\.\d+/);
-    });
-  });
-
-  describe('getClientProtocolVersion', () => {
-    it('should return the client protocol version', () => {
-      expect(service.getClientProtocolVersion()).toBe(CLIENT_PROTOCOL_VERSION);
-    });
   });
 
   describe('isVersionCompatible', () => {
@@ -270,70 +248,31 @@ describe('VersionCompatibilityService', () => {
       expect(result.message).toContain('500');
     });
 
-    it('should default protocolVersion to 1 for malformed string "2abc"', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            version: '0.1.0',
-            protocolVersion: '2abc',
-            minClientVersion: '0.1.0',
-          }),
-      });
+    // Anything but a whole number falls back to 1.
+    it.each([
+      ['2', 2],
+      ['2abc', 1],
+      ['1.5', 1],
+    ])(
+      'should read protocolVersion "%s" as %i',
+      async (protocolVersion, expected) => {
+        globalThis.fetch = vi.fn().mockResolvedValue({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              version: '0.1.0',
+              protocolVersion,
+              minClientVersion: '0.1.0',
+            }),
+        });
 
-      const result = await service.checkServerCompatibility(
-        'http://localhost:8333'
-      );
+        const result = await service.checkServerCompatibility(
+          'http://localhost:8333'
+        );
 
-      // "2abc" does not match /^\d+$/, so serverProtocolVersion defaults to 1
-      if (CLIENT_PROTOCOL_VERSION === 1) {
-        expect(result.protocolCompatible).toBe(true);
-      } else {
-        expect(result.protocolCompatible).toBe(false);
+        expect(result.serverInfo?.protocolVersion).toBe(expected);
       }
-    });
-
-    it('should default protocolVersion to 1 for decimal string "1.5"', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            version: '0.1.0',
-            protocolVersion: '1.5',
-            minClientVersion: '0.1.0',
-          }),
-      });
-
-      const result = await service.checkServerCompatibility(
-        'http://localhost:8333'
-      );
-
-      // "1.5" does not match /^\d+$/, so serverProtocolVersion defaults to 1
-      if (CLIENT_PROTOCOL_VERSION === 1) {
-        expect(result.protocolCompatible).toBe(true);
-      } else {
-        expect(result.protocolCompatible).toBe(false);
-      }
-    });
-
-    it('should parse pure numeric string protocolVersion correctly', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            version: '0.1.0',
-            protocolVersion: '2',
-            minClientVersion: '0.1.0',
-          }),
-      });
-
-      const result = await service.checkServerCompatibility(
-        'http://localhost:8333'
-      );
-
-      // "2" matches /^\d+$/ and parses to 2
-      expect(result.serverInfo?.protocolVersion).toBe(2);
-    });
+    );
   });
 
   describe('initialize while the server is unreachable', () => {
@@ -675,18 +614,6 @@ describe('VersionCompatibilityService', () => {
       };
 
       expect(service.getCachedVersionInfo(profile)).toBe(versionInfo);
-    });
-
-    it('should return undefined when no versionInfo exists', () => {
-      const profile = {
-        id: 'server-1',
-        type: 'server' as const,
-        serverUrl: 'http://localhost:8333',
-        addedAt: new Date().toISOString(),
-        lastUsedAt: new Date().toISOString(),
-      };
-
-      expect(service.getCachedVersionInfo(profile)).toBeUndefined();
     });
   });
 });

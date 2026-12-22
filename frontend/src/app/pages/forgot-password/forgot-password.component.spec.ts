@@ -51,10 +51,6 @@ describe('ForgotPasswordComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should show error when submitting empty email', async () => {
     component.form.email().value.set('');
     await component.onSubmit();

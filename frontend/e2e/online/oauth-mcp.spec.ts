@@ -188,15 +188,14 @@ function consentUrl(
 }
 
 /**
- * Consent screen UI: covers display, project selection + authorize, deny,
- * invalid client, and missing parameters. One project + a couple clients
- * shared across steps to amortize auth + DCR setup.
+ * Consent screen UI: covers display, deny, invalid client, and missing
+ * parameters. Authorizing is covered by the full token exchange below.
  */
 test.describe('OAuth Consent Screen', () => {
-  test('display, authorize, deny, and validation errors', async ({
+  test('display, deny, and validation errors', async ({
     authenticatedPage: page,
   }) => {
-    // Create one project shared across the authorize-flow steps.
+    // With a project to grant, Authorize must still wait for a selection.
     const projectSlug = `oauth-consent-${Date.now()}`;
     const authToken = await page.evaluate(() =>
       localStorage.getItem('srv:server-1:auth_token')
@@ -220,48 +219,11 @@ test.describe('OAuth Consent Screen', () => {
       await expect(
         page.locator('mat-card-title', { hasText: client.client_name })
       ).toBeVisible();
-      await expect(
-        page.getByRole('button', { name: 'Authorize' })
-      ).toBeVisible();
+      await expect(page.getByText('OAuth Consent Project')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Deny' })).toBeVisible();
       await expect(
         page.getByRole('button', { name: 'Authorize' })
       ).toBeDisabled();
-    });
-
-    await test.step('selects project and authorizes; callback receives code + state', async () => {
-      const client = await registerClient(page, `Auth Flow ${Date.now()}`);
-      await page.goto(
-        consentUrl(client.client_id, { scope: 'mcp', state: 'test123' })
-      );
-
-      await expect(page.getByText('OAuth Consent Project')).toBeVisible();
-      const projectCheckbox = page
-        .getByTestId('project-grant-row')
-        .filter({ hasText: 'OAuth Consent Project' })
-        .getByRole('checkbox');
-      await projectCheckbox.click();
-      await expect(
-        page.getByRole('button', { name: 'Authorize' })
-      ).toBeEnabled();
-
-      // Intercept the redirect to the callback URL to capture the auth code.
-      // We intercept the navigation rather than reading the consent response
-      // body, because the page navigates away immediately.
-      let callbackUrl = '';
-      await page.route('**/localhost:3000/callback**', async route => {
-        callbackUrl = route.request().url();
-        await route.abort();
-      });
-
-      await page.getByRole('button', { name: 'Authorize' }).click();
-
-      await expect.poll(() => callbackUrl, { timeout: 5000 }).toBeTruthy();
-      expect(callbackUrl).toContain('code=');
-      expect(callbackUrl).toContain('state=test123');
-
-      // Clean up the route handler so the next step's interception is fresh.
-      await page.unroute('**/localhost:3000/callback**');
     });
 
     await test.step('deny redirects with access_denied error', async () => {
@@ -278,18 +240,10 @@ test.describe('OAuth Consent Screen', () => {
 
       await page.getByRole('button', { name: 'Deny' }).click();
 
-      // Wait for the intercepted redirect to fire; the original flow
-      // tolerates it never happening, so keep that behaviour.
-      try {
-        await expect.poll(() => deniedUrl, { timeout: 5_000 }).toBeTruthy();
-      } catch {
-        // Redirect did not occur — assertions below stay conditional.
-      }
-      if (deniedUrl) {
-        const url = new URL(deniedUrl);
-        expect(url.searchParams.get('error')).toBe('access_denied');
-        expect(url.searchParams.get('state')).toBe('deny-test');
-      }
+      await expect.poll(() => deniedUrl, { timeout: 5_000 }).toBeTruthy();
+      const url = new URL(deniedUrl);
+      expect(url.searchParams.get('error')).toBe('access_denied');
+      expect(url.searchParams.get('state')).toBe('deny-test');
 
       await page.unroute('**/localhost:3000/callback**');
     });
@@ -370,6 +324,7 @@ test.describe('Full OAuth Token Exchange', () => {
       .filter({ hasText: 'Token Test Project' })
       .getByRole('checkbox');
     await checkbox.click();
+    await expect(page.getByRole('button', { name: 'Authorize' })).toBeEnabled();
 
     // Intercept the redirect to capture the callback URL.
     let callbackUrl = '';
@@ -384,8 +339,8 @@ test.describe('Full OAuth Token Exchange', () => {
 
     const redirectUrl = new URL(callbackUrl);
     const authCode = redirectUrl.searchParams.get('code');
-    expect(authCode).toBeDefined();
     expect(authCode).toBeTruthy();
+    expect(redirectUrl.searchParams.get('state')).toBe('token-test');
 
     // Step 6: Exchange auth code for tokens
     const tokenResponse = await page.request.post(`${API_BASE}/oauth/token`, {

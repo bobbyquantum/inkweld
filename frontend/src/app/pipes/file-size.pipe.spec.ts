@@ -9,10 +9,6 @@ describe('FileSizePipe', () => {
     pipe = new FileSizePipe();
   });
 
-  it('should create', () => {
-    expect(pipe).toBeTruthy();
-  });
-
   it('should handle zero bytes', () => {
     expect(pipe.transform(0)).toBe('0 Bytes');
   });

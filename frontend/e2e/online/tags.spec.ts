@@ -76,12 +76,6 @@ test.describe('Tags Tab', () => {
     const projectBaseUrl = getProjectBaseUrl(page);
     await navigateToTagsTab(page, projectBaseUrl);
 
-    // ---- Page rendering -----------------------------------------------------
-    await test.step('renders the tags UI', async () => {
-      await expect(page.getByTestId('tags-tab')).toBeVisible();
-      await expect(page.getByTestId('new-tag-button')).toBeVisible();
-    });
-
     // ---- Create -------------------------------------------------------------
     let createdTag = '';
     await test.step('creates a new tag and shows it in the list', async () => {
@@ -146,32 +140,21 @@ test.describe('Tags Tab', () => {
     });
 
     // ---- Delete -------------------------------------------------------------
-    await test.step('cancels deletion when cancel is clicked', async () => {
-      const tagName = await createTag(page, 'KeepMe');
+    await test.step('keeps a tag when deletion is cancelled, deletes it once confirmed', async () => {
+      const tagName = await createTag(page, 'Deletable');
+      const tagRows = page.locator('[data-testid^="tag-row-"]');
+      const tagCountBefore = await tagRows.count();
 
       await tagRowByName(page, tagName)
         .locator('[data-testid="delete-tag-button"]')
         .click();
       await expect(page.getByTestId('confirm-delete-button')).toBeVisible();
-
       await page.getByTestId('cancel-dialog-button').click();
       await expect(page.getByTestId('confirm-delete-button')).not.toBeVisible();
       await expect(tagRowByName(page, tagName)).toBeVisible();
 
-      // Cleanup so subsequent steps see a stable count.
       await deleteTag(page, tagName);
-    });
-
-    await test.step('deletes a tag after confirmation', async () => {
-      const tagName = await createTag(page, 'Deletable');
-      const tagCountBefore = await page
-        .locator('[data-testid^="tag-row-"]')
-        .count();
-      await deleteTag(page, tagName);
-      const tagCountAfter = await page
-        .locator('[data-testid^="tag-row-"]')
-        .count();
-      expect(tagCountAfter).toBe(tagCountBefore - 1);
+      await expect(tagRows).toHaveCount(tagCountBefore - 1);
     });
 
     // ---- Persistence --------------------------------------------------------

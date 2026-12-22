@@ -8,98 +8,14 @@ import {
 } from '../src/errors';
 
 describe('Error classes', () => {
-  describe('UnauthorizedError', () => {
-    it('should create with default message', () => {
-      const error = new UnauthorizedError();
-      expect(error.message).toBe('Unauthorized');
-      expect(error.name).toBe('UnauthorizedError');
-    });
-
-    it('should create with custom message', () => {
-      const error = new UnauthorizedError('Token expired');
-      expect(error.message).toBe('Token expired');
-      expect(error.name).toBe('UnauthorizedError');
-    });
-
-    it('should be instance of Error', () => {
-      const error = new UnauthorizedError();
-      expect(error).toBeInstanceOf(Error);
-    });
-  });
-
-  describe('ForbiddenError', () => {
-    it('should create with default message', () => {
-      const error = new ForbiddenError();
-      expect(error.message).toBe('Access denied');
-      expect(error.name).toBe('ForbiddenError');
-    });
-
-    it('should create with custom message', () => {
-      const error = new ForbiddenError('Admin only');
-      expect(error.message).toBe('Admin only');
-      expect(error.name).toBe('ForbiddenError');
-    });
-
-    it('should be instance of Error', () => {
-      const error = new ForbiddenError();
-      expect(error).toBeInstanceOf(Error);
-    });
-  });
-
-  describe('NotFoundError', () => {
-    it('should create with default message', () => {
-      const error = new NotFoundError();
-      expect(error.message).toBe('Resource not found');
-      expect(error.name).toBe('NotFoundError');
-    });
-
-    it('should create with custom message', () => {
-      const error = new NotFoundError('User not found');
-      expect(error.message).toBe('User not found');
-      expect(error.name).toBe('NotFoundError');
-    });
-
-    it('should be instance of Error', () => {
-      const error = new NotFoundError();
-      expect(error).toBeInstanceOf(Error);
-    });
-  });
-
-  describe('BadRequestError', () => {
-    it('should create with default message', () => {
-      const error = new BadRequestError();
-      expect(error.message).toBe('Bad request');
-      expect(error.name).toBe('BadRequestError');
-    });
-
-    it('should create with custom message', () => {
-      const error = new BadRequestError('Invalid input');
-      expect(error.message).toBe('Invalid input');
-      expect(error.name).toBe('BadRequestError');
-    });
-
-    it('should be instance of Error', () => {
-      const error = new BadRequestError();
-      expect(error).toBeInstanceOf(Error);
-    });
-  });
-
-  describe('InternalError', () => {
-    it('should create with default message', () => {
-      const error = new InternalError();
-      expect(error.message).toBe('Internal server error');
-      expect(error.name).toBe('InternalError');
-    });
-
-    it('should create with custom message', () => {
-      const error = new InternalError('Database connection failed');
-      expect(error.message).toBe('Database connection failed');
-      expect(error.name).toBe('InternalError');
-    });
-
-    it('should be instance of Error', () => {
-      const error = new InternalError();
-      expect(error).toBeInstanceOf(Error);
-    });
+  it.each([
+    [UnauthorizedError, 'UnauthorizedError', 'Unauthorized'],
+    [ForbiddenError, 'ForbiddenError', 'Access denied'],
+    [NotFoundError, 'NotFoundError', 'Resource not found'],
+    [BadRequestError, 'BadRequestError', 'Bad request'],
+    [InternalError, 'InternalError', 'Internal server error'],
+  ])('%p has its name, default message and custom message', (ErrorClass, name, message) => {
+    expect(new ErrorClass()).toMatchObject({ name, message });
+    expect(new ErrorClass('Custom')).toMatchObject({ name, message: 'Custom' });
   });
 });

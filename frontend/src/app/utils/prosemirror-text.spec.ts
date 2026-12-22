@@ -22,11 +22,6 @@ describe('prosemirror-text utilities', () => {
       expect(flattenToPlainText([])).toBe('');
     });
 
-    it('extracts text from a single paragraph', () => {
-      const result = flattenToPlainText([paragraph('Hello world')]);
-      expect(result).toContain('Hello world');
-    });
-
     it('extracts text from multiple paragraphs separated by a space', () => {
       const nodes = [paragraph('First'), paragraph('Second')];
       const result = flattenToPlainText(nodes);

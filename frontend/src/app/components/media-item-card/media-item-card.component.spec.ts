@@ -18,10 +18,6 @@ describe('MediaItemCardComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should display image when isImage and imageUrl are set', () => {
     fixture.componentRef.setInput('imageUrl', 'https://example.com/image.png');
     fixture.componentRef.setInput('altText', 'Test image');
@@ -42,15 +38,6 @@ describe('MediaItemCardComponent', () => {
     const fileIcon = fixture.nativeElement.querySelector('.file-icon');
     expect(fileIcon).toBeTruthy();
     expect(fileIcon.textContent.trim()).toBe('insert_drive_file');
-  });
-
-  it('should show custom file icon when provided', () => {
-    fixture.componentRef.setInput('isImage', false);
-    fixture.componentRef.setInput('fileIcon', 'picture_as_pdf');
-    fixture.detectChanges();
-
-    const fileIcon = fixture.nativeElement.querySelector('.file-icon');
-    expect(fileIcon.textContent.trim()).toBe('picture_as_pdf');
   });
 
   it('should show placeholder icon when isImage is true but imageUrl is not set', () => {

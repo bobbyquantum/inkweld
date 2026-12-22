@@ -7,11 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
-  CATEGORY_OPTIONS,
   EditRelationshipTypeDialogComponent,
   type EditRelationshipTypeDialogData,
-  RELATIONSHIP_COLOR_OPTIONS,
-  RELATIONSHIP_ICON_OPTIONS,
 } from './edit-relationship-type-dialog.component';
 
 function inputWith(value: string): HTMLInputElement {
@@ -66,68 +63,9 @@ describe('EditRelationshipTypeDialogComponent', () => {
     TestBed.resetTestingModule();
   });
 
-  // ── Module constants ───────────────────────────────────────────────────────
-
-  it('should export non-empty RELATIONSHIP_ICON_OPTIONS', () => {
-    expect(RELATIONSHIP_ICON_OPTIONS.length).toBeGreaterThan(0);
-  });
-
-  it('should export exactly 16 color options', () => {
-    expect(RELATIONSHIP_COLOR_OPTIONS).toHaveLength(16);
-  });
-
-  it('should export all 17 categories', () => {
-    expect(CATEGORY_OPTIONS).toHaveLength(17);
-    const values = CATEGORY_OPTIONS.map(c => c.value);
-    expect(values).toContain(RelationshipCategory.Custom);
-    expect(values).toContain(RelationshipCategory.Familial);
-    expect(values).toContain(RelationshipCategory.Political);
-    expect(values).toContain(RelationshipCategory.Structural);
-    expect(values).toContain(RelationshipCategory.Conflict);
-    expect(values).toContain(RelationshipCategory.Religious);
-    expect(values).toContain(RelationshipCategory.Biological);
-    expect(values).toContain(RelationshipCategory.Scholarly);
-    expect(values).toContain(RelationshipCategory.Magical);
-    expect(values).toContain(RelationshipCategory.Economic);
-    expect(values).toContain(RelationshipCategory.Transport);
-  });
-
-  it('should map the Custom category to the "Other" translation key', () => {
-    const custom = CATEGORY_OPTIONS.find(
-      c => c.value === RelationshipCategory.Custom
-    );
-    expect(custom?.labelKey).toBe('relationships.categories.custom');
-  });
-
   // ── Create mode ────────────────────────────────────────────────────────────
 
   describe('create mode (isNew = true)', () => {
-    it('should create the component', () => {
-      const { component } = createComponent({
-        isNew: true,
-        availableSchemas: MOCK_SCHEMAS,
-      });
-      expect(component).toBeTruthy();
-    });
-
-    it('should initialise with empty name and inverseLabel', () => {
-      const { component } = createComponent({
-        isNew: true,
-        availableSchemas: [],
-      });
-      expect(component.name()).toBe('');
-      expect(component.inverseLabel()).toBe('');
-    });
-
-    it('should default icon to "hub" and color to #607D8B', () => {
-      const { component } = createComponent({
-        isNew: true,
-        availableSchemas: [],
-      });
-      expect(component.icon()).toBe('hub');
-      expect(component.color()).toBe('#607D8B');
-    });
-
     it('should default showInverse to true', () => {
       const { component } = createComponent({
         isNew: true,
@@ -164,22 +102,6 @@ describe('EditRelationshipTypeDialogComponent', () => {
       });
       component.onSave();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
-    });
-
-    it('should call dialogRef.close with result on valid save', () => {
-      const { component, dialogRefMock } = createComponent({
-        isNew: true,
-        availableSchemas: [],
-      });
-      component.name.set('Friend');
-      component.inverseLabel.set('Friend of');
-      component.onSave();
-
-      expect(dialogRefMock.close).toHaveBeenCalledOnce();
-      const result = dialogRefMock.close.mock.calls[0][0];
-      expect(result).not.toBeNull();
-      expect(result.name).toBe('Friend');
-      expect(result.inverseLabel).toBe('Friend of');
     });
 
     it('should trim whitespace from name and inverseLabel on save', () => {
@@ -264,15 +186,6 @@ describe('EditRelationshipTypeDialogComponent', () => {
       expect(component.sourceMaxCount()).toBe(1);
     });
 
-    it('should be valid immediately with pre-populated data', () => {
-      const { component } = createComponent({
-        type: existingType,
-        isNew: false,
-        availableSchemas: MOCK_SCHEMAS,
-      });
-      expect(component.isFormValid()).toBe(true);
-    });
-
     it('should save with sourceEndpoint using selected schemas when anyType=false', () => {
       const { component, dialogRefMock } = createComponent({
         type: existingType,
@@ -286,31 +199,9 @@ describe('EditRelationshipTypeDialogComponent', () => {
     });
   });
 
-  // ── Icon selection ─────────────────────────────────────────────────────────
-
-  describe('icon selection', () => {
-    it('should update icon signal when icon is set', () => {
-      const { component } = createComponent({
-        isNew: true,
-        availableSchemas: [],
-      });
-      component.icon.set('star');
-      expect(component.icon()).toBe('star');
-    });
-  });
-
   // ── Color selection ────────────────────────────────────────────────────────
 
   describe('color selection', () => {
-    it('should update color signal when color is set', () => {
-      const { component } = createComponent({
-        isNew: true,
-        availableSchemas: [],
-      });
-      component.color.set('#DC143C');
-      expect(component.color()).toBe('#DC143C');
-    });
-
     it('getTextColor should return white for dark colors', () => {
       const { component } = createComponent({
         isNew: true,

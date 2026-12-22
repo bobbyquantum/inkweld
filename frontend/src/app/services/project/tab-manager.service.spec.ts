@@ -68,12 +68,6 @@ describe('TabManagerService', () => {
       );
     });
 
-    it('should return "worldbuilding" for Location type', () => {
-      expect(service.getTabTypeForElement(ElementType.Worldbuilding)).toBe(
-        'worldbuilding'
-      );
-    });
-
     it('should return "worldbuilding" for custom types', () => {
       expect(service.getTabTypeForElement('CUSTOM_MY_TYPE')).toBe(
         'worldbuilding'
@@ -92,7 +86,7 @@ describe('TabManagerService', () => {
       expect(result.tab.name).toBe('Chapter 1');
       expect(result.tab.type).toBe('document');
       expect(service.openTabs()).toHaveLength(1);
-      expect(service.openDocuments()).toHaveLength(1);
+      expect(service.openDocuments()).toEqual([element]);
     });
 
     it('should create a folder tab for folder element', () => {
@@ -101,18 +95,6 @@ describe('TabManagerService', () => {
       const result = service.openDocument(element);
 
       expect(result.tab.type).toBe('folder');
-    });
-
-    it('should create a worldbuilding tab for character element', () => {
-      const element = createElement(
-        'char-1',
-        'John Doe',
-        ElementType.Worldbuilding
-      );
-
-      const result = service.openDocument(element);
-
-      expect(result.tab.type).toBe('worldbuilding');
     });
 
     it('should select existing tab instead of creating duplicate', () => {
@@ -127,20 +109,15 @@ describe('TabManagerService', () => {
     });
 
     it('should set selected tab index for opened document', () => {
-      const element = createElement('doc-1', 'Chapter 1', ElementType.Item);
+      service.openDocument(
+        createElement('doc-1', 'Chapter 1', ElementType.Item)
+      );
+      service.openDocument(
+        createElement('doc-2', 'Chapter 2', ElementType.Item)
+      );
 
-      service.openDocument(element);
-
-      // Index should be 0 (first tab in the array)
-      expect(service.selectedTabIndex()).toBe(0);
-    });
-
-    it('should add element to openDocuments', () => {
-      const element = createElement('doc-1', 'Chapter 1', ElementType.Item);
-
-      service.openDocument(element);
-
-      expect(service.openDocuments()).toContainEqual(element);
+      // Index should be 1 (second tab in the array)
+      expect(service.selectedTabIndex()).toBe(1);
     });
   });
 
@@ -153,20 +130,6 @@ describe('TabManagerService', () => {
       expect(result.tab.name).toBe('Settings');
       expect(result.tab.type).toBe('system');
       expect(result.tab.systemType).toBe('settings');
-    });
-
-    it('should create media system tab', () => {
-      const result = service.openSystemTab('media');
-
-      expect(result.tab.name).toBe('Media');
-      expect(result.tab.systemType).toBe('media');
-    });
-
-    it('should create templates-list system tab', () => {
-      const result = service.openSystemTab('templates-list');
-
-      expect(result.tab.name).toBe('Templates');
-      expect(result.tab.systemType).toBe('templates-list');
     });
 
     it('should select existing system tab instead of creating duplicate', () => {

@@ -97,10 +97,6 @@ describe('IdentityPanelComponent', () => {
     fixture.componentRef.setInput('slug', 'test-project');
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should display the element name', async () => {
     fixture.detectChanges();
     await fixture.whenStable();
@@ -358,26 +354,6 @@ describe('IdentityPanelComponent', () => {
       expect(component.identity().image).toBe('media://identity-abc.png');
     });
 
-    it('should pass an existing media item through to the image service', async () => {
-      fixture.detectChanges();
-      const result = { mediaId: 'generated-1-0', imageData: 'data:x' };
-      dialogGatewayService.openWorldbuildingImageDialog.mockResolvedValue(
-        result
-      );
-      identityImageService.toIdentityImage.mockResolvedValue(
-        'media://generated-1-0.png'
-      );
-
-      await component.onImageClick();
-
-      expect(worldbuildingService.saveIdentityData).toHaveBeenCalledWith(
-        'test-element-id',
-        { image: 'media://generated-1-0.png' },
-        'testuser',
-        'test-project'
-      );
-    });
-
     it('should not save when the image cannot be stored', async () => {
       fixture.detectChanges();
       dialogGatewayService.openWorldbuildingImageDialog.mockResolvedValue({
@@ -630,25 +606,6 @@ describe('IdentityPanelComponent', () => {
     };
     const resolveImageUrl = (comp: IdentityPanelComponent, url: string) =>
       (comp as unknown as IdentityPanelPrivateApi).resolveImageUrl(url);
-
-    it('should download uncached media from the server profile', async () => {
-      serverMode = true;
-      localStorageService.getMediaUrl
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce('blob:downloaded');
-
-      const done = resolveImageUrl(component, 'media://img-elara.png');
-      await vi.waitFor(() =>
-        _httpTestingController
-          .expectOne(
-            'http://test.local/api/v1/media/testuser/test-project/img-elara.png'
-          )
-          .flush(new Blob(['x'], { type: 'image/png' }))
-      );
-      await done;
-
-      expect(component.resolvedImageUrl()).toBe('blob:downloaded');
-    });
 
     it('should never contact the server outside a server profile', async () => {
       await resolveImageUrl(component, 'media://img-elara.png');

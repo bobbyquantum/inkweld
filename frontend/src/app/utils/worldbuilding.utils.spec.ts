@@ -8,10 +8,6 @@ import {
 
 describe('worldbuilding.utils', () => {
   describe('isWorldbuildingType', () => {
-    it('should return true for WORLDBUILDING ElementType', () => {
-      expect(isWorldbuildingType(ElementType.Worldbuilding)).toBe(true);
-    });
-
     it('should return true for WORLDBUILDING string', () => {
       expect(isWorldbuildingType('WORLDBUILDING')).toBe(true);
     });

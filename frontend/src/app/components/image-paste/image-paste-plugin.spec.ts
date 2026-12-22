@@ -15,7 +15,6 @@ import {
   extractMimeType,
   generateMediaId,
   type ImagePastePluginCallbacks,
-  imagePastePluginKey,
   isBase64ImageUrl,
   isMediaUrl,
   MAX_PASTE_BYTES,
@@ -159,11 +158,6 @@ describe('Image Paste Utility Functions', () => {
   });
 
   describe('generateMediaId', () => {
-    it('should generate IDs starting with "img-"', () => {
-      const id = generateMediaId();
-      expect(id.startsWith('img-')).toBe(true);
-    });
-
     it('should generate unique IDs', () => {
       const id1 = generateMediaId();
       const id2 = generateMediaId();
@@ -227,12 +221,6 @@ describe('Image Paste Utility Functions', () => {
         expect(extractMediaId('')).toBeNull();
       });
 
-      it('should handle media URL with complex ID', () => {
-        const complexId = 'img-12345678-1234-4123-8123-123456789abc';
-        const mediaUrl = createMediaUrl(complexId);
-        expect(extractMediaId(mediaUrl)).toBe(complexId);
-      });
-
       it('should extract the library id from a media:// reference', () => {
         expect(extractMediaId('media://generated-1793215040156.jpg')).toBe(
           'generated-1793215040156'
@@ -250,189 +238,12 @@ describe('Image Paste Utility Functions', () => {
         expect(createMediaUrl(VALID_MEDIA_ID)).toBe(VALID_MEDIA_URL);
       });
 
-      it('should create valid media URL that passes isMediaUrl', () => {
-        const mediaUrl = createMediaUrl('test-id');
-        expect(isMediaUrl(mediaUrl)).toBe(true);
-      });
-
       it('should round-trip with extractMediaId', () => {
         const originalId = 'img-round-trip-test';
         const mediaUrl = createMediaUrl(originalId);
         const extractedId = extractMediaId(mediaUrl);
         expect(extractedId).toBe(originalId);
       });
-    });
-  });
-});
-
-describe('ImagePastePlugin', () => {
-  let callbacks: ImagePastePluginCallbacks;
-  let savedImages: Map<string, Blob>;
-
-  beforeEach(() => {
-    savedImages = new Map();
-
-    callbacks = {
-      saveImage: vi.fn((blob: Blob, _mimeType: string) => {
-        const mediaId = generateMediaId();
-        savedImages.set(mediaId, blob);
-        return Promise.resolve(mediaId);
-      }),
-      getImageUrl: vi.fn((mediaId: string) => {
-        if (savedImages.has(mediaId)) {
-          return Promise.resolve(`blob:http://localhost/${mediaId}`);
-        }
-        return Promise.resolve(null);
-      }),
-      getProjectKey: vi.fn(() => 'testuser/testproject'),
-    };
-  });
-
-  describe('createImagePastePlugin', () => {
-    it('should create a plugin with the correct key', () => {
-      const plugin = createImagePastePlugin(callbacks);
-      expect(plugin.spec.key).toBe(imagePastePluginKey);
-    });
-
-    it('should register handlePaste prop', () => {
-      const plugin = createImagePastePlugin(callbacks);
-      expect(plugin.props.handlePaste).toBeDefined();
-    });
-
-    it('should register handleDrop prop', () => {
-      const plugin = createImagePastePlugin(callbacks);
-      expect(plugin.props.handleDrop).toBeDefined();
-    });
-
-    it('should register transformPasted prop', () => {
-      const plugin = createImagePastePlugin(callbacks);
-      expect(plugin.props.transformPasted).toBeDefined();
-    });
-  });
-
-  describe('Plugin with EditorState', () => {
-    let state: EditorState;
-
-    beforeEach(() => {
-      const plugin = createImagePastePlugin(callbacks);
-      state = EditorState.create({
-        schema: testSchema,
-        doc: testSchema.node('doc', null, [
-          testSchema.node('paragraph', null, [testSchema.text('Hello world')]),
-        ]),
-        plugins: [plugin],
-      });
-    });
-
-    it('should initialize correctly', () => {
-      expect(state).toBeDefined();
-      expect(state.plugins).toHaveLength(1);
-    });
-
-    it('should have image node in schema', () => {
-      expect(state.schema.nodes['image']).toBeDefined();
-    });
-  });
-
-  describe('Document with base64 images', () => {
-    it('should detect base64 images in document', () => {
-      const plugin = createImagePastePlugin(callbacks);
-      const state = EditorState.create({
-        schema: testSchema,
-        doc: testSchema.node('doc', null, [
-          testSchema.node('paragraph', null, [
-            testSchema.text('Before '),
-            testSchema.nodes['image'].create({ src: VALID_BASE64_PNG }),
-            testSchema.text(' After'),
-          ]),
-        ]),
-        plugins: [plugin],
-      });
-
-      let hasBase64 = false;
-      state.doc.descendants(node => {
-        if (
-          node.type.name === 'image' &&
-          isBase64ImageUrl(node.attrs['src'] as string)
-        ) {
-          hasBase64 = true;
-          return false;
-        }
-        return true;
-      });
-
-      expect(hasBase64).toBe(true);
-    });
-
-    it('should not flag blob URLs as base64', () => {
-      const plugin = createImagePastePlugin(callbacks);
-      const state = EditorState.create({
-        schema: testSchema,
-        doc: testSchema.node('doc', null, [
-          testSchema.node('paragraph', null, [
-            testSchema.nodes['image'].create({ src: BLOB_URL }),
-          ]),
-        ]),
-        plugins: [plugin],
-      });
-
-      let hasBase64 = false;
-      state.doc.descendants(node => {
-        if (
-          node.type.name === 'image' &&
-          isBase64ImageUrl(node.attrs['src'] as string)
-        ) {
-          hasBase64 = true;
-          return false;
-        }
-        return true;
-      });
-
-      expect(hasBase64).toBe(false);
-    });
-  });
-
-  describe('Callbacks', () => {
-    it('should call getProjectKey when checking for project', () => {
-      createImagePastePlugin(callbacks);
-      callbacks.getProjectKey();
-      expect(callbacks.getProjectKey).toHaveBeenCalled();
-    });
-
-    it('should return null from getImageUrl for unknown mediaId', async () => {
-      const result = await callbacks.getImageUrl('unknown-id');
-      expect(result).toBeNull();
-    });
-
-    it('should return blob URL for saved image', async () => {
-      const mediaId = await callbacks.saveImage(
-        new Blob(['test'], { type: 'image/png' }),
-        'image/png'
-      );
-      const url = await callbacks.getImageUrl(mediaId);
-      expect(url).toContain(mediaId);
-    });
-  });
-
-  describe('No project key scenario', () => {
-    it('should handle missing project key gracefully', () => {
-      const noProjectCallbacks: ImagePastePluginCallbacks = {
-        saveImage: vi.fn(),
-        getImageUrl: vi.fn(),
-        getProjectKey: vi.fn(() => null),
-      };
-
-      const plugin = createImagePastePlugin(noProjectCallbacks);
-      const state = EditorState.create({
-        schema: testSchema,
-        doc: testSchema.node('doc', null, [
-          testSchema.node('paragraph', null, [testSchema.text('Test')]),
-        ]),
-        plugins: [plugin],
-      });
-
-      expect(state).toBeDefined();
-      expect(noProjectCallbacks.getProjectKey()).toBeNull();
     });
   });
 });
@@ -482,24 +293,6 @@ describe('Plugin Integration', () => {
     container.remove();
   });
 
-  it('should create EditorView with plugin', () => {
-    expect(view).toBeDefined();
-    expect(view.state.plugins).toHaveLength(1);
-  });
-
-  it('should have handlePaste in props', () => {
-    const plugin = view.state.plugins[0];
-    expect(plugin.props.handlePaste).toBeDefined();
-  });
-
-  it('should process document updates', () => {
-    // Dispatch a simple transaction
-    const tr = view.state.tr.insertText('!', view.state.doc.content.size - 1);
-    view.dispatch(tr);
-
-    expect(view.state.doc.textContent).toContain('!');
-  });
-
   describe('handlePaste', () => {
     it('should save image files and insert media URL nodes', async () => {
       const plugin = view.state.plugins[0];
@@ -526,6 +319,9 @@ describe('Plugin Integration', () => {
         expect(callbacks.saveImage).toHaveBeenCalledWith(
           imageFile,
           'image/png'
+        );
+        expect(JSON.stringify(view.state.doc.toJSON())).toMatch(
+          /"src":"media:img-/
         );
       });
 
@@ -635,10 +431,13 @@ describe('Plugin Integration', () => {
       );
 
       await vi.waitFor(() => {
-        expect(callbacks.saveImage).toHaveBeenCalled();
+        expect(consoleError).toHaveBeenCalledWith(
+          '[ImagePaste] Failed to paste image file:',
+          expect.any(Error)
+        );
       });
+      expect(view.state.doc.textContent).toBe('Hello world');
 
-      // Should not crash — error logged
       consoleError.mockRestore();
     });
 
@@ -842,6 +641,9 @@ describe('Plugin Integration', () => {
         expect(callbacks.saveImage).toHaveBeenCalledWith(
           imageFile,
           'image/png'
+        );
+        expect(JSON.stringify(view.state.doc.toJSON())).toMatch(
+          /"src":"media:img-/
         );
       });
 
@@ -1136,32 +938,9 @@ describe('MediaImageNodeView', () => {
       expect(img.getAttribute('title')).toBe('New title');
     });
   });
-
-  describe('destroy', () => {
-    it('should mark the node view as destroyed', async () => {
-      const nodeView = createNodeView();
-      nodeView.destroy();
-
-      // After destroy, resolving should be a no-op
-      nodeView.init('media:img-test-123');
-
-      await new Promise(resolve => setTimeout(resolve, 10));
-
-      expect(options.getImageUrl).not.toHaveBeenCalled();
-    });
-  });
 });
 
 describe('createMediaImageNodeViews', () => {
-  it('should return an object with image key', () => {
-    const nodeViews = createMediaImageNodeViews({
-      getImageUrl: vi.fn(),
-    });
-
-    expect(nodeViews).toHaveProperty('image');
-    expect(typeof nodeViews['image']).toBe('function');
-  });
-
   it('should create MediaImageNodeView and call init', () => {
     const getImageUrl = vi.fn(() => Promise.resolve('blob:url'));
     const nodeViews = createMediaImageNodeViews({ getImageUrl });

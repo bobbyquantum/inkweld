@@ -225,10 +225,6 @@ describe('EditorToolbarComponent', () => {
     vi.useRealTimers();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('gives every icon-only toolbar button an accessible name', () => {
     const buttons = Array.from(
       (
@@ -250,41 +246,22 @@ describe('EditorToolbarComponent', () => {
     ).toBe('Undo (Ctrl+Z)');
   });
 
-  describe('Text Formatting', () => {
-    it('should toggle bold', () => {
-      vi.useFakeTimers();
-      component.toggleBold();
-      vi.runAllTimers();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
-
-    it('should toggle italic', () => {
-      vi.useFakeTimers();
-      component.toggleItalic();
-      vi.runAllTimers();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
-
-    it('should toggle underline', () => {
-      vi.useFakeTimers();
-      component.toggleUnderline();
-      vi.runAllTimers();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
-
-    it('should toggle strikethrough', () => {
-      vi.useFakeTimers();
-      component.toggleStrike();
-      vi.runAllTimers();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
-
-    it('should toggle code', () => {
-      vi.useFakeTimers();
-      component.toggleCode();
-      vi.runAllTimers();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
+  it.each([
+    'toggleBold',
+    'toggleItalic',
+    'toggleUnderline',
+    'toggleStrike',
+    'toggleCode',
+    'toggleBulletList',
+    'toggleOrderedList',
+    'toggleBlockquote',
+    'undo',
+    'redo',
+  ] as const)('should run %s and refocus the editor', name => {
+    vi.useFakeTimers();
+    component[name]();
+    vi.runAllTimers();
+    expect(mockEditorView.focus).toHaveBeenCalled();
   });
 
   describe('Headings', () => {
@@ -297,44 +274,17 @@ describe('EditorToolbarComponent', () => {
       expect(mockEditorView.focus).toHaveBeenCalled();
     });
 
-    it('should set heading level 2', () => {
-      component.setHeading(2);
-      expect(mockEditorView.state.tr.setBlockType).toHaveBeenCalled();
-      expect(mockEditorView.dispatch).toHaveBeenCalled();
-    });
-
     it('should convert to paragraph when level is 0', () => {
       component.setHeading(0);
-      expect(mockEditorView.state.tr.setBlockType).toHaveBeenCalled();
+      expect(mockEditorView.state.tr.setBlockType.mock.calls[0][2]).toBe(
+        mockEditorView.state.schema.nodes['paragraph']
+      );
       expect(mockEditorView.dispatch).toHaveBeenCalled();
     });
 
     it('should return correct heading label', () => {
       // Default is 0 (paragraph)
       expect(component.getHeadingLabel()).toBe('P');
-    });
-  });
-
-  describe('Lists', () => {
-    it('should toggle bullet list', () => {
-      vi.useFakeTimers();
-      component.toggleBulletList();
-      vi.runAllTimers();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
-
-    it('should toggle ordered list', () => {
-      vi.useFakeTimers();
-      component.toggleOrderedList();
-      vi.runAllTimers();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
-
-    it('should toggle blockquote', () => {
-      vi.useFakeTimers();
-      component.toggleBlockquote();
-      vi.runAllTimers();
-      expect(mockEditorView.focus).toHaveBeenCalled();
     });
   });
 
@@ -441,38 +391,6 @@ describe('EditorToolbarComponent', () => {
     });
   });
 
-  describe('History', () => {
-    it('should undo', () => {
-      vi.useFakeTimers();
-      component.undo();
-      vi.runAllTimers();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
-
-    it('should redo', () => {
-      vi.useFakeTimers();
-      component.redo();
-      vi.runAllTimers();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
-  });
-
-  describe('Computed Properties', () => {
-    it('should have correct default state', () => {
-      expect(component.isBold()).toBe(false);
-      expect(component.isItalic()).toBe(false);
-      expect(component.isUnderline()).toBe(false);
-      expect(component.isStrike()).toBe(false);
-      expect(component.isCode()).toBe(false);
-      expect(component.isLink()).toBe(false);
-      expect(component.headingLevel()).toBe(0);
-      expect(component.textAlign()).toBe('left');
-      expect(component.isBulletList()).toBe(false);
-      expect(component.isOrderedList()).toBe(false);
-      expect(component.isBlockquote()).toBe(false);
-    });
-  });
-
   describe('Edge Cases', () => {
     it('should handle missing editor view gracefully', () => {
       component.editor = { view: null } as unknown as typeof component.editor;
@@ -516,9 +434,10 @@ describe('EditorToolbarComponent', () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
-    it('should not throw when removeLink is called with disabled toolbar', () => {
+    it('should not remove a link while disabled', () => {
       component.disabled = true;
-      expect(() => component.removeLink()).not.toThrow();
+      component.removeLink();
+      expect(mockEditorView.dispatch).not.toHaveBeenCalled();
     });
 
     it('should not throw when removeLink is called and editor view is null', () => {
@@ -605,16 +524,6 @@ describe('EditorToolbarComponent', () => {
 
   describe('Overflow System', () => {
     describe('isOverflowed()', () => {
-      it('should return false for all groups when overflowGroups is empty', () => {
-        component.overflowGroups.set(new Set());
-        expect(component.isOverflowed('formatting')).toBe(false);
-        expect(component.isOverflowed('heading')).toBe(false);
-        expect(component.isOverflowed('alignment')).toBe(false);
-        expect(component.isOverflowed('lists')).toBe(false);
-        expect(component.isOverflowed('insert')).toBe(false);
-        expect(component.isOverflowed('history')).toBe(false);
-      });
-
       it('should return true for a group that is in overflowGroups', () => {
         component.overflowGroups.set(new Set(['history', 'insert']));
         expect(component.isOverflowed('history')).toBe(true);
@@ -631,20 +540,6 @@ describe('EditorToolbarComponent', () => {
 
       it('should be true when at least one group has overflowed', () => {
         component.overflowGroups.set(new Set(['history']));
-        expect(component.hasOverflow()).toBe(true);
-      });
-
-      it('should be true when all groups have overflowed', () => {
-        component.overflowGroups.set(
-          new Set([
-            'formatting',
-            'heading',
-            'alignment',
-            'lists',
-            'insert',
-            'history',
-          ])
-        );
         expect(component.hasOverflow()).toBe(true);
       });
     });
@@ -673,8 +568,7 @@ describe('EditorToolbarComponent', () => {
         component.recalculateOverflow();
         // requestAnimationFrame callback fires — but offsetWidth is 0, so no change
         vi.runAllTimers();
-        // We can only verify it doesn't crash; jsdom has no real layout
-        expect(component).toBeTruthy();
+        expect(component.isOverflowed('history')).toBe(true);
       });
 
       it('should overflow lower-priority groups first when space is insufficient', () => {
@@ -836,12 +730,19 @@ describe('EditorToolbarComponent', () => {
     });
 
     describe('initResizeObserver()', () => {
-      it('should disconnect and not throw on destroy after initResizeObserver', () => {
-        // ResizeObserver is available in the test environment (vitest jsdom)
-        expect(() => {
-          component.initResizeObserver();
-          component.ngOnDestroy();
-        }).not.toThrow();
+      it('should disconnect the observer on destroy', () => {
+        const disconnect = vi.fn();
+        vi.stubGlobal(
+          'ResizeObserver',
+          class {
+            observe = vi.fn();
+            disconnect = disconnect;
+          }
+        );
+        component.initResizeObserver();
+        component.ngOnDestroy();
+        vi.unstubAllGlobals();
+        expect(disconnect).toHaveBeenCalled();
       });
 
       it('should skip initialisation when ResizeObserver is unavailable', () => {
@@ -892,7 +793,7 @@ describe('EditorToolbarComponent', () => {
     });
 
     describe('Template overflow rendering', () => {
-      /** Force all groups into the overflow menu and re-render, then call actions */
+      /** Force all groups into the overflow menu and re-render */
       async function setAllGroupsOverflowed(): Promise<void> {
         component.overflowGroups.set(
           new Set([
@@ -908,56 +809,6 @@ describe('EditorToolbarComponent', () => {
         await fixture.whenStable();
       }
 
-      // The "call all overflow menu actions" test enables fake timers; restore
-      // real timers afterwards so subsequent tests' whenStable() can resolve.
-      afterEach(() => {
-        vi.useRealTimers();
-      });
-
-      it('should render overflow button when groups overflow', async () => {
-        await setAllGroupsOverflowed();
-        const btn = fixture.nativeElement.querySelector(
-          '[data-testid="toolbar-overflow-btn"]'
-        );
-        expect(btn).not.toBeNull();
-      });
-
-      it('should be able to call all overflow menu actions without throwing', async () => {
-        // Await Angular stability BEFORE enabling fake timers — otherwise
-        // whenStable() deadlocks because it relies on rAF/setTimeout which
-        // fake timers freeze. Enable fake timers only to flush the queued
-        // rAF/setTimeout callbacks the toolbar methods schedule.
-        await setAllGroupsOverflowed();
-        vi.useFakeTimers();
-
-        // All overflow actions must not throw
-        expect(() => component.undo()).not.toThrow();
-        expect(() => component.redo()).not.toThrow();
-        expect(() => component.toggleBulletList()).not.toThrow();
-        expect(() => component.toggleOrderedList()).not.toThrow();
-        expect(() => component.toggleBlockquote()).not.toThrow();
-        expect(() => component.setAlign('left')).not.toThrow();
-        expect(() => component.setAlign('center')).not.toThrow();
-        expect(() => component.setAlign('right')).not.toThrow();
-        expect(() => component.setAlign('justify')).not.toThrow();
-        expect(() => component.setHeading(0)).not.toThrow();
-        expect(() => component.setHeading(1)).not.toThrow();
-        expect(() => component.setHeading(2)).not.toThrow();
-        expect(() => component.setHeading(3)).not.toThrow();
-        expect(() => component.setHeading(4)).not.toThrow();
-        expect(() => component.setHeading(5)).not.toThrow();
-        expect(() => component.setHeading(6)).not.toThrow();
-        expect(() => component.toggleBold()).not.toThrow();
-        expect(() => component.toggleItalic()).not.toThrow();
-        expect(() => component.toggleUnderline()).not.toThrow();
-        expect(() => component.toggleStrike()).not.toThrow();
-        expect(() => component.insertImage()).not.toThrow();
-        expect(() => component.insertHorizontalRule()).not.toThrow();
-        expect(() => component.clearFormatting()).not.toThrow();
-
-        vi.runAllTimers();
-      });
-
       it('should mark overflow groups with CSS class when overflowed', async () => {
         await setAllGroupsOverflowed();
 
@@ -971,6 +822,10 @@ describe('EditorToolbarComponent', () => {
         expect(component.isOverflowed('heading')).toBe(true);
         expect(component.isOverflowed('formatting')).toBe(true);
         expect(component.hasOverflow()).toBe(true);
+
+        expect(
+          el.querySelector('[data-testid="toolbar-overflow-btn"]')
+        ).not.toBeNull();
 
         // Toolbar groups ARE in the DOM (for measurement) but have the hidden class
         const historyEl = el.querySelector('[data-toolbar-group="history"]');

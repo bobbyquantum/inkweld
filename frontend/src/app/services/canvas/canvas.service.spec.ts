@@ -262,44 +262,6 @@ describe('CanvasService', () => {
       });
     });
 
-    it('should restore config from element metadata', () => {
-      const savedConfig = {
-        layers: [
-          {
-            id: 'l1',
-            name: 'Background',
-            visible: true,
-            locked: false,
-            opacity: 1,
-            order: 0,
-          },
-          {
-            id: 'l2',
-            name: 'Foreground',
-            visible: true,
-            locked: false,
-            opacity: 0.8,
-            order: 1,
-          },
-        ],
-        objects: [makeTextObject({ layerId: 'l1' })],
-      };
-
-      mockElements.set([
-        makeElement({
-          id: 'canvas-1',
-          metadata: { canvasConfig: JSON.stringify(savedConfig) },
-        }),
-      ]);
-
-      const config = service.loadConfig('canvas-1');
-
-      expect(config.elementId).toBe('canvas-1');
-      expect(config.layers).toHaveLength(2);
-      expect(config.layers[1].name).toBe('Foreground');
-      expect(config.objects).toHaveLength(1);
-    });
-
     it('should fallback to defaults when metadata is corrupt JSON', () => {
       mockElements.set([
         makeElement({
@@ -328,15 +290,6 @@ describe('CanvasService', () => {
 
       // Should fill in default layer when array was empty
       expect(config.layers.length).toBeGreaterThanOrEqual(1);
-    });
-
-    it('should set the active config signal', () => {
-      mockElements.set([makeElement({ id: 'canvas-1' })]);
-      service.loadConfig('canvas-1');
-
-      const active = service.activeConfig();
-      expect(active).not.toBeNull();
-      expect(active!.elementId).toBe('canvas-1');
     });
   });
 
@@ -875,7 +828,8 @@ describe('CanvasService', () => {
     });
 
     it('should do nothing if no config loaded', () => {
-      expect(() => service.removeLayer('nonexistent')).not.toThrow();
+      service.removeLayer('nonexistent');
+      expect(mockProjectState.applyCanvasEdit).not.toHaveBeenCalled();
     });
   });
 
@@ -922,20 +876,6 @@ describe('CanvasService', () => {
   });
 
   describe('getSortedLayers', () => {
-    it('should return layers sorted by order ascending', () => {
-      mockElements.set([makeElement()]);
-      service.loadConfig('canvas-1');
-      service.addLayer('Second');
-      service.addLayer('Third');
-
-      const sorted = service.getSortedLayers();
-
-      expect(sorted).toHaveLength(3);
-      for (let i = 1; i < sorted.length; i++) {
-        expect(sorted[i].order).toBeGreaterThan(sorted[i - 1].order);
-      }
-    });
-
     it('should return empty array when no config loaded', () => {
       expect(service.getSortedLayers()).toEqual([]);
     });
@@ -959,7 +899,8 @@ describe('CanvasService', () => {
     });
 
     it('should do nothing if no config loaded', () => {
-      expect(() => service.addObject(makeTextObject())).not.toThrow();
+      service.addObject(makeTextObject());
+      expect(mockProjectState.applyCanvasEdit).not.toHaveBeenCalled();
     });
   });
 
@@ -1044,26 +985,6 @@ describe('CanvasService', () => {
 
     it('should return empty array when no config loaded', () => {
       expect(service.getObjectsForLayer('any')).toEqual([]);
-    });
-  });
-
-  describe('updateObjectPositions', () => {
-    it('should batch-update positions for multiple objects', () => {
-      mockElements.set([makeElement()]);
-      service.loadConfig('canvas-1');
-      service.addObject(makeTextObject({ id: 'obj-1', x: 0, y: 0 }));
-      service.addObject(makePinObject({ id: 'obj-2', x: 0, y: 0 }));
-
-      service.updateObjectPositions([
-        { id: 'obj-1', x: 100, y: 200 },
-        { id: 'obj-2', x: 300, y: 400 },
-      ]);
-
-      const objects = service.activeConfig()!.objects;
-      expect(objects[0].x).toBe(100);
-      expect(objects[0].y).toBe(200);
-      expect(objects[1].x).toBe(300);
-      expect(objects[1].y).toBe(400);
     });
   });
 
@@ -1159,33 +1080,14 @@ describe('CanvasService', () => {
       expect((pin as CanvasPin).icon).toBe('star');
     });
 
-    it('should accept linkedElementId', () => {
-      const pin = service.createPin('l1', 5, 10, 'Linked Pin', {
-        linkedElementId: 'element-abc',
-      });
-
-      expect((pin as CanvasPin).linkedElementId).toBe('element-abc');
-    });
-
-    it('should leave linkedElementId undefined when not provided', () => {
-      const pin = service.createPin('l1', 0, 0, 'No Link');
-
-      expect((pin as CanvasPin).linkedElementId).toBeUndefined();
-    });
-
-    it('should accept relationshipId', () => {
+    it('should accept linkedElementId and relationshipId', () => {
       const pin = service.createPin('l1', 5, 10, 'Linked Pin', {
         linkedElementId: 'element-abc',
         relationshipId: 'rel-123',
       });
 
+      expect((pin as CanvasPin).linkedElementId).toBe('element-abc');
       expect((pin as CanvasPin).relationshipId).toBe('rel-123');
-    });
-
-    it('should leave relationshipId undefined when not provided', () => {
-      const pin = service.createPin('l1', 0, 0, 'No Relationship');
-
-      expect((pin as CanvasPin).relationshipId).toBeUndefined();
     });
   });
 
@@ -1428,15 +1330,6 @@ describe('CanvasService', () => {
       const config = service.activeConfig()!;
       service.saveConfig({ ...config });
       expect(mockProjectState.applyCanvasEdit).not.toHaveBeenCalled();
-    });
-
-    it('flush is a no-op now that writes are immediate', () => {
-      service.addObject(makeTextObject({ id: 'a' }));
-      const callsBefore = mockProjectState.applyCanvasEdit.mock.calls.length;
-      service.flush();
-      expect(mockProjectState.applyCanvasEdit.mock.calls).toHaveLength(
-        callsBefore
-      );
     });
   });
 

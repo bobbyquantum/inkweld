@@ -166,25 +166,6 @@ describe('AddRelationshipDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  describe('initialization', () => {
-    it('should start with no selected type', () => {
-      expect(component.selectedType()).toBeNull();
-    });
-
-    it('should start with no selected element', () => {
-      expect(component.selectedElement()).toBeNull();
-    });
-
-    it('should have available relationship types', () => {
-      const types = component.availableTypes();
-      expect(types.length).toBeGreaterThan(0);
-    });
-  });
-
   describe('type filtering', () => {
     it('should show references type for any element', () => {
       const types = component.availableTypes();
@@ -321,13 +302,6 @@ describe('AddRelationshipDialogComponent', () => {
 
       // Element should be cleared
       expect(component.selectedElement()).toBeNull();
-    });
-  });
-
-  describe('element selection', () => {
-    it('should update selectedElement when set', () => {
-      component.selectedElement.set(mockElements[1]);
-      expect(component.selectedElement()).toBe(mockElements[1]);
     });
   });
 

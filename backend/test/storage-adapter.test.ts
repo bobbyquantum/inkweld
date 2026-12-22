@@ -1,9 +1,5 @@
 import { describe, it, expect, mock, beforeEach, afterEach } from 'bun:test';
-import {
-  createStorageService,
-  getStorageService,
-  type StorageService,
-} from '../src/services/storage.service';
+import { createStorageService, type StorageService } from '../src/services/storage.service';
 import { config } from '../src/config/env';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -27,22 +23,6 @@ describe('Storage Service', () => {
     await fs.rm(path.join(actualDataPath, 'avatars'), { recursive: true, force: true });
   });
 
-  describe('createStorageService', () => {
-    it('should create a filesystem-based storage service when no R2 bucket is provided', () => {
-      const storage = createStorageService();
-      expect(storage).toBeDefined();
-      expect(typeof storage.saveProjectFile).toBe('function');
-      expect(typeof storage.readProjectFile).toBe('function');
-      expect(typeof storage.deleteProjectFile).toBe('function');
-    });
-
-    it('should create storage with getStorageService helper', () => {
-      const storage = getStorageService();
-      expect(storage).toBeDefined();
-      expect(typeof storage.saveProjectFile).toBe('function');
-    });
-  });
-
   describe('FileStorageAdapter - Project files', () => {
     const username = 'storagetest';
     const projectSlug = 'adapter-test';
@@ -64,7 +44,7 @@ describe('Storage Service', () => {
       const encoder = new TextEncoder();
       const arrayBuffer = encoder.encode(text).buffer;
 
-      await service.saveProjectFile(username, projectSlug, filename, new Uint8Array(arrayBuffer));
+      await service.saveProjectFile(username, projectSlug, filename, arrayBuffer);
       const result = await service.readProjectFile(username, projectSlug, filename);
 
       expect(result).not.toBeNull();
@@ -185,19 +165,10 @@ describe('Storage Service', () => {
     it('should save user avatar with ArrayBuffer', async () => {
       const avatarData = new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer;
 
-      await service.saveUserAvatar(username, new Uint8Array(avatarData));
-      const result = await service.getUserAvatar(username);
-
-      expect(result).not.toBeNull();
-    });
-
-    it('should save user avatar with Uint8Array', async () => {
-      const avatarData = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-
       await service.saveUserAvatar(username, avatarData);
       const result = await service.getUserAvatar(username);
 
-      expect(result).not.toBeNull();
+      expect(Buffer.from(result as Buffer)).toEqual(Buffer.from(avatarData));
     });
 
     it('should return null for non-existent avatar', async () => {
@@ -225,16 +196,6 @@ describe('Storage Service', () => {
 });
 
 describe('R2StorageAdapter', () => {
-  describe('createStorageService with R2 bucket', () => {
-    it('should create an R2-based storage service when a bucket is provided', () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const mockBucket = {} as any;
-      const storage = createStorageService(mockBucket);
-      expect(storage).toBeDefined();
-      expect(typeof storage.saveProjectFile).toBe('function');
-    });
-  });
-
   describe('R2 adapter delegation', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let mockR2: any;
@@ -301,6 +262,7 @@ describe('R2StorageAdapter', () => {
       mockR2.list = mock(() => Promise.resolve({ objects: [{ key: 'user/proj/f.txt' }] }));
       await storage.deleteProjectDirectory('user', 'proj');
       expect(mockR2.list).toHaveBeenCalledTimes(1);
+      expect(mockR2.delete).toHaveBeenCalledWith(['user/proj/f.txt']);
     });
 
     it('moveProjectDirectory delegates to R2 list + get + put + delete', async () => {
@@ -362,8 +324,9 @@ describe('R2StorageAdapter', () => {
           ],
         })
       );
-      const _files = await storage.listProjectFiles('user', 'proj', 'media');
-      expect(mockR2.list).toHaveBeenCalledTimes(1);
+      const files = await storage.listProjectFiles('user', 'proj', 'media');
+      expect(files.map((file) => file.filename)).toEqual(['media-img.png']);
+      expect(mockR2.list.mock.calls[0]).toMatchObject([{ prefix: 'user/proj/media' }]);
     });
   });
 });

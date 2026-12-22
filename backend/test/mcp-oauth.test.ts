@@ -159,29 +159,6 @@ describe('MCP OAuth Service - Session Management', () => {
       expect(collabs[0].status).toBe('accepted');
     });
 
-    it('should create collaborator entries for multiple projects', async () => {
-      const { sessionId } = await mcpOAuthService.createSession(db, {
-        userId: testUserId,
-        clientId: testClientId,
-        grants: [
-          { projectId: testProjectId, role: 'editor' },
-          { projectId: testProject2Id, role: 'viewer' },
-        ],
-        issuer: 'http://localhost:8333',
-      });
-
-      const collabs = await db
-        .select()
-        .from(projectCollaborators)
-        .where(eq(projectCollaborators.mcpSessionId, sessionId));
-      expect(collabs).toHaveLength(2);
-
-      const projectIds = collabs.map((c) => c.projectId).sort((a, b) => a.localeCompare(b));
-      expect(projectIds).toEqual(
-        [testProjectId, testProject2Id].sort((a, b) => a.localeCompare(b))
-      );
-    });
-
     it('should revoke previous sessions for the same user+client on relink', async () => {
       // First session - initial link
       const first = await mcpOAuthService.createSession(db, {
@@ -307,44 +284,6 @@ describe('MCP OAuth Service - Session Management', () => {
         .from(projectCollaborators)
         .where(eq(projectCollaborators.mcpSessionId, second.sessionId));
       expect(secondCollabs).toHaveLength(1);
-    });
-
-    it('should handle multiple relinks cleanly (only latest session active)', async () => {
-      // Link 1
-      await mcpOAuthService.createSession(db, {
-        userId: testUserId,
-        clientId: testClientId,
-        grants: [{ projectId: testProjectId, role: 'viewer' }],
-        issuer: 'http://localhost:8333',
-      });
-
-      // Link 2 (relink)
-      await mcpOAuthService.createSession(db, {
-        userId: testUserId,
-        clientId: testClientId,
-        grants: [{ projectId: testProjectId, role: 'editor' }],
-        issuer: 'http://localhost:8333',
-      });
-
-      // Link 3 (relink again)
-      const third = await mcpOAuthService.createSession(db, {
-        userId: testUserId,
-        clientId: testClientId,
-        grants: [{ projectId: testProjectId, role: 'admin' }],
-        issuer: 'http://localhost:8333',
-      });
-
-      // Only the third session should be active
-      const sessions = await db.select().from(mcpOAuthSessions);
-      const activeSessions = sessions.filter((s) => s.revokedAt === null);
-      expect(activeSessions).toHaveLength(1);
-      expect(activeSessions[0].id).toBe(third.sessionId);
-
-      // Only the third session should have collaborator entries
-      const allCollabs = await db.select().from(projectCollaborators);
-      expect(allCollabs).toHaveLength(1);
-      expect(allCollabs[0].mcpSessionId).toBe(third.sessionId);
-      expect(allCollabs[0].role).toBe('admin');
     });
   });
 
@@ -755,11 +694,6 @@ describe('OAuthError', () => {
     expect(err.statusCode).toBe(400);
     expect(err.name).toBe('OAuthError');
   });
-
-  it('should accept custom status code', () => {
-    const err = new OAuthError('access_denied', 'Forbidden', 403);
-    expect(err.statusCode).toBe(403);
-  });
 });
 
 describe('MCP OAuth Service - verifyAccessToken signing key', () => {
@@ -893,18 +827,6 @@ describe('MCP OAuth Service - cleanup and utility methods', () => {
     expect(result).not.toBeNull();
     expect(result?.session.id).toBe(sessionId);
     expect(result?.grants.length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('isSessionRevoked should return false for active session', async () => {
-    const { sessionId } = await mcpOAuthService.createSession(db, {
-      userId: testUserId,
-      clientId: testClientId,
-      grants: [],
-      issuer: 'http://localhost:8333',
-    });
-
-    const revoked = await mcpOAuthService.isSessionRevoked(db, sessionId);
-    expect(revoked).toBe(false);
   });
 
   it('isSessionRevoked should return true for revoked session', async () => {

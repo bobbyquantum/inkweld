@@ -99,10 +99,6 @@ describe('LocalUserService', () => {
     vi.restoreAllMocks();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('initialization', () => {
     it('should initialize with anonymous user when no cached data', () => {
       // Service already initialized in beforeEach with empty storage
@@ -127,6 +123,8 @@ describe('LocalUserService', () => {
       service.initializeFromSetup();
 
       expect(service.initialized()).toBe(true);
+      expect(service.currentUser().username).toBe('anonymous');
+      expect(service.isAuthenticated()).toBe(false);
     });
   });
 

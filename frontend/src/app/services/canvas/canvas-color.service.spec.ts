@@ -332,7 +332,11 @@ describe('CanvasColorService', () => {
       mockDialog.open.mockReturnValue({
         afterClosed: () => of({ fill: '#aaa', stroke: '#bbb' }),
       });
-      expect(() => service.openEditColorsDialog('s')).not.toThrow();
+      service.openEditColorsDialog('s');
+      expect(mockCanvasService.updateObject).toHaveBeenCalledWith(
+        's',
+        expect.objectContaining({ fill: '#aaa', stroke: '#bbb' })
+      );
     });
   });
 });

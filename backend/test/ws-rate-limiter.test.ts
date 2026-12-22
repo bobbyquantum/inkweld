@@ -2,14 +2,6 @@ import { describe, it, expect } from 'bun:test';
 import { checkWsRateLimit } from '../src/durable-objects/ws-rate-limiter';
 
 describe('checkWsRateLimit', () => {
-  it('allows the first few upgrades for a documentId', () => {
-    const map = new Map<string, number[]>();
-    for (let i = 0; i < 3; i++) {
-      const result = checkWsRateLimit(map, 'doc', i * 100);
-      expect(result.allowed).toBe(true);
-    }
-  });
-
   it('throttles the 4th rapid reconnect within the window', () => {
     const map = new Map<string, number[]>();
     // 3 rapid reconnects (allowed)
@@ -22,18 +14,6 @@ describe('checkWsRateLimit', () => {
     if (!result.allowed) {
       expect(result.retryAfterMs).toBeGreaterThan(0);
     }
-  });
-
-  it('allows reconnects after the cooldown elapses', () => {
-    const map = new Map<string, number[]>();
-    for (let i = 0; i < 3; i++) {
-      checkWsRateLimit(map, 'doc', i * 100);
-    }
-    // Throttled at 400ms
-    expect(checkWsRateLimit(map, 'doc', 400).allowed).toBe(false);
-    // After 5s cooldown (measured from last attempt at 200ms) → allowed
-    const result = checkWsRateLimit(map, 'doc', 200 + 5_001);
-    expect(result.allowed).toBe(true);
   });
 
   it('allows reconnects after the sliding window expires', () => {

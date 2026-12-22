@@ -56,23 +56,13 @@ describe('TemplateSnapshotsDialogComponent', () => {
         { provide: TemplateSnapshotService, useValue: templateSnapshots },
       ],
     })
-      .overrideComponent(TemplateSnapshotsDialogComponent, {
-        set: {
-          providers: [
-            { provide: MatDialog, useValue: dialog },
-            { provide: MatSnackBar, useValue: snackBar },
-          ],
-        },
-      })
+      .overrideProvider(MatDialog, { useValue: dialog })
+      .overrideProvider(MatSnackBar, { useValue: snackBar })
       .compileComponents();
 
     fixture = TestBed.createComponent(TemplateSnapshotsDialogComponent);
     component = fixture.componentInstance;
     templateSnapshots.listTemplateSnapshots.mockResolvedValue([]);
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
   });
 
   it('should load snapshots on init', async () => {

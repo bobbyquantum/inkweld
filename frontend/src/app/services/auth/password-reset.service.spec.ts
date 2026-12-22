@@ -38,10 +38,6 @@ describe('PasswordResetService', () => {
     httpController.verify();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('forgotPassword', () => {
     it('should POST to /api/v1/auth/forgot-password with email', async () => {
       const promise = service.forgotPassword('user@example.com');

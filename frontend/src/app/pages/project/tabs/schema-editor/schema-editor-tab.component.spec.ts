@@ -64,10 +64,6 @@ describe('SchemaEditorTabComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should resolve the schema from the library by route id', () => {
     expect(component.schema()?.id).toBe('character');
     expect(mockWorldbuildingService.getSchema).toHaveBeenCalledWith(

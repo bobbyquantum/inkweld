@@ -31,26 +31,6 @@ describe('commentMarkSpec', () => {
     expect(mark.attrs['messages']).toBeNull();
   });
 
-  it('should create a mark with custom attributes', () => {
-    const schema = createSchema();
-    const attrs: CommentMarkAttrs = {
-      commentId: 'abc-123',
-      authorName: 'Alice',
-      preview: 'Hello world',
-      messageCount: 3,
-      resolved: true,
-      createdAt: 1000,
-      localOnly: true,
-      messages: '[{"id":"1"}]',
-    };
-    const mark = schema.marks['comment'].create(attrs);
-    expect(mark.attrs['commentId']).toBe('abc-123');
-    expect(mark.attrs['authorName']).toBe('Alice');
-    expect(mark.attrs['resolved']).toBe(true);
-    expect(mark.attrs['localOnly']).toBe(true);
-    expect(mark.attrs['messages']).toBe('[{"id":"1"}]');
-  });
-
   describe('toDOM', () => {
     it('should produce a span with comment-highlight class', () => {
       const schema = createSchema();

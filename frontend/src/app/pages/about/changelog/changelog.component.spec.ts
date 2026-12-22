@@ -29,10 +29,6 @@ describe('ChangelogComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should load changelog on init', () => {
     const changelogData = [
       {

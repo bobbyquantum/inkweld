@@ -104,21 +104,10 @@ describe('TemplateEditorPageComponent', () => {
     fixture.detectChanges();
   }, 10000);
 
-  it('should create', () => {
-    expect(component).toBeDefined();
-  });
-
   it('should initialize with provided schema data', () => {
     expect(component.model().name).toBe('Character');
     expect(component.model().description).toBe('Character schema');
     expect(component.model().icon).toBe('person');
-  });
-
-  it('should include date as an available field type', () => {
-    expect(component.fieldTypes).toContainEqual({
-      value: 'date',
-      label: 'Date',
-    });
   });
 
   it('should initialize tabs from schema', () => {

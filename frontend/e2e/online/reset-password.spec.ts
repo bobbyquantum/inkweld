@@ -42,7 +42,7 @@ test.describe('Reset Password', () => {
     });
   });
 
-  test('reset form with placeholder token: rendering, validation, and submit-enable', async ({
+  test('reset form with placeholder token: validation and submit-enable', async ({
     anonymousPage: page,
   }) => {
     const TOKEN = 'placeholder-test-token';
@@ -55,35 +55,19 @@ test.describe('Reset Password', () => {
     const requirements = page.getByTestId('password-requirements');
     const mismatchError = page.getByTestId('password-validation-error');
 
-    await test.step('renders the reset form with password fields', async () => {
-      await expect(newPassword).toBeVisible();
-      await expect(confirmPassword).toBeVisible();
-      await expect(requirements).toBeVisible();
-      await expect(submit).toBeVisible();
-    });
-
     await test.step('disables submit button for empty form', async () => {
       await expect(submit).toBeDisabled();
     });
 
-    await test.step('shows password requirements with unmet indicators', async () => {
-      await expect(
-        requirements.locator('li.requirement-item').first()
-      ).toBeVisible();
-      await expect(requirements.getByText(/characters long/i)).toBeVisible();
-    });
-
-    await test.step('marks requirements as unmet for a weak password', async () => {
-      await newPassword.fill('abc');
+    await test.step('marks requirements as unmet for a weak password, met for a valid one', async () => {
       const unmetItems = requirements.locator('li.unmet');
-      expect(await unmetItems.count()).toBeGreaterThan(0);
-    });
+      await newPassword.fill('abc');
+      await expect(requirements.getByText(/characters long/i)).toBeVisible();
+      await expect(unmetItems).not.toHaveCount(0);
 
-    await test.step('marks requirements as met when typing a valid password', async () => {
       await newPassword.fill('StrongP@ss1');
-      const metIcons = requirements.locator('li.met mat-icon');
-      await expect(metIcons.first()).toBeVisible();
-      expect(await metIcons.count()).toBeGreaterThan(0);
+      await expect(requirements.locator('li.met')).not.toHaveCount(0);
+      await expect(unmetItems).toHaveCount(0);
     });
 
     await test.step('shows mismatch error when passwords do not match', async () => {

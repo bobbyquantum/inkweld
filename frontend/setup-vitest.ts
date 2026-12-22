@@ -130,6 +130,28 @@ if (!getTestBed().platform) {
   );
 }
 
+// Keep jsdom's frame loop off fake timers. Removing or disabling an element
+// makes jsdom schedule a focus fix-up on its frame loop, a `setInterval` it
+// starts only when none is running. Started while a test had faked
+// `setInterval`, that loop died with the fake clock, jsdom still counted it as
+// running, and no requestAnimationFrame callback fired again in the worker: a
+// later spec file waiting for a frame timed out.
+const jsdomWindow = (
+  globalThis as unknown as {
+    jsdom?: { window: { _requestFocusFixup?: FocusFixupRequest } };
+  }
+).jsdom?.window;
+type FocusFixupRequest = (() => void) & { skipsFakeTimers?: true };
+const requestFocusFixup = jsdomWindow?._requestFocusFixup;
+if (jsdomWindow && requestFocusFixup && !requestFocusFixup.skipsFakeTimers) {
+  jsdomWindow._requestFocusFixup = Object.assign(
+    () => {
+      if (!vi.isFakeTimers()) requestFocusFixup();
+    },
+    { skipsFakeTimers: true as const }
+  );
+}
+
 // Clean up after each test to prevent state leakage
 // ---------------------------------------------------------------------------
 // Filter known benign test-environment warnings from console output

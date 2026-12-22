@@ -88,20 +88,12 @@ describe('SnapshotsDialogComponent', () => {
         { provide: MatSnackBar, useValue: snackBarMock },
       ],
     })
-      .overrideComponent(SnapshotsDialogComponent, {
-        set: {
-          providers: [{ provide: MatDialog, useValue: dialogMock }],
-        },
-      })
+      .overrideProvider(MatDialog, { useValue: dialogMock })
       .compileComponents();
 
     fixture = TestBed.createComponent(SnapshotsDialogComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
   });
 
   it('should load snapshots on init', async () => {
@@ -111,7 +103,10 @@ describe('SnapshotsDialogComponent', () => {
   });
 
   it('should sort snapshots by date descending', async () => {
-    await fixture.whenStable();
+    snapshotServiceMock.listSnapshots.mockResolvedValue(
+      [...mockSnapshots].reverse()
+    );
+    await component.loadSnapshots();
     const snapshots = component.snapshots();
     expect(snapshots[0].id).toBe('snap-2'); // Newer first
     expect(snapshots[1].id).toBe('snap-1'); // Older second

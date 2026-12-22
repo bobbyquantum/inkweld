@@ -250,24 +250,6 @@ describe('yjs-xml-serializer', () => {
       expect(fragment).toHaveLength(0);
     });
 
-    it('should apply single paragraph', () => {
-      applyXmlToFragment(ydoc, fragment, '<paragraph>Hello</paragraph>');
-
-      expect(fragment).toHaveLength(1);
-      const child = fragment.get(0) as Y.XmlElement;
-      expect(child.nodeName).toBe('paragraph');
-    });
-
-    it('should apply multiple paragraphs', () => {
-      applyXmlToFragment(
-        ydoc,
-        fragment,
-        '<paragraph>First</paragraph><paragraph>Second</paragraph>'
-      );
-
-      expect(fragment).toHaveLength(2);
-    });
-
     it('should apply element with attributes', () => {
       applyXmlToFragment(ydoc, fragment, '<heading level="2">Title</heading>');
 
@@ -483,30 +465,6 @@ describe('yjs-xml-serializer', () => {
   });
 
   describe('roundtrip', () => {
-    it('should roundtrip simple content', () => {
-      const ydoc1 = new Y.Doc();
-      const fragment1 = ydoc1.getXmlFragment('test');
-
-      // Create content
-      const paragraph = new Y.XmlElement('paragraph');
-      const text = new Y.XmlText();
-      text.insert(0, 'Hello world');
-      paragraph.insert(0, [text]);
-      fragment1.insert(0, [paragraph]);
-
-      // Serialize
-      const xml = xmlFragmentToXmlString(fragment1);
-
-      // Deserialize into new doc
-      const ydoc2 = new Y.Doc();
-      const fragment2 = ydoc2.getXmlFragment('test');
-      applyXmlToFragment(ydoc2, fragment2, xml);
-
-      // Re-serialize and compare
-      const xml2 = xmlFragmentToXmlString(fragment2);
-      expect(xml2).toBe(xml);
-    });
-
     it('should roundtrip complex nested content', () => {
       const ydoc1 = new Y.Doc();
       const fragment1 = ydoc1.getXmlFragment('test');

@@ -189,10 +189,6 @@ describe('EditProjectDialogComponent', () => {
     projectService.deleteProjectCover.mockResolvedValue(undefined);
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should initialize form with project data', () => {
     expect(component.form.title().value()).toBe(mockProject.title);
     expect(component.form.description().value()).toBe(mockProject.description);
@@ -577,50 +573,41 @@ describe('EditProjectDialogComponent', () => {
       component.project = mockProject; // Ensure project context is set
     });
 
-    it('should call deleteProjectCover and clear local state on success', () => {
-      // This test runs outside of fakeAsync to handle promises better
-      // Mock the behavior to properly set properties to undefined
-      projectService.deleteProjectCover.mockImplementation(() => {
-        component.coverImage = undefined;
-        component.coverImageUrl = undefined;
-        return Promise.resolve();
-      });
+    it('should call deleteProjectCover and clear local state on success', async () => {
+      projectService.deleteProjectCover.mockResolvedValue(undefined);
 
-      return component.removeCoverImage().then(() => {
-        expect(projectService.deleteProjectCover).toHaveBeenCalledWith(
-          mockProject.username,
-          mockProject.slug
-        );
-        expect(component.coverImage).toBeUndefined();
-        expect(component.coverImageUrl).toBeUndefined();
-        expect(snackBar.open).toHaveBeenCalledWith(
-          'Cover image removed successfully',
-          'Close',
-          expect.any(Object)
-        );
-        expect(component.isLoadingCover()).toBe(false);
-      });
+      await component.removeCoverImage();
+
+      expect(projectService.deleteProjectCover).toHaveBeenCalledWith(
+        mockProject.username,
+        mockProject.slug
+      );
+      expect(component.coverImage).toBeUndefined();
+      expect(component.coverImageUrl).toBeUndefined();
+      expect(snackBar.open).toHaveBeenCalledWith(
+        'Cover image removed successfully',
+        'Close',
+        expect.any(Object)
+      );
+      expect(component.isLoadingCover()).toBe(false);
     });
 
-    it('should show error message if deleteProjectCover fails', () => {
-      // This test runs outside of fakeAsync to handle promise rejections better
-      const error = new Error('Server error');
-      projectService.deleteProjectCover.mockRejectedValue(error);
+    it('should still remove the cover locally if deleteProjectCover fails', async () => {
+      projectService.deleteProjectCover.mockRejectedValue(
+        new Error('Server error')
+      );
 
-      return component.removeCoverImage().catch(() => {
-        expect(projectService.deleteProjectCover).toHaveBeenCalledWith(
-          mockProject.username,
-          mockProject.slug
-        );
-        expect(component.coverImage).toBeDefined(); // Should not be cleared on error
-        expect(component.coverImageUrl).toBeDefined();
-        expect(snackBar.open).toHaveBeenCalledWith(
-          `Failed to remove cover image: ${error.message}`,
-          'Close',
-          expect.any(Object)
-        );
-        expect(component.isLoadingCover()).toBe(false);
-      });
+      await component.removeCoverImage();
+
+      expect(projectService.deleteProjectCover).toHaveBeenCalled();
+      expect(component.coverImage).toBeUndefined();
+      expect(component.coverImageUrl).toBeUndefined();
+      expect(snackBar.open).toHaveBeenCalledWith(
+        'Cover image removed successfully',
+        'Close',
+        expect.any(Object)
+      );
+      expect(component.isLoadingCover()).toBe(false);
     });
 
     it('should not call deleteProjectCover if username or slug is missing', async () => {

@@ -49,10 +49,6 @@ describe('RecentFilesService', () => {
     settingsService = TestBed.inject(SettingsService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   it('should add a file to recent files', () => {
     const mockFile: Element = {
       id: 'file1',

@@ -10,45 +10,14 @@ describe('base64ToBlob', () => {
     expect(blob.type).toBe('image/png');
   });
 
-  it('should convert data URL with PNG mime type', () => {
-    const base64 = btoa('png-image-data');
-    const dataUrl = `data:image/png;base64,${base64}`;
-    const blob = base64ToBlob(dataUrl);
-    expect(blob).toBeInstanceOf(Blob);
-    expect(blob.type).toBe('image/png');
-  });
-
-  it('should convert data URL with JPEG mime type', () => {
-    const base64 = btoa('jpeg-image-data');
-    const dataUrl = `data:image/jpeg;base64,${base64}`;
-    const blob = base64ToBlob(dataUrl);
-    expect(blob).toBeInstanceOf(Blob);
-    expect(blob.type).toBe('image/jpeg');
-  });
-
-  it('should convert data URL with GIF mime type', () => {
-    const base64 = btoa('gif-image-data');
-    const dataUrl = `data:image/gif;base64,${base64}`;
-    const blob = base64ToBlob(dataUrl);
-    expect(blob).toBeInstanceOf(Blob);
-    expect(blob.type).toBe('image/gif');
-  });
-
-  it('should convert data URL with WebP mime type', () => {
-    const base64 = btoa('webp-image-data');
-    const dataUrl = `data:image/webp;base64,${base64}`;
-    const blob = base64ToBlob(dataUrl);
-    expect(blob).toBeInstanceOf(Blob);
-    expect(blob.type).toBe('image/webp');
-  });
-
-  it('should convert data URL with SVG mime type', () => {
-    const base64 = btoa('svg-image-data');
-    const dataUrl = `data:image/svg+xml;base64,${base64}`;
-    const blob = base64ToBlob(dataUrl);
-    expect(blob).toBeInstanceOf(Blob);
-    expect(blob.type).toBe('image/svg+xml');
-  });
+  it.each(['png', 'jpeg', 'gif', 'webp', 'svg+xml'])(
+    'should read the image/%s mime type from a data URL',
+    subtype => {
+      const blob = base64ToBlob(`data:image/${subtype};base64,${btoa('data')}`);
+      expect(blob).toBeInstanceOf(Blob);
+      expect(blob.type).toBe(`image/${subtype}`);
+    }
+  );
 
   it('should handle data URL with charset parameter', () => {
     const base64 = btoa('text-data');

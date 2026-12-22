@@ -16,10 +16,6 @@ describe('CanDeactivateProjectGuard', () => {
     guard = new CanDeactivateProjectGuard();
   });
 
-  it('should be created', () => {
-    expect(guard).toBeTruthy();
-  });
-
   it('should call canDeactivate on the component', async () => {
     mockProjectComponent.canDeactivate.mockResolvedValue(true);
     const result = await guard.canDeactivate(mockProjectComponent);

@@ -64,6 +64,21 @@ test.describe('Per-element schema', () => {
       await expect(page.getByTestId('schema-update-dot')).toHaveCount(0);
     });
 
+    await test.step('empty image shows the element icon and Set image lives in Identity', async () => {
+      const placeholder = page.getByTestId('sidenav-thumbnail-empty');
+      await expect(placeholder).toBeVisible();
+      // Character schema icon, rendered large in place of the dashed box.
+      await expect(placeholder.locator('mat-icon')).toHaveText(/\S+/);
+      await expect(placeholder).not.toContainText('add_photo_alternate');
+
+      await page.getByTestId('nav-identity').click();
+      await expect(page.getByTestId('identity-clear-image')).toHaveCount(0);
+      await page.getByTestId('identity-set-image').click();
+      await expect(page.locator('mat-dialog-container')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('mat-dialog-container')).toBeHidden();
+    });
+
     await test.step('editing the element schema adds a field and marks it custom', async () => {
       await openChipMenuItem(page, 'schema-menu-edit');
       await expect(page.getByTestId('element-schema-banner')).toBeVisible();
@@ -154,27 +169,5 @@ test.describe('Per-element schema', () => {
       await page.getByTestId('nav-identity').click();
       await expect(page.getByTestId('identity-panel')).toContainText(ELEMENT_A);
     });
-  });
-
-  test('empty image shows the element icon and Set image lives in Identity', async ({
-    localPageWithProject: page,
-  }) => {
-    await openProjectFromGrid(page);
-    await expect(page).toHaveURL(/\/.+\/.+/);
-    await createCharacter(page, ELEMENT_A);
-    await openElement(page, ELEMENT_A);
-
-    const placeholder = page.getByTestId('sidenav-thumbnail-empty');
-    await expect(placeholder).toBeVisible();
-    // Character schema icon, rendered large in place of the dashed box.
-    await expect(placeholder.locator('mat-icon')).toHaveText(/\S+/);
-    await expect(placeholder).not.toContainText('add_photo_alternate');
-
-    await page.getByTestId('nav-identity').click();
-    await expect(page.getByTestId('identity-clear-image')).toHaveCount(0);
-    await page.getByTestId('identity-set-image').click();
-    await expect(page.locator('mat-dialog-container')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('mat-dialog-container')).toBeHidden();
   });
 });

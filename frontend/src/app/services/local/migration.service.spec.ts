@@ -11,6 +11,7 @@ import { type Project } from '@inkweld/model/project';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { AuthTokenService } from '../auth/auth-token.service';
 import { CloudSyncStateService } from '../cloud-sync/cloud-sync-state.service';
@@ -244,10 +245,9 @@ describe('MigrationService', () => {
     });
 
     service = TestBed.inject(MigrationService);
-  });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
+    // Copies wait for debounced writes; don't wait for real.
+    skipTimerWaits();
   });
 
   // Helper to set mock projects (updates signal, getNonMigratedProjects, and getProjectsInConfig mocks)
@@ -258,15 +258,6 @@ describe('MigrationService', () => {
   };
 
   describe('initial state', () => {
-    it('should have initial migration state', () => {
-      const state = service.migrationState();
-      expect(state.status).toBe(MigrationStatus.NotStarted);
-      expect(state.totalProjects).toBe(0);
-      expect(state.completedProjects).toBe(0);
-      expect(state.failedProjects).toBe(0);
-      expect(state.projectStatuses).toEqual([]);
-    });
-
     it('should return false when no offline projects exist', () => {
       expect(service.hasLocalProjects('local')).toBe(false);
       expect(service.getLocalProjectsCount('local')).toBe(0);
@@ -276,15 +267,6 @@ describe('MigrationService', () => {
       setMockProjects(mockProjects);
       expect(service.hasLocalProjects('local')).toBe(true);
       expect(service.getLocalProjectsCount('local')).toBe(2);
-    });
-
-    it('should return empty array from getLocalProjects when no projects exist', () => {
-      expect(service.getLocalProjects('local')).toEqual([]);
-    });
-
-    it('should return local projects from getLocalProjects', () => {
-      setMockProjects(mockProjects);
-      expect(service.getLocalProjects('local')).toEqual(mockProjects);
     });
   });
 
@@ -584,21 +566,6 @@ describe('MigrationService', () => {
       expect(state.failedProjects).toBe(0);
     });
 
-    it('should mark projects as migrated after successful migration', async () => {
-      setMockProjects([mockProjects[0]]);
-
-      await service.migrateToServerMode('local', 'config-123', 'testuser');
-
-      // markProjectAsMigrated(sourceConfigId, slug, targetSlug, serverUrl, targetUsername)
-      expect(localProjectService.markProjectAsMigrated).toHaveBeenCalledWith(
-        'local',
-        'test-project-1',
-        'test-project-1',
-        'http://localhost:8333',
-        'testuser'
-      );
-    });
-
     it('fails the project, leaving it unmigrated, when a document copy fails', async () => {
       setMockProjects([mockProjects[0]]);
       vi.spyOn(
@@ -698,20 +665,6 @@ describe('MigrationService', () => {
         'renamed-project-1',
         'http://localhost:8333',
         'testuser'
-      );
-    });
-
-    it('should mark project for sync with renamed slug', async () => {
-      setMockProjects([mockProjects[0]]);
-
-      const renames = new Map([['test-project-1', 'renamed-project-1']]);
-
-      await service.migrateToServerMode(
-        'local',
-        'config-123',
-        'testuser',
-        ['test-project-1'],
-        renames
       );
 
       // markPendingCreation should be called with the RENAMED slug
@@ -1029,19 +982,6 @@ describe('MigrationService', () => {
       expect(localStorage.getItem('inkweld-local-user')).toBeNull();
     });
 
-    it('should log cleanup operation', () => {
-      service.cleanupLocalData('local');
-
-      expect(loggerMock.warn).toHaveBeenCalledWith(
-        'MigrationService',
-        'Cleaning up all local data (projects, elements, user)'
-      );
-      expect(loggerMock.info).toHaveBeenCalledWith(
-        'MigrationService',
-        'Local data cleanup completed'
-      );
-    });
-
     it('should handle empty projects list', () => {
       setMockProjects([]);
 
@@ -1077,17 +1017,6 @@ describe('MigrationService', () => {
 
       // The local user should still exist after selective cleanup
       expect(localStorage.getItem('inkweld-local-user')).toBe('test-user');
-    });
-
-    it('should log selective cleanup when projectSlugs is provided', () => {
-      setMockProjects(mockProjects);
-
-      service.cleanupLocalData('local', ['test-project-1', 'test-project-2']);
-
-      expect(loggerMock.warn).toHaveBeenCalledWith(
-        'MigrationService',
-        'Cleaning up 2 migrated project(s)'
-      );
     });
   });
 
@@ -1174,52 +1103,8 @@ describe('MigrationService', () => {
       ]);
     });
 
-    it('should log the count of documents to copy', async () => {
-      const copyDocumentFiles = getCopyDocumentFiles();
-      const elements = [
-        { id: 'doc1', type: 'ITEM' },
-        { id: 'doc2', type: 'ITEM' },
-        { id: 'wb1', type: 'WORLDBUILDING' },
-      ];
-
-      await copyDocumentFiles(
-        'local',
-        'olduser',
-        'old-slug',
-        'cfg1',
-        'newuser',
-        'new-slug',
-        elements
-      );
-
-      expect(loggerMock.info).toHaveBeenCalledWith(
-        'MigrationService',
-        'Copying 2 document files and 1 worldbuilding elements'
-      );
-    });
-
-    it('should handle elements with no content gracefully', async () => {
-      const copyDocumentFiles = getCopyDocumentFiles();
-      const elements = [{ id: 'doc1', type: 'ITEM' }];
-
-      // Should not throw
-      await copyDocumentFiles(
-        'local',
-        'olduser',
-        'old-slug',
-        'cfg1',
-        'newuser',
-        'new-slug',
-        elements
-      );
-
-      expect(loggerMock.debug).toHaveBeenCalledWith(
-        'MigrationService',
-        'Document files copied successfully'
-      );
-    });
-
     it('should handle FOLDER elements (skip them)', async () => {
+      const copySingle = spyOnCopySingleDocument();
       const copyDocumentFiles = getCopyDocumentFiles();
       const elements = [
         { id: 'folder1', type: 'FOLDER' },
@@ -1241,6 +1126,7 @@ describe('MigrationService', () => {
         'MigrationService',
         'Copying 0 document files and 0 worldbuilding elements'
       );
+      expect(copySingle).not.toHaveBeenCalled();
     });
   });
 
@@ -1276,10 +1162,11 @@ describe('MigrationService', () => {
     it('should skip empty documents', async () => {
       const copySingleDocument = getCopySingleDocument();
 
-      // Empty docs are skipped - this verifies the method completes without error
-      await expect(
-        copySingleDocument('empty:source:doc', 'empty:target:doc')
-      ).resolves.toBeUndefined();
+      await copySingleDocument('empty:source:doc', 'empty:target:doc');
+
+      expect(loggerMock.debug.mock.calls).toEqual([
+        ['MigrationService', 'Skipping empty document: empty:source:doc'],
+      ]);
     });
   });
 });

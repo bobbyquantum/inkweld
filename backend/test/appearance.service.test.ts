@@ -180,17 +180,6 @@ describe('appearanceService.getConfig', () => {
     expect(result.home).toEqual({ source: 'default', value: null });
   });
 
-  it('cache-busts the asset path per version token', async () => {
-    await configService.set(db, 'HOME_BACKGROUND_ASSET', 'first');
-    const first = await appearanceService.getConfig(db);
-
-    await configService.set(db, 'HOME_BACKGROUND_ASSET', 'second');
-    const second = await appearanceService.getConfig(db);
-
-    expect(first.home.value).not.toBe(second.home.value);
-    expect(second.home.value).toContain('v=second');
-  });
-
   it('escapes a version token in the asset path', async () => {
     await configService.set(db, 'HOME_BACKGROUND_ASSET', 'a b&c');
     const result = await appearanceService.getConfig(db);

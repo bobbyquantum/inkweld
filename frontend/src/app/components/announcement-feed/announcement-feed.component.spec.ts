@@ -66,10 +66,6 @@ describe('AnnouncementFeedComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('ngOnInit', () => {
     it('should load announcements on init', async () => {
       fixture.detectChanges();
@@ -99,11 +95,6 @@ describe('AnnouncementFeedComponent', () => {
   });
 
   describe('displayedAnnouncements', () => {
-    it('should return empty array when no announcements', () => {
-      fixture.detectChanges();
-      expect(component.displayedAnnouncements).toEqual([]);
-    });
-
     it('should limit announcements to maxItems', () => {
       announcementServiceMock.publicAnnouncements.set([
         ...mockAnnouncements,

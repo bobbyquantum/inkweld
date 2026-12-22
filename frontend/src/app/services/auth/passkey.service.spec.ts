@@ -5,6 +5,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { PasskeyListResponse, User } from '@inkweld/index';
 import { PasskeysService } from '@inkweld/index';
+import { WebAuthnAbortService } from '@simplewebauthn/browser';
 import type { Observable } from 'rxjs';
 import { of, throwError } from 'rxjs';
 import {
@@ -508,11 +509,13 @@ describe('PasskeyService', () => {
   // ── abortLogin() ──────────────────────────────────────────────────────────
 
   describe('abortLogin()', () => {
-    it('does not throw when called with no ceremony in progress', () => {
-      // WebAuthnAbortService.cancelCeremony() is a no-op when there is no
-      // active controller. We verify the public contract: calling abortLogin()
-      // never throws, regardless of state.
-      expect(() => service.abortLogin()).not.toThrow();
+    it('cancels the ceremony in progress', () => {
+      const cancel = vi.spyOn(WebAuthnAbortService, 'cancelCeremony');
+
+      service.abortLogin();
+
+      expect(cancel).toHaveBeenCalledOnce();
+      cancel.mockRestore();
     });
   });
 

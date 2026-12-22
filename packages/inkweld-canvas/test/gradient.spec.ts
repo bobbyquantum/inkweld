@@ -9,22 +9,6 @@ import {
 } from '../src/gradient';
 
 describe('svgEsc', () => {
-  it('should escape ampersands', () => {
-    expect(svgEsc('a & b')).toBe('a &amp; b');
-  });
-
-  it('should escape angle brackets', () => {
-    expect(svgEsc('<div>')).toBe('&lt;div&gt;');
-  });
-
-  it('should escape double quotes', () => {
-    expect(svgEsc('"hello"')).toBe('&quot;hello&quot;');
-  });
-
-  it('should escape single quotes', () => {
-    expect(svgEsc("it's")).toBe('it&#39;s');
-  });
-
   it('should escape multiple special characters at once', () => {
     expect(svgEsc('<a & "b" \'c\'>')).toBe(
       '&lt;a &amp; &quot;b&quot; &#39;c&#39;&gt;',

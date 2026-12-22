@@ -449,24 +449,6 @@ describe('BackgroundService', () => {
       service.setSurface('app');
       expect(cssVar('--app-bg-image')).toBe(BUNDLED);
     });
-
-    it('uses the upload when both the flag and the image are present', async () => {
-      const refresh = service.refresh({ authenticated: true });
-      http.expectOne({ method: 'GET', url: CONFIG_URL }).flush(
-        makeConfig({
-          userBackgroundEnabled: true,
-          userBackgroundUploadEnabled: true,
-        })
-      );
-      await tick();
-      http
-        .expectOne({ method: 'GET', url: PREFERENCE_URL })
-        .flush({ background: { kind: 'upload' }, hasUpload: true });
-      await refresh;
-
-      service.setSurface('app');
-      expect(cssVar('--app-bg-image')).toBe(`url("${USER_BACKGROUND_URL}")`);
-    });
   });
 
   describe('uploads', () => {

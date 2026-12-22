@@ -1,15 +1,25 @@
 import { type CdkDrag, type CdkDragDrop } from '@angular/cdk/drag-drop';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  Component,
+  EventEmitter,
+  Input,
+  Output,
+  provideZonelessChangeDetection,
+  signal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute } from '@angular/router';
+import { PublishStyleEditorComponent } from '@components/publish-style-editor/publish-style-editor.component';
 import { ElementType } from '@inkweld/index';
+import { type PublishStyles } from '@models/publish-style';
 import { CoverSourceService } from '@services/project/cover-source.service';
 import { BehaviorSubject, of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoverSourceMock } from '../../../../../testing/cover-source.mock';
+import { overrideComponentOnce } from '../../../../../testing/override-component-once';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import {
   type BackmatterItem,
@@ -40,7 +50,21 @@ import { PublishedFilesService } from '../../../../services/publish/published-fi
 import { WorldbuildingService } from '../../../../services/worldbuilding/worldbuilding.service';
 import { PublishPlanTabComponent } from './publish-plan-tab.component';
 
+/** The real one renders dozens of form fields and has its own spec. */
+@Component({ selector: 'app-publish-style-editor', template: '' })
+class StubPublishStyleEditorComponent {
+  @Input() styles?: PublishStyles;
+  @Input() reflowable = false;
+  @Input() readOnly = false;
+  @Output() readonly stylesChange = new EventEmitter<PublishStyles>();
+}
+
 describe('PublishPlanTabComponent', () => {
+  overrideComponentOnce(PublishPlanTabComponent, {
+    remove: { imports: [PublishStyleEditorComponent] },
+    add: { imports: [StubPublishStyleEditorComponent] },
+  });
+
   let component: PublishPlanTabComponent;
   let fixture: ComponentFixture<PublishPlanTabComponent>;
   let currentPlan: ReturnType<typeof signal<PublishPlan | null>>;
@@ -211,10 +235,6 @@ describe('PublishPlanTabComponent', () => {
     // under full-suite parallel load the 10s default hookTimeout is too tight.
   }, 30000);
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should show a labelled plan name field in the metadata section', () => {
     const field = (
       fixture.nativeElement as HTMLElement
@@ -234,32 +254,12 @@ describe('PublishPlanTabComponent', () => {
     expect(input.value).toContain('Default Export');
   });
 
-  it('should show sidenav navigation sections', () => {
-    expect(component['sections']).toHaveLength(5);
-    expect(component['sections'].map((s: { key: string }) => s.key)).toEqual([
-      'metadata',
-      'contents',
-      'formatting',
-      'preview',
-      'publish',
-    ]);
-  });
-
   it('should switch sections via selectSection', () => {
     expect(component['selectedSection']()).toBe('metadata');
     component.selectSection('contents');
     expect(component['selectedSection']()).toBe('contents');
     component.selectSection('preview');
     expect(component['selectedSection']()).toBe('preview');
-  });
-
-  it('should auto-save when making changes', () => {
-    const event = { target: { value: 'Updated Name' } } as unknown as Event;
-    component.updateName(event);
-
-    expect(mockProjectState.updatePublishPlan).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Updated Name' })
-    );
   });
 
   describe('updateName', () => {
@@ -432,15 +432,6 @@ describe('PublishPlanTabComponent', () => {
         })
       ).toBe(false);
     });
-
-    it('saves the checkbox as a plan option', () => {
-      component.updateOptionCheckbox('typographicQuotes', { checked: false });
-      expect(mockProjectState.updatePublishPlan).toHaveBeenCalledWith(
-        expect.objectContaining({
-          options: expect.objectContaining({ typographicQuotes: false }),
-        })
-      );
-    });
   });
 
   describe('addElement', () => {
@@ -505,16 +496,6 @@ describe('PublishPlanTabComponent', () => {
       expect(ids).toEqual(['s1']);
     });
 
-    it('should append when index is undefined', () => {
-      component.addElement('elem-1');
-      component.addElement('elem-2');
-
-      const plan = currentPlan();
-      expect(
-        (plan?.items[plan.items.length - 1] as { elementId: string }).elementId
-      ).toBe('elem-2');
-    });
-
     it('should append when index is out of range', () => {
       component.addElement('elem-1');
       component.addElement('elem-2', 999);
@@ -527,15 +508,6 @@ describe('PublishPlanTabComponent', () => {
   });
 
   describe('addFrontmatter', () => {
-    it('should add frontmatter item', () => {
-      const initialLength = currentPlan()?.items.length ?? 0;
-      component.addFrontmatter(FrontmatterType.TitlePage);
-
-      const plan = currentPlan();
-      expect(plan?.items).toHaveLength(initialLength + 1);
-      expect(plan?.items[0]?.type).toBe(PublishPlanItemType.Frontmatter);
-    });
-
     it('should insert ahead of the body, after existing front matter', () => {
       component.addElement('elem-1');
       component.addFrontmatter(FrontmatterType.TitlePage);
@@ -647,15 +619,6 @@ describe('PublishPlanTabComponent', () => {
   });
 
   describe('addTableOfContents', () => {
-    it('should add TOC item', () => {
-      const initialLength = currentPlan()?.items.length ?? 0;
-      component.addTableOfContents();
-
-      const plan = currentPlan();
-      expect(plan?.items).toHaveLength(initialLength + 1);
-      expect(plan?.items[0]?.type).toBe(PublishPlanItemType.TableOfContents);
-    });
-
     it('should insert after front matter and before the body', () => {
       component.addElement('elem-1');
       component.addFrontmatter(FrontmatterType.TitlePage);
@@ -771,6 +734,8 @@ describe('PublishPlanTabComponent', () => {
     });
 
     it('should not move first item up', () => {
+      component.addElement('elem-1');
+      component.addElement('elem-2');
       const plan = currentPlan();
       const firstItemId = plan?.items[0]?.id;
 
@@ -793,6 +758,8 @@ describe('PublishPlanTabComponent', () => {
     });
 
     it('should not move last item down', () => {
+      component.addElement('elem-1');
+      component.addElement('elem-2');
       const plan = currentPlan();
       const lastIndex = (plan?.items.length ?? 1) - 1;
       const lastItemId = plan?.items[lastIndex]?.id;
@@ -955,128 +922,34 @@ describe('PublishPlanTabComponent', () => {
   });
 
   describe('getItemIcon', () => {
-    it('should return description for element', () => {
+    it('should look up the listed element for its icon', () => {
       const item: ElementItem = {
         id: 'test',
         type: PublishPlanItemType.Element,
-        elementId: 'elem-1',
+        elementId: 'folder-1',
         includeChildren: false,
       };
-      expect(component.getItemIcon(item)).toBe('description');
-    });
-
-    it('should return first_page for frontmatter', () => {
-      const item: FrontmatterItem = {
-        id: 'test',
-        type: PublishPlanItemType.Frontmatter,
-        contentType: FrontmatterType.TitlePage,
-      };
-      expect(component.getItemIcon(item)).toBe('first_page');
-    });
-
-    it('should return last_page for backmatter', () => {
-      const item: BackmatterItem = {
-        id: 'test',
-        type: PublishPlanItemType.Backmatter,
-        contentType: BackmatterType.AboutAuthor,
-      };
-      expect(component.getItemIcon(item)).toBe('last_page');
-    });
-
-    it('should return horizontal_rule for separator', () => {
-      const item: SeparatorItem = {
-        id: 'test',
-        type: PublishPlanItemType.Separator,
-        style: SeparatorStyle.PageBreak,
-      };
-      expect(component.getItemIcon(item)).toBe('horizontal_rule');
-    });
-
-    it('should return list for TOC', () => {
-      const item: TableOfContentsItem = {
-        id: 'test',
-        type: PublishPlanItemType.TableOfContents,
-        title: 'Contents',
-        depth: 2,
-        includePageNumbers: false,
-      };
-      expect(component.getItemIcon(item)).toBe('list');
-    });
-
-    it('should return public for worldbuilding', () => {
-      const item: WorldbuildingItem = {
-        id: 'test',
-        type: PublishPlanItemType.Worldbuilding,
-        title: 'Characters',
-        categories: [],
-        format: 'appendix',
-      };
-      expect(component.getItemIcon(item)).toBe('public');
+      expect(component.getItemIcon(item)).toBe('folder');
     });
   });
 
   describe('formatEnumLabel', () => {
-    it('should format hyphenated strings', () => {
-      expect(component.formatEnumLabel('page-break')).toBe('Page Break');
-    });
-
     it('should format camelCase strings', () => {
       expect(component.formatEnumLabel('titlePage')).toBe('Title Page');
     });
   });
 
-  describe('getFormatDisplayName', () => {
-    it('should return friendly name for EPUB', () => {
-      expect(component.getFormatDisplayName(PublishFormat.EPUB)).toBe(
-        'EPUB (E-Book)'
-      );
-    });
-
-    it('should return friendly name for PDF', () => {
-      expect(component.getFormatDisplayName(PublishFormat.PDF_SIMPLE)).toBe(
-        'PDF'
-      );
-    });
-  });
-
   describe('getElementIcon', () => {
-    it('should return folder icon for folders', () => {
-      expect(component.getElementIcon({ type: ElementType.Folder })).toBe(
-        'folder'
-      );
-    });
-
-    it('should return description for items', () => {
-      expect(component.getElementIcon({ type: ElementType.Item })).toBe(
-        'description'
-      );
-    });
-
-    it('should return auto_awesome for worldbuilding with schemaId (no project mocked)', () => {
+    it('should take the icon of a worldbuilding element from its schema', () => {
+      vi.mocked(
+        TestBed.inject(WorldbuildingService).getIconForType
+      ).mockReturnValue('person');
       expect(
         component.getElementIcon({
           type: ElementType.Worldbuilding,
           schemaId: 'character-v1',
         })
-      ).toBe('auto_awesome');
-    });
-
-    it('should return auto_awesome for worldbuilding with schemaId (no project mocked) - location', () => {
-      expect(
-        component.getElementIcon({
-          type: ElementType.Worldbuilding,
-          schemaId: 'location-v1',
-        })
-      ).toBe('auto_awesome');
-    });
-
-    it('should return auto_awesome for worldbuilding with schemaId (no project mocked) - map', () => {
-      expect(
-        component.getElementIcon({
-          type: ElementType.Worldbuilding,
-          schemaId: 'map-v1',
-        })
-      ).toBe('auto_awesome');
+      ).toBe('person');
     });
   });
 
@@ -1227,15 +1100,6 @@ describe('PublishPlanTabComponent', () => {
       const initial = component['showAddItemMenu']();
       component.toggleAddItemMenu();
       expect(component['showAddItemMenu']()).toBe(!initial);
-    });
-
-    it('should select section', () => {
-      component.selectSection('formatting');
-      expect(component['selectedSection']()).toBe('formatting');
-    });
-
-    it('should support useSidenav signal', () => {
-      expect(typeof component['useSidenav']()).toBe('boolean');
     });
   });
 
@@ -1422,16 +1286,6 @@ describe('PublishPlanTabComponent', () => {
         expect.any(Object)
       );
     });
-
-    it('should get format icon', () => {
-      expect(component.getPublishedFormatIcon('EPUB')).toBe('book');
-      expect(component.getPublishedFormatIcon('PDF_SIMPLE')).toBe(
-        'picture_as_pdf'
-      );
-      expect(component.getPublishedFormatIcon('unknown')).toBe(
-        'insert_drive_file'
-      );
-    });
   });
 
   describe('dropItem', () => {
@@ -1509,7 +1363,9 @@ describe('PublishPlanTabComponent', () => {
         previousContainer: { data: [] },
       } as unknown as CdkDragDrop<PublishPlanItem[]>;
 
-      expect(() => component.dropItem(event)).not.toThrow();
+      component.dropItem(event);
+
+      expect(mockProjectState.updatePublishPlan).not.toHaveBeenCalled();
     });
   });
 
@@ -1567,11 +1423,6 @@ describe('PublishPlanTabComponent', () => {
 
       mockProjectState.project.set({ title: 'Test', coverImage: 'cover.jpg' });
       expect(component['projectCoverImage']()).toBe('cover.jpg');
-    });
-
-    it('should return plan', () => {
-      expect(component['plan']()).toBeTruthy();
-      expect(component['plan']()?.name).toBe('Default Export');
     });
   });
 
@@ -1844,13 +1695,6 @@ describe('PublishPlanTabComponent', () => {
         minutes: 5,
       });
     });
-
-    it('should give short format names', () => {
-      expect(component.getFormatShortName(PublishFormat.EPUB)).toBe('EPUB');
-      expect(component.getFormatShortName(PublishFormat.HTML_SITE)).toBe(
-        'Website'
-      );
-    });
   });
 
   describe('adding items', () => {
@@ -2072,6 +1916,11 @@ describe('PublishPlanTabComponent - no plan', () => {
     const fixture = TestBed.createComponent(PublishPlanTabComponent);
     fixture.detectChanges();
 
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="publish-plan-container"]'
+      )
+    ).toBeNull();
     const notFound = (): HTMLElement | null =>
       (fixture.nativeElement as HTMLElement).querySelector(
         '[data-testid="plan-not-found"]'

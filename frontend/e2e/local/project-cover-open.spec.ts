@@ -15,7 +15,7 @@
 import { expect, test } from './fixtures';
 
 test.describe('Project cover open', () => {
-  test('should show the project beside its cover before opening it', async ({
+  test('should show the project beside its cover, and open it only on request', async ({
     localPageWithProject: page,
   }) => {
     const overlay = page.getByTestId('project-cover-open');
@@ -31,26 +31,17 @@ test.describe('Project cover open', () => {
       'Test Project'
     );
 
+    // Backing out puts it down again.
+    await page.getByTestId('cover-open-close').click();
+    await expect(overlay).toBeHidden();
+    await expect(page).toHaveURL(/\/$/);
+
+    await page.getByTestId('project-card').first().click();
     await page.getByTestId('cover-open-begin').click();
 
     await page.waitForURL(/\/testuser\/test-project/);
     await expect(overlay).toBeHidden();
     await expect(page.getByTestId('project-tree')).toBeVisible();
-  });
-
-  test('should put the cover back when the reader backs out', async ({
-    localPageWithProject: page,
-  }) => {
-    const overlay = page.getByTestId('project-cover-open');
-
-    await page.getByTestId('project-card').first().click();
-    await expect(overlay).toBeVisible();
-
-    await page.getByTestId('cover-open-close').click();
-
-    await expect(overlay).toBeHidden();
-    await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByTestId('project-card').first()).toBeVisible();
   });
 
   test('should go in on a click anywhere over the cover', async ({

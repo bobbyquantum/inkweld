@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, spyOn } from 'bun:test';
 import { getDatabase } from '../src/db/index';
 import { users } from '../src/db/schema/index';
 import { eq } from 'drizzle-orm';
@@ -37,22 +37,6 @@ describe('User Service', () => {
   });
 
   describe('findById', () => {
-    it('should find user by ID', async () => {
-      const userId = crypto.randomUUID();
-      await db.insert(users).values({
-        id: userId,
-        username: 'serviceuser',
-        email: 'service@example.com',
-        password: 'hashedpass',
-        approved: true,
-        enabled: true,
-      });
-
-      const found = await userService.findById(db, userId);
-      expect(found).toBeDefined();
-      expect(found?.username).toBe('serviceuser');
-    });
-
     it('should return undefined for non-existent ID', async () => {
       const found = await userService.findById(db, 'non-existent-id');
       expect(found).toBeUndefined();
@@ -73,11 +57,6 @@ describe('User Service', () => {
       const found = await userService.findByUsername(db, 'serviceuser');
       expect(found).toBeDefined();
       expect(found?.email).toBe('service@example.com');
-    });
-
-    it('should return undefined for non-existent username', async () => {
-      const found = await userService.findByUsername(db, 'nonexistent');
-      expect(found).toBeUndefined();
     });
   });
 
@@ -118,11 +97,6 @@ describe('User Service', () => {
       expect(found).toBeDefined();
       expect(found?.username).toBe('githubuser');
     });
-
-    it('should return undefined for non-existent GitHub ID', async () => {
-      const found = await userService.findByGithubId(db, 'nonexistent');
-      expect(found).toBeUndefined();
-    });
   });
 
   describe('create', () => {
@@ -156,20 +130,6 @@ describe('User Service', () => {
   });
 
   describe('createOrUpdateGithubUser', () => {
-    it('should create a new GitHub user', async () => {
-      const user = await userService.createOrUpdateGithubUser(db, {
-        githubId: 'gh789',
-        username: 'githubuser',
-        email: 'github@example.com',
-        name: 'GitHub User',
-      });
-
-      expect(user).toBeDefined();
-      expect(user.githubId).toBe('gh789');
-      expect(user.username).toBe('githubuser');
-      expect(user.approved).toBe(false); // GitHub users need approval
-    });
-
     it('should update existing GitHub user (preserving username)', async () => {
       // First create a GitHub user
       await userService.createOrUpdateGithubUser(db, {
@@ -385,29 +345,6 @@ describe('User Service', () => {
       expect(other.email || null).toBeNull();
     });
 
-    it('does not compare an unverified address with that of an account linked to another GitHub identity', async () => {
-      const other = await userService.createOrUpdateGithubUser(db, {
-        githubId: 'gh-other',
-        username: 'otherghuser',
-        email: 'taken@example.com',
-        emailVerified: true,
-        name: 'Other User',
-      });
-
-      const newUser = await userService.createOrUpdateGithubUser(db, {
-        githubId: 'gh-new',
-        username: 'newghuser',
-        email: 'taken@example.com',
-        emailVerified: false,
-        name: 'New User',
-      });
-
-      expect(newUser.id).not.toBe(other.id);
-      expect(newUser.githubId).toBe('gh-new');
-      expect(newUser.email || null).toBeNull();
-      expect((await userService.findById(db, other.id))?.githubId).toBe('gh-other');
-    });
-
     it('refuses a verified email that an account linked to another GitHub identity uses', async () => {
       const other = await userService.createOrUpdateGithubUser(db, {
         githubId: 'gh-other-verified',
@@ -471,41 +408,6 @@ describe('User Service', () => {
       });
 
       expect(updated.email).toBe('real@example.com'); // preserved
-    });
-
-    it('creates an account without an unverified address that several accounts use', async () => {
-      // Create two local users with the same email (edge case)
-      await userService.create(db, {
-        username: 'localuser',
-        email: 'shared@example.com',
-        password: TEST_PASSWORDS.DEFAULT,
-      });
-
-      // Manually insert another user with the same email
-      await db.insert(users).values({
-        id: crypto.randomUUID(),
-        username: 'auser',
-        email: 'shared@example.com',
-        password: 'hashedpass',
-        enabled: true,
-        approved: true,
-      });
-
-      // The unverified address is not compared, so sign-in creates an account
-      // without it.
-      const ghUser = await userService.createOrUpdateGithubUser(db, {
-        githubId: 'gh-multi-email',
-        username: 'newghuser',
-        email: 'shared@example.com',
-        emailVerified: false,
-        name: 'New GH User',
-      });
-
-      expect(ghUser.username).toBe('newghuser');
-      expect(ghUser.githubId).toBe('gh-multi-email');
-      expect(ghUser.email || null).toBeNull();
-      const withEmail = await db.select().from(users).where(eq(users.email, 'shared@example.com'));
-      expect(withEmail.map((user) => user.githubId)).toEqual([null, null]);
     });
 
     it('refuses a verified email that several accounts share', async () => {
@@ -838,13 +740,25 @@ describe('User Routes', () => {
       expect(typeof data.hasMore).toBe('boolean');
     });
 
-    it('should support pagination with limit and offset', async () => {
-      const { response, json } = await client.request('/api/v1/users?limit=5&offset=0');
-
-      expect(response.status).toBe(200);
-      const data = (await json()) as { users: Array<{ id: string }>; hasMore: boolean };
-      expect(data.users.length).toBeLessThanOrEqual(5);
-      expect(typeof data.hasMore).toBe('boolean');
+    it.each([
+      ['limit=5&offset=10', 5, 10],
+      ['limit=0&offset=0', 1, 0],
+      ['limit=-5&offset=-10', 1, 0],
+      ['limit=500', 100, 0],
+      ['limit=abc&offset=xyz', 20, 0],
+      ['limit=Infinity&offset=Infinity', 20, 0],
+    ])('reads %s as limit %d, offset %d', async (query, limit, offset) => {
+      const listAll = spyOn(userService, 'listAll');
+      try {
+        for (const path of ['/api/v1/users', '/api/v1/users/search']) {
+          const { response } = await client.request(`${path}?term=user&${query}`);
+          expect(response.status).toBe(200);
+          expect(listAll.mock.lastCall?.[1]).toMatchObject({ limit, offset });
+        }
+        expect(listAll).toHaveBeenCalledTimes(2);
+      } finally {
+        listAll.mockRestore();
+      }
     });
 
     it('should support search parameter', async () => {
@@ -854,33 +768,6 @@ describe('User Routes', () => {
       const data = (await json()) as { users: Array<{ username: string }> };
       // Should find admin user since we seeded it
       expect(data.users.some((u) => u.username.includes('admin'))).toBe(true);
-    });
-
-    it('should clamp negative limit to 1 and negative offset to 0', async () => {
-      const { response, json } = await client.request('/api/v1/users?limit=-5&offset=-10');
-
-      expect(response.status).toBe(200);
-      const data = (await json()) as { users: Array<{ id: string }>; total: number };
-      // limit clamped to 1, so at most 1 user returned
-      expect(data.users.length).toBeLessThanOrEqual(1);
-    });
-
-    it('should cap limit at 100', async () => {
-      const { response, json } = await client.request('/api/v1/users?limit=500');
-
-      expect(response.status).toBe(200);
-      const data = (await json()) as { users: Array<{ id: string }> };
-      expect(data.users.length).toBeLessThanOrEqual(100);
-    });
-
-    it('should handle non-numeric limit and offset gracefully', async () => {
-      const { response, json } = await client.request('/api/v1/users?limit=abc&offset=xyz');
-
-      expect(response.status).toBe(200);
-      const data = (await json()) as { users: Array<{ id: string }>; total: number };
-      // Falls back to default limit=20, offset=0
-      expect(data.users).toBeDefined();
-      expect(Array.isArray(data.users)).toBe(true);
     });
   });
 

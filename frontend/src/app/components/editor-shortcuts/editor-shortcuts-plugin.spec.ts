@@ -1,5 +1,5 @@
 import { Schema } from 'prosemirror-model';
-import { EditorState, TextSelection } from 'prosemirror-state';
+import { EditorState } from 'prosemirror-state';
 import { describe, expect, it, vi } from 'vitest';
 
 import editorEn from '../../../../public/assets/i18n/en/editor.json';
@@ -107,22 +107,6 @@ const testSchema = new Schema({
 });
 
 describe('createKeyboardShortcutsPlugin', () => {
-  it('should create a plugin', () => {
-    const plugin = createKeyboardShortcutsPlugin(testSchema);
-    expect(plugin).toBeDefined();
-    expect(plugin.spec).toBeDefined();
-  });
-
-  it('should include the plugin in editor state plugins', () => {
-    const plugin = createKeyboardShortcutsPlugin(testSchema);
-    const state = EditorState.create({
-      schema: testSchema,
-      plugins: [plugin],
-    });
-    expect(state.plugins).toHaveLength(1);
-    expect(state.plugins[0]).toBe(plugin);
-  });
-
   it('should register keymap bindings for formatting shortcuts', () => {
     const plugin = createKeyboardShortcutsPlugin(testSchema);
     // The plugin spec should have props with handleKeyDown
@@ -149,7 +133,6 @@ describe('createKeyboardShortcutsPlugin', () => {
     });
 
     const plugin = createKeyboardShortcutsPlugin(minimalSchema);
-    expect(plugin).toBeDefined();
 
     // Create state and verify it works
     const state = EditorState.create({
@@ -157,92 +140,10 @@ describe('createKeyboardShortcutsPlugin', () => {
       plugins: [plugin],
     });
     expect(state.plugins).toHaveLength(1);
-  });
 
-  describe('command execution with dispatch', () => {
-    it('should handle toggleMark commands correctly', () => {
-      const plugin = createKeyboardShortcutsPlugin(testSchema);
-      const state = EditorState.create({
-        schema: testSchema,
-        doc: testSchema.node('doc', null, [
-          testSchema.node('paragraph', null, [testSchema.text('Hello World')]),
-        ]),
-        plugins: [plugin],
-      });
-
-      // Select text
-      const selection = TextSelection.create(state.doc, 1, 12);
-      const selectedState = state.apply(state.tr.setSelection(selection));
-
-      // The state with selection should be valid
-      expect(selectedState.selection.from).toBe(1);
-      expect(selectedState.selection.to).toBe(12);
-    });
-
-    it('should handle heading commands with missing node type gracefully', () => {
-      // Schema without heading node
-      const noHeadingSchema = new Schema({
-        nodes: {
-          doc: { content: 'block+' },
-          paragraph: {
-            group: 'block',
-            content: 'inline*',
-            toDOM: () => ['p', 0],
-          },
-          text: { group: 'inline' },
-        },
-        marks: {},
-      });
-
-      const plugin = createKeyboardShortcutsPlugin(noHeadingSchema);
-      const state = EditorState.create({
-        schema: noHeadingSchema,
-        plugins: [plugin],
-      });
-
-      // Should still create plugin without throwing
-      expect(state.plugins).toHaveLength(1);
-    });
-
-    it('should handle list commands with missing list types gracefully', () => {
-      // Schema without list nodes
-      const noListSchema = new Schema({
-        nodes: {
-          doc: { content: 'block+' },
-          paragraph: {
-            group: 'block',
-            content: 'inline*',
-            toDOM: () => ['p', 0],
-          },
-          text: { group: 'inline' },
-        },
-        marks: {},
-      });
-
-      const plugin = createKeyboardShortcutsPlugin(noListSchema);
-      const state = EditorState.create({
-        schema: noListSchema,
-        plugins: [plugin],
-      });
-
-      // Should still create plugin without throwing
-      expect(state.plugins).toHaveLength(1);
-    });
-  });
-
-  describe('link callback', () => {
-    it('should accept an onInsertLink callback option', () => {
-      const onInsertLink = vi.fn();
-      const plugin = createKeyboardShortcutsPlugin(testSchema, {
-        onInsertLink,
-      });
-      expect(plugin).toBeDefined();
-    });
-
-    it('should create plugin without callback when not provided', () => {
-      const plugin = createKeyboardShortcutsPlugin(testSchema, {});
-      expect(plugin).toBeDefined();
-    });
+    const bindings = buildEditorKeyBindings(minimalSchema);
+    expect(bindings['Mod-1'](state)).toBe(false);
+    expect(bindings['Mod-Shift-8'](state)).toBe(false);
   });
 });
 
