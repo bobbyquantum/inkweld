@@ -45,7 +45,9 @@ Key environment variables:
 
 - `PORT` - Server port (default: 8333)
 - `DB_PATH` - SQLite database file (Bun/Node)
-- `SESSION_SECRET` - Secret key for session signing and database encryption
+- `SESSION_SECRET` - Secret key (32+ characters) for session signing and for
+  encrypting stored settings; `DATABASE_KEY` takes precedence when set
+- `WEBAUTHN_RP_ID` - Passkey domain; required when `NODE_ENV=production`
 - `ALLOWED_ORIGINS` - Comma-separated list of allowed CORS origins (also the
   WebAuthn expected origins)
 
@@ -100,9 +102,9 @@ When you run the binary for the first time without a configuration file, it will
 ./dist/inkweld
 
 # The wizard will ask you:
-# - Port to run on (default: 8333)
-# - Database location
+# - Data directory, port (default: 8333) and database file
 # - Whether to require user approval
+# - Admin username and password
 # - Optional OpenAI API key
 # - Where to save the configuration
 ```
@@ -112,7 +114,8 @@ When you run the binary for the first time without a configuration file, it will
 The binary automatically checks for `.env` files in this order:
 
 1. Current directory (`./.env`)
-2. User config directory:
+2. Parent directory (`../.env`)
+3. User config directory:
    - **Linux/Mac**: `~/.inkweld/.env`
    - **Windows**: `%APPDATA%\Inkweld\.env`
 
@@ -174,16 +177,16 @@ backend/
 ## API Endpoints
 
 Most application API routes are mounted under `/api/v1/`, with some exceptions
-such as `/.well-known/*` (OAuth metadata), middleware paths like `/oauth/*`, and
-`/register` which remain root-mounted. The canonical reference is the
-auto-generated OpenAPI spec at [`backend/openapi.json`](./openapi.json) and the
+such as `/.well-known/*` (OAuth metadata), `/oauth/*`, `/register`, `/share`
+(link previews) and `/robots.txt`, which are root-mounted. The canonical
+reference is the auto-generated OpenAPI spec at [`backend/openapi.json`](./openapi.json) and the
 interactive API docs on the documentation site.
 
 High-level groups:
 
 - **Health & config** — `/api/v1/health`, `/api/v1/config`
 - **Auth** — `/api/v1/auth/*` (login/logout, passkeys, passkey recovery,
-  GitHub OAuth, password reset)
+  GitHub OAuth, OIDC, password reset)
 - **Users** — `/api/v1/users/*` (profile, search, avatars, registration)
 - **Projects** — `/api/v1/projects/*` (projects, documents, elements, images,
   published files)
@@ -211,14 +214,15 @@ This Hono backend was designed with the following principles:
 1. **No Decorators**: Uses standard TypeScript/JavaScript instead of decorator-based patterns
 2. **Simple Middleware**: Hono's middleware system is lightweight and straightforward
 3. **Validation**: Uses Zod for schema validation
-4. **Multi-Platform**: Can deploy to Bun, Node.js, Cloudflare Workers, Vercel, AWS Lambda, etc.
+4. **Multi-Platform**: Runs on Bun, Node.js and Cloudflare Workers
 5. **Performance**: Lightweight and fast
 
 ## Implemented Features
 
 - Database configuration (Drizzle ORM with SQLite/D1)
 - Sessions are HS256 JWT bearer tokens, revoked via `users.sessionsValidFrom`
-- Authentication (login, logout, session-based, GitHub OAuth, password reset)
+- Authentication (login, logout, passkeys, GitHub OAuth, OIDC, password
+  reset)
 - User management (register, search, profile, avatars)
 - Project CRUD and sharing (collaborators, invitations, share links)
 - Document CRUD, element hierarchy, document snapshots
@@ -226,8 +230,7 @@ This Hono backend was designed with the following principles:
 - Inline comments and threads
 - Image upload/processing (project covers, user avatars)
 - Per-project media library with server sync
-- EPUB, PDF (Typst), Markdown, and HTML export; publish plans
-- Project archive import/export
+- Storage and sharing of published files (the frontend generates the exports)
 - CSRF protection (origin-based middleware)
 - WebSocket support for Yjs collaboration (Bun runtime + Durable Objects
   on Workers)
@@ -236,9 +239,10 @@ This Hono backend was designed with the following principles:
 - Request validation with Zod
 - Error handling middleware
 - CORS and security headers
-- AI text/lint features with provider abstraction (OpenAI, OpenRouter,
+- AI text features (lint, auto-review, image prompts) through OpenAI-compatible
+  APIs, OpenRouter or Anthropic
+- AI image generation with admin-configured model profiles (OpenAI, OpenRouter,
   Fal.ai, Stable Diffusion, Workers AI)
-- AI image generation with admin-configured model profiles
 - MCP (Model Context Protocol) endpoint with OAuth 2.1 + PKCE
 - Admin dashboard APIs (stats, config, announcements, image audits, email)
 
@@ -294,6 +298,7 @@ databases and R2 buckets. To do it by hand:
 2. Log in and create the D1 databases (`inkweld_preview`, `inkweld_prod`):
    ```bash
    npx wrangler login
+   npx wrangler d1 create inkweld_preview
    npx wrangler d1 create inkweld_prod
    ```
 3. Put the database IDs in the `[[env.preview.d1_databases]]` and
@@ -322,15 +327,18 @@ the full binary):
 # From repo root
 bun run build:image
 docker run -p 8333:8333 \
+  -v inkweld_data:/data \
   -e SESSION_SECRET=$(openssl rand -hex 32) \
   -e WEBAUTHN_RP_ID=localhost \
   -e ALLOWED_ORIGINS=http://localhost:8333 \
   inkweld:latest
 ```
 
-The image runs with `NODE_ENV=production`, so it refuses to start without
-`SESSION_SECRET` (32+ characters) and `WEBAUTHN_RP_ID`. Keep the secret for the
-next run: a new one signs everyone out and makes stored API keys unreadable.
+Keep the secret for the next run: a new one signs everyone out and makes stored
+API keys unreadable. With neither `SESSION_SECRET` nor `DATABASE_KEY` set, the
+entrypoint generates a key and keeps it in `/data/.inkweld-key`. Without
+`WEBAUTHN_RP_ID` it logs a warning and passkeys use the host name of the first
+`ALLOWED_ORIGINS` entry, so set it before anyone registers a passkey.
 
 #### Traditional Servers (Node.js)
 

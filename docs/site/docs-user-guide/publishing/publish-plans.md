@@ -22,7 +22,9 @@ A publish plan saves your export configuration so you can generate consistent ou
 
 1. Open your project
 2. Open the **Publishing** tab and click **New Plan** (or **Create Your First Plan** if you have no plans yet)
-3. A new plan opens with default settings
+3. A new plan opens with default settings: EPUB, the **E-book: Classic** style, table of contents and cover switched on, and the title and author filled in
+
+You need write access to the project to create, change or generate a plan. With view-only access you can open plans and look at them.
 
 ## Configuring a Plan
 
@@ -42,7 +44,7 @@ A plan has five sections, listed in its sidebar: **Metadata**, **Contents**, **S
 
 Add content to your publication:
 
-1. Drag folders and documents from the project tree into the list, or use the **Add** menu to pick them (**Add documents…**), add everything at once, or insert a table of contents, frontmatter, backmatter, or separators
+1. Drag folders and documents from the project tree into the list, or use the **Add** menu to pick them (**Add documents…**), add everything at once (**Add everything (incl. README & worldbuilding)**), or insert a table of contents, frontmatter, backmatter, or separators
 2. Items appear in the content list in publication order
 3. Drag items (or use the arrow buttons) to reorder
 4. Click the trash icon to remove
@@ -51,18 +53,22 @@ Add content to your publication:
 
 The **Add** menu can also insert:
 
-| Menu item             | Choices                                                                        |
-| --------------------- | ------------------------------------------------------------------------------ |
-| **Frontmatter**       | Title Page, Copyright, Dedication, Epigraph, Custom                            |
-| **Backmatter**        | Glossary, Index, About Author, Acknowledgments, Custom                         |
-| **Separator**         | Page Break, Scene Break, Chapter Break                                         |
-| **Table of contents** | A contents page. It is added at the end of the list; drag it where you want it |
+| Menu item             | Choices                                                |
+| --------------------- | ------------------------------------------------------ |
+| **Frontmatter**       | Title Page, Copyright, Dedication, Epigraph, Custom    |
+| **Backmatter**        | Glossary, Index, About Author, Acknowledgments, Custom |
+| **Separator**         | Page Break, Scene Break, Chapter Break                 |
+| **Table of contents** | A contents page                                        |
 
-The Title Page and Copyright page are built from the plan's metadata. The editor does not yet have a place to type the text of the other frontmatter and backmatter items, so Dedication, Epigraph, Acknowledgments and Custom pages come out as placeholders in EPUB and empty in HTML — leave them out of a book you plan to publish for now. A Scene Break prints `* * *` between scenes, a Chapter Break draws a divider line (in PDF it starts a new page), and a Page Break starts a new page (an EPUB starts a new page at every chapter anyway, so page breaks do nothing there).
+Frontmatter and the table of contents go in at the start of the list, after any frontmatter already there. Backmatter and separators go in at the end. Drag any of them to where you want it.
+
+The Title Page and Copyright page are built from the plan's metadata. **About Author** prints only the author's name, in EPUB, HTML and Website exports. There is nowhere yet to type the text of the other frontmatter and backmatter items, so they come out as blank or placeholder pages in EPUB and empty or missing in the other formats. Leave them out of a book you plan to publish for now, and write those pages as ordinary documents in the project instead. PDF and Markdown leave out all backmatter.
+
+A Scene Break prints `* * *` between scenes, a Chapter Break draws a divider line (in PDF it starts a new page), and a Page Break starts a new page (an EPUB starts a new page at every chapter anyway, so page breaks do nothing there). A Website export ignores separators and the table of contents item: every chapter is its own page and the navigation is always there.
 
 #### Folders
 
-A folder in the plan is published with everything inside it — its scenes, sub-folders and worldbuilding entries — in the order they have in the project tree. Notes inside it are left out. Because the folder's contents are read when you publish, reordering scenes in the tree or on the [corkboard](../organizing/scenes-corkboard-outline#corkboard), or adding new ones, changes the next export without editing the plan.
+A folder in the plan is published with everything inside it — its scenes, sub-folders and worldbuilding entries — in the order they have in the project tree. Notes inside it are left out; the row shows how many, and clicking that count offers to convert them to scenes. Because the folder's contents are read when you publish, reordering scenes in the tree or on the [corkboard](../organizing/scenes-corkboard-outline#corkboard), or adding new ones, changes the next export without editing the plan.
 
 <ThemedImage
   src="/img/generated/publish-plan-folders"
@@ -77,7 +83,7 @@ Inkweld will not add anything twice: dropping a document that a folder in the pl
 
 The Contents section shows what you are about to publish:
 
-- **Summary chips** above the list give the number of documents and worldbuilding entries, total word count, an estimated page count (275 words per page), and an estimated reading time
+- **Summary chips** above the list give the number of documents and worldbuilding entries, total word count, an estimated page count, and an estimated reading time. The page count allows 275 words per page, about two pages for each worldbuilding entry and half a page for each image
 - **Per-item word counts** appear on each row; a folder row also shows how many documents it contributes
 - **Not synced** marks documents that have not been downloaded to this device yet; they are fetched automatically when you publish
 - Use the **Recount words** button if you have edited documents since opening the plan
@@ -89,7 +95,8 @@ The same item, word, and page totals appear at the bottom of the plan's sidebar,
 The Style section holds the book-wide options and the visual style:
 
 - **Show Table of Contents item** — Untick to hide the table of contents item without removing it from Contents
-- **Include cover image** — Add your project cover to the export (EPUB, PDF and Website; single-file HTML shows it on the Title Page)
+- **Include cover image** — Add your project cover to the export. PDF and single-file HTML show it on the Title Page, so add one in Contents or tick the next option
+- **Cover fills the page edge to edge** — Give the cover a first page of its own, with no margins (PDF and single-file HTML)
 - **Chapter headings**, **Number format** and **Typographic quotes and dashes**
 
 See [Customizing Output](./customization) for all of them.
@@ -99,7 +106,7 @@ See [Customizing Output](./customization) for all of them.
 1. Add at least one content item
 2. Click **Generate [Format]**
 3. Wait for processing (happens in your browser)
-4. The completion dialog shows file info, plus sharing options when you are online
+4. The completion dialog shows file info, plus sharing options when the file was uploaded to your server
 5. Click **Download** to save the file
 
 The generated file is also saved to your Media Library under "Published."
@@ -110,7 +117,7 @@ The **Publish** section lists earlier files made from the plan under **Previous 
 
 ## Sharing a Published File
 
-When you're connected to a server, the completion dialog also lets you share the file with people who don't have an account. Choose who can open it under **Who can access**:
+When you're connected to a server and you own the project, the completion dialog also lets you share the file with people who don't have an account. The sharing settings are only in this dialog, so to share an older export, generate it again. Choose who can open it under **Who can access**:
 
 | Setting              | Who can open it              | Search engines        |
 | -------------------- | ---------------------------- | --------------------- |
@@ -120,9 +127,13 @@ When you're connected to a server, the completion dialog also lets you share the
 
 Once sharing is on, copy the link with **Copy Link**. It opens a short page on your server showing the title, author, format and size, with a **Download** button. On hosted setups the link is on the server's address (for example `https://api.example.com/share/…`) rather than the app's, because the server is what stores and serves the file.
 
-Switching back to **Only me** turns the link off straight away. Turning sharing on again creates a new link, so an old one never starts working again.
+Switching back to **Only me** turns the link off straight away. Turning sharing on again creates a new link, so an old one never starts working again. Deleting the published file also takes its link down.
 
-Sharing isn't available with a Browser profile, or for a file whose upload to the server failed. Use **Retry upload** in the dialog first.
+Sharing isn't available:
+
+- with a Browser or Cloud Sync profile
+- when someone else owns the project. Only the owner's exports are stored on the server, so a collaborator's file is saved on their device only
+- when the upload to the server failed. Use **Retry upload** in the dialog. If your storage is full, free some space first
 
 ## Preview
 
@@ -136,7 +147,7 @@ The **Preview** section renders the plan in your browser without saving a file:
 
 Plans are listed in the **Publishing** tab. Each card shows the plan's format, item count, and when it was last published; click a card to open and edit it, or expand its **Publish history** to see previous exports.
 
-Changes to a plan are saved automatically as you edit.
+Changes to a plan are saved automatically as you edit. To remove a plan, use the **Delete plan** (trash) button on its card and confirm.
 
 **Multiple Plans**: Create different plans for different purposes:
 

@@ -14,12 +14,15 @@ to shared schema") get the shared schema copied in on first open by
 `getElementSchemaState`.
 
 - **Drift detection**: `schemaContentHash` (`frontend/src/app/utils/schema-hash.ts`)
-  hashes only `name/icon/description/tabs/defaultValues/defaultAppearance/defaultImage`,
+  hashes only `name/icon/description/tabs/defaultValues/defaultAppearance/defaultImage/nameGeneratorId`,
   never `id/version/createdAt/updatedAt/isNew`, because `saveSchemaToLibrary` bumps
   `version` on every save. `isCustom` = copy hash ≠ `baseHash`; `sharedUpdated` =
   shared hash ≠ `baseHash`. The backend mirror in `backend/src/utils/schema-hash.ts`
   **must stay byte-equivalent** (both specs assert the same golden hash) because
   the MCP `create_element` tool writes the copy and `baseHash` at creation.
+  Add every new hashed field to both: the backend copy still leaves out
+  `nameGeneratorId`, so an element created over MCP from a schema that has one
+  reads as changed.
 - **Editing**: the element editor toggles `elementSchemaEditing` (status-bar chip
   menu) and applies `SchemaEditEvent`s through the shared `SchemaEditService`
   reducer with `removeRelationshipTypes: false` — a per-element edit must never

@@ -13,7 +13,7 @@ Every prose document in a project is either a **scene** or a **note**. Scenes ar
 
 ## Scenes and Notes
 
-When you create a document, the element type chooser offers **Scene** and **Note**. Both open in the same editor. The difference is what Inkweld does with them:
+When you create a document, the element type chooser offers **Scene**, **Note** and **Conversation**. A [conversation](../writing/editor#conversations) is a scene written as dialogue between speakers, so everything here about scenes applies to it too. All of them open in the same editor. The difference is what Inkweld does with them:
 
 |                                       | Scene | Note |
 | ------------------------------------- | :---: | :--: |
@@ -24,13 +24,15 @@ When you create a document, the element type chooser offers **Scene** and **Note
 
 To change one into the other, right-click it in the project tree and choose **Convert to Scene** or **Convert to Note**. Documents created before scenes existed, or by an import, have no role. They behave like notes in the corkboard and outline but are still published.
 
+To change how a document is written, choose **Write as Conversation** or **Write as Prose** from the same menu.
+
 ### The scene strip
 
 A scene shows a strip of chips above its text:
 
-- **Status** — Idea, Draft, Revised or Final. Click to change it.
+- **Status** — No status, Idea, Draft, Revised or Final. Click to change it.
 - **POV** and **Location** — link the scene to a character and a place from your worldbuilding. These are relationships, so the character's page lists every scene told from their point of view.
-- **Story date** — when the scene happens, in any calendar installed in the project.
+- **Story date** — when the scene happens, in any calendar installed in the project. The chip appears once you set a date in Scene details.
 - **Words / target** — the live word count, with a progress bar once you set a target.
 
 The tune button (or clicking the date or word count) opens **Scene details**, where you edit the synopsis, status, word target and story date together.

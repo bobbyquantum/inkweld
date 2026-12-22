@@ -9,8 +9,8 @@ import ThemedImage from '@site/src/components/ThemedImage';
 
 # AI Image Generation
 
-:::caution[Admin Configuration Required]
-AI image generation is an **optional feature** that must be enabled and configured by your instance administrator. If you don't see the **Generate with AI** option in the media tab or when setting images, this feature is not available on your instance.
+:::caution[Off by default]
+AI image generation is an **optional feature**. The **Generate with AI** option appears only when your server administrator has enabled and configured it, and you have chosen **Allow AI** in **Settings → General**. See [No AI or Allow AI](../ai-mcp/ai-preference).
 :::
 
 ## Opening the Generator
@@ -19,7 +19,8 @@ You can generate images from:
 
 - **Media tab** — Click **Add media** in the header, then **Generate with AI**
 - **Project cover** — Click "Generate with AI" in the edit project dialog
-- **Worldbuilding images** — Click "Generate with AI" in the identity panel
+- **Worldbuilding images** — Click the image in the identity panel, then "Generate with AI"
+- **Documents** — Click **Insert image** in the editor toolbar, then "Generate with AI"
 
 ## Generation Steps
 
@@ -27,9 +28,9 @@ The dialog has three steps:
 
 ### 1. Context (Optional)
 
-Select worldbuilding elements to include as context. For each element, toggle what to send to the AI:
+Select up to four worldbuilding elements to include as context. For each element, toggle what to send to the AI:
 
-- **Image** — Include the element's existing image
+- **Reference** — Include the element's existing image, if it has one
 - **Description** — Include the description text
 - **Data** — Include structured field data
 
@@ -44,14 +45,14 @@ This helps the AI understand your characters, locations, etc. You can skip this 
 
 Configure your generation:
 
-| Field             | Description                                 |
-| ----------------- | ------------------------------------------- |
-| **Model Profile** | Which AI model to use (configured by admin) |
-| **Prompt**        | What you want the image to show             |
-| **Size**          | Image dimensions                            |
-| **Count**         | How many images to generate (1, 2, or 4)    |
+| Field             | Description                                                                                  |
+| ----------------- | -------------------------------------------------------------------------------------------- |
+| **Model Profile** | Which AI model to use (configured by admin). You can only choose when there is more than one |
+| **Prompt**        | What you want the image to show. Starts filled in from the elements you selected             |
+| **Size**          | Image dimensions, from the sizes the model profile supports                                  |
+| **Count**         | How many images to generate (1, 2, or 4)                                                     |
 
-Additional options like quality, style, or negative prompts appear depending on the model profile.
+Depending on the model profile, you may also see **Quality** and **Style** (OpenAI) or a **Negative Prompt** (Stable Diffusion).
 
 <ThemedImage
   src="/img/features/image-generation-prompt"
@@ -60,20 +61,20 @@ Additional options like quality, style, or negative prompts appear depending on 
 
 ### 3. Generate
 
-Click Generate. Progress is shown in the dialog. You can close the dialog and continue working — the job runs in the background and completed images appear in your media library.
+Click **Generate**. Progress is shown in the dialog. You can click **Close (Continue in Background)** and carry on working — the job runs in the background and completed images appear in your media library.
 
-When generation completes, select an image from the results to use it.
+When generation completes, select an image from the results and click **Use Selected Image**.
 
 ## Background Jobs
 
-Active generation jobs appear in the media tab header. Generation typically takes 10-60 seconds depending on the model and options.
+Active generation jobs appear at the top of the media tab, under **Generating Images**. How long they take depends on the model and options.
 
 ## If It's Not Working
 
-- **No Generate with AI option**: AI generation isn't enabled, or you are using a Browser profile. Contact your administrator.
+- **No Generate with AI option**: Check that you have chosen **Allow AI** in **Settings → General** and that you are using a server profile. If so, ask your administrator whether image generation is enabled.
 - **Generation failed**: Check your connection, or the AI service may be temporarily unavailable.
 - **Poor results**: Be more specific in your prompt. Results vary each generation.
 
 :::note
-AI image generation requires a server connection and is not available with a Browser profile.
+AI image generation requires a server connection and is not available with a Browser or Cloud Sync profile.
 :::

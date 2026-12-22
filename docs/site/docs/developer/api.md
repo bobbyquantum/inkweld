@@ -1,6 +1,6 @@
 # API Documentation
 
-Inkweld's REST API is fully documented using OpenAPI 3.1 specification and rendered with interactive documentation.
+Inkweld's REST API is fully documented using an OpenAPI 3.0 specification and rendered with interactive documentation.
 
 ## Accessing the API Docs
 
@@ -57,7 +57,7 @@ curl http://localhost:8333/api/v1/users/me \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-Signing out of all devices (and other session-revoking actions) invalidates every token issued before that moment, so a stored token can stop working before its 30 days are up and you should be ready to sign in again on a `401`.
+Resetting the password, recovering a passkey, and an administrator disabling or un-approving the account invalidate every token issued before that moment, so a stored token can stop working before its 30 days are up. Be ready to sign in again on a `401`.
 
 ### OAuth 2.1 Bearer Tokens (MCP / AI Clients)
 
@@ -90,6 +90,7 @@ General API endpoints are not rate limited by the server. A fixed set of abuse-s
 | Endpoint                                  | Limit         |
 | ----------------------------------------- | ------------- |
 | `POST /api/v1/auth/login`                 | 5 per minute  |
+| `/api/v1/auth/oidc/*` (OpenID Connect)    | 20 per minute |
 | `POST /api/v1/auth/register`              | 3 per minute  |
 | `POST /api/v1/auth/forgot-password`       | 3 per minute  |
 | `POST /api/v1/auth/reset-password`        | 5 per minute  |
@@ -111,11 +112,11 @@ Endpoints that cost the instance money or land in other people's inboxes are lim
 
 Password-reset and passkey-recovery emails are also sent at most once a minute per account, whoever asks; a request inside that minute answers as usual but sends nothing and keeps the earlier link valid.
 
-The limits are fixed (not configurable). On Bun and Docker they are counted in the server's memory (a sliding window). On Cloudflare Workers, where every isolate has its own short-lived memory, they are counted in the `rate_limit_buckets` table in D1 instead (a fixed window), so all isolates share them. If that table can't be reached the request is let through rather than refused. Set `INKWELD_DISABLE_RATE_LIMIT=true` to switch them off (for example in automated tests).
+The limits are fixed (not configurable). On Bun, Node and Docker they are counted in the server's memory (a sliding window). On Cloudflare Workers, where every isolate has its own short-lived memory, they are counted in the `rate_limit_buckets` table in D1 instead (a fixed window), so all isolates share them. If that table can't be reached the request is let through rather than refused. Set `INKWELD_DISABLE_RATE_LIMIT=true` to switch them off (for example in automated tests).
 
 ## CORS
 
-CORS is configured to allow requests from the frontend application. See `backend/src/bun-app.ts` for configuration.
+Only the origins in `ALLOWED_ORIGINS` may call the API from a browser with credentials, plus `https://inkweld.app` when `ALLOW_INKWELD_APP_CLIENT` is on. The MCP and OAuth endpoints accept any origin, without cookies (`backend/src/middleware/open-origin.ts`). Each runtime sets this up in its own app file: `bun-app.ts`, `node-app.ts` and `worker-app.ts` in `backend/src/`.
 
 ## Versioning
 
@@ -129,7 +130,7 @@ The complete API specification is available at:
 
 - **File**: `backend/openapi.json`
 - **Generation**: Auto-generated from Hono Zod OpenAPI definitions
-- **Format**: OpenAPI 3.1 (JSON)
+- **Format**: OpenAPI 3.0 (JSON)
 
 ### Generating the Spec
 
@@ -146,8 +147,9 @@ When the API changes:
 
 1. Update Hono route definitions and Zod schemas
 2. Regenerate OpenAPI spec: `cd backend && bun run generate:openapi`
-3. Regenerate docs: `cd docs/site && bun run gen-api-docs`
-4. Review changes in documentation site
+3. Regenerate the Angular client: `cd backend && bun run generate:angular-client` (needs a Java runtime). CI fails when the committed spec or client is stale
+4. Regenerate docs: `cd docs/site && bun run gen-api-docs`
+5. Review changes in documentation site
 
 ## Developer Resources
 

@@ -48,6 +48,7 @@ This applies regardless of `AI_IMAGE_ENABLED`, `AI_TEXT_ENABLED` or which provid
 | `POST /api/v1/ai/lint`                                                    | Paragraph linting                            |
 | `POST /api/v1/projects/{username}/{slug}/docs/{docId}/auto-review/review` | Document auto-review                         |
 | `POST /api/v1/ai/mcp`                                                     | MCP (answers a JSON-RPC error with HTTP 403) |
+| `PUT /api/v1/ai/mcp/uploads/{token}`                                      | Image uploads by MCP clients                 |
 
 Authentication is still checked first, so an anonymous request gets `401`.
 
@@ -81,7 +82,7 @@ When **disabling** the kill switch (enabling AI), a confirmation dialog will app
 
 ### Via Environment Variable
 
-Set the `AI_KILL_SWITCH` environment variable to control AI availability:
+Set the `AI_KILL_SWITCH` environment variable to control AI availability (not on Cloudflare Workers, which ignore it; use the admin panel there):
 
 ```bash
 # Disable all AI features (default if not set)
@@ -120,9 +121,9 @@ The kill switch is the one setting where the environment variable wins. Every ot
 
 When the kill switch is on:
 
-- The "Generate with AI" buttons are hidden from the Media tab toolbar, the project cover editor and the worldbuilding image dialogs
+- The "Generate with AI" buttons are hidden from the dialogs for adding media, inserting an image, editing the project cover and choosing a worldbuilding image
 - **AI Providers**, **AI Images**, **AI Text** and **Image Audits** are removed from the admin sidebar, and the AI admin pages show a warning banner if opened directly
-- The server does not itself reject direct API calls to image generation (see the warning above)
+- The server refuses direct API calls to image generation (see [What the server enforces](#what-the-server-enforces))
 
 ### AI Linting and Auto-Review
 

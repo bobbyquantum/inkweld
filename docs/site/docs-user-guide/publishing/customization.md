@@ -36,13 +36,14 @@ At the top of the Style section are a few options for the book as a whole, follo
 
 ### Book options
 
-| Option                            | Effect                                                                                                                                                                                                                                 |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Show Table of Contents item**   | Untick to hide the Table of contents item in Contents without removing it. Reader navigation (an e-reader's own contents menu) is unaffected                                                                                           |
-| **Chapter headings**              | Adds a heading above any document that doesn't already start with one: none, the document name, a number, "Chapter 1", or "Chapter 1: Name"                                                                                            |
-| **Number format**                 | Shown when the chapter heading uses a number. Choose numerals (1, 2, 3), Roman numerals (I, II, III) or words (One, Two, Three)                                                                                                        |
-| **Include cover image**           | Adds the cover image only. For a title page with the title and author, add **Frontmatter > Title Page** in Contents. Once ticked, a **Cover Image** field lets you point at a different image; leave it blank to use the project cover |
-| **Typographic quotes and dashes** | Curls straight quotes and apostrophes and turns `--` into a dash suited to the book's language. Your documents are not changed. On by default except for Markdown                                                                      |
+| Option                                | Effect                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Show Table of Contents item**       | Untick to hide the Table of contents item in Contents without removing it. Reader navigation (an e-reader's own contents menu) is unaffected                                                                                                                                                                                                                |
+| **Chapter headings**                  | Adds a heading above any document that doesn't already start with one: none, the document name, a number, "Chapter 1", or "Chapter 1: Name"                                                                                                                                                                                                                 |
+| **Number format**                     | Shown when the chapter heading uses a number. Choose numerals (1, 2, 3), Roman numerals (I, II, III) or words (One, Two, Three)                                                                                                                                                                                                                             |
+| **Include cover image**               | Adds the cover image only. For a title page with the title and author, add **Frontmatter > Title Page** in Contents. Once ticked, a **Cover Image** field lets you point at a different image; leave it blank to use the project cover. Only EPUB uses this field, and a [live cover](../settings/project-settings#design-on-canvas) takes priority over it |
+| **Cover fills the page edge to edge** | Shown once **Include cover image** is ticked. Puts the cover on the first page with no margins, cropped to fill it, ahead of any title page. PDF and single-file HTML only                                                                                                                                                                                  |
+| **Typographic quotes and dashes**     | Curls straight quotes and apostrophes and turns `--` into a dash suited to the book's language. Your documents are not changed. On by default except for Markdown                                                                                                                                                                                           |
 
 ### Presets
 
@@ -96,12 +97,12 @@ Below Page setup is a stack of collapsible sections. Each section controls one p
   alt="The Body text section expanded, showing font, size, weight, style, line height, alignment, color, and first-line indent controls"
 />
 
-Every text section gives you the same controls. Leave a control on **Inherit** to use the value from Body text.
+Every text section gives you the same controls. Leave a control on **Inherit**, or a number or color field blank, to use the value from Body text.
 
 | Control                    | What it does                                                    |
 | -------------------------- | --------------------------------------------------------------- |
 | **Font**                   | One of the curated font families (serif, sans-serif, monospace) |
-| **Size (pt)**              | Point size — used directly for PDF, scaled for HTML/EPUB        |
+| **Size (pt)**              | Point size                                                      |
 | **Weight**                 | light / normal / medium / semibold / bold                       |
 | **Style**                  | normal / italic                                                 |
 | **Line height**            | Multiplier (1.0 = single, 1.5 = comfortable, 2.0 = double)      |
@@ -141,7 +142,7 @@ Documents appear in your export in the order they're listed in the **Contents** 
 
 - Drag items to reorder
 - Use the arrow buttons to move items up/down (or to the top/bottom)
-- The Table of contents item (if added) is typically placed first
+- The Table of contents item is added at the start, after any frontmatter
 
 ## Cover images
 
@@ -150,7 +151,12 @@ For cover images to appear:
 1. Set a project cover in your project settings (see [Project Covers](/user-guide/media/covers))
 2. Tick **Include cover image** in the Style section of your publish plan
 
-The cover is used in EPUB and PDF exports and on the landing page of a Website export. Single-file HTML shows it on its Title Page (add **Frontmatter > Title Page**); Markdown does not include one. An EPUB always gets a cover: if your project has none, Inkweld draws a default with your title and author. For a title page inside the book, add **Frontmatter > Title Page** in Contents.
+Where it appears depends on the format:
+
+- **EPUB**: as the book's cover. If your project has no cover, Inkweld draws a default with your title and author
+- **PDF and single-file HTML**: on the Title Page (add **Frontmatter > Title Page** in Contents), or on a first page of its own if you tick **Cover fills the page edge to edge**. With neither, the cover is left out
+- **Website**: on the landing page
+- **Markdown**: not included
 
 ## What you can't customize (yet)
 

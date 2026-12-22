@@ -10,16 +10,16 @@ sidebar_position: 2
 When connected to an Inkweld server, you need an account to save your work and collaborate with others. Inkweld is **passwordless by default**: you sign in with a passkey — your device's fingerprint reader, face recognition, screen-lock PIN, or a hardware security key — instead of a password.
 
 :::info[Your instance may differ]
-Administrators can enable password login, GitHub sign-in, or both alongside passkeys. If you see a password field on the login page, your instance has it turned on.
+Administrators can enable password login, GitHub sign-in and single sign-on (OpenID Connect) alongside passkeys, or allow only single sign-on. The login dialog shows the methods your instance has turned on.
 :::
 
 ## Registration
 
-On the welcome page click **Register**. If you are looking at the login dialog instead, click **Don't have an account? Register here**. Either way you get the **Register for Inkweld** dialog.
+On the welcome page click **Register**. (If your instance only allows single sign-on, there is no registration form: sign in with your provider as described in [Logging In](#logging-in).) If you are looking at the login dialog instead, click **Don't have an account? Register here**. Either way you get the **Register for Inkweld** dialog.
 
 ### Choose a username
 
-Your username is a unique identifier (3+ characters) that appears in your project URLs. As you type, Inkweld checks availability:
+Your username is a unique identifier that appears in your project URLs: 3 to 39 letters, numbers, hyphens or underscores. Inkweld checks availability when you leave the field:
 
 - ✅ Green checkmark — username is available
 - ❌ Red X — username is taken (suggestions may be shown)
@@ -57,15 +57,17 @@ Contact your instance administrator if your account is pending approval. Adminis
 
 ## Logging In
 
-1. Go to the Inkweld login page
+1. Click **Login** on the welcome page
 2. Click **Sign in with passkey**
 3. Your browser lists the passkeys registered for this site — pick one and confirm
 
-You don't need to type a username; the passkey identifies you. If your instance has password login enabled, enter your username and password instead and click **Login**.
+You don't need to type a username; the passkey identifies you. If your instance has password login enabled, enter your username and password instead and click **Login**. A **Forgot password?** link appears when the server can send email.
+
+If your instance offers GitHub or OpenID Connect, use its button in the login dialog.
 
 ### Lost your passkey?
 
-If the device holding your only passkey is lost, click **Lost your passkey?** on the login page. When the administrator has enabled email recovery, Inkweld emails you a one-time link that lets you register a new passkey. Otherwise, contact your administrator.
+If the device holding your only passkey is lost, click **Lost your passkey?** in the login dialog. Inkweld emails you a one-time link that lets you register a new passkey. The link only appears on instances that have email recovery on and password login off. If you don't see it, sign in with your password if you have one, or contact your administrator.
 
 ## Managing Passkeys
 

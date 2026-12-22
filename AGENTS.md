@@ -27,9 +27,10 @@ tool hasn't loaded them already. Longer design notes are in the developer docs
 2. **Tests.** Every change needs test coverage and all tests must pass.
    Frontend: `npm test` (Vitest), **never `bun test`**, never Jasmine.
    Backend: `bun run test` (`bun test --parallel`).
-3. **Verify before declaring done**: `bun run verify` runs type checking,
-   lint, the unit tests (packages, frontend, backend) and a docs build. It
-   passes only when the last line reads `--- verify (fast) passed in <N>s ---`.
+3. **Verify before declaring done**: `bun run verify` runs type checking, the
+   format check, lint, the unit tests (packages, scripts, frontend, backend)
+   and a docs build. It passes only when the last line reads
+   `--- verify (fast) passed in <N>s ---`.
    Use `bun run verify:e2e` or `bun run verify:full` when e2e tests or the
    docs screenshots are affected.
 4. **Never disable a lint rule** without asking the user first; fix the issue
@@ -63,7 +64,9 @@ bun run verify           # the pre-completion check
 bun run deploy           # interactive deployment wizard
 ```
 
-API docs (Swagger UI) are served at <http://localhost:8333/api>.
+The running server's OpenAPI spec is at
+<http://localhost:8333/api/openapi.json>; the docs site renders it as the API
+reference.
 
 **Type checking** uses `bun check` (Bun ≥ 1.4.3), a typescript-go port that
 reports the same errors as `tsc`. It is the only check on specs, e2e and the

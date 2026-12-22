@@ -55,30 +55,30 @@ Choosing **Upload Image** or **Select from Library** while a live cover is linke
 
 ### Generate with AI
 
-If AI image generation is enabled on your server, **Generate with AI** appears (greyed out, with a cloud-off icon, if the service is currently unreachable):
+If AI image generation is enabled on your server and you have chosen [Allow AI](../ai-mcp/ai-preference.md), **Generate with AI** appears (greyed out, with a cloud-off icon, if the service is currently unreachable):
 
 1. Click **Generate with AI**
 2. Follow the prompts to create a cover
-3. The generated image becomes your project cover
+3. Crop the generated image and click **Apply**, then **Save**
 
 See [AI Image Generation](/user-guide/media/ai-generation) for details.
 
 ### Remove Cover
 
-Click the delete (trash) button on the cover preview to remove the cover.
+Click the delete (trash) button on the cover preview to remove the cover. It is removed straight away, without clicking **Save**.
 
 ## The Settings Tab
 
 Click **Project Settings** at the bottom of the project sidebar to open the settings tab. Its sections are listed down the left (on a narrow screen, as expandable panels). Which ones you see depends on your access:
 
-| Section                                                  | Who sees it                       |
-| -------------------------------------------------------- | --------------------------------- |
-| Actions (export / import)                                | Everyone                          |
-| Templates, Relationships, Tags, Time Systems, Generators | Owner and writers                 |
-| [Sync](#sync)                                            | Everyone                          |
-| Collaboration                                            | Owner only                        |
-| [MCP](#mcp)                                              | Owner only, unless AI is disabled |
-| Danger Zone (rename URL, delete)                         | Owner only                        |
+| Section                                                  | Who sees it                                           |
+| -------------------------------------------------------- | ----------------------------------------------------- |
+| Actions (export / import)                                | Everyone                                              |
+| Templates, Relationships, Tags, Time Systems, Generators | Owner and writers                                     |
+| [Sync](#sync)                                            | Everyone                                              |
+| [Collaboration](#collaboration)                          | Owner only, with an Inkweld Server profile            |
+| [MCP](#mcp)                                              | Owner only, when AI and MCP are available (see below) |
+| Danger Zone (rename URL, delete)                         | Owner only                                            |
 
 ## Sync
 
@@ -112,6 +112,10 @@ Documents and worldbuilding entries are cached in your browser so the project wo
 Anything you changed on this device that has not reached the server yet is lost. Only reset when the server holds the copy you want. **The button is also shown for a Browser profile, where this device's copy is the only one: resetting there deletes the project's content for good.**
 :::
 
+## Collaboration
+
+Where you invite collaborators, change what they can do, and see which apps are connected to the project. **Public access** turns on a [read-only link](../collaboration/sharing.md#public-project-link) that lets anyone view the project without an account. See [Sharing Projects](../collaboration/sharing.md).
+
 ## MCP
 
 The MCP section connects AI assistants and other tools to your project through the [Model Context Protocol](../ai-mcp/mcp-clients). It shows the server's **MCP Endpoint URL** with a copy button.
@@ -122,7 +126,11 @@ The MCP section connects AI assistants and other tools to your project through t
 
 No API key is needed. See [Connecting AI Tools](../ai-mcp/mcp-clients) for step-by-step instructions for each tool.
 
-MCP needs an **Inkweld Server** profile: with a Browser or Cloud Sync profile the section explains that a server connection is required. If the server administrator has turned AI features off, the section is hidden.
+The section is shown only when all of these are true:
+
+- you use an **Inkweld Server** profile
+- the server administrator has not turned off AI features or MCP access
+- you have chosen **Allow AI** in your own [settings](../ai-mcp/ai-preference.md)
 
 ## Renaming a Project (Changing the URL)
 

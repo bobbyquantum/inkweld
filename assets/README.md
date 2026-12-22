@@ -5,7 +5,7 @@ This directory contains static assets for the Inkweld project.
 ## Directory Structure
 
 - **demo_covers/** - Sample book cover images used for demo screenshots
-- **demo_images/** - Sample images used by the screenshot tests
+- **demo_images/** - Sample images used by the screenshot and local e2e tests
 - **architecture-light.svg** / **architecture-dark.svg** - Architecture diagram
 
 ## Generating Screenshots
@@ -33,11 +33,11 @@ cd frontend
 TEST_ENV=screenshots npx playwright test
 ```
 
-Or using the config switcher directly:
+Or with the npm script, which passes the config directly:
 
 ```bash
 cd frontend
-npx playwright test --config=playwright.screenshots.config.ts
+npm run e2e:screenshots
 ```
 
 ### Generated Screenshots
@@ -56,4 +56,6 @@ The `demo_covers/` directory contains sample book cover images that are displaye
 - `inkweld_cover_1.png` - Cover for "Inkweld Demo Project"
 - `demo_cover_1.png` - Cover for "Mystery Novel Draft"
 
-These covers are referenced in the screenshot tests to create realistic demo content.
+These covers are referenced in the screenshot tests to create realistic demo content; `DEMO_ASSETS` in
+`frontend/e2e/common/test-helpers.ts` names them (and the images in `demo_images/`) for
+specs that need a real file.

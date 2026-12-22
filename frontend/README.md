@@ -41,25 +41,29 @@ graph TD
   - `services/` – Application and API services
   - `guards/` – Route guards
   - `interceptors/` – HTTP interceptors
+  - `directives/` – Shared directives
   - `models/` – TypeScript interfaces and models
   - `pipes/` – Custom pipes
   - `config/` – App-wide configuration
   - `utils/` – Utility functions
+  - `editor/` – Barrel of ProseMirror plugin factories for the service layer
   - `app.component.*` – Root component
   - `app.config.ts` – Standalone app configuration (providers, routes, etc.)
   - `app.routes.ts` – Route definitions
-- `src/api-client/` – API client for backend communication
+- `src/api-client/` – Generated API client (never edit it by hand; see the root `AGENTS.md`)
 - `src/themes/` – Theming and style resources
 - `src/testing/` – Test utilities and mocks
 - `src/environments/` – Environment-specific configs
+- `public/assets/i18n/` – UI text (Transloco), one folder per language
+- `e2e/` – Playwright tests ([README](e2e/README.md))
 
 ## Technology Stack
 
 - **Framework:** Angular (standalone components, `inject()` DI, control flow directives)
-- **State Management:** Service-based with RxJS
+- **State Management:** Service-based, with Angular signals and RxJS
 - **Real-time Collaboration:** Yjs, y-websocket, y-prosemirror
 - **Testing:** Vitest (unit tests), Playwright (end-to-end tests)
-- **Linting:** ESLint, Prettier, Angular ESLint
+- **Linting and formatting:** ESLint with Angular ESLint; `bun fmt` with the Prettier config
 - **Build Tools:** Angular CLI, esbuild-visualizer
 - **Theming:** Angular Material, custom themes
 
@@ -87,7 +91,9 @@ npm start
 bun run start
 ```
 
-The app will be available at `http://localhost:4200/`.
+The app will be available at `http://localhost:4200/`. A Browser profile works
+without a server; for server profiles, also start the backend on port 8333
+(`npm run dev` from the repo root starts both).
 
 ### Building the Project
 
@@ -97,11 +103,12 @@ npm run build
 bun run build
 ```
 
-Build artifacts will be output to the `dist/` directory.
+The built app is written to `dist/browser/`.
 
 ### Running Tests
 
-- Unit tests (Vitest):
+- Unit tests (Vitest), then every Storybook story as a browser test (needs
+  Playwright's Chromium: `npx playwright install chromium`):
 
 ```bash
 npm test
@@ -161,15 +168,18 @@ switcher toggles the same `light-theme` / `dark-theme` body classes that
 ## Scripts
 
 - `start` - Run development server
-- `serve:prod` - Run production server
+- `serve:prod` - Run the development server with the production build configuration
 - `build` - Build project
 - `watch` - Build in watch mode
-- `test` - Run unit tests with Vitest
+- `test` - Run unit tests with Vitest, then the stories as browser tests
+- `test:stories` - Run only the stories
+- `test:coverage` - Run unit tests with coverage and enforce the thresholds
+- `test:watch` - Run unit tests in watch mode
 - `lint` / `lint:fix` - Linting commands
 - `analyze` - Bundle analysis
 - `upgrade-angular` - Upgrade Angular dependencies
 - `fix-angular-control-flow` - Migrate to Angular control flow directives
-- `e2e` - Run Playwright end-to-end tests
+- `e2e` - Run Playwright end-to-end tests (the local suite, then the online one)
 - `storybook` - Run Storybook component workbench
 - `build-storybook` - Build a static Storybook
 
@@ -183,13 +193,13 @@ switcher toggles the same `light-theme` / `dark-theme` body classes that
 
 ## Testing
 
-- Vitest configured for Angular with coverage thresholds enforced (80% statements, functions, lines; 60% branches)
+- Vitest configured for Angular; `npm run test:coverage` and CI enforce coverage thresholds (80% statements, functions, lines; 60% branches)
 - Playwright for end-to-end testing
 - Test utilities and mocks located in `src/testing/`
 
 ## Deployment
 
-- Static build output in `dist/`
+- Static build output in `dist/browser/`
 - Docker and Docker Compose support available (see root and server documentation for backend services)
 
 ## License

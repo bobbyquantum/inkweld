@@ -43,7 +43,7 @@ the view it could render). So no build syncs with another sync protocol:
   `VersionCompatibilityService` then re-checks `/health` and looks for an app
   update. This is what covers the window before `/health` has answered.
 - **Cloud Sync**: no server, so the folder carries `/sync-protocol.json`
-  (`cloud-sync/cloud-sync-protocol.ts`), checked before every full pass and at
+  (`cloud-sync/cloud-sync-protocol.ts`; no file means protocol 1), checked before every full pass and at
   most once a minute before a project sync. A build older than the marker
   stops with status `outdated` (only "Sync now" checks again); a newer one
   raises it. Builds from before the marker ignore it, so a protocol bump must
@@ -78,7 +78,7 @@ server side (revision tokens on Bun and Workers) is in `backend/AGENTS.md` and
   is unchanged **and** the local Yjs state digest still matches the checkpoint
   stored in `DocumentSyncStateService` (IndexedDB) — i.e. no local edits since
   the last sync. The digest (`utils/yjs-state-digest.ts`) encodes a Yjs
-  *snapshot* (state vector + delete set): **a state vector alone does not
+  _snapshot_ (state vector + delete set): **a state vector alone does not
   change on a delete-only edit**, so text removed offline would never be
   pushed. Missing manifest, unknown revision, changed revision, changed
   digest, or an unreadable local state all force a sync.

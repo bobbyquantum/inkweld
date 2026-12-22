@@ -11,6 +11,8 @@ import ThemedImage from '@site/src/components/ThemedImage';
 
 Project Search lets you find any word or phrase across every document in your project at once — handy when you can't remember which chapter a scene is in, or when you need to track down every mention of a character name.
 
+It searches the text of your scenes, notes and conversations, using the copies on this device. It doesn't match titles or the fields of worldbuilding entries; to find those by name, use [Quick Open](./quick-open).
+
 ## Opening Project Search
 
 | Platform | Shortcut           |
@@ -23,9 +25,9 @@ You can also open it from the **Search in Project** button at the top of the pro
 
 ## Browsing & Searching
 
-Open Project Search without typing anything to **browse all elements** in your project. Start typing and results filter instantly as you type:
+Open Project Search without typing anything to **browse all elements** in your project. Type at least two characters to search, and results update as you type:
 
-- **Browse mode** — with an empty query, all elements are listed so you can explore without knowing what to search for
+- **Browse mode** — with an empty query, every element except folders is listed so you can explore without knowing what to search for
 - **Case insensitive** — searches are not case-sensitive
 - **Partial matches** — "moon" matches "moonlight" and "Moonveil"
 - **Match count** — the number of text matches per document is shown next to the title (hidden in browse mode)
@@ -43,7 +45,7 @@ Click the **filter** button (sliders icon) at the right of the search box to sho
 | **Tags**       | Show only elements that have specific tags applied. Shown when the project has tags                            |
 | **Related to** | Show only elements related to a specific element. Pick one from the list ("Any element" clears it)             |
 
-Filters combine with each other and with the text query — for example you can search for "castle" filtered to Location-type worldbuilding elements.
+Filters combine with each other and with the text query — for example you can search for "castle" in documents tagged "Act 2". Because a text query only matches document text, use the Worldbuilding type and Schema filters with an empty search box to list, say, every Location.
 
 Click a chip in the panel to turn that filter on or off. To remove every filter at once, click **Clear all filters** at the bottom of the panel (it appears while a filter is active).
 
@@ -71,7 +73,7 @@ Click any result to immediately open that document and jump to the first match. 
 ## Tips
 
 - Open Project Search with no query to browse everything in your project — great for getting an overview
-- Use filters to narrow large result sets — combining a tag filter with a schema filter is a fast way to find, say, all "Major" characters
+- Leave the search box empty and combine a tag filter with a schema filter to list, say, all "Major" characters
 - Use Project Search to audit consistency — search for a character&#39;s old name before and after a rename to make sure nothing was missed
 - The match count badge on each result helps you prioritise — a document with 12 matches is more likely to be the one you want than one with 1
 

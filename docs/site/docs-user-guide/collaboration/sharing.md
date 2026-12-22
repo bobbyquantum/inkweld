@@ -1,13 +1,13 @@
 ---
 id: sharing
 title: Sharing Projects
-description: Invite collaborators and manage access to your writing projects.
+description: Invite collaborators, manage their access, or share a public read-only link to a project.
 sidebar_position: 3
 ---
 
 # Sharing Projects
 
-Project owners can invite other people to collaborate. Open **Project Settings** at the bottom of the project sidebar and choose the **Collaboration** section.
+Project owners can invite other people to collaborate, or turn on a [public link](#public-project-link) that lets anyone read the project. Open **Project Settings** at the bottom of the project sidebar and choose the **Collaboration** section.
 
 :::info
 Sharing needs an **Inkweld Server** profile. With a Browser or Cloud Sync profile the Collaboration section only says that it requires a server connection.
@@ -18,18 +18,18 @@ Sharing needs an **Inkweld Server** profile. With a Browser or Cloud Sync profil
 | Role       | What they can do                                                                                                                                                      |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Owner**  | Everything. The only role that sees the **Collaboration**, **MCP** and **Danger Zone** sections: invite and remove people, change roles, rename or delete the project |
-| **Admin**  | "Full access including settings": edits content and the project's templates, tags and other configuration, but does not manage collaborators or delete the project    |
-| **Editor** | Create, edit and delete documents and worldbuilding entries ("Can view and edit content")                                                                             |
+| **Admin**  | Edits content and the project's templates, tags and other configuration, but does not manage collaborators or delete the project ("Full access including settings")   |
+| **Editor** | In the app, currently the same as an Admin ("Can view and edit content")                                                                                              |
 | **Viewer** | Browse and read all content, with no editing ("Can view project content")                                                                                             |
 
 :::note[Who manages the collaborator list?]
-In the app, only the project owner sees the Collaboration section, so inviting people, changing roles and removing people are owner tasks. (An Admin collaborator is trusted with the project's settings, not with who else has access.)
+In the app, only the project owner sees the Collaboration section, so inviting people, changing roles and removing people are owner tasks. Admins and Editors can both change the project's templates, relationship types, tags and other shared settings, so give those roles only to people you trust with them.
 :::
 
 ## Inviting Collaborators
 
 1. Open your project and go to **Project Settings → Collaboration**
-2. Click **Invite Collaborator**
+2. Click **Invite collaborator**
 3. Enter their **Username** and choose a **Role** (Viewer, Editor or Admin); each choice shows a short description
 4. Click **Send Invitation**
 
@@ -42,9 +42,32 @@ The Collaboration section lists everyone invited, with a count of those who have
 - **Change their role** using the dropdown on the row. The change takes effect straight away, even for people who have the project open.
 - **Remove them** with the remove button (person icon) to revoke access immediately.
 
-AI apps that someone has connected through OAuth/MCP appear separately under **Connected Apps**, with the person who authorised them and the role granted. Use **Manage in Settings** to review or revoke them under your Authorized Apps settings.
+AI apps that someone has connected through OAuth/MCP appear separately under **Connected apps**, with the person who authorised them and the role granted. Use **Manage apps** to review or revoke them under your Authorized Apps settings.
+
+## Public Project Link
+
+A public link lets anyone read the project in a browser, without an account. It is off until the owner turns it on.
+
+1. Go to **Project Settings → Collaboration**
+2. Under **Public project link**, turn on **Public access**
+3. Copy the link that appears, or open it in a new tab to see what readers see
+
+:::warning[Everything in the project is included]
+Readers can open every document, note, worldbuilding element and canvas, and the media library, not only finished chapters. If you want to share only a finished book, [publish it](../publishing/publish-plans) instead.
+:::
+
+The page is a live, read-only view of the project, so readers see your changes as you make them. They cannot edit anything, and they do not see Project Settings, Publishing or snapshots.
+
+While public access is on, two more switches appear. Both start off:
+
+- **Show comments**: readers can see the comments on each document
+- **Show activity**: readers can open the project's [activity feed](./activity-and-stats#project-activity-tab). Comment events are left out unless **Show comments** is on too
+
+To stop sharing, turn **Public access** off. Anyone who opens the link then sees "This project is not public".
 
 ## Requirements
+
+To invite someone as a collaborator:
 
 - Collaborators must have an account on the same Inkweld instance
 - Their account must be active (approved, if user approval is enabled)
@@ -56,4 +79,4 @@ AI apps that someone has connected through OAuth/MCP appear separately under **C
 Verify the exact username spelling. The user must already have an account on this instance.
 
 **Collaborator can't access the project?**  
-Check that their status badge reads **Joined** (not **Invited** or **Pending**) and their account is active. Try removing and re-inviting them.
+Check that their row shows a **Joined** date rather than a **Pending** badge, and that their account is active. Try removing and re-inviting them.

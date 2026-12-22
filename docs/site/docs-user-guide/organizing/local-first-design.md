@@ -29,7 +29,7 @@ This happens automatically—you don't need to "save" manually.
 How far your work travels depends on your [mode](../getting-started/client-mode):
 
 - **Browser** — nothing leaves this browser. There is nothing to sync.
-- **Cloud Sync** — Inkweld mirrors your projects into your own Dropbox, Google Drive or Nextcloud a few seconds after you stop typing, and whenever you open the app. Use **Sync now** in the user menu to push and pull immediately.
+- **Cloud Sync** — Inkweld mirrors your projects into your own Dropbox, Google Drive or Nextcloud a few seconds after you stop typing, about once a minute while the app is open, and whenever you open it. Use **Sync now** in the user menu to push and pull immediately.
 - **Inkweld Server** — Inkweld syncs your changes to an Inkweld server over a live WebSocket connection. This adds backup on the server, access from several devices and real-time collaboration with other users.
 
 In every mode, **local storage happens first**, so even if the connection drops, your work is safe.
@@ -63,7 +63,7 @@ Images and other media files sync separately from your text. On a server, open *
 | **Needs Upload**   | Files on this device the server doesn't have yet            |
 | **Last Checked**   | When Inkweld last compared the two                          |
 
-While files download, a progress bar and a percentage appear. When both "Needs" counts are zero, all media is synced. If your server limits how much each account can store, uploads of new media can pause while you are over the limit; the files stay safe on your device.
+While files download, a progress bar and a percentage appear. When both "Needs" counts are zero, all media is synced. **Refresh Status** compares again, **Download All** fetches every missing file and **Upload All** sends the files the server lacks. If your server limits how much each account can store, uploads of new media can pause while you are over the limit; the files stay safe on your device.
 
 ### Retrying Connection
 
@@ -74,6 +74,8 @@ If you are Offline and want to force a reconnection attempt:
 3. You then see either **Reconnected successfully**, or a message that the server couldn't be reached and you are still working offline with changes saved locally
 
 This is useful after regaining internet access or if you want to verify you're connected. In Cloud Sync mode the same button runs a sync with your cloud storage.
+
+If the Cloud Sync status reads **paused, update Inkweld to keep syncing**, another device has synced the folder with a newer version of Inkweld. Your changes are kept on this device until you update the app here.
 
 ## What Syncs When
 
@@ -109,7 +111,7 @@ With a Server profile, the Bookshelf header has a **Sync All** button. It syncs 
 
 Sync All is quick even for large projects because Inkweld first asks the server which documents have changed since last time. A document is skipped only when it hasn't changed on the server **and** you haven't edited it on this device since the last sync. Anything that changed on either side is synced, and when Inkweld can't tell, it syncs the document to be safe. So a Sync All can only ever do extra work, never skip an edit.
 
-The button is greyed out, with a tooltip explaining why, when you are offline, a sync is already running, or no project has been downloaded to this device yet.
+Sync All also refreshes the project list, so projects you created on another device appear. If you are offline, or no project has been downloaded to this device yet, clicking it shows a message saying so.
 
 ### Leaving a Project with Unsynced Changes
 
@@ -226,9 +228,10 @@ While Inkweld's local-first design protects against connection issues, you shoul
 
 If you'll be working without internet:
 
-1. Open your project while connected (ensures full sync)
+1. Download the project to this device if you haven't (**⋮ → Download to this device** on the Bookshelf), or open it while connected
 2. Check that no **Offline** or **Connection Failed** bar is showing at the bottom of the project tree
-3. You're ready to work offline
+3. If you need every image, check that **Needs Download** is zero under [Media Sync](#media-sync)
+4. You're ready to work offline
 
 ### Checking Sync Status
 

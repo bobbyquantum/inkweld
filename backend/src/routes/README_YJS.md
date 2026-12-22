@@ -43,11 +43,13 @@ Browsers cannot send an `Authorization` header on a WebSocket, so the connection
 upgrades unauthenticated and authenticates over the socket (documented in the
 header comments of `yjs.routes.ts` and `yjs-project.do.ts`):
 
-1. The client sends its token as the first text message.
+1. The client sends its token as the first text message, or the literal
+   `public-view` (`PUBLIC_VIEW_TOKEN`) to read a project its owner has made
+   public without an account.
 2. The server validates the token and project access and answers with
    `authenticated` or `access-denied:<reason>`.
 3. Only then does binary Yjs sync begin. Viewers receive updates but cannot
-   send them.
+   send them. A `public-view` socket is read-only too, and has no presence.
 
 Denial closes use the y-websocket 3.1 convention in `utils/ws-close-codes.ts`
 (44xx permanent, 45xx transient). Binary frames that arrive before auth

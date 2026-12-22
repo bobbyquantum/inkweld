@@ -53,12 +53,12 @@ Avatars, profile banners and backgrounds are not counted.
 
 When an account is at its allowance, these are refused:
 
-| Write                                         | Where it comes from                                      |
-| --------------------------------------------- | -------------------------------------------------------- |
-| New media (images, audio, video, PDF, …)      | Media library, editor images, media sync                 |
-| Replacing a project cover with a larger image | Project settings, MCP `apply_image`                      |
-| Publishing a file to the server               | Publish → share                                          |
-| Creating a new project                        | Home → New project, import, offline creations syncing up |
+| Write                                         | Where it comes from                                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| New media (images, audio, video, PDF, …)      | Media library, editor images, media sync, MCP `create_media_upload` and `save_canvas_image` |
+| Replacing a project cover with a larger image | Project settings, MCP `apply_image`                                                         |
+| Publishing a file to the server               | Publish → share                                                                             |
+| Creating a new project                        | Home → New project, import, offline creations syncing up                                    |
 
 These are **never** blocked, at any usage level:
 
