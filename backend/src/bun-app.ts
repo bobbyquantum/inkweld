@@ -330,6 +330,17 @@ app.get('/api/v1/ping', (c) => {
   });
 });
 
+const spaHandler = resolveSpaHandler();
+
+// The consent page and the API it calls share the path /oauth/authorize. When
+// this server also serves the frontend, a browser opening the page must get
+// the app: the API route would redirect it to this same URL, for ever.
+if (spaHandler) {
+  app.get('/oauth/authorize', (c, next) =>
+    c.req.header('Accept')?.includes('text/html') ? spaHandler(c, next) : next()
+  );
+}
+
 // Register common routes
 registerCommonRoutes(app);
 
@@ -401,19 +412,8 @@ app.get('/api/openapi.json', (c) => {
   );
 });
 
-if (spaEnabled) {
-  // Prefer external frontend (FRONTEND_DIST) over embedded when both are available
-  // This is important for Docker where FRONTEND_DIST points to the full built frontend
-  // while the embedded frontend may only have index.html without JS bundles
-  if (hasExternalFrontend && frontendDistPath) {
-    logger.info('SPA', `Using external frontend from: ${frontendDistPath}`);
-    const spaHandler = createSpaHandler(frontendDistPath, SPA_BYPASS_PREFIXES);
-    app.get('*', spaHandler);
-  } else if (hasEmbeddedFrontend && embeddedFrontendFiles) {
-    logger.info('SPA', `Using embedded frontend (${embeddedFrontendFiles.size} files)`);
-    const spaHandler = createEmbeddedSpaHandler(embeddedFrontendFiles, SPA_BYPASS_PREFIXES);
-    app.get('*', spaHandler);
-  }
+if (spaHandler) {
+  app.get('*', spaHandler);
 }
 
 // Error handler (must be last)
@@ -529,6 +529,27 @@ if (config.tls.enabled) {
 export default serverConfig;
 
 export { app };
+
+function resolveSpaHandler(): MiddlewareHandler<BunSqliteAppContext> | null {
+  if (!spaEnabled) {
+    return null;
+  }
+
+  // Prefer external frontend (FRONTEND_DIST) over embedded when both are available
+  // This is important for Docker where FRONTEND_DIST points to the full built frontend
+  // while the embedded frontend may only have index.html without JS bundles
+  if (hasExternalFrontend && frontendDistPath) {
+    logger.info('SPA', `Using external frontend from: ${frontendDistPath}`);
+    return createSpaHandler(frontendDistPath, SPA_BYPASS_PREFIXES);
+  }
+
+  if (hasEmbeddedFrontend && embeddedFrontendFiles) {
+    logger.info('SPA', `Using embedded frontend (${embeddedFrontendFiles.size} files)`);
+    return createEmbeddedSpaHandler(embeddedFrontendFiles, SPA_BYPASS_PREFIXES);
+  }
+
+  return null;
+}
 
 function createSpaHandler(
   root: string,
