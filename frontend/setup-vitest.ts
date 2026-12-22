@@ -376,11 +376,14 @@ vi.mock('@bobbyquantum/ngx-editor', () => {
           content: { size: 0 },
           nodeSize: 0,
           rangeHasMark: () => false,
+          // The toolbar reads the selection on a timer, so a slow test
+          // that renders it needs this too
+          nodesBetween: () => {},
         },
         selection: {
           from: 0,
           to: 0,
-          $from: { marks: () => [] },
+          $from: { pos: 0, depth: -1, marks: () => [] },
           empty: true,
           ranges: [],
         },
