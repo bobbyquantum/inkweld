@@ -68,6 +68,16 @@ export class WorldbuildingTabComponent implements OnInit, OnDestroy {
     return this.projectState.elements().some(e => e.id === id);
   });
 
+  // Presence follows these instead of the element, which is replaced by every
+  // change to the project: announcing the page again then would take the user
+  // off the prose or canvas tab they have open.
+  private readonly knownElementId = computed(
+    () => this.findElement(this.elementId())?.id
+  );
+  private readonly elementSchemaId = computed(
+    () => this.findElement(this.elementId())?.schemaId
+  );
+
   constructor() {
     // Watch for elements loading and update element type when available
     effect(() => {
@@ -109,16 +119,17 @@ export class WorldbuildingTabComponent implements OnInit, OnDestroy {
 
   /** Tell collaborators that the user is on this element. */
   protected announcePresence(): void {
-    const element = this.findElement(this.elementId());
+    const elementId = this.knownElementId();
+    const schemaId = this.elementSchemaId();
     this.presence.setActiveLocation({
       kind: 'worldbuilding',
-      ...(element?.schemaId && { schemaId: element.schemaId }),
+      ...(schemaId && { schemaId }),
     });
-    if (element) {
+    if (elementId) {
       this.presence.setSelection({
         kind: 'worldbuilding',
-        ...(element.schemaId && { schemaId: element.schemaId }),
-        selectedElementId: element.id,
+        ...(schemaId && { schemaId }),
+        selectedElementId: elementId,
       });
     }
   }

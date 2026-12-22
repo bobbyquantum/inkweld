@@ -50,7 +50,7 @@ import { makeD1Database, type D1DatabaseInstance } from '../db/d1';
 import { writingSessionService } from '../services/writing-session.service';
 import { activityService } from '../services/activity.service';
 import { projectService } from '../services/project.service';
-import { countWords, extractTextContent } from '../mcp/tools/mutation.tools';
+import { countDocumentWords } from '../mcp/tools/mutation.tools';
 import { clearCommentMarkText } from '../mcp/tools/comment-marks';
 import {
   parseTrackableElementId as parseTrackableElementIdUtil,
@@ -2897,7 +2897,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
 
   /**
    * Best-effort: read the current word count from a live Yjs shared doc
-   * by walking its `prosemirror` XmlFragment.
+   * by walking its `prosemirror` XmlFragment and those of its prose tabs.
    *
    * `WSSharedDoc` from `y-durableobjects` extends `Y.Doc` directly, so
    * `getXmlFragment` is available on the instance itself (no `.doc` wrapper).
@@ -2905,9 +2905,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   private readWordCount(sharedDoc: WSSharedDoc | undefined): number {
     try {
       if (!sharedDoc) return 0;
-      const fragment = sharedDoc.getXmlFragment('prosemirror');
-      if (!fragment) return 0;
-      return countWords(extractTextContent(fragment));
+      return countDocumentWords(sharedDoc);
     } catch {
       return 0;
     }

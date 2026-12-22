@@ -105,6 +105,43 @@ describe('mergeElementSchema', () => {
   });
 });
 
+describe('a tab the template turned into prose', () => {
+  const shared = schema([
+    { key: 'notes', label: 'Notes', type: 'prose', fields: [] },
+    { key: 'basic', label: 'Basic', fields: [text('age')] },
+  ]);
+  const local = schema([
+    {
+      key: 'notes',
+      label: 'Notes',
+      icon: 'star',
+      fields: [text('age'), text('eyes', 'Eye colour')],
+    },
+    { key: 'notes-fields', label: 'Mine', fields: [text('own')] },
+  ]);
+
+  it('leaves the kept fields in a fields tab after it', () => {
+    const merged = mergeElementSchema(local, shared);
+    expect(merged.tabs).toEqual([
+      shared.tabs[0],
+      {
+        key: 'notes-fields-2',
+        label: 'Notes',
+        icon: 'star',
+        fields: [text('eyes', 'Eye colour')],
+      },
+      shared.tabs[1],
+      local.tabs[1],
+    ]);
+  });
+
+  it('names only the fields that are kept', () => {
+    expect(summariseLocalAdditions(local, shared).localOnlyFields).toEqual([
+      'Notes · Eye colour',
+    ]);
+  });
+});
+
 describe('summariseLocalAdditions', () => {
   it('lists local-only tabs and fields', () => {
     const shared = schema([

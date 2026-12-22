@@ -2823,12 +2823,21 @@ describe('DocumentService', () => {
     const tabId = proseTabDocumentId(elementDocumentId, 'lore');
     let elementDoc: Y.Doc;
     let openElementDocument: ReturnType<typeof vi.spyOn>;
+    let listeners: Set<(provider: WebsocketProvider) => void>;
 
     function openWith(provider: WebsocketProvider | null) {
       elementDoc = new Y.Doc();
+      listeners = new Set();
       openElementDocument = vi
         .spyOn(TestBed.inject(WorldbuildingService), 'openElementDocument')
-        .mockResolvedValue({ ydoc: elementDoc, provider });
+        .mockResolvedValue({
+          ydoc: elementDoc,
+          provider,
+          onProvider: listener => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
+        });
     }
 
     it("edits the text in the element's own document", async () => {
@@ -2880,6 +2889,34 @@ describe('DocumentService', () => {
       );
       expect(mockWebSocketProvider.destroy).not.toHaveBeenCalled();
       expect(destroyed).not.toHaveBeenCalled();
+    });
+
+    it('goes live when the element connects after it was opened', async () => {
+      openWith(null);
+      const addPresence = vi.spyOn(
+        service as unknown as { addPresencePluginToEditor: () => void },
+        'addPresencePluginToEditor'
+      );
+      await service.setupCollaboration(mockEditor, tabId);
+      expect(addPresence).not.toHaveBeenCalled();
+
+      (mockWebSocketProvider as { wsconnected: boolean }).wsconnected = true;
+      for (const listener of listeners) listener(mockWebSocketProvider);
+
+      expect(service.getSyncStatusSignal(tabId)()).toBe(
+        DocumentSyncState.Synced
+      );
+      expect(addPresence).toHaveBeenCalledTimes(1);
+      service.disconnect(tabId);
+      expect(mockWebSocketProvider.destroy).not.toHaveBeenCalled();
+    });
+
+    it('stops waiting for the element to connect when closed', async () => {
+      openWith(null);
+      await service.setupCollaboration(mockEditor, tabId);
+      expect(listeners.size).toBe(1);
+      service.disconnect(tabId);
+      expect(listeners.size).toBe(0);
     });
 
     it('leaves the document open when every document is closed', async () => {

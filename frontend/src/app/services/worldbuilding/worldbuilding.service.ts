@@ -30,6 +30,10 @@ import {
 } from '../sync/authenticated-websocket-provider';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import { type IElementSyncProvider } from '../sync/element-sync-provider.interface';
+import {
+  ReconnectScheduler,
+  retryAfterInitialConnectFailure,
+} from '../sync/reconnect-scheduler';
 import { mergeElementSchema } from './schema-merge';
 
 // Constants for timeouts and intervals
@@ -43,6 +47,19 @@ interface WorldbuildingConnection {
   schemaMap: Y.Map<unknown>;
   provider?: WebsocketProvider;
   indexeddbProvider: IndexeddbPersistence | null;
+  /** Told of the socket when the first attempt failed and a later one worked. */
+  providerListeners: Set<(provider: WebsocketProvider) => void>;
+}
+
+/** An element's document and socket, which stay with the service. */
+export interface OpenElementDocument {
+  ydoc: Y.Doc;
+  provider: WebsocketProvider | null;
+  /**
+   * Hear of the socket once there is one, for a document opened while the
+   * server could not be reached. Returns a function that stops listening.
+   */
+  onProvider(listener: (provider: WebsocketProvider) => void): () => void;
 }
 
 /**
@@ -319,13 +336,24 @@ export class WorldbuildingService {
     }
 
     // Setup WebSocket provider if not in offline mode
-    const provider = await this.tryCreateWebSocketProvider(
-      elementId,
-      username,
-      slug,
-      ydoc,
-      dataMap
-    );
+    const wsUrl = this.setupService.getWebSocketUrl();
+    const connect = () =>
+      this.tryCreateWebSocketProvider(wsUrl, elementId, username, slug, ydoc);
+    let provider: WebsocketProvider | undefined;
+    let retryConnect = false;
+    try {
+      provider = await connect();
+    } catch (error) {
+      if (publicView) {
+        ydoc.destroy();
+        throw error;
+      }
+      console.error(
+        '[WorldbuildingService] Failed to create authenticated WebSocket:',
+        error
+      );
+      retryConnect = retryAfterInitialConnectFailure(error) !== 'stop';
+    }
     if (publicView && generation !== this.publicGeneration) {
       provider?.destroy();
       ydoc.destroy();
@@ -370,6 +398,7 @@ export class WorldbuildingService {
       schemaMap,
       provider,
       indexeddbProvider,
+      providerListeners: new Set(),
     };
 
     // Track local edits for auto-snapshots (same pattern as DocumentService)
@@ -388,19 +417,64 @@ export class WorldbuildingService {
     });
 
     this.connections.set(connectionKey, connection);
+    if (retryConnect)
+      this.retryFirstConnect(connectionKey, connection, connect);
 
     return dataMap;
   }
 
+  /**
+   * Keep trying to connect an element that was opened while the server could
+   * not be reached. Its connection is kept for the session, so without this it
+   * would not sync until the page is reloaded.
+   */
+  private retryFirstConnect(
+    connectionKey: string,
+    connection: WorldbuildingConnection,
+    connect: () => Promise<WebsocketProvider | undefined>
+  ): void {
+    const scheduler = new ReconnectScheduler({
+      attempt: async () => {
+        if (this.connections.get(connectionKey) !== connection) return 'stop';
+        // A public project is open: its sockets carry no account.
+        if (this.publicContext.active()) return 'retry';
+        try {
+          const provider = await connect();
+          if (!provider) return 'stop';
+          connection.provider = provider;
+          for (const listener of connection.providerListeners) {
+            listener(provider);
+          }
+          connection.providerListeners.clear();
+          return 'connected';
+        } catch (error) {
+          return retryAfterInitialConnectFailure(error);
+        }
+      },
+      log: message =>
+        this.logger.info(
+          'WorldbuildingService',
+          `${message} (${connectionKey})`
+        ),
+    });
+    scheduler.start();
+  }
+
+  /**
+   * Connect an element's document. Undefined when it should not be: offline
+   * mode, no token, or a server this version can't sync with. Rejects when the
+   * server can't be reached or refuses. `wsUrl` is that of the profile the
+   * document was opened in, so a retry never connects it to another's server.
+   */
+
   private async tryCreateWebSocketProvider(
+    wsUrl: string | null,
     elementId: string,
     username: string,
     slug: string,
-    ydoc: Y.Doc,
-    _dataMap: Y.Map<unknown>
+    ydoc: Y.Doc
   ): Promise<WebsocketProvider | undefined> {
     const mode = this.setupService.getMode();
-    const wsUrl = this.setupService.getWebSocketUrl();
     if (mode !== 'server' || !wsUrl || !username || !slug) {
       return undefined;
     }
@@ -419,47 +493,35 @@ export class WorldbuildingService {
     const formattedId = `${username}:${slug}:${elementId}/`.replace(/^\/+/, '');
     const fullWsUrl = `${wsUrl}/api/v1/ws/yjs?documentId=${formattedId}`;
 
-    try {
-      const provider = await this.createAuthWsProvider(
-        fullWsUrl,
-        '', // Empty room name - documentId is already in URL
-        ydoc,
-        authToken,
-        {}
-      );
+    const provider = await this.createAuthWsProvider(
+      fullWsUrl,
+      '', // Empty room name - documentId is already in URL
+      ydoc,
+      authToken,
+      {}
+    );
 
-      // y-websocket reconnects on its own after any drop, but only sends
-      // binary frames. Without this the reconnected socket never sends the
-      // token, the server closes it as an auth timeout (a transient close, so
-      // y-websocket reconnects again) and the loop runs for as long as the
-      // element stays open. Only the token of the profile whose server this
-      // socket is connected to is sent.
-      this.setupWsReauth(
-        provider,
-        () =>
-          this.publicContext.active()
-            ? 'public-view'
-            : this.authTokenService.getTokenForUrl(fullWsUrl),
-        error => {
-          this.logger.warn(
-            'WorldbuildingService',
-            `WebSocket re-authentication failed for ${elementId}: ${error}`
-          );
-        }
-      );
-
-      return provider;
-    } catch (error) {
-      if (this.publicContext.active()) {
-        ydoc.destroy();
-        throw error;
+    // y-websocket reconnects on its own after any drop, but only sends
+    // binary frames. Without this the reconnected socket never sends the
+    // token, the server closes it as an auth timeout (a transient close, so
+    // y-websocket reconnects again) and the loop runs for as long as the
+    // element stays open. Only the token of the profile whose server this
+    // socket is connected to is sent.
+    this.setupWsReauth(
+      provider,
+      () =>
+        this.publicContext.active()
+          ? 'public-view'
+          : this.authTokenService.getTokenForUrl(fullWsUrl),
+      error => {
+        this.logger.warn(
+          'WorldbuildingService',
+          `WebSocket re-authentication failed for ${elementId}: ${error}`
+        );
       }
-      console.error(
-        '[WorldbuildingService] Failed to create authenticated WebSocket:',
-        error
-      );
-      return undefined;
-    }
+    );
+
+    return provider;
   }
 
   /**
@@ -1419,10 +1481,17 @@ export class WorldbuildingService {
     elementId: string,
     username: string,
     slug: string
-  ): Promise<{ ydoc: Y.Doc; provider: WebsocketProvider | null } | null> {
+  ): Promise<OpenElementDocument | null> {
     const connection = await this.requireConnection(elementId, username, slug);
     if (!connection) return null;
-    return { ydoc: connection.ydoc, provider: connection.provider ?? null };
+    return {
+      ydoc: connection.ydoc,
+      provider: connection.provider ?? null,
+      onProvider: listener => {
+        connection.providerListeners.add(listener);
+        return () => connection.providerListeners.delete(listener);
+      },
+    };
   }
 
   private async requireConnection(

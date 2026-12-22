@@ -1,5 +1,5 @@
 import { provideHttpClient, withXhr } from '@angular/common/http';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import { effect, provideZonelessChangeDetection, signal } from '@angular/core';
 import {
   type ComponentFixture,
   DeferBlockBehavior,
@@ -1954,6 +1954,23 @@ describe('WorldbuildingEditorComponent', () => {
       expect(closed).not.toHaveBeenCalled();
       await select('basic');
       expect(closed).toHaveBeenCalledTimes(1);
+    });
+
+    it('close one editor before opening the next, in any order', async () => {
+      component.useSidenav.set(false);
+      await settle();
+      component['expandedContentTab'].set('map');
+      await settle();
+      const shown: (string | undefined)[] = [];
+      TestBed.runInInjectionContext(() =>
+        effect(() => shown.push(component['openContentTabs']()[0]?.tabKey))
+      );
+      await settle();
+      component['expandedContentTab'].set('story');
+      await settle();
+
+      expect(find('content-tab-story')).not.toBeNull();
+      expect(shown).toEqual(['map', undefined, 'story']);
     });
 
     it('open one at a time in the accordion', async () => {

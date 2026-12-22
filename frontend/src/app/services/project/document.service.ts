@@ -97,7 +97,10 @@ import {
 } from '../sync/reconnect-scheduler';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { AppearanceService } from '../worldbuilding/appearance.service';
-import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
+import {
+  type OpenElementDocument,
+  WorldbuildingService,
+} from '../worldbuilding/worldbuilding.service';
 import { CommentService } from './comment.service';
 import { ConversationService } from './conversation.service';
 import { LiveDocumentRegistryService } from './live-document-registry.service';
@@ -714,8 +717,8 @@ export class DocumentService {
   async getDocumentContent(documentId: string): Promise<unknown> {
     const address = parseProseAddress(documentId);
     if (address.tabKey !== null) {
-      const { type } = await this.openProseTab(address);
-      return yXmlFragmentToProsemirrorJSON(type)?.['content'] ?? []; // NOSONAR
+      const { connection } = await this.openProseTab(address);
+      return yXmlFragmentToProsemirrorJSON(connection.type)?.['content'] ?? []; // NOSONAR
     }
     if (this.publicContext.active())
       return this.loadContentFromIndexedDB(documentId);
@@ -1207,30 +1210,36 @@ export class DocumentService {
     address: ProseAddress
   ): Promise<void> {
     this.initializeSyncStatus(documentId);
-    const connection = await this.openProseTab(address);
+    const { connection, onProvider } = await this.openProseTab(address);
     // The tab can close while the element's document is still loading.
     if (editor.view.isDestroyed) return;
 
     this.connections.get(documentId)?.detach?.();
     this.connections.set(documentId, connection);
-    connection.detach = this.followSocketStatus(
-      documentId,
-      connection.provider
-    );
     this.addCorePluginsToEditor(editor, documentId, connection);
-    if (connection.provider) {
+
+    const useProvider = (provider: WebsocketProvider) => {
+      connection.provider = provider;
+      connection.detach = this.followSocketStatus(documentId, provider);
       this.addPresencePluginToEditor(
         editor,
         documentId,
         connection.ydoc,
         connection.type
       );
+    };
+    if (connection.provider) {
+      useProvider(connection.provider);
+    } else {
+      this.updateSyncStatus(documentId, DocumentSyncState.Local);
+      connection.detach = onProvider(useProvider);
     }
   }
 
-  private async openProseTab(
-    address: ProseAddress
-  ): Promise<DocumentConnection> {
+  private async openProseTab(address: ProseAddress): Promise<{
+    connection: DocumentConnection;
+    onProvider: OpenElementDocument['onProvider'];
+  }> {
     const [username, slug, elementId] = address.documentId.split(':');
     const element = await this.worldbuildingService.openElementDocument(
       elementId,
@@ -1241,11 +1250,14 @@ export class DocumentService {
       throw new Error(`Document unavailable: "${address.documentId}"`);
     }
     return {
-      ydoc: element.ydoc,
-      provider: element.provider,
-      type: element.ydoc.getXmlFragment(proseFragmentName(address)),
-      indexeddbProvider: null,
-      broadcastProvider: null,
+      connection: {
+        ydoc: element.ydoc,
+        provider: element.provider,
+        type: element.ydoc.getXmlFragment(proseFragmentName(address)),
+        indexeddbProvider: null,
+        broadcastProvider: null,
+      },
+      onProvider: element.onProvider,
     };
   }
 
@@ -1255,12 +1267,8 @@ export class DocumentService {
    */
   private followSocketStatus(
     documentId: string,
-    provider: WebsocketProvider | null
+    provider: WebsocketProvider
   ): () => void {
-    if (!provider) {
-      this.updateSyncStatus(documentId, DocumentSyncState.Local);
-      return () => {};
-    }
     const onStatus = ({ status }: { status: string }) =>
       this.updateSyncStatus(documentId, syncStateForStatus(status, 0));
     onStatus({

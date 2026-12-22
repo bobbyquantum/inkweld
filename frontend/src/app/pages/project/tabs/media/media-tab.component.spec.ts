@@ -872,7 +872,11 @@ describe('MediaTabComponent', () => {
         writeProseTabs(ydoc, {
           history: image(id === 'wb-1' ? TARGET_MEDIA_URL : 'media:other'),
         });
-        return Promise.resolve({ ydoc, provider: null });
+        return Promise.resolve({
+          ydoc,
+          provider: null,
+          onProvider: () => () => {},
+        });
       });
 
       expect(await getUsagesFor(TARGET_MEDIA_ID)).toEqual([

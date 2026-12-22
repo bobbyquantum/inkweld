@@ -302,6 +302,42 @@ describe('WorldbuildingPublishRendererService', () => {
       expect(options!.background).toBeTruthy();
     });
 
+    it('makes room for text as wide as the browser draws it', async () => {
+      const context = {
+        font: '',
+        measureText: () => ({
+          width: 5000,
+          fontBoundingBoxAscent: 16,
+          fontBoundingBoxDescent: 4,
+        }),
+      };
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+        context as unknown as ReturnType<HTMLCanvasElement['getContext']>
+      );
+      projectState.getCanvasContents.mockReturnValue({
+        ...contents,
+        objects: [
+          {
+            ...contents.objects[0],
+            type: 'text',
+            text: 'Mira',
+            fontSize: 20,
+            fontFamily: 'Lora',
+            fontStyle: 'normal',
+            fill: '#000000',
+            width: 0,
+            align: 'left',
+          },
+        ],
+      });
+      await render();
+
+      const [, region] = rasterizer.renderRegion.mock.calls[0] as Parameters<
+        CanvasRasterizerService['renderRegion']
+      >;
+      expect(region.width).toBeGreaterThanOrEqual(5000);
+    });
+
     it('leaves out tabs with nothing in them', async () => {
       writeProseTabs(ydoc, { 'old history': '<paragraph></paragraph>' });
       projectState.getCanvasContents.mockReturnValue(null);

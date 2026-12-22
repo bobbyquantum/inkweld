@@ -22,7 +22,10 @@ import {
   type FieldType,
   type TabSchema,
 } from '@models/schema-types';
-import { CanvasRasterizerService } from '@services/canvas/canvas-rasterizer.service';
+import {
+  CanvasRasterizerService,
+  settleCanvasFonts,
+} from '@services/canvas/canvas-rasterizer.service';
 import { LoggerService } from '@services/core/logger.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
@@ -30,6 +33,8 @@ import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.serv
 import { blobToDataUrl } from '@utils/base64-utils';
 import { proseTabHasContent } from '@utils/prose-tabs';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
+
+import { browserTextMeasurer } from '../../pages/project/tabs/canvas/canvas-svg-export';
 
 /**
  * Format-agnostic representation of a single rendered worldbuilding entry,
@@ -392,7 +397,14 @@ export class WorldbuildingPublishRendererService {
         element.metadata?.[canvasMetadataKey(canvasId)]
       );
       if (contents.objects.length === 0) return null;
-      const plan = planCanvasRender(contents, { maxSize: CANVAS_IMAGE_SIZE });
+      // Text is measured in its own font, as it is drawn. An estimate could
+      // crop the text at the edge of a canvas without a page.
+      await settleCanvasFonts(contents);
+      const plan = planCanvasRender(
+        contents,
+        { maxSize: CANVAS_IMAGE_SIZE },
+        browserTextMeasurer()
+      );
       if ('error' in plan) return null;
       const image = await this.rasterizer.renderRegion(contents, plan.region, {
         pixelRatio: plan.scale,

@@ -17,6 +17,11 @@ export interface ProseTabSource {
   getXmlFragment(name: string): { length: number; toString(): string } | undefined;
 }
 
+/** The names of the fragments that hold a document's prose tabs. */
+export function proseTabFragmentNames(doc: Pick<ProseTabSource, 'share'>): string[] {
+  return [...doc.share.keys()].filter((name) => proseTabKeyOfFragment(name) !== null);
+}
+
 /**
  * The text of every prose tab that has any, as Inkweld XML by tab key. Tabs
  * the element's template no longer has are included, since their text is kept.

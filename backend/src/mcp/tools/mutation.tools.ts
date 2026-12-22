@@ -63,7 +63,7 @@ import {
   readTabKey,
   replaceProseTab,
 } from './element-tabs';
-import { withProseTabs } from '../../utils/prose-tabs';
+import { proseTabFragmentNames, withProseTabs, type ProseTabSource } from '../../utils/prose-tabs';
 
 const mcpMutLog = logger.child('MCP-Mutation');
 
@@ -2373,6 +2373,15 @@ async function extractSnapshotContentOnBun(
 
 export function countWords(text: string): number {
   return text.split(/\s+/).filter((w) => w.length > 0).length;
+}
+
+/** The words of a document: its own text and that of its prose tabs. */
+export function countDocumentWords(doc: ProseTabSource): number {
+  const names = ['prosemirror', ...proseTabFragmentNames(doc)];
+  return names.reduce(
+    (words, name) => words + countWords(extractTextContent(doc.getXmlFragment(name))),
+    0
+  );
 }
 
 /**

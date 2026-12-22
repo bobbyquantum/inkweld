@@ -1005,6 +1005,7 @@ describe('ProjectExportService', () => {
       worldbuildingService.openElementDocument.mockResolvedValue({
         ydoc,
         provider: null,
+        onProvider: () => () => {},
       });
 
       await service.exportProject();
@@ -1021,6 +1022,7 @@ describe('ProjectExportService', () => {
       worldbuildingService.openElementDocument.mockResolvedValue({
         ydoc: new Y.Doc(),
         provider: null,
+        onProvider: () => () => {},
       });
 
       await service.exportProject();

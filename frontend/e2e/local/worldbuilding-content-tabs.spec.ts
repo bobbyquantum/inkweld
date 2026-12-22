@@ -12,8 +12,10 @@ import { type Page } from '@playwright/test';
 
 import {
   addTemplateContentTab,
+  countIndexedDBUpdates,
   openCharacterTemplate,
   openProjectFromGrid,
+  waitForIndexedDBStable,
 } from '../common/test-helpers';
 import { expect, test } from './fixtures';
 
@@ -112,6 +114,15 @@ test.describe('Prose and canvas tabs', () => {
     });
 
     await test.step('both are there after a reload', async () => {
+      // Each key pressed is stored on its own, and a reload drops the rest.
+      const [, username, slug, , elementId] = new URL(
+        page.url()
+      ).pathname.split('/');
+      const db = `local:worldbuilding:${username}:${slug}:${elementId}`;
+      await expect
+        .poll(() => countIndexedDBUpdates(page, db))
+        .toBeGreaterThan(0);
+      await waitForIndexedDBStable(page, db);
       await page.reload();
       await openCharacter(page, FIRST);
       await page.getByTestId(`nav-${proseKey}`).click();

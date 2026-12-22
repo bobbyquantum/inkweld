@@ -524,11 +524,19 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   );
 
   /**
-   * {@link openContentTab} as a list, so that the template replaces the editor
-   * when the tab changes instead of handing it another one's contents.
+   * The tab whose editor is rendered: {@link openContentTab}, with a render
+   * without any when it changes to another tab. An editor clears what it
+   * shares with the rest of the app as it closes, which must not happen after
+   * the next one has set it.
+   */
+  private readonly renderedContentTab = signal<OpenContentTab | null>(null);
+
+  /**
+   * {@link renderedContentTab} as a list, so that the template replaces the
+   * editor when the tab changes instead of handing it another one's contents.
    */
   protected readonly openContentTabs = computed(() => {
-    const open = this.openContentTab();
+    const open = this.renderedContentTab();
     return open ? [open] : [];
   });
 
@@ -586,6 +594,22 @@ export class WorldbuildingEditorComponent implements OnDestroy {
       this.resizeCleanup = () =>
         browserWindow.removeEventListener('resize', updateLayout);
     }
+
+    effect(() => {
+      const next = this.openContentTab();
+      const rendered = untracked(this.renderedContentTab);
+      if (!next || !rendered || rendered.id === next.id) {
+        this.renderedContentTab.set(next);
+        return;
+      }
+      this.renderedContentTab.set(null);
+      afterNextRender(
+        () => this.renderedContentTab.set(this.openContentTab()),
+        {
+          injector: this.injector,
+        }
+      );
+    });
 
     effect(() => {
       const isOpen = this.openContentTab() !== null;

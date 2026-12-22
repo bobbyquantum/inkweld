@@ -29,6 +29,7 @@ import {
   type IElementSyncProvider,
   type ProjectMeta,
 } from '../sync/element-sync-provider.interface';
+import { ReconnectScheduler } from '../sync/reconnect-scheduler';
 import { WorldbuildingService } from './worldbuilding.service';
 
 /**
@@ -1533,6 +1534,88 @@ describe('WorldbuildingService', () => {
       ).rejects.toThrow('Access denied');
       expect(destroy).toHaveBeenCalled();
       expect(onlineService.getYDoc('denied-public', username, slug)).toBeNull();
+    });
+
+    describe('when the server cannot be reached at first', () => {
+      const provider = {
+        synced: true,
+        ws: null,
+        on: vi.fn(),
+        off: vi.fn(),
+        destroy: vi.fn(),
+      };
+
+      afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+      });
+
+      async function openOffline(id: string, error: Error) {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const connect = vi.fn().mockRejectedValue(error);
+        Object.assign(onlineService, { createAuthWsProvider: connect });
+        const start = vi.spyOn(ReconnectScheduler.prototype, 'start');
+        const opened = await onlineService.openElementDocument(
+          id,
+          username,
+          slug
+        );
+        return { connect, start, opened: opened! };
+      }
+
+      it('connects once it can, and says so', async () => {
+        const { connect, start, opened } = await openOffline(
+          'late-el',
+          new Error('unreachable')
+        );
+        expect(opened.provider).toBeNull();
+        const listener = vi.fn();
+        const stopped = vi.fn();
+        opened.onProvider(listener);
+        opened.onProvider(stopped)();
+
+        connect.mockResolvedValue(provider);
+        const scheduler = start.mock.contexts[0] as ReconnectScheduler;
+        scheduler.retryNow();
+        await vi.waitFor(() => expect(listener).toHaveBeenCalledWith(provider));
+
+        expect(stopped).not.toHaveBeenCalled();
+        expect(connect).toHaveBeenCalledTimes(2);
+        expect(connect.mock.calls[1][0]).toBe(connect.mock.calls[0][0]);
+        const again = await onlineService.openElementDocument(
+          'late-el',
+          username,
+          slug
+        );
+        expect(again?.provider).toBe(provider);
+        expect(scheduler.isActive).toBe(false);
+      });
+
+      it('waits while a public project is open', async () => {
+        const { connect, start } = await openOffline(
+          'waiting-el',
+          new Error('unreachable')
+        );
+        vi.spyOn(
+          TestBed.inject(PublicProjectContextService),
+          'active'
+        ).mockReturnValue(true);
+        const scheduler = start.mock.contexts[0] as ReconnectScheduler;
+        scheduler.retryNow();
+        await vi.waitFor(() => expect(scheduler.isAttemptInFlight).toBe(false));
+
+        expect(connect).toHaveBeenCalledTimes(1);
+        expect(scheduler.isActive).toBe(true);
+        scheduler.stop();
+      });
+
+      it('does not try again when the server refuses', async () => {
+        const { start } = await openOffline(
+          'refused-el',
+          new Error('WebSocket authentication denied: forbidden')
+        );
+        expect(start).not.toHaveBeenCalled();
+      });
     });
 
     describe('public project connections', () => {
