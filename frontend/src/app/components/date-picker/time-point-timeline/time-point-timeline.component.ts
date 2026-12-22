@@ -347,7 +347,9 @@ export class TimePointTimelineComponent {
     if (direction === -1) {
       to = floorToStep(from - 1n, system, snapStep(system, this.view().scale));
     } else {
-      for (let ahead = x; to <= from; ahead += CURSOR_STRIDE) {
+      let ahead = x;
+      while (to <= from) {
+        ahead += CURSOR_STRIDE;
         to = this.snappedTick(ahead);
       }
     }

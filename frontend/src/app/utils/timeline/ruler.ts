@@ -315,7 +315,12 @@ export function unitValueLabel(
 function formatPrefix(system: TimeSystem, level: number): string {
   const at = system.format.search(new RegExp(String.raw`\{[ua]${level}\}`));
   if (at <= 0) return '';
-  return /[\p{L}+#]+$/u.exec(system.format.slice(0, at))?.[0] ?? '';
+  return (
+    system.format
+      .slice(0, at)
+      .split(/[^\p{L}+#]/u)
+      .at(-1) ?? ''
+  );
 }
 
 function niceCeil(value: number): number {

@@ -68,6 +68,7 @@ import { type DragKind, dragRange } from '@utils/timeline/drag';
 import {
   CLUSTER_WIDTH,
   layoutTrack,
+  type PlacedItem,
   stackSpans,
   type TrackLayout,
 } from '@utils/timeline/layout';
@@ -445,54 +446,58 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
   protected readonly eventViews = computed<EventView[]>(() => {
     const system = this.system();
     if (!system) return [];
-    const view = this.view();
-    const width = this.width();
-    const drag = this.drag();
     const events = new Map(this.events().map(event => [event.id, event]));
-    const rows = this.rows();
-    const views: EventView[] = [];
-    for (const row of rows) {
-      for (const { id, lane, labelInside } of row.layout.placed) {
-        const event = events.get(id);
-        if (!event) continue;
-        const dragging = drag?.item.kind === 'event' && drag.item.id === id;
-        const range = dragging ? drag.range : itemRange(event, system);
-        if (!range) continue;
-        const isMoment = !event.end;
-        const start = tickToX(range.start, view);
-        const end = tickToX(range.end, view);
-        const label = labelWidth(event.title);
-        const right = isMoment || !labelInside ? end + label : end;
-        if (!dragging && (start > width + OVERSCAN || right < -OVERSCAN)) {
-          continue;
-        }
-        const left = isMoment ? start : Math.max(-OVERSCAN, start);
-        const target = dragging
-          ? rows.find(r => r.track.id === drag.trackId)
-          : undefined;
-        const top =
-          target && target !== row
-            ? target.y + TRACK_PADDING
-            : row.y + TRACK_PADDING + lane * LANE_HEIGHT;
-        views.push({
-          event,
-          color: event.color ?? row.track.color,
-          isMoment,
-          labelInside,
-          cut: !isMoment && start < 0,
-          left,
-          top,
-          width: isMoment
-            ? 0
-            : Math.max(6, Math.min(width + OVERSCAN, end) - left),
-          labelWidth: label,
-          date: formatRange(range, isMoment, system, event),
-          dragging,
-        });
-      }
-    }
-    return views;
+    return this.rows().flatMap(row =>
+      row.layout.placed.flatMap(placed => {
+        const event = events.get(placed.id);
+        const view = event && this.eventView(event, placed, row, system);
+        return view ? [view] : [];
+      })
+    );
   });
+
+  /** How to draw an event, or null when it is out of sight. */
+  private eventView(
+    event: TimelineEvent,
+    { lane, labelInside }: PlacedItem,
+    row: TrackRow,
+    system: TimeSystem
+  ): EventView | null {
+    const drag = this.drag();
+    const dragging = drag?.item.kind === 'event' && drag.item.id === event.id;
+    const range = dragging ? drag.range : itemRange(event, system);
+    if (!range) return null;
+    const isMoment = !event.end;
+    const start = tickToX(range.start, this.view());
+    const end = tickToX(range.end, this.view());
+    const label = labelWidth(event.title);
+    const right = isMoment || !labelInside ? end + label : end;
+    const limit = this.width() + OVERSCAN;
+    // A dragged event stays, or the pointer would lose hold of it.
+    if (!dragging && (start > limit || right < -OVERSCAN)) return null;
+    const left = isMoment ? start : Math.max(-OVERSCAN, start);
+    return {
+      event,
+      color: event.color ?? row.track.color,
+      isMoment,
+      labelInside,
+      cut: !isMoment && start < 0,
+      left,
+      top: this.eventTop(row, lane, dragging ? drag.trackId : row.track.id),
+      width: isMoment ? 0 : Math.max(6, Math.min(limit, end) - left),
+      labelWidth: label,
+      date: formatRange(range, isMoment, system, event),
+      dragging,
+    };
+  }
+
+  /** Its own lane, or the first one of the track it is dragged to. */
+  private eventTop(row: TrackRow, lane: number, trackId: string): number {
+    const target = this.rows().find(r => r.track.id === trackId);
+    return target && target !== row
+      ? target.y + TRACK_PADDING
+      : row.y + TRACK_PADDING + lane * LANE_HEIGHT;
+  }
 
   protected readonly clusters = computed(() => {
     const shift = tickToX(this.origin(), this.view());
@@ -622,12 +627,11 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
         },
       });
     }
-    return items
-      .sort((a, b) => {
-        if (a.start === b.start) return 0;
-        return a.start < b.start ? -1 : 1;
-      })
-      .map(item => item.details);
+    items.sort((a, b) => {
+      if (a.start === b.start) return 0;
+      return a.start < b.start ? -1 : 1;
+    });
+    return items.map(item => item.details);
   });
 
   protected readonly selectedItem = computed(() => {
