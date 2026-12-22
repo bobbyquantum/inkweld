@@ -39,7 +39,10 @@
   @if (rejectedName) {
     <p class="upload-error" role="alert" data-testid="upload-type-error">
       {{
-        'dialogs.fileUpload.unsupportedType' | transloco: { name: rejectedName }
+        (unreadableImage
+          ? 'dialogs.fileUpload.unreadableImage'
+          : 'dialogs.fileUpload.unsupportedType'
+        ) | transloco: { name: rejectedName }
       }}
     </p>
   }
@@ -47,7 +50,7 @@
 <mat-dialog-actions>
   <button mat-button mat-dialog-close>{{ 'cancel' | transloco }}</button>
   <button
-    mat-button
+    mat-flat-button
     color="primary"
     [disabled]="!selectedFile"
     (click)="onUpload()">

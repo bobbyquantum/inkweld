@@ -86,6 +86,34 @@ describe('MediaItemCardComponent', () => {
     expect(clickSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('opens the image with the keyboard from the preview only', () => {
+    const clickSpy = vi.spyOn(component.cardClick, 'emit');
+    const press = (element: Element, key: string) => {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        cancelable: true,
+      });
+      element.dispatchEvent(event);
+      return event;
+    };
+
+    const overlay = fixture.nativeElement.querySelector('.card-overlay');
+    const action = document.createElement('button');
+    overlay.append(action);
+    // Cancelling the key would stop the button from being pressed
+    expect(press(action, ' ').defaultPrevented).toBe(false);
+    press(action, 'Enter');
+    expect(clickSpy).not.toHaveBeenCalled();
+    expect(overlay.hasAttribute('tabindex')).toBe(false);
+
+    const preview: Element =
+      fixture.nativeElement.querySelector('.card-preview');
+    press(preview, 'Enter');
+    press(preview, ' ');
+    expect(clickSpy).toHaveBeenCalledTimes(2);
+  });
+
   it('should not emit cardClick when isImage is false', () => {
     const clickSpy = vi.spyOn(component.cardClick, 'emit');
     fixture.componentRef.setInput('isImage', false);

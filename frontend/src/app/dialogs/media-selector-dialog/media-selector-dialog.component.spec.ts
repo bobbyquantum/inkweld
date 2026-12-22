@@ -1,6 +1,8 @@
+import { signal } from '@angular/core';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { StorageContextService } from '@services/core/storage-context.service';
 import {
   LocalStorageService,
   type MediaInfo,
@@ -30,6 +32,8 @@ describe('MediaSelectorDialogComponent', () => {
   let dialogRef: MockedObject<MatDialogRef<MediaSelectorDialogComponent>>;
   let localStorageService: MockedObject<LocalStorageService>;
   let mediaSyncService: MockedObject<MediaSyncService>;
+
+  const serverMode = signal(true);
 
   const mockMediaItems: MediaInfo[] = [
     {
@@ -99,6 +103,10 @@ describe('MediaSelectorDialogComponent', () => {
         { provide: MAT_DIALOG_DATA, useValue: mockDialogData },
         { provide: LocalStorageService, useValue: localStorageService },
         { provide: MediaSyncService, useValue: mediaSyncService },
+        {
+          provide: StorageContextService,
+          useValue: { isServerMode: serverMode },
+        },
       ],
     }).compileComponents();
 
@@ -132,6 +140,10 @@ describe('MediaSelectorDialogComponent', () => {
         },
         { provide: LocalStorageService, useValue: localStorageService },
         { provide: MediaSyncService, useValue: mediaSyncService },
+        {
+          provide: StorageContextService,
+          useValue: { isServerMode: serverMode },
+        },
       ],
     }).compileComponents();
 
@@ -175,6 +187,10 @@ describe('MediaSelectorDialogComponent', () => {
         },
         { provide: LocalStorageService, useValue: localStorageService },
         { provide: MediaSyncService, useValue: mediaSyncService },
+        {
+          provide: StorageContextService,
+          useValue: { isServerMode: serverMode },
+        },
       ],
     }).compileComponents();
 
@@ -325,6 +341,10 @@ describe('MediaSelectorDialogComponent', () => {
           },
           { provide: LocalStorageService, useValue: localStorageService },
           { provide: MediaSyncService, useValue: mediaSyncService },
+          {
+            provide: StorageContextService,
+            useValue: { isServerMode: serverMode },
+          },
         ],
       }).compileComponents();
 
@@ -546,6 +566,17 @@ describe('MediaSelectorDialogComponent', () => {
       // Flag should be cleared even on failure
       expect(component.isDownloading(item)).toBe(false);
     });
+  });
+
+  it('asks no server for media in a profile that has none', async () => {
+    mediaSyncService.checkSyncStatus.mockClear();
+    serverMode.set(false);
+    component.ngOnInit();
+    await flushPromises();
+    serverMode.set(true);
+
+    expect(component.mediaItems().length).toBeGreaterThan(0);
+    expect(mediaSyncService.checkSyncStatus).not.toHaveBeenCalled();
   });
 
   describe('checkServerMedia with server-only items', () => {

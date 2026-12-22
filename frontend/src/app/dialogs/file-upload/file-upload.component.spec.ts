@@ -138,6 +138,27 @@ describe('FileUploadComponent', () => {
       expect(component.rejectedName).toBeNull();
     });
 
+    it('refuses a file that is an image by name only', async () => {
+      vi.stubGlobal(
+        'createImageBitmap',
+        vi.fn().mockRejectedValue(new Error('cannot be decoded'))
+      );
+      component.onFileSelected({
+        target: {
+          files: [new File(['text'], 'fake.png', { type: 'image/png' })],
+        },
+      } as unknown as Event);
+      await fixture.whenStable();
+      await vi.waitFor(() => expect(component.selectedFile).toBeNull());
+      await fixture.whenStable();
+      vi.unstubAllGlobals();
+
+      const error = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="upload-type-error"]'
+      );
+      expect(error?.textContent).toContain('be read as an image');
+    });
+
     it('should handle empty file input', () => {
       const event = {
         target: {

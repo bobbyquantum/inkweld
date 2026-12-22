@@ -124,7 +124,7 @@
     <button
       mat-button
       (click)="syncFromServer()"
-      [disabled]="isSyncing()"
+      [disabled]="isSyncing() || downloadingItemIds().size > 0"
       [matTooltip]="'media.mediaSelector.downloadAllTooltip' | transloco">
       <mat-icon>cloud_download</mat-icon>
       {{ 'media.mediaSelector.syncAll' | transloco }}
@@ -132,7 +132,7 @@
   }
   <button mat-button (click)="cancel()">{{ 'cancel' | transloco }}</button>
   <button
-    mat-raised-button
+    mat-flat-button
     color="primary"
     [disabled]="!hasSelection()"
     data-testid="media-selector-confirm"

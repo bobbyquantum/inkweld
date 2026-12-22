@@ -1,6 +1,7 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ElementType, type Project, ProjectsService } from '@inkweld/index';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -219,8 +220,27 @@ describe('SyncQueueService', () => {
 
       const status = service.getProjectStatus('testuser/project-1');
       expect(status?.().stage).toBe(SyncStage.Failed);
-      expect(status?.().error).toBeDefined();
+      expect(status?.().error).toBe('Network error');
     });
+
+    it.each([
+      [{ message: 'Project is archived' }, 'Project is archived'],
+      [{ error: 'Forbidden' }, 'Forbidden'],
+      [null, undefined],
+    ])(
+      'gives the reason in a server answer of %j as %j',
+      async (body, reason) => {
+        mockProjectsApi.getProject.mockReturnValue(
+          throwError(() => new HttpErrorResponse({ status: 500, error: body }))
+        );
+
+        await service.syncAllProjects([createMockProject('1', 'project-1')]);
+
+        const status = service.getProjectStatus('testuser/project-1');
+        expect(status?.().stage).toBe(SyncStage.Failed);
+        expect(status?.().error).toBe(reason);
+      }
+    );
 
     it('should not start new sync while syncing', async () => {
       const projects1 = [createMockProject('1', 'project-1')];

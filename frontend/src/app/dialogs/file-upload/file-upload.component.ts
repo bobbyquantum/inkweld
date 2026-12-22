@@ -1,4 +1,9 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  ChangeDetectorRef,
+  Component,
+  inject,
+} from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
@@ -9,6 +14,9 @@ import { FileSizePipe } from '../../pipes/file-size.pipe';
 /** File types the media library takes; the server refuses any other. */
 const ACCEPTED_TYPES =
   /^(image|audio|video)\/|^(application\/(pdf|epub\+zip)|text\/(html|markdown))$/;
+
+/** Image types every browser can decode, so a failure means a bad file. */
+const DECODED_TYPES = /^image\/(png|jpeg|gif|webp)$/;
 
 /** Types a browser may leave blank, by file extension. */
 const TYPE_BY_EXTENSION: Record<string, string> = {
@@ -40,14 +48,18 @@ function acceptedFile(file: File): File | null {
 })
 export class FileUploadComponent {
   dialogRef = inject(MatDialogRef<FileUploadComponent>);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   readonly accept =
     'image/*,audio/*,video/*,.pdf,.epub,.html,.htm,.md,.markdown';
 
   selectedFile: File | null = null;
 
-  /** Name of the last file refused for its type. */
+  /** Name of the last file refused. */
   rejectedName: string | null = null;
+
+  /** Whether it was refused for not holding a picture, not for its type. */
+  unreadableImage = false;
 
   onDragOver(event: DragEvent) {
     event.preventDefault();
@@ -73,7 +85,24 @@ export class FileUploadComponent {
 
   private selectFile(file: File): void {
     this.selectedFile = acceptedFile(file);
+    this.unreadableImage = false;
     this.rejectedName = this.selectedFile ? null : file.name;
+    void this.checkImage(this.selectedFile);
+  }
+
+  /** Refuse a file that is an image by name only, such as a renamed text file. */
+  private async checkImage(file: File | null): Promise<void> {
+    if (!file || !DECODED_TYPES.test(file.type)) return;
+    if (typeof createImageBitmap !== 'function') return;
+    try {
+      (await createImageBitmap(file)).close();
+    } catch {
+      if (this.selectedFile !== file) return;
+      this.selectedFile = null;
+      this.unreadableImage = true;
+      this.rejectedName = file.name;
+      this.changeDetector.markForCheck();
+    }
   }
 
   onUpload() {

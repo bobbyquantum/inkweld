@@ -16,7 +16,6 @@
     <button
       class="option-card"
       [disabled]="!data.canGenerate"
-      [title]="data.generateTooltip ?? ''"
       (click)="select('generate')"
       data-testid="add-media-generate">
       <mat-icon>auto_awesome</mat-icon>
@@ -26,6 +25,11 @@
       <span class="option-desc">{{
         'dialogs.addMedia.generateWithAIDesc' | transloco
       }}</span>
+      @if (!data.canGenerate && data.generateTooltip) {
+        <span class="option-reason" data-testid="add-media-generate-reason">{{
+          data.generateTooltip
+        }}</span>
+      }
     </button>
   </div>
 </mat-dialog-content>

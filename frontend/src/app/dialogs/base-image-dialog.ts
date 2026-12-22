@@ -103,7 +103,7 @@ export abstract class BaseImageDialogComponent {
       username: this.username,
       slug: this.slug,
       filterType: 'image',
-      title: 'Select Image',
+      title: this.transloco.translate('dialogs.baseImage.selectImage'),
     });
 
     if (result?.blob) {

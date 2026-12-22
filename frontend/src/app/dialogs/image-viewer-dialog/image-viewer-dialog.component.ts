@@ -24,7 +24,7 @@ import {
 } from '@dialogs/tag-picker-dialog/tag-picker-dialog.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { type Element } from '@inkweld/index';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { type TagDefinition } from '@models/tag.model';
 import { MediaTagService } from '@services/media-tag/media-tag.service';
 import { MediaProjectTagService } from '@services/project/media-project-tag.service';
@@ -85,6 +85,7 @@ export class ImageViewerDialogComponent {
   private readonly mediaTagService = inject(MediaTagService);
   private readonly projectState = inject(ProjectStateService);
   private readonly matDialog = inject(MatDialog);
+  private readonly transloco = inject(TranslocoService);
 
   viewerContainer = viewChild<ElementRef<HTMLElement>>('viewerContainer');
   imageElement = viewChild<ElementRef<HTMLImageElement>>('imageElement');
@@ -180,7 +181,7 @@ export class ImageViewerDialogComponent {
         TagPickerDialogResult
       >(TagPickerDialogComponent, {
         data: {
-          title: 'Add Tags',
+          title: this.transloco.translate('media.imageViewer.addTags'),
           excludeElementIds,
           excludeTagIds,
         },

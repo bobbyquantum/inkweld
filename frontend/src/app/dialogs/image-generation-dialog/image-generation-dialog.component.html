@@ -99,14 +99,19 @@
               <div class="element-chips">
                 @for (el of selectedWorldbuildingElements(); track el.id) {
                   <span class="element-chip">
-                    <mat-icon>{{ getElementIcon(el.type) }}</mat-icon>
+                    <mat-icon>{{ getElementIcon(el.schemaId ?? '') }}</mat-icon>
                     {{ el.name }}
-                    @if (el.includeReference && el.imageUrl) {
+                    @if (
+                      el.includeReference &&
+                        el.imageUrl &&
+                        referencePreviews()[el.imageUrl];
+                      as preview
+                    ) {
                       <span class="image-preview-trigger">
                         <mat-icon class="toggle-indicator">image</mat-icon>
                         <span class="image-preview-tooltip">
                           <img
-                            [src]="el.imageUrl"
+                            [src]="preview"
                             [alt]="
                               'media.imageGeneration.referenceAlt'
                                 | transloco: { name: el.name }

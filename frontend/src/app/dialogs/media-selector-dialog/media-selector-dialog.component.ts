@@ -19,7 +19,8 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { StorageContextService } from '@services/core/storage-context.service';
 import {
   LocalStorageService,
   type MediaInfo,
@@ -83,7 +84,12 @@ export class MediaSelectorDialogComponent implements OnInit, OnDestroy {
   private readonly localStorage = inject(LocalStorageService);
   private readonly mediaSync = inject(MediaSyncService);
 
-  readonly title = this.data.title || 'Select Image';
+  private readonly transloco = inject(TranslocoService);
+  private readonly storageContext = inject(StorageContextService);
+
+  readonly title =
+    this.data.title ||
+    this.transloco.translate('dialogs.baseImage.selectImage');
   readonly multiSelect = this.data.multiSelect ?? false;
   readonly isLoading = signal(true);
   readonly isSyncing = signal(false);
@@ -159,7 +165,7 @@ export class MediaSelectorDialogComponent implements OnInit, OnDestroy {
       void this.checkServerMedia(mediaItems);
     } catch (err) {
       console.error('Failed to load media:', err);
-      this.error.set('Failed to load media library');
+      this.setError('media.mediaSelector.loadFailed');
     } finally {
       this.isLoading.set(false);
     }
@@ -169,6 +175,9 @@ export class MediaSelectorDialogComponent implements OnInit, OnDestroy {
    * Check server for additional media items not in local storage
    */
   private async checkServerMedia(localItems: MediaItem[]): Promise<void> {
+    // Browser and Cloud Sync profiles have no server to ask.
+    if (!this.storageContext.isServerMode()) return;
+
     try {
       const syncState = await this.mediaSync.checkSyncStatus(this.projectKey);
 
@@ -249,7 +258,7 @@ export class MediaSelectorDialogComponent implements OnInit, OnDestroy {
       this.serverItemsCount.set(0);
     } catch (err) {
       console.error('Failed to auto-download server items:', err);
-      this.error.set('Failed to download media from server');
+      this.setError('media.mediaSelector.syncFailed');
       // Reconcile state: some items may have downloaded before the error.
       // Reload to reflect partially downloaded items without re-entering the
       // auto-download loop (loadMedia calls checkServerMedia, but since some
@@ -277,7 +286,7 @@ export class MediaSelectorDialogComponent implements OnInit, OnDestroy {
       this.serverItemsCount.set(0);
     } catch (err) {
       console.error('Failed to sync from server:', err);
-      this.error.set('Failed to sync media from server');
+      this.setError('media.mediaSelector.syncFailed');
     } finally {
       this.isSyncing.set(false);
       this.syncProgress.set(0);
@@ -306,7 +315,9 @@ export class MediaSelectorDialogComponent implements OnInit, OnDestroy {
       this.serverItemsCount.update(c => Math.max(0, c - 1));
     } catch (err) {
       console.error('Failed to download item:', err);
-      this.error.set(`Failed to download ${item.filename}`);
+      this.setError('media.mediaSelector.downloadFailed', {
+        name: item.filename,
+      });
     } finally {
       this.downloadingItemIds.update(ids => {
         const next = new Set(ids);
@@ -422,7 +433,7 @@ export class MediaSelectorDialogComponent implements OnInit, OnDestroy {
       }
 
       if (!blob) {
-        this.error.set('Failed to load the selected image');
+        this.setError('media.mediaSelector.selectedLoadFailed');
         return;
       }
 
@@ -431,6 +442,10 @@ export class MediaSelectorDialogComponent implements OnInit, OnDestroy {
         blob,
       });
     }
+  }
+
+  private setError(key: string, params?: Record<string, unknown>): void {
+    this.error.set(this.transloco.translate(key, params));
   }
 
   cancel(): void {

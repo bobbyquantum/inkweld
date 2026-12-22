@@ -3,6 +3,7 @@ import { inject, Injectable, signal } from '@angular/core';
 import { forEachConcurrent, forEachSequential } from '@inkweld/async';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { StorageUsageService } from '@services/user/storage-usage.service';
+import { mediaExtension } from '@utils/media-extension';
 import {
   isSafeMediaFilename,
   mediaFilePath,
@@ -518,11 +519,7 @@ export class MediaSyncService {
 
       // Use the media upload endpoint
       const formData = new FormData();
-      formData.append(
-        'file',
-        blob,
-        `${mediaId}.${this.getExtension(blob.type)}`
-      );
+      formData.append('file', blob, `${mediaId}.${mediaExtension(blob.type)}`);
 
       const uploadUrl = this.getMediaUrl(projectKey);
       try {
@@ -706,29 +703,6 @@ export class MediaSyncService {
     } finally {
       await this.uploadAllToServer(projectKey, options);
     }
-  }
-
-  /**
-   * Get file extension from MIME type
-   */
-  private getExtension(mimeType: string): string {
-    const extensions: Record<string, string> = {
-      'image/jpeg': 'jpg',
-      'image/png': 'png',
-      'image/gif': 'gif',
-      'image/webp': 'webp',
-      'image/svg+xml': 'svg',
-      'application/pdf': 'pdf',
-      'application/epub+zip': 'epub',
-      'text/html': 'html',
-      'text/markdown': 'md',
-      'audio/mpeg': 'mp3',
-      'audio/wav': 'wav',
-      'audio/ogg': 'ogg',
-      'video/mp4': 'mp4',
-      'video/webm': 'webm',
-    };
-    return extensions[mimeType] || 'bin';
   }
 
   /**

@@ -13,6 +13,12 @@
     }
   }
 
+  // The overlay covers the preview, so it shows the preview's focus
+  .card-preview:focus-visible + .card-overlay {
+    outline: 3px solid var(--sys-primary);
+    outline-offset: -3px;
+  }
+
   &:focus-within .card-overlay {
     opacity: 1;
     pointer-events: auto;
