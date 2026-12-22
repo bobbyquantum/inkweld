@@ -313,3 +313,21 @@ describe('the stage', () => {
     expect(stageAfter([say('Juno', '1'), { type: 'horizontal_rule' }, p('Later')])).toEqual({});
   });
 });
+
+describe('resumeAt', () => {
+  it('starts a chapter with what an earlier version remembered', () => {
+    const { story } = novel(
+      { a: [p('One')], b: [p('Two')] },
+      { variables: [variable('trust', 0), variable('fresh', 5)] },
+    );
+    const before = new StoryEngine(story);
+    before.start();
+    before.setVariable('trust', 3);
+    before.setVariable('gone', true);
+    const engine = new StoryEngine(story);
+    expect(show(engine.resumeAt('b', before.state))).toBe('# Chapter b');
+    expect(engine.state.variables).toEqual({ trust: 3, fresh: 5 });
+    expect(engine.state.seen).toEqual({ a: 1, b: 1 });
+    expect(show(engine.resumeAt('missing', before.state))).toBe('# Chapter a');
+  });
+});

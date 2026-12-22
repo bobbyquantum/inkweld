@@ -74,6 +74,10 @@ debug-screenshot.png
 # `bun install`, inlined into HTML/website exports.
 /public/assets/icons/
 
+# The visual novel player, bundled by scripts/build-novel-player.ts during
+# `bun install` and before builds; exported novels carry it.
+/public/assets/visual-novel/
+
 # Repo-root CHANGELOG.md copied by scripts/copy-changelog.mjs during
 # `bun install` (Angular 22 forbids asset inputs outside the workspace root).
 /public/assets/CHANGELOG.md

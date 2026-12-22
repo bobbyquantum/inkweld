@@ -149,6 +149,23 @@ export class StoryEngine {
     return this.advance();
   }
 
+  /**
+   * Start a chapter with the variables and history of `state`, saved from an
+   * earlier version of the story: its places mean nothing in this one.
+   */
+  resumeAt(chapterId: string, state: StoryState): StoryMoment {
+    const fresh = initialState(this.story);
+    for (const name of Object.keys(fresh.variables)) {
+      if (Object.hasOwn(state.variables, name)) {
+        fresh.variables[name] = state.variables[name];
+      }
+    }
+    this.current = { ...fresh, seen: { ...state.seen } };
+    this.changes = [];
+    const chapter = this.story.chapters.findIndex((c) => c.id === chapterId);
+    return this.enterChapter(Math.max(0, chapter));
+  }
+
   /** The backdrop last set above a step, for starting in mid-chapter. */
   private backgroundBefore(step: number): string {
     const above = this.chapter?.steps.slice(0, step) ?? [];
@@ -413,8 +430,8 @@ export class StoryEngine {
     if (wanted === 'left' || wanted === 'right') return wanted;
     if (speaker === this.story.protagonist) return 'right';
     const { left, right } = this.current.stage;
-    // With a protagonist, the right is theirs and others share the left.
-    if (!left || this.story.protagonist) return 'left';
+    // The right is kept for a protagonist with a face; others share the left.
+    if (!left || this.story.cast[this.story.protagonist]?.portrait) return 'left';
     if (!right) return 'right';
     return this.previousSpeaker() === left.speaker ? 'right' : 'left';
   }

@@ -142,7 +142,7 @@ describe('the cast', () => {
       portrait: 'media:juno',
       expressions: [{ name: 'wry', image: 'wry.png' }],
     });
-    expect(story.cast['name:dubs']).toMatchObject({ name: 'dubs', portrait: '' });
+    expect(story.cast['name:dubs']).toMatchObject({ name: 'Dubs', portrait: '' });
   });
 });
 

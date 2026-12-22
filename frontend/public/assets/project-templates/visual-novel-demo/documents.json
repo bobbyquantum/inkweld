@@ -1,0 +1,2148 @@
+[
+  {
+    "elementId": "readme-001",
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 1
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Unclaimed: a visual novel demo"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "A short visual novel in three chapters with six endings. The chapters are ordinary conversations; the element called Unclaimed ties them together."
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Try this"
+            }
+          ]
+        },
+        {
+          "type": "bullet_list",
+          "content": [
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Open "
+                    },
+                    {
+                      "type": "text",
+                      "text": "Unclaimed",
+                      "marks": [
+                        {
+                          "type": "em"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": " and read the story in the Play tab."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Look at its story map. Every passage is a card, and every line is a choice or a jump. Click a card to open that place in its chapter."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Open "
+                    },
+                    {
+                      "type": "text",
+                      "text": "Ten to Midnight",
+                      "marks": [
+                        {
+                          "type": "em"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": " and select a choice. You can set where it leads, when it is available, and what it changes."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Pick Choice in the conversation bar to add an answer of your own, then create a passage for it to lead to."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Use Export to get the whole story as one HTML file that opens in any browser, without Inkweld."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "How the state works"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Every question costs time and some answers earn trust. Both are variables, listed in the State tab. The question about the door needs two points of trust, so it is greyed out until then."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "elementId": "chapter-1",
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "background",
+            "src": "media://vn-counter"
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "It has rained since Tuesday, and people leave more behind in the rain. Umbrellas, mostly. One trombone."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Your first night, {clerk}, and it is the last of the year. I am sorry about that."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "The rule fits on a postcard. Whatever nobody has claimed by midnight goes to auction. The van is already on its way."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "one-minute-past"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "What if somebody comes at one minute past?"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "last-night"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Has anybody ever come on the last night?"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I shall be in the back with the labels. Ring if it is a trombone."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "background",
+            "src": "media://vn-counter"
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "He goes. The clock above the door says ten to twelve. Then the bell rings, and a woman comes in with most of the rain."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "tired"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "You are still open. I got off at the wrong stop and ran."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "A suitcase. Small, red, brass locks. I should think it has been here a while."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "questions"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "one-minute-past"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "One minute past"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Then they may bid for it, like anybody else."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "last-night"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The last night"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "worried"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Once. Not for an umbrella."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "He seems about to say more, and straightens a pencil instead."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "set",
+            "effects": "asked_crane"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "questions"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Ask about the suitcase"
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "if",
+            "when": "minutes <= 4"
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The minute hand clicks. If the suitcase is here at all, it is on a shelf the van is about to empty."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "aisle"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "endif"
+          }
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "when-lost",
+            "once": "true"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "When did you lose it?"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "contents",
+            "once": "true"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "What is in it?"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "ticket",
+            "once": "true"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Do you have the ticket?"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "the-door",
+            "when": "trust >= 2",
+            "once": "true"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "You keep looking at the door to the back."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "aisle"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Come round the counter. We will look together."
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "when-lost"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "When she lost it"
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "set",
+            "effects": "minutes -= 2"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Twenty-two years ago. On the number nine, the last tram of the night."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "You look at the ledger. It goes back one."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "effects": "trust += 1"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "That is a long time to wait for a suitcase."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {},
+          "content": [
+            {
+              "type": "text",
+              "text": "Nothing stays here for twenty-two years."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "soft"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I know how it sounds. I would still like to look."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "questions"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "contents"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "What is in it"
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "set",
+            "effects": "minutes -= 2"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I don’t know. I was never allowed to open it."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {},
+          "content": [
+            {
+              "type": "text",
+              "text": "Then how will we know it is yours?"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "effects": "trust += 1"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Were you afraid of what was in it?"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I carried it. That was my job. She said, "
+                },
+                {
+                  "type": "text",
+                  "text": "hold on to this, and don’t let go of it",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": ". So of course I let go of it."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "questions"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "ticket"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The ticket"
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "set",
+            "effects": "minutes -= 2"
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "She turns out her pockets. A tram ticket, a boiled sweet, a cloakroom stub so old that the number has worn away."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "That is all they gave me."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "effects": "trust += 1; has_stub"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "It will do. (Write it in the ledger.)"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "effects": "has_stub"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "I can’t read the number."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "No. Neither could I, after the first few years."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "questions"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "the-door"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The door to the back"
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "set",
+            "effects": "minutes -= 1; trust += 1; been_before"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "smile"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "It used to be green. There was a bench beside it, and a man who gave me his sandwiches."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The door is brown. Near the hinge, where the paint has chipped, it is green."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "questions"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "aisle"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Into the back"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "soft"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Thank you, {clerk}."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "You lift the flap in the counter. It is the first rule you have broken, and it squeaks."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@next"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "elementId": "chapter-2",
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "background",
+            "src": "media://vn-shelves"
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The aisles are numbered after the tram lines. Nine is at the end, where the lamp does not quite reach."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "if",
+            "when": "been_before"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "It was all much taller."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "else"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "How do you ever find anything?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "endif"
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "And there it is. Small, red, brass locks. It is not dusty. Everything else on the shelf is dusty."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "worried"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Ah."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Mr Crane is standing at the end of the aisle with a fistful of labels."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "renewed"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "You knew this was here."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "renewed",
+            "effects": "noticed_dust"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Somebody has been dusting it."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "label"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "(Say nothing, and read the label.)"
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "decide"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "label"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The label"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The label has been written over so many times that it is soft as cloth. "
+            },
+            {
+              "type": "text",
+              "text": "Held one more year. A. Crane.",
+              "marks": [
+                {
+                  "type": "em"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " Twenty-two times, in the same hand."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "set",
+            "effects": "read_label"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "renewed"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "renewed"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "One more year"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "An item may be held for one more year at the discretion of the clerk. I have been discreet."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "if",
+            "when": "asked_crane"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I told you that somebody came once, on the last night. Nobody came. She was left."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "else"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "The number nine came in on the last night of the year with two things on it. A red suitcase, and a girl of six."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "endif"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "soft"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "The girl was collected in the morning, by an aunt. Nobody thought to ask about the suitcase. I thought she might want to do that herself."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "soft"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "You gave me your sandwiches."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "They were only egg."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "decide"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Open it or not"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Out in the street, an engine turns over and stops. The van is early."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "open",
+            "when": "trust >= 2"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Open it, Ines. You have waited long enough."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "closed"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "It isn’t for us to open. Take it to the door."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "rules",
+            "once": "true"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "What do the rules say, Mr Crane?"
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "rules"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "What the rules say"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "That a claimant must describe the contents. She can’t. That a claimant must have a ticket."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "if",
+            "when": "has_stub"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "A legible ticket is not specified. I have always thought that an oversight."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "set",
+            "effects": "rules_bent"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "else"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Has she a ticket?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "A stub. You can’t read the number."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Nobody ever says that you must."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "set",
+            "effects": "has_stub; rules_bent"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "endif"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@choices"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "open"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Open the suitcase"
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "set",
+            "effects": "opened"
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The locks are stiff, and then they are not. A child’s winter coat, folded small. A pair of shoes in the next size up. An envelope with "
+            },
+            {
+              "type": "text",
+              "text": "Ines",
+              "marks": [
+                {
+                  "type": "em"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " on it, and under that, "
+            },
+            {
+              "type": "text",
+              "text": "for when you are older",
+              "marks": [
+                {
+                  "type": "em"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "worried"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "These aren’t her things."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "soft"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I always thought she had left her suitcase behind, and me with it. She packed it for me."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Nobody says anything for a while. Mr Crane polishes his glasses, which are clean."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@next"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "closed"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Leave it closed"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "It’s lighter than I remember."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "You were smaller."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@next"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "elementId": "chapter-3",
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "background",
+            "src": "media://vn-street"
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The van stands at the kerb with its doors open. The driver has a list, and the list has a line on it that says "
+            },
+            {
+              "type": "text",
+              "text": "Aisle nine, all.",
+              "marks": [
+                {
+                  "type": "em"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "It is your ledger tonight, {clerk}. What did we do with the red suitcase?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "claimed",
+            "when": "has_stub"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Claimed. (Sign it over to Ines.)"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "held"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Held. One more year."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "auction"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Rules are rules. (Let the van have it.)"
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "claimed"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Claimed"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "You write "
+            },
+            {
+              "type": "text",
+              "text": "claimed",
+              "marks": [
+                {
+                  "type": "em"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": ", and the date, and the time, which is one minute to twelve. The pen is Mr Crane’s. He does not ask for it back."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "if",
+            "when": "opened"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "smile"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I’m going to read it on the tram. All the way to the end of the line, and back again."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@end",
+            "label": "For when you are older"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "endif"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "soft"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I’ll open it at home, I think. I’ve got used to not knowing. I’d like one more night of it."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "if",
+            "when": "trust >= 3"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "smile"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Come and have an egg sandwich some time, {clerk}. Both of you."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@end",
+            "label": "Both of you"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "endif"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@end",
+            "label": "Claimed"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "held"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "One more year"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "You turn the label over, but there is no room left on it. Mr Crane hands you a new one. He has had it in his pocket all night."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "tired"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Next year, then. I’ll get off at the right stop."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "soft"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "We shall leave the lamp on."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@end",
+            "label": "One more year"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "auction"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Lot 214"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The driver chalks a number on the red lid: 214."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "if",
+            "when": "trust >= 2"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "When is the auction?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-crane",
+            "speakerName": "Mr Crane"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Thursday. I shall be bidding, and I should warn everybody that I have saved up."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@end",
+            "label": "Thursday"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "endif"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-ines",
+            "speakerName": "Ines Duarte"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "tired"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Well. I did look."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "She walks to the stop. When the number nine comes, she lets it go by, and waits for the next."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@end",
+            "label": "Lot 214"
+          }
+        }
+      ]
+    }
+  }
+]

@@ -505,6 +505,11 @@ function usableVariables(config: NovelConfig): NovelVariable[] {
   return config.variables.filter((variable) => variable.name);
 }
 
+/** A name as people write it: speaker keys hold it in lower case. */
+function capitalized(name: string): string {
+  return name.replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase());
+}
+
 /** Compile a novel. Always returns something playable, however broken. */
 export function compileNovel(input: CompileInput): CompiledNovel {
   const { config } = input;
@@ -544,7 +549,7 @@ export function compileNovel(input: CompileInput): CompiledNovel {
   const { protagonist } = config;
   if (protagonist && !speakers.has(protagonist)) {
     const id = protagonist.startsWith('id:') ? protagonist.slice(3) : '';
-    speakers.set(protagonist, { id, name: id ? '' : protagonist.slice('name:'.length) });
+    speakers.set(protagonist, { id, name: id ? '' : capitalized(protagonist.slice('name:'.length)) });
   }
 
   const entries = new Map(config.cast.map((entry) => [entry.key, entry]));

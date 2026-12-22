@@ -113,7 +113,12 @@ const NO_LEGACY_FORMS_TEMPLATE_SYNTAX = [
 
 export default tseslint.config(
   {
-    files: ['src/app/**/*.ts', 'src/themes/**/*.ts', 'e2e/**/*.ts'],
+    files: [
+      'src/app/**/*.ts',
+      'src/themes/**/*.ts',
+      'src/vn-player/**/*.ts',
+      'e2e/**/*.ts',
+    ],
     extends: [
       eslint.configs.recommended,
       ...tseslint.configs.recommendedTypeChecked,
