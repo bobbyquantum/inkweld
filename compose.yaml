@@ -6,7 +6,8 @@ services:
       dockerfile: Dockerfile
     environment:
       - NODE_ENV=production
-      - PORT=${PORT:-8333}
+      # The port inside the container. PORT in .env picks the host port below.
+      - PORT=8333
       - HOST=0.0.0.0
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:4200,http://localhost:8333}
       - DB_TYPE=${DB_TYPE:-sqlite}

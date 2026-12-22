@@ -165,6 +165,59 @@ describe('YjsService element CRUD activity events', () => {
     );
   });
 
+  it('reports a move to the Trash and back once, for the root', async () => {
+    const { ydoc, ws } = await setupDocAndWatch();
+    const readme = elem('r', 'README');
+    const folder = { ...elem('f', 'Characters', 'FOLDER'), level: 0, parentId: null };
+    const child = { ...elem('c', 'Ada'), level: 1, parentId: 'f' };
+    await setElements(ydoc, [readme, folder, child], ws);
+    recordSpy.mockClear();
+
+    const move = async (elements: object[], trash: 'put' | 'take') => {
+      ydoc.transact(() => {
+        const arr = ydoc.getArray('elements');
+        arr.delete(0, arr.length);
+        arr.insert(0, elements);
+        if (trash === 'take') {
+          ydoc.getMap('trash').delete('f');
+        } else {
+          ydoc.getMap('trash').set('f', {
+            id: 'f',
+            trashedAt: '2026-01-01T00:00:00.000Z',
+            parentId: null,
+            previousSiblingId: 'r',
+            siblingIndex: 1,
+            elements: [folder, child],
+          });
+        }
+      }, ws);
+      await new Promise((r) => setTimeout(r, 20));
+    };
+
+    await move([readme], 'put');
+    expect(recordSpy).toHaveBeenCalledTimes(1);
+    expect(recordSpy).toHaveBeenCalledWith(
+      fakeDb,
+      expect.objectContaining({
+        eventType: 'element_deleted',
+        entityId: 'f',
+        metadata: { elementType: 'FOLDER', trashed: true },
+      })
+    );
+    recordSpy.mockClear();
+
+    await move([readme, folder, child], 'take');
+    expect(recordSpy).toHaveBeenCalledTimes(1);
+    expect(recordSpy).toHaveBeenCalledWith(
+      fakeDb,
+      expect.objectContaining({
+        eventType: 'element_created',
+        entityId: 'f',
+        metadata: { elementType: 'FOLDER', restored: true },
+      })
+    );
+  });
+
   it('emits no events when the array content is unchanged', async () => {
     const { ydoc, ws } = await setupDocAndWatch();
     await setElements(ydoc, [elem('e1', 'Scene One')], ws);

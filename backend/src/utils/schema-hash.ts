@@ -19,6 +19,7 @@ export interface SchemaLike {
   defaultValues?: unknown;
   defaultAppearance?: unknown;
   defaultImage?: unknown;
+  nameGeneratorId?: unknown;
   [key: string]: unknown;
 }
 
@@ -76,6 +77,7 @@ export function schemaContent(schema: SchemaLike): Record<string, unknown> {
     defaultValues: schema.defaultValues,
     defaultAppearance: schema.defaultAppearance,
     defaultImage: schema.defaultImage,
+    nameGeneratorId: schema.nameGeneratorId,
   };
 }
 

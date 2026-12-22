@@ -555,7 +555,7 @@ export class AutoReviewService {
           message: correction.recommendation,
           suggestion: correction.corrected_text,
           category: correction.error_type,
-          severity: 'suggestion',
+          severity: severityOf(correction.error_type),
           paragraphStart: start,
           paragraphEnd: end,
           originalText: correction.original_text,
@@ -728,6 +728,16 @@ export class AutoReviewService {
   ): boolean {
     return walkXmlTexts(Y, fragment, (text) => removeFromText(text, suggestionId)) !== null;
   }
+}
+
+/**
+ * How a suggestion is marked: mistakes stand out from matters of style.
+ * The model names the category freely, so match on what the name contains.
+ */
+function severityOf(category: string): LintSuggestion['severity'] {
+  if (/spell|typo|grammar|punctuation/i.test(category)) return 'error';
+  if (/agreement|tense|consisten|repeat|repetit/i.test(category)) return 'warning';
+  return 'suggestion';
 }
 
 /**
