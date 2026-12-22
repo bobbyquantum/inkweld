@@ -201,6 +201,17 @@ describe('AdminUsersComponent', () => {
     expect(adminServiceMock.loadAllUsers).toHaveBeenCalled();
   });
 
+  it('keeps the total of everyone while a search is on', async () => {
+    await component.loadUsers();
+    expect(component.allUsersCount()).toBe(3);
+
+    component.searchQuery.set('user1');
+    adminServiceMock.totalUsers.set(1);
+    await component.loadUsers();
+    expect(component.allUsersCount()).toBe(3);
+    expect(component.totalUsers()).toBe(1);
+  });
+
   it('should compute active users correctly', { timeout: 5000 }, () => {
     fixture.detectChanges();
 

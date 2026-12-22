@@ -6,7 +6,7 @@ import {
   type ImageGenerationAudit,
   ImageGenerationAuditStatus,
 } from 'api-client';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
@@ -103,6 +103,29 @@ describe('AdminImageAuditsComponent', () => {
 
       expect(mockAuditService.adminGetImageAuditStats).toHaveBeenCalled();
     });
+  });
+
+  it('says a failed load failed, and retries', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockAuditService.adminListImageAudits.mockReturnValueOnce(
+      throwError(() => new Error('down'))
+    );
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Failed to load image audits');
+    expect(root.textContent).not.toContain('No audit records found');
+
+    root
+      .querySelector<HTMLButtonElement>('[data-testid="audits-retry"]')!
+      .click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(root.textContent).toContain('No audit records found');
+    consoleSpy.mockRestore();
   });
 
   describe('truncatePrompt', () => {

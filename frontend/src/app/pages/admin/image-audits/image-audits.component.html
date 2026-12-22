@@ -98,7 +98,7 @@
   }
 
   <!-- Audit Table -->
-  @if (!isLoading() && audits().length > 0) {
+  @if (!isLoading() && !loadFailed() && audits().length > 0) {
     <div class="table-container">
       <table mat-table [dataSource]="audits()" class="audits-table">
         <!-- Date Column -->
@@ -117,7 +117,9 @@
             {{ 'admin.imageAudits.userHeader' | transloco }}
           </th>
           <td mat-cell *matCellDef="let audit">
-            {{ audit.username || 'Unknown' }}
+            {{
+              audit.username || ('admin.imageAudits.unknownUser' | transloco)
+            }}
           </td>
         </ng-container>
 
@@ -165,7 +167,12 @@
                   'status-success': audit.status === 'success',
                   'status-moderated': audit.status === 'moderated',
                 }">
-                {{ audit.status }}
+                {{
+                  (audit.status === 'success'
+                    ? 'admin.imageAudits.statusSuccess'
+                    : 'admin.imageAudits.statusModerated'
+                  ) | transloco
+                }}
               </mat-chip>
             </mat-chip-set>
           </td>
@@ -204,8 +211,26 @@
     </mat-paginator>
   }
 
+  <!-- Load Error -->
+  @if (!isLoading() && loadFailed()) {
+    <div class="empty-state" data-testid="audits-error-state" role="alert">
+      <mat-icon>error_outline</mat-icon>
+      <h2>{{ 'admin.imageAudits.loadFailed' | transloco }}</h2>
+      <p>{{ 'errors.unknown' | transloco }}</p>
+      <button
+        mat-stroked-button
+        color="primary"
+        class="retry-button"
+        (click)="refresh()"
+        data-testid="audits-retry">
+        <mat-icon>refresh</mat-icon>
+        {{ 'retry' | transloco }}
+      </button>
+    </div>
+  }
+
   <!-- Empty State -->
-  @if (!isLoading() && audits().length === 0) {
+  @if (!isLoading() && !loadFailed() && audits().length === 0) {
     <div class="empty-state">
       <mat-icon>receipt_long</mat-icon>
       <h2>{{ 'admin.imageAudits.noRecords' | transloco }}</h2>

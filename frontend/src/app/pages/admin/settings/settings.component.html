@@ -7,9 +7,9 @@
     <mat-card class="error-card">
       <mat-card-content>
         <mat-icon>error</mat-icon>
-        <p>{{ error()?.message }}</p>
+        <p>{{ 'errors.loadFailed' | transloco }}</p>
         <button mat-raised-button color="primary" (click)="loadConfig()">
-          Retry
+          {{ 'retry' | transloco }}
         </button>
       </mat-card-content>
     </mat-card>
@@ -21,7 +21,9 @@
       <mat-card-content>
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">
+            <span
+              id="setting-toggle-ai-kill-switch-label"
+              class="setting-label">
               <mat-icon class="warning-icon">security</mat-icon>
               {{ 'admin.settings.aiKillSwitch' | transloco }}
             </span>
@@ -36,8 +38,15 @@
             }
           </div>
           <mat-slide-toggle
+            aria-labelledby="setting-toggle-ai-kill-switch-label"
             [checked]="aiKillSwitchEnabled()"
-            (change)="toggleAiKillSwitch($event.checked)"
+            (change)="
+              settleToggle(
+                $event.source,
+                toggleAiKillSwitch($event.checked),
+                aiKillSwitchEnabled
+              )
+            "
             [disabled]="isSaving() || aiKillSwitchLockedByEnv()"
             [matTooltip]="
               aiKillSwitchLockedByEnv()
@@ -63,16 +72,25 @@
       <mat-card-content>
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">{{
-              'admin.settings.requireApproval' | transloco
-            }}</span>
+            <span
+              id="setting-toggle-user-approval-label"
+              class="setting-label"
+              >{{ 'admin.settings.requireApproval' | transloco }}</span
+            >
             <span class="setting-description">{{
               'admin.settings.requireApprovalDesc' | transloco
             }}</span>
           </div>
           <mat-slide-toggle
+            aria-labelledby="setting-toggle-user-approval-label"
             [checked]="userApprovalRequired()"
-            (change)="toggleUserApproval($event.checked)"
+            (change)="
+              settleToggle(
+                $event.source,
+                toggleUserApproval($event.checked),
+                userApprovalRequired
+              )
+            "
             [disabled]="isSaving()"
             color="primary"
             data-testid="setting-toggle-user-approval"></mat-slide-toggle>
@@ -85,7 +103,7 @@
       <mat-card-content>
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">{{
+            <span id="setting-toggle-passkeys-label" class="setting-label">{{
               'admin.settings.passkeyAuth' | transloco
             }}</span>
             <span class="setting-description">{{
@@ -93,8 +111,15 @@
             }}</span>
           </div>
           <mat-slide-toggle
+            aria-labelledby="setting-toggle-passkeys-label"
             [checked]="passkeysEnabled()"
-            (change)="togglePasskeys($event.checked)"
+            (change)="
+              settleToggle(
+                $event.source,
+                togglePasskeys($event.checked),
+                passkeysEnabled
+              )
+            "
             [disabled]="isSaving()"
             color="primary"
             data-testid="setting-toggle-passkeys"></mat-slide-toggle>
@@ -107,9 +132,11 @@
       <mat-card-content>
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">{{
-              'admin.settings.passwordLogin' | transloco
-            }}</span>
+            <span
+              id="setting-toggle-password-login-label"
+              class="setting-label"
+              >{{ 'admin.settings.passwordLogin' | transloco }}</span
+            >
             <span class="setting-description">{{
               'admin.settings.passwordLoginDesc' | transloco
             }}</span>
@@ -121,8 +148,15 @@
             }
           </div>
           <mat-slide-toggle
+            aria-labelledby="setting-toggle-password-login-label"
             [checked]="passwordLoginEnabled()"
-            (change)="togglePasswordLogin($event.checked)"
+            (change)="
+              settleToggle(
+                $event.source,
+                togglePasswordLogin($event.checked),
+                passwordLoginEnabled
+              )
+            "
             [disabled]="isSaving()"
             color="primary"
             data-testid="setting-toggle-password-login"></mat-slide-toggle>
@@ -135,9 +169,11 @@
       <mat-card-content>
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">{{
-              'admin.settings.emailRecovery' | transloco
-            }}</span>
+            <span
+              id="setting-toggle-email-recovery-label"
+              class="setting-label"
+              >{{ 'admin.settings.emailRecovery' | transloco }}</span
+            >
             <span class="setting-description">{{
               'admin.settings.emailRecoveryDesc' | transloco
             }}</span>
@@ -151,8 +187,15 @@
             }
           </div>
           <mat-slide-toggle
+            aria-labelledby="setting-toggle-email-recovery-label"
             [checked]="emailRecoveryEnabled()"
-            (change)="toggleEmailRecovery($event.checked)"
+            (change)="
+              settleToggle(
+                $event.source,
+                toggleEmailRecovery($event.checked),
+                emailRecoveryEnabled
+              )
+            "
             [disabled]="isSaving() || !isEmailEnabled()"
             color="primary"
             data-testid="setting-toggle-email-recovery"></mat-slide-toggle>
@@ -165,9 +208,11 @@
       <mat-card-content>
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">{{
-              'admin.settings.inkweldAppClient' | transloco
-            }}</span>
+            <span
+              id="setting-toggle-inkweld-app-client-label"
+              class="setting-label"
+              >{{ 'admin.settings.inkweldAppClient' | transloco }}</span
+            >
             <span class="setting-description">{{
               'admin.settings.inkweldAppClientDesc' | transloco
             }}</span>
@@ -181,8 +226,15 @@
             }
           </div>
           <mat-slide-toggle
+            aria-labelledby="setting-toggle-inkweld-app-client-label"
             [checked]="inkweldAppClientEnabled()"
-            (change)="toggleInkweldAppClient($event.checked, $event.source)"
+            (change)="
+              settleToggle(
+                $event.source,
+                toggleInkweldAppClient($event.checked),
+                inkweldAppClientEnabled
+              )
+            "
             [disabled]="isSaving()"
             color="primary"
             data-testid="setting-toggle-inkweld-app-client"></mat-slide-toggle>
@@ -195,7 +247,7 @@
       <mat-card-content>
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">{{
+            <span id="setting-toggle-mcp-access-label" class="setting-label">{{
               'admin.settings.mcpAccess' | transloco
             }}</span>
             <span class="setting-description">{{
@@ -211,8 +263,11 @@
             }
           </div>
           <mat-slide-toggle
+            aria-labelledby="setting-toggle-mcp-access-label"
             [checked]="mcpEnabled()"
-            (change)="toggleMcp($event.checked)"
+            (change)="
+              settleToggle($event.source, toggleMcp($event.checked), mcpEnabled)
+            "
             [disabled]="isSaving()"
             color="primary"
             data-testid="setting-toggle-mcp-access"></mat-slide-toggle>
@@ -225,16 +280,25 @@
       <mat-card-content>
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">{{
-              'admin.settings.requireEmail' | transloco
-            }}</span>
+            <span
+              id="setting-toggle-require-email-label"
+              class="setting-label"
+              >{{ 'admin.settings.requireEmail' | transloco }}</span
+            >
             <span class="setting-description">{{
               'admin.settings.requireEmailDesc' | transloco
             }}</span>
           </div>
           <mat-slide-toggle
+            aria-labelledby="setting-toggle-require-email-label"
             [checked]="requireEmailEnabled()"
-            (change)="toggleRequireEmail($event.checked)"
+            (change)="
+              settleToggle(
+                $event.source,
+                toggleRequireEmail($event.checked),
+                requireEmailEnabled
+              )
+            "
             [disabled]="isSaving()"
             color="primary"
             data-testid="setting-toggle-require-email"></mat-slide-toggle>
@@ -280,14 +344,21 @@
 
             <div class="policy-row">
               <div class="policy-info">
-                <span>{{ 'admin.settings.requireUppercase' | transloco }}</span>
+                <span id="setting-toggle-require-uppercase-label">{{
+                  'admin.settings.requireUppercase' | transloco
+                }}</span>
               </div>
               <mat-slide-toggle
+                aria-labelledby="setting-toggle-require-uppercase-label"
                 [checked]="passwordRequireUppercase()"
                 (change)="
-                  togglePasswordPolicy(
-                    'PASSWORD_REQUIRE_UPPERCASE',
-                    $event.checked
+                  settleToggle(
+                    $event.source,
+                    togglePasswordPolicy(
+                      'PASSWORD_REQUIRE_UPPERCASE',
+                      $event.checked
+                    ),
+                    passwordRequireUppercase
                   )
                 "
                 [disabled]="isSaving()"
@@ -297,14 +368,21 @@
 
             <div class="policy-row">
               <div class="policy-info">
-                <span>{{ 'admin.settings.requireLowercase' | transloco }}</span>
+                <span id="setting-toggle-require-lowercase-label">{{
+                  'admin.settings.requireLowercase' | transloco
+                }}</span>
               </div>
               <mat-slide-toggle
+                aria-labelledby="setting-toggle-require-lowercase-label"
                 [checked]="passwordRequireLowercase()"
                 (change)="
-                  togglePasswordPolicy(
-                    'PASSWORD_REQUIRE_LOWERCASE',
-                    $event.checked
+                  settleToggle(
+                    $event.source,
+                    togglePasswordPolicy(
+                      'PASSWORD_REQUIRE_LOWERCASE',
+                      $event.checked
+                    ),
+                    passwordRequireLowercase
                   )
                 "
                 [disabled]="isSaving()"
@@ -314,14 +392,21 @@
 
             <div class="policy-row">
               <div class="policy-info">
-                <span>{{ 'admin.settings.requireNumber' | transloco }}</span>
+                <span id="setting-toggle-require-number-label">{{
+                  'admin.settings.requireNumber' | transloco
+                }}</span>
               </div>
               <mat-slide-toggle
+                aria-labelledby="setting-toggle-require-number-label"
                 [checked]="passwordRequireNumber()"
                 (change)="
-                  togglePasswordPolicy(
-                    'PASSWORD_REQUIRE_NUMBER',
-                    $event.checked
+                  settleToggle(
+                    $event.source,
+                    togglePasswordPolicy(
+                      'PASSWORD_REQUIRE_NUMBER',
+                      $event.checked
+                    ),
+                    passwordRequireNumber
                   )
                 "
                 [disabled]="isSaving()"
@@ -331,15 +416,22 @@
 
             <div class="policy-row">
               <div class="policy-info">
-                <span>{{ 'admin.settings.requireSpecial' | transloco }}</span>
+                <span id="setting-toggle-require-symbol-label">{{
+                  'admin.settings.requireSpecial' | transloco
+                }}</span>
                 <span class="policy-hint">(! @ # $ % - _ . …)</span>
               </div>
               <mat-slide-toggle
+                aria-labelledby="setting-toggle-require-symbol-label"
                 [checked]="passwordRequireSymbol()"
                 (change)="
-                  togglePasswordPolicy(
-                    'PASSWORD_REQUIRE_SYMBOL',
-                    $event.checked
+                  settleToggle(
+                    $event.source,
+                    togglePasswordPolicy(
+                      'PASSWORD_REQUIRE_SYMBOL',
+                      $event.checked
+                    ),
+                    passwordRequireSymbol
                   )
                 "
                 [disabled]="isSaving()"
@@ -356,7 +448,7 @@
       <mat-card-content>
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">{{
+            <span id="setting-toggle-sync-quota-label" class="setting-label">{{
               'admin.settings.syncQuota' | transloco
             }}</span>
             <span class="setting-description">{{
@@ -364,8 +456,15 @@
             }}</span>
           </div>
           <mat-slide-toggle
+            aria-labelledby="setting-toggle-sync-quota-label"
             [checked]="syncQuotaEnabled()"
-            (change)="$event.checked ? enableSyncQuota() : disableSyncQuota()"
+            (change)="
+              settleToggle(
+                $event.source,
+                $event.checked ? enableSyncQuota() : disableSyncQuota(),
+                syncQuotaEnabled
+              )
+            "
             [disabled]="isSaving()"
             color="primary"
             data-testid="setting-toggle-sync-quota"></mat-slide-toggle>
@@ -533,19 +632,26 @@
 
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">{{
-              'admin.settings.requirePolicyAcceptance' | transloco
-            }}</span>
+            <span
+              id="setting-toggle-require-policy-acceptance-label"
+              class="setting-label"
+              >{{ 'admin.settings.requirePolicyAcceptance' | transloco }}</span
+            >
             <span class="setting-description">{{
               'admin.settings.requirePolicyAcceptanceDesc' | transloco
             }}</span>
           </div>
           <mat-slide-toggle
+            aria-labelledby="setting-toggle-require-policy-acceptance-label"
             [checked]="requirePolicyAcceptance()"
             (change)="
-              $event.checked
-                ? enableRequirePolicyAcceptance()
-                : disableRequirePolicyAcceptance()
+              settleToggle(
+                $event.source,
+                $event.checked
+                  ? enableRequirePolicyAcceptance()
+                  : disableRequirePolicyAcceptance(),
+                requirePolicyAcceptance
+              )
             "
             [disabled]="isSaving()"
             color="primary"

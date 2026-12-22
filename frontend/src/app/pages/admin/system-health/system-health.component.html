@@ -7,7 +7,7 @@
     <mat-card class="error-card">
       <mat-card-content>
         <mat-icon>error</mat-icon>
-        <p>{{ error() }}</p>
+        <p>{{ 'errors.loadFailed' | transloco }}</p>
         <button mat-raised-button color="primary" (click)="loadStats()">
           {{ 'retry' | transloco }}
         </button>

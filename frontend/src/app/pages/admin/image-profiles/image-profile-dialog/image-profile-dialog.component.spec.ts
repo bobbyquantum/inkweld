@@ -1,5 +1,5 @@
 import { provideZonelessChangeDetection } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import {
   MAT_DIALOG_DATA,
   MatDialogModule,
@@ -29,6 +29,7 @@ import {
 
 describe('ImageProfileDialogComponent', () => {
   let component: ImageProfileDialogComponent;
+  let fixture: ComponentFixture<ImageProfileDialogComponent>;
   let mockDialogRef: { close: ReturnType<typeof vi.fn> };
   let mockAiImageService: {
     getProviderModels: ReturnType<typeof vi.fn>;
@@ -117,7 +118,7 @@ describe('ImageProfileDialogComponent', () => {
       ],
     }).compileComponents();
 
-    const fixture = TestBed.createComponent(ImageProfileDialogComponent);
+    fixture = TestBed.createComponent(ImageProfileDialogComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   };
@@ -188,6 +189,27 @@ describe('ImageProfileDialogComponent', () => {
         usesAspectRatioOnly: false,
       });
     });
+
+    it.each(['{"quality": }', '[1]', '"hd"', 'null'])(
+      'refuses the model options %s and shows why',
+      json => {
+        component.form.name().value.set('Test Profile');
+        component.form.provider().value.set('openai');
+        component.form.modelId().value.set('gpt-image-1');
+        component.form.modelConfigJson().value.set(json);
+        component.showModelConfig.set(false);
+
+        component.onSubmit();
+        fixture.detectChanges();
+
+        expect(mockDialogRef.close).not.toHaveBeenCalled();
+        expect(
+          (fixture.nativeElement as HTMLElement).querySelector(
+            '[data-testid="model-config-error"]'
+          )?.textContent
+        ).toContain('JSON object');
+      }
+    );
 
     it('should cancel dialog', () => {
       component.onCancel();

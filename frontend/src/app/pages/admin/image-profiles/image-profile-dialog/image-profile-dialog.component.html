@@ -342,6 +342,13 @@
           <mat-hint>{{
             'admin.imageProfile.modelConfigHint' | transloco
           }}</mat-hint>
+          @if (
+            form.modelConfigJson().touched() && form.modelConfigJson().invalid()
+          ) {
+            <mat-error data-testid="model-config-error">{{
+              form.modelConfigJson().errors()[0]?.message
+            }}</mat-error>
+          }
         </mat-form-field>
       }
     </div>

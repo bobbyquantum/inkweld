@@ -7,7 +7,7 @@
     <mat-card class="error-card">
       <mat-card-content>
         <mat-icon>error</mat-icon>
-        <p>{{ error()?.message }}</p>
+        <p>{{ 'errors.loadFailed' | transloco }}</p>
         <button mat-raised-button color="primary" (click)="loadConfig()">
           {{ 'retry' | transloco }}
         </button>
@@ -19,7 +19,7 @@
       <mat-card-content>
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">
+            <span id="github-enabled-toggle-label" class="setting-label">
               <mat-icon class="github-icon" svgIcon="github"></mat-icon>
               {{ 'admin.github.githubSignIn' | transloco }}
             </span>
@@ -31,8 +31,15 @@
             </span>
           </div>
           <mat-slide-toggle
+            aria-labelledby="github-enabled-toggle-label"
             [checked]="githubEnabled()"
-            (change)="toggleGithubEnabled($event.checked)"
+            (change)="
+              settleToggle(
+                $event.source,
+                toggleGithubEnabled($event.checked),
+                githubEnabled
+              )
+            "
             [disabled]="isSaving() || !isConfigured()"
             color="primary"
             data-testid="github-enabled-toggle"></mat-slide-toggle>
@@ -62,7 +69,7 @@
                     href="https://github.com/settings/developers"
                     target="_blank"
                     rel="noopener noreferrer"
-                    >GitHub Developer Settings</a
+                    >{{ 'admin.github.step1aLink' | transloco }}</a
                   >
                 </li>
                 <li>

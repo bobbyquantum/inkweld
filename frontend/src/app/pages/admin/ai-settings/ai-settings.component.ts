@@ -24,8 +24,9 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterModule } from '@angular/router';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { AdminConfigService } from '@services/admin/admin-config.service';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import {
   type AdminImageModelProfile,
@@ -75,6 +76,8 @@ interface UnifiedModel {
   isDefault: boolean;
 }
 
+import { settleToggle } from '@utils/settle-toggle';
+
 @Component({
   selector: 'app-admin-ai-settings',
   imports: [
@@ -103,8 +106,11 @@ interface UnifiedModel {
   styleUrl: './ai-settings.component.scss',
 })
 export class AdminAiSettingsComponent implements OnInit {
+  protected readonly settleToggle = settleToggle;
   private readonly configService = inject(AdminConfigService);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly transloco = inject(TranslocoService);
+  private readonly dialogGateway = inject(DialogGatewayService);
   private readonly imageService = inject(AIImageGenerationService);
   private readonly providersService = inject(AIProvidersService);
   private readonly profilesService = inject(AdminImageProfilesService);
@@ -363,16 +369,13 @@ export class AdminAiSettingsComponent implements OnInit {
 
   /** Load custom image sizes from the API */
   private async loadCustomSizes(): Promise<void> {
-    try {
-      const response = await firstValueFrom(
-        this.imageService.getCustomImageSizes()
-      );
-      this.customSizes.set(response?.sizes || []);
-      this.customSizesModified.set(false);
-    } catch (err) {
-      console.error('Failed to load custom sizes:', err);
-      this.customSizes.set([]);
-    }
+    // A failure goes to loadConfig's error card. Showing an empty list would
+    // let the next save drop the sizes that couldn't be read.
+    const response = await firstValueFrom(
+      this.imageService.getCustomImageSizes()
+    );
+    this.customSizes.set(response?.sizes || []);
+    this.customSizesModified.set(false);
   }
 
   /** Load provider status from the AI Providers service */
@@ -414,10 +417,18 @@ export class AdminAiSettingsComponent implements OnInit {
       );
       this.imageGenerationEnabled.set(enabled);
       this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open('Setting saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.settingSaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
       this.imageGenerationEnabled.set(!enabled);
     } finally {
       this.isSaving.set(false);
@@ -429,10 +440,18 @@ export class AdminAiSettingsComponent implements OnInit {
     try {
       await this.configService.setConfig('AI_IMAGE_DEFAULT_PROVIDER', provider);
       this.defaultProvider.set(provider);
-      this.snackBar.open('Default provider saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.defaultProviderSaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -443,10 +462,18 @@ export class AdminAiSettingsComponent implements OnInit {
     try {
       await this.configService.setConfig('AI_IMAGE_DEFAULT_MODEL', model);
       this.defaultModel.set(model);
-      this.snackBar.open('Default model saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.defaultModelSaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -461,10 +488,18 @@ export class AdminAiSettingsComponent implements OnInit {
         enabled ? 'true' : 'false'
       );
       this.openaiConfig.update(c => ({ ...c, enabled }));
-      this.snackBar.open('OpenAI setting saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.openaiSaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
       this.openaiConfig.update(c => ({ ...c, enabled: !enabled }));
     } finally {
       this.isSaving.set(false);
@@ -481,10 +516,18 @@ export class AdminAiSettingsComponent implements OnInit {
       this.openaiConfig.update(c => ({ ...c, apiKey: '', hasApiKey: true }));
       this.editingOpenaiKey.set(false);
       this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open('API key saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeySaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save API key:', err);
-      this.snackBar.open('Failed to save API key', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeySaveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -496,12 +539,20 @@ export class AdminAiSettingsComponent implements OnInit {
       await this.configService.deleteConfig('AI_OPENAI_API_KEY');
       this.openaiConfig.update(c => ({ ...c, apiKey: '', hasApiKey: false }));
       this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open('API key cleared', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeyCleared'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to clear API key:', err);
-      this.snackBar.open('Failed to clear API key', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeyClearFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -516,12 +567,20 @@ export class AdminAiSettingsComponent implements OnInit {
         enabled ? 'true' : 'false'
       );
       this.openrouterConfig.update(c => ({ ...c, enabled }));
-      this.snackBar.open('OpenRouter setting saved', 'Close', {
-        duration: 2000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.openrouterSaved'),
+        this.transloco.translate('close'),
+        {
+          duration: 2000,
+        }
+      );
     } catch (err) {
       console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
       this.openrouterConfig.update(c => ({ ...c, enabled: !enabled }));
     } finally {
       this.isSaving.set(false);
@@ -542,10 +601,18 @@ export class AdminAiSettingsComponent implements OnInit {
       }));
       this.editingOpenrouterKey.set(false);
       this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open('API key saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeySaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save API key:', err);
-      this.snackBar.open('Failed to save API key', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeySaveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -560,12 +627,20 @@ export class AdminAiSettingsComponent implements OnInit {
         apiKey: '',
         hasApiKey: false,
       }));
-      this.snackBar.open('API key cleared', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeyCleared'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to clear API key:', err);
-      this.snackBar.open('Failed to clear API key', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeyClearFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -580,12 +655,20 @@ export class AdminAiSettingsComponent implements OnInit {
         enabled ? 'true' : 'false'
       );
       this.sdConfig.update(c => ({ ...c, enabled }));
-      this.snackBar.open('Stable Diffusion setting saved', 'Close', {
-        duration: 2000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.stableDiffusionSaved'),
+        this.transloco.translate('close'),
+        {
+          duration: 2000,
+        }
+      );
     } catch (err) {
       console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
       this.sdConfig.update(c => ({ ...c, enabled: !enabled }));
     } finally {
       this.isSaving.set(false);
@@ -599,12 +682,20 @@ export class AdminAiSettingsComponent implements OnInit {
     this.isSaving.set(true);
     try {
       await this.configService.setConfig('AI_SD_ENDPOINT', endpoint);
-      this.snackBar.open('Endpoint saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.endpointSaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save endpoint:', err);
-      this.snackBar.open('Failed to save endpoint', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.endpointSaveFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -619,10 +710,18 @@ export class AdminAiSettingsComponent implements OnInit {
       await this.configService.setConfig('AI_SD_API_KEY', apiKey);
       this.sdConfig.update(c => ({ ...c, apiKey: '', hasApiKey: true }));
       this.editingSdKey.set(false);
-      this.snackBar.open('API key saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeySaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save API key:', err);
-      this.snackBar.open('Failed to save API key', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeySaveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -633,12 +732,20 @@ export class AdminAiSettingsComponent implements OnInit {
     try {
       await this.configService.deleteConfig('AI_SD_API_KEY');
       this.sdConfig.update(c => ({ ...c, apiKey: '', hasApiKey: false }));
-      this.snackBar.open('API key cleared', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeyCleared'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to clear API key:', err);
-      this.snackBar.open('Failed to clear API key', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeyClearFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -653,12 +760,20 @@ export class AdminAiSettingsComponent implements OnInit {
         enabled ? 'true' : 'false'
       );
       this.falaiConfig.update(c => ({ ...c, enabled }));
-      this.snackBar.open('Fal.ai setting saved', 'Close', {
-        duration: 2000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.falSaved'),
+        this.transloco.translate('close'),
+        {
+          duration: 2000,
+        }
+      );
     } catch (err) {
       console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
       this.falaiConfig.update(c => ({ ...c, enabled: !enabled }));
     } finally {
       this.isSaving.set(false);
@@ -678,10 +793,18 @@ export class AdminAiSettingsComponent implements OnInit {
         hasApiKey: true,
       }));
       this.editingFalaiKey.set(false);
-      this.snackBar.open('API key saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeySaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save API key:', err);
-      this.snackBar.open('Failed to save API key', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeySaveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -696,12 +819,20 @@ export class AdminAiSettingsComponent implements OnInit {
         apiKey: '',
         hasApiKey: false,
       }));
-      this.snackBar.open('API key cleared', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeyCleared'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to clear API key:', err);
-      this.snackBar.open('Failed to clear API key', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.apiKeyClearFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -852,9 +983,13 @@ export class AdminAiSettingsComponent implements OnInit {
     const enabledModels = models.filter(m => m.enabled);
 
     if (enabledModels.length === 0) {
-      this.snackBar.open('At least one model must be enabled', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.atLeastOneModel'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
       return;
     }
 
@@ -864,14 +999,22 @@ export class AdminAiSettingsComponent implements OnInit {
       await this.configService.setConfig('AI_IMAGE_OPENAI_MODELS', modelsJson);
       this.openaiConfig.update(c => ({ ...c, models: modelsJson }));
       this.openaiModelsModified.set(false);
-      this.snackBar.open('Model configuration saved', 'Close', {
-        duration: 2000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.modelConfigSaved'),
+        this.transloco.translate('close'),
+        {
+          duration: 2000,
+        }
+      );
     } catch (err) {
       console.error('Failed to save model config:', err);
-      this.snackBar.open('Failed to save model configuration', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.modelConfigSaveFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -883,9 +1026,13 @@ export class AdminAiSettingsComponent implements OnInit {
     const enabledModels = models.filter(m => m.enabled);
 
     if (enabledModels.length === 0) {
-      this.snackBar.open('At least one model must be enabled', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.atLeastOneModel'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
       return;
     }
 
@@ -898,14 +1045,22 @@ export class AdminAiSettingsComponent implements OnInit {
       );
       this.openrouterConfig.update(c => ({ ...c, models: modelsJson }));
       this.openrouterModelsModified.set(false);
-      this.snackBar.open('Model configuration saved', 'Close', {
-        duration: 2000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.modelConfigSaved'),
+        this.transloco.translate('close'),
+        {
+          duration: 2000,
+        }
+      );
     } catch (err) {
       console.error('Failed to save model config:', err);
-      this.snackBar.open('Failed to save model configuration', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.modelConfigSaveFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -929,9 +1084,13 @@ export class AdminAiSettingsComponent implements OnInit {
     const enabledModels = models.filter(m => m.enabled);
 
     if (enabledModels.length === 0) {
-      this.snackBar.open('At least one model must be enabled', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.atLeastOneModel'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
       return;
     }
 
@@ -941,14 +1100,22 @@ export class AdminAiSettingsComponent implements OnInit {
       await this.configService.setConfig('AI_IMAGE_FALAI_MODELS', modelsJson);
       this.falaiConfig.update(c => ({ ...c, models: modelsJson }));
       this.falaiModelsModified.set(false);
-      this.snackBar.open('Model configuration saved', 'Close', {
-        duration: 2000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.modelConfigSaved'),
+        this.transloco.translate('close'),
+        {
+          duration: 2000,
+        }
+      );
     } catch (err) {
       console.error('Failed to save model config:', err);
-      this.snackBar.open('Failed to save model configuration', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.modelConfigSaveFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -982,9 +1149,13 @@ export class AdminAiSettingsComponent implements OnInit {
   addCustomSize(): void {
     const size = this.newSize();
     if (!size.name || !size.width || !size.height) {
-      this.snackBar.open('Please fill in all fields', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.fillAllFields'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
       return;
     }
 
@@ -996,8 +1167,8 @@ export class AdminAiSettingsComponent implements OnInit {
       size.height > 4096
     ) {
       this.snackBar.open(
-        'Dimensions must be between 256 and 4096 pixels',
-        'Close',
+        this.transloco.translate('admin.aiSettings.sizeRange'),
+        this.transloco.translate('close'),
         { duration: 3000 }
       );
       return;
@@ -1079,12 +1250,20 @@ export class AdminAiSettingsComponent implements OnInit {
         })
       );
       this.customSizesModified.set(false);
-      this.snackBar.open('Custom sizes saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.customSizesSaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save custom sizes:', err);
-      this.snackBar.open('Failed to save custom sizes', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.customSizesSaveFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -1213,14 +1392,22 @@ export class AdminAiSettingsComponent implements OnInit {
         model.provider
       );
       await this.configService.setConfig('AI_IMAGE_DEFAULT_MODEL', modelId);
-      this.snackBar.open(`${model.name} set as default`, 'Close', {
-        duration: 2000,
-      });
+      this.snackBar.open(
+        `${model.name} set as default`,
+        this.transloco.translate('close'),
+        {
+          duration: 2000,
+        }
+      );
     } catch (err) {
       console.error('Failed to save default model:', err);
-      this.snackBar.open('Failed to save default model', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.defaultModelSaveFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -1272,14 +1459,22 @@ export class AdminAiSettingsComponent implements OnInit {
       }
 
       this.unifiedModelsModified.set(false);
-      this.snackBar.open('Model configuration saved', 'Close', {
-        duration: 2000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.modelConfigSaved'),
+        this.transloco.translate('close'),
+        {
+          duration: 2000,
+        }
+      );
     } catch (err) {
       console.error('Failed to save model configuration:', err);
-      this.snackBar.open('Failed to save configuration', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.configSaveFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -1305,9 +1500,13 @@ export class AdminAiSettingsComponent implements OnInit {
       this.imageProfileProviders.set(providersResponse);
     } catch (err) {
       console.error('Failed to load image profiles:', err);
-      this.snackBar.open('Failed to load image profiles', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.profilesLoadFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     } finally {
       this.isLoadingProfiles.set(false);
     }
@@ -1376,15 +1575,23 @@ export class AdminAiSettingsComponent implements OnInit {
 
     try {
       await firstValueFrom(this.profilesService.adminCreateImageProfile(data));
-      this.snackBar.open('Profile created successfully', 'Dismiss', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.profileCreated'),
+        this.transloco.translate('dismiss'),
+        {
+          duration: 3000,
+        }
+      );
       await this.loadImageProfiles();
     } catch (err) {
       console.error('Failed to create profile:', err);
-      this.snackBar.open('Failed to create profile', 'Dismiss', {
-        duration: 5000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.profileCreateFailed'),
+        this.transloco.translate('dismiss'),
+        {
+          duration: 5000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -1403,29 +1610,46 @@ export class AdminAiSettingsComponent implements OnInit {
       await firstValueFrom(
         this.profilesService.adminUpdateImageProfile(id, data)
       );
-      this.snackBar.open('Profile updated successfully', 'Dismiss', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.profileUpdated'),
+        this.transloco.translate('dismiss'),
+        {
+          duration: 3000,
+        }
+      );
       await this.loadImageProfiles();
     } catch (err) {
       console.error('Failed to update profile:', err);
-      this.snackBar.open('Failed to update profile', 'Dismiss', {
-        duration: 5000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.profileUpdateFailed'),
+        this.transloco.translate('dismiss'),
+        {
+          duration: 5000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
+  }
+
+  /** Whether a profile is on now, for a toggle that has just been moved. */
+  protected profileEnabled(id: string): boolean {
+    return this.imageProfiles().find(p => p.id === id)?.enabled ?? false;
   }
 
   /**
    * Delete an image profile.
    */
   async deleteImageProfile(profile: AdminImageModelProfile): Promise<void> {
-    if (
-      !confirm(`Are you sure you want to delete the profile "${profile.name}"?`)
-    ) {
-      return;
-    }
+    const confirmed = await this.dialogGateway.openConfirmationDialog({
+      title: this.transloco.translate('admin.aiSettings.deleteProfile'),
+      message: this.transloco.translate(
+        'admin.aiSettings.deleteProfileConfirm',
+        { name: profile.name }
+      ),
+      confirmText: this.transloco.translate('delete'),
+    });
+    if (!confirmed) return;
 
     this.isSaving.set(true);
 
@@ -1433,15 +1657,23 @@ export class AdminAiSettingsComponent implements OnInit {
       await firstValueFrom(
         this.profilesService.adminDeleteImageProfile(profile.id)
       );
-      this.snackBar.open('Profile deleted successfully', 'Dismiss', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.profileDeleted'),
+        this.transloco.translate('dismiss'),
+        {
+          duration: 3000,
+        }
+      );
       await this.loadImageProfiles();
     } catch (err) {
       console.error('Failed to delete profile:', err);
-      this.snackBar.open('Failed to delete profile', 'Dismiss', {
-        duration: 5000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.profileDeleteFailed'),
+        this.transloco.translate('dismiss'),
+        {
+          duration: 5000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -1460,9 +1692,13 @@ export class AdminAiSettingsComponent implements OnInit {
       await this.loadImageProfiles();
     } catch (err) {
       console.error('Failed to toggle profile:', err);
-      this.snackBar.open('Failed to update profile', 'Dismiss', {
-        duration: 5000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiSettings.profileUpdateFailed'),
+        this.transloco.translate('dismiss'),
+        {
+          duration: 5000,
+        }
+      );
     }
   }
 }

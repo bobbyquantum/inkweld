@@ -76,7 +76,7 @@ describe('AdminSystemHealthComponent', () => {
 
     expect(component.stats()).toEqual(mockStats);
     expect(component.isLoading()).toBe(false);
-    expect(component.error()).toBeNull();
+    expect(component.error()).toBe(false);
   });
 
   it('should set error on load failure', async () => {
@@ -92,7 +92,7 @@ describe('AdminSystemHealthComponent', () => {
 
     expect(component.stats()).toBeNull();
     expect(component.isLoading()).toBe(false);
-    expect(component.error()).toBe('Failed to load system statistics');
+    expect(component.error()).toBe(true);
   });
 
   it('should refresh stats when loadStats is called', async () => {

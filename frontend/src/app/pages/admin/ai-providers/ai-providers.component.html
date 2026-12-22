@@ -13,10 +13,7 @@
     <mat-card class="error-card" data-testid="ai-providers-error">
       <mat-card-content>
         <mat-icon>error</mat-icon>
-        <span>{{
-          'admin.aiProviders.loadFailed'
-            | transloco: { error: error()?.message }
-        }}</span>
+        <span>{{ 'admin.aiProviders.loadFailed' | transloco }}</span>
         <button mat-button color="primary" (click)="loadProviders()">
           {{ 'retry' | transloco }}
         </button>
@@ -56,7 +53,18 @@
               }}</span>
               <mat-slide-toggle
                 [checked]="provider.imageEnabled ?? false"
-                (change)="toggleProviderEnabled(provider)"
+                [aria-label]="
+                  provider.name +
+                  ': ' +
+                  ('admin.aiProviders.enabled' | transloco)
+                "
+                (change)="
+                  settleToggle(
+                    $event.source,
+                    toggleProviderEnabled(provider),
+                    () => providerEnabled(provider.id)
+                  )
+                "
                 [disabled]="provider.isSaving || !provider.hasApiKey"
                 [matTooltip]="
                   !provider.hasApiKey

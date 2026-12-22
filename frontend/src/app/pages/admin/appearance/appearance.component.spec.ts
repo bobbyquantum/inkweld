@@ -268,9 +268,15 @@ describe('AdminAppearanceComponent', () => {
     }
     await tick();
 
-    // getConfig() swallows errors and returns null, so the component still
-    // renders — with everything at its default rather than a blank page.
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
     expect(component.isLoading()).toBe(false);
-    expect(component.hasHomeAsset()).toBe(false);
+    expect(
+      root.querySelector('[data-testid="appearance-error"]')
+    ).not.toBeNull();
+    expect(
+      root.querySelector('[data-testid="login-background-card"]')
+    ).toBeNull();
   });
 });

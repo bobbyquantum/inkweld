@@ -4,6 +4,7 @@ import {
   Component,
   inject,
   type OnInit,
+  signal,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -61,21 +62,18 @@ export class AdminAnnouncementsComponent implements OnInit {
 
   readonly announcements = this.announcementService.adminAnnouncements;
   readonly isLoading = this.announcementService.isLoadingAdmin;
-  readonly error = this.announcementService.error;
+  readonly loadFailed = signal(false);
 
   ngOnInit(): void {
     void this.loadAnnouncements();
   }
 
   async loadAnnouncements(): Promise<void> {
+    this.loadFailed.set(false);
     try {
       await this.announcementService.loadAdminAnnouncements();
     } catch {
-      this.snackBar.open(
-        this.transloco.translate('admin.announcements.loadFailed'),
-        this.transloco.translate('dismiss'),
-        { duration: 5000 }
-      );
+      this.loadFailed.set(true);
     }
   }
 

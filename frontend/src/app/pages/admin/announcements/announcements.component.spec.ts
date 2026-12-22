@@ -19,7 +19,6 @@ describe('AdminAnnouncementsComponent', () => {
   let mockAnnouncementService: {
     adminAnnouncements: ReturnType<typeof signal<Announcement[]>>;
     isLoadingAdmin: ReturnType<typeof signal<boolean>>;
-    error: ReturnType<typeof signal<string | null>>;
     loadAdminAnnouncements: ReturnType<typeof vi.fn>;
     publishAnnouncement: ReturnType<typeof vi.fn>;
     unpublishAnnouncement: ReturnType<typeof vi.fn>;
@@ -51,7 +50,6 @@ describe('AdminAnnouncementsComponent', () => {
     mockAnnouncementService = {
       adminAnnouncements: signal([]),
       isLoadingAdmin: signal(false),
-      error: signal(null),
       loadAdminAnnouncements: vi.fn().mockResolvedValue(undefined),
       publishAnnouncement: vi.fn().mockResolvedValue(undefined),
       unpublishAnnouncement: vi.fn().mockResolvedValue(undefined),
@@ -92,6 +90,41 @@ describe('AdminAnnouncementsComponent', () => {
 
       expect(mockAnnouncementService.loadAdminAnnouncements).toHaveBeenCalled();
     });
+  });
+
+  it('says a failed load failed instead of "no announcements"', async () => {
+    mockAnnouncementService.loadAdminAnnouncements.mockRejectedValueOnce(
+      new Error('down')
+    );
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const state = (id: string) => root.querySelector(`[data-testid="${id}"]`);
+    expect(state('announcements-error-state')).not.toBeNull();
+    expect(state('announcements-empty-state')).toBeNull();
+
+    (state('announcements-retry') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(state('announcements-empty-state')).not.toBeNull();
+  });
+
+  it('does not call a scheduled announcement published', () => {
+    mockAnnouncementService.adminAnnouncements.set([
+      createMockAnnouncement({
+        publishedAt: new Date(Date.now() + 86_400_000).toISOString(),
+      }),
+    ]);
+    fixture.detectChanges();
+
+    const subtitle = (fixture.nativeElement as HTMLElement).querySelector(
+      'mat-card-subtitle'
+    );
+    expect(subtitle?.textContent).toContain('Scheduled for:');
+    expect(subtitle?.textContent).not.toContain('Published:');
   });
 
   describe('getTypeIcon', () => {
