@@ -800,7 +800,7 @@ test.describe('Canvas Tab', () => {
       await stage.dblclick({ position: { x: 480, y: 220 } });
 
       await expect(
-        sidebar.getByTestId('object-item').filter({ hasText: 'polygon' })
+        sidebar.getByTestId('object-item').filter({ hasText: 'Region' })
       ).toBeVisible();
 
       await toolbar.getByTestId('select-tool').click();

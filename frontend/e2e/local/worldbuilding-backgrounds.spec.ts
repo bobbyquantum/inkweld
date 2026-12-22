@@ -173,6 +173,13 @@ test.describe('Worldbuilding Custom Backgrounds', () => {
       await menuToggle.click();
       await expect(menuToggle).toHaveAttribute('aria-checked', 'true');
 
+      // Switching the region back on brings the template's gradient back.
+      await page
+        .getByTestId('appearance-menu-option-color')
+        .locator('label')
+        .click();
+      await page.getByTestId('appearance-menu-auto').locator('input').check();
+
       const menuColour = page.getByTestId('appearance-menu');
       const chosen = await setColour(page, menuColour);
       menuChosenColour = chosen;
@@ -191,6 +198,10 @@ test.describe('Worldbuilding Custom Backgrounds', () => {
         .getByTestId('appearance-content-option-gradient')
         .locator('label')
         .click();
+      await page
+        .getByTestId('appearance-content-auto')
+        .locator('input')
+        .check();
       const gradient = page
         .getByTestId('appearance-content')
         .getByTestId('gradient-designer')

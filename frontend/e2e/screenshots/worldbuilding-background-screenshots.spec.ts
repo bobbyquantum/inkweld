@@ -106,23 +106,23 @@ test.describe('Worldbuilding Editor Custom Background Screenshots', () => {
   }
 
   /**
-   * Enable a region via its slide toggle, starting from a fresh default
-   * setting. The demo template ships every element with themed gradients, so
-   * a region that is already on is switched off first; re-enabling resets it
-   * to the default auto-adjusted solid colour the helpers below expect.
-   * Material slide toggles are clicked rather than checked/unchecked.
+   * Switch a region on with one automatically adjusted background. The demo
+   * template ships every element with separate light and dark gradients, and
+   * a region switched off and on again gets them back.
    */
   async function enableRegion(
     page: Page,
     region: 'menu' | 'content'
   ): Promise<void> {
     const toggle = page.getByTestId(`appearance-${region}-toggle`);
-    if ((await toggle.getAttribute('aria-checked')) === 'true') {
+    if ((await toggle.getAttribute('aria-checked')) !== 'true') {
       await toggle.click();
-      await expect(toggle).toHaveAttribute('aria-checked', 'false');
     }
-    await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await page
+      .getByTestId(`appearance-${region}-auto`)
+      .locator('input')
+      .check();
   }
 
   /**
@@ -177,6 +177,7 @@ test.describe('Worldbuilding Editor Custom Background Screenshots', () => {
     colour: string
   ): Promise<void> {
     await enableRegion(page, region);
+    await selectType(page, region, 'Color');
     await setColour(page, page.getByTestId(`appearance-${region}`), colour);
     await waitForBackgroundRendered(page, region);
   }
