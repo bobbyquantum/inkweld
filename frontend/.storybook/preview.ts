@@ -9,6 +9,7 @@ import {
   importProvidersFrom,
   provideZonelessChangeDetection,
 } from '@angular/core';
+import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { provideRouter } from '@angular/router';
 import { withThemeByClassName } from '@storybook/addon-themes';
 import { applicationConfig, type Preview } from '@storybook/angular-vite';
@@ -48,6 +49,11 @@ const preview: Preview = {
         // the Storybook frame.
         provideRouter([{ path: '**', component: StoryBlankPageComponent }]),
         provideLocationMocks(),
+        // A test that looks at a message still fading in finds it invisible.
+        {
+          provide: MATERIAL_ANIMATIONS,
+          useValue: { animationsDisabled: !!import.meta.env['VITEST'] },
+        },
         importProvidersFrom(translocoTestProvider()),
       ],
     }),
