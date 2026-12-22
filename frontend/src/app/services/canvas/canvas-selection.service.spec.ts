@@ -8,7 +8,25 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { CanvasSelectionService } from './canvas-selection.service';
 
+interface MockLayer {
+  getChildren: () => MockNode[];
+  visible: () => boolean;
+  getAttr: (key: string) => unknown;
+}
+
+function makeLayer(
+  children: MockNode[],
+  { visible = true, locked = false } = {}
+): MockLayer {
+  return {
+    getChildren: () => children,
+    visible: () => visible,
+    getAttr: key => (key === 'inkLocked' ? locked : undefined),
+  };
+}
+
 interface MockNode {
+  visible?: () => boolean;
   id: () => string;
   parent: MockNode | null;
   getClientRect?: () => { x: number; y: number; width: number; height: number };
@@ -25,6 +43,7 @@ function makeNode(
     parent,
     getClientRect: () => rect,
     getAttr: () => undefined,
+    visible: () => true,
   };
 }
 
@@ -37,7 +56,7 @@ describe('CanvasSelectionService', () => {
   let getIntersection: ReturnType<typeof vi.fn>;
   let getPointerPosition: ReturnType<typeof vi.fn>;
   let konvaNodes: Map<string, MockNode>;
-  let konvaLayers: Map<string, { getChildren: () => MockNode[] }>;
+  let konvaLayers: Map<string, MockLayer>;
   let activeConfigSig: { objects: { id: string; type: string }[] } | null;
 
   beforeEach(() => {
@@ -115,42 +134,65 @@ describe('CanvasSelectionService', () => {
 
   it('selectNodesInRect with single match notifies onSingleSelected', () => {
     const node = makeNode('a', { x: 0, y: 0, width: 10, height: 10 });
-    konvaLayers.set('layer-1', {
-      getChildren: () => [node],
-    });
+    konvaLayers.set('layer-1', makeLayer([node]));
     const onSingleSelected = vi.fn();
+    const onMultiSelected = vi.fn();
     const onCleared = vi.fn();
     service.selectNodesInRect(
       { x: 0, y: 0, width: 5, height: 5 },
-      { onSingleSelected, onCleared }
+      { onSingleSelected, onMultiSelected, onCleared }
     );
     expect(transformerNodes).toHaveBeenCalledWith([node]);
     expect(onSingleSelected).toHaveBeenCalledWith('a');
     expect(onCleared).not.toHaveBeenCalled();
   });
 
-  it('selectNodesInRect with multiple matches notifies onCleared', () => {
+  it('selectNodesInRect with multiple matches reports them all', () => {
     const a = makeNode('a', { x: 0, y: 0, width: 10, height: 10 });
     const b = makeNode('b', { x: 5, y: 5, width: 10, height: 10 });
-    konvaLayers.set('layer-1', { getChildren: () => [a, b] });
+    konvaLayers.set('layer-1', makeLayer([a, b]));
     const onSingleSelected = vi.fn();
+    const onMultiSelected = vi.fn();
     const onCleared = vi.fn();
     service.selectNodesInRect(
       { x: 0, y: 0, width: 20, height: 20 },
-      { onSingleSelected, onCleared }
+      { onSingleSelected, onMultiSelected, onCleared }
     );
     expect(transformerNodes).toHaveBeenCalledWith([a, b]);
-    expect(onCleared).toHaveBeenCalled();
+    expect(onMultiSelected).toHaveBeenCalledWith(['a', 'b']);
+    expect(onCleared).not.toHaveBeenCalled();
     expect(onSingleSelected).not.toHaveBeenCalled();
   });
 
+  it('selectNodesInRect passes over hidden and locked layers', () => {
+    const rect = { x: 0, y: 0, width: 10, height: 10 };
+    konvaLayers.set(
+      'hidden',
+      makeLayer([makeNode('a', rect)], { visible: false })
+    );
+    konvaLayers.set(
+      'locked',
+      makeLayer([makeNode('b', rect)], { locked: true })
+    );
+    konvaLayers.set('open', makeLayer([makeNode('c', rect)]));
+    const callbacks = {
+      onSingleSelected: vi.fn(),
+      onMultiSelected: vi.fn(),
+      onCleared: vi.fn(),
+    };
+    service.selectNodesInRect(rect, callbacks);
+    expect(callbacks.onSingleSelected).toHaveBeenCalledWith('c');
+    expect(callbacks.onMultiSelected).not.toHaveBeenCalled();
+  });
+
   it('selectNodesInRect with no match notifies onCleared and clears nodes', () => {
-    konvaLayers.set('layer-1', { getChildren: () => [] });
+    konvaLayers.set('layer-1', makeLayer([]));
     const onSingleSelected = vi.fn();
+    const onMultiSelected = vi.fn();
     const onCleared = vi.fn();
     service.selectNodesInRect(
       { x: 0, y: 0, width: 1, height: 1 },
-      { onSingleSelected, onCleared }
+      { onSingleSelected, onMultiSelected, onCleared }
     );
     expect(transformerNodes).toHaveBeenCalledWith([]);
     expect(onCleared).toHaveBeenCalled();

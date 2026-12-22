@@ -1,7 +1,13 @@
 import { inject, Injectable } from '@angular/core';
-import { type CanvasFrame } from '@models/canvas.model';
+import { forEachConcurrent } from '@inkweld/async';
+import {
+  type CanvasConfig,
+  type CanvasFrame,
+  canvasSizeFrame,
+} from '@models/canvas.model';
 import { CanvasService } from '@services/canvas/canvas.service';
 import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
+import { blobToDataUrl } from '@utils/base64-utils';
 import type Konva from 'konva';
 
 import {
@@ -22,21 +28,30 @@ export type ExportRect = SvgExportRegion;
 /** Padding around fitted whole-area exports, in canvas units. */
 const EXPORT_PAD = 20;
 
+/** How many images are read at once for an SVG export. */
+const IMAGE_CONCURRENCY = 4;
+
 /**
  * Component-scoped service that exports the active canvas as PNG (1x/2x/3x)
  * or SVG. Operates on the renderer's current Konva stage.
  *
- * "Whole area" exports fit around all visible content; individual frames
- * (canvas size or crops) export exactly their rect.
+ * "Whole area" exports cover the canvas size when one is set, and otherwise
+ * fit around all visible content; individual frames (canvas size or crops)
+ * export exactly their rect.
  */
 @Injectable()
 export class CanvasExportService {
   private readonly renderer = inject(CanvasRendererService);
   private readonly canvasService = inject(CanvasService);
 
-  /** Bounds of all visible content, or null for an empty canvas. */
+  /**
+   * The canvas size, or without one the bounds of all visible content; null for
+   * an empty canvas.
+   */
   private wholeAreaRect(): ExportRect | null {
     const config = this.canvasService.activeConfig();
+    const page = canvasSizeFrame(config?.frames);
+    if (page) return page;
     if (!config || config.objects.length === 0) return null;
 
     // Measured from the rendered nodes (rotation, auto-sized text and hidden
@@ -60,8 +75,8 @@ export class CanvasExportService {
   }
 
   /**
-   * Export the whole canvas as a PNG: fitted around all visible content, or
-   * the current viewport when the canvas is empty.
+   * Export the whole canvas as a PNG: the canvas size, else fitted around all
+   * visible content, or the current viewport when the canvas is empty.
    */
   exportAsPng(filename: string, pixelRatio = 2): boolean {
     const rect = this.wholeAreaRect() ?? this.viewportRect();
@@ -77,11 +92,12 @@ export class CanvasExportService {
     return this.exportAsPng(`${filename}-highres`, 3);
   }
 
-  /** Export the whole canvas as an SVG fitted around the visible content. */
-  exportAsSvg(filename: string): void {
+  /** Export the canvas size, else all the visible content, as an SVG. */
+  async exportAsSvg(filename: string): Promise<void> {
     const config = this.canvasService.activeConfig();
     if (!config) return;
-    downloadSvg(config, filename);
+    const images = await this.embeddedImages(config);
+    downloadSvg(config, filename, canvasSizeFrame(config.frames), images);
   }
 
   /** Export one frame's region as a PNG download. */
@@ -94,10 +110,37 @@ export class CanvasExportService {
   }
 
   /** Export one frame's region as an SVG download. */
-  exportFrameAsSvg(frame: CanvasFrame): void {
+  async exportFrameAsSvg(frame: CanvasFrame): Promise<void> {
     const config = this.canvasService.activeConfig();
     if (!config) return;
-    downloadSvg(config, frame.name, frame);
+    const images = await this.embeddedImages(config);
+    downloadSvg(config, frame.name, frame, images);
+  }
+
+  /**
+   * The canvas's images as data URLs by source, since an SVG file cannot reach
+   * the project's media. One that cannot be read is left out.
+   */
+  private async embeddedImages(
+    config: CanvasConfig
+  ): Promise<Map<string, string>> {
+    const sources = new Set(
+      config.objects.flatMap(o => (o.type === 'image' ? [o.src] : []))
+    );
+    const embedded = new Map<string, string>();
+    await forEachConcurrent([...sources], IMAGE_CONCURRENCY, async src => {
+      try {
+        const url = await this.renderer.resolveImageSrc(src);
+        if (!url || url.startsWith('data:')) return;
+        const response = await fetch(url);
+        if (response.ok) {
+          embedded.set(src, await blobToDataUrl(await response.blob()));
+        }
+      } catch {
+        // Exported as the placeholder the builder draws
+      }
+    });
+    return embedded;
   }
 
   /** Render a region to a Blob (used by the set-as-cover flow). */

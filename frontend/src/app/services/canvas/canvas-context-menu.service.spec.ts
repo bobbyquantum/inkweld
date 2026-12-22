@@ -22,16 +22,20 @@ describe('CanvasContextMenuService', () => {
     clipboard = {
       clipboard: signal(null),
       copy: vi.fn(),
-      cutObject: vi.fn(() => true),
-      paste: vi.fn(() => 'new-id'),
-      duplicate: vi.fn(() => 'dup-id'),
+      cutObjects: vi.fn(() => true),
+      paste: vi.fn(() => ['new-id']),
+      duplicate: vi.fn(() => ['dup-1', 'dup-2']),
     };
     selection = { clearSelection: vi.fn() };
     canvasService = {
       activeConfig: vi.fn(() => ({
-        objects: [{ id: 'obj1', layerId: 'L1' }],
+        objects: [
+          { id: 'obj1', layerId: 'L1' },
+          { id: 'obj2', layerId: 'L1' },
+          { id: 'obj3', layerId: 'L2' },
+        ],
       })),
-      moveObjectToLayer: vi.fn(),
+      updateObjects: vi.fn(),
     };
 
     TestBed.configureTestingModule({
@@ -46,8 +50,8 @@ describe('CanvasContextMenuService', () => {
     service = TestBed.inject(CanvasContextMenuService);
 
     cb = {
-      getSelectedObjectId: vi.fn(() => 'obj1'),
-      setSelectedObjectId: vi.fn(),
+      getSelectedIds: vi.fn(() => ['obj1', 'obj2']),
+      setSelectedIds: vi.fn(),
       ensureActiveLayer: vi.fn(() => 'L1'),
       getViewportCenter: vi.fn(() => ({ x: 5, y: 5 })),
       getCanvasPointerPosition: vi.fn(() => ({ x: 1, y: 2 })),
@@ -62,12 +66,12 @@ describe('CanvasContextMenuService', () => {
 
   it('copy delegates to clipboard.copy', () => {
     service.copy(cb);
-    expect(clipboard.copy).toHaveBeenCalledWith('obj1');
+    expect(clipboard.copy).toHaveBeenCalledWith(['obj1', 'obj2']);
   });
 
   it('cut clears selection on success', () => {
     service.cut(cb);
-    expect(cb.setSelectedObjectId).toHaveBeenCalledWith(null);
+    expect(cb.setSelectedIds).toHaveBeenCalledWith([]);
     expect(selection.clearSelection).toHaveBeenCalled();
   });
 
@@ -80,20 +84,38 @@ describe('CanvasContextMenuService', () => {
     clipboard.clipboard.set({ obj: 'x' });
     service.paste(cb);
     expect(clipboard.paste).toHaveBeenCalledWith('L1', { x: 5, y: 5 }, 'el1');
-    expect(cb.setSelectedObjectId).toHaveBeenCalledWith('new-id');
+    expect(cb.setSelectedIds).toHaveBeenCalledWith(['new-id']);
   });
 
-  it('duplicate selects new id', () => {
+  it('duplicate selects the copies', () => {
     service.duplicate(cb);
-    expect(cb.setSelectedObjectId).toHaveBeenCalledWith('dup-id');
+    expect(cb.setSelectedIds).toHaveBeenCalledWith(['dup-1', 'dup-2']);
   });
 
   it('getSelectedObjectLayerId returns layer for selected', () => {
     expect(service.getSelectedObjectLayerId(cb)).toBe('L1');
   });
 
-  it('sendToLayer delegates to canvasService', () => {
+  it('getSelectedObjectLayerId is empty for objects on different layers', () => {
+    cb.getSelectedIds = () => ['obj1', 'obj3'];
+    expect(service.getSelectedObjectLayerId(cb)).toBe('');
+  });
+
+  it('does nothing without a selection', () => {
+    cb.getSelectedIds = () => [];
+    service.copy(cb);
+    service.cut(cb);
+    service.duplicate(cb);
+    expect(clipboard.copy).not.toHaveBeenCalled();
+    expect(clipboard.cutObjects).not.toHaveBeenCalled();
+    expect(clipboard.duplicate).not.toHaveBeenCalled();
+  });
+
+  it('sendToLayer moves every selected object in one edit', () => {
     service.sendToLayer('L2', cb);
-    expect(canvasService.moveObjectToLayer).toHaveBeenCalledWith('obj1', 'L2');
+    expect(canvasService.updateObjects).toHaveBeenCalledWith([
+      { id: 'obj1', updates: { layerId: 'L2' } },
+      { id: 'obj2', updates: { layerId: 'L2' } },
+    ]);
   });
 });

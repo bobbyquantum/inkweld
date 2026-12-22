@@ -103,7 +103,7 @@ describe('CanvasFrameDialogComponent', () => {
       expect('y' in result!).toBe(false);
     });
 
-    it('should clamp sizes below the minimum to the data fallback', () => {
+    it('does not accept a size below the minimum', () => {
       component.model.set({
         name: 'Tiny',
         width: '4',
@@ -112,14 +112,13 @@ describe('CanvasFrameDialogComponent', () => {
         y: '0',
       });
       component.onConfirm();
-      expect(mockDialogRef.close).toHaveBeenCalledWith({
-        name: 'Tiny',
-        width: 800,
-        height: 600,
-      });
+      expect(mockDialogRef.close).not.toHaveBeenCalled();
+      expect(component.form.width().errors()[0]?.message).toBe(
+        'Must be at least 16'
+      );
     });
 
-    it('should fall back to data.width for a non-numeric width', () => {
+    it('does not accept a size that is not a number', () => {
       component.model.set({
         name: 'Frame',
         width: 'abc',
@@ -128,11 +127,7 @@ describe('CanvasFrameDialogComponent', () => {
         y: '0',
       });
       component.onConfirm();
-      expect(mockDialogRef.close).toHaveBeenCalledWith({
-        name: 'Frame',
-        width: 800,
-        height: 300,
-      });
+      expect(mockDialogRef.close).not.toHaveBeenCalled();
     });
 
     it('should not close on confirm when the name is empty', () => {

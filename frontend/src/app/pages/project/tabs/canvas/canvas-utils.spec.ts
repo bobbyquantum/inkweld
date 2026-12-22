@@ -105,7 +105,9 @@ describe('getObjectIcon', () => {
 // ─────────────────────────────────────────────────────────────────────────
 
 describe('getObjectLabel', () => {
-  it('should return "Image" for image objects', () => {
+  const translate = (key: string) => key.split('.').at(-1)!;
+
+  it('should name image objects', () => {
     const obj: CanvasImage = {
       ...baseObj,
       type: 'image',
@@ -113,7 +115,7 @@ describe('getObjectLabel', () => {
       width: 100,
       height: 100,
     };
-    expect(getObjectLabel(obj)).toBe('Image');
+    expect(getObjectLabel(obj, translate)).toBe('image');
   });
 
   it('should return text content for text objects', () => {
@@ -128,7 +130,7 @@ describe('getObjectLabel', () => {
       width: 200,
       align: 'left',
     };
-    expect(getObjectLabel(obj)).toBe('Hello World');
+    expect(getObjectLabel(obj, translate)).toBe('Hello World');
   });
 
   it('should truncate long text to 30 characters', () => {
@@ -143,10 +145,12 @@ describe('getObjectLabel', () => {
       width: 200,
       align: 'left',
     };
-    expect(getObjectLabel(obj)).toBe('This is a very long text that ');
+    expect(getObjectLabel(obj, translate)).toBe(
+      'This is a very long text that '
+    );
   });
 
-  it('should fall back to "Text" for empty text objects', () => {
+  it('should fall back to the type name for empty text objects', () => {
     const obj: CanvasText = {
       ...baseObj,
       type: 'text',
@@ -158,10 +162,10 @@ describe('getObjectLabel', () => {
       width: 200,
       align: 'left',
     };
-    expect(getObjectLabel(obj)).toBe('Text');
+    expect(getObjectLabel(obj, translate)).toBe('text');
   });
 
-  it('should return point count for path objects', () => {
+  it('should call paths drawings', () => {
     const obj: CanvasPath = {
       ...baseObj,
       type: 'path',
@@ -171,7 +175,7 @@ describe('getObjectLabel', () => {
       closed: false,
       tension: 0,
     };
-    expect(getObjectLabel(obj)).toBe('Path (3 pts)');
+    expect(getObjectLabel(obj, translate)).toBe('drawing');
   });
 
   it('should return shape type for shape objects', () => {
@@ -185,7 +189,7 @@ describe('getObjectLabel', () => {
       stroke: '#000',
       strokeWidth: 1,
     };
-    expect(getObjectLabel(obj)).toBe('ellipse');
+    expect(getObjectLabel(obj, translate)).toBe('ellipse');
   });
 
   it('should return pin label for pin objects', () => {
@@ -196,10 +200,10 @@ describe('getObjectLabel', () => {
       icon: 'place',
       color: '#f00',
     };
-    expect(getObjectLabel(obj)).toBe('My Location');
+    expect(getObjectLabel(obj, translate)).toBe('My Location');
   });
 
-  it('should fallback to "Pin" for empty pin labels', () => {
+  it('should fall back to the type name for empty pin labels', () => {
     const obj: CanvasPin = {
       ...baseObj,
       type: 'pin',
@@ -207,10 +211,10 @@ describe('getObjectLabel', () => {
       icon: 'place',
       color: '#f00',
     };
-    expect(getObjectLabel(obj)).toBe('Pin');
+    expect(getObjectLabel(obj, translate)).toBe('pin');
   });
 
-  it('should fallback to "Pin" for whitespace-only pin labels', () => {
+  it('should fall back to the type name for whitespace-only pin labels', () => {
     const obj: CanvasPin = {
       ...baseObj,
       type: 'pin',
@@ -218,7 +222,7 @@ describe('getObjectLabel', () => {
       icon: 'place',
       color: '#f00',
     };
-    expect(getObjectLabel(obj)).toBe('Pin');
+    expect(getObjectLabel(obj, translate)).toBe('pin');
   });
 });
 

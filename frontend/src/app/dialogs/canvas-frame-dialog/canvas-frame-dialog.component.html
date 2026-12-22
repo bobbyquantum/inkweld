@@ -24,6 +24,9 @@
         [attr.aria-label]="'canvas.frames.widthLabel' | transloco"
         [formField]="form.width"
         data-testid="frame-custom-width" />
+      @if (form.width().touched() && form.width().invalid()) {
+        <mat-error>{{ form.width().errors()[0]?.message }}</mat-error>
+      }
     </mat-form-field>
     <mat-form-field appearance="outline">
       <mat-label>{{ 'canvas.frames.heightLabel' | transloco }}</mat-label>
@@ -34,6 +37,9 @@
         [attr.aria-label]="'canvas.frames.heightLabel' | transloco"
         [formField]="form.height"
         data-testid="frame-custom-height" />
+      @if (form.height().touched() && form.height().invalid()) {
+        <mat-error>{{ form.height().errors()[0]?.message }}</mat-error>
+      }
     </mat-form-field>
   </div>
 

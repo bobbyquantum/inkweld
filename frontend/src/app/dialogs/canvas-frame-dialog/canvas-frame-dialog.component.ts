@@ -4,7 +4,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { form, FormField, required } from '@angular/forms/signals';
+import { form, FormField, required, validate } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import {
   MAT_DIALOG_DATA,
@@ -89,6 +89,18 @@ export class CanvasFrameDialogComponent {
     required(schemaPath.name, {
       message: this.transloco.translate('canvas.frames.nameRequired'),
     });
+    for (const field of [schemaPath.width, schemaPath.height]) {
+      validate(field, ({ value }) =>
+        Number.parseFloat(value()) >= MIN_FRAME_SIZE
+          ? undefined
+          : {
+              kind: 'minSize',
+              message: this.transloco.translate('canvas.frames.sizeTooSmall', {
+                min: MIN_FRAME_SIZE,
+              }),
+            }
+      );
+    }
   });
 
   onCancel(): void {
@@ -99,12 +111,6 @@ export class CanvasFrameDialogComponent {
     if (this.form().invalid()) return;
     const value = this.model();
 
-    const size = (raw: string, fallback: number) => {
-      const parsed = Number.parseFloat(raw);
-      return Number.isFinite(parsed) && parsed >= MIN_FRAME_SIZE
-        ? Math.round(parsed)
-        : fallback;
-    };
     const coord = (raw: string, fallback: number) => {
       const parsed = Number.parseFloat(raw);
       return Number.isFinite(parsed) ? Math.round(parsed) : fallback;
@@ -112,8 +118,8 @@ export class CanvasFrameDialogComponent {
 
     const result: CanvasFrameDialogResult = {
       name: value.name.trim(),
-      width: size(value.width, this.data.width),
-      height: size(value.height, this.data.height),
+      width: Math.round(Number.parseFloat(value.width)),
+      height: Math.round(Number.parseFloat(value.height)),
     };
     if (this.showPosition) {
       result.x = coord(value.x, this.data.x ?? 0);

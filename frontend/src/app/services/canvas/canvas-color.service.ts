@@ -3,7 +3,9 @@ import { MatDialog } from '@angular/material/dialog';
 import {
   CanvasColorDialogComponent,
   type CanvasColorDialogData,
+  type CanvasColorDialogResult,
 } from '@dialogs/canvas-color-dialog/canvas-color-dialog.component';
+import { TranslocoService } from '@jsverse/transloco';
 import { type CanvasObject, supportsGradientFill } from '@models/canvas.model';
 import { CanvasService } from '@services/canvas/canvas.service';
 import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
@@ -11,7 +13,8 @@ import Konva from 'konva';
 
 import { isGradientFill } from '../../pages/project/tabs/canvas/canvas-utils';
 
-type ColorResult = { fill?: string; stroke?: string };
+/** Colours to set; a null fill removes the fill. */
+type ColorResult = CanvasColorDialogResult;
 
 /**
  * Owns the "edit colours" flow for the currently-selected canvas object:
@@ -24,6 +27,7 @@ export class CanvasColorService {
   private readonly dialog = inject(MatDialog);
   private readonly canvasService = inject(CanvasService);
   private readonly canvasRenderer = inject(CanvasRendererService);
+  private readonly transloco = inject(TranslocoService);
 
   /** Open the colour dialog for `objectId` and apply the result. No-op when
    *  the object cannot be found or has no editable colours (e.g. images). */
@@ -77,12 +81,14 @@ export class CanvasColorService {
     }
 
     return {
-      title: 'Edit Colors',
+      title: this.transloco.translate('canvas.colorDialog.title'),
       showFill,
       showStroke,
       fill,
       stroke,
       allowGradientFill: supportsGradientFill(obj),
+      allowNoFill:
+        obj.type === 'shape' || (obj.type === 'path' && !!obj.closed),
     };
   }
 
@@ -101,7 +107,7 @@ export class CanvasColorService {
     // Only closed shapes can render a gradient; anything else would hand
     // Konva an invalid fillStyle and persist the bad value.
     if (
-      result.fill !== undefined &&
+      result.fill &&
       isGradientFill(result.fill) &&
       !supportsGradientFill(obj)
     ) {
@@ -111,7 +117,7 @@ export class CanvasColorService {
 
     if (obj.type === 'pin' || obj.type === 'text') {
       const fill = result.fill;
-      if (fill === undefined) return;
+      if (!fill) return;
       this.applyColorUpdate(objectId, obj.type, { fill });
       return;
     }
@@ -129,10 +135,13 @@ export class CanvasColorService {
     if (type === 'pin') {
       if (result.fill) updates['color'] = result.fill;
     } else {
-      if (result.fill !== undefined) updates['fill'] = result.fill;
+      if (result.fill !== undefined) {
+        updates['fill'] = result.fill ?? undefined;
+      }
       if (result.stroke !== undefined) updates['stroke'] = result.stroke;
     }
 
+    if (Object.keys(updates).length === 0) return;
     this.canvasService.updateObject(objectId, updates);
     this.applyToKonvaNode(objectId, type, result);
   }
@@ -172,7 +181,13 @@ export class CanvasColorService {
       return;
     }
     if (result.stroke) node.stroke(result.stroke);
-    if (result.fill) node.fill(result.fill);
+    this.applyFill(node, result.fill);
+  }
+
+  /** Set a node's fill, or remove it when null. */
+  private applyFill(node: Konva.Shape, fill: string | null | undefined): void {
+    if (fill) node.fill(fill);
+    else if (fill === null) node.setAttr('fill', undefined);
   }
 
   /** Pressure ink stores its colour as the fill of an outline, not a stroke. */
@@ -191,15 +206,18 @@ export class CanvasColorService {
     return undefined;
   }
 
-  private applyPinColor(node: Konva.Group, fill: string | undefined): void {
+  private applyPinColor(
+    node: Konva.Group,
+    fill: string | null | undefined
+  ): void {
     if (!fill) return;
     const marker = node.findOne('Circle');
     if (marker) (marker as Konva.Circle).fill(fill);
   }
 
   private applyShapeColors(node: Konva.Node, result: ColorResult): void {
-    if (result.fill && 'fill' in node) {
-      (node as Konva.Shape).fill(result.fill);
+    if ('fill' in node) {
+      this.applyFill(node as Konva.Shape, result.fill);
     }
     if (result.stroke && 'stroke' in node) {
       (node as Konva.Shape).stroke(result.stroke);

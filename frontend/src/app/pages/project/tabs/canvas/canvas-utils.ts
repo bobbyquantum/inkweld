@@ -24,20 +24,27 @@ export function getObjectIcon(obj: CanvasObject): string {
 }
 
 /** Get a display label for an unnamed canvas object */
-export function getObjectLabel(obj: CanvasObject): string {
+export function getObjectLabel(
+  obj: CanvasObject,
+  translate: (key: string) => string
+): string {
   switch (obj.type) {
     case 'image':
-      return isBackgroundImage(obj) ? 'Background' : 'Image';
+      return translate(
+        isBackgroundImage(obj)
+          ? 'canvas.objectNames.background'
+          : 'canvas.objectNames.image'
+      );
     case 'text':
-      return obj.text.substring(0, 30) || 'Text';
+      return obj.text.substring(0, 30) || translate('canvas.objectNames.text');
     case 'path':
-      return `Path (${Math.floor(obj.points.length / 2)} pts)`;
+      return translate('canvas.objectNames.drawing');
     case 'shape':
-      return obj.shapeType;
+      return translate(`canvas.objectNames.${obj.shapeType}`);
     case 'pin':
-      return obj.label.trim() || 'Pin';
+      return obj.label.trim() || translate('canvas.objectNames.pin');
     default:
-      return 'Object';
+      return translate('canvas.objectNames.object');
   }
 }
 

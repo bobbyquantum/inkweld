@@ -184,6 +184,38 @@ describe('CanvasColorService', () => {
       expect(batchDraw).toHaveBeenCalled();
     });
 
+    it('removes the fill of a shape when asked to', () => {
+      const node = {
+        fill: vi.fn(),
+        setAttr: vi.fn(),
+        getLayer: () => ({ batchDraw: vi.fn() }),
+      };
+      mockRenderer.konvaLayers.set('l', { findOne: vi.fn(() => node) });
+      mockCanvasService.activeConfig.set({
+        objects: [{ id: 's', type: 'shape', fill: '#000', stroke: '#fff' }],
+      });
+      mockDialog.open.mockReturnValue({
+        afterClosed: () => of({ fill: null }),
+      });
+
+      service.openEditColorsDialog('s');
+
+      expect(mockDialog.open.mock.calls[0][1].data.allowNoFill).toBe(true);
+      expect(mockCanvasService.updateObject).toHaveBeenCalledWith('s', {
+        fill: undefined,
+      });
+      expect(node.setAttr).toHaveBeenCalledWith('fill', undefined);
+    });
+
+    it('makes no edit when no colour was changed', () => {
+      mockCanvasService.activeConfig.set({
+        objects: [{ id: 's', type: 'shape', stroke: '#fff' }],
+      });
+      mockDialog.open.mockReturnValue({ afterClosed: () => of({}) });
+      service.openEditColorsDialog('s');
+      expect(mockCanvasService.updateObject).not.toHaveBeenCalled();
+    });
+
     it('persists pin colour under "color" key', () => {
       mockCanvasService.activeConfig.set({
         objects: [{ id: 'p', type: 'pin', color: '#E53935' }],

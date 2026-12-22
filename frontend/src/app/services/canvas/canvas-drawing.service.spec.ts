@@ -488,6 +488,16 @@ describe('CanvasDrawingService', () => {
   });
 
   describe('end() reports whether it committed', () => {
+    it('is true after dragging a selection rectangle', () => {
+      service.start('rectSelect', baseSettings, handlers);
+      pointer.set({ x: 60, y: 70 });
+      service.move('rectSelect', baseSettings, handlers);
+      expect(service.end('rectSelect', baseSettings, handlers)).toBe(true);
+
+      service.start('rectSelect', baseSettings, handlers);
+      expect(service.end('rectSelect', baseSettings, handlers)).toBe(false);
+    });
+
     it('is true after a shape drag big enough to keep', () => {
       const settings = { ...baseSettings, shapeType: 'ellipse' as const };
       service.start('shape', settings, handlers);
@@ -524,14 +534,16 @@ describe('CanvasDrawingService', () => {
       expect(service.end('line', baseSettings, handlers)).toBe(true);
     });
 
-    it('is false for an eraser sweep and a rect-select', () => {
+    it('is false for an eraser sweep', () => {
       service.start('eraser', baseSettings, handlers);
       expect(service.end('eraser', baseSettings, handlers)).toBe(false);
+    });
 
+    it('is true for a rect-select, which switches tools itself', () => {
       service.start('rectSelect', baseSettings, handlers);
       pointer.set({ x: 90, y: 90 });
       service.move('rectSelect', baseSettings, handlers);
-      expect(service.end('rectSelect', baseSettings, handlers)).toBe(false);
+      expect(service.end('rectSelect', baseSettings, handlers)).toBe(true);
     });
 
     it('is false when nothing was in progress', () => {

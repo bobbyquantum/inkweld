@@ -10,6 +10,19 @@
         [selectedColor]="selectedFill"
         [allowGradient]="data.allowGradientFill ?? false"
         (colorChange)="onFillChange($event)" />
+      @if (data.allowNoFill) {
+        <button
+          mat-button
+          type="button"
+          class="no-fill-button"
+          [class.selected]="!selectedFill"
+          [attr.aria-pressed]="!selectedFill"
+          data-testid="canvas-color-no-fill"
+          (click)="onNoFill()">
+          <mat-icon>format_color_reset</mat-icon>
+          {{ 'canvas.toolbar.fillOff' | transloco }}
+        </button>
+      }
     </div>
   }
   @if (data.showStroke) {

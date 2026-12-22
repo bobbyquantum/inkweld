@@ -954,13 +954,14 @@ describe('RelationshipChartService', () => {
     it('should return empty graph in curated mode with no element IDs', () => {
       const elements = [makeElement({ id: 'a', name: 'Alice' })];
 
+      // Orphans are shown, so nothing but the empty selection leaves it out
       const result = service.buildGraph(elements, [], [], {
         mode: 'curated',
         includedElementIds: [],
         relationshipTypeIds: [],
         schemaIds: [],
         elementTypes: [],
-        showOrphans: false,
+        showOrphans: true,
       });
 
       expect(result.nodes).toHaveLength(0);

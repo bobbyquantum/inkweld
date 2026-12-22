@@ -567,6 +567,17 @@ export class CanvasService {
     });
   }
 
+  /** Add several canvas objects as one undo step. */
+  addObjects(objects: CanvasObject[]): void {
+    const config = this.activeConfigSignal();
+    if (!config || objects.length === 0) return;
+
+    this.saveConfig({
+      ...config,
+      objects: [...config.objects, ...objects],
+    });
+  }
+
   /** Remove a canvas object by ID */
   removeObject(objectId: string): void {
     this.removeObjects([objectId]);
@@ -678,11 +689,6 @@ export class CanvasService {
 
     if (!changed) return;
     this.saveConfig({ ...config, objects }, options);
-  }
-
-  /** Move an object to a different layer */
-  moveObjectToLayer(objectId: string, targetLayerId: string): void {
-    this.updateObject(objectId, { layerId: targetLayerId });
   }
 
   /**

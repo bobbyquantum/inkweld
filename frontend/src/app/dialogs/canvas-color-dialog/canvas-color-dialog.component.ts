@@ -22,10 +22,14 @@ export interface CanvasColorDialogData {
   stroke?: string;
   /** Whether the fill may be a gradient (closed shapes only) */
   allowGradientFill?: boolean;
+  /** Whether the fill may be removed altogether */
+  allowNoFill?: boolean;
 }
 
+/** What the user changed; a colour they left alone is absent. */
 export interface CanvasColorDialogResult {
-  fill?: string;
+  /** The new fill, or null to remove it */
+  fill?: string | null;
   stroke?: string;
 }
 
@@ -44,13 +48,19 @@ export interface CanvasColorDialogResult {
 })
 export class CanvasColorDialogComponent {
   protected readonly data = inject<CanvasColorDialogData>(MAT_DIALOG_DATA);
-  private readonly dialogRef = inject(MatDialogRef<CanvasColorDialogComponent>);
+  private readonly dialogRef = inject(
+    MatDialogRef<CanvasColorDialogComponent, CanvasColorDialogResult>
+  );
 
-  protected selectedFill = this.data.fill ?? '#FFFFFF';
-  protected selectedStroke = this.data.stroke ?? '#333333';
+  protected selectedFill = this.data.fill ?? '';
+  protected selectedStroke = this.data.stroke ?? '';
 
   onFillChange(color: string): void {
     this.selectedFill = color;
+  }
+
+  onNoFill(): void {
+    this.selectedFill = '';
   }
 
   onStrokeChange(color: string): void {
@@ -63,8 +73,12 @@ export class CanvasColorDialogComponent {
 
   onConfirm(): void {
     const result: CanvasColorDialogResult = {};
-    if (this.data.showFill) result.fill = this.selectedFill;
-    if (this.data.showStroke) result.stroke = this.selectedStroke;
+    if (this.selectedFill !== (this.data.fill ?? '')) {
+      result.fill = this.selectedFill || null;
+    }
+    if (this.selectedStroke !== (this.data.stroke ?? '')) {
+      result.stroke = this.selectedStroke;
+    }
     this.dialogRef.close(result);
   }
 }

@@ -1,7 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { MatDialog } from '@angular/material/dialog';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
-import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -24,7 +23,8 @@ describe('CanvasLayerService', () => {
       getObjectsForLayer: vi.fn(() => []),
     };
     dialog = {
-      open: vi.fn(() => ({ afterClosed: () => of(undefined) })),
+      openRenameDialog: vi.fn().mockResolvedValue(null),
+      openConfirmationDialog: vi.fn().mockResolvedValue(false),
     };
     relationshipService = {
       removeRelationship: vi.fn(),
@@ -35,7 +35,7 @@ describe('CanvasLayerService', () => {
       providers: [
         CanvasLayerService,
         { provide: CanvasService, useValue: canvasService },
-        { provide: MatDialog, useValue: dialog },
+        { provide: DialogGatewayService, useValue: dialog },
         { provide: RelationshipService, useValue: relationshipService },
       ],
     });
@@ -125,7 +125,7 @@ describe('CanvasLayerService', () => {
         layers: [{ id: 'L1', name: 'My Layer' }],
       });
       const result = await service.renameLayer('L1');
-      expect(dialog.open).toHaveBeenCalled();
+      expect(dialog.openRenameDialog).toHaveBeenCalled();
       expect(result).toBeUndefined();
     });
 
@@ -133,7 +133,7 @@ describe('CanvasLayerService', () => {
       canvasService.activeConfig.mockReturnValue({
         layers: [{ id: 'L1', name: 'Old Name' }],
       });
-      dialog.open.mockReturnValue({ afterClosed: () => of('  New Name  ') });
+      dialog.openRenameDialog.mockResolvedValue('  New Name  ');
       const result = await service.renameLayer('L1');
       expect(canvasService.updateLayer).toHaveBeenCalledWith('L1', {
         name: 'New Name',
@@ -145,7 +145,7 @@ describe('CanvasLayerService', () => {
       canvasService.activeConfig.mockReturnValue({
         layers: [{ id: 'L1', name: 'Old Name' }],
       });
-      dialog.open.mockReturnValue({ afterClosed: () => of('   ') });
+      dialog.openRenameDialog.mockResolvedValue('   ');
       await service.renameLayer('L1');
       expect(canvasService.updateLayer).not.toHaveBeenCalled();
     });
@@ -154,7 +154,7 @@ describe('CanvasLayerService', () => {
       canvasService.activeConfig.mockReturnValue({ layers: [] });
       const result = await service.renameLayer('missing');
       expect(result).toBeUndefined();
-      expect(dialog.open).not.toHaveBeenCalled();
+      expect(dialog.openRenameDialog).not.toHaveBeenCalled();
     });
   });
 
@@ -280,7 +280,7 @@ describe('CanvasLayerService', () => {
 
   describe('deleteLayer', () => {
     it('removes the layer when user confirms', async () => {
-      dialog.open.mockReturnValue({ afterClosed: () => of(true) });
+      dialog.openConfirmationDialog.mockResolvedValue(true);
       const result = await service.deleteLayer('L1');
       expect(canvasService.removeLayer).toHaveBeenCalledWith('L1');
       expect(result).toBe(true);
@@ -290,21 +290,14 @@ describe('CanvasLayerService', () => {
       // Pins survive layer deletion, and linked-artwork relationship cleanup
       // is centralized in CanvasService.removeLayer - the layer service must
       // not remove relationships itself.
-      dialog.open.mockReturnValue({ afterClosed: () => of(true) });
+      dialog.openConfirmationDialog.mockResolvedValue(true);
       await service.deleteLayer('L1');
       expect(canvasService.removeLayer).toHaveBeenCalledWith('L1');
       expect(relationshipService.removeRelationship).not.toHaveBeenCalled();
     });
 
     it('does not remove layer when user cancels', async () => {
-      dialog.open.mockReturnValue({ afterClosed: () => of(false) });
-      const result = await service.deleteLayer('L1');
-      expect(canvasService.removeLayer).not.toHaveBeenCalled();
-      expect(result).toBe(false);
-    });
-
-    it('does not remove layer when dialog returns undefined', async () => {
-      // default mock returns of(undefined)
+      dialog.openConfirmationDialog.mockResolvedValue(false);
       const result = await service.deleteLayer('L1');
       expect(canvasService.removeLayer).not.toHaveBeenCalled();
       expect(result).toBe(false);

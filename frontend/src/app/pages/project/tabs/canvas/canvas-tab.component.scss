@@ -1,17 +1,19 @@
 :host {
-  display: block;
+  display: flex;
+  flex-direction: column;
   height: var(--app-height-offset-50);
   overflow: hidden;
 
   @media (max-width: 759px) {
-    height: var(--app-height-offset-82);
+    height: var(--app-height-offset-48);
   }
 }
 
 .canvas-container {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
 }
 

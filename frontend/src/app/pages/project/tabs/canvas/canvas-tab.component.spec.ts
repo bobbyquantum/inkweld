@@ -75,7 +75,10 @@ class MockResizeObserver {
 describe('CanvasTabComponent', () => {
   let component: CanvasTabComponent;
   let fixture: ComponentFixture<CanvasTabComponent>;
-  let mockDialog: { open: ReturnType<typeof vi.fn> };
+  let mockDialog: {
+    open: ReturnType<typeof vi.fn>;
+    openDialogs: unknown[];
+  };
   let mockCanvasRenderer: any;
   const mediaSyncVersion = signal(0);
   const mockPresenceService = {
@@ -121,9 +124,9 @@ describe('CanvasTabComponent', () => {
     reorderObject: vi.fn(),
     getSortedLayers: vi.fn(() => defaultConfig.layers),
     addObject: vi.fn(),
+    addObjects: vi.fn(),
     removeObject: vi.fn(),
     updateObject: vi.fn(),
-    moveObjectToLayer: vi.fn(),
     getObjectsForLayer: vi.fn(() => []),
     updateObjectPositions: vi.fn(),
     createPin: vi.fn(() => ({
@@ -212,6 +215,9 @@ describe('CanvasTabComponent', () => {
         Promise.resolve(undefined)
     ),
     openConfirmationDialog: vi.fn(() => Promise.resolve(true)),
+    openRenameDialog: vi.fn((): Promise<string | null> =>
+      Promise.resolve(null)
+    ),
     openElementPickerDialog: vi.fn(
       (): Promise<{ elements: { id: string }[] } | undefined> =>
         Promise.resolve(undefined)
@@ -257,6 +263,7 @@ describe('CanvasTabComponent', () => {
       open: vi.fn(() => ({
         afterClosed: () => of(undefined),
       })),
+      openDialogs: [],
     };
 
     // Renderer stand-in. Konva cannot build a real stage under jsdom, so the
@@ -502,9 +509,9 @@ describe('CanvasTabComponent', () => {
     });
 
     it('should rename a layer using trimmed dialog input', async () => {
-      mockDialog.open.mockReturnValue({
-        afterClosed: () => of('  Renamed Layer  '),
-      } as MatDialogRef<unknown>);
+      mockDialogGateway.openRenameDialog.mockResolvedValueOnce(
+        '  Renamed Layer  '
+      );
 
       await component['onRenameLayer'](defaultConfig.layers[0].id);
 
@@ -515,9 +522,7 @@ describe('CanvasTabComponent', () => {
     });
 
     it('should ignore blank rename dialog results', async () => {
-      mockDialog.open.mockReturnValue({
-        afterClosed: () => of('   '),
-      } as MatDialogRef<unknown>);
+      mockDialogGateway.openRenameDialog.mockResolvedValueOnce('   ');
 
       await component['onRenameLayer'](defaultConfig.layers[0].id);
 
@@ -586,9 +591,7 @@ describe('CanvasTabComponent', () => {
     });
 
     it('should not delete layer when confirm is cancelled', async () => {
-      mockDialog.open.mockReturnValue({
-        afterClosed: () => of(undefined),
-      } as MatDialogRef<unknown>);
+      mockDialogGateway.openConfirmationDialog.mockResolvedValueOnce(false);
       await component['onDeleteLayer']('layer-1');
       expect(mockCanvasService.removeLayer).not.toHaveBeenCalled();
     });
@@ -910,7 +913,7 @@ describe('CanvasTabComponent', () => {
         tension: 0,
       };
 
-      expect(component['getObjectLabel'](obj)).toBe('Path (3 pts)');
+      expect(component['getObjectLabel'](obj)).toBe('Drawing');
     });
 
     it('should return pin label for pin objects', () => {
@@ -953,7 +956,7 @@ describe('CanvasTabComponent', () => {
         strokeWidth: 1,
       };
       const label = component['getObjectLabel'](obj);
-      expect(label).toBe('ellipse');
+      expect(label).toBe('Ellipse');
     });
   });
 
@@ -1148,7 +1151,7 @@ describe('CanvasTabComponent', () => {
       component['selectedObjectId'].set('shape-1');
       component['onCopy']();
       expect(component['clipboard']()).toBeTruthy();
-      expect(component['clipboard']()?.id).toBe('shape-1');
+      expect(component['clipboard']()?.[0].id).toBe('shape-1');
     });
 
     it('should not copy when nothing is selected', () => {
@@ -1161,7 +1164,7 @@ describe('CanvasTabComponent', () => {
       component['selectedObjectId'].set('shape-1');
       component['onCut']();
       expect(component['clipboard']()).toBeTruthy();
-      expect(mockCanvasService.removeObject).toHaveBeenCalledWith('shape-1');
+      expect(mockCanvasService.removeObjects).toHaveBeenCalledWith(['shape-1']);
       expect(component['selectedObjectId']()).toBeNull();
     });
 
@@ -1169,8 +1172,8 @@ describe('CanvasTabComponent', () => {
       component['selectedObjectId'].set('shape-1');
       component['onCopy']();
       component['onPaste']();
-      expect(mockCanvasService.addObject).toHaveBeenCalled();
-      const pastedObj = mockCanvasService.addObject.mock.calls[0][0];
+      expect(mockCanvasService.addObjects).toHaveBeenCalled();
+      const pastedObj = mockCanvasService.addObjects.mock.calls[0][0][0];
       expect(pastedObj.id).not.toBe('shape-1'); // new ID
       expect(pastedObj.type).toBe('shape');
     });
@@ -1178,7 +1181,7 @@ describe('CanvasTabComponent', () => {
     it('should not paste when clipboard is empty', () => {
       component['clipboard'].set(null);
       component['onPaste']();
-      expect(mockCanvasService.addObject).not.toHaveBeenCalled();
+      expect(mockCanvasService.addObjects).not.toHaveBeenCalled();
     });
 
     it('should clear clipboard after pasting a cut object', () => {
@@ -1196,14 +1199,63 @@ describe('CanvasTabComponent', () => {
       component['onPaste']();
 
       expect(component['activeLayerId']()).toBe(defaultConfig.layers[0].id);
-      expect(mockCanvasService.addObject).toHaveBeenCalled();
+      expect(mockCanvasService.addObjects).toHaveBeenCalled();
+    });
+
+    it('acts on everything a selection rectangle caught', () => {
+      const other = { ...testObj, id: 'shape-2', x: 200 };
+      mockCanvasService.activeConfig.set({
+        ...defaultConfig,
+        objects: [testObj, other],
+      });
+      component['activeTool'].set('rectSelect');
+      component['onRectSelected'](['shape-1', 'shape-2']);
+
+      // Ready to drag the group, and to act on all of it
+      expect(component['activeTool']()).toBe('select');
+      expect(component['selectedIds']()).toEqual(['shape-1', 'shape-2']);
+      expect(component['isObjectSelected']('shape-2')).toBe(true);
+
+      component['onCopy']();
+      expect(component['clipboard']()?.map(o => o.id)).toEqual([
+        'shape-1',
+        'shape-2',
+      ]);
+
+      component['onDuplicateObject']();
+      expect(mockCanvasService.addObjects.mock.calls[0][0]).toHaveLength(2);
+
+      component['onRectSelected'](['shape-1', 'shape-2']);
+      component['deleteSelectedObjects']();
+      expect(mockCanvasService.removeObjects).toHaveBeenCalledWith([
+        'shape-1',
+        'shape-2',
+      ]);
+      expect(component['selectedIds']()).toEqual([]);
+    });
+
+    it.each([
+      ['locked', { locked: true }, 'is locked'],
+      ['hidden', { visible: false }, 'is hidden'],
+    ])('says why nothing is added to a %s layer', (_, change, message) => {
+      component['selectedObjectId'].set('shape-1');
+      component['onCopy']();
+      mockCanvasService.activeConfig.set({
+        ...defaultConfig,
+        layers: [{ ...defaultConfig.layers[0], ...change }],
+      });
+      const snack = vi.spyOn(component['snackBar'], 'open');
+
+      component['onPaste']();
+
+      expect(mockCanvasService.addObjects).not.toHaveBeenCalled();
+      expect(snack.mock.calls[0][0]).toContain(message);
     });
 
     it('should duplicate selected object', () => {
       component['selectedObjectId'].set('shape-1');
       component['onDuplicateObject']();
-      expect(mockCanvasService.addObject).toHaveBeenCalled();
-      const dup = mockCanvasService.addObject.mock.calls[0][0];
+      const [dup] = mockCanvasService.addObjects.mock.calls[0][0];
       expect(dup.id).not.toBe('shape-1');
       expect(dup.x).toBe(70); // 50 + 20 offset
       expect(dup.y).toBe(70);
@@ -1212,7 +1264,7 @@ describe('CanvasTabComponent', () => {
     it('should delete from context menu', () => {
       component['selectedObjectId'].set('shape-1');
       component['onContextDelete']();
-      expect(mockCanvasService.removeObject).toHaveBeenCalledWith('shape-1');
+      expect(mockCanvasService.removeObjects).toHaveBeenCalledWith(['shape-1']);
     });
   });
 
@@ -1249,10 +1301,9 @@ describe('CanvasTabComponent', () => {
     it('should delegate send-to-layer to canvas service', () => {
       component['selectedObjectId'].set('obj-1');
       component['onSendToLayer']('target-layer');
-      expect(mockCanvasService.moveObjectToLayer).toHaveBeenCalledWith(
-        'obj-1',
-        'target-layer'
-      );
+      expect(mockCanvasService.updateObjects).toHaveBeenCalledWith([
+        { id: 'obj-1', updates: { layerId: 'target-layer' } },
+      ]);
     });
 
     it('should return empty string when no object is selected', () => {
@@ -1385,7 +1436,7 @@ describe('CanvasTabComponent', () => {
       revokeObjectURLSpy.mockRestore();
     });
 
-    it('should use default viewBox when no visible objects exist', () => {
+    it('should use default viewBox when no visible objects exist', async () => {
       const layerId = defaultConfig.layers[0].id;
       // Objects exist but none are visible → bounds stay at Infinity
       mockCanvasService.activeConfig.set({
@@ -1411,7 +1462,7 @@ describe('CanvasTabComponent', () => {
         ],
       });
 
-      component['exportAsSvg']();
+      await component['exportAsSvg']();
 
       expect(createObjectURLSpy).toHaveBeenCalled();
       const blob = createObjectURLSpy.mock.calls[0][0] as Blob;
@@ -1420,7 +1471,7 @@ describe('CanvasTabComponent', () => {
       expect(revokeObjectURLSpy).toHaveBeenCalled();
     });
 
-    it('should compute correct viewBox from visible objects', () => {
+    it('should compute correct viewBox from visible objects', async () => {
       const layerId = defaultConfig.layers[0].id;
       mockCanvasService.activeConfig.set({
         ...defaultConfig,
@@ -1445,7 +1496,7 @@ describe('CanvasTabComponent', () => {
         ],
       });
 
-      component['exportAsSvg']();
+      await component['exportAsSvg']();
 
       expect(createObjectURLSpy).toHaveBeenCalled();
       // vX = 50 - 20 = 30, vY = 100 - 20 = 80
@@ -1501,7 +1552,7 @@ describe('CanvasTabComponent', () => {
         ],
       });
 
-      component['exportAsSvg']();
+      await component['exportAsSvg']();
 
       expect(createObjectURLSpy).toHaveBeenCalled();
       const blob = createObjectURLSpy.mock.calls[0][0] as Blob;
@@ -1624,7 +1675,7 @@ describe('CanvasTabComponent', () => {
     it('should strip relationshipId when copying a linked pin', () => {
       component['selectedObjectId'].set('pin-linked');
       component['onCopy']();
-      const clipContent = component['clipboard']();
+      const clipContent = component['clipboard']()?.[0];
       expect(clipContent).toBeTruthy();
       expect(clipContent!.type).toBe('pin');
       expect((clipContent as CanvasPin).relationshipId).toBeUndefined();
@@ -1635,8 +1686,10 @@ describe('CanvasTabComponent', () => {
       // (mocked here); the component/clipboard paths only remove the object.
       component['selectedObjectId'].set('pin-linked');
       component['onCut']();
-      expect(mockCanvasService.removeObject).toHaveBeenCalledWith('pin-linked');
-      const clipContent = component['clipboard']();
+      expect(mockCanvasService.removeObjects).toHaveBeenCalledWith([
+        'pin-linked',
+      ]);
+      const clipContent = component['clipboard']()?.[0];
       expect((clipContent as CanvasPin).relationshipId).toBeUndefined();
     });
 
@@ -1649,15 +1702,17 @@ describe('CanvasTabComponent', () => {
       // Paste it
       component['onPaste']();
       expect(mockRelationshipService.addRelationship).toHaveBeenCalled();
-      const pastedObj = mockCanvasService.addObject.mock.calls[0][0];
+      const pastedObj = mockCanvasService.addObjects.mock.calls[0][0][0];
       expect(pastedObj.type).toBe('pin');
       expect(pastedObj.relationshipId).toBe('relationship-1');
     });
 
-    it('should delete a linked pin via context menu through removeObject', () => {
+    it('should delete a linked pin via context menu', () => {
       component['selectedObjectId'].set('pin-linked');
       component['onContextDelete']();
-      expect(mockCanvasService.removeObject).toHaveBeenCalledWith('pin-linked');
+      expect(mockCanvasService.removeObjects).toHaveBeenCalledWith([
+        'pin-linked',
+      ]);
     });
 
     it('should delete a linked pin via sidebar through removeObject', () => {
@@ -3004,7 +3059,7 @@ describe('CanvasTabComponent', () => {
       expect(png).toHaveBeenCalledWith(frame, 1);
       component['onExportFramePng'](frame, 2);
       expect(png).toHaveBeenCalledWith(frame, 2);
-      component['onExportFrameSvg'](frame);
+      void component['onExportFrameSvg'](frame);
       expect(svg).toHaveBeenCalledWith(frame);
     });
 

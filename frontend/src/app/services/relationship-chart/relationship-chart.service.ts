@@ -468,8 +468,8 @@ export class RelationshipChartService {
       return false;
     }
 
-    if (this.hasCuratedSelection(filters)) {
-      return new Set(filters.includedElementIds).has(element.id);
+    if (filters.mode === 'curated') {
+      return filters.includedElementIds.includes(element.id);
     }
 
     if (
@@ -493,10 +493,6 @@ export class RelationshipChartService {
       element.type === ElementType.Canvas ||
       element.type === ElementType.Timeline
     );
-  }
-
-  private hasCuratedSelection(filters: ChartFilters): boolean {
-    return filters.mode === 'curated' && !!filters.includedElementIds?.length;
   }
 
   private matchesSchemaFilter(element: Element, schemaIds: string[]): boolean {
