@@ -186,15 +186,18 @@
               mat-menu-item
               routerLink="/messages"
               data-testid="messages-menu-link">
-              <mat-icon
-                [matBadge]="unreadCount()"
-                [matBadgeHidden]="unreadCount() === 0"
-                matBadgeColor="warn"
-                matBadgeSize="small"
-                [attr.aria-label]="'unread' | transloco"
-                [attr.aria-hidden]="unreadCount() === 0">
-                mail
-              </mat-icon>
+              @if (unreadCount() > 0) {
+                <mat-icon
+                  [matBadge]="unreadCount()"
+                  matBadgeColor="warn"
+                  matBadgeSize="small"
+                  aria-hidden="false"
+                  [attr.aria-label]="'unread' | transloco">
+                  mail
+                </mat-icon>
+              } @else {
+                <mat-icon>mail</mat-icon>
+              }
               <span>{{ 'messages.title' | transloco }}</span>
             </button>
           }

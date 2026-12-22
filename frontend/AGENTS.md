@@ -269,9 +269,8 @@ there and the key to the right JSON file. Unmapped errors fall back to
 | `UserServiceError` | `LOGIN_FAILED`        | `login.errors.loginFailed`        |
 | `UserServiceError` | `ACCOUNT_PENDING`     | Redirect to `/approval-pending`   |
 
-**Sign-in callback codes**: OIDC sign-in failures and GitHub's `email_in_use`
-arrive on `/oauth/callback` as `?error=<code>` (GitHub's other failures still
-redirect to `/?error=…`). `ERROR_MESSAGE_KEYS` in `OAuthCallbackComponent`
+**Sign-in callback codes**: OIDC and GitHub sign-in failures arrive on
+`/oauth/callback` as `?error=<code>`. `ERROR_MESSAGE_KEYS` in `OAuthCallbackComponent`
 maps the codes that have their own message (`email_in_use` →
 `auth.oauthCallback.emailInUse`); add new ones there. Any other code shows
 `errors.unknown`.

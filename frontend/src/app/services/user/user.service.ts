@@ -602,11 +602,12 @@ export class UserService {
     // Note: File upload still uses HttpClient as generated client may not handle FormData properly
     const formData = new FormData();
     formData.append('avatar', file);
-    this.avatarRequests.clear();
     const url = `${this.userAPI.configuration.basePath}/api/v1/users/avatar`;
-    return this.http.post(url, formData, {
-      withCredentials: true,
-    });
+    return this.http
+      .post(url, formData, {
+        withCredentials: true,
+      })
+      .pipe(tap(() => this.avatarRequests.clear()));
   }
 
   deleteAvatar(): Observable<unknown> {

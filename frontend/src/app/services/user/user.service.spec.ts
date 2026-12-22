@@ -749,6 +749,21 @@ describe('UserService', () => {
       expect(userServiceMock.getUserAvatar).toHaveBeenCalledTimes(2);
     });
 
+    it('forgets a missing picture asked for while the upload was under way', async () => {
+      userServiceMock.getUserAvatar.mockImplementation(missing);
+      const upload = firstValueFrom(
+        service.uploadAvatar(new File(['x'], 'me.png'))
+      );
+      await ask('ana');
+      httpTestingController
+        .expectOne(request => request.url.endsWith('/users/avatar'))
+        .flush({});
+      await upload;
+
+      await ask('ana');
+      expect(userServiceMock.getUserAvatar).toHaveBeenCalledTimes(2);
+    });
+
     it('asks again after a failure that says nothing about the picture', async () => {
       userServiceMock.getUserAvatar.mockImplementation(() =>
         throwError(() => new HttpErrorResponse({ status: 503 }))
