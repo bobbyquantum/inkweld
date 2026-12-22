@@ -1,10 +1,12 @@
 <div class="authorized-apps-container" data-testid="authorized-apps-settings">
-  <h3 class="section-title">
-    {{ 'settings.authorizedAppsTab.title' | transloco }}
-  </h3>
-  <p class="section-description">
-    {{ 'settings.authorizedAppsTab.description' | transloco }}
-  </p>
+  @if (showHeading()) {
+    <h3 class="section-title">
+      {{ 'settings.authorizedAppsTab.title' | transloco }}
+    </h3>
+    <p class="section-description">
+      {{ 'settings.authorizedAppsTab.description' | transloco }}
+    </p>
+  }
 
   @if (isLoading()) {
     <div class="loading-container" data-testid="authorized-apps-loading">
@@ -46,12 +48,16 @@
                       | transloco: { date: formatDate(session.createdAt) }
                   }}
                   ·
-                  {{ session.projectCount }}
-                  {{
-                    session.projectCount === 1
-                      ? ('settings.authorizedAppsTab.project' | transloco)
-                      : ('settings.authorizedAppsTab.projects' | transloco)
-                  }}
+                  @if (session.accessAllProjects) {
+                    {{ 'settings.authorizedAppsTab.allProjects' | transloco }}
+                  } @else {
+                    {{ session.projectCount }}
+                    {{
+                      session.projectCount === 1
+                        ? ('settings.authorizedAppsTab.project' | transloco)
+                        : ('settings.authorizedAppsTab.projects' | transloco)
+                    }}
+                  }
                 </span>
               </div>
             </button>
@@ -144,7 +150,7 @@
                       data-testid="authorized-app-add-role-select">
                       @for (role of addRoles; track role) {
                         <mat-option [value]="role">
-                          {{ role | titlecase }}
+                          {{ roleLabels[role] | transloco }}
                         </mat-option>
                       }
                     </mat-select>

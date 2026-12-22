@@ -13,7 +13,10 @@
           <span class="default-role-label">{{
             'settings.authorizedAppsTab.defaultRoleLabel' | transloco
           }}</span>
-          <mat-form-field appearance="outline" class="role-select">
+          <mat-form-field
+            appearance="outline"
+            subscriptSizing="dynamic"
+            class="role-select">
             <mat-select
               [value]="defaultRole()"
               [disabled]="readonly() || allProjectsDisabled()"
@@ -64,7 +67,10 @@
         }
       </div>
       <div class="grant-actions">
-        <mat-form-field appearance="outline" class="role-select">
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="role-select">
           <mat-select
             [value]="grant.role"
             [disabled]="readonly()"
@@ -99,7 +105,7 @@
     </div>
   } @empty {
     <p class="no-grants">
-      {{ 'settings.authorizedAppsTab.noGrants' | transloco }}
+      {{ emptyKey() | transloco }}
     </p>
   }
 </div>

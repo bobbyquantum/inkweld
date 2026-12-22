@@ -66,9 +66,9 @@
               <mat-icon class="passkey-icon">fingerprint</mat-icon>
               <div class="passkey-meta">
                 <div class="passkey-name">
-                  {{
+                  <span class="passkey-label">{{
                     passkey.name || ('auth.passkeys.unnamedPasskey' | transloco)
-                  }}
+                  }}</span>
                   @if (passkey.backedUp) {
                     <mat-icon
                       class="badge-icon"
@@ -79,9 +79,16 @@
                   }
                 </div>
                 <div class="passkey-sub">
-                  Added {{ formatDate(passkey.createdAt) }}
+                  {{
+                    'auth.passkeys.addedPrefix'
+                      | transloco: { date: formatDate(passkey.createdAt) }
+                  }}
                   @if (passkey.lastUsedAt) {
-                    · Last used {{ formatDate(passkey.lastUsedAt) }}
+                    ·
+                    {{
+                      'auth.passkeys.lastUsedPrefix'
+                        | transloco: { date: formatDate(passkey.lastUsedAt) }
+                    }}
                   }
                 </div>
               </div>

@@ -174,6 +174,10 @@ describe('UserSettingsDialogComponent', () => {
     expect(component.previousCategory).toBe('account');
   });
 
+  it('should not slide in the first panel', () => {
+    expect(component.getEnterAnimationClass()).toBe('no-slide');
+  });
+
   it('should return correct animation classes when moving from account to project', () => {
     component.selectCategory('project');
     expect(component.getEnterAnimationClass()).toBe('slide-from-bottom');

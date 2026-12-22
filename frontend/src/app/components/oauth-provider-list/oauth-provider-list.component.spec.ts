@@ -52,6 +52,14 @@ describe('OAuthProviderListComponent', () => {
     expect(component).toBeTruthy();
   });
 
+  it('only says "or" when there is another way to sign in above it', () => {
+    expect(component.headingKey()).toBe('auth.oauth.signInWith');
+    component.onlyMethod = true;
+    expect(component.headingKey()).toBe('auth.oauth.signInWithOnly');
+    component.isRegisterContext = true;
+    expect(component.headingKey()).toBe('auth.oauth.registerWithOnly');
+  });
+
   describe('UI and text behavior', () => {
     beforeEach(() => {
       // Set up default mock behavior for UI tests

@@ -5,8 +5,8 @@
   padding: 0 24px 0 0;
 }
 h2 {
+  --mat-dialog-headline-padding: 16px 24px;
   font-weight: 400;
-  padding-left: 24px;
 }
 .close-button {
   margin-right: -12px;
@@ -107,28 +107,30 @@ h2 {
   width: 100%;
 }
 
-// Directional slide animations for tab transitions
-.slide-from-bottom {
+// Directional slide animations for tab transitions. While a panel slides it
+// lies over the other one, inside the content's 16px padding.
+.slide-from-bottom,
+.slide-from-top,
+.slide-to-top,
+.slide-to-bottom {
   position: absolute;
-  width: 100%;
+  left: 16px;
+  width: calc(100% - 32px);
+}
+
+.slide-from-bottom {
   animation: slideFromBottom 300ms ease-out;
 }
 
 .slide-from-top {
-  position: absolute;
-  width: 100%;
   animation: slideFromTop 300ms ease-out;
 }
 
 .slide-to-top {
-  position: absolute;
-  width: 100%;
   animation: slideToTop 300ms ease-out forwards;
 }
 
 .slide-to-bottom {
-  position: absolute;
-  width: 100%;
   animation: slideToBottom 300ms ease-out forwards;
 }
 

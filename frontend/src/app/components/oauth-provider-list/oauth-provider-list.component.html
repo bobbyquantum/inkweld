@@ -1,13 +1,7 @@
 @if (isLoadingProviders() || hasAnyProviderEnabled()) {
   <div class="oauth-container">
     @if (shouldShowText()) {
-      <h3 class="mat-subtitle-1">
-        {{
-          isRegisterContext
-            ? ('auth.oauth.registerWith' | transloco)
-            : ('auth.oauth.signInWith' | transloco)
-        }}
-      </h3>
+      <h3 class="mat-subtitle-1">{{ headingKey() | transloco }}</h3>
     }
 
     @if (isLoadingProviders()) {

@@ -121,6 +121,8 @@ export class UserSettingsDialogComponent implements OnInit, OnDestroy {
   }
 
   getEnterAnimationClass() {
+    // The first panel appears with the dialog, so it does not slide in.
+    if (this.selectedCategory === this.previousCategory) return 'no-slide';
     const currentIndex = CATEGORIES.indexOf(this.selectedCategory);
     const previousIndex = CATEGORIES.indexOf(this.previousCategory);
     return currentIndex > previousIndex
