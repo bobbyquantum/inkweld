@@ -456,7 +456,7 @@ describe('TimelineTabComponent', () => {
       await render();
       await click('timeline-era-header-chip-old');
       expect(query('timeline-item-card')).toBeTruthy();
-      await click('timeline-lanes');
+      await drag(get('timeline-lanes'), 400, 400);
       expect(query('timeline-item-card')).toBeNull();
     });
 
@@ -969,12 +969,13 @@ describe('TimelineTabComponent', () => {
 
     it('colours a track', async () => {
       await render();
-      await click('timeline-track-menu-a');
-      await clickMenu('timeline-track-color');
-      await clickMenu('timeline-color-6');
-      expect(service.activeConfig()?.tracks[0].color).toContain(
-        '--timeline-color-6'
-      );
+      dialogResult = undefined;
+      await menu('a', 'timeline-track-color');
+      const before = service.activeConfig()?.tracks[0].color;
+      expect(before).toContain('--timeline-color-1');
+      dialogResult = '#123456';
+      await menu('a', 'timeline-track-color');
+      expect(service.activeConfig()?.tracks[0].color).toBe('#123456');
     });
 
     it('asks before deleting a track with events', async () => {

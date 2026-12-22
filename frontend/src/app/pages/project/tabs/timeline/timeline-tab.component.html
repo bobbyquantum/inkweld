@@ -359,7 +359,7 @@
                   </button>
                   <button
                     mat-menu-item
-                    [matMenuTriggerFor]="colorMenu"
+                    (click)="onTrackColor(row.track)"
                     data-testid="timeline-track-color">
                     <mat-icon>palette</mat-icon>
                     {{ 'color' | transloco }}
@@ -403,16 +403,6 @@
                     {{ 'delete' | transloco }}
                   </button>
                 </mat-menu>
-                <mat-menu #colorMenu="matMenu">
-                  <!-- Clicks and typing in the picker must not close or
-                       steer the menu around it. -->
-                  <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
-                  <div class="menu-colors" (click)="$event.stopPropagation()">
-                    <app-timeline-color-picker
-                      [value]="row.track.color"
-                      (valueChange)="onTrackColor(row.track, $event)" />
-                  </div>
-                </mat-menu>
               }
             </div>
           }
@@ -430,13 +420,11 @@
 
         <!-- Pointer shortcuts on the empty background; the toolbar and track
              menus do the same from the keyboard. -->
-        <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
         <div
           class="lanes"
           #lanes
           [style.min-height.px]="lanesHeight() + addTrackHeight"
           (pointerdown)="onPointerDown($event)"
-          (click)="onBackgroundClick()"
           (dblclick)="onDoubleClick($event)"
           data-testid="timeline-lanes">
           @for (view of eraViews(); track view.era.id) {

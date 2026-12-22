@@ -23,7 +23,6 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DocumentBreadcrumbsComponent } from '@components/document-breadcrumbs/document-breadcrumbs.component';
 import { TabPresenceIndicatorComponent } from '@components/tab-presence-indicator/tab-presence-indicator.component';
-import { TimelineColorPickerComponent } from '@components/timeline-color-picker/timeline-color-picker.component';
 import { TimelineAutoBuildDialogComponent } from '@dialogs/timeline-auto-build-dialog/timeline-auto-build-dialog.component';
 import {
   type AutoBuildDialogData,
@@ -39,6 +38,10 @@ import {
   type TimelineEventDialogData,
   type TimelineEventDialogResult,
 } from '@dialogs/timeline-event-dialog/timeline-event-dialog.component';
+import {
+  TimelineTrackColorDialogComponent,
+  type TimelineTrackColorDialogData,
+} from '@dialogs/timeline-track-color-dialog/timeline-track-color-dialog.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
@@ -199,7 +202,6 @@ interface Press {
     TranslocoModule,
     TabPresenceIndicatorComponent,
     DocumentBreadcrumbsComponent,
-    TimelineColorPickerComponent,
     TimelineEventListComponent,
     TimelineItemCardComponent,
     TimelineOverviewComponent,
@@ -1164,8 +1166,17 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     return value?.trim();
   }
 
-  protected onTrackColor(track: TimelineTrack, color: string): void {
-    this.timelineService.updateTrack(track.id, { color });
+  protected async onTrackColor(track: TimelineTrack): Promise<void> {
+    const ref = this.dialog.open<
+      TimelineTrackColorDialogComponent,
+      TimelineTrackColorDialogData,
+      string
+    >(TimelineTrackColorDialogComponent, {
+      data: { name: track.name, color: track.color },
+      width: '400px',
+    });
+    const color = await firstValueFrom(ref.afterClosed());
+    if (color) this.timelineService.updateTrack(track.id, { color });
   }
 
   protected onToggleTrack(track: TimelineTrack): void {
@@ -1383,6 +1394,9 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     this.touches.delete(event.pointerId);
     if (this.press?.pointerId !== event.pointerId) return;
     this.commitDrag();
+    // A click on the empty background; items handle their own.
+    const onItem = (event.target as Element).closest('button') !== null;
+    if (!this.press.moved && !onItem) this.deselect();
     this.endPress();
   }
 
@@ -1422,10 +1436,6 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
       start: { ...event.start, units: start.units },
       ...(event.end ? { end: { ...event.end, units: end.units } } : {}),
     });
-  }
-
-  protected onBackgroundClick(): void {
-    if (!this.press?.moved) this.deselect();
   }
 
   /** Double-click on a track adds an event there. */

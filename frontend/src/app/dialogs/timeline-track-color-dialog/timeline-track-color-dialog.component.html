@@ -1,0 +1,19 @@
+<h2 mat-dialog-title>
+  {{ 'timeline.track.colorTitle' | transloco: { name: data.name } }}
+</h2>
+<mat-dialog-content>
+  <app-timeline-color-picker
+    [value]="color()"
+    (valueChange)="color.set($event)" />
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button mat-dialog-close data-testid="track-color-cancel">
+    {{ 'cancel' | transloco }}
+  </button>
+  <button
+    mat-flat-button
+    [mat-dialog-close]="color()"
+    data-testid="track-color-save">
+    {{ 'save' | transloco }}
+  </button>
+</mat-dialog-actions>

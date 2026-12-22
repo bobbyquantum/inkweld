@@ -38,6 +38,7 @@
   "track": {
     "menu": "Options for {{name}}",
     "addEvent": "Add event here",
+    "colorTitle": "Color of {{name}}",
     "moveUp": "Move up",
     "moveDown": "Move down",
     "hide": "Hide track",
@@ -146,6 +147,7 @@
     "noUnits": "No units defined yet.",
     "noUnitsHint": "Add at least one unit to describe the calendar.",
     "unnamed": "(unnamed)",
+    "colorTitle": "Color of {{name}}",
     "moveUp": "Move up",
     "moveUpAria": "Move unit up",
     "moveDown": "Move down",
