@@ -82,6 +82,12 @@ methods, GitHub, email, AI and so on) there instead, and OIDC through the
 email links and the return from GitHub or OIDC sign-in depend on it.
 `APP_MODE`, `DEFAULT_SERVER_NAME`, `LOG_LEVEL` and `MCP_MAX_DYNAMIC_CLIENTS`
 can't be changed on Workers.
+
+Take care with settings you use to tighten security, because an ignored one
+leaves the looser default in place. Setting `OIDC_ONLY=true`,
+`PASSKEYS_ENABLED=false`, `MCP_ENABLED=false` or the `PASSWORD_*` rules in
+`[vars]` does nothing: set `OIDC_ONLY` through the admin API and the others in
+**Admin → Settings**, then check that they took effect.
 :::
 
 ---
