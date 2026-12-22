@@ -489,7 +489,7 @@ describe('canvasTextToSvg', () => {
     ['bold', ['font-weight="bold"']],
     ['italic', ['font-style="italic"']],
     ['bold italic', ['font-weight="bold"', 'font-style="italic"']],
-  ])('should apply %s style', (fontStyle, expected) => {
+  ] as const)('should apply %s style', (fontStyle, expected) => {
     const obj: CanvasText = {
       ...baseObj,
       type: 'text',
