@@ -21,7 +21,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterModule } from '@angular/router';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { type Project } from '@inkweld/index';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { SyncQueueService, SyncStage } from '@services/sync/sync-queue.service';
 
 import { ProjectCoverComponent } from '../project-cover/project-cover.component';
@@ -51,6 +51,7 @@ const MOVE_THRESHOLD = 10;
 })
 export class ProjectCardComponent implements AfterViewInit, OnDestroy {
   private readonly syncQueueService = inject(SyncQueueService);
+  private readonly transloco = inject(TranslocoService);
   private readonly el = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly zone = inject(NgZone);
 
@@ -289,21 +290,26 @@ export class ProjectCardComponent implements AfterViewInit, OnDestroy {
 
     switch (status.stage) {
       case SyncStage.Queued:
-        return 'Waiting...';
+        return this.transloco.translate('project.projectCard.sync.waiting');
       case SyncStage.Metadata:
-        return 'Syncing metadata...';
+        return this.transloco.translate('project.projectCard.sync.metadata');
       case SyncStage.Elements:
-        return 'Syncing structure...';
+        return this.transloco.translate('project.projectCard.sync.structure');
       case SyncStage.Documents:
-        return 'Syncing documents...';
+        return this.transloco.translate('project.projectCard.sync.documents');
       case SyncStage.Media:
-        return 'Syncing media...';
+        return this.transloco.translate('project.projectCard.sync.media');
       case SyncStage.Worldbuilding:
-        return 'Syncing worldbuilding...';
+        return this.transloco.translate(
+          'project.projectCard.sync.worldbuilding'
+        );
       case SyncStage.Completed:
-        return 'Synced!';
+        return this.transloco.translate('project.projectCard.sync.synced');
       case SyncStage.Failed:
-        return status.error ?? 'Sync failed';
+        return (
+          status.error ||
+          this.transloco.translate('project.projectCard.sync.failed')
+        );
       default:
         return '';
     }

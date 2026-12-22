@@ -10,7 +10,7 @@ import { type Generator } from '@models/generator';
 import { type MediaTag } from '@models/media-tag.model';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import JSZip from '@progress/jszip-esm';
-import { slugify } from '@utils/string-utils';
+import { slugify, trimHyphens } from '@utils/string-utils';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -325,7 +325,7 @@ export class ProjectImportService {
     for (let copy = 2; copy < 100; copy++) {
       const { valid, available } = this.validateSlug(suggestion, username);
       if (!valid || available) break;
-      suggestion = `${base.slice(0, 46).replace(/-+$/, '')}-${copy}`;
+      suggestion = `${trimHyphens(base.slice(0, 46))}-${copy}`;
     }
     return suggestion;
   }
@@ -345,6 +345,7 @@ export class ProjectImportService {
     };
   }> {
     const archive = await this.loadArchive(file);
+    this.validateArchive(archive);
     return {
       manifest: archive.manifest,
       project: archive.project,

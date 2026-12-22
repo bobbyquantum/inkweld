@@ -90,6 +90,7 @@ const TAB_TYPE_ICONS: Partial<Record<AppTab['type'], string>> = {
   folder: 'folder',
   'relationship-chart': 'hub',
   canvas: 'dashboard',
+  timeline: 'timeline',
   'schema-editor': 'edit_note',
 };
 

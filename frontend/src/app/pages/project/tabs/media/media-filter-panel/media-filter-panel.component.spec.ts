@@ -213,7 +213,7 @@ describe('MediaFilterPanelComponent', () => {
     it('should have predefined categories', () => {
       setup();
       expect(component.categories).toHaveLength(6);
-      expect(component.categories[0].value).toBe('all');
+      expect(component.categories[0]).toBe('all');
     });
   });
 });

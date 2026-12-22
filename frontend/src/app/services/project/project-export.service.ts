@@ -10,6 +10,7 @@ import { type ElementAppearance } from '@models/element-appearance';
 import { type ElementRelationship } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
 import JSZip from '@progress/jszip-esm';
+import { mediaExtension } from '@utils/media-extension';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -819,8 +820,7 @@ export class ProjectExportService {
 
       const blob = await this.localStorage.getMedia(projectKey, info.mediaId);
       if (blob) {
-        const ext = this.getExtensionFromMimeType(info.mimeType);
-        const archivePath = `media/${info.mediaId}${ext}`;
+        const archivePath = `media/${info.mediaId}.${mediaExtension(info.mimeType)}`;
 
         mediaManifest.push({
           mediaId: info.mediaId,
@@ -973,20 +973,5 @@ export class ProjectExportService {
       currentItem,
       totalItems,
     });
-  }
-
-  /**
-   * Get file extension from MIME type.
-   */
-  private getExtensionFromMimeType(mimeType: string): string {
-    const mimeToExt: Record<string, string> = {
-      'image/jpeg': '.jpg',
-      'image/png': '.png',
-      'image/gif': '.gif',
-      'image/webp': '.webp',
-      'image/svg+xml': '.svg',
-      'application/pdf': '.pdf',
-    };
-    return mimeToExt[mimeType] || '';
   }
 }

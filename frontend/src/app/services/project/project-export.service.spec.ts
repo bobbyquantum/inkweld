@@ -626,6 +626,13 @@ describe('ProjectExportService', () => {
           filename: 'test.webp',
           createdAt: new Date().toISOString(),
         },
+        {
+          mediaId: 'published-book',
+          mimeType: 'text/markdown',
+          size: 100,
+          filename: 'book.md',
+          createdAt: new Date().toISOString(),
+        },
       ];
       localStorage.listMedia.mockResolvedValue(mediaList);
       localStorage.getMedia.mockResolvedValue(
@@ -639,6 +646,7 @@ describe('ProjectExportService', () => {
       expect(await fileExistsInZip('media/img2.png')).toBe(true);
       expect(await fileExistsInZip('media/img3.gif')).toBe(true);
       expect(await fileExistsInZip('media/img4.webp')).toBe(true);
+      expect(await fileExistsInZip('media/published-book.md')).toBe(true);
     });
   });
 

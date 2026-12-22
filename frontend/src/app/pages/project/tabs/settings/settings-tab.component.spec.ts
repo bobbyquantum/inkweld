@@ -4,6 +4,7 @@ import {
   Component,
   provideZonelessChangeDetection,
   signal,
+  type WritableSignal,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonModule } from '@angular/material/button';
@@ -30,6 +31,7 @@ import {
   CollaboratorRole,
   InvitationStatus,
 } from '@inkweld/index';
+import { DocumentSyncState } from '@models/document-sync-state';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
@@ -146,6 +148,7 @@ describe('SettingsTabComponent', () => {
       selectTab: vi.fn(),
       elements: signal([]),
       disconnectSync: vi.fn(),
+      getSyncState: signal(DocumentSyncState.Synced),
     };
 
     projectActivation = {
@@ -1679,6 +1682,41 @@ describe('SettingsTabComponent', () => {
 
       expect(dialogGateway.openConfirmationDialog).toHaveBeenCalled();
       expect(getDatabasesSpy).not.toHaveBeenCalled();
+    });
+
+    it.each(['local', 'cloud'])(
+      'should not offer or run a reset in a %s profile, which may hold the only copy',
+      async mode => {
+        (setupService.getMode as ReturnType<typeof vi.fn>).mockReturnValue(
+          mode
+        );
+        fixture.destroy();
+        fixture = TestBed.createComponent(SettingsTabComponent);
+        component = fixture.componentInstance;
+        fixture.detectChanges();
+        component['selectedSection'].set('sync');
+        fixture.detectChanges();
+
+        expect(
+          (fixture.nativeElement as HTMLElement).querySelector(
+            '[data-testid="reset-local-data-button"]'
+          )
+        ).toBeNull();
+
+        await component.resetLocalData();
+        expect(dialogGateway.openConfirmationDialog).not.toHaveBeenCalled();
+      }
+    );
+
+    it('should refuse a reset while edits may not have reached the server', async () => {
+      (
+        projectStateService.getSyncState as WritableSignal<DocumentSyncState>
+      ).set(DocumentSyncState.Unavailable);
+
+      await component.resetLocalData();
+
+      expect(dialogGateway.openConfirmationDialog).not.toHaveBeenCalled();
+      expect(snackBar.open).toHaveBeenCalledOnce();
     });
 
     it('should reset local data and schedule a reload', async () => {

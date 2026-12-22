@@ -83,13 +83,13 @@ export class MediaFilterPanelComponent {
   /** Emitted when the panel should close (mobile dialog) */
   closePanel = output<void>();
 
-  readonly categories: { value: MediaCategory; label: string }[] = [
-    { value: 'all', label: 'All' },
-    { value: 'generated', label: 'Generated' },
-    { value: 'cover', label: 'Cover' },
-    { value: 'inline', label: 'Inline Images' },
-    { value: 'published', label: 'Published' },
-    { value: 'other', label: 'Other' },
+  readonly categories: readonly MediaCategory[] = [
+    'all',
+    'generated',
+    'cover',
+    'inline',
+    'published',
+    'other',
   ];
 
   readonly activeFilterCount = computed(() => {

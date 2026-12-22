@@ -347,7 +347,8 @@
                                 | transloco: { owner: invitation.ownerUsername }
                             }}</span>
                             <span class="role-badge">{{
-                              invitation.role
+                              'settings.collaboration.roles.' + invitation.role
+                                | transloco
                             }}</span>
                           </div>
                           <div class="invitation-actions">

@@ -211,8 +211,10 @@
           data-testid="cover-open-begin"
           (click)="begin($event)">
           @if (downloading()) {
-            <mat-spinner diameter="18" />
-            {{ 'home.coverOpen.downloading' | transloco }}
+            <span class="cover-open__busy">
+              <mat-spinner diameter="18" />
+              {{ 'home.coverOpen.downloading' | transloco }}
+            </span>
           } @else if (cover.activated()) {
             {{ 'home.coverOpen.begin' | transloco }}
           } @else {

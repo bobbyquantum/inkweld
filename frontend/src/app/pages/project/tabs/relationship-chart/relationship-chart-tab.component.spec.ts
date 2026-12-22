@@ -1,3 +1,4 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
@@ -316,6 +317,14 @@ describe('RelationshipChartTabComponent', () => {
   it('should start with sidebar open', () => {
     fixture.detectChanges();
     expect(component['sidebarOpen']()).toBe(true);
+  });
+
+  it('starts with the sidebar tucked away on a phone', () => {
+    vi.spyOn(TestBed.inject(BreakpointObserver), 'isMatched').mockReturnValue(
+      true
+    );
+    const phone = TestBed.createComponent(RelationshipChartTabComponent);
+    expect(phone.componentInstance['sidebarOpen']()).toBe(false);
   });
 
   it('should toggle sidebar visibility', () => {

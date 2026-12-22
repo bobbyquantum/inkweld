@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { GREGORIAN_SYSTEM, type TimeSystem } from '@models/time-system';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { ProjectStateService } from '@services/project/project-state.service';
 import { TimeSystemLibraryService } from '@services/timeline/time-system-library.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,7 +21,8 @@ function makeSystem(overrides: Partial<TimeSystem> = {}): TimeSystem {
 
 async function createComponent(
   systems: TimeSystem[] = [],
-  dialogResult = true
+  dialogResult = true,
+  canWrite = true
 ) {
   const systemsSignal = signal<TimeSystem[]>(systems);
   const libraryMock = {
@@ -41,6 +43,10 @@ async function createComponent(
     providers: [
       { provide: TimeSystemLibraryService, useValue: libraryMock },
       { provide: DialogGatewayService, useValue: dialogsMock },
+      {
+        provide: ProjectStateService,
+        useValue: { canWrite: signal(canWrite) },
+      },
     ],
   }).compileComponents();
   const fixture = TestBed.createComponent(TimeSystemsSettingsComponent);
@@ -110,6 +116,10 @@ describe('TimeSystemsSettingsComponent', () => {
       providers: [
         { provide: TimeSystemLibraryService, useValue: libraryMock },
         { provide: DialogGatewayService, useValue: dialogsMock },
+        {
+          provide: ProjectStateService,
+          useValue: { canWrite: signal(true) },
+        },
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(TimeSystemsSettingsComponent);
@@ -117,16 +127,26 @@ describe('TimeSystemsSettingsComponent', () => {
     expect(fixture.nativeElement).toBeTruthy();
   });
 
+  it('shows read-only members the list without any actions', async () => {
+    const { fixture } = await createComponent([makeSystem()], true, false);
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.textContent).toContain('My Calendar');
+    expect(host.querySelector('button')).toBeNull();
+  });
+
   describe('describeSystem()', () => {
-    it('returns unit labels joined by /', async () => {
+    it('says how many of each unit make up the one before', async () => {
       const { component } = await createComponent();
-      const sys = makeSystem({ unitLabels: ['Year', 'Month', 'Day'] });
+      const sys = makeSystem({
+        unitLabels: ['Year', 'Month', 'Day'],
+        subdivisions: [13, 28],
+      });
       const description = (
         component as unknown as {
           describeSystem: (s: TimeSystem) => string;
         }
       ).describeSystem(sys);
-      expect(description).toContain('Year / Month / Day');
+      expect(description).toBe('Year / Month ×13 / Day ×28');
     });
   });
 

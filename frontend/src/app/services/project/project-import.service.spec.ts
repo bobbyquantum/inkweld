@@ -379,6 +379,17 @@ describe('ProjectImportService', () => {
   });
 
   describe('previewArchive', () => {
+    it('should refuse an unsupported version before anything is configured', async () => {
+      const file = await createTestArchive({
+        ...mockArchive,
+        manifest: { ...mockManifest, version: ARCHIVE_VERSION + 1 },
+      });
+
+      await expect(service.previewArchive(file)).rejects.toMatchObject({
+        type: ProjectArchiveErrorType.UnsupportedVersion,
+      });
+    });
+
     it('should extract archive preview data', { timeout: 5000 }, async () => {
       const file = await createTestArchive(mockArchive);
 

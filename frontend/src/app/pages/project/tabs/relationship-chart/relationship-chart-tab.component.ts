@@ -1,3 +1,4 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -239,9 +240,13 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
     return data !== null && data.nodes.length > 0;
   });
 
-  /** Whether the sidebar panel is open (persisted in localStorage) */
+  /**
+   * Whether the sidebar panel is open (persisted in localStorage). Phones
+   * start with it tucked away, as it would cover most of the graph.
+   */
   protected readonly sidebarOpen = signal(
-    this.readLocalStorage('chartSidebarOpen') !== 'false'
+    !inject(BreakpointObserver).isMatched('(max-width: 759px)') &&
+      this.readLocalStorage('chartSidebarOpen') !== 'false'
   );
 
   /** Current chart mode */

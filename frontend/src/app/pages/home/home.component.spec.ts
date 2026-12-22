@@ -368,7 +368,10 @@ describe('HomeComponent', () => {
         },
         {
           provide: ActivatedRoute,
-          useValue: { paramMap: of(convertToParamMap({ id: '123' })) },
+          useValue: {
+            paramMap: of(convertToParamMap({ id: '123' })),
+            snapshot: { queryParamMap: convertToParamMap({}) },
+          },
         },
       ],
     }).compileComponents();
@@ -1057,6 +1060,21 @@ describe('HomeComponent', () => {
           LoginDialogComponent,
           expect.any(Object)
         );
+      });
+
+      it('opens the login dialog when a page sent the person here to sign in', async () => {
+        const route = TestBed.inject(ActivatedRoute);
+        Object.assign(route.snapshot, {
+          queryParamMap: convertToParamMap({ showLogin: 'true' }),
+        });
+        mockIsAuthenticated.set(false);
+        const openLogin = vi
+          .spyOn(component, 'openLoginDialog')
+          .mockImplementation(() => undefined);
+
+        component.ngOnInit();
+
+        await vi.waitFor(() => expect(openLogin).toHaveBeenCalledOnce());
       });
 
       it('should open register dialog when login dialog returns "register"', () => {

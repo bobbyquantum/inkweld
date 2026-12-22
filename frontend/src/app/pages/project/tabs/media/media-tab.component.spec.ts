@@ -317,7 +317,6 @@ describe('MediaTabComponent', () => {
       message: `Are you sure you want to delete "${item.filename}"?`,
       details: undefined,
       confirmText: 'Delete',
-      cancelText: 'Cancel',
     });
     expect(mediaSyncService.deleteFromServer).toHaveBeenCalledWith(
       'testuser/test-project',
