@@ -6,6 +6,7 @@ import { LocalStorageService } from '@services/local/local-storage.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { type MockedObject, vi } from 'vitest';
 
+import { skipTimerWaits } from '../../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
 import { AppearancePanelComponent } from './appearance-panel.component';
 
@@ -48,6 +49,9 @@ describe('AppearancePanelComponent', () => {
     fixture.componentRef.setInput('username', 'user');
     fixture.componentRef.setInput('slug', 'project');
     fixture.componentRef.setInput('canWrite', true);
+
+    // Saves are debounced by 400 ms; don't wait for real.
+    skipTimerWaits();
   });
 
   afterEach(() => {

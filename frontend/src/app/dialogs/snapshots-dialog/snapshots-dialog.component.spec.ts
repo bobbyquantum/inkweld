@@ -88,11 +88,7 @@ describe('SnapshotsDialogComponent', () => {
         { provide: MatSnackBar, useValue: snackBarMock },
       ],
     })
-      .overrideComponent(SnapshotsDialogComponent, {
-        set: {
-          providers: [{ provide: MatDialog, useValue: dialogMock }],
-        },
-      })
+      .overrideProvider(MatDialog, { useValue: dialogMock })
       .compileComponents();
 
     fixture = TestBed.createComponent(SnapshotsDialogComponent);

@@ -3,6 +3,7 @@ import { ElementType, type Project, ProjectsService } from '@inkweld/index';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
@@ -116,6 +117,9 @@ describe('SyncQueueService', () => {
     });
 
     service = TestBed.inject(SyncQueueService);
+
+    // The service pauses between projects; don't wait for real.
+    skipTimerWaits();
   });
 
   describe('initial state', () => {

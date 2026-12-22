@@ -42,6 +42,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { overrideComponentOnce } from '../../../../../testing/override-component-once';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import { SettingsTabComponent } from './settings-tab.component';
 
@@ -68,6 +69,23 @@ class MockRelationshipsTabComponent {}
 class MockTagsTabComponent {}
 
 describe('SettingsTabComponent', () => {
+  overrideComponentOnce(SettingsTabComponent, {
+    remove: {
+      imports: [
+        TemplatesTabComponent,
+        RelationshipsTabComponent,
+        TagsTabComponent,
+      ],
+    },
+    add: {
+      imports: [
+        MockTemplatesTabComponent,
+        MockRelationshipsTabComponent,
+        MockTagsTabComponent,
+      ],
+    },
+  });
+
   let component: SettingsTabComponent;
   let fixture: ComponentFixture<SettingsTabComponent>;
   let projectStateService: Partial<ProjectStateService>;
@@ -305,24 +323,7 @@ describe('SettingsTabComponent', () => {
           },
         },
       ],
-    })
-      .overrideComponent(SettingsTabComponent, {
-        remove: {
-          imports: [
-            TemplatesTabComponent,
-            RelationshipsTabComponent,
-            TagsTabComponent,
-          ],
-        },
-        add: {
-          imports: [
-            MockTemplatesTabComponent,
-            MockRelationshipsTabComponent,
-            MockTagsTabComponent,
-          ],
-        },
-      })
-      .compileComponents();
+    }).compileComponents();
 
     fixture = TestBed.createComponent(SettingsTabComponent);
     component = fixture.componentInstance;

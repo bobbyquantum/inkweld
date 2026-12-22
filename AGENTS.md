@@ -26,7 +26,7 @@ tool hasn't loaded them already. Longer design notes are in the developer docs
    `npm run e2e` are fine.
 2. **Tests.** Every change needs test coverage and all tests must pass.
    Frontend: `npm test` (Vitest), **never `bun test`**, never Jasmine.
-   Backend: `bun test`.
+   Backend: `bun run test` (`bun test --parallel`).
 3. **Verify before declaring done**: `bun run verify` runs type checking,
    lint, the unit tests (packages, frontend, backend) and a docs build. It
    passes only when the last line reads `--- verify (fast) passed in <N>s ---`.

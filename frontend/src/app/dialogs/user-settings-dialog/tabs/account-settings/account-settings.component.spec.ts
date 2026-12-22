@@ -103,11 +103,7 @@ describe('AccountSettingsComponent (dialog tab)', () => {
         { provide: StorageUsageService, useValue: mockStorageUsage },
       ],
     })
-      .overrideComponent(AccountSettingsComponent, {
-        add: {
-          providers: [{ provide: MatSnackBar, useValue: mockSnackBar }],
-        },
-      })
+      .overrideProvider(MatSnackBar, { useValue: mockSnackBar })
       .compileComponents();
 
     fixture = TestBed.createComponent(AccountSettingsComponent);

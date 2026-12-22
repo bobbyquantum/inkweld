@@ -1,15 +1,25 @@
 import { type CdkDrag, type CdkDragDrop } from '@angular/cdk/drag-drop';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  Component,
+  EventEmitter,
+  Input,
+  Output,
+  provideZonelessChangeDetection,
+  signal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute } from '@angular/router';
+import { PublishStyleEditorComponent } from '@components/publish-style-editor/publish-style-editor.component';
 import { ElementType } from '@inkweld/index';
+import { type PublishStyles } from '@models/publish-style';
 import { CoverSourceService } from '@services/project/cover-source.service';
 import { BehaviorSubject, of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoverSourceMock } from '../../../../../testing/cover-source.mock';
+import { overrideComponentOnce } from '../../../../../testing/override-component-once';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import {
   type BackmatterItem,
@@ -39,7 +49,21 @@ import { PublishedFilesService } from '../../../../services/publish/published-fi
 import { WorldbuildingService } from '../../../../services/worldbuilding/worldbuilding.service';
 import { PublishPlanTabComponent } from './publish-plan-tab.component';
 
+/** The real one renders dozens of form fields and has its own spec. */
+@Component({ selector: 'app-publish-style-editor', template: '' })
+class StubPublishStyleEditorComponent {
+  @Input() styles?: PublishStyles;
+  @Input() reflowable = false;
+  @Input() readOnly = false;
+  @Output() readonly stylesChange = new EventEmitter<PublishStyles>();
+}
+
 describe('PublishPlanTabComponent', () => {
+  overrideComponentOnce(PublishPlanTabComponent, {
+    remove: { imports: [PublishStyleEditorComponent] },
+    add: { imports: [StubPublishStyleEditorComponent] },
+  });
+
   let component: PublishPlanTabComponent;
   let fixture: ComponentFixture<PublishPlanTabComponent>;
   let currentPlan: ReturnType<typeof signal<PublishPlan | null>>;

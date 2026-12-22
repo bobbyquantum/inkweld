@@ -19,6 +19,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 import { BehaviorSubject } from 'rxjs';
 
+import { overrideComponentOnce } from '../../../../../testing/override-component-once';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import { DocumentTabComponent } from './document-tab.component';
 
@@ -52,6 +53,17 @@ class MockDocumentBreadcrumbsComponent {
 }
 
 describe('DocumentTabComponent', () => {
+  overrideComponentOnce(DocumentTabComponent, {
+    set: {
+      imports: [
+        MockDocumentElementEditorComponent,
+        MockDocumentBreadcrumbsComponent,
+        MatIconModule,
+        TranslocoModule,
+      ],
+    },
+  });
+
   let component: DocumentTabComponent;
   let fixture: ComponentFixture<DocumentTabComponent>;
   let documentService: Partial<DocumentService>;
@@ -122,18 +134,7 @@ describe('DocumentTabComponent', () => {
         { provide: SyncQueueService, useValue: syncQueueService },
         { provide: ActivatedRoute, useValue: route },
       ],
-    })
-      .overrideComponent(DocumentTabComponent, {
-        set: {
-          imports: [
-            MockDocumentElementEditorComponent,
-            MockDocumentBreadcrumbsComponent,
-            MatIconModule,
-            TranslocoModule,
-          ],
-        },
-      })
-      .compileComponents();
+    }).compileComponents();
 
     fixture = TestBed.createComponent(DocumentTabComponent);
     component = fixture.componentInstance;

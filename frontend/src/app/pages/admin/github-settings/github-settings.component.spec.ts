@@ -40,11 +40,7 @@ describe('AdminGithubSettingsComponent', () => {
         { provide: SetupService, useValue: mockSetupService },
       ],
     })
-      .overrideComponent(AdminGithubSettingsComponent, {
-        add: {
-          providers: [{ provide: MatSnackBar, useValue: mockSnackBar }],
-        },
-      })
+      .overrideProvider(MatSnackBar, { useValue: mockSnackBar })
       .compileComponents();
   });
 

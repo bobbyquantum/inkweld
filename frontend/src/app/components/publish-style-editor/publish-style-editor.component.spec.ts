@@ -9,9 +9,14 @@ import {
 import { PublishStyleEditorComponent } from './publish-style-editor.component';
 
 /**
- * Helper to capture the most recent emission from `stylesChange`.
+ * Creates the editor and captures what `stylesChange` emits. Rendering its
+ * dozens of form fields is most of the cost of a test, so a test that reads
+ * the DOM asks for it with `render`.
  */
-function setupComponent(initial?: PublishStyles): {
+function setupComponent(
+  initial?: PublishStyles,
+  { render = false } = {}
+): {
   component: PublishStyleEditorComponent;
   fixture: ComponentFixture<PublishStyleEditorComponent>;
   emissions: PublishStyles[];
@@ -21,7 +26,7 @@ function setupComponent(initial?: PublishStyles): {
   component.styles = initial ?? createDefaultPublishStyles();
   const emissions: PublishStyles[] = [];
   component.stylesChange.subscribe(s => emissions.push(s));
-  fixture.detectChanges();
+  if (render) fixture.detectChanges();
   return { component, fixture, emissions };
 }
 
@@ -33,7 +38,7 @@ describe('PublishStyleEditorComponent', () => {
   });
 
   it('creates with default styles', () => {
-    const { component } = setupComponent();
+    const { component } = setupComponent(undefined, { render: true });
     expect(component).toBeTruthy();
     expect(component.styles).toBeTruthy();
   });
@@ -196,7 +201,9 @@ describe('PublishStyleEditorComponent', () => {
 
   describe('page columns', () => {
     it('shows the columns control, one column for the default styles', () => {
-      const { fixture, component } = setupComponent();
+      const { fixture, component } = setupComponent(undefined, {
+        render: true,
+      });
       const el = fixture.nativeElement as HTMLElement;
       expect(
         el.querySelector('[data-testid="page-columns-select"]')
@@ -231,7 +238,7 @@ describe('PublishStyleEditorComponent', () => {
       const styles = createDefaultPublishStyles();
       styles.page.columns = 2;
       styles.page.columnGap = 0.4;
-      const { fixture, component } = setupComponent(styles);
+      const { fixture, component } = setupComponent(styles, { render: true });
       const input = (
         fixture.nativeElement as HTMLElement
       ).querySelector<HTMLInputElement>('[data-testid="page-column-gap"]');
@@ -355,7 +362,7 @@ describe('PublishStyleEditorComponent', () => {
     });
 
     it('keeps page setup for print output', () => {
-      const { fixture } = setupComponent();
+      const { fixture } = setupComponent(undefined, { render: true });
       expect(el(fixture, 'section-page')).not.toBeNull();
       expect(el(fixture, 'reflowable-note')).toBeNull();
     });

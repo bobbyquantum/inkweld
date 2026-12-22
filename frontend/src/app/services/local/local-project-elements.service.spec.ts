@@ -49,7 +49,10 @@ describe('LocalProjectElementsService', () => {
     service = TestBed.inject(LocalProjectElementsService);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // Every test uses the same project, so a connection left open would receive
+    // the later tests' changes over its BroadcastChannel and send its own back.
+    await service.closeConnection(TEST_USERNAME, TEST_SLUG);
     vi.clearAllMocks();
     // Restore original localStorage to prevent leaking mock to other tests (isolate: false)
     Object.defineProperty(window, 'localStorage', {

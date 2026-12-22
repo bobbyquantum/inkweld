@@ -234,9 +234,9 @@ jobs:
   # via --include. Unsharded this used to be the longest job in the workflow
   # (~18m), so it ran as 2 shards. Since setup-vitest.ts lets pending timers
   # run between tests (destroyed component trees were retained, ~15 MB per
-  # test), the 2 shards' test steps took ~3m and ~4m, so one runner (~7-8m
-  # including setup) stays well inside the e2e jobs and frees a runner. Raise
-  # shardTotal again if this job becomes the critical path. Each shard emits an
+  # test), one runner with three workers is enough (vitest-base.config.ts; the
+  # heap limit below is per worker). Raise shardTotal again if this job
+  # becomes the critical path. Each shard emits an
   # lcov.info covering the whole tree, so per-shard thresholds are disabled
   # (the `shard` configuration in angular.json) and enforced on the merged
   # report in the frontend-coverage job below.
@@ -271,7 +271,7 @@ jobs:
         run: node --version && bun --version
 
       - name: Run frontend tests (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
-        run: cd frontend && NODE_OPTIONS="--max-old-space-size=8192" npm run test:shard -- ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+        run: cd frontend && NODE_OPTIONS="--max-old-space-size=4096" npm run test:shard -- ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
 
       # Storybook stories run as Vitest browser tests (frontend/vitest.storybook.config.ts).
       - name: Install Chromium for story tests

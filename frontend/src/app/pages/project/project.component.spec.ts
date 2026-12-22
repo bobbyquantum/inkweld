@@ -37,6 +37,7 @@ import { MediaAutoSyncService } from '@services/sync/media-auto-sync.service';
 import { BehaviorSubject, of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { overrideComponentOnce } from '../../../testing/override-component-once';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { DocumentElementEditorComponent } from '../../components/document-element-editor/document-element-editor.component';
 import { ProjectTreeComponent } from '../../components/project-tree/project-tree.component';
@@ -89,6 +90,25 @@ class MockTabInterfaceComponent {
 }
 
 describe('ProjectComponent', () => {
+  overrideComponentOnce(ProjectComponent, {
+    remove: {
+      imports: [
+        ProjectTreeComponent,
+        UserMenuComponent,
+        DocumentElementEditorComponent,
+        TabInterfaceComponent,
+      ],
+    },
+    add: {
+      imports: [
+        MockProjectTreeComponent,
+        MockUserMenuComponent,
+        MockDocumentElementEditorComponent,
+        MockTabInterfaceComponent,
+      ],
+    },
+  });
+
   let component: ProjectComponent;
   const cloudMode = signal(false);
   const cloudStatus = signal('disabled');
@@ -347,26 +367,7 @@ describe('ProjectComponent', () => {
         },
       ],
       schemas: [NO_ERRORS_SCHEMA],
-    })
-      .overrideComponent(ProjectComponent, {
-        remove: {
-          imports: [
-            ProjectTreeComponent,
-            UserMenuComponent,
-            DocumentElementEditorComponent,
-            TabInterfaceComponent,
-          ],
-        },
-        add: {
-          imports: [
-            MockProjectTreeComponent,
-            MockUserMenuComponent,
-            MockDocumentElementEditorComponent,
-            MockTabInterfaceComponent,
-          ],
-        },
-      })
-      .compileComponents();
+    }).compileComponents();
 
     fixture = TestBed.createComponent(ProjectComponent);
     component = fixture.componentInstance;

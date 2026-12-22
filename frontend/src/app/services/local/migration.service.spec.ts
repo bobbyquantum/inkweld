@@ -11,6 +11,7 @@ import { type Project } from '@inkweld/model/project';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { AuthTokenService } from '../auth/auth-token.service';
 import { CloudSyncStateService } from '../cloud-sync/cloud-sync-state.service';
@@ -244,6 +245,9 @@ describe('MigrationService', () => {
     });
 
     service = TestBed.inject(MigrationService);
+
+    // Copies wait for debounced writes; don't wait for real.
+    skipTimerWaits();
   });
 
   it('should be created', () => {

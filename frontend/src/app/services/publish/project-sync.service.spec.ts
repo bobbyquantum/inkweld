@@ -11,6 +11,7 @@ import {
   vi,
 } from 'vitest';
 
+import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
@@ -157,6 +158,9 @@ describe('ProjectSyncService', () => {
     });
 
     service = TestBed.inject(ProjectSyncService);
+
+    // The service pauses so its progress can be read; don't wait for real.
+    skipTimerWaits();
   });
 
   afterEach(() => {

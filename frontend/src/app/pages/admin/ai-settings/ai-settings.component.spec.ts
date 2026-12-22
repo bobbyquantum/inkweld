@@ -301,10 +301,7 @@ describe('AdminAiSettingsComponent', () => {
         { provide: SystemConfigService, useValue: mockSystemConfigService },
       ],
     })
-      .overrideComponent(AdminAiSettingsComponent, {
-        remove: { imports: [MatDialogModule] },
-        add: { providers: [{ provide: MatDialog, useValue: mockDialog }] },
-      })
+      .overrideProvider(MatDialog, { useValue: mockDialog })
       .compileComponents();
 
     const fixture = TestBed.createComponent(AdminAiSettingsComponent);

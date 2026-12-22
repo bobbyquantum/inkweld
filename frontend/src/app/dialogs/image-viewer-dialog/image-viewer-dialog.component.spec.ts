@@ -110,11 +110,7 @@ describe('ImageViewerDialogComponent', () => {
         { provide: MatDialog, useValue: mockMatDialog },
       ],
     })
-      .overrideComponent(ImageViewerDialogComponent, {
-        set: {
-          providers: [{ provide: MatDialog, useValue: mockMatDialog }],
-        },
-      })
+      .overrideProvider(MatDialog, { useValue: mockMatDialog })
       .compileComponents();
 
     fixture = TestBed.createComponent(ImageViewerDialogComponent);

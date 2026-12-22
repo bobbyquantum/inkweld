@@ -180,12 +180,8 @@ describe('RelationshipChartTabComponent', () => {
     })
       // RelationshipChartService is now a component-level provider; override it
       // so the component gets the mock instead of a real instance.
-      .overrideComponent(RelationshipChartTabComponent, {
-        set: {
-          providers: [
-            { provide: RelationshipChartService, useValue: mockChartService },
-          ],
-        },
+      .overrideProvider(RelationshipChartService, {
+        useValue: mockChartService,
       })
       .compileComponents();
 

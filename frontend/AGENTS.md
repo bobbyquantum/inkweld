@@ -57,6 +57,14 @@ Never run `npm install` here; install from the repo root with `bun install`.
 - Add `translocoTestProvider()` (`src/testing/transloco-test-provider.ts`) to
   `imports` in `TestBed.configureTestingModule()` for any component that
   translates.
+- **Don't recompile a template for every test.** `TestBed.overrideComponent`
+  in a `beforeEach` compiles the whole template again each time (over 100 ms
+  for a large page). To mock a provider, component-level ones included, use
+  `TestBed.overrideProvider`; to swap a child for a stub, use
+  `overrideComponentOnce` (`src/testing/override-component-once.ts`) at the top
+  of the `describe`. Stub children that render a lot and have their own spec.
+- **Don't sit through debounces and pauses.** `skipTimerWaits()`
+  (`src/testing/skip-timer-waits.ts`) makes timers fire at once, in order.
 - The API client returns `Observable<HttpEvent<T>>`; in tests, use an `obs()`
   helper returning `Observable<any>` for mock return values.
 - **Never hold a `setTimeout` mock that runs its callback on the spot across an
@@ -108,6 +116,10 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
 - The online backend opts into `PASSWORD_LOGIN_ENABLED=true` and
   `EMAIL_RECOVERY_ENABLED=true` (`playwright.online.config.ts`) because the
   fixtures use the password API.
+- **Service workers are blocked** in the local, online, Docker and Wrangler
+  configs: a production build's worker downloads the whole app for every new
+  context, which holds the page up for about 4 s. A spec about the worker sets
+  `test.use({ serviceWorkers: 'allow' })`.
 - Every job traces the first attempt of each test and uploads
   `test-results/`; open a trace with `npx playwright show-trace <trace.zip>`.
 - **Touch gestures**: Playwright's touchscreen only taps. Send swipes and
