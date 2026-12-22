@@ -176,10 +176,14 @@ interface ArchiveWorldbuildingData {
   schemaBaseHash?: string;
   /** Per-element background appearance (menu / content regions) */
   appearance?: ElementAppearance;
+  /** Text of the element's prose tabs as Inkweld XML, by tab key */
+  prose?: Record<string, string>;
 }
 ```
 
 `appearance` is stored in the element's identity map, not in `data`, because schemas such as Character already use an `appearance` field group there.
+
+`prose` is written only when a prose tab has text. It includes the text of tabs since removed from the template, which the element still stores. The canvases of canvas tabs are not here: like a canvas element's drawing, they are in the element's `metadata` in `elements.json`, under `canvasConfig#<tab key>` (the key URI-encoded).
 
 Grouped fields are nested objects, the way the editor stores them as nested
 Y.Maps (e.g., `"appearance": { "height": "180cm" }`). Import also accepts
@@ -265,7 +269,7 @@ The current archive format version is **1** (defined in `ARCHIVE_VERSION`).
 
 ### Optional Files and Compatibility
 
-`manifest.json`, `project.json`, `elements.json`, `documents.json` and `worldbuilding.json` are required: without one of them the import stops with `CorruptedArchive`. The other files, such as `time-systems.json`, `generators.json`, `media-tags.json` and `relationship-types.json`, are optional. Some were added later without a version bump, and a missing one is read as an empty list, so older archives still import. The same holds for the `appearance`, `schema` and `schemaBaseHash` fields of a worldbuilding entry.
+`manifest.json`, `project.json`, `elements.json`, `documents.json` and `worldbuilding.json` are required: without one of them the import stops with `CorruptedArchive`. The other files, such as `time-systems.json`, `generators.json`, `media-tags.json` and `relationship-types.json`, are optional. Some were added later without a version bump, and a missing one is read as an empty list, so older archives still import. The same holds for the `appearance`, `prose`, `schema` and `schemaBaseHash` fields of a worldbuilding entry.
 
 ### Version Checking on Import
 

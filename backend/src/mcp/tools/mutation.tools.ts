@@ -57,6 +57,13 @@ import {
   splitRelationshipUpdates,
   worldbuildingDefaults,
 } from './worldbuilding-fields';
+import {
+  checkWritableProse,
+  proseTabKeyProperty,
+  readTabKey,
+  replaceProseTab,
+} from './element-tabs';
+import { withProseTabs } from '../../utils/prose-tabs';
 
 const mcpMutLog = logger.child('MCP-Mutation');
 
@@ -1653,7 +1660,7 @@ registerTool({
     name: 'update_document_content',
     title: 'Update Document Content',
     annotations: IDEMPOTENT_WRITE_TOOL,
-    description: `Replace the prose content of a document element. Potentially destructive: the whole existing text is overwritten, so anything not in the new content is lost. For a change to part of a document, use update_document_section; call create_snapshot first if the old text may be needed. Supports two input formats:
+    description: `Replace the prose content of a document element, or of a worldbuilding element's prose tab (tabKey). Potentially destructive: the whole existing text is overwritten, so anything not in the new content is lost. For a change to part of a document, use update_document_section; call create_snapshot first if the old text may be needed. Supports two input formats:
 
 - "prosemirror_xml" (default): Inkweld's canonical XML format. Use tags like <paragraph>, <heading level="1">, <blockquote>, <bullet_list><list_item>...</list_item></bullet_list>, <table><table_row><table_header>...</table_header></table_row></table>, etc.
   Example: <paragraph>Hello <bold>world</bold></paragraph>
@@ -1668,8 +1675,10 @@ The content replaces the entire document. To change one part of a long document,
         project: projectPropertySchema,
         elementId: {
           type: 'string',
-          description: 'ID of the document element to update',
+          description:
+            'ID of the document element to update, or of a worldbuilding element with tabKey',
         },
+        tabKey: proseTabKeyProperty,
         content: {
           type: 'string',
           description:
@@ -1702,6 +1711,9 @@ The content replaces the entire document. To change one part of a long document,
         isError: true,
       };
     }
+    const tab = readTabKey(args);
+    if ('error' in tab) return toErrorResult(`Error: ${tab.error}`);
+    const { tabKey } = tab;
     const content = args.content;
     // 'text' is not supported on the write side: callers can trivially
     // produce a single-paragraph XML / Markdown payload themselves, and
@@ -1738,20 +1750,10 @@ The content replaces the entire document. To change one part of a long document,
       };
     }
 
-    // Only allow updating ITEM (document) elements
-    if (element.type !== 'ITEM') {
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Error: element "${elementId}" is type "${element.type}", not a document (ITEM). Only document elements have prose content.`,
-          },
-        ],
-        isError: true,
-      };
-    }
-
     try {
+      const problem = await checkWritableProse(ctx, username, slug, element, tabKey);
+      if (problem) return toErrorResult(`Error: ${problem}`);
+
       // Convert markdown to canonical XML if needed (inkweld:// links become
       // <element_ref> nodes again).
       const xmlContent = format === 'markdown' ? markdownInputToXml(content) : content;
@@ -1761,15 +1763,21 @@ The content replaces the entire document. To change one part of a long document,
       // defaults to 0 and `preWordCountReliable` is false, which we flag in
       // the recorded metadata so downstream consumers (activity feed, stats
       // widget) can distinguish a real delta from a fallback estimate.
-      const { preWordCount, reliable: preWordCountReliable } = await readPreUpdateWordCount(
-        ctx,
-        username,
-        slug,
-        elementId
-      );
+      let preWordCount: number;
+      let preWordCountReliable = true;
+      if (tabKey === null) {
+        ({ preWordCount, reliable: preWordCountReliable } = await readPreUpdateWordCount(
+          ctx,
+          username,
+          slug,
+          elementId
+        ));
 
-      // Apply the content update via Yjs
-      await runtimeUpdateDocumentContent(ctx, username, slug, elementId, xmlContent);
+        // Apply the content update via Yjs
+        await runtimeUpdateDocumentContent(ctx, username, slug, elementId, xmlContent);
+      } else {
+        preWordCount = await replaceProseTab(ctx, username, slug, elementId, tabKey, xmlContent);
+      }
 
       // Calculate word count from the new content
       const textContent = xmlContentToText(xmlContent);
@@ -1788,6 +1796,7 @@ The content replaces the entire document. To change one part of a long document,
         metadata: {
           source: 'mcp',
           format,
+          ...(tabKey === null ? {} : { tabKey }),
           ...(preWordCountReliable ? {} : { previousWordCountEstimated: true }),
         },
       });
@@ -1805,6 +1814,7 @@ The content replaces the entire document. To change one part of a long document,
           success: true,
           elementId,
           elementName: element.name,
+          ...(tabKey === null ? {} : { tabKey }),
           wordCount,
           previousWordCount: preWordCount,
           wordsDelta,
@@ -2064,14 +2074,14 @@ registerTool({
     title: 'Create Snapshot',
     annotations: WRITE_TOOL,
     description:
-      'Create a snapshot of a document to save its current state. Snapshots can be used to restore content or compare versions.',
+      'Create a snapshot of a document or worldbuilding element (fields and prose tabs, not canvases) to save its current state. Snapshots can be used to restore content or compare versions.',
     inputSchema: {
       type: 'object',
       properties: {
         project: projectPropertySchema,
         elementId: {
           type: 'string',
-          description: 'The ID of the document element to snapshot',
+          description: 'The ID of the document or worldbuilding element to snapshot',
         },
         name: {
           type: 'string',
@@ -2339,7 +2349,9 @@ async function extractSnapshotContentOnBun(
     const xmlContent = yjsFragmentToXml(xmlFragment);
     const wordCount = countWords(extractTextContent(xmlFragment));
     const worldbuildingData =
-      elementType === 'WORLDBUILDING' ? contentDoc.doc.getMap('worldbuilding').toJSON() : null;
+      elementType === 'WORLDBUILDING'
+        ? withProseTabs(contentDoc.doc.getMap('worldbuilding').toJSON(), contentDoc.doc)
+        : null;
 
     return { xmlContent, wordCount, worldbuildingData };
   } catch (err: unknown) {

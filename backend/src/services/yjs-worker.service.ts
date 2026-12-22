@@ -62,6 +62,8 @@ export interface WorkerYjsDocument {
     getMap: (name: string) => WorkerYMap;
     getArray: (name: string) => WorkerYArray;
     getXmlFragment: (name: string) => WorkerXmlFragment | undefined;
+    /** Names of the shared types that have contents, as `Y.Doc.share` has them. */
+    share: { keys: () => Iterable<string> };
   };
 }
 
@@ -611,6 +613,7 @@ export class YjsWorkerService {
           if (!xmlString) return undefined;
           return this.createXmlFragmentWrapper(xmlString);
         },
+        share: { keys: () => Object.keys(data) },
       },
     };
   }

@@ -8,6 +8,7 @@ import {
   type ElementRef,
   inject,
   Input,
+  input,
   type OnChanges,
   type OnDestroy,
   type OnInit,
@@ -35,6 +36,7 @@ import {
 import { type InsertLinkDialogResult } from '@dialogs/insert-link-dialog/insert-link-dialog.component';
 import { type SnapshotsDialogData } from '@dialogs/snapshots-dialog/snapshots-dialog.component';
 import { type TagEditorDialogData } from '@dialogs/tag-editor-dialog/tag-editor-dialog.component';
+import { parseProseAddress } from '@inkweld/project-library';
 import {
   type AutoReviewMarkAttrs,
   type SpeechNodeAttrs,
@@ -138,7 +140,10 @@ import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-over
   ],
   // The user's editor appearance (font, size, spacing, column width), as CSS
   // custom properties the stylesheets below read.
-  host: { '[style]': 'appearanceStyles()' },
+  host: {
+    '[style]': 'appearanceStyles()',
+    '[class.embedded]': 'embedded()',
+  },
   templateUrl: './document-element-editor.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: [
@@ -188,6 +193,12 @@ export class DocumentElementEditorComponent
     return this.zenModeSignal();
   }
   @Input() tabsDisabled = false;
+  /**
+   * The editor is one part of another page: it fills its container, and what
+   * belongs to the whole element (tags, snapshots, zen mode, AI review) is
+   * left to that page.
+   */
+  readonly embedded = input(false);
 
   /** Context menu data for element references */
   contextMenuData = signal<ElementRefContextData | null>(null);
@@ -275,7 +286,7 @@ export class DocumentElementEditorComponent
   readonly docStatsTooltip = signal('');
 
   onDocSyncHover(): void {
-    if (this.storageContext.isLocalMode()) return;
+    if (this.storageContext.isLocalMode() || this.embedded()) return;
     const docId = this.documentIdSignal();
     if (!docId || docId === 'invalid') return;
     void this.docStatsService.fetchStats(docId).then(stats => {
@@ -356,15 +367,26 @@ export class DocumentElementEditorComponent
   );
 
   /**
-   * Bare element id (last segment of `username:slug:elementId`).
+   * Bare element id (last segment of `username:slug:elementId`), also for a
+   * prose tab of the element.
    * Used for lookups against `projectState.elements()` which key by element id.
    */
   readonly bareElementId = computed(() => {
     const docId = this.documentIdSignal();
     if (!docId || docId === 'invalid') return '';
-    const parts = docId.split(':');
+    const parts = parseProseAddress(docId).documentId.split(':');
     return parts.at(-1) ?? '';
   });
+
+  /**
+   * Id relationships start from. A prose tab's belong to its worldbuilding
+   * element, which lists relationships by its bare id.
+   */
+  private relationshipSourceId(): string {
+    return parseProseAddress(this.documentId).tabKey === null
+      ? this.documentId
+      : this.bareElementId();
+  }
 
   /** Whether the current document is written as a conversation. */
   readonly isConversationDoc = computed(() => {
@@ -880,7 +902,7 @@ export class DocumentElementEditorComponent
     // Create a relationship in the centralized store
     // The source is the current document, the target is the referenced element
     this.relationshipService.addRelationship(
-      this.documentId,
+      this.relationshipSourceId(),
       result.element.id,
       'referenced-in',
       {

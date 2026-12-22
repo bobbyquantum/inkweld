@@ -2,13 +2,21 @@ import { inject, Injectable, signal } from '@angular/core';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { forEachSequential } from '@inkweld/async';
 import { type Element, ElementType, type Project } from '@inkweld/index';
+import { worldbuildingTabType } from '@inkweld/project-library';
+import { type ElementTypeSchema } from '@models/schema-types';
+import { proseTabContent } from '@utils/prose-tabs';
 import { flattenToPlainText } from '@utils/prosemirror-text';
+import { isWorldbuildingType } from '@utils/worldbuilding.utils';
+import type * as Y from 'yjs';
 
 import { ProjectSearchDialogComponent } from '../../dialogs/project-search-dialog/project-search-dialog.component';
+import { YDocAccessService } from '../cloud-sync/ydoc-access.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import { RelationshipService } from '../relationship/relationship.service';
 import { TagService } from '../tag/tag.service';
+import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
+import { PublicProjectContextService } from './public-project-context.service';
 
 /** A highlighted text snippet showing context around a match */
 export interface SearchSnippet {
@@ -76,7 +84,8 @@ const MAX_SNIPPETS = 3;
  * Service for project-wide full-text search (Cmd/Ctrl + Shift + F).
  *
  * Provides:
- * - Case-insensitive substring search across all document content
+ * - Case-insensitive substring search across all document content, including
+ *   the prose tabs of worldbuilding elements
  * - Progressive results delivered as documents are scanned
  * - Cancellation support so a new query aborts the previous scan
  * - Dialog lifecycle management
@@ -92,6 +101,9 @@ export class ProjectSearchService {
   private readonly documentService = inject(DocumentService);
   private readonly tagService = inject(TagService);
   private readonly relationshipService = inject(RelationshipService);
+  private readonly worldbuilding = inject(WorldbuildingService);
+  private readonly ydocAccess = inject(YDocAccessService);
+  private readonly publicContext = inject(PublicProjectContextService);
 
   /** Whether the search dialog is currently open */
   readonly isOpen = signal(false);
@@ -364,29 +376,94 @@ export class ProjectSearchService {
     normalizedQuery: string
   ): Promise<ProjectSearchResult | null> {
     const documentId = `${project.username}:${project.slug}:${element.id}`;
+    const texts = [
+      await this.readDocument(documentId),
+      ...(isWorldbuildingType(element.type)
+        ? await this.readProseTabs(project, element)
+        : []),
+    ];
+    const matches = texts.map(text =>
+      this.collectSearchMatches(text, normalizedQuery)
+    );
+    const matchCount = matches.reduce((sum, m) => sum + m.matchCount, 0);
+    if (matchCount === 0) return null;
 
+    return {
+      element,
+      documentId,
+      matchCount,
+      snippets: matches.flatMap(m => m.snippets).slice(0, MAX_SNIPPETS),
+      path: this.buildPath(element, elementMap),
+    };
+  }
+
+  /** A document's plain text, empty when it can't be read. */
+  private async readDocument(documentId: string): Promise<string> {
     try {
       const content = await this.documentService.getDocumentContent(documentId);
-      const nodes = this.extractContentNodes(content);
-      const text = flattenToPlainText(nodes);
-      const { matchCount, snippets } = this.collectSearchMatches(
-        text,
-        normalizedQuery
-      );
-
-      if (matchCount === 0) {
-        return null;
-      }
-
-      return {
-        element,
-        documentId,
-        matchCount,
-        snippets,
-        path: this.buildPath(element, elementMap),
-      };
+      return flattenToPlainText(this.extractContentNodes(content));
     } catch {
+      return '';
+    }
+  }
+
+  /** The plain text of each prose tab an element shows, in tab order. */
+  private async readProseTabs(
+    project: Project,
+    element: Element
+  ): Promise<string[]> {
+    try {
+      return (
+        (await this.withElementDoc(project, element, doc => {
+          const copy = doc.getMap<unknown>('schema').get('snapshot') as
+            ElementTypeSchema | undefined;
+          const tabs =
+            copy?.tabs ??
+            this.worldbuilding.getSchemaById(element.schemaId ?? '')?.tabs ??
+            [];
+          return tabs
+            .filter(tab => worldbuildingTabType(tab) === 'prose')
+            .map(tab => flattenToPlainText(proseTabContent(doc, tab.key)));
+        })) ?? []
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Read a worldbuilding element's document. Outside a public project it comes
+   * from the open editor or this device's copy: a search that connected to the
+   * server would leave a socket open for every element in the project.
+   */
+  private async withElementDoc<T>(
+    { username, slug }: Project,
+    element: Element,
+    read: (doc: Y.Doc) => T
+  ): Promise<T | null> {
+    if (this.publicContext.active()) {
+      const opened = await this.worldbuilding.openElementDocument(
+        element.id,
+        username,
+        slug
+      );
+      return opened && read(opened.ydoc);
+    }
+    const docId = `worldbuilding:${username}:${slug}:${element.id}`;
+    const isOpen = !!this.worldbuilding.getYDoc(element.id, username, slug);
+    if (!isOpen && !(await this.ydocAccess.worldbuildingExists(docId))) {
       return null;
+    }
+    const acquired = await this.ydocAccess.acquireWorldbuilding(
+      username,
+      slug,
+      element.id,
+      docId
+    );
+    try {
+      return read(acquired.doc);
+    } finally {
+      await acquired.release();
     }
   }
 

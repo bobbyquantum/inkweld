@@ -104,20 +104,23 @@ export class WorldbuildingTabComponent implements OnInit, OnDestroy {
       }
     });
 
-    effect(() => {
-      const element = this.findElement(this.elementId());
-      this.presence.setActiveLocation({
-        kind: 'worldbuilding',
-        ...(element?.schemaId && { schemaId: element.schemaId }),
-      });
-      if (element) {
-        this.presence.setSelection({
-          kind: 'worldbuilding',
-          ...(element.schemaId && { schemaId: element.schemaId }),
-          selectedElementId: element.id,
-        });
-      }
+    effect(() => this.announcePresence());
+  }
+
+  /** Tell collaborators that the user is on this element. */
+  protected announcePresence(): void {
+    const element = this.findElement(this.elementId());
+    this.presence.setActiveLocation({
+      kind: 'worldbuilding',
+      ...(element?.schemaId && { schemaId: element.schemaId }),
     });
+    if (element) {
+      this.presence.setSelection({
+        kind: 'worldbuilding',
+        ...(element.schemaId && { schemaId: element.schemaId }),
+        selectedElementId: element.id,
+      });
+    }
   }
 
   protected async triggerSync(): Promise<void> {

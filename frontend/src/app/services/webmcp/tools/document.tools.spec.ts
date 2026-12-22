@@ -6,6 +6,7 @@ import { SetupService } from '@services/core/setup.service';
 import { ElementTreeService } from '@services/project/element-tree.service';
 import { LiveDocumentRegistryService } from '@services/project/live-document-registry.service';
 import { ProjectStateService } from '@services/project/project-state.service';
+import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import {
   applyXmlToFragment,
   xmlFragmentToXmlString,
@@ -29,6 +30,7 @@ describe('document tools', () => {
   let doc: Y.Doc;
   let tools: WebMcpToolDefinition[];
   let injector: Injector;
+  let elenaDoc: Y.Doc;
   let search: ReturnType<typeof vi.fn>;
 
   const xml = (): string =>
@@ -47,6 +49,19 @@ describe('document tools', () => {
       doc,
       doc.getXmlFragment('prosemirror'),
       '<heading level="1">Start</heading><paragraph>It was <strong>dark</strong>, see <elementRef elementId="elena" elementType="WORLDBUILDING" displayText="Elena"/>.</paragraph>'
+    );
+    elenaDoc = new Y.Doc();
+    elenaDoc.getMap('schema').set('snapshot', {
+      tabs: [
+        { key: 'basics' },
+        { key: 'backstory', type: 'prose' },
+        { key: 'family', type: 'canvas' },
+      ],
+    });
+    applyXmlToFragment(
+      elenaDoc,
+      elenaDoc.getXmlFragment('prose:backstory'),
+      '<heading level="1">Youth</heading><paragraph>Born at sea.</paragraph>'
     );
     const docs = new Map([
       ['alice:novel:ch1', doc],
@@ -90,6 +105,10 @@ describe('document tools', () => {
         },
         { provide: SetupService, useValue: { getMode: () => 'local' } },
         { provide: YDocAccessService, useValue: {} },
+        {
+          provide: WorldbuildingService,
+          useValue: { getYDoc: () => elenaDoc },
+        },
         { provide: ProjectSearchService, useValue: { search } },
       ],
     });
@@ -136,6 +155,74 @@ describe('document tools', () => {
         elementId: 'elena',
       });
       expect(error).toContain('not a document');
+      expect(error).toContain('pass its tabKey');
+    });
+  });
+
+  describe('on a prose tab', () => {
+    const tab = { elementId: 'elena', tabKey: 'backstory' };
+    const tabXml = (): string =>
+      xmlFragmentToXmlString(elenaDoc.getXmlFragment('prose:backstory'));
+
+    it('reads its text and outline', async () => {
+      const content = await callTool(tools, 'get_document_content', tab);
+      expect(content.error).toBeUndefined();
+      expect(content.data).toMatchObject({
+        elementId: 'elena',
+        tabKey: 'backstory',
+        wordCount: 4,
+      });
+      expect(content.data.content).toContain('Born at sea.');
+
+      const outline = await callTool(tools, 'get_document_outline', tab);
+      expect(outline.data.tabKey).toBe('backstory');
+      expect(JSON.stringify(outline.data)).toContain('Youth');
+    });
+
+    it('writes its text', async () => {
+      const { data, error } = await callTool(tools, 'update_document_content', {
+        ...tab,
+        content: 'Raised **ashore**.',
+      });
+      expect(error).toBeUndefined();
+      expect(data.tabKey).toBe('backstory');
+      expect(tabXml()).toBe(
+        '<paragraph>Raised <strong>ashore</strong>.</paragraph>'
+      );
+      expect(elenaDoc.getXmlFragment('prosemirror').length).toBe(0);
+    });
+
+    it('changes one section', async () => {
+      const { data, error } = await callTool(tools, 'update_document_section', {
+        ...tab,
+        section: 'Youth',
+        operation: 'append',
+        content: 'Then the storm.',
+      });
+      expect(error).toBeUndefined();
+      expect(data.tabKey).toBe('backstory');
+      expect(tabXml()).toContain('Born at sea.');
+      expect(tabXml()).toContain('Then the storm.');
+    });
+
+    it('refuses other tabs, and a tab of a document', async () => {
+      const canvas = await callTool(tools, 'get_document_content', {
+        elementId: 'elena',
+        tabKey: 'family',
+      });
+      expect(canvas.error).toContain('is a canvas tab, not a prose tab');
+
+      const chapter = await callTool(tools, 'get_document_content', {
+        elementId: 'ch1',
+        tabKey: 'backstory',
+      });
+      expect(chapter.error).toContain('tabKey is only for tabs');
+
+      const empty = await callTool(tools, 'get_document_content', {
+        elementId: 'elena',
+        tabKey: ' ',
+      });
+      expect(empty.error).toContain('"tabKey" must not be empty');
     });
   });
 

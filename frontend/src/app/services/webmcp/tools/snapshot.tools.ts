@@ -80,7 +80,7 @@ export function snapshotTools(
       writes: true,
       title: 'Create snapshot',
       description:
-        'Save the current state of a document or worldbuilding element as a named snapshot, e.g. before a large rewrite.',
+        'Save the current state of a document or worldbuilding element (fields and prose tabs, not canvases) as a named snapshot, e.g. before a large rewrite.',
       inputSchema: schema(
         {
           elementId: { type: 'string' },

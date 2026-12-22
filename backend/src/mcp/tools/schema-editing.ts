@@ -8,6 +8,12 @@
  * on plain objects so it can be unit tested.
  */
 
+import {
+  isWorldbuildingTabType,
+  WORLDBUILDING_TAB_TYPES,
+  worldbuildingTabType,
+  type WorldbuildingTabType,
+} from '@inkweld/project-library';
 import { nanoid } from 'nanoid';
 import { IDENTITY_FIELD_KEYS } from './worldbuilding-fields';
 
@@ -41,6 +47,8 @@ export interface SchemaTab {
   label: string;
   icon?: string;
   order?: number;
+  /** Absent for a tab of fields (see `worldbuildingTabType`). */
+  type?: unknown;
   fields: SchemaField[];
   [prop: string]: unknown;
 }
@@ -60,10 +68,18 @@ export type SchemaOperation =
       key?: string;
       label: string;
       icon?: string;
+      type?: WorldbuildingTabType;
       index?: number;
       fields?: unknown[];
     }
-  | { op: 'update_tab'; tabKey: string; key?: string; label?: string; icon?: string }
+  | {
+      op: 'update_tab';
+      tabKey: string;
+      key?: string;
+      label?: string;
+      icon?: string;
+      type?: WorldbuildingTabType;
+    }
   | { op: 'remove_tab'; tabKey: string }
   | { op: 'move_tab'; tabKey: string; index: number }
   | { op: 'add_field'; tabKey: string; field: unknown; index?: number }
@@ -300,7 +316,7 @@ function createTab(
   input: Record<string, unknown>,
   existing: readonly SchemaTab[]
 ): EditResult<SchemaTab> {
-  const { key, label, icon, fields } = input;
+  const { key, label, icon, type, fields } = input;
   if (typeof label !== 'string' || !label.trim()) return fail('each tab needs a label');
   if (key !== undefined && (typeof key !== 'string' || !key.trim())) {
     return fail('tab key must be a non-empty string');
@@ -308,15 +324,47 @@ function createTab(
   if (icon !== undefined && typeof icon !== 'string') return fail('tab icon must be a string');
   const takenTabKeys = new Set(existing.map((tab) => tab.key));
   const tabKey = typeof key === 'string' ? key.trim() : deriveKey(label, takenTabKeys, 'tab');
+  const typeError = type === undefined ? null : checkTabType(type);
+  if (typeError) return fail(typeError);
   const newFields = createFields(fields, existing);
   if (!newFields.ok) return newFields;
-  return ok({
+  const tab: SchemaTab = {
     key: tabKey,
     label: label.trim(),
     icon: typeof icon === 'string' && icon.trim() ? icon.trim() : 'article',
     order: existing.length,
     fields: newFields.value,
-  });
+  };
+  const setError = type === undefined ? null : setTabType(tab, type as WorldbuildingTabType);
+  return setError ? fail(setError) : ok(tab);
+}
+
+function checkTabType(type: unknown): string | null {
+  return isWorldbuildingTabType(type)
+    ? null
+    : `tab type must be one of: ${WORLDBUILDING_TAB_TYPES.join(', ')}`;
+}
+
+/**
+ * Set what a tab holds. Tabs of fields are stored without a type, so that the
+ * hash of a template that has no other kind stays as it was.
+ */
+function setTabType(tab: SchemaTab, type: WorldbuildingTabType): string | null {
+  if (type === 'fields') {
+    delete tab.type;
+    return null;
+  }
+  if (tab.fields.length > 0) {
+    return `tab "${tab.key}" has fields, and a ${type} tab can't hold any: move or remove them first`;
+  }
+  tab.type = type;
+  return null;
+}
+
+/** Why a field cannot go in `tab`, or null. */
+function checkHoldsFields(tab: SchemaTab): string | null {
+  const type = worldbuildingTabType(tab);
+  return type === 'fields' ? null : `tab "${tab.key}" is a ${type} tab, which can't hold fields`;
 }
 
 /** Keep each tab's `order` in step with its position. */
@@ -387,13 +435,19 @@ function addTab(tabs: SchemaTab[], op: OperationOf<'add_tab'>): string | null {
 function updateTab(tabs: SchemaTab[], op: OperationOf<'update_tab'>): string | null {
   const tab = tabs.find((t) => t.key === op.tabKey);
   if (!tab) return `tab "${op.tabKey}" not found`;
+  const heldType = worldbuildingTabType(tab);
   for (const prop of ['key', 'label', 'icon'] as const) {
     const value = op[prop];
     if (value === undefined) continue;
     if (!isNonEmptyString(value)) return `tab ${prop} must be a non-empty string`;
-    tab[prop] = (value as string).trim();
+    const next = (value as string).trim();
+    if (prop === 'key' && next !== tab.key && heldType !== 'fields') {
+      return `the key of ${heldType} tab "${tab.key}" can't change: elements store the tab's contents under it. Change its label instead`;
+    }
+    tab[prop] = next;
   }
-  return null;
+  if (op.type === undefined) return null;
+  return checkTabType(op.type) ?? setTabType(tab, op.type);
 }
 
 function removeTab(tabs: SchemaTab[], op: OperationOf<'remove_tab'>): string | null {
@@ -414,6 +468,8 @@ function moveTab(tabs: SchemaTab[], op: OperationOf<'move_tab'>): string | null 
 function addField(tabs: SchemaTab[], op: OperationOf<'add_field'>): string | null {
   const tab = tabs.find((t) => t.key === op.tabKey);
   if (!tab) return `tab "${op.tabKey}" not found`;
+  const tabError = checkHoldsFields(tab);
+  if (tabError) return tabError;
   const field = createField(op.field, allFieldKeys(tabs));
   if (!field.ok) return field.error;
   tab.fields.splice(clampIndex(op.index, tab.fields.length), 0, field.value);
@@ -432,6 +488,8 @@ function moveField(tabs: SchemaTab[], op: OperationOf<'move_field'>): string | n
   if (!located) return `field "${op.fieldKey}" not found`;
   const target = op.toTabKey === undefined ? located.tab : tabs.find((t) => t.key === op.toTabKey);
   if (!target) return `tab "${op.toTabKey}" not found`;
+  const tabError = checkHoldsFields(target);
+  if (tabError) return tabError;
   const [field] = located.tab.fields.splice(located.index, 1);
   target.fields.splice(clampIndex(op.index, target.fields.length), 0, field);
   return null;

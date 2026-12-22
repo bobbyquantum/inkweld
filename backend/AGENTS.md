@@ -69,6 +69,14 @@ LevelDB per project for Yjs documents (Durable Objects on Workers). The root
   which on Workers leaves it to the Durable Object. Mirroring on a Worker's copy
   misses other edits, and overlapping copies leave the element in the project
   several times.
+- **Prose and canvas tabs** of a worldbuilding element are addressed with
+  `tabKey` (`mcp/tools/element-tabs.ts`). A prose tab's text is the fragment
+  `prose:<tabKey>` of the element's own document; comment threads on it store
+  `proseTabDocumentId(…)` as their document, which is not a Yjs document, so
+  go through `parseProseAddress` before opening one. A canvas tab is stored
+  under `tabCanvasId(…)`: use that id for storage and `mirrorCanvas`, and the
+  element's id for links and results. Tests: `mcp-worldbuilding-tabs.test.ts`,
+  which runs every case on Bun and on the real Durable Object.
 - **MCP tool annotations**: every tool sets all four hints (`readOnlyHint`,
   `destructiveHint`, `idempotentHint`, `openWorldHint`) by picking a preset
   from `mcp/tool-annotations.ts` (`READ_ONLY_TOOL`, `WRITE_TOOL`, …). A missing hint means

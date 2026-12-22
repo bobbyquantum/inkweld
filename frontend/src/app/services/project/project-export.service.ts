@@ -10,6 +10,7 @@ import { type ElementAppearance } from '@models/element-appearance';
 import { type ElementRelationship } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
 import JSZip from '@progress/jszip-esm';
+import { readProseTabs } from '@utils/prose-tabs';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -474,6 +475,13 @@ export class ProjectExportService {
               slug
             );
 
+          const doc = await this.worldbuildingService.openElementDocument(
+            elem.id,
+            username,
+            slug
+          );
+          const prose = doc ? readProseTabs(doc.ydoc) : {};
+
           worldbuilding.push({
             elementId: elem.id,
             schemaId,
@@ -485,6 +493,7 @@ export class ProjectExportService {
                   schemaBaseHash: schemaCopy.baseHash,
                 }
               : {}),
+            ...(Object.keys(prose).length > 0 ? { prose } : {}),
           });
         }
       } catch (err) {

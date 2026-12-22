@@ -37,6 +37,8 @@ import { signingSecret } from '../config/signing-secret';
 import { logger } from '../services/logger.service';
 import { setYMapPath, yMapPathConflict } from '../utils/yjs-map-path';
 import { yjsFragmentToXml } from '../utils/xml-utils';
+import { proseTabFragmentName } from '@inkweld/project-library';
+import { readProseTabs } from '../utils/prose-tabs';
 import {
   reconcileRelationshipFieldsInDoc,
   relationshipFieldReconcileError,
@@ -1294,6 +1296,12 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     const xmlFragment = this.tryGetShared(() => sharedDoc.getXmlFragment('prosemirror'));
     if (xmlFragment && xmlFragment.length > 0) {
       data.prosemirror = yjsFragmentToXml(xmlFragment);
+    }
+
+    // A worldbuilding element's prose tabs, each under its fragment's name
+    const proseTabs = this.tryGetShared(() => readProseTabs(sharedDoc)) ?? {};
+    for (const [tabKey, xml] of Object.entries(proseTabs)) {
+      data[proseTabFragmentName(tabKey)] = xml;
     }
 
     return data;

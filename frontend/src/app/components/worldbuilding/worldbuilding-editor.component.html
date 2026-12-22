@@ -228,6 +228,31 @@
                 >
               </button>
             </div>
+            <mat-form-field appearance="outline" class="tab-type-field">
+              <mat-label>{{
+                'worldbuilding.schemaEdit.tabType' | transloco
+              }}</mat-label>
+              <mat-select
+                [value]="tabType(tab)"
+                [disabled]="tab.fields.length > 0"
+                (selectionChange)="onTabTypeChange(tab, $event.value)"
+                [attr.data-testid]="'tab-type-select-' + tab.key">
+                @for (type of tabTypes; track type) {
+                  <mat-option
+                    [value]="type"
+                    [attr.data-testid]="'tab-type-option-' + type">
+                    {{
+                      'worldbuilding.schemaEdit.tabTypes.' + type | transloco
+                    }}
+                  </mat-option>
+                }
+              </mat-select>
+              @if (tab.fields.length > 0) {
+                <mat-hint data-testid="tab-type-locked-hint">{{
+                  'worldbuilding.schemaEdit.tabTypeLocked' | transloco
+                }}</mat-hint>
+              }
+            </mat-form-field>
           </div>
         }
       </ng-template>
@@ -456,7 +481,9 @@
         }
 
         @for (tab of getTabs(); track tab.key) {
-          @if (selectedSection() === tab.key && schema()) {
+          @if (
+            selectedSection() === tab.key && schema() && !showsContent(tab)
+          ) {
             <div class="section-content tab-section-content">
               @if (schemaEditingEnabled()) {
                 <ng-container
@@ -472,12 +499,30 @@
                   {{ tab.label }}
                 </h2>
               }
-              <ng-container
-                [ngTemplateOutlet]="tabFieldsTemplate"
-                [ngTemplateOutletContext]="{ $implicit: tab.key }">
-              </ng-container>
+              @if (tabType(tab) === 'fields') {
+                <ng-container
+                  [ngTemplateOutlet]="tabFieldsTemplate"
+                  [ngTemplateOutletContext]="{ $implicit: tab.key }">
+                </ng-container>
+              } @else {
+                <ng-container
+                  [ngTemplateOutlet]="contentTabNote"
+                  [ngTemplateOutletContext]="{ $implicit: tab }">
+                </ng-container>
+              }
             </div>
           }
+        }
+
+        @for (open of openContentTabs(); track open.id) {
+          <div
+            class="section-content content-tab-section"
+            [attr.data-testid]="'content-tab-' + open.tabKey">
+            <ng-container
+              [ngTemplateOutlet]="contentTabTemplate"
+              [ngTemplateOutletContext]="{ $implicit: open }">
+            </ng-container>
+          </div>
         }
 
         @if (!schema() && isTabSection()) {
@@ -539,24 +584,61 @@
           <!-- Schema tabs -->
           @if (schema()) {
             @for (tab of getTabs(); track tab.key) {
-              <mat-expansion-panel [attr.data-testid]="'accordion-' + tab.key">
-                <mat-expansion-panel-header>
-                  <mat-panel-title>
-                    <mat-icon class="panel-title-icon">{{
-                      getTabIcon(tab)
-                    }}</mat-icon>
-                    {{ tab.label }}
-                  </mat-panel-title>
-                </mat-expansion-panel-header>
-                <ng-container
-                  [ngTemplateOutlet]="tabPropsEditor"
-                  [ngTemplateOutletContext]="{ $implicit: tab }">
-                </ng-container>
-                <ng-container
-                  [ngTemplateOutlet]="tabFieldsTemplate"
-                  [ngTemplateOutletContext]="{ $implicit: tab.key }">
-                </ng-container>
-              </mat-expansion-panel>
+              @if (showsContent(tab)) {
+                <mat-expansion-panel
+                  [attr.data-testid]="'accordion-' + tab.key"
+                  [expanded]="expandedContentTab() === tab.key"
+                  (opened)="expandedContentTab.set(tab.key)"
+                  (closed)="onContentPanelClosed(tab.key)">
+                  <mat-expansion-panel-header>
+                    <mat-panel-title>
+                      <mat-icon class="panel-title-icon">{{
+                        getTabIcon(tab)
+                      }}</mat-icon>
+                      {{ tab.label }}
+                    </mat-panel-title>
+                  </mat-expansion-panel-header>
+                  @for (open of openContentTabs(); track open.id) {
+                    @if (open.tabKey === tab.key) {
+                      <div
+                        class="content-tab-inline"
+                        [attr.data-testid]="'content-tab-' + open.tabKey">
+                        <ng-container
+                          [ngTemplateOutlet]="contentTabTemplate"
+                          [ngTemplateOutletContext]="{ $implicit: open }">
+                        </ng-container>
+                      </div>
+                    }
+                  }
+                </mat-expansion-panel>
+              } @else {
+                <mat-expansion-panel
+                  [attr.data-testid]="'accordion-' + tab.key">
+                  <mat-expansion-panel-header>
+                    <mat-panel-title>
+                      <mat-icon class="panel-title-icon">{{
+                        getTabIcon(tab)
+                      }}</mat-icon>
+                      {{ tab.label }}
+                    </mat-panel-title>
+                  </mat-expansion-panel-header>
+                  <ng-container
+                    [ngTemplateOutlet]="tabPropsEditor"
+                    [ngTemplateOutletContext]="{ $implicit: tab }">
+                  </ng-container>
+                  @if (tabType(tab) === 'fields') {
+                    <ng-container
+                      [ngTemplateOutlet]="tabFieldsTemplate"
+                      [ngTemplateOutletContext]="{ $implicit: tab.key }">
+                    </ng-container>
+                  } @else {
+                    <ng-container
+                      [ngTemplateOutlet]="contentTabNote"
+                      [ngTemplateOutletContext]="{ $implicit: tab }">
+                    </ng-container>
+                  }
+                </mat-expansion-panel>
+              }
             }
           } @else {
             <mat-expansion-panel [expanded]="false" [disabled]="true">
@@ -762,6 +844,49 @@
     </span>
   </div>
 </div>
+
+<!-- The editor of a prose or canvas tab, loaded when the first one opens -->
+<ng-template #contentTabTemplate let-open>
+  @if (open.type === 'prose') {
+    @defer (on immediate) {
+      <app-document-element-editor
+        [documentId]="open.contentId"
+        [embedded]="true"
+        data-testid="prose-tab-editor"></app-document-element-editor>
+    } @placeholder {
+      <ng-container [ngTemplateOutlet]="contentTabLoading"></ng-container>
+    }
+  } @else {
+    @defer (on immediate) {
+      <app-canvas-tab
+        [embeddedCanvasId]="open.contentId"
+        data-testid="canvas-tab-editor"></app-canvas-tab>
+    } @placeholder {
+      <ng-container [ngTemplateOutlet]="contentTabLoading"></ng-container>
+    }
+  }
+</ng-template>
+
+<ng-template #contentTabLoading>
+  <div class="content-tab-note">
+    <span>{{ 'loading' | transloco }}</span>
+  </div>
+</ng-template>
+
+<!-- Stands in for a prose or canvas tab in the template editor -->
+<ng-template #contentTabNote let-tab>
+  <div class="content-tab-note" data-testid="content-tab-note">
+    <mat-icon aria-hidden="true">{{ getTabIcon(tab) }}</mat-icon>
+    <p>
+      {{
+        (tabType(tab) === 'prose'
+          ? 'worldbuilding.schemaEdit.proseTabNote'
+          : 'worldbuilding.schemaEdit.canvasTabNote'
+        ) | transloco
+      }}
+    </p>
+  </div>
+</ng-template>
 
 <!-- Shared template for rendering tab fields -->
 <ng-template #tabFieldsTemplate let-tabKey>

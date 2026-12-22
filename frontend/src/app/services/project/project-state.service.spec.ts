@@ -169,7 +169,7 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
     canvasContents$: vi.fn(() => EMPTY),
     applyCanvasEdit: vi.fn(),
     seedCanvasContents: vi.fn(),
-    listCanvasElementIds: vi.fn().mockReturnValue([]),
+    listCanvasIds: vi.fn().mockReturnValue([]),
     deleteCanvas: vi.fn(),
     updateProjectMeta: vi.fn((meta: Partial<ProjectMeta>) => {
       const current = projectMetaSubject.getValue();
@@ -778,7 +778,7 @@ describe('ProjectStateService', () => {
           updatedAt: '',
         },
       ]);
-      mockSyncProvider.listCanvasElementIds.mockReturnValue(['canvas-elem']);
+      mockSyncProvider.listCanvasIds.mockReturnValue(['canvas-elem']);
       mockSyncProvider.getCanvasContents.mockReturnValue({
         layers: [],
         objects: [
@@ -840,11 +840,19 @@ describe('ProjectStateService', () => {
       };
       mockSyncProvider._elementsSubject.next([canvas]);
       mockSyncProvider.getRelationships.mockReturnValue([]);
-      mockSyncProvider.listCanvasElementIds.mockReturnValue(['canvas-elem']);
+      mockSyncProvider.listCanvasIds.mockReturnValue([
+        'canvas-elem',
+        'canvas-elem#map',
+        'other#map',
+      ]);
 
       service.deleteElement('canvas-elem');
 
-      expect(mockSyncProvider.deleteCanvas).toHaveBeenCalledWith('canvas-elem');
+      // Its own canvas, and those in its worldbuilding tabs.
+      expect(mockSyncProvider.deleteCanvas.mock.calls).toEqual([
+        ['canvas-elem'],
+        ['canvas-elem#map'],
+      ]);
       expect(mockSyncProvider.applyCanvasEdit).not.toHaveBeenCalled();
     });
 
@@ -1257,7 +1265,7 @@ describe('ProjectStateService', () => {
           updatedAt: '',
         },
       ]);
-      mockSyncProvider.listCanvasElementIds.mockReturnValue(['map']);
+      mockSyncProvider.listCanvasIds.mockReturnValue(['map']);
       service.pinElement('doc');
       service.pinElement('other');
       service.setExpanded('folder', true);
@@ -1288,7 +1296,7 @@ describe('ProjectStateService', () => {
           updatedAt: '',
         },
       ]);
-      mockSyncProvider.listCanvasElementIds.mockReturnValue(['map']);
+      mockSyncProvider.listCanvasIds.mockReturnValue(['map']);
       service.pinElement('doc');
       await service.moveToTrash('folder');
       mockSyncProvider.updateTrash.mockResolvedValue(false);

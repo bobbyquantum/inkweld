@@ -9,6 +9,7 @@ import {
   type ElementRef,
   HostBinding,
   inject,
+  input,
   type OnDestroy,
   type OnInit,
   signal,
@@ -53,6 +54,7 @@ import {
   STROKE_WIDTH_PRESETS,
   supportsGradientFill,
 } from '@models/canvas.model';
+import { parseCanvasId } from '@models/canvas-edit';
 import { CanvasService } from '@services/canvas/canvas.service';
 import { CanvasClipboardService } from '@services/canvas/canvas-clipboard.service';
 import { CanvasColorService } from '@services/canvas/canvas-color.service';
@@ -168,6 +170,7 @@ function sameFrames(a: CanvasFrame[], b: CanvasFrame[]): boolean {
 
 @Component({
   selector: 'app-canvas-tab',
+  host: { '[class.embedded]': '!!embeddedCanvasId()' },
   templateUrl: './canvas-tab.component.html',
   styleUrls: ['./canvas-tab.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -239,7 +242,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   /** Stable presence location for this canvas tab. */
   protected readonly presenceLocation = computed(() => {
-    const id = this.elementId();
+    const id = this.canvasId();
     return id ? { kind: 'canvas' as const, elementId: id } : null;
   });
 
@@ -268,7 +271,19 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   // State
   // ─────────────────────────────────────────────────────────────────────────
 
-  protected readonly elementId = signal<string>('');
+  /**
+   * Canvas to show inside another page (`tabCanvasId`), filling its container.
+   * Without it, the route's element is shown as a tab of the project. It is
+   * read once: recreate the component to show another canvas.
+   */
+  readonly embeddedCanvasId = input<string>();
+
+  /** Id the canvas is stored under. */
+  protected readonly canvasId = signal<string>('');
+  /** The element the canvas belongs to, which owns its links. */
+  protected readonly elementId = computed(
+    () => parseCanvasId(this.canvasId()).elementId
+  );
   protected readonly elementName = signal<string>('Canvas');
 
   /** Sidebar header icon — the element's own icon (e.g. 'map') if set. */
@@ -431,7 +446,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   /** Id of the frame linked as the live project cover on this canvas. */
   protected readonly coverFrameId = computed<string | null>(() => {
     const source = this.coverSource.source();
-    return source?.elementId === this.elementId() ? source.frameId : null;
+    return source?.elementId === this.canvasId() ? source.frameId : null;
   });
 
   /** Render pipeline state of the live cover, for the frames panel badge. */
@@ -746,33 +761,41 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    const embedded = this.embeddedCanvasId();
+    if (embedded) {
+      this.openCanvas(embedded);
+      return;
+    }
     this.route.paramMap
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(params => {
-        const tabId = params.get('tabId') || '';
-        this.elementId.set(tabId);
+      .subscribe(params => this.openCanvas(params.get('tabId') || ''));
+  }
 
-        // Destroy previous Konva stage
-        this.canvasRenderer.destroyStage();
+  private openCanvas(canvasId: string): void {
+    this.canvasId.set(canvasId);
 
-        // Find element name
-        const element = this.projectState.elements().find(e => e.id === tabId);
-        if (element) {
-          this.elementName.set(element.name);
-        }
+    // Destroy previous Konva stage
+    this.canvasRenderer.destroyStage();
 
-        // Load canvas config — this binds the service to the element so
-        // remote metadata updates re-render the canvas live.
-        const config = this.canvasService.loadConfig(tabId);
+    // Find element name
+    const element = this.projectState
+      .elements()
+      .find(e => e.id === this.elementId());
+    if (element) {
+      this.elementName.set(element.name);
+    }
 
-        // Set active layer to the first layer
-        if (config.layers.length > 0) {
-          this.activeLayerId.set(config.layers[0].id);
-        }
+    // Load canvas config — this binds the service to the canvas so remote
+    // updates re-render it live.
+    const config = this.canvasService.loadConfig(canvasId);
 
-        // Initialize Konva stage after a tick so the DOM is ready
-        setTimeout(() => this.initStage(), 0);
-      });
+    // Set active layer to the first layer
+    if (config.layers.length > 0) {
+      this.activeLayerId.set(config.layers[0].id);
+    }
+
+    // Initialize Konva stage after a tick so the DOM is ready
+    setTimeout(() => this.initStage(), 0);
   }
 
   ngOnDestroy(): void {
@@ -798,7 +821,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     const config = this.canvasService.activeConfig();
     if (!config) return;
 
-    const savedViewport = this.canvasService.loadViewport(this.elementId());
+    const savedViewport = this.canvasService.loadViewport(this.canvasId());
 
     const { zoomLevel } = this.canvasRenderer.initStage(
       container,
@@ -997,7 +1020,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     if (!this.projectState.canWrite()) return;
     this.canvasSelection.selectNode(node);
     const id = node.id();
-    const elementId = this.elementId();
+    const elementId = this.canvasId();
     if (id && elementId) {
       this.presence.setSelection({
         kind: 'canvas',
@@ -1017,7 +1040,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     this.canvasSelection.selectNodesInRect(rect, {
       onSingleSelected: id => {
         this.selectedObjectId.set(id);
-        const elementId = this.elementId();
+        const elementId = this.canvasId();
         if (elementId) {
           this.presence.setSelection({
             kind: 'canvas',
@@ -1639,7 +1662,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       if (!confirmed) return;
     }
 
-    const rendered = await this.coverSource.link(this.elementId(), frame.id);
+    const rendered = await this.coverSource.link(this.canvasId(), frame.id);
     this.snackBar.open(
       this.transloco.translate(
         rendered
@@ -1896,7 +1919,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private saveViewport(): void {
     if (!this.stage) return;
-    const id = this.elementId();
+    const id = this.canvasId();
     if (!id) return;
     this.canvasService.saveViewport(id, {
       x: this.stage.x(),

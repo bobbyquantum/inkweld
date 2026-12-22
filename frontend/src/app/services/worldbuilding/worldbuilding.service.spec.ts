@@ -120,7 +120,7 @@ function createMockSyncProvider(): IElementSyncProvider & {
     canvasContents$: vi.fn(() => EMPTY),
     applyCanvasEdit: vi.fn(),
     seedCanvasContents: vi.fn(),
-    listCanvasElementIds: vi.fn().mockReturnValue([]),
+    listCanvasIds: vi.fn().mockReturnValue([]),
     deleteCanvas: vi.fn(),
   };
 }
@@ -1970,6 +1970,22 @@ describe('WorldbuildingService', () => {
         slug
       );
       expect(data?.['appearance']).toEqual({ height: '', weight: '' });
+    });
+  });
+
+  describe('openElementDocument', () => {
+    it("opens the document that holds the element's fields", async () => {
+      await service.saveWorldbuildingData(
+        'hero',
+        { name: 'Ada' },
+        username,
+        slug
+      );
+      const opened = await service.openElementDocument('hero', username, slug);
+
+      expect(opened?.ydoc.getMap('worldbuilding').get('name')).toBe('Ada');
+      const again = await service.openElementDocument('hero', username, slug);
+      expect(again?.ydoc).toBe(opened?.ydoc);
     });
   });
 });

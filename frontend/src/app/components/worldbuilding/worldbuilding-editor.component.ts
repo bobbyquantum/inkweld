@@ -2,11 +2,13 @@ import { DragDropModule } from '@angular/cdk/drag-drop';
 import { TextFieldModule } from '@angular/cdk/text-field';
 import { CommonModule } from '@angular/common';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
   inject,
+  Injector,
   input,
   type OnDestroy,
   output,
@@ -32,6 +34,7 @@ import { MatListModule } from '@angular/material/list';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { DocumentElementEditorComponent } from '@components/document-element-editor/document-element-editor.component';
 import {
   ElementRefTooltipComponent,
   type ElementRefTooltipData,
@@ -40,7 +43,14 @@ import { ElementRefService } from '@components/element-ref/element-ref.service';
 import { GeneratorDiceComponent } from '@components/generator-dice/generator-dice.component';
 import { MetaPanelComponent } from '@components/meta-panel/meta-panel.component';
 import { RelationshipFieldComponent } from '@components/relationship-field/relationship-field.component';
+import {
+  proseTabDocumentId,
+  WORLDBUILDING_TAB_TYPES,
+  type WorldbuildingTabType,
+  worldbuildingTabType,
+} from '@inkweld/project-library';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { tabCanvasId } from '@models/canvas-edit';
 import { DocumentSyncState } from '@models/document-sync-state';
 import { type ElementAppearance } from '@models/element-appearance';
 import { type ResolvedTag } from '@models/tag.model';
@@ -70,6 +80,7 @@ import {
   type FieldSchema,
   type TabSchema,
 } from '../../models/schema-types';
+import { CanvasTabComponent } from '../../pages/project/tabs/canvas/canvas-tab.component';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
 import { ElementSyncProviderFactory } from '../../services/sync/element-sync-provider.factory';
@@ -162,6 +173,20 @@ function mergeIntoShape(
   return out;
 }
 
+/** A prose or canvas tab of the element, open for reading or writing. */
+interface OpenContentTab {
+  /** Changes with everything the editor inside is set up for. */
+  id: string;
+  tabKey: string;
+  type: 'prose' | 'canvas';
+  /** The prose document or the canvas the tab shows. */
+  contentId: string;
+}
+
+/** Icon a new tab starts with, replaced when the tab becomes a canvas. */
+const DEFAULT_TAB_ICON = 'article';
+const CANVAS_TAB_ICON = 'dashboard';
+
 @Component({
   selector: 'app-worldbuilding-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -189,6 +214,8 @@ function mergeIntoShape(
     ElementRefTooltipComponent,
     GeneratorDiceComponent,
     TranslocoModule,
+    DocumentElementEditorComponent,
+    CanvasTabComponent,
   ],
   templateUrl: './worldbuilding-editor.component.html',
   styleUrls: [
@@ -467,6 +494,52 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   /** Whether to use sidenav layout (true) or accordion layout (false) */
   useSidenav = signal(true);
 
+  /**
+   * Accordion layout: the prose or canvas panel that is open. Only one can be,
+   * because their editors share shortcuts and dialogs meant for a single one.
+   */
+  protected readonly expandedContentTab = signal<string | null>(null);
+
+  /** The prose or canvas tab on screen, if one is. */
+  private readonly openContentTab = computed<OpenContentTab | null>(
+    () => {
+      const tabKey = this.useSidenav()
+        ? this.selectedSection()
+        : this.expandedContentTab();
+      const tab = this.getTabs().find(t => t.key === tabKey);
+      if (!tab || !this.showsContent(tab)) return null;
+      const type = worldbuildingTabType(tab);
+      if (type === 'fields') return null;
+      const contentId =
+        type === 'prose'
+          ? proseTabDocumentId(
+              `${this.username()}:${this.slug()}:${this.elementId()}`,
+              tab.key
+            )
+          : tabCanvasId(this.elementId(), tab.key);
+      return { id: `${type}:${contentId}`, tabKey: tab.key, type, contentId };
+    },
+    { equal: (a, b) => a?.id === b?.id }
+  );
+
+  /**
+   * {@link openContentTab} as a list, so that the template replaces the editor
+   * when the tab changes instead of handing it another one's contents.
+   */
+  protected readonly openContentTabs = computed(() => {
+    const open = this.openContentTab();
+    return open ? [open] : [];
+  });
+
+  /**
+   * Emits when a prose or canvas tab has closed without another opening. Both
+   * tell collaborators where the user is while they are open, so the page has
+   * to say it again.
+   */
+  readonly contentTabClosed = output<void>();
+  private readonly injector = inject(Injector);
+  private contentTabWasOpen = false;
+
   /** Whether the initial schema/data load is still in progress */
   isInitialLoading = signal(true);
 
@@ -513,6 +586,16 @@ export class WorldbuildingEditorComponent implements OnDestroy {
         browserWindow.removeEventListener('resize', updateLayout);
     }
 
+    effect(() => {
+      const isOpen = this.openContentTab() !== null;
+      if (this.contentTabWasOpen && !isOpen) {
+        afterNextRender(() => this.contentTabClosed.emit(), {
+          injector: this.injector,
+        });
+      }
+      this.contentTabWasOpen = isOpen;
+    });
+
     // Keep meta panel expanded when visible in the new layout
     effect(() => {
       const panel = this.metaPanel();
@@ -541,6 +624,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
       // Only load when all required values are available
       if (id && username && slug) {
         this.selectedSection.set('identity');
+        this.expandedContentTab.set(null);
 
         // Load data first, then setup realtime sync
         // This ensures the form is built before the observer can fire
@@ -963,7 +1047,40 @@ export class WorldbuildingEditorComponent implements OnDestroy {
 
   /** Get icon for a tab schema */
   getTabIcon(tab: TabSchema): string {
-    return tab.icon || 'article';
+    return tab.icon || DEFAULT_TAB_ICON;
+  }
+
+  protected readonly tabTypes = WORLDBUILDING_TAB_TYPES;
+
+  protected tabType(tab: TabSchema): WorldbuildingTabType {
+    return worldbuildingTabType(tab);
+  }
+
+  /**
+   * Whether a tab shows an editor of its own instead of fields. While the
+   * template is being edited, and in its preview, a note stands in for it.
+   */
+  protected showsContent(tab: TabSchema): boolean {
+    return (
+      worldbuildingTabType(tab) !== 'fields' &&
+      !this.previewMode() &&
+      !this.schemaEditingEnabled()
+    );
+  }
+
+  protected onContentPanelClosed(tabKey: string): void {
+    this.expandedContentTab.update(open => (open === tabKey ? null : open));
+  }
+
+  /** Change what a tab holds, with an icon to match if it had the default. */
+  protected onTabTypeChange(tab: TabSchema, type: WorldbuildingTabType): void {
+    const patch: Partial<TabSchema> = { type };
+    if (type === 'canvas' && this.getTabIcon(tab) === DEFAULT_TAB_ICON) {
+      patch.icon = CANVAS_TAB_ICON;
+    } else if (type !== 'canvas' && tab.icon === CANVAS_TAB_ICON) {
+      patch.icon = DEFAULT_TAB_ICON;
+    }
+    this.onUpdateTab(tab.key, patch);
   }
 
   getFieldsForTab(tabKey: string): FieldSchema[] {
@@ -1231,7 +1348,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     }
   }
 
-  /** Emit an update to a tab's properties (label/icon). */
+  /** Emit an update to a tab's properties (label/icon/type). */
   protected onUpdateTab(tabKey: string, patch: Partial<TabSchema>): void {
     this.emitSchemaEdit({ type: 'update-tab', tabKey, patch });
   }

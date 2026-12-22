@@ -58,12 +58,14 @@ import {
   textToParagraphs,
 } from './epub-utils';
 import { mediaIdFromSrc, sanitizeCssColor } from './html-generator.service';
+import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
 import { canonicalMarkName } from './publish-marks-helper';
 import { countHtmlWords } from './publish-word-count';
 import { smartenDocument, typographyLanguageFor } from './typography';
 import {
   type RenderedWorldbuildingEntry,
+  type RenderedWorldbuildingTab,
   WorldbuildingPublishRendererService,
 } from './worldbuilding-publish-renderer.service';
 
@@ -711,7 +713,9 @@ export class EpubGeneratorService {
   ): Promise<Chapter | null> {
     // Inline worldbuilding element (e.g. via "Add everything"): render
     // it as a one-entry chapter using the element's name for the spine
-    // title.
+    // title. Headings in its prose tabs are not navigation entries, and must
+    // not be added to the chapter before.
+    this.currentHeadings = [];
     const synthetic = this.singleEntryWbItem(element.id);
     const wbHtml = await this.renderInlineWbHtml(synthetic, [element]);
     if (!wbHtml) return null;
@@ -910,7 +914,10 @@ export class EpubGeneratorService {
    * connections and IndexedDB fallback internally. Images are loaded and
    * packaged before the synchronous render pass.
    */
-  private async getDocumentContent(elementId: string): Promise<string> {
+  private async getDocumentContent(
+    elementId: string,
+    headingLevel?: number
+  ): Promise<string> {
     const fullDocId = this.getFullDocumentId(elementId);
 
     try {
@@ -929,7 +936,9 @@ export class EpubGeneratorService {
         ? smartenDocument(content, this.typography)
         : content;
       await this.resolveDocumentImages(typeset);
-      return this.prosemirrorToHtml(typeset);
+      return this.prosemirrorToHtml(
+        headingLevel ? nestHeadings(typeset, headingLevel) : typeset
+      );
     } catch (error) {
       this.logger.warn(
         'EpubGenerator',
@@ -1550,6 +1559,9 @@ export class EpubGeneratorService {
   ): Promise<Chapter[]> {
     const entries = await this.worldbuildingRenderer.renderItem(item, elements);
     if (entries.length === 0) return [];
+    // Headings in prose tabs are not navigation entries, and must not be added
+    // to the chapter before.
+    this.currentHeadings = [];
     const title = item.title || 'Worldbuilding';
     // Sequential: entries render in order and package their images as they go.
     const rendered = await mapSequential(entries, entry =>
@@ -1604,21 +1616,45 @@ export class EpubGeneratorService {
         `<p class="ink-wb-entry-description">${escapeXml(entry.description)}</p>`
       );
     }
-    for (const tab of entry.tabs) {
+    // Sequential: images are packaged (and named) in reading order.
+    await forEachSequential(entry.tabs, async tab => {
       parts.push(
         `<section class="ink-wb-tab" data-tab="${this.cssSafe(tab.key)}">`,
         `<h4 class="ink-wb-tab-heading">${escapeXml(tab.label)}</h4>`,
-        '<dl class="ink-wb-fields">'
+        await this.renderWorldbuildingTabBody(entry, tab),
+        '</section>'
       );
-      for (const f of tab.fields) {
-        parts.push(
-          `<dt class="ink-wb-field-label">${escapeXml(f.label)}</dt>`,
-          `<dd class="ink-wb-field-value">${escapeXml(f.displayValue)}</dd>`
-        );
-      }
-      parts.push('</dl>', '</section>');
-    }
+    });
     parts.push('</article>');
+    return parts.join('\n');
+  }
+
+  /** A tab below its heading: its text, a picture of its canvas or its fields. */
+  private async renderWorldbuildingTabBody(
+    entry: RenderedWorldbuildingEntry,
+    tab: RenderedWorldbuildingTab
+  ): Promise<string> {
+    if (tab.proseDocumentId) {
+      const html = await this.getDocumentContent(
+        tab.proseDocumentId,
+        TAB_HEADING_LEVEL + 1
+      );
+      return `<div class="ink-wb-prose">${html}</div>`;
+    }
+    if (tab.canvasImage) {
+      const href = await this.resolveImage(tab.canvasImage);
+      return href
+        ? `<img class="ink-wb-canvas" src="${href}" alt="${escapeXml(`${entry.title}: ${tab.label}`)}" />`
+        : '';
+    }
+    const parts = ['<dl class="ink-wb-fields">'];
+    for (const f of tab.fields) {
+      parts.push(
+        `<dt class="ink-wb-field-label">${escapeXml(f.label)}</dt>`,
+        `<dd class="ink-wb-field-value">${escapeXml(f.displayValue)}</dd>`
+      );
+    }
+    parts.push('</dl>');
     return parts.join('\n');
   }
 

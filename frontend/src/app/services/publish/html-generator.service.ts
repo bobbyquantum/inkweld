@@ -41,6 +41,7 @@ import { ProjectStateService } from '../project/project-state.service';
 import { chapterHeadingFor, withChapterHeading } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
 import { IconSvgService } from './icon-svg.service';
+import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
 import {
   packFieldRows,
@@ -54,6 +55,7 @@ import { smartenDocument, typographyLanguageFor } from './typography';
 import {
   type RenderedWorldbuildingEntry,
   type RenderedWorldbuildingField,
+  type RenderedWorldbuildingTab,
   WorldbuildingPublishRendererService,
 } from './worldbuilding-publish-renderer.service';
 
@@ -615,7 +617,9 @@ export class HtmlGeneratorService {
       const background = await this.resolveEntryBackground(
         entry.appearance?.content
       );
-      parts.push(this.renderWorldbuildingEntry(entry, imageHref, background));
+      parts.push(
+        await this.renderWorldbuildingEntry(entry, imageHref, background)
+      );
     });
     parts.push('</section>');
     return parts.join('\n');
@@ -698,11 +702,11 @@ export class HtmlGeneratorService {
     }
   }
 
-  private renderWorldbuildingEntry(
+  private async renderWorldbuildingEntry(
     entry: RenderedWorldbuildingEntry,
     imageHref: string | null,
     background: { css: string; isImage: boolean } | null
-  ): string {
+  ): Promise<string> {
     const esc = (v: string): string => this.escapeHtml(v);
     const classes = [
       'ink-wb-entry',
@@ -757,24 +761,50 @@ export class HtmlGeneratorService {
         `<p class="ink-wb-entry-description">${esc(entry.description)}</p>`
       );
     }
-    for (const tab of entry.tabs) {
+    // Sequential: headings take their anchors in the order they are read, and
+    // images resolve into a shared cache.
+    await forEachSequential(entry.tabs, async tab => {
       const tabId = this.uniqueHeadingId(`${entry.title} ${tab.label}`);
       this.renderedHeadings.push({ level: 3, id: tabId, text: tab.label });
       parts.push(
         `<section class="ink-wb-tab" id="${tabId}" data-tab="${this.cssSafe(tab.key)}">`,
         `<h4 class="ink-wb-tab-heading">${this.renderIcon(tab.icon)}${esc(tab.label)}</h4>`,
-        '<dl class="ink-wb-fields">'
+        await this.renderWorldbuildingTabBody(entry, tab),
+        '</section>'
       );
-      const spans = tab.fields.map(f => fieldSpanOf(f));
-      const starts = packFieldRows(spans);
-      tab.fields.forEach((f, index) => {
-        // A full-width field starts its own row in CSS anyway.
-        const rowStart = starts[index] > 0 && spans[index] < 12;
-        parts.push(this.renderWorldbuildingField(f, rowStart));
-      });
-      parts.push('</dl>', '</section>');
-    }
+    });
     parts.push('</article>');
+    return parts.join('\n');
+  }
+
+  /** A tab below its heading: its text, a picture of its canvas or its fields. */
+  private async renderWorldbuildingTabBody(
+    entry: RenderedWorldbuildingEntry,
+    tab: RenderedWorldbuildingTab
+  ): Promise<string> {
+    if (tab.proseDocumentId) {
+      const html = await this.getDocumentContent(
+        tab.proseDocumentId,
+        TAB_HEADING_LEVEL + 1
+      );
+      return `<div class="ink-wb-prose">${html}</div>`;
+    }
+    if (tab.canvasImage) {
+      const href = await this.resolveImageHref(tab.canvasImage);
+      const alt = this.escapeHtml(`${entry.title}: ${tab.label}`);
+      return href
+        ? `<img class="ink-wb-canvas" src="${this.escapeHtml(href)}" alt="${alt}" loading="lazy" />`
+        : '';
+    }
+    const parts = ['<dl class="ink-wb-fields">'];
+    const spans = tab.fields.map(f => fieldSpanOf(f));
+    const starts = packFieldRows(spans);
+    tab.fields.forEach((f, index) => {
+      // A full-width field starts its own row in CSS anyway.
+      const rowStart = starts[index] > 0 && spans[index] < 12;
+      parts.push(this.renderWorldbuildingField(f, rowStart));
+    });
+    parts.push('</dl>');
     return parts.join('\n');
   }
 
@@ -1116,8 +1146,14 @@ export class HtmlGeneratorService {
   /**
    * Load a document and convert it to HTML.
    * Shared with {@link HtmlSiteGeneratorService}.
+   *
+   * @param headingLevel Level the shallowest heading should have, when the
+   *   document is published under a heading of its own.
    */
-  async getDocumentContent(elementId: string): Promise<string> {
+  async getDocumentContent(
+    elementId: string,
+    headingLevel?: number
+  ): Promise<string> {
     const fullDocId = this.getFullDocumentId(elementId);
 
     try {
@@ -1130,7 +1166,9 @@ export class HtmlGeneratorService {
         ? smartenDocument(content, this.typography)
         : content;
       await this.resolveDocumentImages(typeset);
-      return this.prosemirrorToHtml(typeset);
+      return this.prosemirrorToHtml(
+        headingLevel ? nestHeadings(typeset, headingLevel) : typeset
+      );
     } catch {
       return '<p>Content unavailable</p>';
     }

@@ -16,9 +16,12 @@ A snapshot captures the full content of a document or worldbuilding element at a
 Each snapshot stores:
 
 - **Document content** (all text and formatting)
+- **Worldbuilding fields and prose tabs**, for a worldbuilding element
 - **Word count** at the time of capture
 - **Name and description** you provide
 - **Timestamp** of when it was created
+
+Canvases, including the canvas tabs of a worldbuilding element, are not saved in snapshots, so restoring one leaves them as they are.
 
 ## Creating a Snapshot
 

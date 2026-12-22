@@ -39,3 +39,12 @@ agent built into the browser can do what the user can do in the app. Docs:
   top-level blocks in one transaction; their arguments, errors and results
   follow the server's `document-section.tools.ts` (helpers in
   `tools/document-sections.ts`).
+- **Prose and canvas tabs** of a worldbuilding element take an optional
+  `tabKey`, as on the server (`tools/element-tabs.ts`; its errors follow
+  `backend/src/mcp/tools/element-tabs.ts`). `ProjectToolContext.prose()` and
+  `canvasTarget()` turn the arguments into a document id
+  (`proseTabDocumentId`) or a canvas id (`tabCanvasId`). `DocumentAccess`
+  opens the element's own worldbuilding document for a prose tab, live or
+  headless, and checks the tab inside it, because the element's copy of its
+  template lives there too. Links and results always use the element's id,
+  never the canvas id.

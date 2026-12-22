@@ -28,6 +28,7 @@ You can also open it from the **Search in Project** button at the top of the pro
 Open Project Search without typing anything to **browse all elements** in your project. Type at least two characters to search, and results update as you type:
 
 - **Browse mode** — with an empty query, every element except folders is listed so you can explore without knowing what to search for
+- **Worldbuilding text** — the text in an element's prose tabs is searched too
 - **Case insensitive** — searches are not case-sensitive
 - **Partial matches** — "moon" matches "moonlight" and "Moonveil"
 - **Match count** — the number of text matches per document is shown next to the title (hidden in browse mode)

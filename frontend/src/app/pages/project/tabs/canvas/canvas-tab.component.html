@@ -1,4 +1,4 @@
-@if (elementId()) {
+@if (elementId() && !embeddedCanvasId()) {
   <app-document-breadcrumbs
     data-testid="canvas-breadcrumbs"
     [elementId]="elementId()"></app-document-breadcrumbs>

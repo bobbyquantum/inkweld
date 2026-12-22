@@ -9,6 +9,7 @@ import {
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { type Editor } from '@bobbyquantum/ngx-editor';
 import { type Element, type Project } from '@inkweld/index';
+import { proseTabDocumentId } from '@inkweld/project-library';
 import { TranslocoService } from '@jsverse/transloco';
 import {
   DEFAULT_EDITOR_APPEARANCE,
@@ -1299,6 +1300,54 @@ describe('DocumentElementEditorComponent', () => {
       component.onSpeakerPicked({ id: null, name: 'Ana' });
       component.onSpeakerAction('delete');
       expect(speakers()).toEqual(['Mara', 'Tomas']);
+    });
+  });
+
+  describe('in a worldbuilding tab', () => {
+    const documentId = proseTabDocumentId('testuser:test-project:hero', 'lore');
+
+    beforeEach(() => {
+      component.documentId = documentId;
+      fixture.componentRef.setInput('embedded', true);
+      fixture.detectChanges();
+    });
+
+    it('leaves what belongs to the whole element to the page', () => {
+      const host = fixture.nativeElement as HTMLElement;
+      const find = (id: string) => host.querySelector(`[data-testid="${id}"]`);
+      expect(host.classList).toContain('embedded');
+      expect(find('toolbar-zen-mode')).toBeNull();
+      expect(find('toolbar-snapshots')).toBeNull();
+      expect(find('status-bar-tags-button')).toBeNull();
+      expect(find('document-sync-dot')).not.toBeNull();
+    });
+
+    it('looks the element up by its own id', () => {
+      expect(component.documentId).toBe(documentId);
+      expect(component.bareElementId()).toBe('hero');
+    });
+
+    it('starts relationships from the element, in the context of the tab', () => {
+      const add = vi
+        .spyOn(TestBed.inject(RelationshipService), 'addRelationship')
+        .mockReturnValue({} as never);
+      component.editor = {
+        view: {
+          state: EditorState.create({ schema: extendedSchema }),
+          dispatch: vi.fn(),
+          focus: vi.fn(),
+        },
+        destroy: vi.fn(),
+      } as unknown as Editor;
+
+      component.onElementSelected({
+        element: { id: 'ada', name: 'Ada', type: 'WORLDBUILDING' },
+      } as never);
+
+      expect(add).toHaveBeenCalledWith('hero', 'ada', 'referenced-in', {
+        displayText: 'Ada',
+        documentContext: { documentId },
+      });
     });
   });
 });

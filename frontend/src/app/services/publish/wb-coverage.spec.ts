@@ -157,6 +157,62 @@ const MEDIA_ENTRY: RenderedWorldbuildingEntry = {
   imageRef: 'media://identity-abc.png',
 };
 
+/** An entry with a prose tab and a canvas tab, besides its fields. */
+const TABS_ENTRY: RenderedWorldbuildingEntry = {
+  ...SAMPLE_ENTRY,
+  imageRef: undefined,
+  tabs: [
+    ...SAMPLE_ENTRY.tabs,
+    {
+      key: 'history',
+      label: 'History',
+      fields: [],
+      proseDocumentId: 'tester:wb-cov:wb-x#history',
+    },
+    { key: 'map', label: 'Map', fields: [], canvasImage: PIXEL_PNG },
+  ],
+};
+
+/** Serve the text of the prose tab, which has headings and an image. */
+function serveTabs(mocks: ReturnType<typeof makeMocks>): void {
+  serveIdentityImage(mocks);
+  mocks.wbRenderer.renderItem.mockResolvedValue([TABS_ENTRY]);
+  mocks.documentService.getDocumentContent.mockImplementation((id: string) =>
+    Promise.resolve(
+      id === 'tester:wb-cov:wb-x#history'
+        ? [
+            {
+              type: 'heading',
+              attrs: { level: 1 },
+              content: [{ type: 'text', text: 'Childhood' }],
+            },
+            {
+              type: 'paragraph',
+              content: [
+                { type: 'text', text: 'Born in Saltmere.' },
+                {
+                  type: 'image',
+                  attrs: { src: 'media:identity-abc', alt: 'Saltmere' },
+                },
+              ],
+            },
+          ]
+        : [
+            {
+              type: 'heading',
+              attrs: { level: 1 },
+              content: [{ type: 'text', text: 'Opening' }],
+            },
+            {
+              type: 'heading',
+              attrs: { level: 2 },
+              content: [{ type: 'text', text: 'Second scene' }],
+            },
+          ]
+    )
+  );
+}
+
 /** Serve the identity image from the (mocked) local media library. */
 function serveIdentityImage(mocks: ReturnType<typeof makeMocks>): void {
   mocks.localStorage.getMedia.mockImplementation((key: string, id: string) =>
@@ -316,6 +372,20 @@ describe('MarkdownGeneratorService – worldbuilding paths', () => {
     expect(text).not.toContain('![Sample Entry]');
   });
 
+  it('renders prose and canvas tabs below their headings', async () => {
+    serveTabs(mocks);
+
+    const result = await service.generateMarkdown(
+      wbItemPlan(PublishFormat.MARKDOWN)
+    );
+    const text = await result.file!.text();
+
+    expect(text).toContain('#### History\n\n##### Childhood');
+    expect(text).toContain('Born in Saltmere.');
+    expect(text).toContain(`![Saltmere](${PIXEL_PNG})`);
+    expect(text).toContain(`#### Map\n\n![Sample Entry: Map](${PIXEL_PNG})`);
+  });
+
   it('renders an Element item pointing at a WORLDBUILDING element (inline)', async () => {
     const plan = basePlan(PublishFormat.MARKDOWN);
     plan.items = [
@@ -398,6 +468,25 @@ describe('HtmlGeneratorService – worldbuilding + marks', () => {
       `<img class="ink-wb-entry-image" src="${PIXEL_PNG}"`
     );
     expect(html).not.toContain('media://');
+  });
+
+  it('renders prose and canvas tabs below their headings', async () => {
+    serveTabs(mocks);
+
+    const result = await service.generateHtml(wbItemPlan(PublishFormat.HTML));
+    const html = await result.file!.text();
+    const page = new DOMParser().parseFromString(html, 'text/html');
+    const history = page.querySelector('[data-tab="history"]')!;
+    const map = page.querySelector('[data-tab="map"]')!;
+
+    expect(history.querySelector('h4')?.textContent).toContain('History');
+    expect(history.querySelector('h5')?.textContent).toBe('Childhood');
+    expect(history.querySelector('p')?.textContent).toBe('Born in Saltmere.');
+    expect(history.querySelector('img')?.getAttribute('src')).toBe(PIXEL_PNG);
+    expect(history.querySelector('dl')).toBeNull();
+    expect(map.querySelector('img')?.getAttribute('src')).toBe(PIXEL_PNG);
+    expect(map.querySelector('img')?.alt).toBe('Sample Entry: Map');
+    expect(html).not.toContain('media:');
   });
 
   it('renders an inline WORLDBUILDING element via Element item', async () => {
@@ -535,6 +624,42 @@ describe('EpubGeneratorService – worldbuilding paths', () => {
     expect(chapter).not.toContain('media://');
   });
 
+  it('renders prose and canvas tabs, packaging their images', async () => {
+    serveTabs(mocks);
+    const plan = wbItemPlan(PublishFormat.EPUB);
+    plan.items.unshift({
+      id: 'el-doc',
+      type: PublishPlanItemType.Element,
+      elementId: 'doc-1',
+      includeChildren: false,
+      isChapter: true,
+    });
+
+    const result = await service.generateEpub(plan);
+    const zip = await JSZip.loadAsync(await result.file!.arrayBuffer());
+    const read = (name: string) => zip.file(`OEBPS/${name}`)!.async('string');
+    const page = new DOMParser().parseFromString(
+      await read('worldbuilding_002.xhtml'),
+      'application/xhtml+xml'
+    );
+    const history = page.querySelector('[data-tab="history"]')!;
+    const map = page.querySelector('[data-tab="map"]')!;
+
+    expect(page.querySelector('parsererror')).toBeNull();
+    expect(history.querySelector('h5')?.textContent).toBe('Childhood');
+    expect(history.querySelector('img')?.getAttribute('src')).toBe(
+      'images/image_001.png'
+    );
+    expect(map.querySelector('img')?.getAttribute('src')).toBe(
+      'images/image_002.png'
+    );
+    expect(zip.file('OEBPS/images/image_002.png')).not.toBeNull();
+    // A tab's headings do not end up below the chapter before it.
+    const nav = await read('nav.xhtml');
+    expect(nav).toContain('Second scene');
+    expect(nav).not.toContain('Childhood');
+  });
+
   it('renders a Worldbuilding plan item as a chapter', async () => {
     const plan = basePlan(PublishFormat.EPUB);
     plan.items = [
@@ -589,6 +714,7 @@ describe('EpubGeneratorService – worldbuilding paths', () => {
 // ---------------------------------------------------------------------------
 
 describe('PdfGeneratorService – worldbuilding + chapter numbering', () => {
+  let mocks: ReturnType<typeof makeMocks>;
   let service: PdfGeneratorService;
 
   beforeEach(() => {
@@ -615,7 +741,7 @@ describe('PdfGeneratorService – worldbuilding + chapter numbering', () => {
         arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
       })
     );
-    configure([PdfGeneratorService]);
+    mocks = configure([PdfGeneratorService]);
     service = TestBed.inject(PdfGeneratorService);
   });
 
@@ -632,6 +758,35 @@ describe('PdfGeneratorService – worldbuilding + chapter numbering', () => {
     ];
     const result = await service.generatePdf(plan);
     expect(result.success).toBe(true);
+  });
+
+  it('renders prose and canvas tabs below their headings', async () => {
+    serveTabs(mocks);
+    // The canvas arrives as a data URL, which is read with fetch.
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
+      blob: () => Promise.resolve(base64ToBlob(PIXEL_PNG)),
+    } as Response);
+
+    const result = await service.generatePdf(
+      wbItemPlan(PublishFormat.PDF_SIMPLE)
+    );
+    expect(result.success).toBe(true);
+    // Read from the logger: the $typst mock is not reliable here.
+    const markup = (mocks.logger.debug.mock.calls as unknown[][])
+      .map(args => String(args[1]))
+      .find(message => message.startsWith('Compiling Typst markup:'))!;
+    const tabs = markup.split('#wb-tab(').slice(1);
+
+    expect(tabs).toHaveLength(3);
+    expect(tabs[0]).toContain('#wb-fields(');
+    expect(tabs[1]).toContain('[History]');
+    expect(tabs[1]).toContain('#doc-heading-5[Childhood]');
+    expect(tabs[1]).toContain('Born in Saltmere.');
+    expect(tabs[1]).toContain('alt: "Saltmere"');
+    expect(tabs[2]).toContain('[Map]');
+    expect(tabs[2]).toContain('alt: "Sample Entry: Map"');
   });
 
   it('renders an inline WORLDBUILDING element via Element item', async () => {

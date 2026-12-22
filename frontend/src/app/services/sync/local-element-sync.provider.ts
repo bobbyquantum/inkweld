@@ -1,11 +1,13 @@
 import { effect, inject, Injectable, untracked } from '@angular/core';
 import {
   applyCanvasEdit as applyEdit,
-  CANVAS_CONFIG_META_KEY,
   type CanvasContents,
   type CanvasEdit,
+  canvasIdsInMetadata,
+  canvasMetadataKey,
   emptyCanvasContents,
   parseCanvasContents,
+  parseCanvasId,
   seedCanvasEdit,
 } from '@inkweld/canvas';
 import { type Element } from '@inkweld/index';
@@ -226,32 +228,38 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
    * stays a JSON blob on its element, which is also what archives and the
    * media-usage scan read.
    */
-  getCanvasContents(elementId: string): CanvasContents | null {
-    const element = this.elementsSubject
-      .getValue()
-      .find(e => e.id === elementId);
-    return parseCanvasContents(element?.metadata?.[CANVAS_CONFIG_META_KEY]);
+  getCanvasContents(canvasId: string): CanvasContents | null {
+    return this.readSnapshot(this.elementsSubject.getValue(), canvasId);
   }
 
-  canvasContents$(elementId: string): Observable<CanvasContents> {
+  private readSnapshot(
+    elements: Element[],
+    canvasId: string
+  ): CanvasContents | null {
+    const { elementId } = parseCanvasId(canvasId);
+    const element = elements.find(e => e.id === elementId);
+    return parseCanvasContents(
+      element?.metadata?.[canvasMetadataKey(canvasId)]
+    );
+  }
+
+  canvasContents$(canvasId: string): Observable<CanvasContents> {
     return this.elements$.pipe(
       // Our own write is already reflected in the editor's state; echoing it
       // back would hand every object a new identity and make the next edit
       // look like the whole canvas changed.
-      filter(() => !this.canvasEchoGuard.has(elementId)),
-      map(elements => elements.find(e => e.id === elementId)),
-      map(element =>
-        parseCanvasContents(element?.metadata?.[CANVAS_CONFIG_META_KEY])
-      ),
+      filter(() => !this.canvasEchoGuard.has(canvasId)),
+      map(elements => this.readSnapshot(elements, canvasId)),
       filter((contents): contents is CanvasContents => contents !== null)
     );
   }
 
   applyCanvasEdit(
-    elementId: string,
+    canvasId: string,
     edit: CanvasEdit,
     options?: ApplyCanvasEditOptions
   ): void {
+    const { elementId } = parseCanvasId(canvasId);
     const elements = this.elementsSubject.getValue();
     const index = elements.findIndex(e => e.id === elementId);
     if (index === -1) {
@@ -264,8 +272,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
 
     const element = elements[index];
     const current =
-      parseCanvasContents(element.metadata?.[CANVAS_CONFIG_META_KEY]) ??
-      emptyCanvasContents();
+      this.readSnapshot(elements, canvasId) ?? emptyCanvasContents();
     const next = applyEdit(current, edit);
 
     const updated = [...elements];
@@ -273,33 +280,32 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
       ...element,
       metadata: {
         ...element.metadata,
-        [CANVAS_CONFIG_META_KEY]: JSON.stringify(next),
+        [canvasMetadataKey(canvasId)]: JSON.stringify(next),
       },
     };
 
     // An external writer's change must reach an open canvas tab, so only the
     // tab's own edits are muted.
-    if (!options?.external) this.canvasEchoGuard.add(elementId);
+    if (!options?.external) this.canvasEchoGuard.add(canvasId);
     try {
       this.updateElements(updated);
     } finally {
-      this.canvasEchoGuard.delete(elementId);
+      this.canvasEchoGuard.delete(canvasId);
     }
   }
 
-  seedCanvasContents(elementId: string, contents: CanvasContents): void {
-    if (this.getCanvasContents(elementId)) return;
-    this.applyCanvasEdit(elementId, seedCanvasEdit(contents));
+  seedCanvasContents(canvasId: string, contents: CanvasContents): void {
+    if (this.getCanvasContents(canvasId)) return;
+    this.applyCanvasEdit(canvasId, seedCanvasEdit(contents));
   }
 
-  listCanvasElementIds(): string[] {
+  listCanvasIds(): string[] {
     return this.elementsSubject
       .getValue()
-      .filter(e => e.metadata?.[CANVAS_CONFIG_META_KEY])
-      .map(e => e.id);
+      .flatMap(e => canvasIdsInMetadata(e.id, e.metadata));
   }
 
-  deleteCanvas(_elementId: string): void {
+  deleteCanvas(_canvasId: string): void {
     // Local mode keeps canvas contents on the element itself, so they are
     // removed along with the element.
   }

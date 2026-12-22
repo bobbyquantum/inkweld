@@ -1,5 +1,6 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { readProseTabs } from '@utils/prose-tabs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
@@ -223,6 +224,30 @@ describe('DocumentImportService', () => {
         'DocumentImport',
         expect.stringContaining('wb-elem-appearance')
       );
+    });
+
+    it('writes the prose tabs beside the fields', async () => {
+      const docs = captureWrittenDocs();
+      const prose = {
+        journal: '<paragraph>Day one</paragraph>',
+        retired: '<paragraph>From a removed tab</paragraph>',
+      };
+
+      await service.writeWorldbuildingData(
+        {
+          elementId: 'wb-prose',
+          schemaId: 'character-v1',
+          data: { name: 'Mira' },
+          prose,
+        },
+        'testuser',
+        'project-slug'
+      );
+
+      expect(docs).toHaveLength(1);
+      expect(readProseTabs(docs[0])).toEqual(prose);
+      expect(docs[0].getMap('worldbuilding').get('name')).toBe('Mira');
+      expect(docs[0].getMap('worldbuilding').has('prose')).toBe(false);
     });
 
     it('should write dot-notation keys as nested Y.Map structures', async () => {

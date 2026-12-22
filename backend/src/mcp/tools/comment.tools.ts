@@ -8,6 +8,7 @@
  * `comment-marks.ts`). Agents should never change comment state by editing
  * the mark attributes in document content.
  */
+import { parseProseAddress, proseFragmentName, proseTabDocumentId } from '@inkweld/project-library';
 import { AddCommentMessageRequestSchema } from '../../schemas/comment.schemas';
 import {
   commentService,
@@ -24,6 +25,7 @@ import type { ActiveProjectContext, McpContext, McpToolResult } from '../mcp.typ
 import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { IDEMPOTENT_WRITE_TOOL, READ_ONLY_TOOL, WRITE_TOOL } from '../tool-annotations';
 import { findCommentAnchors, updateCommentMarks, type CommentAnchor } from './comment-marks';
+import { checkElementTab, proseTabKeyProperty, readTabKey } from './element-tabs';
 import { parseProjectParam } from './search.tools';
 import { getElements as runtimeGetElements } from './yjs-runtime';
 
@@ -51,15 +53,36 @@ function stringArg(args: Record<string, unknown>, name: string): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** The Yjs id of an element's prose document, as comment threads store it. */
-function documentIdFor(project: ActiveProjectContext, elementId: string): string {
-  return `${project.username}:${project.slug}:${elementId}`;
+/** The id comment threads store for an element's prose, or for one of its prose tabs. */
+function documentIdFor(
+  project: ActiveProjectContext,
+  elementId: string,
+  tabKey: string | null
+): string {
+  const documentId = `${project.username}:${project.slug}:${elementId}`;
+  return tabKey === null ? documentId : proseTabDocumentId(documentId, tabKey);
 }
 
-/** The element a thread's document belongs to, or null if it isn't this project's. */
-function elementIdOf(project: ActiveProjectContext, documentId: string): string | null {
+/** The element and prose tab a thread is on, or null if it isn't this project's. */
+function threadLocation(
+  project: ActiveProjectContext,
+  threadDocumentId: string
+): { elementId: string; tabKey: string | null } | null {
   const prefix = `${project.username}:${project.slug}:`;
-  return documentId.startsWith(prefix) ? documentId.slice(prefix.length) : null;
+  if (!threadDocumentId.startsWith(prefix)) return null;
+  const { documentId, tabKey } = parseProseAddress(threadDocumentId);
+  const elementId = documentId.slice(prefix.length);
+  return elementId ? { elementId, tabKey } : null;
+}
+
+/** Open the prose that a thread's document id names. */
+async function openCommentedProse(ctx: McpContext, threadDocumentId: string) {
+  const address = parseProseAddress(threadDocumentId);
+  const editable = await openEditableDocument(`${address.documentId}/`, {
+    env: ctx.env,
+    authToken: ctx.authToken,
+  });
+  return { editable, fragment: editable.doc.getXmlFragment(proseFragmentName(address)) };
 }
 
 function iso(ts: number | null | undefined): string | null {
@@ -128,14 +151,18 @@ registerTool({
     name: 'list_comments',
     title: 'List Comments',
     annotations: READ_ONLY_TOOL,
-    description: `List the comment threads on a document element, with the full text of every message and the text each comment is attached to.
+    description: `List the comment threads on a document element or a worldbuilding prose tab, with the full text of every message and the text each comment is attached to.
 
 Comment marks in get_document_content output don't carry the messages; use this tool to read the comments themselves. Use reply_to_comment and resolve_comment to answer or close a thread.`,
     inputSchema: {
       type: 'object',
       properties: {
         project: projectProperty,
-        elementId: { type: 'string', description: 'The ID of the document element' },
+        elementId: {
+          type: 'string',
+          description: 'The ID of the document element, or of a worldbuilding element with tabKey',
+        },
+        tabKey: proseTabKeyProperty,
         status: {
           type: 'string',
           enum: [...STATUSES],
@@ -157,6 +184,9 @@ Comment marks in get_document_content output don't carry the messages; use this 
 
     const elementId = stringArg(args, 'elementId');
     if (!elementId) return errorResult('elementId is required');
+    const tab = readTabKey(args);
+    if ('error' in tab) return errorResult(tab.error);
+    const { tabKey } = tab;
     const statusArg = args.status ?? 'all';
     if (!STATUSES.includes(statusArg as Status)) {
       return errorResult('status must be "open", "resolved" or "all"');
@@ -167,24 +197,22 @@ Comment marks in get_document_content output don't carry the messages; use this 
     const element = elements.find((e) => e.id === elementId);
     if (!element) return errorResult(`element "${elementId}" not found`);
 
+    const documentId = documentIdFor(project, elementId, tabKey);
     let anchors: Map<string, CommentAnchor>;
     try {
-      const editable = await openEditableDocument(`${documentIdFor(project, elementId)}/`, {
-        env: ctx.env,
-        authToken: ctx.authToken,
-      });
-      anchors = findCommentAnchors(editable.doc.getXmlFragment('prosemirror'));
+      if (tabKey !== null) {
+        const { username, slug } = project;
+        const problem = await checkElementTab(ctx, username, slug, element, tabKey, 'prose');
+        if (problem) return errorResult(problem);
+      }
+      anchors = findCommentAnchors((await openCommentedProse(ctx, documentId)).fragment);
     } catch (err) {
       rethrowDocumentReadError(err);
       mcpCommentLog.error('Error reading document for comments', err);
       return errorResult('could not read the document');
     }
 
-    const threads = await commentService.listByDocumentId(
-      db,
-      project.projectId,
-      documentIdFor(project, elementId)
-    );
+    const threads = await commentService.listByDocumentId(db, project.projectId, documentId);
     const stored = new Set(threads.map((t) => t.id));
     const listed: Record<string, unknown>[] = threads
       .filter((t) => matchesStatus(t.resolved, status))
@@ -199,6 +227,7 @@ Comment marks in get_document_content output don't carry the messages; use this 
     return textResult({
       elementId,
       elementName: element.name,
+      ...(tabKey === null ? {} : { tabKey }),
       status,
       threadCount: listed.length,
       threads: listed,
@@ -214,6 +243,9 @@ interface ThreadTarget {
   project: ActiveProjectContext;
   threadId: string;
   elementId: string;
+  /** The prose tab the thread is on, or `null` for a document element's text. */
+  tabKey: string | null;
+  /** As the thread stores it: for a prose tab, not a Yjs document id. */
   documentId: string;
 }
 
@@ -230,15 +262,15 @@ async function resolveThreadTarget(
   if (!threadId) return { error: errorResult('threadId is required') };
 
   const thread = await commentService.findById(db, threadId);
-  const elementId = thread ? elementIdOf(project, thread.documentId) : null;
-  if (thread?.projectId !== project.projectId || !elementId) {
+  const location = thread ? threadLocation(project, thread.documentId) : null;
+  if (thread?.projectId !== project.projectId || !location) {
     return {
       error: errorResult(
         `comment thread "${threadId}" not found in this project. Use list_comments to find thread IDs; comments made offline (localOnly) can't be changed until the app syncs them.`
       ),
     };
   }
-  return { project, threadId, elementId, documentId: thread.documentId };
+  return { project, threadId, ...location, documentId: thread.documentId };
 }
 
 /**
@@ -252,16 +284,8 @@ async function refreshMark(
   updates: Record<string, unknown>
 ): Promise<boolean> {
   try {
-    const editable = await openEditableDocument(`${target.documentId}/`, {
-      env: ctx.env,
-      authToken: ctx.authToken,
-    });
-    const changed = updateCommentMarks(
-      editable.doc,
-      editable.doc.getXmlFragment('prosemirror'),
-      target.threadId,
-      updates
-    );
+    const { editable, fragment } = await openCommentedProse(ctx, target.documentId);
+    const changed = updateCommentMarks(editable.doc, fragment, target.threadId, updates);
     await editable.commit();
     return changed > 0;
   } catch (err) {
@@ -344,6 +368,7 @@ registerTool({
         success: true,
         threadId: target.threadId,
         elementId: target.elementId,
+        ...(target.tabKey === null ? {} : { tabKey: target.tabKey }),
         messageId: message.id,
         messageCount,
         markUpdated,
@@ -408,6 +433,7 @@ registerTool({
         success: true,
         threadId: target.threadId,
         elementId: target.elementId,
+        ...(target.tabKey === null ? {} : { tabKey: target.tabKey }),
         resolved,
         markUpdated,
       },

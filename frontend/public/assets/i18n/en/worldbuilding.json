@@ -133,7 +133,7 @@
     "addTab": "Add tab",
     "removeTab": "Remove tab",
     "removeTabTitle": "Remove tab?",
-    "removeTabConfirm": "Remove the \"{{tab}}\" tab and all its fields?",
+    "removeTabConfirm": "Remove the \"{{tab}}\" tab and everything in it?",
     "addField": "Add field",
     "editField": "Edit field",
     "moveFieldUp": "Move field up",
@@ -143,7 +143,16 @@
     "snapshots": "Template snapshots",
     "editingHint": "Editing schema — changes save automatically.",
     "tabLabel": "Tab label",
-    "tabIcon": "Tab icon"
+    "tabIcon": "Tab icon",
+    "tabType": "Contents",
+    "tabTypes": {
+      "fields": "Fields",
+      "prose": "Prose",
+      "canvas": "Canvas"
+    },
+    "tabTypeLocked": "Remove this tab's fields to change what it holds.",
+    "proseTabNote": "Each element of this type gets its own document to write in here.",
+    "canvasTabNote": "Each element of this type gets its own canvas to draw on here."
   },
   "schemaSource": {
     "shared": "Shared schema",

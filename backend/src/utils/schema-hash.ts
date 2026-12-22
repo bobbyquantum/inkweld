@@ -76,6 +76,7 @@ export function schemaContent(schema: SchemaLike): Record<string, unknown> {
     defaultValues: schema.defaultValues,
     defaultAppearance: schema.defaultAppearance,
     defaultImage: schema.defaultImage,
+    nameGeneratorId: schema.nameGeneratorId,
   };
 }
 

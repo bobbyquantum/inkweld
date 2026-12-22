@@ -136,6 +136,17 @@ A section is named by `section`, its heading text (case and leading `#`s are ign
 
 Only the blocks in the edited range are deleted and inserted, in one Yjs transaction, so the rest of the document keeps its Yjs items. On Workers the tool loads the document's full state from the Durable Object and sends back only its change as a Yjs update, so an edit made elsewhere in the meantime merges. The result reports the blocks removed and added, the word counts, and a note when the edit changed the number of headings (later indexes moved) or a `replace` dropped the section's heading. The section logic itself lives in `packages/inkweld-prosemirror/src/xml/sections.ts`.
 
+#### Prose and canvas tabs
+
+A worldbuilding template can have tabs that hold prose or a canvas instead of fields. `get_project_schemas` shows them by their `type` (a tab of fields has none), and `get_element_full` lists an element's own under `tabs`, with the text of each prose tab in Markdown (cut at 4,000 characters, with `truncated: true`).
+
+To work on one, pass the worldbuilding element's id as `elementId` and the tab's key as `tabKey`:
+
+- **Prose tabs:** `get_document_content`, `get_document_outline`, `update_document_content`, `update_document_section` and `list_comments`. `reply_to_comment` and `resolve_comment` only need the thread's id.
+- **Canvas tabs:** `get_canvas`, `edit_canvas`, `render_canvas` and `save_canvas_image`. A pin or region's link belongs to the element that has the tab.
+
+The tab must be in the element's own copy of its template (or in the shared template, for an element without a copy) and hold the right kind of content. Otherwise the error lists the tabs that do. `search_worldbuilding` searches prose tabs too, as the field `prose.<tabKey>`, and `create_snapshot` saves their text with the element's fields, but not its canvases.
+
 #### Comments
 
 A comment thread is stored in two places: its messages and resolved state in the `comment_threads` and `comment_messages` tables, and a `comment` mark on the text it is attached to. The mark only caches what the editor needs to draw it offline (the message count and the resolved flag), so the comment marks in `get_document_content` output are not enough to read a thread. Overlapping comment marks are stored by y-prosemirror as `comment--<hash>`, so they appear under that name.
@@ -149,7 +160,7 @@ Documents are serialized for the MCP with the canonical serializer (`yjsFragment
 
 #### Working on a canvas
 
-`get_canvas` (`read:elements`) and `edit_canvas` (`write:elements`) read and change the contents of a `CANVAS` element. Create one with `create_element`. What they accept and return is shared with the WebMCP tools in `packages/inkweld-canvas`, and their tool descriptions document the fields.
+`get_canvas` (`read:elements`) and `edit_canvas` (`write:elements`) read and change the contents of a `CANVAS` element, or of a [canvas tab](#prose-and-canvas-tabs) with `tabKey`. Create a canvas element with `create_element`. What they accept and return is shared with the WebMCP tools in `packages/inkweld-canvas`, and their tool descriptions document the fields.
 
 - **Reading** returns the page colours, layers, frames and objects, back to front. Hand-drawn strokes can run to megabytes of points, so objects are summarised by default: a path or polygon reports `pointCount` and `bounds` instead of its points, and long text and inline images are cut. `objectIds` returns specific objects whole; `layerId`, `offset` and `limit` page through the rest.
 - **Editing** takes `add`, `update` (a merge; `null` removes an optional field), `delete`, `moveToFront`, `moveToBack`, `layers`, `frames`, `background` and `inkColor`. The whole request is validated first, so a bad edit changes nothing.
@@ -182,11 +193,11 @@ These need the `write:schemas` permission (editors and admins).
 
 | Tool            | Description                                                                         |
 | --------------- | ----------------------------------------------------------------------------------- |
-| `create_schema` | Create a worldbuilding element type, from tabs of fields or by cloning another one  |
+| `create_schema` | Create a worldbuilding element type, from a list of tabs or by cloning another one  |
 | `update_schema` | Rename a schema, change its icon, description or defaults, and edit its tabs/fields |
 | `delete_schema` | Delete a schema (elements of that type keep their own copy and their data)          |
 
-`update_schema` takes either `operations` (applied in order: `add_tab`, `update_tab`, `remove_tab`, `move_tab`, `add_field`, `update_field`, `remove_field`, `move_field`) or `tabs` (replace every tab). Fields take the same properties as in the template editor (`label`, `key`, `type`, `placeholder`, `description`, `defaultValue`, `options`, `rows`, `icon`, `validation`, `layout`, `targetSchemaId` / `multiple` / `inverseLabel` for relationship fields, and `generatorId` for a text or textarea field's dice button, given as a generator id or name and stored as the id; see `list_generators`). A key left out is derived from the label (`"Eye Colour"` → `eyeColour`), and `description` / `image` are refused as new field keys because every element already has those identity fields. The edited schema is validated the way the template editor validates it (unique tab keys, field keys unique across the schema, no field clashing with a nested group); if any operation fails, nothing is written. A field whose `generatorId` names no generator in the project, or that isn't a text or textarea field, is saved, since the app just shows no dice button for it, and the result's `warnings` says so.
+`update_schema` takes either `operations` (applied in order: `add_tab`, `update_tab`, `remove_tab`, `move_tab`, `add_field`, `update_field`, `remove_field`, `move_field`) or `tabs` (replace every tab). Fields take the same properties as in the template editor (`label`, `key`, `type`, `placeholder`, `description`, `defaultValue`, `options`, `rows`, `icon`, `validation`, `layout`, `targetSchemaId` / `multiple` / `inverseLabel` for relationship fields, and `generatorId` for a text or textarea field's dice button, given as a generator id or name and stored as the id; see `list_generators`). A tab takes a `type`: `fields` (the default, stored as no type at all), `prose` or `canvas`. Prose and canvas tabs hold no fields, so a tab has to be empty of fields before it can become one, and their key can't be changed, because elements store the tab's contents under it. A key left out is derived from the label (`"Eye Colour"` → `eyeColour`), and `description` / `image` are refused as new field keys because every element already has those identity fields. The edited schema is validated the way the template editor validates it (unique tab keys, field keys unique across the schema, no field clashing with a nested group); if any operation fails, nothing is written. A field whose `generatorId` names no generator in the project, or that isn't a text or textarea field, is saved, since the app just shows no dice button for it, and the result's `warnings` says so.
 
 Like the template editor, the tools keep each relationship field's backing relationship type in step: creating or changing the field adds or updates the type, and removing the field (or changing its type, or deleting the schema) deletes the type and every relationship made through it.
 

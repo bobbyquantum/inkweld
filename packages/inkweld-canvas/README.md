@@ -4,6 +4,8 @@ Canvas code shared by the Inkweld frontend and backend, so the app, the server
 MCP tools and the browser's WebMCP tools cannot disagree about a canvas.
 
 - `model` and `edit`: the data model and granular edits. Pure.
+- `canvas-id`: which canvas an id names, a canvas element's or a worldbuilding
+  tab's, and the element metadata key its snapshot goes under.
 - `storage`: the Yjs layout of a canvas in the project's elements document, and
   the `canvasConfig` snapshot mirrored onto its element.
 - `links`: the relationships behind linked pins and regions.

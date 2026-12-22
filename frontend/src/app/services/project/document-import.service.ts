@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { type ArchiveWorldbuildingData } from '@models/project-archive';
 import { LoggerService } from '@services/core/logger.service';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { writeProseTabs } from '@utils/prose-tabs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
@@ -143,6 +144,8 @@ export class DocumentImportService {
             schemaMap.set('baseHash', wb.schemaBaseHash);
           }
         }
+
+        if (wb.prose) writeProseTabs(ydoc, wb.prose);
       });
 
       // Wait for IndexedDB persistence to sync the changes

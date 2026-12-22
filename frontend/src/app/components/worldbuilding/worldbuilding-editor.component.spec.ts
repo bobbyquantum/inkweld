@@ -1,6 +1,10 @@
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import {
+  type ComponentFixture,
+  DeferBlockBehavior,
+  TestBed,
+} from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { BehaviorSubject, EMPTY } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -252,6 +256,8 @@ describe('WorldbuildingEditorComponent', () => {
     };
 
     await TestBed.configureTestingModule({
+      // The editors of prose and canvas tabs have specs of their own.
+      deferBlockBehavior: DeferBlockBehavior.Manual,
       imports: [translocoTestProvider(), WorldbuildingEditorComponent],
       providers: [
         provideZonelessChangeDetection(),
@@ -1871,6 +1877,148 @@ describe('WorldbuildingEditorComponent', () => {
       expect(
         dialogGatewayMock.openTemplateSnapshotsDialog
       ).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('prose and canvas tabs', () => {
+    const schema: ElementTypeSchema = {
+      ...mockCharacterSchema,
+      tabs: [
+        ...mockCharacterSchema.tabs,
+        { key: 'story', label: 'Story', type: 'prose', order: 3, fields: [] },
+        { key: 'map', label: 'Map', type: 'canvas', order: 4, fields: [] },
+      ],
+    };
+    const host = () => fixture.nativeElement as HTMLElement;
+    const find = (id: string) =>
+      host().querySelector<HTMLElement>(`[data-testid="${id}"]`);
+
+    async function settle(): Promise<void> {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    async function select(section: string): Promise<void> {
+      component.selectSection(section);
+      await settle();
+    }
+
+    beforeEach(async () => {
+      component.useSidenav.set(true);
+      component['schema'].set(schema);
+      await settle();
+    });
+
+    it("address the tab's own document or canvas", async () => {
+      await select('story');
+      expect(component['openContentTabs']()).toEqual([
+        expect.objectContaining({
+          type: 'prose',
+          contentId: 'testuser:test-project:test-element-123#story',
+        }),
+      ]);
+      expect(find('content-tab-story')).not.toBeNull();
+      expect(find('tab-fields-card')).toBeNull();
+
+      await select('map');
+      expect(component['openContentTabs']()).toEqual([
+        expect.objectContaining({
+          type: 'canvas',
+          contentId: 'test-element-123#map',
+        }),
+      ]);
+      expect(find('content-tab-story')).toBeNull();
+      expect(find('content-tab-map')).not.toBeNull();
+    });
+
+    it('leave a fields tab as it was', async () => {
+      await select('basic');
+      expect(component['openContentTabs']()).toEqual([]);
+      expect(find('tab-fields-card')).not.toBeNull();
+    });
+
+    it('keep the open editor when the schema is loaded again', async () => {
+      await select('story');
+      const open = find('content-tab-story');
+      component['schema'].set({ ...schema, tabs: [...schema.tabs] });
+      await settle();
+      expect(find('content-tab-story')).toBe(open);
+    });
+
+    it('report closing, but not a change from one to the other', async () => {
+      const closed = vi.fn();
+      component.contentTabClosed.subscribe(closed);
+      await select('story');
+      await select('map');
+      expect(closed).not.toHaveBeenCalled();
+      await select('basic');
+      expect(closed).toHaveBeenCalledTimes(1);
+    });
+
+    it('open one at a time in the accordion', async () => {
+      component.useSidenav.set(false);
+      await settle();
+      const toggle = async (key: string) => {
+        find(`accordion-${key}`)!
+          .querySelector<HTMLElement>('mat-expansion-panel-header')!
+          .click();
+        await settle();
+      };
+      expect(component['openContentTabs']()).toEqual([]);
+
+      await toggle('story');
+      expect(find('content-tab-story')).not.toBeNull();
+      await toggle('map');
+      expect(find('content-tab-story')).toBeNull();
+      expect(find('content-tab-map')).not.toBeNull();
+      await toggle('map');
+      expect(component['openContentTabs']()).toEqual([]);
+    });
+
+    describe('in the template editor', () => {
+      beforeEach(async () => {
+        fixture.componentRef.setInput('previewSchema', schema);
+        fixture.componentRef.setInput('editMode', true);
+        await settle();
+      });
+
+      it('show a note instead of an editor', async () => {
+        await select('story');
+        expect(find('content-tab-note')).not.toBeNull();
+        expect(find('content-tab-story')).toBeNull();
+        expect(find('add-field-story')).toBeNull();
+      });
+
+      it('change what a tab holds, with an icon to match', () => {
+        const emit = vi.fn();
+        component.schemaEdit.subscribe(emit);
+        const tab = (icon: string): TabSchema => ({
+          key: 'story',
+          label: 'Story',
+          icon,
+          fields: [],
+        });
+        component['onTabTypeChange'](tab('article'), 'canvas');
+        component['onTabTypeChange'](tab('dashboard'), 'fields');
+        component['onTabTypeChange'](tab('star'), 'canvas');
+
+        expect(emit.mock.calls.map(([event]) => event.patch)).toEqual([
+          { type: 'canvas', icon: 'dashboard' },
+          { type: 'fields', icon: 'article' },
+          { type: 'canvas' },
+        ]);
+      });
+
+      it('cannot change what a tab with fields holds', async () => {
+        await select('basic');
+        expect(find('tab-type-locked-hint')).not.toBeNull();
+        expect(
+          find('tab-type-select-basic')?.getAttribute('aria-disabled')
+        ).toBe('true');
+        await select('story');
+        expect(find('tab-type-locked-hint')).toBeNull();
+      });
     });
   });
 });

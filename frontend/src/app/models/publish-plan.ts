@@ -191,9 +191,15 @@ export interface WorldbuildingItem extends PublishPlanItemBase {
   includeImages?: boolean;
   /** Include fields whose values are empty/blank. Defaults to false. */
   includeEmptyFields?: boolean;
-  /** When set, only these dotted field keys are emitted. */
+  /**
+   * When set, only these dotted field keys are emitted, and of the prose and
+   * canvas tabs only those whose tab key is listed.
+   */
   includedFieldKeys?: string[];
-  /** When set, these dotted field keys are excluded (applied after include list). */
+  /**
+   * When set, these dotted field keys, and prose and canvas tabs with these tab
+   * keys, are excluded (applied after include list).
+   */
   excludedFieldKeys?: string[];
 }
 

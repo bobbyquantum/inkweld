@@ -19,6 +19,7 @@ Elements are worldbuilding entries with structured data. Unlike free-form docume
 
 - **Fields** organized into tabs
 - **Consistent structure** defined by a template
+- **Prose and canvas tabs**, if the template has them
 - **Relationships** to other elements
 - **Backlinks** showing where they're referenced
 
@@ -111,7 +112,7 @@ A template consists of:
 | ---------- | -------------------------------------------------- |
 | **Name**   | What this element type is called (e.g., "Faction") |
 | **Icon**   | Visual identifier in the project tree              |
-| **Tabs**   | Sections to organize fields                        |
+| **Tabs**   | Sections that hold fields, prose, or a canvas      |
 | **Fields** | Individual data points to capture                  |
 
 ### Field Types
@@ -130,7 +131,7 @@ These are the types offered in the **Field Type** list of the field settings dia
 | **Array (Tags)** | A list of short entries             | Tags, features             |
 | **Relationship** | Link to another element (see below) | "Mother: Elena Blackwood"  |
 
-There is no separate "rich text" field type. Text Area fields hold plain text; to link to other elements, use a **Relationship** field, or `@` references in your prose documents.
+There is no separate "rich text" field type. Text Area fields hold plain text; for formatted writing give the template a [prose tab](#prose-and-canvas-tabs). To link to other elements, use a **Relationship** field, or `@` references in prose.
 
 ### Relationship Fields
 
@@ -145,6 +146,26 @@ A **Relationship** field lets an element point at other elements straight from i
 In an element, the field shows the linked elements as small cards with a **Link element** / **Change element** button and a **Remove link** (×) button. A link whose element has been deleted shows as **Deleted element** until you remove it.
 
 Behind the scenes, every relationship field creates a relationship type for you, named after the field. These links are ordinary relationships: they show up in the element's **Relationships** section, appear as backlinks on the linked element, and are drawn on [relationship charts](./relationship-charts). In **Project Settings → Relationships** such a type carries a **Template field** badge and is read-only — change it by editing the field in the template instead. See [Relationships](./relationships#template-managed-relationship-types).
+
+### Prose and Canvas Tabs
+
+A tab doesn't have to hold fields. When you add a tab to a template, choose what it holds with the **Contents** list at the top of the tab:
+
+| Contents   | What each element gets in that tab                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Fields** | The tab's form fields (the default)                                                                                                  |
+| **Prose**  | A document of its own with the full writing toolbar, `@` references, images and comments. Good for a backstory or a history.         |
+| **Canvas** | A [canvas](./canvas) of its own with layers, drawing, images, pins and frames. Good for a family tree, a floor plan or a mood board. |
+
+A template can have as many of each as you like. In the template editor these tabs only show a note; open an element of that type to write or draw in them.
+
+Good to know:
+
+- A tab that has fields can't be switched to prose or canvas until its fields are removed.
+- Removing a tab, or switching what it holds, hides what was written or drawn there. It isn't deleted: it comes back if the same tab does, for example when you restore a template snapshot.
+- Prose tabs are included in [project search](../organizing/project-search) and in the element's [snapshots](../writing/snapshots). Canvas tabs aren't part of an element's snapshots.
+- [Publishing](../publishing/publish-plans) an element includes its prose tabs as text and its canvas tabs as pictures.
+- On narrow screens, one prose or canvas tab is open at a time.
 
 ### The Template Editor
 
@@ -172,6 +193,7 @@ In each tab you can:
 - **Remove or reorder fields** with the controls on each field
 - **Rename the tab** and **pick its icon** from a picker dialog at the top of the
   tab
+- **Choose what the tab holds** (fields, prose or a canvas) while it has no fields
 - **Add or remove tabs** from the navigation
 
 **Column Span** controls how wide a field is across the tab's 12-column grid —
@@ -432,6 +454,8 @@ Each template tab renders its fields as a form. Field types include text inputs,
 />
 
 Fields are laid out in a responsive grid. Each field's `span` (set in the template editor) controls how many columns it occupies — a span of 12 is full-width, 6 is half-width.
+
+Tabs that hold [prose or a canvas](#prose-and-canvas-tabs) show their editor across the whole content area instead.
 
 ### Relationships Section
 

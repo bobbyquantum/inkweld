@@ -1,7 +1,7 @@
 /**
  * How canvases are stored in the project's elements document.
  *
- * Layout: `canvases` → elementId → { layers: json, objects: Map<id, json>,
+ * Layout: `canvases` → canvas id (`canvas-id.ts`) → { layers: json, objects: Map<id, json>,
  * order: Array<id>, frames?: json, background?, inkColor? }. Objects are stored
  * whole because they are edited whole; the merge that matters is between
  * *different* objects, so two people drawing at once keep both sets of strokes.
@@ -14,11 +14,8 @@
 
 import type * as YjsTypes from 'yjs';
 
-import {
-  CANVAS_CONFIG_META_KEY,
-  type CanvasContents,
-  type CanvasEdit,
-} from './edit';
+import { canvasMetadataKey, parseCanvasId } from './canvas-id';
+import type { CanvasContents, CanvasEdit } from './edit';
 import type {
   CanvasFrame,
   CanvasLayer,
@@ -99,9 +96,9 @@ export function readCanvasMap(canvas: YjsTypes.Map<unknown>): CanvasContents {
 /** Read one canvas from a document, or `null` when nothing is stored for it. */
 export function readCanvasContents(
   doc: YjsTypes.Doc,
-  elementId: string,
+  canvasId: string,
 ): CanvasContents | null {
-  const canvas = doc.getMap<YjsTypes.Map<unknown>>(CANVASES_KEY).get(elementId);
+  const canvas = doc.getMap<YjsTypes.Map<unknown>>(CANVASES_KEY).get(canvasId);
   return canvas ? readCanvasMap(canvas) : null;
 }
 
@@ -129,10 +126,10 @@ function replaceOrder(order: YjsTypes.Array<string>, ids: string[]): void {
  * above the 32 bits of a real client's random id. Stored documents depend on it,
  * so it can never change.
  */
-function canvasCreatorId(elementId: string): number {
+function canvasCreatorId(canvasId: string): number {
   let low = 0x811c9dc5;
   let high = 0x1b873593;
-  for (const char of elementId) {
+  for (const char of canvasId) {
     const code = char.codePointAt(0) ?? 0;
     low = Math.imul(low ^ code, 0x01000193);
     high = Math.imul(high ^ code, 0x5bd1e995);
@@ -155,20 +152,20 @@ function canvasCreatorId(elementId: string): number {
 function ensureCanvasMap(
   Y: YjsConstructors,
   doc: YjsTypes.Doc,
-  elementId: string,
+  canvasId: string,
 ): YjsTypes.Map<unknown> {
   const canvases = doc.getMap<YjsTypes.Map<unknown>>(CANVASES_KEY);
-  const existing = canvases.get(elementId);
+  const existing = canvases.get(canvasId);
   if (existing) return existing;
 
   const canvas = new Y.Map<unknown>();
-  const creator = canvasCreatorId(elementId);
+  const creator = canvasCreatorId(canvasId);
   const ownClientId = doc.clientID;
   // Back to the writer's own id before the transaction ends and observers run.
   doc.transact(() => {
     if (!doc.store.clients.has(creator)) doc.clientID = creator;
     try {
-      canvases.set(elementId, canvas);
+      canvases.set(canvasId, canvas);
       canvas.set('layers', '[]');
       canvas.set('objects', new Y.Map<string>());
       canvas.set('order', new Y.Array<string>());
@@ -186,10 +183,10 @@ function ensureCanvasMap(
 export function writeCanvasEdit(
   Y: YjsConstructors,
   doc: YjsTypes.Doc,
-  elementId: string,
+  canvasId: string,
   edit: CanvasEdit,
 ): void {
-  const canvas = ensureCanvasMap(Y, doc, elementId);
+  const canvas = ensureCanvasMap(Y, doc, canvasId);
   const objects = canvas.get('objects') as YjsTypes.Map<string>;
   const order = canvas.get('order') as YjsTypes.Array<string>;
 
@@ -225,30 +222,29 @@ interface ElementWithMetadata {
 }
 
 /**
- * Mirror a canvas's stored contents onto its element's `canvasConfig`
- * metadata, the interchange format that archives, templates and the
- * media-usage scan read. Call inside a transaction.
+ * Mirror a canvas's stored contents onto its element's metadata
+ * (`canvasMetadataKey`), the interchange format that archives, templates and
+ * the media-usage scan read. Call inside a transaction.
  */
 export function mirrorCanvasToElement(
   doc: YjsTypes.Doc,
-  elementId: string,
+  canvasId: string,
 ): void {
-  const contents = readCanvasContents(doc, elementId);
+  const contents = readCanvasContents(doc, canvasId);
   if (!contents) return;
 
+  const { elementId } = parseCanvasId(canvasId);
   const elements = doc.getArray<ElementWithMetadata>('elements');
   const index = elements.toArray().findIndex((e) => e.id === elementId);
   if (index === -1) return;
 
   const element = elements.get(index);
+  const key = canvasMetadataKey(canvasId);
   const serialized = JSON.stringify(contents);
-  if (element.metadata?.[CANVAS_CONFIG_META_KEY] === serialized) return;
+  if (element.metadata?.[key] === serialized) return;
 
   elements.delete(index, 1);
   elements.insert(index, [
-    {
-      ...element,
-      metadata: { ...element.metadata, [CANVAS_CONFIG_META_KEY]: serialized },
-    },
+    { ...element, metadata: { ...element.metadata, [key]: serialized } },
   ]);
 }

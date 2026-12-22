@@ -739,6 +739,44 @@ describe('ProjectImportService', () => {
       );
     });
 
+    it('should keep tab canvases and prose tabs under a new slug', async () => {
+      const metadata = { 'canvasConfig#map%20tab': '{"layers":[]}' };
+      const mira = {
+        elementId: 'elem-mira',
+        schemaId: 'character-v1',
+        data: { name: 'Mira' },
+        prose: { journal: '<paragraph>Day one</paragraph>' },
+      };
+      const file = await createTestArchive({
+        ...mockArchive,
+        elements: [
+          {
+            id: 'elem-mira',
+            name: 'Mira',
+            type: ElementType.Worldbuilding,
+            order: 0,
+            level: 0,
+            parentId: null,
+            metadata,
+          },
+        ],
+        worldbuilding: [mira],
+      });
+
+      await service.importProject(file, { slug: 'imported-project' });
+
+      expect(localElements.saveElements).toHaveBeenCalledWith(
+        'testuser',
+        'imported-project',
+        [expect.objectContaining({ id: 'elem-mira', metadata })]
+      );
+      expect(documentImport.writeWorldbuildingData).toHaveBeenCalledWith(
+        mira,
+        'testuser',
+        'imported-project'
+      );
+    });
+
     it('should import documents', async () => {
       const file = await createTestArchive(mockArchive);
 

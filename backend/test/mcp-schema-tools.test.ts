@@ -642,3 +642,97 @@ describe('schema editing helpers', () => {
     expect(changes).toEqual({ upserts: [], removedTypeIds: [] });
   });
 });
+
+describe('tab types', () => {
+  const tabsOf = (inputs: unknown): SchemaTab[] => {
+    const tabs = createTabs(inputs);
+    if (!tabs.ok) throw new Error(tabs.error);
+    return tabs.value;
+  };
+  const mixed = () =>
+    tabsOf([
+      { key: 'basics', label: 'Basics', fields: [{ key: 'motto', label: 'Motto' }] },
+      { key: 'empty', label: 'Empty', type: 'fields' },
+      { key: 'story', label: 'Story', type: 'prose' },
+      { key: 'map', label: 'Map', type: 'canvas', fields: [] },
+    ]);
+  const apply = (operation: unknown) => applySchemaOperations(mixed(), [operation]);
+  const errorOf = (operation: unknown) => {
+    const result = apply(operation);
+    return result.ok ? null : result.error;
+  };
+
+  it('stores prose and canvas, and leaves the type off a tab of fields', () => {
+    const tabs = mixed();
+    expect(tabs.map((tab) => tab.type)).toEqual([undefined, undefined, 'prose', 'canvas']);
+    expect(Object.hasOwn(tabs[1], 'type')).toBe(false);
+    expect(tabs[2].fields).toEqual([]);
+  });
+
+  it('refuses an unknown type, and fields in a prose or canvas tab', () => {
+    expect(createTabs([{ label: 'A', type: 'video' }])).toMatchObject({
+      ok: false,
+      error: 'tab type must be one of: fields, prose, canvas',
+    });
+    expect(createTabs([{ label: 'A', type: 'prose', fields: [{ label: 'Motto' }] }])).toMatchObject(
+      { ok: false, error: expect.stringContaining("can't hold any") }
+    );
+    expect(errorOf({ op: 'update_tab', tabKey: 'empty', type: 'video' })).toContain(
+      'tab type must be'
+    );
+  });
+
+  it('adds a tab of a type', () => {
+    const result = apply({ op: 'add_tab', label: 'Notes', type: 'prose' });
+    expect(result).toMatchObject({ ok: true });
+    if (result.ok) expect(result.value.at(-1)).toMatchObject({ key: 'notes', type: 'prose' });
+  });
+
+  it('changes the type of a tab without fields, both ways', () => {
+    const toCanvas = apply({ op: 'update_tab', tabKey: 'empty', type: 'canvas' });
+    if (!toCanvas.ok) throw new Error(toCanvas.error);
+    expect(toCanvas.value[1].type).toBe('canvas');
+    const toFields = apply({ op: 'update_tab', tabKey: 'story', type: 'fields' });
+    if (!toFields.ok) throw new Error(toFields.error);
+    expect(Object.hasOwn(toFields.value[2], 'type')).toBe(false);
+  });
+
+  it('refuses to turn a tab with fields into one that has none', () => {
+    expect(errorOf({ op: 'update_tab', tabKey: 'basics', type: 'prose' })).toContain('has fields');
+  });
+
+  it('refuses to put fields in a prose or canvas tab', () => {
+    expect(errorOf({ op: 'add_field', tabKey: 'story', field: { label: 'X' } })).toContain(
+      "is a prose tab, which can't hold fields"
+    );
+    expect(errorOf({ op: 'move_field', fieldKey: 'motto', toTabKey: 'map' })).toContain(
+      "is a canvas tab, which can't hold fields"
+    );
+  });
+
+  it('keeps the key of a prose or canvas tab, whatever else changes', () => {
+    expect(errorOf({ op: 'update_tab', tabKey: 'story', key: 'tale' })).toContain("can't change");
+    expect(errorOf({ op: 'update_tab', tabKey: 'story', key: 'tale', type: 'fields' })).toContain(
+      "can't change"
+    );
+    expect(errorOf({ op: 'update_tab', tabKey: 'story', key: 'story', label: 'Tale' })).toBeNull();
+    expect(errorOf({ op: 'update_tab', tabKey: 'empty', key: 'other' })).toBeNull();
+  });
+
+  it('go through create_schema and update_schema', async () => {
+    const project = seedProject();
+    const created = await call('create_schema', {
+      name: 'Hero',
+      tabs: [{ key: 'story', label: 'Story', type: 'prose' }],
+    });
+    expect(created.result?.isError).toBeUndefined();
+    const [schema] = project.schemas();
+    expect(schema.tabs[0]).toMatchObject({ key: 'story', type: 'prose', fields: [] });
+
+    await call('update_schema', {
+      schemaId: schema.id,
+      operations: [{ op: 'add_tab', label: 'Map', type: 'canvas' }],
+    });
+    expect(project.schemas()[0].tabs.map((tab) => tab.type)).toEqual(['prose', 'canvas']);
+  });
+});

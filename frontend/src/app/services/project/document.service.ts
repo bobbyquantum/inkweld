@@ -30,6 +30,11 @@ import { chunk, forEachSequential } from '@inkweld/async';
 import { DocumentsService } from '@inkweld/index';
 import { type PresenceSession } from '@inkweld/presence';
 import {
+  parseProseAddress,
+  type ProseAddress,
+  proseFragmentName,
+} from '@inkweld/project-library';
+import {
   escapeXmlAttr,
   LINK_ATTR_NAMES,
   MARK_TO_TAG,
@@ -92,6 +97,7 @@ import {
 } from '../sync/reconnect-scheduler';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { AppearanceService } from '../worldbuilding/appearance.service';
+import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { CommentService } from './comment.service';
 import { ConversationService } from './conversation.service';
 import { LiveDocumentRegistryService } from './live-document-registry.service';
@@ -193,6 +199,12 @@ export interface DocumentConnection {
    * opened offline). Stopped once a socket is up or the connection closes.
    */
   initialConnectRetry?: ReconnectScheduler;
+  /**
+   * Set when `ydoc` and `provider` belong to someone else, as a worldbuilding
+   * element's do when one of its prose tabs is open. Closing the connection
+   * then calls this instead of tearing them down.
+   */
+  detach?: () => void;
 }
 
 /**
@@ -245,6 +257,7 @@ export class DocumentService {
   private readonly autoReviewApi = inject(AutoReviewApiService);
   private readonly presenceService = inject(PresenceService);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly worldbuildingService = inject(WorldbuildingService);
 
   /** @internal Wrapped for testability — esbuild inlines local modules, so vi.mock can't intercept them */
   private createAuthWsProvider = createAuthenticatedWebsocketProvider; // NOSONAR - writable for test overrides
@@ -694,10 +707,16 @@ export class DocumentService {
    *
    * Use this method instead of directly accessing Yjs or IndexedDB.
    *
-   * @param documentId - The full document ID (username:slug:elementId)
+   * @param documentId - The full document ID (username:slug:elementId), or
+   *   `proseTabDocumentId` for a prose tab of a worldbuilding element
    * @returns Promise resolving to the document content as JSON, or null if not found
    */
   async getDocumentContent(documentId: string): Promise<unknown> {
+    const address = parseProseAddress(documentId);
+    if (address.tabKey !== null) {
+      const { type } = await this.openProseTab(address);
+      return yXmlFragmentToProsemirrorJSON(type)?.['content'] ?? []; // NOSONAR
+    }
     if (this.publicContext.active())
       return this.loadContentFromIndexedDB(documentId);
     // First try: Active connection
@@ -1023,6 +1042,12 @@ export class DocumentService {
       throw new Error('Editor Yjs not properly initialized');
     }
 
+    const address = parseProseAddress(documentId);
+    if (address.tabKey !== null) {
+      await this.setupProseTab(editor, documentId, address);
+      return;
+    }
+
     // Guard: Prevent creating empty documents for unsynced remote content.
     // In server mode, if the document doesn't exist in IndexedDB and wasn't
     // created locally, refuse to create it. This prevents the "empty doc
@@ -1167,6 +1192,80 @@ export class DocumentService {
         );
       }
     }
+  }
+
+  /**
+   * Bind an editor to a prose tab of a worldbuilding element. The text lives in
+   * the element's own document, beside its fields, so the element's connection
+   * is used: WorldbuildingService stores it, syncs it and reports its edits.
+   */
+  private async setupProseTab(
+    editor: Editor,
+    documentId: string,
+    address: ProseAddress
+  ): Promise<void> {
+    this.initializeSyncStatus(documentId);
+    const connection = await this.openProseTab(address);
+    // The tab can close while the element's document is still loading.
+    if (editor.view.isDestroyed) return;
+
+    this.connections.get(documentId)?.detach?.();
+    this.connections.set(documentId, connection);
+    connection.detach = this.followSocketStatus(
+      documentId,
+      connection.provider
+    );
+    this.addCorePluginsToEditor(editor, documentId, connection);
+    if (connection.provider) {
+      this.addPresencePluginToEditor(
+        editor,
+        documentId,
+        connection.ydoc,
+        connection.type
+      );
+    }
+  }
+
+  private async openProseTab(
+    address: ProseAddress
+  ): Promise<DocumentConnection> {
+    const [username, slug, elementId] = address.documentId.split(':');
+    const element = await this.worldbuildingService.openElementDocument(
+      elementId,
+      username,
+      slug
+    );
+    if (!element) {
+      throw new Error(`Document unavailable: "${address.documentId}"`);
+    }
+    return {
+      ydoc: element.ydoc,
+      provider: element.provider,
+      type: element.ydoc.getXmlFragment(proseFragmentName(address)),
+      indexeddbProvider: null,
+      broadcastProvider: null,
+    };
+  }
+
+  /**
+   * Report a socket someone else owns as this document's sync status. Returns
+   * a function that stops doing so.
+   */
+  private followSocketStatus(
+    documentId: string,
+    provider: WebsocketProvider | null
+  ): () => void {
+    if (!provider) {
+      this.updateSyncStatus(documentId, DocumentSyncState.Local);
+      return () => {};
+    }
+    const onStatus = ({ status }: { status: string }) =>
+      this.updateSyncStatus(documentId, syncStateForStatus(status, 0));
+    onStatus({
+      status: provider.wsconnected ? 'connected' : 'disconnected',
+    });
+    provider.on('status', onStatus);
+    return () => provider.off('status', onStatus);
   }
 
   /**
@@ -2360,6 +2459,11 @@ export class DocumentService {
 
     // Remove from connections map FIRST to prevent reconnection
     this.connections.delete(documentId);
+    if (connection.detach) {
+      connection.detach();
+      this.cleanupSyncState(documentId);
+      return;
+    }
     this.liveDocs.unregister(documentId);
 
     this.cleanupProviders(documentId, connection);
@@ -2382,6 +2486,11 @@ export class DocumentService {
     this.liveDocs.clear();
 
     for (const [docId, connection] of connectionsToClose) {
+      if (connection.detach) {
+        connection.detach();
+        this.cleanupSyncState(docId);
+        continue;
+      }
       // Remove the window 'online' listener before tearing the provider down
       // so a stale handler can't reconnect a destroyed provider (leak fix).
       this.removeOnlineHandler(connection);

@@ -24,7 +24,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { type MatSidenav, MatSidenavModule } from '@angular/material/sidenav';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { createMediaUrl, extractMediaId } from '@components/image-paste';
+import { extractMediaId } from '@components/image-paste';
 import { MediaItemCardComponent } from '@components/media-item-card/media-item-card.component';
 import {
   AddMediaDialogComponent,
@@ -41,7 +41,11 @@ import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.direct
 import { forEachSequential } from '@inkweld/async';
 import { ElementType } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import type { CanvasConfig } from '@models/canvas.model';
+import {
+  canvasIdsInMetadata,
+  canvasMetadataKey,
+  parseCanvasContents,
+} from '@models/canvas-edit';
 import { type TagDefinition } from '@models/tag.model';
 import {
   type GenerationJob,
@@ -64,6 +68,7 @@ import { MediaAutoSyncService } from '@services/sync/media-auto-sync.service';
 import { TagService } from '@services/tag/tag.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { mediaIdFromReference } from '@utils/media-reference';
+import { proseTabContent, writtenProseTabKeys } from '@utils/prose-tabs';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { firstValueFrom } from 'rxjs';
 
@@ -841,10 +846,9 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     }
 
     const elements = this.projectState.elements();
-    const mediaUrl = createMediaUrl(mediaId);
 
-    // 2. Canvas images
-    this.findCanvasUsages(elements, mediaUrl, usages);
+    // 2. Canvas images, on canvas elements and in canvas tabs
+    this.findCanvasUsages(elements, mediaId, usages);
 
     // 3. Document embedded images
     await this.findDocumentUsages(
@@ -855,8 +859,8 @@ export class MediaTabComponent implements OnInit, OnDestroy {
       usages
     );
 
-    // 4. Worldbuilding identity images and backgrounds
-    await this.findIdentityUsages(
+    // 4. Worldbuilding identity images, backgrounds and prose tabs
+    await this.findWorldbuildingUsages(
       elements,
       project.username,
       project.slug,
@@ -875,27 +879,31 @@ export class MediaTabComponent implements OnInit, OnDestroy {
 
   private findCanvasUsages(
     elements: ReturnType<typeof this.projectState.elements>,
-    mediaUrl: string,
+    mediaId: string,
     usages: string[]
   ): void {
-    for (const el of elements.filter(e => e.type === ElementType.Canvas)) {
-      const configStr = el.metadata?.['canvasConfig'];
-      if (!configStr) continue;
-      try {
-        const config = JSON.parse(configStr) as CanvasConfig;
-        const hasImage = config.objects?.some(
-          obj => obj.type === 'image' && obj.src === mediaUrl
+    const showsMedia = (config: string | undefined): boolean =>
+      !!parseCanvasContents(config)?.objects.some(
+        obj => obj.type === 'image' && extractMediaId(obj.src) === mediaId
+      );
+    for (const el of elements) {
+      const canvasIds = canvasIdsInMetadata(el.id, el.metadata).filter(id =>
+        showsMedia(el.metadata?.[canvasMetadataKey(id)])
+      );
+      if (canvasIds.includes(el.id)) {
+        usages.push(`Placed on canvas "${el.name}"`);
+      }
+      if (canvasIds.some(id => id !== el.id)) {
+        usages.push(
+          this.transloco.translate('media.tab.usedOnTabCanvas', {
+            name: el.name,
+          })
         );
-        if (hasImage) {
-          usages.push(`Placed on canvas "${el.name}"`);
-        }
-      } catch {
-        /* ignore malformed config */
       }
     }
   }
 
-  private async findIdentityUsages(
+  private async findWorldbuildingUsages(
     elements: ReturnType<typeof this.projectState.elements>,
     username: string,
     slug: string,
@@ -933,6 +941,27 @@ export class MediaTabComponent implements OnInit, OnDestroy {
           if (backgrounds.some(isMedia)) {
             usages.push(
               this.transloco.translate('media.tab.usedAsBackground', {
+                name: el.name,
+              })
+            );
+          }
+          // Text left behind by a removed tab counts: the tab can come back.
+          const doc = await this.worldbuildingService.openElementDocument(
+            el.id,
+            username,
+            slug
+          );
+          const inProse =
+            !!doc &&
+            writtenProseTabKeys(doc.ydoc).some(tabKey =>
+              this.prosemirrorContainsMedia(
+                proseTabContent(doc.ydoc, tabKey),
+                mediaId
+              )
+            );
+          if (inProse) {
+            usages.push(
+              this.transloco.translate('media.tab.usedInProseTab', {
                 name: el.name,
               })
             );

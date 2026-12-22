@@ -16,6 +16,7 @@
  * back as a Yjs update on Workers).
  */
 
+import { WORLDBUILDING_TAB_TYPES } from '@inkweld/project-library';
 import { nanoid } from 'nanoid';
 import type * as Y from 'yjs';
 import type { McpContext, McpToolResult } from '../mcp.types';
@@ -88,14 +89,22 @@ const fieldSchemaProperty = {
   required: ['label'],
 } as const;
 
+const tabTypeProperty = {
+  type: 'string',
+  enum: [...WORLDBUILDING_TAB_TYPES],
+  description:
+    'What the tab holds: fields (default), prose (rich text, one text per element) or canvas (a drawing per element). Prose and canvas tabs have no fields.',
+} as const;
+
 const tabSchemaProperty = {
   type: 'object',
   description:
-    'A template tab. Required: label. Optional: key (derived from the label), icon (Material icon name), fields.',
+    'A template tab. Required: label. Optional: key (derived from the label), icon (Material icon name), type, fields.',
   properties: {
     key: { type: 'string' },
     label: { type: 'string' },
     icon: { type: 'string' },
+    type: tabTypeProperty,
     fields: { type: 'array', items: fieldSchemaProperty },
   },
   required: ['label'],
@@ -315,7 +324,7 @@ registerTool({
     annotations: WRITE_TOOL,
     description:
       'Create a worldbuilding element type (schema/template, e.g. "Faction", "Spell") in a project. ' +
-      'Give it tabs of fields, or clone an existing schema with cloneFromSchemaId. Every element already has ' +
+      'Give it tabs (of fields, prose or a canvas), or clone an existing schema with cloneFromSchemaId. Every element already has ' +
       'a name and identity fields (description, image), so the template only needs the extra fields. ' +
       'Returns the new schema; pass its id as schemaId to create_element. ' +
       'Call get_project_schemas first to see existing schemas.',
@@ -335,7 +344,7 @@ registerTool({
         tabs: {
           type: 'array',
           description:
-            'Tabs with their fields. Default: one empty "General" tab. Not allowed with cloneFromSchemaId.',
+            'Tabs with their type and fields. Default: one empty "General" tab. Not allowed with cloneFromSchemaId.',
           items: tabSchemaProperty,
         },
         cloneFromSchemaId: {
@@ -474,8 +483,9 @@ registerTool({
           type: 'array',
           description:
             'Edits applied in order. Each is one of: ' +
-            '{ op: "add_tab", label, key?, icon?, index?, fields? }, ' +
-            '{ op: "update_tab", tabKey, label?, key?, icon? }, ' +
+            '{ op: "add_tab", label, key?, icon?, type?, index?, fields? }, ' +
+            '{ op: "update_tab", tabKey, label?, key?, icon?, type? } (only a tab without fields can become prose or canvas, and ' +
+            'the key of a prose or canvas tab is fixed, since elements store its contents under it), ' +
             '{ op: "remove_tab", tabKey }, ' +
             '{ op: "move_tab", tabKey, index }, ' +
             '{ op: "add_field", tabKey, field, index? }, ' +
@@ -505,6 +515,7 @@ registerTool({
               key: { type: 'string' },
               label: { type: 'string' },
               icon: { type: 'string' },
+              type: tabTypeProperty,
               index: { type: 'integer' },
               field: fieldSchemaProperty,
               patch: { type: 'object' },

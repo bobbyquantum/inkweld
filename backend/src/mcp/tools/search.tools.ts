@@ -37,15 +37,20 @@ import {
   sectionXml,
   type SectionAddress,
 } from '@inkweld/prosemirror/xml';
+import { canvasIdsInMetadata, canvasMetadataKey } from '@inkweld/canvas';
+import { proseFragmentName } from '@inkweld/project-library';
+import { readProseTabs, type ProseTabSource } from '../../utils/prose-tabs';
 import { logger } from '../../services/logger.service';
 import { firstResultSequential } from '@inkweld/async';
 import { mapWithConcurrency } from '../../utils/concurrency';
 import {
+  countXmlWords,
   openSectionedDocument,
   parseSectionAddress,
   sectionAddressProperties,
   xmlToMarkdownOutput,
 } from './document-sections';
+import { checkElementTab, proseTabKeyProperty, readTabKey, tabsOfSchema } from './element-tabs';
 import { READ_ONLY_TOOL } from '../tool-annotations';
 
 const mcpSearchLog = logger.child('MCP-Search');
@@ -172,11 +177,13 @@ function getElements(ctx: McpContext, username: string, slug: string): Promise<E
   return service.getElements(username, slug);
 }
 
-/** An element doc's worldbuilding and identity maps, and its own schema copy (if any). */
+/** An element doc's worldbuilding and identity maps, its own schema copy (if any) and its prose tabs. */
 interface WorldbuildingContent {
   worldbuilding: Record<string, unknown>;
   identity: Record<string, unknown>;
   schemaCopy: unknown;
+  /** Inkweld XML by tab key, including tabs its template no longer has. */
+  proseTabs: Record<string, string>;
 }
 
 /**
@@ -199,7 +206,7 @@ async function getWorldbuildingDataForElements(
       const doc = docs.get(id);
       return doc
         ? readWorldbuildingMaps(doc.doc)
-        : { worldbuilding: {}, identity: {}, schemaCopy: null };
+        : { worldbuilding: {}, identity: {}, schemaCopy: null, proseTabs: {} };
     });
   }
   // Bun reads documents from local LevelDB; bounded so a large project does
@@ -209,14 +216,17 @@ async function getWorldbuildingDataForElements(
 
 /**
  * Plain-JSON copies of a document's `worldbuilding` and `identity` maps, and
- * its own schema copy (`schema.snapshot`) when that is a usable schema.
+ * its own schema copy (`schema.snapshot`) when that is a usable schema, with
+ * the text of its prose tabs.
  */
-function readWorldbuildingMaps(doc: {
-  getMap: (name: string) => {
-    forEach: (fn: (value: unknown, key: string) => void) => void;
-    get: (key: string) => unknown;
-  };
-}): WorldbuildingContent {
+function readWorldbuildingMaps(
+  doc: ProseTabSource & {
+    getMap: (name: string) => {
+      forEach: (fn: (value: unknown, key: string) => void) => void;
+      get: (key: string) => unknown;
+    };
+  }
+): WorldbuildingContent {
   const worldbuilding: Record<string, unknown> = {};
   const identity: Record<string, unknown> = {};
   doc.getMap('worldbuilding').forEach((value: unknown, key: string) => {
@@ -230,7 +240,7 @@ function readWorldbuildingMaps(doc: {
     snapshot && typeof snapshot === 'object' && Array.isArray((snapshot as { tabs?: unknown }).tabs)
       ? snapshot
       : null;
-  return { worldbuilding, identity, schemaCopy };
+  return { worldbuilding, identity, schemaCopy, proseTabs: readProseTabs(doc) };
 }
 
 async function getWorldbuildingData(
@@ -281,6 +291,51 @@ function schemaOfContent(
   return typeof schemaId === 'string'
     ? (sharedSchemas.find((schema) => schema.id === schemaId) ?? null)
     : null;
+}
+
+/** Plain text of the prose tabs an element's template has, by tab key. */
+function proseTabTexts(schema: unknown, content: WorldbuildingContent): Record<string, string> {
+  return Object.fromEntries(
+    tabsOfSchema(schema)
+      .filter((tab) => tab.type === 'prose' && Object.hasOwn(content.proseTabs, tab.key))
+      .map((tab) => [tab.key, extractTextFromXmlString(content.proseTabs[tab.key]).trim()])
+  );
+}
+
+/** Longest prose tab text `get_element_full` includes; the rest is read by section. */
+const MAX_TAB_TEXT_CHARS = 4000;
+
+/** The prose tabs, with their text, and the canvas tabs of an element. */
+function describeContentTabs(
+  schema: unknown,
+  content: WorldbuildingContent,
+  username: string,
+  slug: string
+): Record<string, unknown>[] {
+  return tabsOfSchema(schema)
+    .filter((tab) => tab.type !== 'fields')
+    .map((tab) => {
+      if (tab.type !== 'prose') return { ...tab };
+      const xml = Object.hasOwn(content.proseTabs, tab.key) ? content.proseTabs[tab.key] : '';
+      const markdown = xml ? xmlToMarkdownOutput(xml, username, slug) : '';
+      return {
+        ...tab,
+        wordCount: countXmlWords(xml),
+        text: markdown.slice(0, MAX_TAB_TEXT_CHARS),
+        ...(markdown.length > MAX_TAB_TEXT_CHARS ? { truncated: true } : {}),
+      };
+    });
+}
+
+/** An element's metadata without the canvas snapshots of its tabs, which can be huge. */
+function metadataWithoutTabCanvases(element: Element): Element['metadata'] {
+  if (element.type !== 'WORLDBUILDING' || !element.metadata) return element.metadata;
+  const canvasKeys = new Set(
+    canvasIdsInMetadata(element.id, element.metadata).map(canvasMetadataKey)
+  );
+  return Object.fromEntries(
+    Object.entries(element.metadata).filter(([key]) => !canvasKeys.has(key))
+  );
 }
 
 /**
@@ -553,6 +608,17 @@ registerTool({
 });
 
 // ============================================
+/** Longest excerpt of a matching value in a search result. */
+const EXCERPT_CHARS = 200;
+
+/** The part of a value to show for a match: its start, or where the query is in a long one. */
+function excerptAround(value: string, query: string): string {
+  const at = value.toLowerCase().indexOf(query.toLowerCase());
+  if (at < 0 || at + query.length <= EXCERPT_CHARS) return value.substring(0, EXCERPT_CHARS);
+  const start = Math.max(0, at - Math.floor(EXCERPT_CHARS / 4));
+  return `…${value.substring(start, start + EXCERPT_CHARS)}`;
+}
+
 /**
  * Collect search matches for a single element's worldbuilding data.
  */
@@ -586,7 +652,7 @@ function collectElementMatches(
       elementName: elem.name,
       elementType: elem.type,
       matchedField: match.field,
-      matchedValue: includeFullContent ? match.value : match.value.substring(0, 200),
+      matchedValue: includeFullContent ? match.value : excerptAround(match.value, query),
       score: match.score,
     });
   }
@@ -602,7 +668,7 @@ registerTool({
     title: 'Search Worldbuilding',
     annotations: READ_ONLY_TOOL,
     description:
-      'Search across all worldbuilding content (characters, locations, items, etc.). Set includeFullContent=true to get complete worldbuilding data.',
+      'Search across all worldbuilding content (characters, locations, items, etc.), including the text of prose tabs, which matches as field prose.<tabKey>. Set includeFullContent=true to get complete worldbuilding data.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -687,15 +753,18 @@ registerTool({
     for (const [index, elem] of wbElements.entries()) {
       const content = wbData[index];
       if (!content) continue;
+      const schema = schemaOfContent(content, sharedSchemas);
+      const prose = proseTabTexts(schema, content);
       const data = {
         worldbuilding: withRelationshipFieldValues(
           content.worldbuilding,
-          schemaOfContent(content, sharedSchemas),
+          schema,
           elem.id,
           relationships,
           (id) => elementIds.has(id)
         ),
         identity: content.identity,
+        ...(Object.keys(prose).length > 0 ? { prose } : {}),
       };
 
       if (includeFullContent) {
@@ -846,8 +915,10 @@ async function fetchWorldbuildingContent(
 ): Promise<{
   worldbuildingData: Record<string, unknown> | null;
   identityData: Record<string, unknown> | null;
+  tabs: Record<string, unknown>[];
 }> {
   let worldbuildingData: Record<string, unknown> | null = null;
+  let tabs: Record<string, unknown>[] = [];
   const data = await getWorldbuildingData(ctx, username, slug, elementId);
   if (data) {
     // Relationship fields read their value from the relationships store; the
@@ -863,6 +934,7 @@ async function fetchWorldbuildingContent(
       relationships,
       elementExists
     );
+    tabs = describeContentTabs(schema, data, username, slug);
     identityData = Object.keys(data.identity).length > 0 ? data.identity : null;
   }
 
@@ -870,7 +942,7 @@ async function fetchWorldbuildingContent(
     identityData = await probeElementImage(ctx, username, slug, elementId, identityData);
   }
 
-  return { worldbuildingData, identityData };
+  return { worldbuildingData, identityData, tabs };
 }
 
 async function probeElementImage(
@@ -954,7 +1026,7 @@ registerTool({
     title: 'Get Element Full',
     annotations: READ_ONLY_TOOL,
     description:
-      'Get complete element data including all worldbuilding content, relationships, and metadata. Use this to retrieve all data about a specific character, location, or other worldbuilding element.',
+      'Get complete element data including all worldbuilding content, relationships, and metadata. Use this to retrieve all data about a specific character, location, or other worldbuilding element. tabs lists its prose tabs, with their text in Markdown, and its canvas tabs: pass a tab key as tabKey to get_document_content and the other document tools (for a long text, which is truncated here), or to get_canvas and the other canvas tools.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1001,9 +1073,10 @@ registerTool({
     // Get worldbuilding data if applicable
     let worldbuildingData: Record<string, unknown> | null = null;
     let identityData: Record<string, unknown> | null = null;
+    let tabs: Record<string, unknown>[] = [];
     if (element.type === 'WORLDBUILDING') {
       const elementIds = new Set(elements.map((e) => e.id));
-      ({ worldbuildingData, identityData } = await fetchWorldbuildingContent(
+      ({ worldbuildingData, identityData, tabs } = await fetchWorldbuildingContent(
         ctx,
         username,
         slug,
@@ -1033,10 +1106,11 @@ registerTool({
                 schemaId: element.schemaId,
                 level: element.level,
                 path: path.length > 0 ? path.join(' > ') : null,
-                metadata: element.metadata,
+                metadata: metadataWithoutTabCanvases(element),
                 tags,
               },
               worldbuilding: worldbuildingData,
+              ...(tabs.length > 0 ? { tabs } : {}),
               identity: identityData,
               relationships: relationships.length > 0 ? relationships : null,
             },
@@ -1059,15 +1133,16 @@ registerTool({
     title: 'Get Document Content',
     annotations: READ_ONLY_TOOL,
     description:
-      'Get the prose content of a document element. Defaults to ProseMirror XML, the canonical Inkweld format. Use "markdown" for a human-friendly round-trippable form (lossy marks like comments and colors are preserved as inline HTML spans). A comment mark only caches a short preview of its thread; read comments with list_comments. Use "text" for plain text without structure. Pass section or sectionIndex to read one section (a heading and everything under it, see get_document_outline) instead of the whole document; update_document_section with operation "replace" accepts the result back.',
+      'Get the prose content of a document element, or of a worldbuilding element\'s prose tab (tabKey). Defaults to ProseMirror XML, the canonical Inkweld format. Use "markdown" for a human-friendly round-trippable form (lossy marks like comments and colors are preserved as inline HTML spans). A comment mark only caches a short preview of its thread; read comments with list_comments. Use "text" for plain text without structure. Pass section or sectionIndex to read one section (a heading and everything under it, see get_document_outline) instead of the whole document; update_document_section with operation "replace" accepts the result back.',
     inputSchema: {
       type: 'object',
       properties: {
         project: projectPropertySchema,
         elementId: {
           type: 'string',
-          description: 'The ID of the document element',
+          description: 'The ID of the document element, or of a worldbuilding element with tabKey',
         },
+        tabKey: proseTabKeyProperty,
         format: {
           type: 'string',
           enum: ['prosemirror_xml', 'markdown', 'text'],
@@ -1122,7 +1197,13 @@ registerTool({
       return { content: [{ type: 'text', text: `Error: ${sectionAddress.error}` }], isError: true };
     }
 
-    // Verify element exists and is a document type
+    const tab = readTabKey(args);
+    if ('error' in tab) {
+      return { content: [{ type: 'text', text: `Error: ${tab.error}` }], isError: true };
+    }
+    const { tabKey } = tab;
+
+    // Verify element exists
     const elements = await getElements(ctx, username, slug);
     const element = elements.find((e) => e.id === elementId);
 
@@ -1133,19 +1214,38 @@ registerTool({
       };
     }
 
+    if (tabKey !== null) {
+      const problem = await checkElementTab(ctx, username, slug, element, tabKey, 'prose');
+      if (problem) {
+        return { content: [{ type: 'text', text: `Error: ${problem}` }], isError: true };
+      }
+    }
+    const identity = {
+      elementId,
+      elementName: element.name,
+      ...(tabKey === null ? {} : { tabKey }),
+    };
+
     if (sectionAddress.address) {
-      return readDocumentSection(ctx, result.project, element, sectionAddress.address, format);
+      return readDocumentSection(
+        ctx,
+        result.project,
+        identity,
+        tabKey,
+        sectionAddress.address,
+        format
+      );
     }
 
     // Get document content from Yjs
-    const docId = `${username}:${slug}:${elementId}/`;
+    const documentId = `${username}:${slug}:${elementId}`;
     try {
       const service = getYjsService(ctx);
-      const sharedDoc = await service.getDocument(docId);
+      const sharedDoc = await service.getDocument(`${documentId}/`);
 
       // ProseMirror content is stored in an XmlFragment
       const doc = sharedDoc.doc;
-      const xmlFragment = doc.getXmlFragment('prosemirror');
+      const xmlFragment = doc.getXmlFragment(proseFragmentName({ documentId, tabKey }));
 
       if (!xmlFragment) {
         return {
@@ -1156,8 +1256,7 @@ registerTool({
             },
           ],
           structuredContent: {
-            elementId,
-            elementName: element.name,
+            ...identity,
             format,
             content: '',
           },
@@ -1170,8 +1269,7 @@ registerTool({
         return {
           content: [{ type: 'text', text: xmlString }],
           structuredContent: {
-            elementId,
-            elementName: element.name,
+            ...identity,
             format: 'prosemirror_xml',
             content: xmlString,
           },
@@ -1183,8 +1281,7 @@ registerTool({
         return {
           content: [{ type: 'text', text: markdown }],
           structuredContent: {
-            elementId,
-            elementName: element.name,
+            ...identity,
             format: 'markdown',
             content: markdown,
           },
@@ -1205,8 +1302,7 @@ registerTool({
           },
         ],
         structuredContent: {
-          elementId,
-          elementName: element.name,
+          ...identity,
           format: 'text',
           wordCount: textContent.split(/\s+/).filter((w) => w.length > 0).length,
           content: textContent,
@@ -1227,13 +1323,20 @@ registerTool({
 async function readDocumentSection(
   ctx: McpContext,
   project: ActiveProjectContext,
-  element: Element,
+  identity: { elementId: string; elementName: string; tabKey?: string },
+  tabKey: string | null,
   address: SectionAddress,
   format: 'prosemirror_xml' | 'markdown' | 'text'
 ): Promise<McpToolResult> {
   const { username, slug } = project;
   try {
-    const { blocks, sections } = await openSectionedDocument(ctx, username, slug, element.id);
+    const { blocks, sections } = await openSectionedDocument(
+      ctx,
+      username,
+      slug,
+      identity.elementId,
+      tabKey
+    );
     const lookup = findSection(sections, address);
     if ('error' in lookup) {
       return { content: [{ type: 'text', text: `Error: ${lookup.error}` }], isError: true };
@@ -1248,8 +1351,7 @@ async function readDocumentSection(
     return {
       content: [{ type: 'text', text: content || `(${describeSection(section)} is empty)` }],
       structuredContent: {
-        elementId: element.id,
-        elementName: element.name,
+        ...identity,
         format,
         section: {
           index: section.index,

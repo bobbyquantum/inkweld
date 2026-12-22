@@ -190,6 +190,21 @@ describe('element tools', () => {
       expect(data.relationships.total).toBe(1);
     });
 
+    it('leaves the canvases of its tabs out of the metadata', async () => {
+      state.updateElementMetadata('ch1', {
+        note: 'kept',
+        'canvasConfig#map': '{"layers":[],"objects":[]}',
+      });
+      const { data } = await callTool(tools, 'get_element', {
+        elementId: 'ch1',
+      });
+      expect(data.metadata).toEqual({
+        role: 'scene',
+        status: 'draft',
+        note: 'kept',
+      });
+    });
+
     it('names an unknown element id', async () => {
       const { error } = await callTool(tools, 'get_element', {
         elementId: 'nope',

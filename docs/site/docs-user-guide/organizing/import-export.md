@@ -20,7 +20,7 @@ Inkweld is pre-1.0. Export an archive before upgrading your server or clearing b
 | Project settings     | Title, description, cover image                                             |
 | Project tree         | Every folder, document, and worldbuilding element, in order                 |
 | Document content     | Full rich text for each document                                            |
-| Worldbuilding data   | All field values, plus the templates (schemas) they use                     |
+| Worldbuilding data   | Field values, prose and canvas tabs, and the templates (schemas) they use   |
 | Time systems         | The calendars and time systems installed in the project                     |
 | Generators           | Random name and idea generators defined in the project                      |
 | Relationships & tags | Relationship types, links between elements, tag definitions and assignments |

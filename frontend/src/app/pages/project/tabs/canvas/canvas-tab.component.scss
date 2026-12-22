@@ -8,6 +8,11 @@
   }
 }
 
+// Inside another page, the canvas fills whatever holds it.
+:host(.embedded) {
+  height: 100%;
+}
+
 .canvas-container {
   display: flex;
   flex-direction: column;

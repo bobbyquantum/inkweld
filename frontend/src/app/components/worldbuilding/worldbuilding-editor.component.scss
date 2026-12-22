@@ -226,6 +226,45 @@
   box-sizing: border-box;
 }
 
+// A prose or canvas tab: its editor fills the area and scrolls by itself.
+.content-tab-section {
+  min-height: 0;
+  background-color: var(--sys-surface);
+}
+
+// The same on narrow screens, where it opens among the other panels.
+.content-tab-inline {
+  height: 70dvh;
+  min-height: 320px;
+  background-color: var(--sys-surface);
+}
+
+.content-tab-section,
+.content-tab-inline {
+  app-document-element-editor,
+  app-canvas-tab {
+    height: 100%;
+    min-height: 0;
+  }
+}
+
+.content-tab-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 160px;
+  padding: 24px;
+  text-align: center;
+  color: var(--sys-on-surface-variant);
+
+  p {
+    margin: 0;
+    max-width: 48ch;
+  }
+}
+
 // Desktop-only title for a selected section/tab.
 .section-title {
   display: flex;
@@ -252,12 +291,17 @@
   border-bottom: 1px solid var(--sys-outline-variant);
 
   .tab-label-field {
-    flex: 1 1 220px;
+    flex: 1 1 100%;
     min-width: 0;
   }
 
   .tab-icon-field {
-    flex: 0 0 100%;
+    flex: 0 0 auto;
+  }
+
+  .tab-type-field {
+    flex: 1 1 200px;
+    max-width: 420px;
   }
 }
 

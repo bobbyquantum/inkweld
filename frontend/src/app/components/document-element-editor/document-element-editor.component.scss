@@ -31,6 +31,9 @@
   &.no-tabs {
     height: calc(var(--app-height) - var(--breadcrumb-height, 0px));
   }
+  :host(.embedded) & {
+    height: auto;
+  }
 }
 
 // Floating menu z-index fix - must be above toolbar

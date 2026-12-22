@@ -1410,6 +1410,21 @@ export class WorldbuildingService {
     };
   }
 
+  /**
+   * Open an element's document for the text of its prose tabs, which share it
+   * with the fields. The connection belongs to this service and stays open:
+   * callers must not destroy the doc or the socket.
+   */
+  async openElementDocument(
+    elementId: string,
+    username: string,
+    slug: string
+  ): Promise<{ ydoc: Y.Doc; provider: WebsocketProvider | null } | null> {
+    const connection = await this.requireConnection(elementId, username, slug);
+    if (!connection) return null;
+    return { ydoc: connection.ydoc, provider: connection.provider ?? null };
+  }
+
   private async requireConnection(
     elementId: string,
     username: string,

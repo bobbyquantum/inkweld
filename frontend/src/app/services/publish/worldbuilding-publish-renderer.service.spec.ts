@@ -2,7 +2,10 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ElementType } from '@inkweld/index';
 import { type ElementRelationship } from '@models/element-ref.model';
+import { CanvasRasterizerService } from '@services/canvas/canvas-rasterizer.service';
+import { writeProseTabs } from '@utils/prose-tabs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
@@ -74,13 +77,16 @@ describe('WorldbuildingPublishRendererService', () => {
   let projectState: {
     project: ReturnType<typeof vi.fn>;
     elements: ReturnType<typeof signal>;
+    getCanvasContents: ReturnType<typeof vi.fn>;
   };
   let worldbuilding: {
     getAllSchemas: ReturnType<typeof vi.fn>;
     getSchemaForElement: ReturnType<typeof vi.fn>;
     getWorldbuildingData: ReturnType<typeof vi.fn>;
     getIdentityData: ReturnType<typeof vi.fn>;
+    openElementDocument: ReturnType<typeof vi.fn>;
   };
+  let rasterizer: { renderRegion: ReturnType<typeof vi.fn> };
   let logger: {
     warn: ReturnType<typeof vi.fn>;
     info: ReturnType<typeof vi.fn>;
@@ -95,12 +101,19 @@ describe('WorldbuildingPublishRendererService', () => {
         .fn()
         .mockReturnValue({ username: 'demouser', slug: 'demo-project' }),
       elements: signal([]),
+      getCanvasContents: vi.fn().mockReturnValue(null),
+    };
+    rasterizer = {
+      renderRegion: vi
+        .fn()
+        .mockResolvedValue(new Blob(['png'], { type: 'image/png' })),
     };
     worldbuilding = {
       getAllSchemas: vi.fn().mockReturnValue([characterSchema]),
       getSchemaForElement: vi.fn().mockResolvedValue(characterSchema),
       getWorldbuildingData: vi.fn().mockResolvedValue({}),
       getIdentityData: vi.fn().mockResolvedValue({}),
+      openElementDocument: vi.fn().mockResolvedValue(null),
     };
     logger = { warn: vi.fn(), info: vi.fn() };
     relationshipService = {
@@ -114,6 +127,7 @@ describe('WorldbuildingPublishRendererService', () => {
         WorldbuildingPublishRendererService,
         { provide: ProjectStateService, useValue: projectState },
         { provide: WorldbuildingService, useValue: worldbuilding },
+        { provide: CanvasRasterizerService, useValue: rasterizer },
         { provide: LoggerService, useValue: logger },
         { provide: RelationshipService, useValue: relationshipService },
       ],
@@ -194,6 +208,145 @@ describe('WorldbuildingPublishRendererService', () => {
       wbElement('e1', 'Bob'),
     ]);
     expect(entry.imageRef).toBe('media://identity-abc.png');
+  });
+
+  describe('prose and canvas tabs', () => {
+    const field = { key: 'name', label: 'Name', type: 'text' as const };
+    const schema: ElementTypeSchema = {
+      ...characterSchema,
+      tabs: [
+        { key: 'about', label: 'About', order: 0, fields: [field] },
+        // Fields kept from before the tab became prose.
+        {
+          key: 'old history',
+          label: 'History',
+          type: 'prose',
+          order: 1,
+          fields: [field],
+        },
+        { key: 'map', label: 'Map', type: 'canvas', order: 2, fields: [] },
+      ],
+    };
+    const contents = {
+      layers: [
+        {
+          id: 'l1',
+          name: 'Layer',
+          visible: true,
+          locked: false,
+          opacity: 1,
+          order: 0,
+        },
+      ],
+      objects: [
+        {
+          id: 'o1',
+          layerId: 'l1',
+          type: 'shape',
+          shapeType: 'rect',
+          x: 0,
+          y: 0,
+          rotation: 0,
+          scaleX: 1,
+          scaleY: 1,
+          visible: true,
+          locked: false,
+          width: 100,
+          height: 50,
+        },
+      ],
+    };
+    let ydoc: Y.Doc;
+
+    beforeEach(() => {
+      ydoc = new Y.Doc();
+      writeProseTabs(ydoc, {
+        'old history': '<paragraph>Born in Saltmere.</paragraph>',
+      });
+      worldbuilding.getSchemaForElement.mockResolvedValue(schema);
+      worldbuilding.getWorldbuildingData.mockResolvedValue({ name: 'Mira' });
+      worldbuilding.openElementDocument.mockResolvedValue({
+        ydoc,
+        provider: null,
+      });
+      projectState.getCanvasContents.mockReturnValue(contents);
+    });
+
+    async function render(overrides: Partial<WorldbuildingItem> = {}) {
+      const [entry] = await service.renderItem(makeItem(overrides), [
+        wbElement('e1', 'Mira'),
+      ]);
+      return entry.tabs;
+    }
+
+    it('names the document of a prose tab and draws a canvas tab', async () => {
+      const [about, history, map] = await render();
+
+      expect(about.fields).toHaveLength(1);
+      expect(history).toEqual({
+        key: 'old history',
+        label: 'History',
+        icon: 'article',
+        fields: [],
+        proseDocumentId: 'demouser:demo-project:e1#old%20history',
+      });
+      expect(map.canvasImage).toMatch(/^data:image\/png;base64,/);
+      expect(map.fields).toEqual([]);
+      expect(projectState.getCanvasContents).toHaveBeenCalledWith('e1#map');
+      const [drawn, region, options] = rasterizer.renderRegion.mock
+        .calls[0] as Parameters<CanvasRasterizerService['renderRegion']>;
+      expect(drawn).toBe(contents);
+      expect(
+        Math.max(region.width, region.height) * options!.pixelRatio!
+      ).toBeCloseTo(2048);
+      expect(options!.background).toBeTruthy();
+    });
+
+    it('leaves out tabs with nothing in them', async () => {
+      writeProseTabs(ydoc, { 'old history': '<paragraph></paragraph>' });
+      projectState.getCanvasContents.mockReturnValue(null);
+
+      expect((await render()).map(tab => tab.key)).toEqual(['about']);
+      expect(rasterizer.renderRegion).not.toHaveBeenCalled();
+    });
+
+    it('leaves out a canvas the browser cannot draw', async () => {
+      rasterizer.renderRegion.mockResolvedValue(null);
+
+      expect((await render()).map(tab => tab.key)).toEqual([
+        'about',
+        'old history',
+      ]);
+      expect(logger.warn).toHaveBeenCalled();
+    });
+
+    it('draws no canvas when images are left out', async () => {
+      const tabs = await render({ includeImages: false });
+
+      expect(tabs.map(tab => tab.key)).toEqual(['about', 'old history']);
+      expect(rasterizer.renderRegion).not.toHaveBeenCalled();
+    });
+
+    it('follows the field lists by tab key', async () => {
+      const keys = (tabs: { key: string }[]) => tabs.map(tab => tab.key);
+
+      expect(keys(await render({ includedFieldKeys: ['name'] }))).toEqual([
+        'about',
+      ]);
+      expect(keys(await render({ includedFieldKeys: ['map'] }))).toEqual([
+        'map',
+      ]);
+      expect(
+        keys(await render({ excludedFieldKeys: ['old history'] }))
+      ).toEqual(['about', 'map']);
+    });
+
+    it('publishes the rest when a document cannot be opened', async () => {
+      worldbuilding.openElementDocument.mockRejectedValue(new Error('offline'));
+
+      expect((await render()).map(tab => tab.key)).toEqual(['about', 'map']);
+      expect(logger.warn).toHaveBeenCalled();
+    });
   });
 
   it('honors the requested layout', async () => {

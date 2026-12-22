@@ -24,6 +24,9 @@ the project elements Yjs document, next to schemas and tags.
   of the elements document holding deleted subtrees until they are restored
   or deleted for good (`TrashEntryRecord`, `isTrashEntryRecord`,
   `trashedElementIds`).
+- **Worldbuilding tabs** (`worldbuilding-tab.ts`): what a template's tab holds
+  (`worldbuildingTabType`: fields, prose or a canvas) and the Yjs fragment a
+  prose tab's text is stored in (`proseTabFragmentName`).
 
 The app's Settings → Time Systems and Settings → Generators pages and the MCP
 time system and generator tools (`backend/src/mcp/tools/`) both use these, so

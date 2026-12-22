@@ -1,19 +1,28 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { type Element, ElementType, type Project } from '@inkweld/index';
+import { YDocAccessService } from '@services/cloud-sync/ydoc-access.service';
 import { DocumentService } from '@services/project/document.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { TagService } from '@services/tag/tag.service';
+import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
+import { writeProseTabs } from '@utils/prose-tabs';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   type ProjectSearchProgress,
   ProjectSearchService,
 } from './project-search.service';
+import { PublicProjectContextService } from './public-project-context.service';
 
 describe('ProjectSearchService', () => {
   let service: ProjectSearchService;
@@ -38,6 +47,16 @@ describe('ProjectSearchService', () => {
     afterClosed: ReturnType<typeof vi.fn>;
   };
   let afterClosedSubject: Subject<unknown>;
+  let mockWorldbuilding: {
+    getYDoc: ReturnType<typeof vi.fn>;
+    getSchemaById: ReturnType<typeof vi.fn>;
+    openElementDocument: ReturnType<typeof vi.fn>;
+  };
+  let mockYDocAccess: {
+    worldbuildingExists: ReturnType<typeof vi.fn>;
+    acquireWorldbuilding: ReturnType<typeof vi.fn>;
+  };
+  let isPublic: WritableSignal<boolean>;
 
   const mockProject: Project = {
     id: 'project-1',
@@ -135,6 +154,17 @@ describe('ProjectSearchService', () => {
       }),
     };
 
+    mockWorldbuilding = {
+      getYDoc: vi.fn().mockReturnValue(null),
+      getSchemaById: vi.fn().mockReturnValue(null),
+      openElementDocument: vi.fn().mockResolvedValue(null),
+    };
+    mockYDocAccess = {
+      worldbuildingExists: vi.fn().mockResolvedValue(false),
+      acquireWorldbuilding: vi.fn(),
+    };
+    isPublic = signal(false);
+
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
       providers: [
@@ -145,6 +175,12 @@ describe('ProjectSearchService', () => {
         { provide: DocumentService, useValue: mockDocumentService },
         { provide: TagService, useValue: mockTagService },
         { provide: RelationshipService, useValue: mockRelationshipService },
+        { provide: WorldbuildingService, useValue: mockWorldbuilding },
+        { provide: YDocAccessService, useValue: mockYDocAccess },
+        {
+          provide: PublicProjectContextService,
+          useValue: { active: isPublic },
+        },
       ],
     });
 
@@ -361,6 +397,99 @@ describe('ProjectSearchService', () => {
       const updates = await collectProgress('hero');
       const final = updates.at(-1)!;
       expect(final.results[0].matchCount).toBe(3);
+    });
+
+    describe('prose tabs', () => {
+      const schema = {
+        tabs: [
+          { key: 'about', label: 'About', fields: [] },
+          { key: 'history', label: 'History', type: 'prose', fields: [] },
+          { key: 'notes', label: 'Notes', type: 'prose', fields: [] },
+        ],
+      };
+      let ydoc: Y.Doc;
+      let release: ReturnType<typeof vi.fn>;
+
+      beforeEach(() => {
+        ydoc = new Y.Doc();
+        writeProseTabs(ydoc, {
+          history: '<paragraph>A hero is born.</paragraph>',
+          notes: '<paragraph>hero, hero</paragraph>',
+          removed: '<paragraph>hero</paragraph>',
+        });
+        ydoc.getMap('schema').set('snapshot', schema);
+        release = vi.fn().mockResolvedValue(undefined);
+        mockYDocAccess.worldbuildingExists.mockResolvedValue(true);
+        mockYDocAccess.acquireWorldbuilding.mockResolvedValue({
+          doc: ydoc,
+          live: false,
+          release,
+        });
+      });
+
+      it('finds text in the tabs the element has, without connecting', async () => {
+        const [result] = (await collectProgress('hero')).at(-1)!.results;
+
+        expect(result.element.id).toBe('wb-1');
+        expect(result.documentId).toBe('testuser:test-project:wb-1');
+        // Not the text left behind by a removed tab.
+        expect(result.matchCount).toBe(3);
+        expect(result.snippets[0].before).toBe('A ');
+        expect(mockYDocAccess.acquireWorldbuilding).toHaveBeenCalledWith(
+          'testuser',
+          'test-project',
+          'wb-1',
+          'worldbuilding:testuser:test-project:wb-1'
+        );
+        expect(release).toHaveBeenCalledOnce();
+        expect(mockWorldbuilding.openElementDocument).not.toHaveBeenCalled();
+      });
+
+      it('goes by the shared schema when the element has no copy', async () => {
+        ydoc.getMap('schema').delete('snapshot');
+        mockWorldbuilding.getSchemaById.mockReturnValue(schema);
+
+        const [result] = (await collectProgress('hero')).at(-1)!.results;
+
+        expect(mockWorldbuilding.getSchemaById).toHaveBeenCalledWith(
+          'character'
+        );
+        expect(result.matchCount).toBe(3);
+      });
+
+      it('does not create a copy of a document this device lacks', async () => {
+        mockYDocAccess.worldbuildingExists.mockResolvedValue(false);
+
+        expect((await collectProgress('hero')).at(-1)!.results).toEqual([]);
+        expect(mockYDocAccess.acquireWorldbuilding).not.toHaveBeenCalled();
+      });
+
+      it('reads the document an open editor uses', async () => {
+        mockYDocAccess.worldbuildingExists.mockResolvedValue(false);
+        mockWorldbuilding.getYDoc.mockReturnValue(ydoc);
+
+        expect((await collectProgress('hero')).at(-1)!.results).toHaveLength(1);
+      });
+
+      it('opens the published document in a public project', async () => {
+        isPublic.set(true);
+        mockWorldbuilding.openElementDocument.mockResolvedValue({
+          ydoc,
+          provider: null,
+        });
+
+        expect((await collectProgress('hero')).at(-1)!.results).toHaveLength(1);
+        expect(mockYDocAccess.acquireWorldbuilding).not.toHaveBeenCalled();
+      });
+
+      it('still finds an element whose document cannot be read elsewhere', async () => {
+        mockYDocAccess.acquireWorldbuilding.mockRejectedValue(new Error('x'));
+        mockDocumentService.getDocumentContent.mockResolvedValue(
+          makeDoc('hero')
+        );
+
+        expect((await collectProgress('hero')).at(-1)!.results).toHaveLength(3);
+      });
     });
 
     it('limits snippets to 3 per result', async () => {

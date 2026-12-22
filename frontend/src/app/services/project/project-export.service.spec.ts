@@ -13,9 +13,11 @@ import {
 } from '@models/element-ref.model';
 import { createDefaultPublishStyles } from '@models/publish-style';
 import JSZip from '@progress/jszip-esm';
+import { writeProseTabs } from '@utils/prose-tabs';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
+import * as Y from 'yjs';
 
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -991,6 +993,57 @@ describe('ProjectExportService', () => {
         >('worldbuilding.json');
       expect(worldbuilding[0].appearance).toEqual(appearance);
       expect(worldbuilding[0].data).not.toHaveProperty('appearance');
+    });
+
+    it('should export the text of prose tabs', async () => {
+      const ydoc = new Y.Doc();
+      const prose = { journal: '<paragraph>Day one</paragraph>' };
+      writeProseTabs(ydoc, prose);
+      worldbuildingService.getWorldbuildingData.mockResolvedValue({
+        name: 'Hero',
+      });
+      worldbuildingService.openElementDocument.mockResolvedValue({
+        ydoc,
+        provider: null,
+      });
+
+      await service.exportProject();
+
+      const worldbuilding =
+        await readJsonFromZip<Array<{ prose?: unknown }>>('worldbuilding.json');
+      expect(worldbuilding[0].prose).toEqual(prose);
+    });
+
+    it('should omit the prose key when no prose tab has text', async () => {
+      worldbuildingService.getWorldbuildingData.mockResolvedValue({
+        name: 'Hero',
+      });
+      worldbuildingService.openElementDocument.mockResolvedValue({
+        ydoc: new Y.Doc(),
+        provider: null,
+      });
+
+      await service.exportProject();
+
+      const worldbuilding =
+        await readJsonFromZip<Array<Record<string, unknown>>>(
+          'worldbuilding.json'
+        );
+      expect(worldbuilding[0]).not.toHaveProperty('prose');
+    });
+
+    it('should carry tab canvases in the element metadata', async () => {
+      const metadata = { 'canvasConfig#map%20tab': '{"layers":[]}' };
+      localElements.elements.mockReturnValue([
+        { ...mockElements[2], metadata },
+      ]);
+      worldbuildingService.getWorldbuildingData.mockResolvedValue({});
+
+      await service.exportProject();
+
+      const elements =
+        await readJsonFromZip<Array<{ metadata: unknown }>>('elements.json');
+      expect(elements[0].metadata).toEqual(metadata);
     });
 
     it('should omit the appearance key when the element has none', async () => {

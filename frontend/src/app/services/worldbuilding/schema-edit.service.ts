@@ -1,4 +1,5 @@
 import { inject, Injectable } from '@angular/core';
+import { worldbuildingTabType } from '@inkweld/project-library';
 import {
   type ElementTypeSchema,
   type FieldSchema,
@@ -125,13 +126,21 @@ export class SchemaEditService {
     patch: Partial<TabSchema>
   ): void {
     const idx = tabs.findIndex(t => t.key === tabKey);
-    if (idx >= 0) tabs[idx] = { ...tabs[idx], ...patch };
+    if (idx < 0) return;
+    const current = tabs[idx];
+    const next = { ...current, ...patch };
+    // Fields would be hidden, not removed, in a tab that shows something else.
+    if (worldbuildingTabType(next) !== 'fields' && current.fields.length > 0) {
+      next.type = current.type;
+    }
+    if (worldbuildingTabType(next) === 'fields') delete next.type;
+    tabs[idx] = next;
   }
 
   /** Returns the new field's id, or null when the tab does not exist. */
   private addField(tabs: TabSchema[], tabKey: string): string | null {
     const tab = tabs.find(t => t.key === tabKey);
-    if (!tab) return null;
+    if (!tab || worldbuildingTabType(tab) !== 'fields') return null;
     const field = this.createField();
     tab.fields.push(field);
     return field.id ?? null;
