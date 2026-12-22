@@ -1,12 +1,25 @@
-import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpBackend,
+  HttpXhrBackend,
+  provideHttpClient,
+  withXhr,
+} from '@angular/common/http';
+import { provideLocationMocks } from '@angular/common/testing';
 import {
   importProvidersFrom,
   provideZonelessChangeDetection,
 } from '@angular/core';
+import { provideRouter } from '@angular/router';
 import { withThemeByClassName } from '@storybook/addon-themes';
 import { applicationConfig, type Preview } from '@storybook/angular-vite';
 
+import { API_PROVIDERS } from '../src/app/config/api.config';
+import { StoryHttpBackend } from '../src/testing/stories/story-api';
+import { StoryBlankPageComponent } from '../src/testing/stories/story-blank-page';
 import { translocoTestProvider } from '../src/testing/transloco-test-provider';
+
+// The classes src/index.html puts on <body>.
+document.body.classList.add('mat-typography', 'mat-app-background');
 
 const preview: Preview = {
   decorators: [
@@ -18,7 +31,16 @@ const preview: Preview = {
     applicationConfig({
       providers: [
         provideZonelessChangeDetection(),
-        provideHttpClient(),
+        // API requests are answered by the story's mocked routes, never sent
+        // (src/testing/stories/story-api.ts). Assets still load.
+        provideHttpClient(withXhr()),
+        HttpXhrBackend,
+        { provide: HttpBackend, useClass: StoryHttpBackend },
+        ...API_PROVIDERS,
+        // Every link leads to a blank page, without touching the address of
+        // the Storybook frame.
+        provideRouter([{ path: '**', component: StoryBlankPageComponent }]),
+        provideLocationMocks(),
         importProvidersFrom(translocoTestProvider()),
       ],
     }),

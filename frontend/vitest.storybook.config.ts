@@ -25,6 +25,12 @@ export default defineConfig({
       configDir: join(here, '.storybook'),
     }),
   ],
+  // Find every dependency the stories reach before the first test. One found
+  // later makes Vite re-optimize and reload the page mid-run, which fails
+  // whatever story is running.
+  optimizeDeps: {
+    entries: ['.storybook/preview.ts', 'src/**/*.stories.ts'],
+  },
   test: {
     name: 'storybook',
     testTimeout: 15000,

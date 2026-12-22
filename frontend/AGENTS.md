@@ -23,6 +23,10 @@ which renders each story in Chromium and runs its `play` functions. Locally, if 
 `CHROMIUM_EXECUTABLE_PATH` to a compatible binary; CI installs Chromium with
 `playwright install`.
 
+Every component gets a `*.stories.ts` next to it. Stories run the real services
+on demo projects or a mocked server; `src/testing/stories/AGENTS.md` has the
+helpers and conventions.
+
 Never run `npm install` here; install from the repo root with `bun install`.
 
 ## Angular conventions
