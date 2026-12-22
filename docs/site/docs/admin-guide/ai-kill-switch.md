@@ -50,7 +50,7 @@ This applies regardless of `AI_IMAGE_ENABLED`, `AI_TEXT_ENABLED` or which provid
 | `POST /api/v1/ai/mcp`                                                     | MCP (answers a JSON-RPC error with HTTP 403) |
 | `PUT /api/v1/ai/mcp/uploads/{token}`                                      | Image uploads by MCP clients                 |
 
-Authentication is still checked first, so an anonymous request gets `401`.
+Authentication is still checked first, so an anonymous request gets `401`. The MCP upload URL is the exception: it carries its own token, checks that MCP is on before looking at that token, and answers an ordinary `403` without the `AI_DISABLED` code.
 
 These stay available while the switch is on, because none of them sends content to a provider:
 
