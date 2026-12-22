@@ -1,7 +1,7 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { GREGORIAN_SYSTEM } from '@models/time-system';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
 import type { StoryTimeline } from '../story-timelines.service';
@@ -160,29 +160,24 @@ describe('TimePointTimelineComponent', () => {
   });
 
   it('pans by dragging without picking', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout'] });
-    try {
-      await setup();
-      const before = left('event-war');
-      await pointer('pointerdown', 100);
-      await pointer('pointermove', 102, { buttons: 1 });
-      expect(left('event-war')).toBeCloseTo(before);
-      await pointer('pointermove', 150, { buttons: 1 });
-      await pointer('pointerup', 150);
-      await pointer('click', 150);
-      expect(left('event-war')).toBeCloseTo(before + 50);
-      expect(picked).toEqual([]);
+    await setup();
+    const before = left('event-war');
+    await pointer('pointerdown', 100);
+    await pointer('pointermove', 102, { buttons: 1 });
+    expect(left('event-war')).toBeCloseTo(before);
+    await pointer('pointermove', 150, { buttons: 1 });
+    // The browser sends the click in the same task as the release.
+    await Promise.all([pointer('pointerup', 150), pointer('click', 150)]);
+    expect(left('event-war')).toBeCloseTo(before + 50);
+    expect(picked).toEqual([]);
 
-      // A drag that ends without a click must not swallow the next one.
-      await pointer('pointerdown', 150);
-      await pointer('pointermove', 100, { buttons: 1 });
-      await pointer('pointerup', 100);
-      vi.runAllTimers();
-      el('event-war')!.click();
-      expect(picked).toEqual([['1950', '1', '1']]);
-    } finally {
-      vi.useRealTimers();
-    }
+    // A drag that ends without a click must not swallow the next one.
+    await pointer('pointerdown', 150);
+    await pointer('pointermove', 100, { buttons: 1 });
+    await pointer('pointerup', 100);
+    await new Promise(resolve => setTimeout(resolve));
+    el('event-war')!.click();
+    expect(picked).toEqual([['1950', '1', '1']]);
   });
 
   it('forgets a press released elsewhere', async () => {
