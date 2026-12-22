@@ -1,0 +1,81 @@
+:host {
+  display: block;
+  width: 300px;
+  max-width: 100%;
+}
+
+.card {
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--sys-outline-variant);
+  border-top: 4px solid var(--item-color);
+  border-radius: 12px;
+  background: var(--sys-surface-container-lowest);
+  color: var(--sys-on-surface);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 22%);
+}
+
+header {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 10px 0 4px;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+p {
+  margin: 0 8px 8px 0;
+  font-size: 0.875rem;
+}
+
+.date,
+.track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sys-on-surface-variant);
+
+  mat-icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+  }
+}
+
+.dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin: 0 4px;
+  border-radius: 50%;
+  background: var(--item-color);
+}
+
+.description {
+  max-height: 140px;
+  overflow: auto;
+  white-space: pre-wrap;
+  line-height: 1.45;
+}
+
+.linked {
+  max-width: calc(100% - 8px);
+  margin-bottom: 8px;
+}
+
+footer {
+  display: flex;
+  align-items: center;
+}
+
+.spacer {
+  flex: 1;
+}

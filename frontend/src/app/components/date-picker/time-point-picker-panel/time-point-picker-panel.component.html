@@ -1,0 +1,95 @@
+<div
+  class="panel"
+  [class.wide]="activeTab() === 'timeline'"
+  role="dialog"
+  [attr.aria-label]="label()"
+  cdkTrapFocus
+  cdkTrapFocusAutoCapture
+  data-testid="date-picker-panel">
+  @if (systems().length > 1 || timelines().length > 0) {
+    <div class="top">
+      @if (timelines().length > 0) {
+        <mat-button-toggle-group
+          class="tabs"
+          hideSingleSelectionIndicator
+          [value]="tab()"
+          (change)="tab.set($event.value)"
+          [attr.aria-label]="'datePicker.pickFrom' | transloco">
+          <mat-button-toggle
+            value="calendar"
+            data-testid="date-picker-tab-calendar">
+            <mat-icon>calendar_month</mat-icon>
+            {{ 'datePicker.calendar' | transloco }}
+          </mat-button-toggle>
+          <mat-button-toggle
+            value="timeline"
+            data-testid="date-picker-tab-timeline">
+            <mat-icon>timeline</mat-icon>
+            {{ 'datePicker.timeline' | transloco }}
+          </mat-button-toggle>
+        </mat-button-toggle-group>
+      }
+      @if (systems().length > 1) {
+        <mat-form-field
+          appearance="outline"
+          class="system"
+          subscriptSizing="dynamic">
+          <mat-select
+            [value]="system().id"
+            (selectionChange)="selectedSystemId.set($event.value)"
+            [aria-label]="'datePicker.system' | transloco"
+            data-testid="date-picker-system">
+            @for (option of systems(); track option.id) {
+              <mat-option [value]="option.id">{{ option.name }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      }
+    </div>
+  }
+
+  @if (activeTab() === 'timeline') {
+    <app-time-point-timeline
+      [system]="system()"
+      [timelines]="timelines()"
+      [value]="point()"
+      (picked)="onPicked($event, false)" />
+  } @else {
+    <app-time-point-calendar
+      [system]="system()"
+      [value]="point()"
+      [eventTicks]="eventTicks()"
+      (picked)="onPicked($event, true)" />
+  }
+
+  <div class="footer">
+    @if (allowCirca()) {
+      <mat-checkbox
+        [checked]="circa()"
+        (change)="onCirca($event.checked)"
+        data-testid="date-picker-circa">
+        {{ 'datePicker.approximate' | transloco }}
+      </mat-checkbox>
+    }
+    <!-- The calendar shows the date itself; there is no room beside it. -->
+    <span class="summary" aria-live="polite" data-testid="date-picker-summary">
+      {{ activeTab() === 'timeline' ? summary() : '' }}
+    </span>
+    @if (allowClear() && value()) {
+      <button
+        mat-button
+        type="button"
+        (click)="onClear()"
+        data-testid="date-picker-clear">
+        {{ 'datePicker.clear' | transloco }}
+      </button>
+    }
+    <button
+      mat-button
+      type="button"
+      (click)="done.emit()"
+      data-testid="date-picker-done">
+      {{ 'datePicker.done' | transloco }}
+    </button>
+  </div>
+</div>

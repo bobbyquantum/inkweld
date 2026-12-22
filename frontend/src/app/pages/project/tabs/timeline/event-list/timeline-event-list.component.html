@@ -1,0 +1,44 @@
+<header>
+  <mat-icon aria-hidden="true">search</mat-icon>
+  <input
+    type="search"
+    [value]="query()"
+    (input)="query.set($any($event.target).value)"
+    [placeholder]="'timeline.list.search' | transloco"
+    [attr.aria-label]="'timeline.list.search' | transloco"
+    data-testid="timeline-list-search" />
+  <button
+    mat-icon-button
+    appTooltipAriaLabel
+    [matTooltip]="'close' | transloco"
+    (click)="closed.emit()"
+    data-testid="timeline-list-close">
+    <mat-icon>close</mat-icon>
+  </button>
+</header>
+<ul>
+  @for (item of matches(); track item.id) {
+    <li>
+      <button
+        type="button"
+        class="row"
+        [class.selected]="item.id === selectedId()"
+        [style.--item-color]="item.color"
+        (click)="picked.emit(item)"
+        [attr.data-testid]="'timeline-list-item-' + item.id">
+        <span class="mark" [class.era]="item.kind === 'era'"></span>
+        <span class="text">
+          <span class="title">{{ item.title }}</span>
+          <span class="date">{{ item.date }}</span>
+        </span>
+      </button>
+    </li>
+  } @empty {
+    <li class="none" data-testid="timeline-list-empty">
+      {{
+        (query() ? 'timeline.list.noMatches' : 'timeline.tab.emptyTimeline')
+          | transloco
+      }}
+    </li>
+  }
+</ul>

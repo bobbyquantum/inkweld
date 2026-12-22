@@ -1,0 +1,77 @@
+<div class="header">
+  <button
+    mat-icon-button
+    type="button"
+    (click)="turnPage(-1)"
+    [attr.aria-label]="'datePicker.previous' | transloco"
+    data-testid="date-calendar-previous">
+    <mat-icon>chevron_left</mat-icon>
+  </button>
+  <div class="path">
+    @for (crumb of crumbs(); track crumb.level) {
+      <button
+        type="button"
+        class="crumb"
+        (click)="goToLevel(crumb.level)"
+        [attr.aria-label]="
+          'datePicker.changeUnit'
+            | transloco: { unit: crumb.unit, value: crumb.label }
+        "
+        [attr.data-testid]="'date-calendar-crumb-' + crumb.level">
+        {{ crumb.label }}
+      </button>
+    } @empty {
+      <input
+        class="jump"
+        type="number"
+        step="1"
+        [placeholder]="'datePicker.goTo' | transloco: { unit: unitLabel() }"
+        [attr.aria-label]="'datePicker.goTo' | transloco: { unit: unitLabel() }"
+        (keydown.enter)="jumpTo($event)"
+        data-testid="date-calendar-jump" />
+    }
+  </div>
+  <button
+    mat-icon-button
+    type="button"
+    (click)="turnPage(1)"
+    [attr.aria-label]="'datePicker.next' | transloco"
+    data-testid="date-calendar-next">
+    <mat-icon>chevron_right</mat-icon>
+  </button>
+</div>
+
+<div class="unit-name" id="date-calendar-unit">{{ unitLabel() }}</div>
+
+<div
+  class="grid"
+  role="group"
+  aria-labelledby="date-calendar-unit"
+  [style.--columns]="columns()"
+  (keydown)="onKeydown($event)"
+  data-testid="date-calendar-grid">
+  @for (cell of cells(); track cell.value; let i = $index) {
+    <button
+      type="button"
+      class="cell"
+      [class.selected]="cell.selected"
+      [class.compact]="columns() > 7"
+      [attr.aria-pressed]="cell.selected"
+      [attr.aria-label]="
+        cell.events > 0
+          ? ('datePicker.cellWithEvents'
+            | transloco: { label: cell.label, count: cell.events })
+          : cell.label
+      "
+      [attr.tabindex]="i === activeIndex() ? 0 : -1"
+      [attr.cdkFocusInitial]="i === activeIndex() ? '' : null"
+      (click)="choose(cell.value)"
+      (focus)="activeIndex.set(i)"
+      [attr.data-testid]="'date-calendar-value-' + cell.value">
+      {{ cell.label }}
+      @if (cell.events > 0) {
+        <span class="dot"></span>
+      }
+    </button>
+  }
+</div>

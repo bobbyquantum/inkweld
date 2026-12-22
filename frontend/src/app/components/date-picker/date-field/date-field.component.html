@@ -1,0 +1,31 @@
+<mat-form-field appearance="outline">
+  <mat-label>{{ field().label }}</mat-label>
+  <input
+    matInput
+    type="text"
+    [attr.id]="'field-' + field().key"
+    [attr.data-testid]="'field-input-' + field().key"
+    [formField]="control()"
+    [placeholder]="field().placeholder || ''" />
+  @if (system(); as current) {
+    <app-time-point-pick-button
+      matSuffix
+      [systems]="systems()"
+      [systemId]="current.id"
+      [value]="point()"
+      [allowCirca]="true"
+      [allowClear]="true"
+      [disabled]="control()().disabled()"
+      [label]="'datePicker.pick' | transloco: { label: field().label }"
+      [testId]="'field-date-pick-' + field().key"
+      (picked)="onPicked($event)"
+      (cleared)="write('')" />
+  }
+  @if (formatted()) {
+    <mat-hint [attr.data-testid]="'field-date-' + field().key">{{
+      formatted()
+    }}</mat-hint>
+  } @else if (field().description) {
+    <mat-hint>{{ field().description }}</mat-hint>
+  }
+</mat-form-field>

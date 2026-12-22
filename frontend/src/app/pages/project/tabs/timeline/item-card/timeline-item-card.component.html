@@ -1,0 +1,86 @@
+@let details = item();
+<section
+  class="card"
+  role="dialog"
+  [attr.aria-label]="details.title"
+  [style.--item-color]="details.color"
+  cdkTrapFocus
+  cdkTrapFocusAutoCapture
+  (keydown.escape)="$event.stopPropagation(); closed.emit()"
+  data-testid="timeline-item-card">
+  <header>
+    <h3 data-testid="timeline-item-card-title">{{ details.title }}</h3>
+    <button
+      mat-icon-button
+      appTooltipAriaLabel
+      [matTooltip]="'close' | transloco"
+      (click)="closed.emit()"
+      data-testid="timeline-item-card-close">
+      <mat-icon>close</mat-icon>
+    </button>
+  </header>
+  <p class="date" data-testid="timeline-item-card-date">
+    <mat-icon aria-hidden="true">event</mat-icon>
+    {{ details.date }}
+  </p>
+  @if (details.trackName) {
+    <p class="track">
+      <span class="dot" aria-hidden="true"></span>
+      {{ details.trackName }}
+    </p>
+  }
+  @if (details.description) {
+    <p class="description">{{ details.description }}</p>
+  }
+  @if (details.linkedElementName; as name) {
+    <button
+      mat-stroked-button
+      class="linked"
+      (click)="openElement.emit()"
+      data-testid="timeline-item-card-open-element">
+      <mat-icon>open_in_new</mat-icon>
+      {{ 'timeline.card.openElement' | transloco: { name } }}
+    </button>
+  }
+  <footer>
+    @if (canWrite()) {
+      <button
+        mat-flat-button
+        cdkFocusInitial
+        (click)="edit.emit()"
+        data-testid="timeline-item-card-edit">
+        <mat-icon>edit</mat-icon>
+        {{ 'edit' | transloco }}
+      </button>
+    }
+    <span class="spacer"></span>
+    <button
+      mat-icon-button
+      appTooltipAriaLabel
+      [matTooltip]="'timeline.card.zoomTo' | transloco"
+      (click)="zoomTo.emit()"
+      data-testid="timeline-item-card-zoom">
+      <mat-icon>center_focus_strong</mat-icon>
+    </button>
+    @if (canWrite()) {
+      @if (details.kind === 'event') {
+        <button
+          mat-icon-button
+          appTooltipAriaLabel
+          [matTooltip]="'timeline.card.duplicate' | transloco"
+          (click)="duplicate.emit()"
+          data-testid="timeline-item-card-duplicate">
+          <mat-icon>content_copy</mat-icon>
+        </button>
+      }
+      <button
+        mat-icon-button
+        appTooltipAriaLabel
+        [matTooltip]="'delete' | transloco"
+        (click)="remove.emit()"
+        data-testid="timeline-item-card-delete">
+        <mat-icon>delete</mat-icon>
+      </button>
+    }
+  </footer>
+</section>

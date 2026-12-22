@@ -16,6 +16,7 @@ import {
   TIME_SYSTEM_TEMPLATES,
   type TimePoint,
   timePointToAbsolute,
+  timePointToInput,
   type TimeSystem,
   unitDropdownOptions,
   unitInputModeFor,
@@ -877,5 +878,14 @@ describe('checkTimeSystem', () => {
     expect(
       codes({ ...months, unitSubdivisionOverrides: [undefined, undefined, {}] })
     ).toEqual([]);
+  });
+});
+
+describe('timePointToInput', () => {
+  it('writes what parseTimePoint reads', () => {
+    for (const text of ['1998-3-12', '~1998-3-12']) {
+      const point = parseTimePoint(text, GREGORIAN_SYSTEM);
+      expect(point && timePointToInput(point, GREGORIAN_SYSTEM)).toBe(text);
+    }
   });
 });

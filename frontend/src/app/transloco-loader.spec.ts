@@ -47,6 +47,7 @@ describe('TranslocoHttpLoader', () => {
   const mockAuth = { signIn: 'Sign In' };
   const mockCanvas = { draw: 'Draw' };
   const mockTimeline = { events: 'Events' };
+  const mockDatePicker = { pick: 'Pick a date' };
   const mockMedia = { upload: 'Upload' };
   const mockWorldbuilding = { create: 'Create' };
   const mockPublish = { publish: 'Publish' };
@@ -69,6 +70,7 @@ describe('TranslocoHttpLoader', () => {
     auth: mockAuth,
     canvas: mockCanvas,
     timeline: mockTimeline,
+    datePicker: mockDatePicker,
     media: mockMedia,
     worldbuilding: mockWorldbuilding,
     publish: mockPublish,

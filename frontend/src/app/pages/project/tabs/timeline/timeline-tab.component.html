@@ -1,48 +1,70 @@
+@let canWrite = projectState.canWrite();
+@let activeSystem = system();
 @if (elementId()) {
   <app-document-breadcrumbs
     [elementId]="elementId()"></app-document-breadcrumbs>
 }
 <div class="toolbar" data-testid="timeline-toolbar">
-  @if (projectState.canWrite()) {
+  @if (canWrite) {
     <button
-      mat-stroked-button
+      mat-flat-button
+      class="labelled"
       (click)="onAddEvent()"
-      [disabled]="!hasActiveSystem()"
+      [disabled]="!activeSystem"
       data-testid="timeline-add-event">
       <mat-icon>add</mat-icon>
       {{ 'timeline.tab.addEvent' | transloco }}
     </button>
-
     <button
-      mat-stroked-button
+      mat-button
+      class="labelled"
       (click)="onAddEra()"
-      [disabled]="!hasActiveSystem()"
+      [disabled]="!activeSystem"
       data-testid="timeline-add-era">
       <mat-icon>view_week</mat-icon>
       {{ 'timeline.tab.addEra' | transloco }}
     </button>
-
     <button
-      mat-stroked-button
+      mat-button
+      class="collapsible"
       (click)="onAutoBuild()"
-      [disabled]="!hasActiveSystem() || autoBuilding()"
+      [disabled]="!activeSystem || autoBuilding()"
+      [attr.aria-label]="'timeline.tab.autoBuild' | transloco"
       [matTooltip]="'timeline.tab.autoBuildTooltip' | transloco"
       data-testid="timeline-auto-build">
       <mat-icon>auto_awesome</mat-icon>
-      {{ 'timeline.tab.autoBuild' | transloco }}
+      <span class="text">{{ 'timeline.tab.autoBuild' | transloco }}</span>
     </button>
-
-    <span class="spacer"></span>
   }
-
+  <span class="spacer"></span>
   <app-tab-presence-indicator [location]="presenceLocation()" />
-
+  @if (canWrite) {
+    <button
+      mat-icon-button
+      appTooltipAriaLabel
+      [matTooltip]="'timeline.tab.undo' | transloco"
+      (click)="onUndo()"
+      [disabled]="!canUndo()"
+      data-testid="timeline-undo">
+      <mat-icon>undo</mat-icon>
+    </button>
+    <button
+      mat-icon-button
+      appTooltipAriaLabel
+      [matTooltip]="'timeline.tab.redo' | transloco"
+      (click)="onRedo()"
+      [disabled]="!canRedo()"
+      data-testid="timeline-redo">
+      <mat-icon>redo</mat-icon>
+    </button>
+    <span class="divider"></span>
+  }
   <button
     mat-icon-button
     appTooltipAriaLabel
     [matTooltip]="'timeline.tab.zoomOut' | transloco"
-    (click)="onZoom(1.25)"
-    [disabled]="!hasActiveSystem()"
+    (click)="onZoom(-1)"
+    [disabled]="!activeSystem"
     data-testid="timeline-zoom-out">
     <mat-icon>zoom_out</mat-icon>
   </button>
@@ -50,8 +72,8 @@
     mat-icon-button
     appTooltipAriaLabel
     [matTooltip]="'timeline.tab.zoomIn' | transloco"
-    (click)="onZoom(0.8)"
-    [disabled]="!hasActiveSystem()"
+    (click)="onZoom(1)"
+    [disabled]="!activeSystem"
     data-testid="timeline-zoom-in">
     <mat-icon>zoom_in</mat-icon>
   </button>
@@ -60,521 +82,581 @@
     appTooltipAriaLabel
     [matTooltip]="'timeline.tab.fitContents' | transloco"
     (click)="onFit()"
-    [disabled]="!hasActiveSystem()"
+    [disabled]="!activeSystem"
     data-testid="timeline-fit">
     <mat-icon>fit_screen</mat-icon>
+  </button>
+  <button
+    mat-icon-button
+    appTooltipAriaLabel
+    [matTooltip]="'timeline.tab.eventList' | transloco"
+    [class.active]="listOpen()"
+    [attr.aria-expanded]="listOpen()"
+    (click)="listOpen.set(!listOpen())"
+    [disabled]="!activeSystem"
+    data-testid="timeline-list-toggle">
+    <mat-icon>format_list_bulleted</mat-icon>
   </button>
 </div>
 
 @if (needsSystemSelection()) {
-  <div class="setup-overlay" data-testid="timeline-setup">
+  <div class="setup" data-testid="timeline-setup">
     <div class="setup-card">
-      <mat-icon class="setup-icon">schedule</mat-icon>
       <h2>{{ 'timeline.tab.chooseTimeSystem' | transloco }}</h2>
-      <p class="setup-hint">
-        {{ 'timeline.tab.timeSystemHint' | transloco }}
-      </p>
-
-      @if (availableSystems().length === 0) {
-        <p class="setup-hint">
-          {{ 'timeline.tab.noTimeSystems' | transloco }}
-        </p>
+      <p>{{ 'timeline.tab.timeSystemHint' | transloco }}</p>
+      <div
+        class="choices"
+        role="radiogroup"
+        [attr.aria-label]="'timeline.tab.timeSystemLabel' | transloco">
+        @for (choice of systemChoices(); track choice.system.id) {
+          <label
+            class="choice"
+            [class.selected]="choice.system.id === pendingSystemId()">
+            <input
+              type="radio"
+              name="timeline-system"
+              [value]="choice.system.id"
+              [checked]="choice.system.id === pendingSystemId()"
+              [disabled]="!canWrite"
+              (change)="onChooseSystem(choice.system.id)"
+              [attr.data-testid]="
+                'timeline-setup-system-' + choice.system.id
+              " />
+            <span class="choice-text">
+              <span class="choice-name">{{ choice.system.name }}</span>
+              <span class="choice-units">{{ choice.units }}</span>
+            </span>
+            <span class="choice-example">{{ choice.example }}</span>
+          </label>
+        }
+      </div>
+      <div class="setup-actions">
+        <button
+          mat-button
+          (click)="onOpenTimeSystemSettings()"
+          data-testid="timeline-setup-manage">
+          {{ 'timeline.tab.manageTimeSystems' | transloco }}
+        </button>
         <button
           mat-flat-button
-          color="primary"
-          (click)="onOpenTimeSystemSettings()"
-          data-testid="timeline-setup-open-settings">
-          <mat-icon>settings</mat-icon>
-          {{ 'timeline.tab.openTimeSettings' | transloco }}
+          [disabled]="!canWrite || !pendingSystemId()"
+          (click)="onCommitTimeSystem()"
+          data-testid="timeline-setup-commit">
+          {{ 'timeline.tab.useThisSystem' | transloco }}
         </button>
-      } @else {
-        <mat-form-field appearance="outline" class="setup-select">
-          <mat-label>{{
-            'timeline.tab.timeSystemLabel' | transloco
-          }}</mat-label>
-          <mat-select
-            [disabled]="!projectState.canWrite()"
-            [value]="pendingSystemId()"
-            (valueChange)="onPendingSystemChange($event)"
-            data-testid="timeline-setup-system-select">
-            @for (system of availableSystems(); track system.id) {
-              <mat-option [value]="system.id">{{ system.name }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-
-        <div class="setup-actions">
-          <button
-            mat-stroked-button
-            (click)="onOpenTimeSystemSettings()"
-            data-testid="timeline-setup-manage">
-            {{ 'timeline.tab.manageTimeSystems' | transloco }}
-          </button>
-          <button
-            mat-flat-button
-            color="primary"
-            [disabled]="!projectState.canWrite() || !pendingSystemId()"
-            (click)="onCommitTimeSystem()"
-            data-testid="timeline-setup-commit">
-            <mat-icon>check</mat-icon>
-            {{ 'timeline.tab.useThisSystem' | transloco }}
-          </button>
-        </div>
-      }
+      </div>
     </div>
   </div>
-} @else {
-  <div class="canvas-wrap" #wrap data-testid="timeline-canvas">
-    <svg
-      class="timeline-svg timeline-svg-top"
-      [style.height.px]="topBandHeight"
-      [attr.viewBox]="'0 0 ' + viewWidth() + ' ' + topBandHeight"
-      preserveAspectRatio="none"
-      (wheel)="onWheel($event)"
-      (pointerdown)="onPointerDown($event)"
+} @else if (activeSystem) {
+  <div class="body">
+    <div
+      class="canvas"
+      #wrap
+      tabindex="0"
+      role="group"
+      [attr.aria-label]="'timeline.tab.canvasLabel' | transloco"
+      [class.dragging]="drag()"
       (pointermove)="onPointerMove($event)"
       (pointerup)="onPointerUp($event)"
-      (pointercancel)="onPointerUp($event)"
-      data-testid="timeline-svg-top">
-      <rect
-        class="left-column-bg"
-        [attr.x]="0"
-        [attr.y]="0"
-        [attr.width]="labelGutter"
-        [attr.height]="topBandHeight" />
-      <rect
-        class="era-header-bg"
-        [attr.x]="labelGutter"
-        [attr.y]="0"
-        [attr.width]="viewWidth() - labelGutter"
-        [attr.height]="eraHeaderHeight" />
-
-      <defs>
-        @for (band of eraBands(); track band.id) {
-          <clipPath [attr.id]="'timeline-era-header-clip-' + band.id">
-            <rect
-              [attr.x]="band.x"
-              [attr.y]="2"
-              [attr.width]="band.width"
-              [attr.height]="eraHeaderHeight - 4"
-              rx="4"
-              ry="4" />
-          </clipPath>
-        }
-      </defs>
-
-      @for (band of eraBands(); track band.id) {
-        <g data-testid="timeline-era-header">
-          @if (band.imageUrl) {
-            <image
-              class="era-header-image"
-              [attr.href]="band.imageUrl"
-              [attr.x]="band.x"
-              [attr.y]="2"
-              [attr.width]="band.width"
-              [attr.height]="eraHeaderHeight - 4"
-              preserveAspectRatio="xMidYMid slice"
-              [attr.clip-path]="
-                'url(#timeline-era-header-clip-' + band.id + ')'
-              "
-              [attr.data-testid]="'timeline-era-header-image-' + band.id" />
+      (pointercancel)="onPointerCancel($event)"
+      (pointerleave)="onPointerLeave()"
+      data-testid="timeline-canvas">
+      <div class="head-row">
+        <div class="gutter corner">
+          <span>{{ topUnit() }}</span>
+        </div>
+        <div
+          class="head"
+          #head
+          (wheel)="onWheel($event)"
+          (pointerdown)="onPointerDown($event)"
+          data-testid="timeline-head">
+          @if (eras().length > 0) {
+            <div class="eras" [style.height.px]="erasHeight()">
+              @for (view of eraViews(); track view.era.id) {
+                <!-- The keyboard way to do all of this is the button's own
+                     click, which opens the details card. -->
+                <button
+                  type="button"
+                  class="era"
+                  [class.selected]="selected()?.id === view.era.id"
+                  [class.has-image]="view.imageUrl"
+                  [style.left.px]="view.left"
+                  [style.top.px]="view.top"
+                  [style.width.px]="view.width"
+                  [style.--item-color]="view.era.color"
+                  [attr.data-item]="view.era.id"
+                  [title]="view.era.name + ' · ' + view.date"
+                  (pointerdown)="
+                    onItemPointerDown(
+                      $event,
+                      { kind: 'era', id: view.era.id },
+                      'move'
+                    )
+                  "
+                  (click)="
+                    $event.stopPropagation();
+                    select(
+                      { kind: 'era', id: view.era.id },
+                      $event.currentTarget
+                    )
+                  "
+                  (dblclick)="onEditEra(view.era.id)"
+                  [attr.data-testid]="
+                    'timeline-era-header-chip-' + view.era.id
+                  ">
+                  @if (view.imageUrl) {
+                    <img
+                      [src]="view.imageUrl"
+                      alt=""
+                      draggable="false"
+                      [attr.data-testid]="
+                        'timeline-era-header-image-' + view.era.id
+                      " />
+                  }
+                  <span
+                    class="era-name"
+                    [attr.data-testid]="'timeline-era-label-' + view.era.id"
+                    >{{ view.era.name }}</span
+                  >
+                  <span
+                    class="era-date"
+                    [attr.data-testid]="'timeline-era-range-' + view.era.id"
+                    >{{ view.date }}</span
+                  >
+                  @if (canWrite) {
+                    <span
+                      class="handle start"
+                      (pointerdown)="
+                        $event.stopPropagation();
+                        onItemPointerDown(
+                          $event,
+                          { kind: 'era', id: view.era.id },
+                          'resize-start'
+                        )
+                      "
+                      [attr.data-testid]="
+                        'timeline-era-header-handle-start-' + view.era.id
+                      "></span>
+                    <span
+                      class="handle end"
+                      (pointerdown)="
+                        $event.stopPropagation();
+                        onItemPointerDown(
+                          $event,
+                          { kind: 'era', id: view.era.id },
+                          'resize-end'
+                        )
+                      "
+                      [attr.data-testid]="
+                        'timeline-era-header-handle-end-' + view.era.id
+                      "></span>
+                  }
+                </button>
+              }
+            </div>
           }
-          <rect
-            class="era-header-chip"
-            [attr.x]="band.x"
-            [attr.y]="2"
-            [attr.width]="band.width"
-            [attr.height]="eraHeaderHeight - 4"
-            [attr.fill]="band.color"
-            [attr.data-testid]="'timeline-era-header-chip-' + band.id"
-            (pointerdown)="onEraPointerDown($event, band.era, 'move')"
-            (pointermove)="onEraPointerMove($event)"
-            (pointerup)="onEraPointerUp($event, band.era)"
-            (pointercancel)="onEraPointerUp($event, band.era)" />
-          <text
-            class="era-label"
-            [attr.x]="band.x + band.width / 2"
-            [attr.y]="eraNameY"
-            text-anchor="middle"
-            [attr.clip-path]="'url(#timeline-era-header-clip-' + band.id + ')'"
-            [attr.data-testid]="'timeline-era-label-' + band.id">
-            {{ band.name }}
-          </text>
-          <text
-            class="era-range-label"
-            [attr.x]="band.x + band.width / 2"
-            [attr.y]="eraRangeY"
-            text-anchor="middle"
-            [attr.clip-path]="'url(#timeline-era-header-clip-' + band.id + ')'"
-            [attr.data-testid]="'timeline-era-range-' + band.id">
-            {{ band.rangeLabel }}
-          </text>
-          <rect
-            class="era-handle era-header-handle era-header-handle-start"
-            [attr.x]="band.x - 3"
-            [attr.y]="2"
-            [attr.width]="6"
-            [attr.height]="eraHeaderHeight - 4"
-            [attr.data-testid]="'timeline-era-header-handle-start-' + band.id"
-            (pointerdown)="onEraPointerDown($event, band.era, 'resize-start')"
-            (pointermove)="onEraPointerMove($event)"
-            (pointerup)="onEraPointerUp($event, band.era)"
-            (pointercancel)="onEraPointerUp($event, band.era)" />
-          <rect
-            class="era-handle era-header-handle era-header-handle-end"
-            [attr.x]="band.x + band.width - 3"
-            [attr.y]="2"
-            [attr.width]="6"
-            [attr.height]="eraHeaderHeight - 4"
-            [attr.data-testid]="'timeline-era-header-handle-end-' + band.id"
-            (pointerdown)="onEraPointerDown($event, band.era, 'resize-end')"
-            (pointermove)="onEraPointerMove($event)"
-            (pointerup)="onEraPointerUp($event, band.era)"
-            (pointercancel)="onEraPointerUp($event, band.era)" />
-        </g>
-      }
-
-      <line
-        class="axis-line"
-        [attr.x1]="labelGutter"
-        [attr.x2]="viewWidth()"
-        [attr.y1]="topAxisY"
-        [attr.y2]="topAxisY" />
-
-      @for (tick of tickMarks(); track tick.tick.toString()) {
-        <g>
-          <line
-            class="tick-line"
-            [class.tick-line-major]="tick.kind === 'major'"
-            [class.tick-line-minor]="tick.kind === 'minor'"
-            [attr.x1]="tick.x"
-            [attr.x2]="tick.x"
-            [attr.y1]="topAxisY - (tick.kind === 'major' ? 8 : 4)"
-            [attr.y2]="topAxisY + (tick.kind === 'major' ? 6 : 4)" />
-          @if (tick.label) {
-            <text
-              class="tick-label tick-label-top"
-              [class.tick-label-minor]="tick.kind === 'minor'"
-              data-testid="tick-label"
-              [attr.x]="tick.x + 3"
-              [attr.y]="topAxisY - 8">
-              {{ tick.label }}
-            </text>
-          }
-        </g>
-      }
-    </svg>
-
-    <div class="tracks-scroll" data-testid="timeline-tracks-scroll">
-      <svg
-        #svg
-        class="timeline-svg timeline-svg-tracks"
-        [style.height.px]="tracksCanvasHeight()"
-        [attr.viewBox]="'0 0 ' + viewWidth() + ' ' + tracksCanvasHeight()"
-        preserveAspectRatio="none"
-        (wheel)="onWheel($event)"
-        (pointerdown)="onPointerDown($event)"
-        (pointermove)="onPointerMove($event)"
-        (pointerup)="onPointerUp($event)"
-        (pointercancel)="onPointerUp($event)"
-        data-testid="timeline-svg-tracks">
-        <rect
-          class="left-column-bg"
-          [attr.x]="0"
-          [attr.y]="0"
-          [attr.width]="labelGutter"
-          [attr.height]="tracksCanvasHeight()" />
-
-        @for (band of eraBands(); track band.id) {
-          <g data-testid="timeline-era">
-            <rect
-              class="era-band"
-              [attr.x]="band.x"
-              [attr.y]="band.bandY"
-              [attr.width]="band.width"
-              [attr.height]="band.bandHeight"
-              [attr.fill]="band.color"
-              [attr.data-testid]="'timeline-era-body-' + band.id"
-              (pointerdown)="onEraPointerDown($event, band.era, 'move')"
-              (pointermove)="onEraPointerMove($event)"
-              (pointerup)="onEraPointerUp($event, band.era)"
-              (pointercancel)="onEraPointerUp($event, band.era)" />
-            @if (band.imageUrl) {
-              <image
-                class="era-band-image"
-                [attr.href]="band.imageUrl"
-                [attr.x]="band.x"
-                [attr.y]="band.bandY"
-                [attr.width]="band.width"
-                [attr.height]="band.bandHeight"
-                preserveAspectRatio="xMidYMid slice"
-                [attr.data-testid]="'timeline-era-band-image-' + band.id" />
+          <div class="ruler">
+            @for (span of ruler().spans; track span.tick) {
+              <span
+                class="span"
+                [style.left.px]="span.x"
+                [style.width.px]="span.width"
+                ><span>{{ span.label }}</span></span
+              >
             }
-            <rect
-              class="era-handle era-handle-start"
-              [attr.x]="band.x - 3"
-              [attr.y]="band.bandY"
-              [attr.width]="6"
-              [attr.height]="band.bandHeight"
-              [attr.data-testid]="'timeline-era-handle-start-' + band.id"
-              (pointerdown)="onEraPointerDown($event, band.era, 'resize-start')"
-              (pointermove)="onEraPointerMove($event)"
-              (pointerup)="onEraPointerUp($event, band.era)"
-              (pointercancel)="onEraPointerUp($event, band.era)" />
-            <rect
-              class="era-handle era-handle-end"
-              [attr.x]="band.x + band.width - 3"
-              [attr.y]="band.bandY"
-              [attr.width]="6"
-              [attr.height]="band.bandHeight"
-              [attr.data-testid]="'timeline-era-handle-end-' + band.id"
-              (pointerdown)="onEraPointerDown($event, band.era, 'resize-end')"
-              (pointermove)="onEraPointerMove($event)"
-              (pointerup)="onEraPointerUp($event, band.era)"
-              (pointercancel)="onEraPointerUp($event, band.era)" />
-          </g>
-        }
-
-        @for (row of trackRows(); track row.track.id) {
-          <g>
-            <text
-              class="track-label"
-              [attr.x]="8"
-              [attr.y]="row.y + row.height / 2"
-              [attr.data-testid]="'timeline-track-label-' + row.track.id"
-              (click)="onTrackLabelClick(row.track)"
-              (keydown.enter)="onTrackLabelClick(row.track)"
-              (keydown.space)="onTrackLabelClick(row.track)"
-              tabindex="0"
-              role="button">
-              {{ row.track.name }}
-            </text>
-            <line
-              class="tick-line track-divider"
-              [attr.x1]="0"
-              [attr.x2]="viewWidth()"
-              [attr.y1]="row.y + row.height"
-              [attr.y2]="row.y + row.height" />
-          </g>
-        }
-
-        @for (pill of eventPills(); track pill.event.id) {
-          @if (pill.isInstant) {
-            <g
-              class="event-pill event-pill-instant"
-              [attr.data-testid]="'timeline-event-' + pill.event.id">
-              <line
-                class="event-stalk"
-                [attr.x1]="pill.cx"
-                [attr.x2]="pill.cx"
-                [attr.y1]="pill.labelY! + 4"
-                [attr.y2]="pill.diamondCY! - diamondHalf" />
-              <polygon
-                class="event-diamond"
-                [attr.points]="pill.diamondPoints"
-                [attr.fill]="pill.color"
-                [attr.data-testid]="'timeline-event-body-' + pill.event.id" />
-              <text
-                class="event-label-instant"
-                [attr.x]="pill.cx"
-                [attr.y]="pill.labelY"
-                text-anchor="middle"
-                dominant-baseline="middle">
-                {{ pill.event.title }}
-              </text>
-              <rect
-                class="event-hit"
-                [attr.x]="pill.hitX"
-                [attr.y]="pill.hitY"
-                [attr.width]="pill.hitW"
-                [attr.height]="pill.hitH"
-                fill="transparent"
-                tabindex="0"
-                role="button"
-                (pointerdown)="onEventPointerDown($event, pill.event, 'move')"
-                (keydown.enter)="onEventClick(pill.event)"
-                (keydown.space)="onEventClick(pill.event)" />
-            </g>
-          } @else {
-            <g
-              class="event-pill event-pill-ranged"
-              [attr.data-testid]="'timeline-event-' + pill.event.id"
-              [matTooltip]="pill.titleFits ? '' : pill.event.title"
-              matTooltipPosition="above">
-              <rect
-                [attr.x]="pill.x"
-                [attr.y]="pill.y"
-                [attr.width]="pill.width"
-                [attr.height]="pill.height"
-                [attr.rx]="0"
-                [attr.ry]="0"
-                [attr.fill]="pill.color"
-                [attr.data-testid]="'timeline-event-body-' + pill.event.id"
-                (pointerdown)="onEventPointerDown($event, pill.event, 'move')"
-                (keydown.enter)="onEventClick(pill.event)"
-                (keydown.space)="onEventClick(pill.event)"
-                tabindex="0"
-                role="button" />
-              <rect
-                class="event-handle event-handle-start"
-                [attr.x]="pill.x! - 3"
-                [attr.y]="pill.y"
-                [attr.width]="6"
-                [attr.height]="pill.height"
-                [attr.data-testid]="
-                  'timeline-event-handle-start-' + pill.event.id
-                "
-                (pointerdown)="
-                  onEventPointerDown($event, pill.event, 'resize-start')
-                " />
-              <rect
-                class="event-handle event-handle-end"
-                [attr.x]="pill.x! + pill.width! - 3"
-                [attr.y]="pill.y"
-                [attr.width]="6"
-                [attr.height]="pill.height"
-                [attr.data-testid]="
-                  'timeline-event-handle-end-' + pill.event.id
-                "
-                (pointerdown)="
-                  onEventPointerDown($event, pill.event, 'resize-end')
-                " />
-              <text
-                class="event-label-ranged"
-                [attr.x]="pill.x! + 8"
-                [attr.y]="pill.rangedLabelY"
-                fill="var(--timeline-pill-text, #fff)"
-                font-size="11"
-                dominant-baseline="middle"
-                style="pointer-events: none">
-                {{ pill.displayTitle }}
-              </text>
-            </g>
-          }
-        }
-      </svg>
-
-      <div class="add-track-row" data-testid="timeline-add-track-row">
-        <div class="add-track-gutter" [style.width.px]="labelGutter">
-          <button
-            mat-button
-            class="add-track-button"
-            (click)="onAddTrack()"
-            [disabled]="!projectState.canWrite()"
-            [disabled]="!hasActiveSystem()"
-            [matTooltip]="'timeline.tab.addTrack' | transloco"
-            data-testid="timeline-add-track">
-            <mat-icon>playlist_add</mat-icon>
-            <span>{{ 'timeline.tab.addTrack' | transloco }}</span>
-          </button>
+            @for (mark of ruler().minor; track mark.tick) {
+              <span class="tick minor" [style.left.px]="mark.x"></span>
+            }
+            @for (mark of ruler().marks; track mark.tick) {
+              <span
+                class="tick"
+                [style.left.px]="mark.x"
+                data-testid="tick-label"
+                >{{ mark.label }}</span
+              >
+            }
+            @if (hover(); as at) {
+              <span
+                class="hover-date"
+                [class.flip]="at.x > width() - 120"
+                [style.left.px]="at.x"
+                data-testid="timeline-hover-date"
+                >{{ at.label }}</span
+              >
+            }
+          </div>
         </div>
       </div>
+
+      <div
+        class="scroll"
+        (wheel)="onWheel($event)"
+        data-testid="timeline-tracks-scroll">
+        <div class="gutter tracks">
+          @for (
+            row of rows();
+            track row.track.id;
+            let first = $first;
+            let last = $last
+          ) {
+            <div
+              class="track"
+              [class.collapsed]="!row.track.visible"
+              [style.height.px]="row.height"
+              [style.--item-color]="row.track.color"
+              data-testid="timeline-track">
+              <span class="dot" aria-hidden="true"></span>
+              <button
+                type="button"
+                class="track-name"
+                [disabled]="!canWrite"
+                [title]="row.track.name"
+                (click)="onRenameTrack(row.track)"
+                [attr.data-testid]="'timeline-track-label-' + row.track.id">
+                {{ row.track.name }}
+              </button>
+              @if (row.track.visible) {
+                <span class="count">{{
+                  eventCounts().get(row.track.id) ?? 0
+                }}</span>
+              } @else if (canWrite) {
+                <button
+                  mat-icon-button
+                  class="track-button"
+                  appTooltipAriaLabel
+                  [matTooltip]="'timeline.track.show' | transloco"
+                  (click)="onToggleTrack(row.track)"
+                  [attr.data-testid]="'timeline-track-show-' + row.track.id">
+                  <mat-icon>visibility_off</mat-icon>
+                </button>
+              }
+              @if (canWrite) {
+                <button
+                  mat-icon-button
+                  class="track-button"
+                  [matMenuTriggerFor]="trackMenu"
+                  [attr.aria-label]="
+                    'timeline.track.menu' | transloco: { name: row.track.name }
+                  "
+                  [attr.data-testid]="'timeline-track-menu-' + row.track.id">
+                  <mat-icon>more_vert</mat-icon>
+                </button>
+                <mat-menu #trackMenu="matMenu">
+                  <button
+                    mat-menu-item
+                    (click)="onAddEvent({ trackId: row.track.id })"
+                    data-testid="timeline-track-add-event">
+                    <mat-icon>add</mat-icon>
+                    {{ 'timeline.track.addEvent' | transloco }}
+                  </button>
+                  <button
+                    mat-menu-item
+                    (click)="onRenameTrack(row.track)"
+                    data-testid="timeline-track-rename">
+                    <mat-icon>edit</mat-icon>
+                    {{ 'rename' | transloco }}
+                  </button>
+                  <button
+                    mat-menu-item
+                    [matMenuTriggerFor]="colorMenu"
+                    data-testid="timeline-track-color">
+                    <mat-icon>palette</mat-icon>
+                    {{ 'color' | transloco }}
+                  </button>
+                  <button
+                    mat-menu-item
+                    [disabled]="first"
+                    (click)="onMoveTrack(row.track, -1)"
+                    data-testid="timeline-track-up">
+                    <mat-icon>arrow_upward</mat-icon>
+                    {{ 'timeline.track.moveUp' | transloco }}
+                  </button>
+                  <button
+                    mat-menu-item
+                    [disabled]="last"
+                    (click)="onMoveTrack(row.track, 1)"
+                    data-testid="timeline-track-down">
+                    <mat-icon>arrow_downward</mat-icon>
+                    {{ 'timeline.track.moveDown' | transloco }}
+                  </button>
+                  <button
+                    mat-menu-item
+                    (click)="onToggleTrack(row.track)"
+                    data-testid="timeline-track-toggle">
+                    <mat-icon>{{
+                      row.track.visible ? 'visibility_off' : 'visibility'
+                    }}</mat-icon>
+                    {{
+                      (row.track.visible
+                        ? 'timeline.track.hide'
+                        : 'timeline.track.show'
+                      ) | transloco
+                    }}
+                  </button>
+                  <button
+                    mat-menu-item
+                    [disabled]="tracks().length === 1"
+                    (click)="onRemoveTrack(row.track)"
+                    data-testid="timeline-track-delete">
+                    <mat-icon>delete</mat-icon>
+                    {{ 'delete' | transloco }}
+                  </button>
+                </mat-menu>
+                <mat-menu #colorMenu="matMenu">
+                  <!-- Clicks and typing in the picker must not close or
+                       steer the menu around it. -->
+                  <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+                  <div class="menu-colors" (click)="$event.stopPropagation()">
+                    <app-timeline-color-picker
+                      [value]="row.track.color"
+                      (valueChange)="onTrackColor(row.track, $event)" />
+                  </div>
+                </mat-menu>
+              }
+            </div>
+          }
+          @if (canWrite) {
+            <button
+              mat-button
+              class="add-track"
+              (click)="onAddTrack()"
+              data-testid="timeline-add-track">
+              <mat-icon>add</mat-icon>
+              {{ 'timeline.tab.addTrack' | transloco }}
+            </button>
+          }
+        </div>
+
+        <!-- Pointer shortcuts on the empty background; the toolbar and track
+             menus do the same from the keyboard. -->
+        <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+        <div
+          class="lanes"
+          #lanes
+          [style.min-height.px]="lanesHeight() + addTrackHeight"
+          (pointerdown)="onPointerDown($event)"
+          (click)="onBackgroundClick()"
+          (dblclick)="onDoubleClick($event)"
+          data-testid="timeline-lanes">
+          @for (view of eraViews(); track view.era.id) {
+            <div
+              class="era-tint"
+              [style.left.px]="view.left"
+              [style.width.px]="view.width"
+              [style.--item-color]="view.era.color"
+              [attr.data-testid]="'timeline-era-body-' + view.era.id"></div>
+          }
+          @for (mark of ruler().marks; track mark.tick) {
+            <div class="grid-line" [style.left.px]="mark.x"></div>
+          }
+          @for (row of rows(); track row.track.id) {
+            <div
+              class="row-line"
+              [class.collapsed]="!row.track.visible"
+              [class.target]="
+                drag()?.item?.kind === 'event' &&
+                drag()?.trackId === row.track.id
+              "
+              [style.top.px]="row.y"
+              [style.height.px]="row.height"></div>
+          }
+          @if (hover(); as at) {
+            <div class="hover-line" [style.left.px]="at.x"></div>
+          }
+          @for (view of eventViews(); track view.event.id) {
+            <button
+              type="button"
+              class="event"
+              [class.moment]="view.isMoment"
+              [class.inside]="view.labelInside"
+              [class.cut]="view.cut"
+              [class.selected]="selected()?.id === view.event.id"
+              [class.moving]="view.dragging"
+              [style.left.px]="view.left"
+              [style.top.px]="view.top"
+              [style.width.px]="view.isMoment ? null : view.width"
+              [style.--item-color]="view.color"
+              [style.--label-width]="view.labelWidth + 'px'"
+              [attr.data-item]="view.event.id"
+              [attr.aria-label]="view.event.title + ', ' + view.date"
+              (pointerdown)="
+                onItemPointerDown(
+                  $event,
+                  { kind: 'event', id: view.event.id },
+                  'move'
+                )
+              "
+              (click)="
+                $event.stopPropagation();
+                select(
+                  { kind: 'event', id: view.event.id },
+                  $event.currentTarget
+                )
+              "
+              (dblclick)="$event.stopPropagation(); onEditEvent(view.event.id)"
+              [attr.data-testid]="'timeline-event-' + view.event.id">
+              <span
+                class="mark"
+                [attr.data-testid]="'timeline-event-body-' + view.event.id">
+                @if (canWrite && !view.isMoment) {
+                  <span
+                    class="handle start"
+                    (pointerdown)="
+                      $event.stopPropagation();
+                      onItemPointerDown(
+                        $event,
+                        { kind: 'event', id: view.event.id },
+                        'resize-start'
+                      )
+                    "
+                    [attr.data-testid]="
+                      'timeline-event-handle-start-' + view.event.id
+                    "></span>
+                  <span
+                    class="handle end"
+                    (pointerdown)="
+                      $event.stopPropagation();
+                      onItemPointerDown(
+                        $event,
+                        { kind: 'event', id: view.event.id },
+                        'resize-end'
+                      )
+                    "
+                    [attr.data-testid]="
+                      'timeline-event-handle-end-' + view.event.id
+                    "></span>
+                }
+              </span>
+              <span class="label">{{ view.event.title }}</span>
+              @if (view.dragging) {
+                <span class="drag-date" data-testid="timeline-drag-date">{{
+                  view.date
+                }}</span>
+              }
+            </button>
+          }
+          @for (cluster of clusters(); track cluster.id) {
+            <button
+              type="button"
+              class="cluster"
+              [style.left.px]="cluster.left"
+              [style.top.px]="cluster.top"
+              [style.--item-color]="cluster.color"
+              [title]="
+                'timeline.tab.moreEvents'
+                  | transloco: { count: cluster.ids.length }
+              "
+              [attr.aria-label]="
+                'timeline.tab.moreEvents'
+                  | transloco: { count: cluster.ids.length }
+              "
+              (click)="$event.stopPropagation(); onClusterClick(cluster.ids)"
+              (dblclick)="$event.stopPropagation()"
+              data-testid="timeline-cluster">
+              +{{ cluster.ids.length }}
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (isEmpty()) {
+        <div class="empty" data-testid="timeline-empty">
+          <mat-icon aria-hidden="true">timeline</mat-icon>
+          <h2>{{ 'timeline.tab.emptyTimeline' | transloco }}</h2>
+          @if (canWrite) {
+            <p>{{ 'timeline.tab.emptyHint' | transloco }}</p>
+            <div class="empty-actions">
+              <button
+                mat-flat-button
+                (click)="onAddEvent()"
+                data-testid="timeline-empty-add-event">
+                {{ 'timeline.tab.addFirstEvent' | transloco }}
+              </button>
+              <button
+                mat-button
+                (click)="onAutoBuild()"
+                [disabled]="autoBuilding()"
+                data-testid="timeline-empty-auto-build">
+                {{ 'timeline.tab.autoBuild' | transloco }}
+              </button>
+            </div>
+          }
+        </div>
+      } @else {
+        <div class="overview-row">
+          <div class="gutter"></div>
+          <app-timeline-overview
+            [system]="activeSystem"
+            [events]="events()"
+            [eras]="eras()"
+            [tracks]="tracks()"
+            [visible]="visible()"
+            (centerChange)="onOverviewMove($event)" />
+        </div>
+      }
+
+      @if (selectedItem(); as item) {
+        @if (cardPosition(); as at) {
+          <app-timeline-item-card
+            [item]="item"
+            [canWrite]="canWrite"
+            [style.--card-left]="at.left + 'px'"
+            [style.--card-top]="at.top === null ? 'auto' : at.top + 'px'"
+            [style.--card-bottom]="
+              at.bottom === null ? 'auto' : at.bottom + 'px'
+            "
+            (edit)="onEdit(item)"
+            (duplicate)="onDuplicateEvent(item.id)"
+            (remove)="onRemove(item)"
+            (zoomTo)="onZoomToItem(item)"
+            (openElement)="onOpenLinkedElement(item)"
+            (closed)="onCardClosed()" />
+        }
+      }
     </div>
 
-    <svg
-      class="timeline-svg timeline-svg-bottom"
-      [style.height.px]="bottomBandHeight"
-      [attr.viewBox]="'0 0 ' + viewWidth() + ' ' + bottomBandHeight"
-      preserveAspectRatio="none"
-      (wheel)="onWheel($event)"
-      (pointerdown)="onPointerDown($event)"
-      (pointermove)="onPointerMove($event)"
-      (pointerup)="onPointerUp($event)"
-      (pointercancel)="onPointerUp($event)"
-      data-testid="timeline-svg-bottom">
-      <rect
-        class="left-column-bg"
-        [attr.x]="0"
-        [attr.y]="0"
-        [attr.width]="labelGutter"
-        [attr.height]="bottomBandHeight" />
-
-      <line
-        class="axis-line"
-        [attr.x1]="labelGutter"
-        [attr.x2]="viewWidth()"
-        [attr.y1]="bottomAxisY"
-        [attr.y2]="bottomAxisY" />
-
-      @for (tick of tickMarks(); track tick.tick.toString()) {
-        <g>
-          <line
-            class="tick-line"
-            [class.tick-line-major]="tick.kind === 'major'"
-            [class.tick-line-minor]="tick.kind === 'minor'"
-            [attr.x1]="tick.x"
-            [attr.x2]="tick.x"
-            [attr.y1]="bottomAxisY - 1"
-            [attr.y2]="bottomAxisY + (tick.kind === 'major' ? 8 : 5)" />
-          @if (tick.label) {
-            <text
-              class="tick-label"
-              [class.tick-label-minor]="tick.kind === 'minor'"
-              data-testid="tick-label"
-              [attr.x]="tick.x + 3"
-              [attr.y]="bottomAxisY + 8">
-              {{ tick.label }}
-            </text>
-          }
-        </g>
-      }
-    </svg>
-
-    @if (hasActiveSystem() && events().length === 0 && eras().length === 0) {
-      <div class="empty" data-testid="timeline-empty">
-        <mat-icon>schedule</mat-icon>
-        <div>{{ 'timeline.tab.emptyTimeline' | transloco }}</div>
-        <button
-          mat-stroked-button
-          color="primary"
-          (click)="onAddEvent()"
-          [disabled]="!projectState.canWrite()"
-          data-testid="timeline-empty-add-event">
-          {{ 'timeline.tab.addFirstEvent' | transloco }}
-        </button>
-      </div>
+    @if (listOpen()) {
+      <app-timeline-event-list
+        [items]="items()"
+        [selectedId]="selected()?.id ?? null"
+        (picked)="onListPick($event)"
+        (closed)="listOpen.set(false)"
+        data-testid="timeline-list" />
     }
   </div>
 }
 
-<div class="timeline-status-bar" data-testid="timeline-status-bar">
-  <span class="status-stats">
-    <span
-      class="time-system-status"
-      [class.time-system-status--missing]="!hasActiveSystem()"
-      [matTooltip]="
-        hasActiveSystem()
-          ? ('timeline.tab.timeSystemLocked' | transloco)
-          : ('timeline.tab.noTimeSystem' | transloco)
-      "
-      data-testid="timeline-status-system">
-      <mat-icon aria-hidden="true">schedule</mat-icon>
-      <span>{{
-        activeSystemName() || ('timeline.tab.noTimeSystemFallback' | transloco)
-      }}</span>
-      @if (hasActiveSystem()) {
-        <mat-icon class="lock-icon" aria-hidden="true">lock</mat-icon>
-      }
-    </span>
+<div class="status-bar" data-testid="timeline-status-bar">
+  <span
+    class="system"
+    [matTooltip]="
+      (activeSystem
+        ? 'timeline.tab.timeSystemLocked'
+        : 'timeline.tab.noTimeSystem'
+      ) | transloco
+    "
+    data-testid="timeline-status-system">
+    <mat-icon aria-hidden="true">schedule</mat-icon>
+    {{
+      activeSystem?.name ?? ('timeline.tab.noTimeSystemFallback' | transloco)
+    }}
   </span>
-  <span class="timeline-status-summary">
+  <span class="counts">
     {{ tracks().length }}
     {{
-      tracks().length === 1
-        ? ('timeline.tab.track' | transloco)
-        : ('timeline.tab.tracks' | transloco)
+      (tracks().length === 1 ? 'timeline.tab.track' : 'timeline.tab.tracks')
+        | transloco
     }}
     · {{ events().length }}
     {{
-      events().length === 1
-        ? ('timeline.tab.event' | transloco)
-        : ('timeline.tab.events' | transloco)
+      (events().length === 1 ? 'timeline.tab.event' : 'timeline.tab.events')
+        | transloco
     }}
     · {{ eras().length }}
     {{
-      eras().length === 1
-        ? ('timeline.tab.era' | transloco)
-        : ('timeline.tab.eras' | transloco)
+      (eras().length === 1 ? 'timeline.tab.era' : 'timeline.tab.eras')
+        | transloco
     }}
   </span>
 </div>

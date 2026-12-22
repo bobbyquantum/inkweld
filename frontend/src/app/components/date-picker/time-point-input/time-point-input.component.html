@@ -1,0 +1,46 @@
+<div class="row" role="group" [attr.aria-label]="label()">
+  @for (box of boxes(); track box.index) {
+    <mat-form-field appearance="outline" class="unit" subscriptSizing="dynamic">
+      <mat-label>{{ box.label }}</mat-label>
+      @if (box.dropdown) {
+        <mat-select
+          [value]="box.value"
+          [disabled]="readOnly()"
+          (selectionChange)="setUnit(box.index, $event.value)"
+          [attr.data-testid]="testIdPrefix() + '-unit-' + box.index">
+          @for (option of box.options; track option.value) {
+            <mat-option [value]="option.value">{{ option.label }}</mat-option>
+          }
+        </mat-select>
+      } @else {
+        <input
+          matInput
+          type="number"
+          step="1"
+          [id]="testIdPrefix() + '-unit-' + box.index"
+          [value]="box.value"
+          [disabled]="readOnly()"
+          (input)="setUnit(box.index, $any($event.target).value)"
+          [attr.data-testid]="testIdPrefix() + '-unit-' + box.index" />
+      }
+    </mat-form-field>
+  }
+  @if (!readOnly()) {
+    <app-time-point-pick-button
+      class="pick"
+      [systems]="systems()"
+      [systemId]="system().id"
+      [value]="point()"
+      [label]="'datePicker.pick' | transloco: { label: label() }"
+      [testId]="testIdPrefix() + '-pick'"
+      (picked)="onPicked($event.point)" />
+  }
+</div>
+@if (rangeProblem(); as problem) {
+  <div
+    class="problem"
+    role="alert"
+    [attr.data-testid]="testIdPrefix() + '-unit-range'">
+    {{ 'timeline.unitRange' | transloco: problem }}
+  </div>
+}

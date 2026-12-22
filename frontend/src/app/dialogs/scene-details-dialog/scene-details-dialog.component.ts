@@ -15,6 +15,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { TimePointInputComponent } from '@components/date-picker/time-point-input/time-point-input.component';
 import { TranslocoModule } from '@jsverse/transloco';
 import {
   readSceneMetadata,
@@ -60,6 +61,7 @@ const NO_SYSTEM = '';
     MatInputModule,
     MatSelectModule,
     MatIconModule,
+    TimePointInputComponent,
     TranslocoModule,
   ],
 })
@@ -143,12 +145,8 @@ export class SceneDetailsDialogComponent {
     this.units.set(system ? system.unitLabels.map(() => '') : []);
   }
 
-  onUnitChange(index: number, value: string): void {
-    this.units.update(units => {
-      const next = [...units];
-      next[index] = value;
-      return next;
-    });
+  onUnitsChange(units: string[]): void {
+    this.units.set(units);
   }
 
   onCancel(): void {

@@ -1061,4 +1061,90 @@ describe('TimelineService', () => {
       expect(result).toBeNull();
     });
   });
+
+  describe('undo and redo', () => {
+    const titles = () => service.activeConfig()?.events.map(e => e.title);
+    const add = (title: string) =>
+      service.addEvent({
+        trackId: service.activeConfig()?.tracks[0].id ?? '',
+        title,
+        start: { systemId: RELATIVE_YEARS_SYSTEM.id, units: ['1'] },
+      });
+
+    beforeEach(() => {
+      mockElements.set([
+        makeTimelineElement(),
+        { ...makeTimelineElement(), id: 'timeline-2' },
+      ]);
+      service.loadConfig('timeline-1');
+      service.setTimeSystem(RELATIVE_YEARS_SYSTEM.id);
+    });
+
+    it('steps back and forward through edits', () => {
+      expect(service.canUndo()).toBe(false);
+      const id = add('One');
+      service.updateEvent(id, { title: 'Uno' });
+      service.undo();
+      expect(titles()).toEqual(['One']);
+      service.undo();
+      expect(titles()).toEqual([]);
+      expect(service.canUndo()).toBe(false);
+      service.redo();
+      service.redo();
+      expect(titles()).toEqual(['Uno']);
+      expect(service.canRedo()).toBe(false);
+    });
+
+    it('brings back the events of a deleted track', () => {
+      const track = service.addTrack('Second');
+      service.updateEvent(add('One'), { trackId: track });
+      service.removeTrack(track);
+      expect(titles()).toEqual([]);
+      service.undo();
+      expect(titles()).toEqual(['One']);
+      expect(service.activeConfig()?.tracks.map(t => t.id)).toContain(track);
+    });
+
+    it('forgets what was undone once something else is edited', () => {
+      add('One');
+      service.undo();
+      add('Two');
+      expect(service.canRedo()).toBe(false);
+      service.redo();
+      expect(titles()).toEqual(['Two']);
+    });
+
+    it('starts afresh on another timeline', () => {
+      add('One');
+      service.loadConfig('timeline-2');
+      expect(service.canUndo()).toBe(false);
+    });
+
+    it('does nothing without write access', () => {
+      add('One');
+      mockProjectState.canWrite.mockReturnValue(false);
+      service.undo();
+      expect(titles()).toEqual(['One']);
+      expect(service.canUndo()).toBe(true);
+    });
+  });
+
+  describe('moveTrack', () => {
+    it('swaps a track with its neighbour, within the list', () => {
+      mockElements.set([makeTimelineElement()]);
+      service.loadConfig('timeline-1');
+      service.addTrack('B');
+      const c = service.addTrack('C');
+      const names = () => service.getSortedTracks().map(t => t.name);
+      const [first] = names();
+      service.moveTrack(c, 1);
+      expect(names()).toEqual([first, 'B', 'C']);
+      service.moveTrack(c, -1);
+      service.moveTrack(c, -1);
+      service.moveTrack(c, -1);
+      expect(names()).toEqual(['C', first, 'B']);
+      service.moveTrack('nope', 1);
+      expect(names()).toEqual(['C', first, 'B']);
+    });
+  });
 });

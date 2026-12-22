@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import {
@@ -6,6 +7,8 @@ import {
   type TimeSystem,
 } from '@models/time-system';
 import type { TimelineTrack } from '@models/timeline.model';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { ProjectStateService } from '@services/project/project-state.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -28,6 +31,12 @@ const baseData: TimelineEventDialogData = {
   system: GREGORIAN_SYSTEM,
 };
 
+const gateway = { openElementPickerDialog: vi.fn() };
+const elements = signal([
+  { id: 'elem-99', name: 'Elara' },
+  { id: 'elem-1', name: 'Theron' },
+]);
+
 async function createComponent(data: TimelineEventDialogData = baseData) {
   const closeSpy = vi.fn();
   await TestBed.configureTestingModule({
@@ -35,6 +44,8 @@ async function createComponent(data: TimelineEventDialogData = baseData) {
     providers: [
       { provide: MAT_DIALOG_DATA, useValue: data },
       { provide: MatDialogRef, useValue: { close: closeSpy } },
+      { provide: DialogGatewayService, useValue: gateway },
+      { provide: ProjectStateService, useValue: { elements } },
     ],
   }).compileComponents();
   const fixture = TestBed.createComponent(TimelineEventDialogComponent);
@@ -66,6 +77,7 @@ function setEndUnit(
 
 describe('TimelineEventDialogComponent', () => {
   beforeEach(() => {
+    gateway.openElementPickerDialog.mockReset();
     TestBed.resetTestingModule();
   });
 
@@ -111,22 +123,13 @@ describe('TimelineEventDialogComponent', () => {
     expect(component.model().trackId).toBe('track-1');
   });
 
-  it('isGregorian() returns true for Gregorian system', async () => {
-    const { component } = await createComponent();
-    expect(
-      (component as unknown as { isGregorian: () => boolean }).isGregorian()
-    ).toBe(true);
-  });
-
-  it('isGregorian() returns false for non-Gregorian system', async () => {
-    const data: TimelineEventDialogData = {
+  it('starts a new event at the date it was given', async () => {
+    const { component } = await createComponent({
       ...baseData,
-      system: RELATIVE_YEARS_SYSTEM,
-    };
-    const { component } = await createComponent(data);
-    expect(
-      (component as unknown as { isGregorian: () => boolean }).isGregorian()
-    ).toBe(false);
+      defaultStart: { systemId: 'gregorian', units: ['1802', '3', '4'] },
+    });
+    expect(component.model().startUnits).toEqual(['1802', '3', '4']);
+    expect(component.model().endUnits).toEqual(['1802', '3', '4']);
   });
 
   describe('onCancel()', () => {
@@ -231,43 +234,46 @@ describe('TimelineEventDialogComponent', () => {
     );
   });
 
-  // ─── Combined end ──────────────────────────────────────────────────────────
-
-  // ─── Date change handlers ──────────────────────────────────────────────────
-
-  it('onStartDateChange updates start units from ISO date', async () => {
-    const { component } = await createComponent();
-    const changeHandler = component as unknown as {
-      onStartDateChange: (v: string) => void;
+  it('starts the end at the event when it is switched on', async () => {
+    const { component, fixture } = await createComponent();
+    ['2020', '5', '6'].forEach((v, i) => setStartUnit(component, i, v));
+    const host = fixture.nativeElement as HTMLElement;
+    const toggle = async () => {
+      host
+        .querySelector<HTMLElement>(
+          '[data-testid="timeline-event-ranged"] input'
+        )
+        ?.click();
+      await fixture.whenStable();
     };
-    changeHandler.onStartDateChange('2023-04-15');
-    const values = component.model().startUnits;
-    expect(values[0]).toBe('2023');
-    expect(values[1]).toBe('4');
-    expect(values[2]).toBe('15');
+    await toggle();
+    expect(component.model().ranged).toBe(true);
+    expect(component.model().endUnits).toEqual(['2020', '5', '6']);
+    // A later end that was already there is kept.
+    setEndUnit(component, 0, '2031');
+    await toggle();
+    await toggle();
+    expect(component.model().endUnits).toEqual(['2031', '5', '6']);
   });
 
-  it('onEndDateChange updates end units from ISO date', async () => {
-    const { component } = await createComponent();
-    const changeHandler = component as unknown as {
-      onEndDateChange: (v: string) => void;
-    };
-    changeHandler.onEndDateChange('2024-11-20');
-    const values = component.model().endUnits;
-    expect(values[0]).toBe('2024');
-    expect(values[1]).toBe('11');
-    expect(values[2]).toBe('20');
-  });
-
-  it('applyIsoDateTo ignores invalid date string', async () => {
-    const { component } = await createComponent();
-    const changeHandler = component as unknown as {
-      onStartDateChange: (v: string) => void;
-    };
-    const before = component.model().startUnits;
-    changeHandler.onStartDateChange('not-a-date');
-    const after = component.model().startUnits;
-    expect(after).toEqual(before);
+  it('takes dates typed in the boxes', async () => {
+    const { component, fixture } = await createComponent();
+    const year = (
+      fixture.nativeElement as HTMLElement
+    ).querySelector<HTMLInputElement>(
+      '[data-testid="timeline-event-start-unit-0"]'
+    );
+    year!.value = '1066';
+    year!.dispatchEvent(new Event('input'));
+    expect(component.model().startUnits[0]).toBe('1066');
+    year!.value = '';
+    year!.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="timeline-event-invalid-error"]'
+      )?.textContent
+    ).toContain('Fill in every part');
   });
 
   // ─── endBeforeStart cross validator ────────────────────────────────────────
@@ -283,39 +289,12 @@ describe('TimelineEventDialogComponent', () => {
     setEndUnit(component, 0, '2020');
     setEndUnit(component, 1, '1');
     setEndUnit(component, 2, '1');
-    // validateTree with `fieldTree: ctx.fieldTree.endUnits` routes the
-    // cross-field error onto the endUnits subtree, so it surfaces via the
-    // root's `errorSummary` (which aggregates the field and its descendants)
-    // rather than `errors()` (direct errors only).
-    const hasError = component
-      .form()
-      .errorSummary()
-      .some(e => e.kind === 'endBeforeStart');
-    expect(hasError).toBe(true);
-  });
-
-  // ─── Dropdown input mode ───────────────────────────────────────────────────
-
-  it('inputModeFor returns the unit mode from the system', async () => {
-    const { component } = await createComponent();
-    const mode = (
-      component as unknown as {
-        inputModeFor: (i: number) => 'numeric' | 'dropdown';
-      }
-    ).inputModeFor(0);
-    // Gregorian system uses numeric for year
-    expect(mode).toBe('numeric');
-  });
-
-  it('optionsFor returns dropdown options for a unit', async () => {
-    const { component } = await createComponent();
-    const opts = (
-      component as unknown as {
-        optionsFor: (i: number) => readonly { value: string; label: string }[];
-      }
-    ).optionsFor(1);
-    // Gregorian month field has dropdown options (12 months)
-    expect(opts).toHaveLength(12);
+    expect(
+      component
+        .form()
+        .errors()
+        .some(e => e.kind === 'endBeforeStart')
+    ).toBe(true);
   });
 
   // ─── Seed fallback path for different system ──────────────────────────────
@@ -365,6 +344,68 @@ describe('TimelineEventDialogComponent', () => {
     );
   });
 
+  describe('linked element and colour', () => {
+    const existing: TimelineEventDialogData = {
+      ...baseData,
+      event: {
+        id: 'e',
+        trackId: 'track-1',
+        title: 'Linked',
+        start: { systemId: 'gregorian', units: ['2024', '6', '15'] },
+        linkedElementId: 'elem-99',
+        color: '#00ff00',
+      },
+    };
+    const open = async (data = existing) => {
+      const created = await createComponent(data);
+      const host = created.fixture.nativeElement as HTMLElement;
+      const find = (id: string) =>
+        host.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      const click = async (id: string) => {
+        find(id)?.click();
+        await created.fixture.whenStable();
+        created.fixture.detectChanges();
+      };
+      return { ...created, find, click };
+    };
+    const saved = (closeSpy: ReturnType<typeof vi.fn>) =>
+      (closeSpy.mock.lastCall as [{ event: Record<string, unknown> }])[0].event;
+
+    it('links another element', async () => {
+      const { find, click, closeSpy } = await open();
+      expect(find('timeline-event-element')?.textContent).toContain('Elara');
+      gateway.openElementPickerDialog.mockResolvedValueOnce(undefined);
+      await click('timeline-event-choose-element');
+      expect(find('timeline-event-element')?.textContent).toContain('Elara');
+      gateway.openElementPickerDialog.mockResolvedValueOnce({
+        elements: [{ id: 'elem-1' }],
+      });
+      await click('timeline-event-choose-element');
+      expect(find('timeline-event-element')?.textContent).toContain('Theron');
+      await click('timeline-event-save');
+      expect(saved(closeSpy)['linkedElementId']).toBe('elem-1');
+    });
+
+    it('unlinks, and goes back to the colour of the track', async () => {
+      const { click, closeSpy } = await open();
+      await click('timeline-event-unlink-element');
+      await click('timeline-color-inherited');
+      await click('timeline-event-save');
+      expect(saved(closeSpy)).not.toHaveProperty('linkedElementId');
+      expect(saved(closeSpy)).not.toHaveProperty('color');
+    });
+
+    it('keeps the element of an auto-built event', async () => {
+      const { find } = await open({
+        ...existing,
+        event: { ...existing.event!, source: 'auto' },
+      });
+      expect(find('timeline-event-element')?.textContent).toContain('Elara');
+      expect(find('timeline-event-choose-element')).toBeNull();
+      expect(find('timeline-event-unlink-element')).toBeNull();
+    });
+  });
+
   it('saves event with trimmed description', async () => {
     const { component, closeSpy } = await createComponent();
     component.form.title().value.set('Desc Event');
@@ -410,17 +451,6 @@ describe('TimelineEventDialogComponent', () => {
       await created.fixture.whenStable();
       return created;
     }
-
-    it('offers the days of the selected month', async () => {
-      const { component } = await createComponent(data);
-      const optionsFor = (
-        component as unknown as {
-          optionsFor: (i: number, units?: readonly string[]) => unknown[];
-        }
-      ).optionsFor.bind(component);
-      expect(optionsFor(2, ['1', '10', '1'])).toHaveLength(40);
-      expect(optionsFor(2, ['1', '2', '1'])).toHaveLength(30);
-    });
 
     it('saves day 40 of the 40-day month', async () => {
       const { component, closeSpy, fixture } = await fill(['5', '10', '40']);

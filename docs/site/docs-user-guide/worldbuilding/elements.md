@@ -123,7 +123,7 @@ These are the types offered in the **Field Type** list of the field settings dia
 | **Text**         | Names, titles, brief info           | "Elena Blackwood"          |
 | **Text Area**    | Longer plain-text descriptions      | Backstory summary          |
 | **Number**       | Numeric values                      | "Level: 5"                 |
-| **Date**         | Timeline entries                    | "Founded: 1242"            |
+| **Date**         | Dates in your story's calendar      | "Born: 1198-5-12"          |
 | **Select**       | Pick one option from a list         | "Faction Type: Guild"      |
 | **Multi Select** | Pick several options                | "Abilities: Flight, Magic" |
 | **Checkbox**     | Yes/No values                       | "Active: ✓"                |
@@ -131,6 +131,17 @@ These are the types offered in the **Field Type** list of the field settings dia
 | **Relationship** | Link to another element (see below) | "Mother: Elena Blackwood"  |
 
 There is no separate "rich text" field type. Text Area fields hold plain text; to link to other elements, use a **Relationship** field, or `@` references in your prose documents.
+
+### Date Fields
+
+A **Date** field holds whatever you type, so "before the war" is fine. When your project has a [calendar](./timeline), a calendar button in the field opens the date picker:
+
+- **Calendar**: choose the year, then the month, then the day, using the units of your own calendar. Click the year or month at the top to go back to it, or type a year to jump to it. A dot marks dates that have timeline events.
+- **Timeline**: click anywhere on one of your timelines, or click an event to use its date. Drag to move along it, and zoom with the buttons or Ctrl + scroll. This tab appears once a timeline that uses the calendar has something on it.
+
+Tick **Approximate** for a date nobody is sure of. A date the calendar can read is also spelled out under the field.
+
+Which calendar the picker uses is set by **Calendar** in the field settings dialog. On **Automatic** it uses one that can read the date already in the field, preferring the calendar your timelines use.
 
 ### Relationship Fields
 

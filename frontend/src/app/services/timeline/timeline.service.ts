@@ -7,7 +7,15 @@
  * instance so multiple open timelines never share state.
  */
 
-import { effect, inject, Injectable, signal, untracked } from '@angular/core';
+import {
+  computed,
+  effect,
+  inject,
+  Injectable,
+  signal,
+  untracked,
+  type WritableSignal,
+} from '@angular/core';
 import { type AutoBuildCandidate } from '@dialogs/timeline-auto-build-dialog/timeline-auto-build-dialog.models';
 import { forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
@@ -30,10 +38,18 @@ import { LoggerService } from '@services/core/logger.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { TimeSystemLibraryService } from '@services/timeline/time-system-library.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
+import {
+  applyEdit,
+  diffTimeline,
+  type TimelineEdit,
+} from '@utils/timeline/history';
 import { nanoid } from 'nanoid';
 
 /** Key used to store the serialized timeline config in element metadata */
 export const TIMELINE_CONFIG_META_KEY = 'timelineConfig';
+
+/** Most edits that can be undone. */
+const HISTORY_LIMIT = 100;
 
 @Injectable()
 export class TimelineService {
@@ -57,6 +73,12 @@ export class TimelineService {
    * remote metadata. Used to short-circuit echoes of our own writes.
    */
   private lastAppliedSerialized: string | null = null;
+
+  /** Edits made here, for undo; collaborators' edits are never in it. */
+  private readonly undoStack = signal<readonly TimelineEdit[]>([]);
+  private readonly redoStack = signal<readonly TimelineEdit[]>([]);
+  readonly canUndo = computed(() => this.undoStack().length > 0);
+  readonly canRedo = computed(() => this.redoStack().length > 0);
 
   constructor() {
     // React to remote updates to the bound element's metadata. When another
@@ -85,6 +107,10 @@ export class TimelineService {
    * from element metadata if it exists; otherwise creates defaults.
    */
   loadConfig(elementId: string): TimelineConfig {
+    if (untracked(this.boundElementId) !== elementId) {
+      this.undoStack.set([]);
+      this.redoStack.set([]);
+    }
     const element = this.projectState.elements().find(e => e.id === elementId);
     const serialized = element?.metadata?.[TIMELINE_CONFIG_META_KEY] ?? null;
     this.applySerializedConfig(elementId, serialized);
@@ -92,11 +118,44 @@ export class TimelineService {
     return this.activeConfigSignal() ?? createDefaultTimelineConfig(elementId);
   }
 
-  /** Persist config to element metadata (synced via Yjs). */
+  /** Persist an edit to element metadata (synced via Yjs); it can be undone. */
   saveConfig(config: TimelineConfig): void {
+    const before = this.activeConfigSignal();
+    if (!this.writeConfig(config)) return;
+    if (before?.elementId !== config.elementId) return;
+    const edit = diffTimeline(before, config);
+    if (edit.length === 0) return;
+    this.undoStack.update(stack => [...stack, edit].slice(-HISTORY_LIMIT));
+    this.redoStack.set([]);
+  }
+
+  /** Take back the last edit made here. */
+  undo(): void {
+    this.stepHistory(this.undoStack, this.redoStack, 'undo');
+  }
+
+  /** Apply the last undone edit again. */
+  redo(): void {
+    this.stepHistory(this.redoStack, this.undoStack, 'redo');
+  }
+
+  private stepHistory(
+    from: WritableSignal<readonly TimelineEdit[]>,
+    to: WritableSignal<readonly TimelineEdit[]>,
+    direction: 'undo' | 'redo'
+  ): void {
+    const config = this.activeConfigSignal();
+    const edit = from().at(-1);
+    if (!config || !edit) return;
+    if (!this.writeConfig(applyEdit(config, edit, direction))) return;
+    from.update(stack => stack.slice(0, -1));
+    to.update(stack => [...stack, edit]);
+  }
+
+  private writeConfig(config: TimelineConfig): boolean {
     if (!this.projectState.canWrite()) {
       this.logger.warn('TimelineService', 'Cannot save a read-only timeline');
-      return;
+      return false;
     }
     this.activeConfigSignal.set(config);
 
@@ -113,6 +172,7 @@ export class TimelineService {
     this.projectState.updateElementMetadata(config.elementId, {
       [TIMELINE_CONFIG_META_KEY]: serialized,
     });
+    return true;
   }
 
   /**
@@ -255,6 +315,21 @@ export class TimelineService {
       tracks: config.tracks.map(t =>
         t.id === trackId ? { ...t, ...updates, id: trackId } : t
       ),
+    });
+  }
+
+  /** Move a track up (`-1`) or down (`1`) past its neighbour. */
+  moveTrack(trackId: string, delta: 1 | -1): void {
+    const config = this.activeConfigSignal();
+    if (!config) return;
+    const sorted = this.getSortedTracks();
+    const from = sorted.findIndex(t => t.id === trackId);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= sorted.length) return;
+    [sorted[from], sorted[to]] = [sorted[to], sorted[from]];
+    this.saveConfig({
+      ...config,
+      tracks: sorted.map((track, order) => ({ ...track, order })),
     });
   }
 

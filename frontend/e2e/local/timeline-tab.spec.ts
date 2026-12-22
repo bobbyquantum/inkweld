@@ -3,16 +3,13 @@
  *
  * Verifies that the Timeline element type works end-to-end:
  *   - Creating a timeline element opens the timeline tab
- *   - Toolbar, SVG canvas, empty state, sticky bands render correctly
- *   - Events can be added through the event dialog and appear on the timeline
- *   - Tracks can be added and renamed
+ *   - Toolbar, ruler, tracks and empty state render correctly
+ *   - Events can be added, dragged, edited and deleted, and edits undone
+ *   - Tracks can be added, renamed and hidden
  *   - Zoom controls respond
  *   - Events persist across page reloads
  *
- * Consolidated from 9 individual tests into 3 grouped tests using
- * `test.step()` to share the expensive timeline-setup flow (which
- * involves navigating to settings, installing the Gregorian time
- * system, and committing the timeline).
+ * Steps that need the same timeline share a test, through `test.step()`.
  */
 
 import { type Page } from '@playwright/test';
@@ -42,30 +39,38 @@ async function createTimelineAndOpen(page: Page) {
 
   await expect(page.getByTestId('element-My Timeline')).toBeVisible();
 
-  // A brand-new timeline enters a "choose a time system" setup overlay and
-  // locks in the selection on commit. The worldbuilding-empty template has
-  // no installed systems, so install Gregorian via the settings tab first.
+  // A new timeline first asks for its calendar. Built-in ones are added to
+  // the project when used.
   await expect(page.getByTestId('timeline-setup')).toBeVisible();
-
-  const timelineUrl = page.url();
-  const settingsUrl = timelineUrl.replace(
-    /\/timeline\/.*$/,
-    '/settings?section=time-systems'
-  );
-  await page.goto(settingsUrl);
-
-  await page.getByTestId('time-systems-install-template').click();
-  await page.getByTestId('time-systems-template-gregorian').click();
-  await expect(page.getByTestId('time-systems-row-gregorian')).toBeVisible();
-
-  // Return to the timeline and commit Gregorian.
-  await page.goto(timelineUrl);
-  await expect(page.getByTestId('timeline-setup')).toBeVisible();
-  const commit = page.getByTestId('timeline-setup-commit');
-  await expect(commit).toBeEnabled();
-  await commit.click();
+  await page.getByTestId('timeline-setup-system-gregorian').check();
+  await page.getByTestId('timeline-setup-commit').click();
 
   await expect(page.getByTestId('timeline-canvas')).toBeVisible();
+}
+
+/** Fill in the date boxes of an event or era dialog. */
+async function fillDate(page: Page, prefix: string, date: string) {
+  const [year, month, day] = date.split('-').map(part => String(Number(part)));
+  await page.getByTestId(`${prefix}-unit-0`).fill(year);
+  await page.getByTestId(`${prefix}-unit-1`).fill(month);
+  await page.getByTestId(`${prefix}-unit-2`).fill(day);
+}
+
+async function addEvent(page: Page, title: string, date: string) {
+  await page.getByTestId('timeline-add-event').click();
+  const titleInput = page.getByTestId('timeline-event-title');
+  // The dialog is ready for typing once it has moved focus to the title.
+  await expect(titleInput).toBeFocused();
+  await titleInput.fill(title);
+  await expect(titleInput).toHaveValue(title);
+  await fillDate(page, 'timeline-event-start', date);
+  await page.getByTestId('timeline-event-save').click();
+  await expect(titleInput).toHaveCount(0);
+  await expect(eventNamed(page, title)).toBeVisible();
+}
+
+function eventNamed(page: Page, title: string) {
+  return page.getByRole('button', { name: `${title}, ` });
 }
 
 async function visibleTickSignature(page: Page): Promise<string> {
@@ -84,25 +89,21 @@ async function visibleTickSignature(page: Page): Promise<string> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe('Timeline Tab', () => {
-  test('initial render: timeline tab, toolbar, SVG, empty state, sticky bands', async ({
+  test('initial render: timeline tab, toolbar, ruler, tracks, empty state', async ({
     localPageWithProject: page,
   }) => {
     await createTimelineAndOpen(page);
 
-    await test.step('navigates to timeline tab with toolbar and SVG tracks', async () => {
+    await test.step('navigates to timeline tab with toolbar, ruler and tracks', async () => {
       await expect(page).toHaveURL(/timeline\/.+/);
       await expect(page.getByTestId('timeline-toolbar')).toBeVisible();
-      await expect(page.getByTestId('timeline-svg-tracks')).toBeVisible();
+      await expect(page.getByTestId('timeline-head')).toBeVisible();
+      await expect(page.getByTestId('timeline-tracks-scroll')).toBeVisible();
+      await expect(page.getByTestId('tick-label').first()).toBeVisible();
     });
 
     await test.step('shows empty-state hint when no events exist', async () => {
       await expect(page.getByTestId('timeline-empty')).toBeVisible();
-    });
-
-    await test.step('renders sticky top and bottom bands around scroll area', async () => {
-      await expect(page.getByTestId('timeline-svg-top')).toBeVisible();
-      await expect(page.getByTestId('timeline-tracks-scroll')).toBeVisible();
-      await expect(page.getByTestId('timeline-svg-bottom')).toBeVisible();
     });
   });
 
@@ -165,8 +166,21 @@ test.describe('Timeline Tab', () => {
         .filter({ hasText: 'Villains' });
       await expect(villainsOption).toBeVisible();
 
-      // Close the dialog without saving so the next step starts clean if added.
       await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('timeline-event-track')).toHaveCount(0);
+    });
+
+    await test.step('a hidden track folds away and can be shown again', async () => {
+      await addEvent(page, 'Told', '2024-01-01');
+      await page
+        .locator('[data-testid^="timeline-track-menu-"]')
+        .first()
+        .click();
+      await page.getByTestId('timeline-track-toggle').click();
+      await expect(eventNamed(page, 'Told')).toHaveCount(0);
+      await page.locator('[data-testid^="timeline-track-show-"]').click();
+      await expect(eventNamed(page, 'Told')).toBeVisible();
     });
   });
 
@@ -176,22 +190,7 @@ test.describe('Timeline Tab', () => {
     await createTimelineAndOpen(page);
 
     await test.step('add event via dialog renders pill and clears empty state', async () => {
-      await page.getByTestId('timeline-add-event').click();
-
-      const titleInput = page.getByTestId('timeline-event-title');
-      await titleInput.waitFor({ state: 'visible' });
-      await titleInput.click();
-      await titleInput.fill('First event');
-      await expect(titleInput).toHaveValue('First event');
-      await page.getByTestId('timeline-event-start-date').fill('2024-01-01');
-
-      // Wait for OnPush CD to propagate form validity before clicking.
-      await expect(page.getByTestId('timeline-event-save')).toBeEnabled();
-      await page.getByTestId('timeline-event-save').click();
-
-      await expect(
-        page.locator('[data-testid^="timeline-event-"]').first()
-      ).toBeVisible();
+      await addEvent(page, 'First event', '2024-01-01');
       await expect(page.getByTestId('timeline-empty')).toHaveCount(0);
     });
 
@@ -209,34 +208,82 @@ test.describe('Timeline Tab', () => {
     });
 
     await test.step('add a second event then verify both persist after reload', async () => {
-      await page.getByTestId('timeline-add-event').click();
-      const titleInput = page.getByTestId('timeline-event-title');
-      await titleInput.waitFor({ state: 'visible' });
-      await titleInput.click();
-      await titleInput.fill('Persisted event');
-      await expect(titleInput).toHaveValue('Persisted event');
-      await page.getByTestId('timeline-event-start-date').fill('2024-06-15');
-      await expect(page.getByTestId('timeline-event-save')).toBeEnabled();
-      await page.getByTestId('timeline-event-save').click();
-
-      const pill = page
-        .locator('[data-testid^="timeline-event-body-"]')
-        .first();
-      await expect(pill).toBeVisible();
+      await addEvent(page, 'Persisted event', '2024-06-15');
 
       // Reload the page; the timeline must come back populated.
       await page.reload();
       await page.waitForLoadState('domcontentloaded');
 
-      await expect(page.getByTestId('timeline-svg-top')).toBeVisible();
+      await expect(eventNamed(page, 'First event')).toBeVisible();
+      await expect(eventNamed(page, 'Persisted event')).toBeVisible();
       await expect(page.getByTestId('timeline-empty')).toHaveCount(0);
-      await expect(
-        page.locator('[data-testid^="timeline-event-body-"]').first()
-      ).toBeVisible();
     });
   });
 
-  test('eras: taller header, centred name + range rows, background image from library', async ({
+  test('events: details, drag, undo, delete and find', async ({
+    localPageWithProject: page,
+  }) => {
+    await createTimelineAndOpen(page);
+    await addEvent(page, 'Departure', '2024-01-01');
+    await addEvent(page, 'Arrival', '2030-01-01');
+    await page.getByTestId('timeline-fit').click();
+    const departure = eventNamed(page, 'Departure');
+    const labelled = () => departure.getAttribute('aria-label');
+
+    await test.step('dragging moves an event, and undo puts it back', async () => {
+      const before = await labelled();
+      const box = await departure.boundingBox();
+      expect(box).not.toBeNull();
+      await page.mouse.move(box!.x + 20, box!.y + 12);
+      await page.mouse.down();
+      await page.mouse.move(box!.x + 220, box!.y + 12, { steps: 5 });
+      await expect(page.getByTestId('timeline-drag-date')).toBeVisible();
+      await page.mouse.up();
+      await expect.poll(labelled).not.toBe(before);
+      // A drag is not a click.
+      await expect(page.getByTestId('timeline-item-card')).toHaveCount(0);
+      await page.getByTestId('timeline-undo').click();
+      await expect.poll(labelled).toBe(before);
+    });
+
+    await test.step('a click shows the details, which lead to the editor', async () => {
+      await departure.click();
+      await expect(page.getByTestId('timeline-item-card-title')).toHaveText(
+        'Departure'
+      );
+      await page.getByTestId('timeline-item-card-edit').click();
+      await page.getByTestId('timeline-event-title').fill('Setting out');
+      await page.getByTestId('timeline-event-save').click();
+      await expect(eventNamed(page, 'Setting out')).toBeVisible();
+    });
+
+    await test.step('the list finds an event', async () => {
+      await page.getByTestId('timeline-list-toggle').click();
+      await page.getByTestId('timeline-list-search').fill('arr');
+      const results = page.locator('[data-testid^="timeline-list-item-"]');
+      await expect(results).toHaveCount(1);
+      await results.click();
+      await expect(page.getByTestId('timeline-item-card-title')).toHaveText(
+        'Arrival'
+      );
+    });
+
+    await test.step('deleting can be undone from the keyboard', async () => {
+      await page.getByTestId('timeline-item-card-delete').click();
+      await expect(eventNamed(page, 'Arrival')).toHaveCount(0);
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect(eventNamed(page, 'Arrival')).toBeVisible();
+    });
+
+    await test.step('double-clicking a track adds an event there', async () => {
+      const lanes = await page.getByTestId('timeline-lanes').boundingBox();
+      expect(lanes).not.toBeNull();
+      await page.mouse.dblclick(lanes!.x + 300, lanes!.y + lanes!.height - 40);
+      await expect(page.getByTestId('timeline-event-title')).toBeVisible();
+    });
+  });
+
+  test('eras: centred name and range, background image from library', async ({
     localPageWithProject: page,
   }) => {
     // The media selector dialog checks the server for extra items even in
@@ -270,9 +317,9 @@ test.describe('Timeline Tab', () => {
       await nameInput.click();
       await nameInput.fill('Age of Heroes');
       await expect(nameInput).toHaveValue('Age of Heroes');
-      await page.getByTestId('timeline-era-start-date').fill('2024-01-01');
+      await fillDate(page, 'timeline-era-start', '2024-01-01');
       // Gregorian template uses uniform 30-day months, so day 31 is invalid.
-      await page.getByTestId('timeline-era-end-date').fill('2024-12-30');
+      await fillDate(page, 'timeline-era-end', '2024-12-30');
 
       await page.getByTestId('timeline-era-choose-image').click();
       const mediaDialog = page.getByTestId('media-selector-dialog');
@@ -291,37 +338,33 @@ test.describe('Timeline Tab', () => {
       await expect(nameInput).toHaveCount(0);
     });
 
-    await test.step('era header is taller and renders the background image', async () => {
+    await test.step('era header renders the background image', async () => {
       const chip = page
         .locator('[data-testid^="timeline-era-header-chip-"]')
         .first();
       await expect(chip).toBeVisible();
-      const chipBox = await chip.boundingBox();
-      expect(chipBox).not.toBeNull();
-      // Header chip used to be 24px tall (28px strip); now a two-row layout.
-      expect(chipBox!.height).toBeGreaterThanOrEqual(36);
-
       await expect(
         page.locator('[data-testid^="timeline-era-header-image-"]').first()
       ).toBeVisible();
     });
 
     await test.step('name and time range rows are centred within the era span', async () => {
-      const chipBox = await page
-        .locator('[data-testid^="timeline-era-header-chip-"]')
-        .first()
-        .boundingBox();
-      expect(chipBox).not.toBeNull();
-      const chipCenterX = chipBox!.x + chipBox!.width / 2;
-
-      for (const prefix of ['timeline-era-label-', 'timeline-era-range-']) {
-        const el = page.locator(`[data-testid^="${prefix}"]`).first();
-        await expect(el).toBeVisible();
-        const elBox = await el.boundingBox();
-        expect(elBox).not.toBeNull();
-        const elCenterX = elBox!.x + elBox!.width / 2;
-        expect(Math.abs(elCenterX - chipCenterX)).toBeLessThan(3);
-      }
+      const centre = async (prefix: string) => {
+        const box = await page
+          .locator(`[data-testid^="${prefix}"]`)
+          .first()
+          .boundingBox();
+        expect(box).not.toBeNull();
+        return box!.x + box!.width / 2;
+      };
+      // The timeline glides to the new era first.
+      await expect(async () => {
+        const chip = await centre('timeline-era-header-chip-');
+        const name = await centre('timeline-era-label-');
+        const dates = await centre('timeline-era-range-');
+        expect(Math.abs(name - chip)).toBeLessThan(3);
+        expect(Math.abs(dates - chip)).toBeLessThan(3);
+      }).toPass({ timeout: 5000 });
 
       const range = page
         .locator('[data-testid^="timeline-era-range-"]')
@@ -330,21 +373,12 @@ test.describe('Timeline Tab', () => {
       await expect(range).toContainText('2024');
     });
 
-    await test.step('era band renders the washed-out background image', async () => {
-      const bandImage = page
-        .locator('[data-testid^="timeline-era-band-image-"]')
-        .first();
-      await expect(bandImage).toBeVisible();
-      const href = await bandImage.getAttribute('href');
-      expect(href).toMatch(/^blob:/);
-    });
-
-    await test.step('era header is clickable to edit and exposes resize handles', async () => {
-      // Clicking the header chip (not the band) must open the edit dialog.
+    await test.step('era header leads to the editor and exposes resize handles', async () => {
       await page
         .locator('[data-testid^="timeline-era-header-chip-"]')
         .first()
         .click();
+      await page.getByTestId('timeline-item-card-edit').click();
       const nameInput = page.getByTestId('timeline-era-name');
       await expect(nameInput).toBeVisible();
       await expect(nameInput).toHaveValue('Age of Heroes');
@@ -363,7 +397,10 @@ test.describe('Timeline Tab', () => {
     });
 
     await test.step('edit era: floating name label stays visible when focused with a value', async () => {
-      await page.locator('[data-testid^="timeline-era-body-"]').first().click();
+      await page
+        .locator('[data-testid^="timeline-era-header-chip-"]')
+        .first()
+        .dblclick();
 
       const nameInput = page.getByTestId('timeline-era-name');
       await expect(nameInput).toBeVisible();

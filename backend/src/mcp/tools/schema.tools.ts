@@ -79,7 +79,9 @@ const fieldSchemaProperty = {
     'Relationship fields: targetSchemaId (schema the linked element must use; omit for any), ' +
     "multiple (allow several links), inverseLabel (label on the linked element's backlinks). " +
     'Text and textarea fields: generatorId (a generator id or name, see list_generators) adds a ' +
-    'dice button that fills the field with a roll.',
+    'dice button that fills the field with a roll. ' +
+    'Date fields: timeSystemId (an installed time system id, see list_time_systems) fixes the ' +
+    'calendar of the date picker; omit to choose it automatically.',
   properties: {
     key: { type: 'string' },
     label: { type: 'string' },

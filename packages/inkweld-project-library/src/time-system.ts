@@ -772,6 +772,15 @@ export function parseTimePoint(
   };
 }
 
+/**
+ * Write `point` the way {@link parseTimePoint} reads it (`1998-3-12`, or
+ * `~1998-3-12` for an approximate date). This is the form element date fields
+ * store; {@link formatTimePoint} is the one to show.
+ */
+export function timePointToInput(point: TimePoint, system: TimeSystem): string {
+  return (point.circa ? '~' : '') + point.units.join(system.parseSeparator);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Warnings
 // ─────────────────────────────────────────────────────────────────────────────

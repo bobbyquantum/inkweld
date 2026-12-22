@@ -94,24 +94,6 @@ describe('TimelineEraDialogComponent', () => {
     expect(component.form.color().value()).toBe('#c9b458');
   });
 
-  it('isGregorian() returns true for gregorian system', async () => {
-    const { component } = await createComponent();
-    expect(
-      (component as unknown as { isGregorian: () => boolean }).isGregorian()
-    ).toBe(true);
-  });
-
-  it('isGregorian() returns false for relative years system', async () => {
-    const data: TimelineEraDialogData = {
-      ...baseData,
-      system: RELATIVE_YEARS_SYSTEM,
-    };
-    const { component } = await createComponent(data);
-    expect(
-      (component as unknown as { isGregorian: () => boolean }).isGregorian()
-    ).toBe(false);
-  });
-
   describe('onCancel()', () => {
     it('closes the dialog without value', async () => {
       const { component, closeSpy } = await createComponent();
@@ -207,66 +189,22 @@ describe('TimelineEraDialogComponent', () => {
     });
   });
 
-  // ─── Date change handlers ──────────────────────────────────────────────────
-
-  it('onStartDateChange updates start units from Event', async () => {
-    const { component } = await createComponent();
-    const c = component as unknown as {
-      onStartDateChange: (e: Event) => void;
-    };
-    const fakeEvent = { target: { value: '2023-04-15' } } as unknown as Event;
-    c.onStartDateChange(fakeEvent);
-    const values = component.model().startUnits;
-    expect(values[0]).toBe('2023');
-    expect(values[1]).toBe('4');
-    expect(values[2]).toBe('15');
-  });
-
-  it('onEndDateChange updates end units from Event', async () => {
-    const { component } = await createComponent();
-    const c = component as unknown as {
-      onEndDateChange: (e: Event) => void;
-    };
-    const fakeEvent = { target: { value: '2024-11-20' } } as unknown as Event;
-    c.onEndDateChange(fakeEvent);
-    const values = component.model().endUnits;
-    expect(values[0]).toBe('2024');
-    expect(values[1]).toBe('11');
-    expect(values[2]).toBe('20');
-  });
-
-  it('ignores invalid ISO date strings', async () => {
-    const { component } = await createComponent();
-    const c = component as unknown as {
-      onStartDateChange: (e: Event) => void;
-    };
-    const before = component.model().startUnits;
-    const fakeEvent = { target: { value: 'invalid' } } as unknown as Event;
-    c.onStartDateChange(fakeEvent);
-    const after = component.model().startUnits;
-    expect(after).toEqual(before);
-  });
-
-  // ─── Dropdown input mode ───────────────────────────────────────────────────
-
-  it('inputModeFor returns the unit mode from the system', async () => {
-    const { component } = await createComponent();
-    const mode = (
-      component as unknown as {
-        inputModeFor: (i: number) => 'numeric' | 'dropdown';
-      }
-    ).inputModeFor(0);
-    expect(mode).toBe('numeric');
-  });
-
-  it('optionsFor returns dropdown options for month unit', async () => {
-    const { component } = await createComponent();
-    const opts = (
-      component as unknown as {
-        optionsFor: (i: number) => readonly { value: string; label: string }[];
-      }
-    ).optionsFor(1);
-    expect(opts).toHaveLength(12);
+  it('takes dates typed in the boxes and a colour from the palette', async () => {
+    const { component, fixture } = await createComponent();
+    const host = fixture.nativeElement as HTMLElement;
+    for (const which of ['start', 'end'] as const) {
+      const year = host.querySelector<HTMLInputElement>(
+        `[data-testid="timeline-era-${which}-unit-0"]`
+      );
+      year!.value = '1066';
+      year!.dispatchEvent(new Event('input'));
+    }
+    host
+      .querySelector<HTMLElement>('[data-testid="timeline-color-4"]')
+      ?.click();
+    expect(component.model().startUnits).toEqual(['1066', '1', '1']);
+    expect(component.model().endUnits).toEqual(['1066', '12', '30']);
+    expect(component.model().color).toContain('--timeline-color-4');
   });
 
   // ─── Seed fallback for different system ────────────────────────────────────
@@ -477,17 +415,6 @@ describe('TimelineEraDialogComponent', () => {
       defaultStart: { systemId: 'long-month', units: ['5', '1', '1'] },
       defaultEnd: { systemId: 'long-month', units: ['5', '10', '40'] },
     };
-
-    it('offers the days of the selected month', async () => {
-      const { component } = await createComponent(data);
-      const optionsFor = (
-        component as unknown as {
-          optionsFor: (i: number, units?: readonly string[]) => unknown[];
-        }
-      ).optionsFor.bind(component);
-      expect(optionsFor(2, ['5', '10', '1'])).toHaveLength(40);
-      expect(optionsFor(2, ['5', '2', '1'])).toHaveLength(30);
-    });
 
     it('saves an era ending on day 40 of the 40-day month', async () => {
       const { component, closeSpy } = await createComponent(data);

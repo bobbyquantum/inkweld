@@ -1,462 +1,177 @@
+// The frame around the timeline: toolbar, choosing a calendar, status bar.
+// What is on the timeline is styled in timeline-tab-canvas.component.scss.
+
 :host {
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
   min-height: 0;
-  background: var(--sys-surface, #fafafa);
-  color: var(--sys-on-surface, #111);
-
-  // Theme-aware timeline palette — mapped to Material system tokens so pills
-  // remain legible against both light and dark surfaces. Event/track colours
-  // declared in model reference these variables.
-  --timeline-color-1: var(--sys-primary);
-  --timeline-color-2: var(--sys-tertiary);
-  --timeline-color-3: var(--sys-secondary);
-  --timeline-color-4: var(--sys-error);
-  --timeline-color-5: var(--sys-primary-container);
-  --timeline-color-6: var(--sys-tertiary-container);
-  --timeline-pill-text: var(--sys-on-primary);
+  background: var(--sys-surface);
+  color: var(--sys-on-surface);
 }
 
 .toolbar {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--sys-outline-variant, #ddd);
-  flex: 0 0 auto;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--sys-outline-variant);
 
-  button[mat-stroked-button] {
-    white-space: nowrap;
+  button {
     flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  .divider {
+    width: 1px;
+    height: 24px;
+    margin: 0 4px;
+    background: var(--sys-outline-variant);
+  }
+
+  .active {
+    color: var(--sys-primary);
+  }
+
+  @media (max-width: 1100px) {
+    .collapsible {
+      min-width: 0;
+
+      .text {
+        display: none;
+      }
+
+      mat-icon {
+        margin: 0;
+      }
+    }
+  }
+
+  @media (max-width: 759px) {
+    flex-wrap: wrap;
+    padding: 4px 8px;
+
+    .divider {
+      display: none;
+    }
   }
 }
 
-.toolbar .spacer {
-  flex: 1;
-}
-
-.system-select {
-  min-width: 180px;
-}
-
-.setup-overlay {
-  // Setup state is rendered as a sibling of `.canvas-wrap` (the @else
-  // branch of `needsSystemSelection`), so it needs to claim the remaining
-  // flex space within the host column rather than positioning absolutely
-  // (which would anchor to a far ancestor and clip the card).
-  flex: 1 1 auto;
-  min-height: 0;
+.setup {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
+  flex: 1;
+  min-height: 0;
+  padding: 24px 16px;
   overflow: auto;
-  background: var(--sys-surface);
 }
 
 .setup-card {
-  max-width: 520px;
   width: 100%;
-  padding: 32px;
-  border: 1px solid var(--sys-outline-variant);
-  border-radius: 12px;
-  background: var(--sys-surface-container-low);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  text-align: center;
+  max-width: 600px;
+  // Centred while it fits, without cutting off its top when it doesn't.
+  margin: auto;
 
   h2 {
-    margin: 0;
-    font-size: 1.25rem;
+    margin: 0 0 8px;
+    font-size: 1.375rem;
+    font-weight: 500;
   }
 
-  .setup-icon {
-    font-size: 36px;
-    width: 36px;
-    height: 36px;
-    color: var(--sys-primary);
-  }
-
-  .setup-hint {
-    margin: 0;
+  p {
+    margin: 0 0 20px;
     color: var(--sys-on-surface-variant);
-    font-size: 0.9rem;
-    line-height: 1.4;
-  }
-
-  .setup-select {
-    align-self: stretch;
-  }
-
-  .setup-actions {
-    display: flex;
-    gap: 8px;
-    justify-content: flex-end;
-    align-self: stretch;
-    flex-wrap: wrap;
+    line-height: 1.5;
   }
 }
 
-.canvas-wrap {
-  flex: 1 1 auto;
-  position: relative;
-  overflow: hidden;
+.choices {
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  gap: 8px;
 }
 
-.tracks-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  background: var(--sys-surface-container-lowest);
-}
-
-.add-track-row {
-  min-height: 44px;
-  display: flex;
-  align-items: stretch;
-}
-
-.add-track-gutter {
-  flex: 0 0 auto;
+.choice {
   display: flex;
   align-items: center;
-  padding: 6px;
-  box-sizing: border-box;
-  background: var(--sys-surface-container-high);
-}
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--sys-outline-variant);
+  border-radius: 12px;
+  cursor: pointer;
 
-.add-track-button {
-  width: 100%;
-  min-width: 0;
-  justify-content: flex-start;
-  color: var(--sys-primary);
-  font-size: 0.8125rem;
-  line-height: 1;
-  white-space: nowrap;
+  &:hover {
+    background: color-mix(in srgb, var(--sys-on-surface) 5%, transparent);
+  }
 
-  mat-icon {
-    margin-right: 4px;
-    font-size: 18px;
+  &.selected {
+    border-color: var(--sys-primary);
+    box-shadow: inset 0 0 0 1px var(--sys-primary);
+  }
+
+  input {
+    flex: none;
     width: 18px;
     height: 18px;
+    margin: 0;
+    accent-color: var(--sys-primary);
   }
 }
 
-.empty {
-  position: absolute;
-  inset: 0;
+.choice-text {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex: 1;
   flex-direction: column;
-  text-align: center;
-  gap: 8px;
-  color: var(--sys-on-surface-variant, #666);
-  pointer-events: none;
-
-  button {
-    pointer-events: auto;
-  }
+  min-width: 0;
 }
 
-svg.timeline-svg {
-  width: 100%;
-  display: block;
-  cursor: grab;
-  user-select: none;
-
-  text {
-    font-family: var(
-      --mat-ref-typeface-plain,
-      Roboto,
-      'Helvetica Neue',
-      Arial,
-      sans-serif
-    );
-    font-stretch: normal;
-    letter-spacing: 0;
-  }
-}
-
-.timeline-svg-top,
-.timeline-svg-bottom {
-  flex: 0 0 auto;
-}
-
-.timeline-svg-tracks {
-  flex: 0 0 auto;
-}
-
-svg.timeline-svg:active {
-  cursor: grabbing;
-}
-
-.axis-line {
-  stroke: var(--sys-outline, #999);
-  stroke-width: 1;
-}
-
-.tick-line {
-  stroke: var(--sys-outline-variant, #ccc);
-  stroke-width: 1;
-}
-
-.tick-line-major {
-  stroke: var(--sys-outline, #999);
-}
-
-.tick-line-minor {
-  stroke-opacity: 0.55;
-}
-
-.tick-label {
-  fill: var(--sys-on-surface-variant, #666);
-  font-size: 11px;
-  dominant-baseline: hanging;
-}
-
-.tick-label-minor {
-  opacity: 0.75;
-}
-
-.track-label {
-  fill: var(--sys-on-surface-variant, #666);
-  font-size: 12px;
-  dominant-baseline: middle;
-  cursor: text;
-
-  &:hover {
-    fill: var(--sys-on-surface, #111);
-    text-decoration: underline;
-  }
-
-  &:focus-visible {
-    fill: var(--sys-on-surface, #111);
-    text-decoration: underline;
-    outline: 2px solid var(--sys-primary, #6750a4);
-    outline-offset: 2px;
-  }
-}
-
-.left-column-bg {
-  fill: var(--sys-surface-container-high);
-}
-
-.era-header-bg {
-  fill: var(--sys-surface-container-low);
-}
-
-.era-header-chip {
-  opacity: 0.35;
-  cursor: grab;
-  rx: 4px;
-  ry: 4px;
-
-  &:active {
-    cursor: grabbing;
-  }
-}
-
-.era-header-image {
-  pointer-events: none;
-  opacity: 0.55;
-}
-
-.era-band {
-  opacity: 0.18;
-  cursor: grab;
-
-  &:active {
-    cursor: grabbing;
-  }
-}
-
-// Washed-out background image behind the era band; must never intercept
-// the pointer events that drive era move/resize drags on the band rect.
-.era-band-image {
-  opacity: 0.16;
-  pointer-events: none;
-}
-
-.era-label {
-  fill: var(--sys-on-surface);
-  font-size: 12px;
+.choice-name {
   font-weight: 500;
-  dominant-baseline: middle;
-  pointer-events: none;
 }
 
-.era-range-label {
-  fill: var(--sys-on-surface-variant);
-  font-size: 10px;
-  dominant-baseline: middle;
-  pointer-events: none;
+.choice-units,
+.choice-example {
+  color: var(--sys-on-surface-variant);
+  font-size: 0.8125rem;
 }
 
-.era-handle {
-  fill: transparent;
-  cursor: ew-resize;
-
-  &:hover {
-    fill: var(--sys-primary);
-    opacity: 0.3;
-  }
+.choice-example {
+  text-align: end;
 }
 
-.event-pill {
-  cursor: pointer;
-}
-
-.event-pill rect {
-  cursor: grab;
-
-  &:focus-visible {
-    stroke: var(--sys-primary, #6750a4);
-    stroke-width: 2;
-    outline: none;
-  }
-}
-
-.event-pill rect:active {
-  cursor: grabbing;
-}
-
-// Ranged event hover highlight (the body rect is the first rect inside the g)
-.event-pill-ranged:hover > rect:first-of-type {
-  filter: brightness(1.1);
-}
-
-// ── Instant events: diamond + stalk + label ────────────────────────────────
-
-.event-stalk {
-  stroke: var(--sys-outline, #999);
-  stroke-width: 1;
-  pointer-events: none;
-}
-
-.event-diamond {
-  stroke: var(--sys-outline-variant, #ccc);
-  stroke-width: 0.5;
-  pointer-events: none;
-  transition: filter 120ms ease;
-}
-
-.event-pill-instant:hover .event-diamond {
-  filter: brightness(1.15);
-}
-
-.event-pill-instant:focus-within .event-diamond {
-  stroke: var(--sys-primary, #6750a4);
-  stroke-width: 1.5;
-}
-
-.event-label-instant {
-  fill: var(--sys-on-surface, #111);
-  font-size: 11px;
-  pointer-events: none;
-  user-select: none;
-}
-
-.event-hit {
-  cursor: grab;
-
-  &:active {
-    cursor: grabbing;
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--sys-primary, #6750a4);
-    outline-offset: 2px;
-  }
-}
-
-.event-handle {
-  fill: transparent;
-  cursor: ew-resize;
-
-  &:hover {
-    fill: var(--sys-primary);
-    opacity: 0.4;
-  }
-}
-
-.track-divider {
-  stroke: var(--sys-outline-variant);
-  stroke-opacity: 0.7;
-}
-
-.tick-label-top {
-  dominant-baseline: auto;
-}
-
-.timeline-status-bar {
-  flex: 0 0 24px;
+.setup-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.status-bar {
+  display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 24px;
-  box-sizing: border-box;
-  padding: 0 12px;
+  padding: 4px 12px;
   border-top: 1px solid var(--sys-outline-variant);
-  background: var(--sys-surface-container);
-  color: var(--sys-on-surface);
-  font-size: 0.8125rem;
-  overflow: hidden;
-}
+  color: var(--sys-on-surface-variant);
+  font-size: 0.75rem;
 
-.status-stats,
-.time-system-status,
-.timeline-status-summary {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.time-system-status {
-  gap: 6px;
-  font-weight: 500;
-
-  span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .system {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
 
   mat-icon {
-    flex: 0 0 auto;
-    color: var(--sys-primary);
-    font-size: 16px;
     width: 16px;
     height: 16px;
+    font-size: 16px;
   }
-
-  .lock-icon {
-    color: var(--sys-on-surface-variant);
-    font-size: 14px;
-    width: 14px;
-    height: 14px;
-  }
-}
-
-.time-system-status--missing {
-  color: var(--sys-on-surface-variant);
-
-  mat-icon {
-    color: currentcolor;
-  }
-}
-
-.timeline-status-summary {
-  flex: 0 1 auto;
-  color: var(--sys-on-surface-variant);
-  white-space: nowrap;
 }

@@ -142,6 +142,32 @@
       </mat-form-field>
     }
 
+    @if (type() === 'date' && timeSystemOptions().length > 0) {
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>{{
+          'templates.editor.dateCalendarLabel' | transloco
+        }}</mat-label>
+        <mat-select
+          [value]="timeSystemId()"
+          (selectionChange)="timeSystemId.set($event.value)"
+          data-testid="fc-time-system">
+          <mat-option value="" data-testid="fc-time-system-auto">
+            {{ 'templates.editor.dateCalendarAuto' | transloco }}
+          </mat-option>
+          @for (system of timeSystemOptions(); track system.id) {
+            <mat-option
+              [value]="system.id"
+              [attr.data-testid]="'fc-time-system-' + system.id">
+              {{ system.name }}
+            </mat-option>
+          }
+        </mat-select>
+        <mat-hint>{{
+          'templates.editor.dateCalendarHint' | transloco
+        }}</mat-hint>
+      </mat-form-field>
+    }
+
     @if (isRelationshipType()) {
       <div class="fc-relationship" data-testid="fc-relationship">
         <mat-form-field appearance="outline" class="full-width">
