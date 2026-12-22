@@ -311,7 +311,8 @@ describe('Plugin Integration', () => {
         plugin,
         view,
         clipboardEvent,
-        view.state.doc.content as unknown as import('prosemirror-model').Slice
+        view.state.doc.content as unknown as import('prosemirror-model').Slice,
+        false
       );
 
       // Wait for async handler to complete
@@ -340,7 +341,8 @@ describe('Plugin Integration', () => {
         plugin,
         view,
         clipboardEvent,
-        view.state.doc.content as unknown as import('prosemirror-model').Slice
+        view.state.doc.content as unknown as import('prosemirror-model').Slice,
+        false
       );
 
       expect(callbacks.saveImage).not.toHaveBeenCalled();
@@ -367,7 +369,8 @@ describe('Plugin Integration', () => {
         plugin,
         view,
         clipboardEvent,
-        view.state.doc.content as unknown as import('prosemirror-model').Slice
+        view.state.doc.content as unknown as import('prosemirror-model').Slice,
+        false
       );
 
       // Give async handler time to run
@@ -394,7 +397,8 @@ describe('Plugin Integration', () => {
         plugin,
         view,
         clipboardEvent,
-        view.state.doc.content as unknown as import('prosemirror-model').Slice
+        view.state.doc.content as unknown as import('prosemirror-model').Slice,
+        false
       );
 
       await new Promise(resolve => setTimeout(resolve, 10));
@@ -427,7 +431,8 @@ describe('Plugin Integration', () => {
         plugin,
         view,
         clipboardEvent,
-        view.state.doc.content as unknown as import('prosemirror-model').Slice
+        view.state.doc.content as unknown as import('prosemirror-model').Slice,
+        false
       );
 
       await vi.waitFor(() => {
@@ -468,7 +473,8 @@ describe('Plugin Integration', () => {
           cappedView,
           clipboardEvent,
           cappedView.state.doc
-            .content as unknown as import('prosemirror-model').Slice
+            .content as unknown as import('prosemirror-model').Slice,
+          false
         );
 
         expect(result).toBe(true);
@@ -505,7 +511,8 @@ describe('Plugin Integration', () => {
           cappedView,
           clipboardEvent,
           cappedView.state.doc
-            .content as unknown as import('prosemirror-model').Slice
+            .content as unknown as import('prosemirror-model').Slice,
+          false
         );
 
         expect(result).toBe(false);
@@ -541,7 +548,8 @@ describe('Plugin Integration', () => {
           cappedView,
           clipboardEvent,
           cappedView.state.doc
-            .content as unknown as import('prosemirror-model').Slice
+            .content as unknown as import('prosemirror-model').Slice,
+          false
         );
 
         expect(result).toBe(false);
@@ -565,7 +573,9 @@ describe('Plugin Integration', () => {
           plugin,
           view,
           clipboardEvent,
-          view.state.doc.content as unknown as import('prosemirror-model').Slice
+          view.state.doc
+            .content as unknown as import('prosemirror-model').Slice,
+          false
         );
 
         expect(result).toBe(true);
@@ -596,7 +606,8 @@ describe('Plugin Integration', () => {
           cappedView,
           clipboardEvent,
           cappedView.state.doc
-            .content as unknown as import('prosemirror-model').Slice
+            .content as unknown as import('prosemirror-model').Slice,
+          false
         );
 
         expect(result).toBe(false);
