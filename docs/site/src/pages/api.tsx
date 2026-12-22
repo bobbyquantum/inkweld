@@ -141,9 +141,10 @@ The first message is the client's token, sent as text. The server replies
           <p>
             AI requests and collaborator invitations are limited per account and
             hour. Other REST endpoints are not limited. The limits are fixed;{' '}
-            <code>INKWELD_DISABLE_RATE_LIMIT=true</code> turns them off. A
-            server on Cloudflare also briefly refuses a WebSocket when the same
-            document is opened many times within a few seconds.
+            <code>INKWELD_DISABLE_RATE_LIMIT=true</code> turns them off, except
+            on Cloudflare Workers, which ignore it. A server on Cloudflare also
+            briefly refuses a WebSocket when the same document is opened many
+            times within a few seconds.
           </p>
         </section>
 

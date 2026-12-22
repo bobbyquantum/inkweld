@@ -86,7 +86,7 @@ In a document [written as a conversation](./editor#conversations):
 | Move the line up or down                                | `Alt + ↑` or `Alt + ↓`     | `Option + ↑` or `Option + ↓` |
 | Give a line to someone                                  | Type `Name: ` at its start | Type `Name: ` at its start   |
 
-`Tab` on a description works once the conversation has a speaker; until then, start the line with `Name: `. `Backspace` at the start of a line moves into its note if it has one, and deletes the line if it is empty.
+`Tab` on a description works once the conversation has a speaker; until then, start the line with `Name: `. Typing a name works for one to four words that each start with a capital letter, a digit or `#` (or a letter from a script without capitals). For any other name, such as `mara`, use the speaker picker. `Backspace` at the start of a line moves into its note if it has one, and deletes the line if it is empty.
 
 ## Comments
 

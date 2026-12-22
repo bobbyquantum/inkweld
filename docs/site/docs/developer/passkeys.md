@@ -44,7 +44,7 @@ server configuration is covered in the admin guide's [Passkeys](../admin-guide/p
 1. Register: `POST /register/start` → browser prompt → `POST /register/finish` → row in `userPasskeys`.
 2. Sign in: `POST /login/start` → browser prompt → `POST /login/finish` → JWT in the response body.
 3. Management: `GET /` (list), `PATCH /:id` (rename), `DELETE /:id`.
-4. Recovery (passwordless mode, email enabled): `POST /api/v1/auth/passkey-recovery/request` (anonymous, email) → an email with a `/recover-passkey/redeem?token=<raw>` link → `POST /start` + `POST /finish` enrol a **new** passkey. No session is issued and existing passkeys are untouched, but tokens the account was issued before then stop working (`userService.invalidateSessions`; the cut-off is in whole seconds).
+4. Recovery (passwordless mode, email enabled): `POST /api/v1/auth/passkey-recovery/request` (anonymous, email) → an email with a `/recover-passkey/redeem?token=<raw>` link → `POST /start` + `POST /finish` enrol a **new** passkey. No session is issued and existing passkeys are untouched, but tokens the account was issued before then stop working (`userService.invalidateSessions`; the cut-off is in whole seconds, so a token issued earlier in the same second as the recovery stays valid).
 
 ## Environment variables
 

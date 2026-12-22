@@ -112,7 +112,7 @@ Endpoints that cost the instance money or land in other people's inboxes are lim
 
 Password-reset and passkey-recovery emails are also sent at most once a minute per account, whoever asks; a request inside that minute answers as usual but sends nothing and keeps the earlier link valid.
 
-The limits are fixed (not configurable). On Bun, Node and Docker they are counted in the server's memory (a sliding window). On Cloudflare Workers, where every isolate has its own short-lived memory, they are counted in the `rate_limit_buckets` table in D1 instead (a fixed window), so all isolates share them. If that table can't be reached the request is let through rather than refused. Set `INKWELD_DISABLE_RATE_LIMIT=true` to switch them off (for example in automated tests).
+The limits are fixed (not configurable). On Bun, Node and Docker they are counted in the server's memory (a sliding window). On Cloudflare Workers, where every isolate has its own short-lived memory, they are counted in the `rate_limit_buckets` table in D1 instead (a fixed window), so all isolates share them. If that table can't be reached the request is let through rather than refused. Set `INKWELD_DISABLE_RATE_LIMIT=true` to switch them off (for example in automated tests); Cloudflare Workers ignore it.
 
 ## CORS
 

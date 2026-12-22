@@ -72,7 +72,7 @@ Which fields appear depends on the provider:
 | **Sort Order**                         | All                                    | Lower numbers appear first in the user's profile list.                                                                                             |
 | **Advanced: Model Config JSON**        | All                                    | Provider-specific options as a JSON object, for example `{"quality": "hd", "style": "vivid"}`.                                                     |
 
-The server enforces a profile's sizes, for the app and for direct API calls. A profile with no size list accepts only its default size, `auto`, an aspect ratio, or up to 4 megapixels (2048×2048). A `quality` set in **Model Config JSON** can't be changed by the person generating.
+The server enforces a profile's sizes, for the app and for direct API calls. A profile with no size list accepts only its default size, `auto`, an aspect ratio, or up to 4 megapixels (2048×2048). In the admin API, leave `supportedSizes` out when you create the profile (or set it to `null` in an update) for that: an empty array counts as a list, so every size is refused, the default included. A `quality` set in **Model Config JSON** can't be changed by the person generating.
 
 Each account can start 60 generations an hour through the app or the image API.
 

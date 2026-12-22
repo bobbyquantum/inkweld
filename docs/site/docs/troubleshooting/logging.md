@@ -26,7 +26,7 @@ LOG_LEVEL=debug   # Verbose, e.g. when reproducing a problem
 LOG_LEVEL=info    # Production default
 ```
 
-A deployed Cloudflare Worker ignores `LOG_LEVEL` and logs at `info`, unless `NODE_ENV` was `development` or `test` in the shell that ran `wrangler deploy`, because Wrangler builds that value in. `wrangler dev` logs everything.
+A deployed Cloudflare Worker ignores `LOG_LEVEL` and logs at `info`, unless `NODE_ENV` was `development` or `test` in the shell that ran `wrangler deploy`, because Wrangler builds that value in. `wrangler dev` logs at `debug`, unless the shell sets `NODE_ENV` to something else, such as `production`.
 
 ## Log Output Formats
 
