@@ -290,7 +290,7 @@
     "inverseLabel": "Enemy of",
     "showInverse": true,
     "category": "social",
-    "icon": "swords",
+    "icon": "sports_martial_arts",
     "isBuiltIn": false,
     "sourceEndpoint": {
       "allowedSchemas": [
@@ -734,7 +734,7 @@
     "inverseLabel": "At war with",
     "showInverse": true,
     "category": "conflict",
-    "icon": "swords",
+    "icon": "sports_martial_arts",
     "isBuiltIn": false,
     "sourceEndpoint": {
       "allowedSchemas": ["organization-v1", "country-v1", "ethnicity-v1"]
