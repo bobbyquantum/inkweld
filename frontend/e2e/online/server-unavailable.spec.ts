@@ -20,6 +20,10 @@ import {
   test,
 } from './fixtures';
 
+// Docker serves the app from the same origin as the API, so with that origin
+// down only the service worker can load a page.
+test.use({ serviceWorkers: 'allow' });
+
 /**
  * Shape of the per-project sync-state record persisted by ProjectSyncService
  * (inkweld-sync database, 'sync-state' store, keyed by `username/slug`).

@@ -125,8 +125,8 @@ export default defineConfig({
 
     /* A production build registers the service worker, which then downloads the
        whole app into its cache for every new context: about 4 s in which the
-       page's own requests wait. Only service-worker-offline.spec.ts needs it
-       and turns it back on. */
+       page's own requests wait. Specs that take the server down need it and
+       turn it back on. */
     serviceWorkers: 'block',
 
     /* Ensure each test gets a fresh browser context */

@@ -19,6 +19,10 @@ import { expect, getApiBaseUrl, test } from './fixtures';
  * browser is then taken offline and back online to fire the real events.
  */
 
+// Docker serves the app from the same origin as the API, so with that origin
+// down only the service worker can load a page.
+test.use({ serviceWorkers: 'allow' });
+
 /** Makes the API server unreachable for one page while `down` is true. */
 async function controlServer(page: Page) {
   const apiUrl = getApiBaseUrl();
