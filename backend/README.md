@@ -248,7 +248,7 @@ project-wide feature list.
 ## Testing
 
 ```bash
-bun test
+bun run test
 ```
 
 ## Linting
