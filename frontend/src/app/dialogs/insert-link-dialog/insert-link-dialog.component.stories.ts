@@ -42,7 +42,7 @@ export const InvalidAddress: Story = {
   play: async () => {
     const url = await screen.findByTestId('link-url-input');
     await userEvent.clear(url);
-    await userEvent.type(url, 'example.com/ferries');
+    await userEvent.type(url, 'not a link');
     await userEvent.tab();
     await expect(await screen.findByText(/valid URL/i)).toBeInTheDocument();
   },

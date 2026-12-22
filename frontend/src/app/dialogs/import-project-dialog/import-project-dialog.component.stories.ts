@@ -115,8 +115,10 @@ export const Configure: Story = {
 export const SlugTaken: Story = {
   ...importProject({ project: 'empty' }),
   play: async () => {
-    await chooseArchive(STORY_PROJECT_SLUG);
-    await userEvent.click(screen.getByTestId('import-slug-input'));
+    await chooseArchive();
+    const slug = screen.getByTestId('import-slug-input');
+    await userEvent.clear(slug);
+    await userEvent.type(slug, STORY_PROJECT_SLUG);
     await userEvent.tab();
     await expect(
       await screen.findByText('This slug is already taken')
