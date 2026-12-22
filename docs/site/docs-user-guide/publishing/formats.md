@@ -35,6 +35,10 @@ Single-file web output (shown in the format picker as **HTML (Single Page)**). V
 
 In the format picker this appears as **Website (Multi-Page HTML)**. It is a multi-page static website packaged as a ZIP, with one page per chapter and links between them. Unzip it and upload it to any web host.
 
+### Visual novel
+
+Branching stories are exported from their own tab instead of a publish plan, as one HTML file the reader plays. See [Visual Novels](../writing/visual-novels#export).
+
 ### Markdown
 
 Plain text with formatting. Maximum portability and version-control friendly.

@@ -40,6 +40,7 @@ The first step asks **What are you making?** Pick a kind of project. It decides 
 | **Worldbuilding** | Building a world                              | The built-in element types (characters, locations and so on) and relationship types, set up and ready for your world                                                                                    |
 | **Tabletop RPG**  | Game masters preparing and running a campaign | Element types for player characters, NPCs, monsters, locations, factions, quests and magic items, folders for each part of the adventure, and a Game Master's Guide and Player's Guide ready to publish |
 | **Script**        | Screenplays and stage plays                   | Scenes written as conversations, with cast, sets and props                                                                                                                                              |
+| **Visual Novel**  | Stories the reader steers                     | A finished demo with choices, state and six endings, to play and take apart. See [Visual Novels](../writing/visual-novels)                                                                              |
 | **Blank Project** | Complete flexibility                          | A blank slate with just a README document                                                                                                                                                               |
 
 Most kinds then ask what to **Start with**:

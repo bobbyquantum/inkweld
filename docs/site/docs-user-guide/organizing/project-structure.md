@@ -82,17 +82,18 @@ The left sidebar shows all elements in your project as a collapsible tree.
 
 ### Element Types
 
-| Type                   | Description                                                                          |
-| ---------------------- | ------------------------------------------------------------------------------------ |
-| **Folder**             | Container for organizing other elements. Opens as a corkboard, outline, grid or list |
-| **Scene**              | Manuscript prose with a synopsis, status, word target and story date                 |
-| **Note**               | Prose that isn't part of the manuscript: research, planning, front matter            |
-| **Worldbuilding**      | Structured entries using templates (characters, locations, items, etc.)              |
-| **Relationship Chart** | An interactive graph of how your elements connect                                    |
-| **Canvas**             | An infinite drawing board for mood boards, storyboards and layouts                   |
-| **Map**                | A canvas with a background image and pins that link to your worldbuilding            |
-| **Cover**              | A canvas that designs your project cover                                             |
-| **Timeline**           | A chronological view with tracks, events and eras                                    |
+| Type                   | Description                                                                                     |
+| ---------------------- | ----------------------------------------------------------------------------------------------- |
+| **Folder**             | Container for organizing other elements. Opens as a corkboard, outline, grid or list            |
+| **Scene**              | Manuscript prose with a synopsis, status, word target and story date                            |
+| **Note**               | Prose that isn't part of the manuscript: research, planning, front matter                       |
+| **Worldbuilding**      | Structured entries using templates (characters, locations, items, etc.)                         |
+| **Relationship Chart** | An interactive graph of how your elements connect                                               |
+| **Canvas**             | An infinite drawing board for mood boards, storyboards and layouts                              |
+| **Visual novel**       | Branching stories to play, made of conversations. See [Visual Novels](../writing/visual-novels) |
+| **Map**                | A canvas with a background image and pins that link to your worldbuilding                       |
+| **Cover**              | A canvas that designs your project cover                                                        |
+| **Timeline**           | A chronological view with tracks, events and eras                                               |
 
 Scenes and notes both use the same editor; the difference is how they are treated on the corkboard and when publishing. See [Scenes, Corkboard & Outline](./scenes-corkboard-outline). For the visual types, see [Canvas](../worldbuilding/canvas), [Interactive Maps](../worldbuilding/interactive-maps), [Relationship Charts](../worldbuilding/relationship-charts) and [Timeline](../worldbuilding/timeline).
 

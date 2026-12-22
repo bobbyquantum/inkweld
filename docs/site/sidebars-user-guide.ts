@@ -55,6 +55,7 @@ const sidebars: SidebarsConfig = {
         'writing/formatting',
         'writing/snapshots',
         'writing/ai-review',
+        'writing/visual-novels',
       ],
     },
     {
