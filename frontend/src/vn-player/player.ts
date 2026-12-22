@@ -373,9 +373,10 @@ class Player implements PlayerHandle {
 
   /** Stop everything that belongs to what is on the page now. */
   private leave(): void {
+    // Closing a panel lets the story play on by itself, so it comes first.
+    this.panel?.close();
     clearTimeout(this.autoplayTimer);
     this.typewriter.stop();
-    this.panel?.close();
     this.scroll = null;
     this.actors.replaceChildren();
     this.toasts.replaceChildren();
@@ -425,15 +426,15 @@ class Player implements PlayerHandle {
   }
 
   private planAutoplay(frame: Frame): void {
+    // Words can finish behind a panel; closing it plans the next page.
+    if (this.panel) return;
     if (!this.settings.autoplay || frame.menu || this.session.isOver) return;
     const words =
       frame.moment && 'text' in frame.moment
         ? countWords(plainText(frame.moment.text))
         : 4;
     this.autoplayTimer = setTimeout(
-      () => {
-        if (!this.panel) this.next();
-      },
+      () => this.next(),
       AUTOPLAY_BASE_MS + words * AUTOPLAY_WORD_MS
     );
   }
@@ -509,7 +510,9 @@ class Player implements PlayerHandle {
     for (const entry of scroll.list.children) {
       entry.classList.remove('is-now');
     }
-    for (const entry of Array.from(scroll.list.children).slice(added)) {
+    // Going back adds nothing: then the last entry is the one to read.
+    const now = Math.min(added, scroll.count - 1);
+    for (const entry of Array.from(scroll.list.children).slice(now)) {
       entry.classList.add('is-now');
     }
     const { moment, menu } = frame;
