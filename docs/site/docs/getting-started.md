@@ -80,7 +80,7 @@ That launches the Bun backend on port `8333` and the Angular dev server on port 
  # Backend only
  cd backend
  bun run lint
- bun test
+ bun run test
 
  # Frontend only
  cd ../frontend

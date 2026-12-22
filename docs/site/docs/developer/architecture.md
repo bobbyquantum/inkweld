@@ -739,7 +739,7 @@ npm run e2e       # Playwright e2e tests
 ### Backend Tests
 
 ```bash
-bun test
+bun run test   # bun test --parallel
 ```
 
 - **Unit tests** for services and utilities (`*.spec.ts` in `src/`, plus `backend/test/`)

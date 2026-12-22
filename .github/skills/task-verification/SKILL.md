@@ -50,7 +50,7 @@ npm run test:packages
 npm run test:scripts
 
 # Backend only
-(cd backend && bun run lint && bun test)
+(cd backend && bun run lint && bun run test)
 
 # Frontend only (lint + unit and story tests)
 (cd frontend && npm run lint && npm test)

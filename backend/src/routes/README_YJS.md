@@ -94,7 +94,7 @@ bearer token itself).
 cd backend
 bun run dev          # Bun + LevelDB
 bun run dev:worker   # wrangler dev (Miniflare + Durable Objects)
-bun test             # unit tests
+bun run test         # unit tests
 ```
 
 Deploying to Cloudflare is done with the root `cloudflare:*` scripts; see
