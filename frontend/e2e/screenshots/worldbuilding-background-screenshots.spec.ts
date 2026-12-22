@@ -123,6 +123,8 @@ test.describe('Worldbuilding Editor Custom Background Screenshots', () => {
       .getByTestId(`appearance-${region}-auto`)
       .locator('input')
       .check();
+    // One editor takes the place of the light and dark ones.
+    await expect(page.getByTestId(`appearance-${region}-dark`)).toHaveCount(0);
   }
 
   /**
@@ -222,16 +224,21 @@ test.describe('Worldbuilding Editor Custom Background Screenshots', () => {
       .getByTestId('gradient-designer')
       .locator('ngx-input-gradient');
     const thumbs = designer.locator('range-slider .thumb');
-    // The designer starts with two stops; add more if the target has more.
-    if (targetStops.length > 2) {
+    // The designer starts with the template's stops; add more if the target has
+    // more.
+    await expect(thumbs.first()).toBeVisible();
+    const startingStops = await thumbs.count();
+    if (targetStops.length > startingStops) {
       const slider = designer.locator('range-slider .slider').first();
       await slider.scrollIntoViewIfNeeded();
       // Wait until the slider has scrolled into a stable, measurable position
       // before reading its coordinates for the pointer clicks.
       const sliderBox = await stableBoundingBox(slider);
       if (!sliderBox) throw new Error('gradient slider not visible');
-      for (let i = 2; i < targetStops.length; i++) {
-        const frac = 0.2 + (0.6 * (i - 2)) / (targetStops.length - 2);
+      for (let i = startingStops; i < targetStops.length; i++) {
+        const frac =
+          0.2 +
+          (0.6 * (i - startingStops)) / (targetStops.length - startingStops);
         await page.mouse.click(
           sliderBox.x + sliderBox.width * frac,
           sliderBox.y + sliderBox.height / 2
@@ -314,7 +321,7 @@ test.describe('Worldbuilding Editor Custom Background Screenshots', () => {
     await setGradient(
       page,
       'content',
-      'linear-gradient(180deg, #00363d 0%, #1c3438 100%)'
+      'linear-gradient(180deg, #00363d 0%, #1c3438 55%, #1c3438 100%)'
     );
 
     const container = page.getByTestId('worldbuilding-editor');
