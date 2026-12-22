@@ -101,10 +101,6 @@ describe('BaseImageDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('file selection', () => {
     it('should accept valid PNG file', () => {
       const file = new File(['test'], 'image.png', { type: 'image/png' });
@@ -196,17 +192,6 @@ describe('BaseImageDialogComponent', () => {
   });
 
   describe('cropper state lifecycle', () => {
-    it('should start with default cropper state', () => {
-      expect(component.imageChangedEvent()).toBeNull();
-      expect(component.imageBase64()).toBeUndefined();
-      expect(component.croppedImage()).toBeNull();
-      expect(component.croppedBlob()).toBeNull();
-      expect(component.isCropperReady()).toBe(false);
-      expect(component.hasImageLoaded()).toBe(false);
-      expect(component.hasLoadFailed()).toBe(false);
-      expect(component.pendingFileName()).toBe('');
-    });
-
     it('onCropperReady should set isCropperReady to true', () => {
       expect(component.isCropperReady()).toBe(false);
       component.onCropperReady();
@@ -400,17 +385,6 @@ describe('BaseImageDialogComponent', () => {
       expect(component.showCropper()).toBe(true);
       expect(component.pendingFileName()).toBe('library-image.png');
       expect(component.imageBase64()).toContain('base64,');
-    });
-  });
-
-  describe('showError', () => {
-    it('should open snackbar with error message', () => {
-      component.showError('Test error message');
-      expect(snackBarMock.open).toHaveBeenCalledWith(
-        'Test error message',
-        'Close',
-        { duration: 5000 }
-      );
     });
   });
 

@@ -105,19 +105,7 @@ test.describe('Account deletion', () => {
     await expectAccountGone(page, token);
   });
 
-  test('deletes the account from the public /delete-account page', async ({
-    authenticatedPage: page,
-  }) => {
-    const { token, username } = await currentSession(page);
-
-    await page.goto('/delete-account');
-    await page.getByTestId('delete-account-button').click();
-    await confirmDeletion(page, username);
-
-    await expectAccountGone(page, token);
-  });
-
-  test('removes owned projects, their documents and media, on the server and the device', async ({
+  test('the public /delete-account page removes owned projects, their documents and media, on the server and the device', async ({
     authenticatedPage: page,
   }) => {
     const { token, username } = await currentSession(page);

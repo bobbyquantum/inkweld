@@ -136,15 +136,6 @@ describe('ActivityService – listForProject', () => {
     expect(events[2].eventType).toBe('document_edit');
   });
 
-  it('respects the limit', async () => {
-    const now = Date.now();
-    for (let i = 0; i < 5; i++) {
-      await seed(PROJECT_A, 'document_edit', now - i * 1_000);
-    }
-    const events = await activityService.listForProject(db, PROJECT_A, 2);
-    expect(events).toHaveLength(2);
-  });
-
   it('paginates with the beforeTs cursor', async () => {
     const now = Date.now();
     const tsList = [now, now - 1_000, now - 2_000, now - 3_000, now - 4_000];

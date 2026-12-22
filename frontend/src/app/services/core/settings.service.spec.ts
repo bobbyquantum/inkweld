@@ -75,20 +75,10 @@ describe('SettingsService', () => {
     });
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('getSetting', () => {
     it('should return default value when setting does not exist', () => {
       const result = service.getSetting('nonexistent', 'default');
       expect(result).toBe('default');
-    });
-
-    it('should return stored value when setting exists', () => {
-      service.setSetting('test', 'value');
-      const result = service.getSetting('test', 'default');
-      expect(result).toBe('value');
     });
 
     it('should return default value when stored value is null', () => {
@@ -111,12 +101,6 @@ describe('SettingsService', () => {
   });
 
   describe('setSetting', () => {
-    it('should store value in localStorage', () => {
-      service.setSetting('test', 'value');
-      const storedSettings = JSON.parse(localStorageMock['userSettings']);
-      expect(storedSettings.test).toBe('value');
-    });
-
     it('should preserve existing settings when adding new ones', () => {
       service.setSetting('first', 'one');
       service.setSetting('second', 'two');
@@ -363,8 +347,8 @@ describe('SettingsService', () => {
         writable: true,
       });
 
-      expect(() => service.setDenseLayout(true)).not.toThrow();
-      expect(service.denseLayout()).toBe(true);
+      expect(() => service.setDenseLayout(false)).not.toThrow();
+      expect(service.denseLayout()).toBe(false);
     });
   });
 

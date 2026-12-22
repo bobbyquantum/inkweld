@@ -8,7 +8,7 @@ import {
   provideZonelessChangeDetection,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatDialog } from '@angular/material/dialog';
 import { BASE_PATH } from '@inkweld/variables';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { of } from 'rxjs';
@@ -100,25 +100,12 @@ describe('AdminSettingsComponent', () => {
       ],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     })
-      .overrideComponent(AdminSettingsComponent, {
-        remove: { imports: [MatDialogModule] },
-        add: { providers: [{ provide: MatDialog, useValue: mockDialog }] },
-      })
+      .overrideProvider(MatDialog, { useValue: mockDialog })
       .compileComponents();
 
     httpMock = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(AdminSettingsComponent);
     component = fixture.componentInstance;
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should load config on init', () => {
-    fixture.detectChanges();
-    flushAllConfigRequests(httpMock);
-    expect(component).toBeTruthy();
   });
 
   it('should call setConfig when toggle is changed', async () => {

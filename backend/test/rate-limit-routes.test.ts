@@ -50,64 +50,24 @@ describe('registerRateLimits', () => {
     }
   });
 
-  it('applies rate limits on /api/v1/auth/login when enabled', async () => {
+  it.each([
+    ['/api/v1/auth/login', 5],
+    ['/api/v1/auth/register', 3],
+    ['/api/v1/auth/passkey-recovery/request', 3],
+  ])('limits %s to %d requests when enabled', async (path, max) => {
     process.env['NODE_ENV'] = 'production';
     delete process.env['INKWELD_DISABLE_RATE_LIMIT'];
 
     const app = new Hono();
     registerRateLimits(app);
-    app.post('/api/v1/auth/login', (c) => c.json({ ok: true }));
+    app.post(path, (c) => c.json({ ok: true }));
 
-    // 5 requests should be allowed
-    for (let i = 0; i < 5; i++) {
-      const res = await app.request('/api/v1/auth/login', { method: 'POST' });
+    for (let i = 0; i < max; i++) {
+      const res = await app.request(path, { method: 'POST' });
       expect(res.status).toBe(200);
     }
 
-    // 6th request should be rate-limited
-    const blocked = await app.request('/api/v1/auth/login', { method: 'POST' });
-    expect(blocked.status).toBe(429);
-  });
-
-  it('applies rate limits on /api/v1/auth/register when enabled', async () => {
-    process.env['NODE_ENV'] = 'production';
-    delete process.env['INKWELD_DISABLE_RATE_LIMIT'];
-
-    const app = new Hono();
-    registerRateLimits(app);
-    app.post('/api/v1/auth/register', (c) => c.json({ ok: true }));
-
-    // 3 requests should be allowed
-    for (let i = 0; i < 3; i++) {
-      const res = await app.request('/api/v1/auth/register', { method: 'POST' });
-      expect(res.status).toBe(200);
-    }
-
-    // 4th request should be rate-limited
-    const blocked = await app.request('/api/v1/auth/register', { method: 'POST' });
-    expect(blocked.status).toBe(429);
-  });
-
-  it('applies rate limits on passkey recovery when enabled', async () => {
-    process.env['NODE_ENV'] = 'production';
-    delete process.env['INKWELD_DISABLE_RATE_LIMIT'];
-
-    const app = new Hono();
-    registerRateLimits(app);
-    app.post('/api/v1/auth/passkey-recovery/request', (c) => c.json({ ok: true }));
-
-    // 3 requests should be allowed
-    for (let i = 0; i < 3; i++) {
-      const res = await app.request('/api/v1/auth/passkey-recovery/request', {
-        method: 'POST',
-      });
-      expect(res.status).toBe(200);
-    }
-
-    // 4th request should be rate-limited
-    const blocked = await app.request('/api/v1/auth/passkey-recovery/request', {
-      method: 'POST',
-    });
+    const blocked = await app.request(path, { method: 'POST' });
     expect(blocked.status).toBe(429);
   });
 

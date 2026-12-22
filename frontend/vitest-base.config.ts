@@ -40,15 +40,14 @@ export default defineConfig({
     // Forks are faster for Angular because they avoid thread overhead
     pool: 'forks',
 
-    // Cap worker concurrency. `maxWorkers` defaults to ALL available
-    // parallelism whenever watch mode is off, which is exactly the CI case —
-    // on a 4-core / 16 GB GitHub runner that meant four forks, each inheriting
-    // the NODE_OPTIONS --max-old-space-size ceiling set in ci.yml. Combined
-    // with isolate:false (memory accumulates across the whole suite) that
-    // periodically exhausted the runner's RAM and the job was killed outright
-    // with a bare "The operation was canceled.". One worker in CI; locally
-    // half the cores, leaving room for other processes.
-    maxWorkers: isCI ? 1 : '50%',
+    // Cap worker concurrency: with isolate:false a worker's memory grows over
+    // the whole suite, and four of them once exhausted a 16 GB GitHub runner,
+    // which killed the job with a bare "The operation was canceled.". Since
+    // setup-vitest.ts lets timers run between tests, all the test processes
+    // together peak at about 4 GB with three workers. Three leaves a core of
+    // the 4-core runner for the Vite server and coverage; locally, half the
+    // cores leave room for other processes.
+    maxWorkers: isCI ? 3 : '50%',
 
     // Disable file watching in CI
     watch: !isCI,

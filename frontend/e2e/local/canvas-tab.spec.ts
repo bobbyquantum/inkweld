@@ -33,7 +33,7 @@ import { expect, test } from './fixtures';
 async function createCanvasAndOpen(page: Page) {
   // A wide viewport keeps every toolbar group on the row. Overflow into the
   // "more" chevron is real behaviour at narrower widths and is covered by its
-  // own test below; the rest of these assume the controls are directly
+  // own steps below; the rest of these assume the controls are directly
   // clickable.
   await page.setViewportSize({ width: 1600, height: 900 });
 
@@ -92,15 +92,13 @@ async function releaseToolbarWidth(page: Page) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe('Canvas Tab', () => {
-  test('basic structure, sidebar, and zoom defaults', async ({
+  test('sidebar, and layers: add, rename, duplicate, delete, reorder, opacity, toggles', async ({
     localPageWithProject: page,
   }) => {
     await createCanvasAndOpen(page);
 
     await test.step('canvas tab opens with toolbar and stage', async () => {
       await expect(page).toHaveURL(/canvas\/.+/);
-      await expect(page.getByTestId('canvas-container')).toBeVisible();
-      await expect(page.getByTestId('canvas-toolbar')).toBeVisible();
       await expect(page.getByTestId('canvas-stage')).toBeVisible();
     });
 
@@ -124,12 +122,6 @@ test.describe('Canvas Tab', () => {
       await expect(
         page.getByTestId('canvas-sidebar').getByTestId('objects-empty')
       ).toBeVisible();
-    });
-
-    await test.step('zoom label starts at 100%', async () => {
-      await expect(
-        page.getByTestId('canvas-toolbar').getByTestId('zoom-label')
-      ).toHaveText('100%');
     });
 
     await test.step('sidebar sections collapse and remember their state', async () => {
@@ -169,12 +161,6 @@ test.describe('Canvas Tab', () => {
 
       await expect(page.getByTestId('canvas-sidebar')).toBeVisible();
     });
-  });
-
-  test('layer CRUD: add, rename, duplicate, delete, reorder, opacity', async ({
-    localPageWithProject: page,
-  }) => {
-    await createCanvasAndOpen(page);
 
     const sidebar = page.getByTestId('canvas-sidebar');
 
@@ -304,12 +290,6 @@ test.describe('Canvas Tab', () => {
       });
       await expect(slider).toHaveValue('0.4');
     });
-  });
-
-  test('layer visibility and lock toggles', async ({
-    localPageWithProject: page,
-  }) => {
-    await createCanvasAndOpen(page);
 
     const layer = page
       .getByTestId('canvas-sidebar')
@@ -319,7 +299,7 @@ test.describe('Canvas Tab', () => {
     await test.step('toggle visibility off then on', async () => {
       const visibilityButton = layer.getByTestId('layer-visibility');
 
-      await expect(visibilityButton.locator('mat-icon')).toContainText(
+      await expect(visibilityButton.locator('mat-icon')).toHaveText(
         'visibility'
       );
 
@@ -329,7 +309,7 @@ test.describe('Canvas Tab', () => {
       );
 
       await visibilityButton.click();
-      await expect(visibilityButton.locator('mat-icon')).toContainText(
+      await expect(visibilityButton.locator('mat-icon')).toHaveText(
         'visibility'
       );
     });
@@ -340,11 +320,11 @@ test.describe('Canvas Tab', () => {
       await expect(lockButton.locator('mat-icon')).toContainText('lock_open');
 
       await lockButton.click();
-      await expect(lockButton.locator('mat-icon')).toContainText('lock');
+      await expect(lockButton.locator('mat-icon')).toHaveText('lock');
     });
   });
 
-  test('toolbar: tool switching, zoom, export, shape submenu, context menu', async ({
+  test('toolbar: tool switching, zoom, export, shape submenu, context menu, overflow', async ({
     localPageWithProject: page,
   }) => {
     await createCanvasAndOpen(page);
@@ -483,6 +463,39 @@ test.describe('Canvas Tab', () => {
 
       await page.keyboard.press('Escape');
     });
+
+    const chevron = toolbar.getByTestId('toolbar-overflow-button');
+
+    await test.step('no chevron while everything fits', async () => {
+      await expect(chevron).toHaveCount(0);
+    });
+
+    await test.step('narrowing pushes the zoom group into the menu', async () => {
+      await constrainToolbarWidth(page, 420);
+      await expect(chevron).toBeVisible();
+
+      // The zoom group leaves the row first; the tools stay.
+      await expect(toolbar.locator('[data-toolbar-group="zoom"]')).toBeHidden();
+      await expect(
+        toolbar.locator('[data-toolbar-group="navigation"]')
+      ).toBeVisible();
+    });
+
+    await test.step('the menu carries the overflowed controls', async () => {
+      await chevron.click();
+      await expect(page.getByTestId('overflow-zoom-in')).toBeVisible();
+
+      await page.getByTestId('overflow-zoom-in').click();
+      await expect(toolbar.getByTestId('zoom-label')).not.toHaveText('100%');
+    });
+
+    await test.step('releasing the constraint restores the row', async () => {
+      await releaseToolbarWidth(page);
+      await expect(chevron).toHaveCount(0);
+      await expect(
+        toolbar.locator('[data-toolbar-group="zoom"]')
+      ).toBeVisible();
+    });
   });
 
   test('typography and effects: fonts, spacing, shadow, blend, outline', async ({
@@ -598,46 +611,6 @@ test.describe('Canvas Tab', () => {
         page.getByTestId('canvas-effects-shadow').getByRole('switch')
       ).toHaveAttribute('aria-checked', 'false');
       await page.keyboard.press('Escape');
-    });
-  });
-
-  test('toolbar overflow: groups collapse into the chevron menu', async ({
-    localPageWithProject: page,
-  }) => {
-    await createCanvasAndOpen(page);
-
-    const toolbar = page.getByTestId('canvas-toolbar');
-    const chevron = toolbar.getByTestId('toolbar-overflow-button');
-
-    await test.step('no chevron while everything fits', async () => {
-      await expect(chevron).toHaveCount(0);
-    });
-
-    await test.step('narrowing pushes the zoom group into the menu', async () => {
-      await constrainToolbarWidth(page, 420);
-      await expect(chevron).toBeVisible();
-
-      // The zoom group leaves the row first; the tools stay.
-      await expect(toolbar.locator('[data-toolbar-group="zoom"]')).toBeHidden();
-      await expect(
-        toolbar.locator('[data-toolbar-group="navigation"]')
-      ).toBeVisible();
-    });
-
-    await test.step('the menu carries the overflowed controls', async () => {
-      await chevron.click();
-      await expect(page.getByTestId('overflow-zoom-in')).toBeVisible();
-
-      await page.getByTestId('overflow-zoom-in').click();
-      await expect(toolbar.getByTestId('zoom-label')).not.toHaveText('100%');
-    });
-
-    await test.step('releasing the constraint restores the row', async () => {
-      await releaseToolbarWidth(page);
-      await expect(chevron).toHaveCount(0);
-      await expect(
-        toolbar.locator('[data-toolbar-group="zoom"]')
-      ).toBeVisible();
     });
   });
 
@@ -879,11 +852,11 @@ test.describe('Canvas Tab', () => {
     await test.step('toggle a frame border off and on', async () => {
       const row = frameItems.first();
       const eye = row.getByTestId('frame-visibility');
-      await expect(eye.locator('mat-icon')).toContainText('visibility');
+      await expect(eye.locator('mat-icon')).toHaveText('visibility');
       await eye.click();
       await expect(eye.locator('mat-icon')).toContainText('visibility_off');
       await eye.click();
-      await expect(eye.locator('mat-icon')).toContainText('visibility');
+      await expect(eye.locator('mat-icon')).toHaveText('visibility');
     });
 
     await test.step('export a frame as PNG downloads a file', async () => {

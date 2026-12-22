@@ -78,10 +78,6 @@ describe('ActivityFeedService', () => {
     httpController.verify();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('getProjectActivity', () => {
     it('GETs the project activity endpoint with no params by default', async () => {
       const promise = firstValueFrom(

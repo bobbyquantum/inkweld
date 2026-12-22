@@ -8,7 +8,7 @@
  * - Keyboard navigation works (up/down arrows, Enter, Escape)
  * - Right-click context menu (navigate / edit / delete)
  *
- * Consolidated from 9 individual tests into 3 grouped tests using
+ * Consolidated from 9 individual tests into 2 grouped tests using
  * `test.step()`. A `beforeEach` performs the expensive local-mode
  * bootstrap + project creation + README open exactly once per test.
  */
@@ -149,17 +149,16 @@ test.describe('Element Reference (@mentions)', () => {
     });
 
     await test.step('arrow keys move selection between results', async () => {
-      // Popup is still open from the previous step with no filter,
-      // so we likely have multiple unfiltered results to navigate.
+      // Popup is still open from the previous step with no filter, so the
+      // demo project's elements are listed.
       const results = page.locator('[data-testid="element-ref-result-item"]');
-      const count = await results.count();
-      if (count > 1) {
-        await page.keyboard.press('ArrowDown');
-        await expect(results.nth(1)).toHaveClass(/selected/);
+      await expect(results.nth(1)).toBeVisible();
 
-        await page.keyboard.press('ArrowUp');
-        await expect(results.first()).toHaveClass(/selected/);
-      }
+      await page.keyboard.press('ArrowDown');
+      await expect(results.nth(1)).toHaveClass(/selected/);
+
+      await page.keyboard.press('ArrowUp');
+      await expect(results.first()).toHaveClass(/selected/);
     });
 
     await test.step('typed text after @ filters via the search input', async () => {
@@ -181,26 +180,7 @@ test.describe('Element Reference (@mentions)', () => {
     });
   });
 
-  test('insert reference: click result inserts properly-styled element-ref', async ({
-    page,
-  }) => {
-    await test.step('typing surrounding text + clicking result inserts a reference', async () => {
-      const editor = page.locator('.ProseMirror').first();
-      await editor.pressSequentially('Meeting with ', { delay: 20 });
-      await insertFirstElementRef(page);
-    });
-
-    await test.step('inserted element-ref has data attribute and aria-label', async () => {
-      const elementRef = page.getByTestId('element-ref').first();
-      await expect(elementRef).toHaveAttribute('data-element-ref', 'true');
-
-      const ariaLabel = await elementRef.getAttribute('aria-label');
-      expect(ariaLabel).toBeTruthy();
-      expect(ariaLabel!.length).toBeGreaterThan(0);
-    });
-  });
-
-  test('context menu: right-click shows menu, edit changes text, delete removes ref', async ({
+  test('insert a reference; right-click shows menu, edit changes text, delete removes ref', async ({
     page,
   }) => {
     const contextMenu = page.locator(
@@ -208,8 +188,12 @@ test.describe('Element Reference (@mentions)', () => {
     );
 
     // Insert two refs so we can verify "delete" removes only one of them.
-    const firstRef = await insertFirstElementRef(page);
     const editor = page.locator('.ProseMirror').first();
+    await editor.pressSequentially('Meeting with ', { delay: 20 });
+    const firstRef = await insertFirstElementRef(page);
+    await expect(firstRef).toHaveAttribute('data-element-ref', 'true');
+    await expect(firstRef).toHaveAttribute('aria-label', /.+/);
+
     await editor.click();
     await page.keyboard.press('End');
     await page.keyboard.type(' and ');

@@ -84,10 +84,6 @@ describe('PublishPreviewComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should show empty state initially', () => {
     const el: HTMLElement = fixture.nativeElement;
     expect(
@@ -143,16 +139,6 @@ describe('PublishPreviewComponent', () => {
     expect(component['error']()).toBe('Typst compilation failed');
     expect(component['hasPreview']()).toBe(false);
     expect(component['svgContent']()).toBeNull();
-  });
-
-  it('should show outdated banner when outdated', async () => {
-    component.outdated = true;
-    await component.generatePreview();
-    fixture.detectChanges();
-    const banner = (fixture.nativeElement as HTMLElement).querySelector(
-      '[data-testid="preview-outdated-banner"]'
-    );
-    expect(banner).toBeTruthy();
   });
 
   it('should show device presets for HTML format', async () => {
@@ -215,19 +201,6 @@ describe('PublishPreviewComponent', () => {
         '[data-testid="preview-stats"]'
       );
       expect(stats?.textContent).toContain((1234).toLocaleString());
-    });
-
-    it('should show page count for PDF previews', async () => {
-      component.plan = { ...mockPlan, format: PublishFormat.PDF_SIMPLE };
-      (mockPdfGenerator.renderSvgPreview as Mock).mockResolvedValue(
-        '<svg></svg><svg></svg><svg></svg>'
-      );
-      await component.generatePreview();
-      fixture.detectChanges();
-      const stats = (fixture.nativeElement as HTMLElement).querySelector(
-        '[data-testid="preview-stats"]'
-      );
-      expect(stats?.textContent).toContain('3');
     });
 
     it('should count typst page groups and say "1 page" for one', async () => {

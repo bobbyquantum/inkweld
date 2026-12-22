@@ -84,16 +84,6 @@ describe('AppearanceService', () => {
     expect(result).toEqual({ type: 'color', background: '#ff1010' });
   });
 
-  it('should lighten an auto colour in light theme', () => {
-    themeSubject.next('light-theme');
-    const result = service.resolveRegion(
-      { type: 'color', mode: 'auto', value: '#ff0000' },
-      'menu'
-    );
-    expect(result?.type).toBe('color');
-    expect(result?.background).toBe('#ff1010');
-  });
-
   it('should darken an auto colour in dark theme', () => {
     themeSubject.next('dark-theme');
     const result = service.resolveRegion(

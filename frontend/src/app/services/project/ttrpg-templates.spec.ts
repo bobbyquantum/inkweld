@@ -191,13 +191,6 @@ describe('Tabletop RPG templates', () => {
       }
     });
 
-    it('references every image its documents use', () => {
-      const text = JSON.stringify(demoDocuments);
-      for (const match of text.matchAll(/media:(img-[a-z0-9-]+)/g)) {
-        expect(mediaIds).toContain(match[1]);
-      }
-    });
-
     it('ships every media file it refers to, anywhere in the template', () => {
       // A missing file makes a Browser profile ask a server for it.
       const referenced = referencedMediaIds(

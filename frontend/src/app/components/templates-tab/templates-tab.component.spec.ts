@@ -131,10 +131,6 @@ describe('TemplatesTabComponent', () => {
     vi.clearAllMocks();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('loadTemplates', () => {
     it('should load templates successfully', () => {
       mockProjectState.project.set(mockProject);

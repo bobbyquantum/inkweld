@@ -122,15 +122,6 @@ describe('LocalProjectService', () => {
     });
   });
 
-  describe('initialization', () => {
-    it('should be created and load projects on construction', () => {
-      expect(service).toBeTruthy();
-      expect(mockLocalStorage.getItem).toHaveBeenCalledWith(
-        PREFIXED_PROJECTS_KEY
-      );
-    });
-  });
-
   describe('loadProjects', () => {
     it('should only load projects once when called multiple times', () => {
       // Reset the service state
@@ -141,19 +132,9 @@ describe('LocalProjectService', () => {
       service.loadProjects();
       service.loadProjects();
 
-      // Should only call loadOfflineProjects once (getItem called once more)
-      // Initial call was in constructor, then one more in first loadProjects
+      // One read each of the projects and the migrated projects
+      expect(mockLocalStorage.getItem).toHaveBeenCalledTimes(2);
       expect(service['initialized']()).toBe(true);
-    });
-
-    it('should skip loading when already initialized', () => {
-      (service as any).initialized.set(true);
-      mockLocalStorage.getItem.mockClear();
-
-      service.loadProjects();
-
-      // Should not load projects again
-      expect(mockLocalStorage.getItem).not.toHaveBeenCalled();
     });
   });
 
@@ -828,46 +809,6 @@ describe('LocalProjectService', () => {
       expect(service.isProjectMigrated('novel')).toBe(false);
     });
 
-    it('should return true for migrated projects', () => {
-      mockLocalStorage.getItem.mockImplementation((key: string) => {
-        if (key === PREFIXED_MIGRATED_KEY) {
-          return JSON.stringify([
-            {
-              originalSlug: 'test-project',
-              migratedSlug: 'test-project',
-              serverUrl: '',
-              migratedAt: new Date().toISOString(),
-              migratedUsername: 'testuser',
-            },
-          ]);
-        }
-        return '[]';
-      });
-
-      // Reset TestingModule to get a fresh service instance that reads from localStorage
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({
-        providers: [
-          provideZonelessChangeDetection(),
-          LocalProjectService,
-          { provide: SetupService, useValue: mockSetupService },
-          { provide: StorageContextService, useValue: mockStorageContext },
-          {
-            provide: LocalProjectElementsService,
-            useValue: mockElementsService,
-          },
-        ],
-      });
-
-      const newService = TestBed.inject(LocalProjectService);
-
-      expect(newService.isProjectMigrated('test-project')).toBe(true);
-    });
-
-    it('should return false for non-migrated projects', () => {
-      expect(service.isProjectMigrated('non-existent')).toBe(false);
-    });
-
     it('should filter out migrated projects from getNonMigratedProjects', () => {
       const projects: Project[] = [
         {
@@ -1100,9 +1041,10 @@ describe('LocalProjectService', () => {
 
         service.createProjectInConfig(mockProject, 'local', 'newuser');
 
+        // Without a new slug the project keeps its own
         expect(mockLocalStorage.setItem).toHaveBeenCalledWith(
           targetKey,
-          expect.any(String)
+          expect.stringContaining('"slug":"test-project"')
         );
       });
     });

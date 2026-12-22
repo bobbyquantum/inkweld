@@ -42,6 +42,10 @@ describe('ProjectActivationService', () => {
       (name: string) => `srv:test:${name}`
     );
 
+    createService();
+  });
+
+  function createService(): void {
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
       providers: [
@@ -56,7 +60,7 @@ describe('ProjectActivationService', () => {
 
     storageService = TestBed.inject(StorageService);
     service = TestBed.inject(ProjectActivationService);
-  });
+  }
 
   afterEach(() => {
     storageService.closeAll();
@@ -78,12 +82,6 @@ describe('ProjectActivationService', () => {
       expect(service.isActivated(TEST_PROJECT_KEY)).toBe(false);
     });
 
-    it('should activate a project', async () => {
-      await service.initialize();
-      await service.activate(TEST_PROJECT_KEY);
-      expect(service.isActivated(TEST_PROJECT_KEY)).toBe(true);
-    });
-
     it('should deactivate a project', async () => {
       await service.initialize();
       await service.activate(TEST_PROJECT_KEY);
@@ -98,7 +96,13 @@ describe('ProjectActivationService', () => {
       await service.activate(TEST_PROJECT_KEY);
       await service.activate('bob/other');
 
-      // In-memory set retains activations from activate() calls
+      // A new session starts from what was stored
+      storageService.closeAll();
+      TestBed.resetTestingModule();
+      createService();
+      expect(service.isActivated(TEST_PROJECT_KEY)).toBe(false);
+      await service.initialize();
+
       expect(service.isActivated(TEST_PROJECT_KEY)).toBe(true);
       expect(service.isActivated('bob/other')).toBe(true);
     });

@@ -36,10 +36,6 @@ describe('AppearanceEditorComponent', () => {
     vi.unstubAllGlobals();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should emit an updated appearance when a region is enabled', () => {
     fixture.detectChanges();
     const emit = vi.fn();
@@ -152,7 +148,9 @@ describe('AppearanceEditorComponent', () => {
     fixture.detectChanges();
     const picked = vi.fn();
     component.imagePicker.subscribe(picked);
-    component.imagePicker.emit({ region: 'content', slot: 'value' });
+    fixture.nativeElement
+      .querySelector('[data-testid="appearance-content-image-value"] button')
+      .click();
     expect(picked).toHaveBeenCalledWith({ region: 'content', slot: 'value' });
   });
 });

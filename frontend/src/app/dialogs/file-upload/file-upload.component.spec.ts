@@ -29,14 +29,6 @@ describe('FileUploadComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should have no selected file initially', () => {
-    expect(component.selectedFile).toBeNull();
-  });
-
   describe('drag and drop', () => {
     it('should prevent default on dragover', () => {
       const event = {

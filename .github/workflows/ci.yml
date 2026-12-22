@@ -234,9 +234,9 @@ jobs:
   # via --include. Unsharded this used to be the longest job in the workflow
   # (~18m), so it ran as 2 shards. Since setup-vitest.ts lets pending timers
   # run between tests (destroyed component trees were retained, ~15 MB per
-  # test), the 2 shards' test steps took ~3m and ~4m, so one runner (~7-8m
-  # including setup) stays well inside the e2e jobs and frees a runner. Raise
-  # shardTotal again if this job becomes the critical path. Each shard emits an
+  # test), one runner with three workers is enough (vitest-base.config.ts; the
+  # heap limit below is per worker). Raise shardTotal again if this job
+  # becomes the critical path. Each shard emits an
   # lcov.info covering the whole tree, so per-shard thresholds are disabled
   # (the `shard` configuration in angular.json) and enforced on the merged
   # report in the frontend-coverage job below.
@@ -271,14 +271,7 @@ jobs:
         run: node --version && bun --version
 
       - name: Run frontend tests (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
-        run: cd frontend && NODE_OPTIONS="--max-old-space-size=8192" npm run test:shard -- ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
-
-      # Storybook stories run as Vitest browser tests (frontend/vitest.storybook.config.ts).
-      - name: Install Chromium for story tests
-        run: cd frontend && ./node_modules/.bin/playwright install --with-deps chromium
-
-      - name: Run story tests
-        run: cd frontend && npm run test:stories
+        run: cd frontend && NODE_OPTIONS="--max-old-space-size=4096" npm run test:shard -- ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
 
       - name: Upload frontend coverage shard
         if: ${{ !cancelled() }}
@@ -287,6 +280,38 @@ jobs:
           name: frontend-coverage-shard-${{ matrix.shardIndex }}
           path: frontend/coverage/inkweld-frontend/lcov.info
           retention-days: 1
+
+  # ===========================================
+  # Storybook stories, run as Vitest browser tests
+  # (frontend/vitest.storybook.config.ts)
+  # ===========================================
+  test-stories:
+    name: Story Tests (Frontend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Chromium
+        run: cd frontend && ./node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Run story tests
+        run: cd frontend && npm run test:stories
 
   # ===========================================
   # Frontend Coverage - merge shards + enforce thresholds
@@ -881,6 +906,7 @@ jobs:
         lint,
         typecheck,
         test-frontend,
+        test-stories,
         frontend-coverage,
         test-backend,
         test-packages,

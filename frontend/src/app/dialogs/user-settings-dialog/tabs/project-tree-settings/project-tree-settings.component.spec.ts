@@ -62,10 +62,6 @@ describe('ProjectTreeSettingsComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('confirmElementMoves', () => {
     it('should default to true (prompt before moving) when not set', () => {
       expect(component.confirmElementMoves).toBe(true);

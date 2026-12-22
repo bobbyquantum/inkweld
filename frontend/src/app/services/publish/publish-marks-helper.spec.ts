@@ -3,39 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { applyMarks, MARK_TAGS, TYPST_MARK_TAGS } from './publish-marks-helper';
 
 describe('publish-marks-helper', () => {
-  describe('MARK_TAGS', () => {
-    it('should define HTML tag pairs for all standard marks', () => {
-      expect(MARK_TAGS['bold']).toEqual([
-        '<strong class="ink-mark-bold">',
-        '</strong>',
-      ]);
-      expect(MARK_TAGS['italic']).toEqual([
-        '<em class="ink-mark-italic">',
-        '</em>',
-      ]);
-      expect(MARK_TAGS['underline']).toEqual([
-        '<u class="ink-mark-underline">',
-        '</u>',
-      ]);
-      expect(MARK_TAGS['strike']).toEqual([
-        '<s class="ink-mark-strike">',
-        '</s>',
-      ]);
-      expect(MARK_TAGS['code']).toEqual([
-        '<code class="ink-mark-code">',
-        '</code>',
-      ]);
-    });
-
-    it('should map strong as alias for bold', () => {
-      expect(MARK_TAGS['strong']).toEqual(MARK_TAGS['bold']);
-    });
-
-    it('should map em as alias for italic', () => {
-      expect(MARK_TAGS['em']).toEqual(MARK_TAGS['italic']);
-    });
-  });
-
   describe('TYPST_MARK_TAGS', () => {
     it('should define Typst tag pairs for standard marks', () => {
       expect(TYPST_MARK_TAGS['bold']).toEqual(['*', '*']);

@@ -41,10 +41,6 @@ describe('CloudSyncStateService', () => {
     service = TestBed.inject(CloudSyncStateService);
   });
 
-  it('returns null for unknown paths', async () => {
-    expect(await service.get('/projects/b/n/elements.yjs')).toBeNull();
-  });
-
   it('stores, updates and deletes records', async () => {
     await service.set(record('/projects/b/n/elements.yjs'));
     expect(await service.get('/projects/b/n/elements.yjs')).toEqual(

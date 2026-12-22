@@ -12,6 +12,7 @@ import { StorageContextService } from '@services/core/storage-context.service';
 import { BehaviorSubject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { overrideComponentOnce } from '../../../testing/override-component-once';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { AccountSettingsComponent } from './tabs/account-settings/account-settings.component';
 import { AppearanceSettingsComponent } from './tabs/appearance-settings/appearance-settings.component';
@@ -79,6 +80,29 @@ const PANEL_SELECTORS = [
 ];
 
 describe('UserSettingsDialogComponent', () => {
+  overrideComponentOnce(UserSettingsDialogComponent, {
+    remove: {
+      imports: [
+        AccountSettingsComponent,
+        GeneralSettingsComponent,
+        AppearanceSettingsComponent,
+        AuthorizedAppsComponent,
+        ProjectTreeSettingsComponent,
+        ProjectSettingsComponent,
+      ],
+    },
+    add: {
+      imports: [
+        MockAccountSettingsComponent,
+        MockGeneralSettingsComponent,
+        MockAppearanceSettingsComponent,
+        MockAuthorizedAppsComponent,
+        MockProjectTreeSettingsComponent,
+        MockProjectSettingsComponent,
+      ],
+    },
+  });
+
   let component: UserSettingsDialogComponent;
   let fixture: ComponentFixture<UserSettingsDialogComponent>;
   let breakpoint$: BehaviorSubject<{ matches: boolean }>;
@@ -113,30 +137,7 @@ describe('UserSettingsDialogComponent', () => {
         },
         ...(data ? [{ provide: MAT_DIALOG_DATA, useValue: data }] : []),
       ],
-    })
-      .overrideComponent(UserSettingsDialogComponent, {
-        remove: {
-          imports: [
-            AccountSettingsComponent,
-            GeneralSettingsComponent,
-            AppearanceSettingsComponent,
-            AuthorizedAppsComponent,
-            ProjectTreeSettingsComponent,
-            ProjectSettingsComponent,
-          ],
-        },
-        add: {
-          imports: [
-            MockAccountSettingsComponent,
-            MockGeneralSettingsComponent,
-            MockAppearanceSettingsComponent,
-            MockAuthorizedAppsComponent,
-            MockProjectTreeSettingsComponent,
-            MockProjectSettingsComponent,
-          ],
-        },
-      })
-      .compileComponents();
+    }).compileComponents();
 
     fixture = TestBed.createComponent(UserSettingsDialogComponent);
     component = fixture.componentInstance;
@@ -145,10 +146,6 @@ describe('UserSettingsDialogComponent', () => {
   }
 
   beforeEach(() => createDialog());
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
 
   it('should initialize with account category selected', () => {
     expect(component.selectedCategory).toBe('account');
@@ -172,10 +169,6 @@ describe('UserSettingsDialogComponent', () => {
     component.selectCategory('account');
     expect(component.getEnterAnimationClass()).toBe('slide-from-top');
     expect(component.getLeaveAnimationClass()).toBe('slide-to-bottom');
-  });
-
-  it('should render a nav tab for every panel', () => {
-    expect(tabs()).toHaveLength(PANEL_SELECTORS.length);
   });
 
   it('should switch panels when a nav tab is clicked', async () => {

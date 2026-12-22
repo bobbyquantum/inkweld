@@ -17,20 +17,7 @@ import {
   createDefaultToolSettings,
 } from '@models/canvas.model';
 import { CanvasService } from '@services/canvas/canvas.service';
-import { CanvasClipboardService } from '@services/canvas/canvas-clipboard.service';
-import { CanvasColorService } from '@services/canvas/canvas-color.service';
-import { CanvasContextMenuService } from '@services/canvas/canvas-context-menu.service';
-import { CanvasDrawingService } from '@services/canvas/canvas-drawing.service';
-import { CanvasEffectsService } from '@services/canvas/canvas-effects.service';
-import { CanvasExportService } from '@services/canvas/canvas-export.service';
-import { CanvasKeyboardService } from '@services/canvas/canvas-keyboard.service';
-import { CanvasLayerService } from '@services/canvas/canvas-layer.service';
-import { CanvasLayerActionsService } from '@services/canvas/canvas-layer-actions.service';
-import { CanvasPlacementService } from '@services/canvas/canvas-placement.service';
 import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
-import { CanvasSelectionService } from '@services/canvas/canvas-selection.service';
-import { CanvasStageEventsService } from '@services/canvas/canvas-stage-events.service';
-import { CanvasZoomService } from '@services/canvas/canvas-zoom.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { LoggerService } from '@services/core/logger.service';
 import { TutorialService } from '@services/core/tutorial.service';
@@ -351,27 +338,8 @@ describe('CanvasTabComponent', () => {
       ],
     })
       // CanvasService is a component-level provider; override it
-      .overrideComponent(CanvasTabComponent, {
-        set: {
-          providers: [
-            { provide: CanvasService, useValue: mockCanvasService },
-            { provide: CanvasRendererService, useValue: mockCanvasRenderer },
-            CanvasLayerService,
-            CanvasLayerActionsService,
-            CanvasZoomService,
-            CanvasColorService,
-            CanvasEffectsService,
-            CanvasClipboardService,
-            CanvasContextMenuService,
-            CanvasKeyboardService,
-            CanvasDrawingService,
-            CanvasExportService,
-            CanvasPlacementService,
-            CanvasSelectionService,
-            CanvasStageEventsService,
-          ],
-        },
-      })
+      .overrideProvider(CanvasService, { useValue: mockCanvasService })
+      .overrideProvider(CanvasRendererService, { useValue: mockCanvasRenderer })
       .compileComponents();
 
     fixture = TestBed.createComponent(CanvasTabComponent);

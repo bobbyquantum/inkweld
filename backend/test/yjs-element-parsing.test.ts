@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { coerceToString } from '../src/services/yjs.service';
+import { coerceToString, yjsService } from '../src/services/yjs.service';
 
 /**
  * Tests for the element field coercion helpers used in yjs.service.ts.
@@ -8,17 +8,13 @@ import { coerceToString } from '../src/services/yjs.service';
  * '[object Object]' pitfall by using JSON.stringify for object values.
  */
 
-function coerceNullableString(value: unknown): string | null {
-  if (value == null) return null;
-  const str = coerceToString(value);
-  return str.trim() === '' ? null : str;
+interface Coercion {
+  coerceNullableString(value: unknown): string | null;
+  coerceOptionalString(value: unknown): string | undefined;
 }
-
-function coerceOptionalString(value: unknown): string | undefined {
-  if (value == null) return undefined;
-  const str = coerceToString(value);
-  return str.trim() === '' ? undefined : str;
-}
+const service = yjsService as unknown as Coercion;
+const coerceNullableString = (value: unknown) => service.coerceNullableString(value);
+const coerceOptionalString = (value: unknown) => service.coerceOptionalString(value);
 
 describe('coerceToString', () => {
   it('returns string values as-is', () => {

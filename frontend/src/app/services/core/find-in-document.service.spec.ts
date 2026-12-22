@@ -53,25 +53,6 @@ describe('FindInDocumentService', () => {
     service = TestBed.inject(FindInDocumentService);
   });
 
-  describe('initial state', () => {
-    it('should start closed', () => {
-      expect(service.isOpen()).toBe(false);
-    });
-
-    it('should have empty query', () => {
-      expect(service.query()).toBe('');
-    });
-
-    it('should have case sensitivity disabled', () => {
-      expect(service.caseSensitive()).toBe(false);
-    });
-
-    it('should have zero matches', () => {
-      expect(service.matchCount()).toBe(0);
-      expect(service.currentMatchNumber()).toBe(0);
-    });
-  });
-
   describe('open/close', () => {
     it('should open the find bar', () => {
       // Create a mock editor with view
@@ -95,6 +76,7 @@ describe('FindInDocumentService', () => {
       service.setEditor(mockEditor);
 
       service.open();
+      service.search('test');
       service.close();
 
       expect(service.isOpen()).toBe(false);
@@ -195,16 +177,6 @@ describe('FindInDocumentService', () => {
   });
 
   describe('replace mode', () => {
-    it('should toggle replace mode on', () => {
-      expect(service.isReplaceMode()).toBe(false);
-      service.toggleReplaceMode();
-      expect(service.isReplaceMode()).toBe(true);
-      expect(mockLogger.debug).toHaveBeenCalledWith(
-        'FindInDocumentService',
-        'Replace mode enabled'
-      );
-    });
-
     it('should toggle replace mode off', () => {
       service.toggleReplaceMode(); // on
       service.toggleReplaceMode(); // off
@@ -213,11 +185,6 @@ describe('FindInDocumentService', () => {
         'FindInDocumentService',
         'Replace mode disabled'
       );
-    });
-
-    it('should set replacement text', () => {
-      service.setReplacementText('replacement');
-      expect(service.replacementText()).toBe('replacement');
     });
 
     it('should reset replace mode on close', () => {

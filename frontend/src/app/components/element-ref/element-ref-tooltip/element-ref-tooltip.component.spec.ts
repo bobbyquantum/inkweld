@@ -114,28 +114,9 @@ describe('ElementRefTooltipComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('visibility', () => {
     it('should be hidden when no tooltip data', () => {
       expect(component.isVisible()).toBe(false);
-    });
-
-    it('should be visible when tooltip data is set', () => {
-      const tooltipData: ElementRefTooltipData = {
-        elementId: 'test-id',
-        elementType: ElementType.Item,
-        displayText: 'Chapter 1',
-        originalName: 'Chapter 1',
-        position: { x: 100, y: 200 },
-      };
-
-      component.tooltipData = tooltipData;
-      fixture.detectChanges();
-
-      expect(component.isVisible()).toBe(true);
     });
 
     it('should hide when tooltip data is set to null', () => {
@@ -200,10 +181,6 @@ describe('ElementRefTooltipComponent', () => {
 
     it('should show correct icon for element type', () => {
       expect(component.getTypeIcon()).toBe('category');
-    });
-
-    it('should format element type for display', () => {
-      expect(component.formatElementType()).toBe('Worldbuilding');
     });
 
     it('should show display alias when displayText differs from originalName', () => {
@@ -412,9 +389,7 @@ describe('ElementRefTooltipComponent', () => {
       component.tooltipData = tooltipData;
       fixture.detectChanges();
 
-      const position = component.tooltipPosition();
-      expect(position.x).toBeGreaterThanOrEqual(0);
-      expect(position.y).toBeGreaterThanOrEqual(0);
+      expect(component.tooltipPosition()).toEqual({ x: 100, y: 212 });
     });
 
     it('should position above when near bottom of viewport', () => {
@@ -462,7 +437,7 @@ describe('ElementRefTooltipComponent', () => {
 
       const position = component.tooltipPosition();
       // Position should be clamped to padding (12px)
-      expect(position.x).toBeGreaterThanOrEqual(0);
+      expect(position.x).toBe(12);
     });
 
     it('should clamp y position to minimum padding when too far up', () => {
@@ -479,7 +454,7 @@ describe('ElementRefTooltipComponent', () => {
 
       const position = component.tooltipPosition();
       // Position should be clamped to padding (12px)
-      expect(position.y).toBeGreaterThanOrEqual(0);
+      expect(position.y).toBe(12);
     });
 
     it('should clamp x position when too far right', () => {
@@ -496,7 +471,7 @@ describe('ElementRefTooltipComponent', () => {
 
       const position = component.tooltipPosition();
       // Position should be clamped within viewport
-      expect(position.x).toBeLessThanOrEqual(window.innerWidth);
+      expect(position.x).toBe(window.innerWidth - 340 - 12);
     });
 
     it('should clamp y position when too far down', () => {
@@ -628,35 +603,6 @@ describe('ElementRefTooltipComponent', () => {
         fixture.debugElement.nativeElement.querySelector('.preview-meta');
       expect(metaElement).toBeTruthy();
       expect(metaElement.textContent).toContain('1500 words');
-    });
-
-    it('should display all preview content fields', () => {
-      const tooltipData: ElementRefTooltipData = {
-        elementId: 'test-id',
-        elementType: ElementType.Item,
-        displayText: 'Test',
-        originalName: 'Test',
-        position: { x: 100, y: 200 },
-      };
-
-      component.tooltipData = tooltipData;
-      component.previewContent.set({
-        path: 'Act 1 / Chapter 1',
-        excerpt: 'Opening scene...',
-        wordCount: 2500,
-      });
-      fixture.detectChanges();
-
-      const pathElement =
-        fixture.debugElement.nativeElement.querySelector('.preview-path');
-      const excerptElement =
-        fixture.debugElement.nativeElement.querySelector('.preview-excerpt');
-      const metaElement =
-        fixture.debugElement.nativeElement.querySelector('.preview-meta');
-
-      expect(pathElement).toBeTruthy();
-      expect(excerptElement).toBeTruthy();
-      expect(metaElement).toBeTruthy();
     });
   });
 
@@ -858,23 +804,6 @@ describe('ElementRefTooltipComponent', () => {
       expect(component.resolvedImageUrl()).toBe('blob:cached');
     });
 
-    it('should download and cache a missing media:// reference', async () => {
-      mockLocalStorage.getMediaUrl
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce('blob:fresh');
-      const generation = ++component['previewGeneration'];
-
-      await component['resolveImageUrl'](
-        'media://img-2.png',
-        'u',
-        'p',
-        generation
-      );
-
-      expect(component.resolvedImageUrl()).toBe('blob:fresh');
-      expect(mockLocalStorage.saveMedia).toHaveBeenCalled();
-    });
-
     it('should never download media outside a server profile', async () => {
       serverMode = false;
       const generation = ++component['previewGeneration'];
@@ -907,6 +836,7 @@ describe('ElementRefTooltipComponent', () => {
         'https://api/api/v1/media/alice/novel/Map%20of%20the%20North.png',
         { responseType: 'blob' }
       );
+      expect(mockLocalStorage.saveMedia).toHaveBeenCalled();
       expect(component.resolvedImageUrl()).toBe('blob:fresh');
     });
 

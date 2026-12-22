@@ -50,10 +50,6 @@ describe('ProjectCardComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should display project cover', () => {
     const coverElement =
       fixture.nativeElement.querySelector('app-project-cover');
@@ -180,25 +176,6 @@ describe('ProjectCardComponent', () => {
   });
 
   describe('long-press detection', () => {
-    it('should attach pointer event listeners on AfterViewInit', () => {
-      // Destroy and recreate to test AfterViewInit
-      const newFixture = TestBed.createComponent(ProjectCardComponent);
-      const newEl = newFixture.nativeElement as HTMLElement;
-      const addSpy = vi.spyOn(newEl, 'addEventListener');
-      newFixture.componentInstance.project = mockProject;
-      newFixture.detectChanges();
-
-      expect(addSpy).toHaveBeenCalledWith('pointerdown', expect.any(Function));
-      expect(addSpy).toHaveBeenCalledWith('pointerup', expect.any(Function));
-      expect(addSpy).toHaveBeenCalledWith('pointermove', expect.any(Function));
-      expect(addSpy).toHaveBeenCalledWith(
-        'pointercancel',
-        expect.any(Function)
-      );
-
-      newFixture.destroy();
-    });
-
     it('should emit longPress after holding for 500ms', () => {
       vi.useFakeTimers();
       const longPressSpy = vi.spyOn(component.longPress, 'emit');
@@ -380,17 +357,6 @@ describe('ProjectCardComponent', () => {
   });
 
   describe('deactivated state', () => {
-    it('should default isActivated to true', () => {
-      expect(component.isActivated).toBe(true);
-    });
-
-    it('should accept isActivated input as false', () => {
-      fixture.componentRef.setInput('isActivated', false);
-      fixture.detectChanges();
-
-      expect(component.isActivated).toBe(false);
-    });
-
     it('should show download hint when deactivated', () => {
       fixture.componentRef.setInput('isActivated', false);
       fixture.detectChanges();
@@ -409,14 +375,6 @@ describe('ProjectCardComponent', () => {
         '[data-testid="download-hint"]'
       );
       expect(hint).toBeNull();
-    });
-
-    it('should render a kebab menu trigger', () => {
-      fixture.detectChanges();
-      const kebab = fixture.nativeElement.querySelector(
-        '[data-testid="project-card-kebab"]'
-      );
-      expect(kebab).toBeTruthy();
     });
   });
 
@@ -533,14 +491,6 @@ describe('ProjectCardComponent', () => {
       expect(
         fixture.nativeElement.querySelector('[data-testid="pinned-badge"]')
       ).toBeNull();
-    });
-
-    it('should show the pinned badge when pinned', () => {
-      fixture.componentRef.setInput('isPinned', true);
-      fixture.detectChanges();
-      expect(
-        fixture.nativeElement.querySelector('[data-testid="pinned-badge"]')
-      ).toBeTruthy();
     });
 
     it('should show both badges for a pinned shared project', () => {

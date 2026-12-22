@@ -82,10 +82,6 @@ describe('AdminAppearanceComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('creates', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('loads the appearance config on init', async () => {
     fixture.detectChanges();
     flushConfig({

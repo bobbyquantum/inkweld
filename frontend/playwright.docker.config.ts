@@ -35,6 +35,9 @@ export default (async () => {
     // Reuse the online tests - Docker serves both frontend and API on the allocated port
     testDir: './e2e/online',
 
+    /* Needs the mock LLM, which only the online suite starts */
+    testIgnore: '**/auto-review.spec.ts',
+
     /* Fail the build on CI if you accidentally left test.only in the source code. */
     forbidOnly: !!process.env['CI'],
 
@@ -80,6 +83,12 @@ export default (async () => {
 
       /* Video on failure */
       video: 'retain-on-failure',
+
+      /* A production build registers the service worker, which then downloads the
+         whole app into its cache for every new context: about 4 s in which the
+         page's own requests wait. Specs that take the server down need it and
+         turn it back on. */
+      serviceWorkers: 'block',
 
       /* Ensure each test gets a fresh browser context */
       contextOptions: {

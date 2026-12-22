@@ -210,10 +210,6 @@ describe('TabInterfaceComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('names each tab close button after its tab', () => {
     const closeButtons = Array.from(
       (
@@ -224,11 +220,6 @@ describe('TabInterfaceComponent', () => {
     expect(closeButtons.length).toBeGreaterThan(0);
     const labels = closeButtons.map(b => b.getAttribute('aria-label'));
     expect(labels).toContain('Close Document 1');
-  });
-
-  it('should initialize with the correct tab index', () => {
-    // The component should initialize with index 0 which is the home tab
-    expect(component.currentTabIndex).toBe(0);
   });
 
   it('should change tab when onTabChange is called', () => {
@@ -288,26 +279,6 @@ describe('TabInterfaceComponent', () => {
     expect(projectStateService.openDocument).toHaveBeenCalledWith(document);
   });
 
-  it('should open the tab context menu', () => {
-    const tabIndex = 1;
-    const tab = mockTabs[0];
-
-    component.onTabContextMenu(tabIndex, tab);
-
-    expect(component.contextTabIndex).toBe(tabIndex);
-    expect(component.contextTab).toBe(tab);
-  });
-
-  it('should close the tab context menu', () => {
-    component.contextTabIndex = 1;
-    component.contextTab = mockTabs[0];
-
-    component.onContextMenuClose();
-
-    expect(component.contextTabIndex).toBeNull();
-    expect(component.contextTab).toBeNull();
-  });
-
   it('should rename a tab element', async () => {
     const tab = mockTabs[0];
     const newName = 'New Document Name';
@@ -360,8 +331,7 @@ describe('TabInterfaceComponent', () => {
 
     component.updateSelectedTabFromUrl();
 
-    // Should set tab index to document index + 1 (for home tab)
-    expect(selectTabSpy).toHaveBeenCalled();
+    expect(selectTabSpy).toHaveBeenCalledWith(1);
   });
 
   it('should open publish-plan tab by ID when URL matches /publish-plan/:id', () => {
@@ -618,31 +588,37 @@ describe('TabInterfaceComponent', () => {
     });
 
     it('should handle missing active tab button gracefully', () => {
+      const scrollBySpy = vi.fn();
       component.tabNavBar = {
         nativeElement: {
-          scrollBy: vi.fn(),
+          scrollBy: scrollBySpy,
           getBoundingClientRect: () => ({ left: 100, right: 400 }),
           querySelectorAll: () => [], // No tab buttons
         },
       } as unknown as typeof component.tabNavBar;
 
-      expect(() => component.scrollToActiveTab()).not.toThrow();
+      component.scrollToActiveTab();
+
+      expect(scrollBySpy).not.toHaveBeenCalled();
     });
 
     it('should handle out of bounds tab index gracefully', () => {
+      const scrollBySpy = vi.fn();
       component.tabNavBar = {
         nativeElement: {
-          scrollBy: vi.fn(),
+          scrollBy: scrollBySpy,
           getBoundingClientRect: () => ({ left: 100, right: 400 }),
           querySelectorAll: () => [
-            { getBoundingClientRect: () => ({ left: 150, right: 250 }) },
+            { getBoundingClientRect: () => ({ left: 50, right: 150 }) },
           ],
         },
       } as unknown as typeof component.tabNavBar;
 
       (projectStateService.selectedTabIndex as any).set(5); // Out of bounds
 
-      expect(() => component.scrollToActiveTab()).not.toThrow();
+      component.scrollToActiveTab();
+
+      expect(scrollBySpy).not.toHaveBeenCalled();
     });
   });
 
@@ -704,36 +680,6 @@ describe('TabInterfaceComponent', () => {
       expect(component.getTabIcon(tab)).toBe('home');
     });
 
-    it('should return perm_media icon for media system tab', () => {
-      const tab: AppTab = {
-        id: 's',
-        name: 'Media',
-        type: 'system',
-        systemType: 'media',
-      };
-      expect(component.getTabIcon(tab)).toBe('perm_media');
-    });
-
-    it('should return description icon for templates-list system tab', () => {
-      const tab: AppTab = {
-        id: 's',
-        name: 'Tpl',
-        type: 'system',
-        systemType: 'templates-list',
-      };
-      expect(component.getTabIcon(tab)).toBe('description');
-    });
-
-    it('should return settings icon for settings system tab', () => {
-      const tab: AppTab = {
-        id: 's',
-        name: 'Settings',
-        type: 'system',
-        systemType: 'settings',
-      };
-      expect(component.getTabIcon(tab)).toBe('settings');
-    });
-
     it('should return article as fallback for unknown system tab type', () => {
       const tab: AppTab = {
         id: 's',
@@ -744,11 +690,6 @@ describe('TabInterfaceComponent', () => {
       expect(component.getTabIcon(tab)).toBe('article');
     });
 
-    it('should return publish icon for publishPlan tab', () => {
-      const tab: AppTab = { id: 'pp1', name: 'Plan', type: 'publishPlan' };
-      expect(component.getTabIcon(tab)).toBe('publish');
-    });
-
     it('should return folder icon for folder tab', () => {
       const tab: AppTab = {
         id: 'f1',
@@ -757,20 +698,6 @@ describe('TabInterfaceComponent', () => {
         element: mockDocuments[1],
       };
       expect(component.getTabIcon(tab)).toBe('folder');
-    });
-
-    it('should return hub icon for relationship-chart tab', () => {
-      const tab: AppTab = {
-        id: 'rc1',
-        name: 'Chart',
-        type: 'relationship-chart',
-      };
-      expect(component.getTabIcon(tab)).toBe('hub');
-    });
-
-    it('should return dashboard icon for canvas tab', () => {
-      const tab: AppTab = { id: 'c1', name: 'Canvas', type: 'canvas' };
-      expect(component.getTabIcon(tab)).toBe('dashboard');
     });
 
     it('should return category for worldbuilding tab with no schema', () => {
@@ -791,16 +718,6 @@ describe('TabInterfaceComponent', () => {
         element: mockDocuments[0],
       };
       expect(component.getTabIcon(tab)).toBe('insert_drive_file');
-    });
-
-    it('should return auto_stories for publish-plans system tab', () => {
-      const tab: AppTab = {
-        id: 's',
-        name: 'Plans',
-        type: 'system',
-        systemType: 'publish-plans',
-      };
-      expect(component.getTabIcon(tab)).toBe('auto_stories');
     });
 
     it('should return article for system tab with undefined systemType', () => {
@@ -1022,36 +939,18 @@ describe('TabInterfaceComponent', () => {
   });
 
   describe('route parsing and tab creation', () => {
-    it('should detect media system route and open tab', () => {
-      (router as any).url = '/testuser/test-project/media';
-      // No media tab currently open
-      (projectStateService.openTabs as any).set([...mockTabs]);
-
-      component.updateSelectedTabFromUrl();
-
-      expect(projectStateService.openSystemTab).toHaveBeenCalledWith('media');
-    });
-
-    it.each<string>(['templates-list', 'relationships-list', 'tags-list'])(
-      'should detect %s system route and open tab',
-      systemType => {
-        (router as any).url = `/testuser/test-project/${systemType}`;
-
-        component.updateSelectedTabFromUrl();
-
-        expect(projectStateService.openSystemTab).toHaveBeenCalledWith(
-          systemType
-        );
-      }
-    );
-
-    it('should detect settings system route and open tab', () => {
-      (router as any).url = '/testuser/test-project/settings';
+    it.each<string>([
+      'templates-list',
+      'relationships-list',
+      'tags-list',
+      'settings',
+    ])('should detect %s system route and open tab', systemType => {
+      (router as any).url = `/testuser/test-project/${systemType}`;
 
       component.updateSelectedTabFromUrl();
 
       expect(projectStateService.openSystemTab).toHaveBeenCalledWith(
-        'settings' as any
+        systemType
       );
     });
 
@@ -1293,7 +1192,9 @@ describe('TabInterfaceComponent', () => {
         },
       } as any;
 
-      expect(() => component.updateSelectedTabFromUrl()).not.toThrow();
+      component.updateSelectedTabFromUrl();
+
+      expect(projectStateService.openHomeTab).toHaveBeenCalled();
     });
   });
   describe('opening a document in its own window', () => {

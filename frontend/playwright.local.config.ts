@@ -46,6 +46,10 @@ export default (async () => {
 
     /* Retry failed tests in CI for stability */
     retries: process.env['CI'] ? 1 : 0,
+
+    /* These tests need no backend, so a 4-core runner fits one worker more
+       than Playwright's default of half the cores. */
+    workers: process.env['CI'] ? 3 : undefined,
     timeout: 60000,
     /* Reporter to use. See https://playwright.dev/docs/test-reporters */
     reporter: [['list'], ['html', { open: 'never' }]],

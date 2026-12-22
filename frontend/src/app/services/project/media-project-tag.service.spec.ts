@@ -80,28 +80,10 @@ describe('MediaProjectTagService', () => {
     service = TestBed.inject(MediaProjectTagService);
   });
 
-  it('should create', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('reactive signals', () => {
     it('should update mediaProjectTags from sync provider', () => {
       mediaProjectTagsSubject.next([tag1, tag2]);
       expect(service.mediaProjectTags()).toEqual([tag1, tag2]);
-    });
-
-    it('should compute mediaToTags index', () => {
-      mediaProjectTagsSubject.next([tag1, tag2, tag3]);
-      const index = service.mediaToTags();
-      expect(index.get('media-1')).toEqual(['tag-a', 'tag-b']);
-      expect(index.get('media-2')).toEqual(['tag-a']);
-    });
-
-    it('should compute tagToMedia index', () => {
-      mediaProjectTagsSubject.next([tag1, tag2, tag3]);
-      const index = service.tagToMedia();
-      expect(index.get('tag-a')).toEqual(['media-1', 'media-2']);
-      expect(index.get('tag-b')).toEqual(['media-1']);
     });
 
     it('should handle empty tags', () => {

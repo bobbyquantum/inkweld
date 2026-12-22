@@ -101,11 +101,6 @@ describe('ResetPasswordComponent', () => {
     fixture.detectChanges();
   }
 
-  it('should create', () => {
-    setupWithToken('valid-token');
-    expect(component).toBeTruthy();
-  });
-
   it('should show no-token error when token is missing', () => {
     setupWithToken(null);
     expect(component.noToken()).toBe(true);

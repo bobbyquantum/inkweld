@@ -300,13 +300,6 @@ describe('ActivityTabComponent', () => {
     expect(text).toContain('Someone');
   });
 
-  it('iconFor() returns a known icon name for each event type', async () => {
-    await setup({ events: [], nextBefore: null });
-    expect((component as any).iconFor('document_edit')).toBe('edit');
-    expect((component as any).iconFor('snapshot_created')).toBe('photo_camera');
-    expect((component as any).iconFor('unknown' as any)).toBe('circle');
-  });
-
   it('renders a clickable element link for events referencing a live element', async () => {
     const element = {
       id: 'e-1',

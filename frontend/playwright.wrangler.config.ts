@@ -42,6 +42,9 @@ process.env['PLAYWRIGHT_BACKEND_PORT'] = String(BACKEND_PORT);
 export default defineConfig({
   testDir: './e2e/online',
 
+  /* Needs the mock LLM, which only the online suite starts */
+  testIgnore: '**/auto-review.spec.ts',
+
   /* Global setup to initialize D1 database */
   globalSetup: require.resolve('./e2e/wrangler-setup.ts'),
 
@@ -122,6 +125,12 @@ export default defineConfig({
 
     /* Video on failure */
     video: 'retain-on-failure',
+
+    /* A production build registers the service worker, which then downloads the
+       whole app into its cache for every new context: about 4 s in which the
+       page's own requests wait. Specs that take the server down need it and
+       turn it back on. */
+    serviceWorkers: 'block',
 
     /* Ensure each test gets a fresh browser context */
     contextOptions: {

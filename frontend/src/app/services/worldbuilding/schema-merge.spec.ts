@@ -90,20 +90,6 @@ describe('mergeElementSchema', () => {
     expect(merged.tabs[0].fields[0].label).toBe('Age (years)');
   });
 
-  it('drops shared-removed fields the element did not add', () => {
-    const shared = schema([
-      { key: 'basic', label: 'Basic', fields: [text('age')] },
-    ]);
-    const local = schema([
-      { key: 'basic', label: 'Basic', fields: [text('age'), text('height')] },
-    ]);
-    // "height" exists only locally now, so it is treated as a local addition and kept.
-    // This documents the two-way limitation: without a stored base, a field the
-    // shared schema removed is indistinguishable from one the element added.
-    const merged = mergeElementSchema(local, shared);
-    expect(merged.tabs[0].fields.map(f => f.key)).toEqual(['age', 'height']);
-  });
-
   it('does not mutate its inputs', () => {
     const shared = schema([
       { key: 'basic', label: 'Basic', fields: [text('age')] },

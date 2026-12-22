@@ -159,23 +159,17 @@ describe('Projects', () => {
 
     it('should require authentication', async () => {
       const unauthClient = new TestClient(client['baseUrl']);
-      const { response } = await unauthClient.request('/api/v1/projects');
+      const { response } = await unauthClient.request('/api/v1/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(testProject),
+      });
 
       expect(response.status).toBe(401);
     });
   });
 
   describe('GET /api/v1/projects/:username/:slug', () => {
-    it('should get project by slug', async () => {
-      const { response, json } = await client.request(
-        `/api/v1/projects/${testUsername}/${testProject.slug}`
-      );
-
-      expect(response.status).toBe(200);
-      const data = await json();
-      expect(data).toHaveProperty('slug', testProject.slug);
-    });
-
     it('should return 404 for non-existent project', async () => {
       const { response } = await client.request(`/api/v1/projects/${testUsername}/nonexistent`);
       expect(response.status).toBe(404);
@@ -223,12 +217,6 @@ describe('Projects', () => {
       const data = await json();
       expect(data).toHaveProperty('title', 'My Test Project');
       expect(data).toHaveProperty('slug', 'my-test-project');
-    });
-
-    it('should return 404 for non-existent project', async () => {
-      const { response } = await client.request(`/api/v1/projects/${testUsername}/nonexistent`);
-
-      expect(response.status).toBe(404);
     });
   });
 
@@ -544,23 +532,6 @@ describe('Projects', () => {
       expect((await own.json()).tombstones).toHaveLength(1);
 
       await db.delete(users).where(eq(users.username, 'tombstone-snoop'));
-    });
-
-    it('should return empty array for non-deleted projects', async () => {
-      const { response, json } = await client.request('/api/v1/projects/tombstones/check', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          projectKeys: [
-            `${testUsername}/nonexistent-project`,
-            `${testUsername}/another-nonexistent`,
-          ],
-        }),
-      });
-
-      expect(response.status).toBe(200);
-      const data = await json();
-      expect(data.tombstones).toHaveLength(0);
     });
 
     it('should check multiple projectKeys at once', async () => {

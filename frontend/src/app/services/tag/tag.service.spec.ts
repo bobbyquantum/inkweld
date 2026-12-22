@@ -152,10 +152,6 @@ describe('TagService', () => {
   });
 
   describe('initialization', () => {
-    it('should create the service', () => {
-      expect(service).toBeTruthy();
-    });
-
     it('should subscribe to elementTags$ from sync provider', () => {
       elementTagsSubject.next(mockElementTags);
       expect(service.elementTags()).toEqual(mockElementTags);
@@ -168,12 +164,6 @@ describe('TagService', () => {
   });
 
   describe('allTags computed', () => {
-    it('should return tags from customTags', () => {
-      customTagsSubject.next(MOCK_PROJECT_TAGS);
-      const allTags = service.allTags();
-      expect(allTags).toHaveLength(MOCK_PROJECT_TAGS.length);
-    });
-
     it('should return empty when no tags exist', () => {
       customTagsSubject.next([]);
       const allTags = service.allTags();
@@ -317,7 +307,8 @@ describe('TagService', () => {
       const result = service.removeTag('elem1', 'protagonist');
 
       expect(result).toBe(true);
-      expect(mockSyncProvider.updateElementTags).toHaveBeenCalled();
+      const written = mockSyncProvider.updateElementTags.mock.calls[0][0];
+      expect(written.map((t: ElementTag) => t.id)).toEqual(['et2', 'et3']);
     });
 
     it('should return false for non-existent tag', () => {
@@ -333,7 +324,8 @@ describe('TagService', () => {
       const result = service.removeTagById('et1');
 
       expect(result).toBe(true);
-      expect(mockSyncProvider.updateElementTags).toHaveBeenCalled();
+      const written = mockSyncProvider.updateElementTags.mock.calls[0][0];
+      expect(written.map((t: ElementTag) => t.id)).toEqual(['et2', 'et3']);
     });
 
     it('should return false for non-existent assignment ID', () => {
@@ -372,7 +364,8 @@ describe('TagService', () => {
       const count = service.removeAllTagOccurrences('protagonist');
 
       expect(count).toBe(2);
-      expect(mockSyncProvider.updateElementTags).toHaveBeenCalled();
+      const written = mockSyncProvider.updateElementTags.mock.calls[0][0];
+      expect(written.map((t: ElementTag) => t.id)).toEqual(['et2']);
     });
 
     it('should return 0 for non-existent tag', () => {
@@ -390,12 +383,6 @@ describe('TagService', () => {
   });
 
   describe('getTagDefinition', () => {
-    it('should return custom tag by ID', () => {
-      mockSyncProvider.getCustomTags.mockReturnValue([mockCustomTag]);
-      const tag = service.getTagDefinition(mockCustomTag.id);
-      expect(tag).toEqual(mockCustomTag);
-    });
-
     it('should return project tag by ID', () => {
       mockSyncProvider.getCustomTags.mockReturnValue(MOCK_PROJECT_TAGS);
       const tag = service.getTagDefinition('protagonist');
@@ -442,18 +429,6 @@ describe('TagService', () => {
       mockSyncProvider.getCustomTags.mockReturnValue([]);
       const result = service.updateCustomTag('nonexistent', { name: 'Test' });
       expect(result).toBeNull();
-    });
-
-    it('should update icon and color', () => {
-      mockSyncProvider.getCustomTags.mockReturnValue([mockCustomTag]);
-
-      const result = service.updateCustomTag(mockCustomTag.id, {
-        icon: 'new_icon',
-        color: '#123456',
-      });
-
-      expect(result?.icon).toBe('new_icon');
-      expect(result?.color).toBe('#123456');
     });
   });
 

@@ -4,9 +4,8 @@
  * Tests for the comment/annotation system in local-only mode.
  * Comments are stored entirely in ProseMirror marks (no server).
  *
- * Consolidated from 7 individual tests into 3 grouped tests using
- * `test.step()`. Each grouped test owns one project so flows that
- * mutate marks (resolve / delete) stay isolated.
+ * One test walks a comment's life in the editor and popover (add, delete,
+ * resolve), the other the panel and replies; each owns one project.
  */
 
 import { expect, type Page } from '@playwright/test';
@@ -88,7 +87,7 @@ async function addCommentViaShortcut(
 // ---------------------------------------------------------------------------
 
 test.describe('Comments — Local Mode', () => {
-  test('add comment, highlight, popover open & close-button lifecycle', async ({
+  test('add a comment, open and close its popover, delete and resolve', async ({
     localPage: page,
   }) => {
     await openEditorInProject(page, 'comment-lifecycle');
@@ -116,9 +115,30 @@ test.describe('Comments — Local Mode', () => {
       await expect(page.getByTestId('comment-popover')).not.toBeVisible();
       await expect(page.getByTestId('comment-highlight').first()).toBeVisible();
     });
+
+    await test.step('deleting from the popover removes the highlight', async () => {
+      await page.getByTestId('comment-highlight').first().click();
+      await expect(page.getByTestId('comment-popover')).toBeVisible();
+      await page.getByTestId('comment-delete-btn').click();
+
+      await expect(page.getByTestId('comment-popover')).not.toBeVisible();
+      await expect(page.getByTestId('comment-highlight')).toHaveCount(0);
+    });
+
+    await test.step('resolving from the popover marks the highlight resolved', async () => {
+      await addCommentViaShortcut(page, 'Resolve me', 0);
+      await page.getByTestId('comment-highlight').first().click();
+      await expect(page.getByTestId('comment-popover')).toBeVisible();
+      await page.getByTestId('comment-resolve-btn').click();
+
+      await expect(page.getByTestId('comment-popover')).not.toBeVisible();
+      await expect(
+        page.locator('[data-comment-resolved="true"]').first()
+      ).toBeVisible();
+    });
   });
 
-  test('comment panel: empty state, listing after add, and close', async ({
+  test('comment panel and replies: empty state, listing, reply in popover and panel', async ({
     localPage: page,
   }) => {
     await openEditorInProject(page, 'comment-panel');
@@ -149,13 +169,6 @@ test.describe('Comments — Local Mode', () => {
       await page.getByTestId('comment-panel-close').click();
       await expect(page.getByTestId('comment-panel')).not.toBeVisible();
     });
-  });
-
-  test('reply to a comment via the popover and the panel', async ({
-    localPage: page,
-  }) => {
-    await openEditorInProject(page, 'comment-reply');
-    await addCommentViaShortcut(page, 'Reply to me', 0);
 
     await test.step('a popover reply is added to the thread', async () => {
       await page.getByTestId('comment-highlight').first().click();
@@ -185,37 +198,5 @@ test.describe('Comments — Local Mode', () => {
       await expect(thread).toContainText('Popover reply');
       await expect(thread).toContainText('Panel reply');
     });
-  });
-
-  test('delete a comment via the popover', async ({ localPage: page }) => {
-    await openEditorInProject(page, 'comment-delete');
-    await addCommentViaShortcut(page, 'Delete me', 0);
-
-    const highlight = page.getByTestId('comment-highlight').first();
-    await expect(highlight).toBeVisible();
-    await highlight.click();
-
-    await expect(page.getByTestId('comment-popover')).toBeVisible();
-    await page.getByTestId('comment-delete-btn').click();
-
-    await expect(page.getByTestId('comment-popover')).not.toBeVisible();
-    await expect(page.getByTestId('comment-highlight')).toHaveCount(0);
-  });
-
-  test('resolve a comment via the popover', async ({ localPage: page }) => {
-    await openEditorInProject(page, 'comment-resolve');
-    await addCommentViaShortcut(page, 'Resolve me', 0);
-
-    const highlight = page.getByTestId('comment-highlight').first();
-    await expect(highlight).toBeVisible();
-    await highlight.click();
-
-    await expect(page.getByTestId('comment-popover')).toBeVisible();
-    await page.getByTestId('comment-resolve-btn').click();
-
-    await expect(page.getByTestId('comment-popover')).not.toBeVisible();
-    await expect(
-      page.locator('[data-comment-resolved="true"]').first()
-    ).toBeVisible();
   });
 });

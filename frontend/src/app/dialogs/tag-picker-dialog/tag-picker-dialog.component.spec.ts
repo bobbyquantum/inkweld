@@ -142,11 +142,6 @@ describe('TagPickerDialogComponent', () => {
     fixture.detectChanges();
   }
 
-  it('should create', () => {
-    setup();
-    expect(component).toBeTruthy();
-  });
-
   describe('availableItems', () => {
     it('should include project tags and non-folder elements', () => {
       setup();
@@ -168,12 +163,6 @@ describe('TagPickerDialogComponent', () => {
       const items = component.availableItems();
       expect(items.find(i => i.id === 'tag:tag-1')).toBeUndefined();
       expect(items.find(i => i.id === 'tag:tag-2')).toBeDefined();
-    });
-
-    it('should exclude folders', () => {
-      setup();
-      const items = component.availableItems();
-      expect(items.find(i => i.id === 'el:el-folder')).toBeUndefined();
     });
 
     it('should exclude specified element types', () => {

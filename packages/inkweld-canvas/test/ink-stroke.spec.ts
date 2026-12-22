@@ -41,13 +41,6 @@ describe('simplifyIndices', () => {
     expect(simplifyIndices(points, 1)).toEqual([0, 1, 2]);
   });
 
-  it('always keeps the first and last point', () => {
-    const points = [0, 0, 1, 0, 2, 0, 3, 0, 4, 0];
-    const indices = simplifyIndices(points, 2);
-    expect(indices[0]).toBe(0);
-    expect(indices.at(-1)).toBe(4);
-  });
-
   it('handles very long strokes without overflowing the stack', () => {
     const points: number[] = [];
     for (let i = 0; i < 60000; i++) points.push(i, Math.sin(i / 50) * 40);

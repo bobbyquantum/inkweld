@@ -93,6 +93,7 @@ describe('registerModelContextTool', () => {
     await registerModelContextTool(context, tool, controller.signal);
 
     expect(() => controller.abort()).not.toThrow();
+    expect(context.unregisterTool).toHaveBeenCalled();
   });
 
   it('does not register once the signal has aborted', async () => {

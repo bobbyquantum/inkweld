@@ -7,6 +7,7 @@ import { CoverSourceService } from '@services/project/cover-source.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoverSourceMock } from '../../../testing/cover-source.mock';
+import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   BackmatterType,
@@ -260,16 +261,13 @@ describe('HtmlSiteGeneratorService', () => {
 
     service = TestBed.inject(HtmlSiteGeneratorService);
     htmlGenerator = TestBed.inject(HtmlGeneratorService);
+
+    // JSZip yields to a timer between chunks; don't wait for real.
+    skipTimerWaits();
   });
 
   afterEach(() => {
     TestBed.resetTestingModule();
-  });
-
-  it('should emit initial idle progress', () => {
-    let progress: HtmlSiteProgress | undefined;
-    service.progress$.subscribe(p => (progress = p));
-    expect(progress?.phase).toBe(HtmlSitePhase.Idle);
   });
 
   describe('generateSite', () => {

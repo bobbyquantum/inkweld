@@ -6,7 +6,6 @@ import { translocoTestProvider } from '../../../testing/transloco-test-provider'
 import { NotFoundComponent } from './not-found.component';
 
 describe('NotFoundComponent', () => {
-  let component: NotFoundComponent;
   let fixture: ComponentFixture<NotFoundComponent>;
 
   beforeEach(async () => {
@@ -19,12 +18,7 @@ describe('NotFoundComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(NotFoundComponent);
-    component = fixture.componentInstance;
     fixture.detectChanges();
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
   });
 
   it('should render 404 message', () => {

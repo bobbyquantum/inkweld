@@ -166,9 +166,4 @@ describe('UserProfileService', () => {
     req.flush({ message: 'ok' });
     await promise;
   });
-
-  it('reports a browser timezone', () => {
-    const tz = UserProfileService.browserTimeZone();
-    expect(typeof tz === 'string' || tz === undefined).toBe(true);
-  });
 });

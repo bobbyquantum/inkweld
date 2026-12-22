@@ -38,10 +38,6 @@ describe('MoveElementDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('renders the source path, destination path and position note', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(

@@ -8,12 +8,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { handleMcpRequest } from '../src/mcp/mcp.handler';
-import {
-  createSuccessResponse,
-  JSON_RPC_ERRORS,
-  MCP_PROTOCOL_VERSION,
-  META_KEYS,
-} from '../src/mcp/mcp.types';
+import { JSON_RPC_ERRORS, MCP_PROTOCOL_VERSION, META_KEYS } from '../src/mcp/mcp.types';
 import { registerTool, unregisterTool } from '../src/mcp/mcp.handler';
 
 interface FakeContext {
@@ -255,13 +250,5 @@ describe('MCP stateless handler (2026-07-28)', () => {
     const c = makeContext(metaBody('tools/list'));
     const res = await handleMcpRequest(c as never);
     expect(res.headers.get('Mcp-Session-Id')).toBeNull();
-  });
-
-  it('createSuccessResponse preserves resultType when passed a wrapped result', () => {
-    const result = { resultType: 'complete', supportedVersions: [MCP_PROTOCOL_VERSION] };
-    const resp = createSuccessResponse(1, result) as {
-      result: { resultType: string };
-    };
-    expect(resp.result.resultType).toBe('complete');
   });
 });

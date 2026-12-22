@@ -137,10 +137,6 @@ describe('RelationshipFieldComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should show the add button when no element is linked', () => {
     expect(
       fixture.nativeElement.querySelector('[data-testid="rel-add"]')

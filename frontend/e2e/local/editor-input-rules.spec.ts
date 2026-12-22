@@ -83,10 +83,10 @@ test.describe('Editor input rules', () => {
     await expect(editor.locator('p').first()).toHaveText('# Chapter 1');
   });
 
-  test('"#" prefixes become headings of the matching level', async ({
+  test('markdown prefixes become headings, quotes and lists, and survive a reload', async ({
     localPageWithProject: page,
   }) => {
-    await createDocumentAndFocus(page, 'Heading Rules');
+    await createDocumentAndFocus(page, 'Block Rules');
     const editor = page.locator('ngx-editor .ProseMirror');
 
     for (let level = 1; level <= 6; level++) {
@@ -98,42 +98,6 @@ test.describe('Editor input rules', () => {
       await expect(editor.locator(`h${level}`)).toHaveText(`Title ${level}`);
     }
     await expect(editor).not.toContainText('# ');
-  });
-
-  test('Ctrl/Cmd+Z straight after a conversion removes the heading', async ({
-    localPageWithProject: page,
-  }) => {
-    await createDocumentAndFocus(page, 'Heading Undo');
-    const editor = page.locator('ngx-editor .ProseMirror');
-
-    await page.keyboard.type('## ');
-    await expect(editor.locator('h2')).toHaveCount(1);
-
-    // The Yjs undo manager groups the typed characters and the conversion
-    // into one step, so this clears the line rather than leaving "##".
-    await page.keyboard.press('ControlOrMeta+z');
-    await expect(editor.locator('h2')).toHaveCount(0);
-  });
-
-  test('Backspace straight after a conversion restores the typed text', async ({
-    localPageWithProject: page,
-  }) => {
-    await createDocumentAndFocus(page, 'Heading Backspace');
-    const editor = page.locator('ngx-editor .ProseMirror');
-
-    await page.keyboard.type('## ');
-    await expect(editor.locator('h2')).toHaveCount(1);
-
-    await page.keyboard.press('Backspace');
-    await expect(editor.locator('h2')).toHaveCount(0);
-    await expect(editor.locator('p').first()).toHaveText('##');
-  });
-
-  test('"> ", "- " and "1. " create a blockquote and lists', async ({
-    localPageWithProject: page,
-  }) => {
-    await createDocumentAndFocus(page, 'Block Rules');
-    const editor = page.locator('ngx-editor .ProseMirror');
 
     await page.keyboard.type('> quoted');
     await page.keyboard.press('Enter');
@@ -146,23 +110,36 @@ test.describe('Editor input rules', () => {
     await expect(editor.locator('blockquote')).toContainText('quoted');
     await expect(editor.locator('ul li')).toContainText('item');
     await expect(editor.locator('ol li')).toContainText('first');
-  });
-
-  test('a converted heading survives a reload', async ({
-    localPageWithProject: page,
-  }) => {
-    await createDocumentAndFocus(page, 'Heading Persist');
-    await page.keyboard.type('# Chapter 1');
-    await expect(page.locator('ngx-editor .ProseMirror h1')).toHaveText(
-      'Chapter 1'
-    );
 
     // Reloading the moment the text appears can beat the last keystrokes to
     // IndexedDB; wait until the document's database stops changing.
     await waitForIndexedDBStable(page, await openDocumentDbName(page));
     await page.reload();
-    await expect(page.locator('ngx-editor .ProseMirror h1')).toHaveText(
-      'Chapter 1'
-    );
+    await expect(editor.locator('h1')).toHaveText('Title 1');
+    await expect(editor.locator('blockquote')).toContainText('quoted');
+    await expect(editor.locator('ol li')).toContainText('first');
+  });
+
+  test('undo and Backspace straight after a conversion revert it', async ({
+    localPageWithProject: page,
+  }) => {
+    await createDocumentAndFocus(page, 'Heading Undo');
+    const editor = page.locator('ngx-editor .ProseMirror');
+
+    await page.keyboard.type('## ');
+    await expect(editor.locator('h2')).toHaveCount(1);
+
+    // The Yjs undo manager groups the typed characters and the conversion
+    // into one step, so this clears the line rather than leaving "##".
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(editor.locator('h2')).toHaveCount(0);
+
+    // Backspace gives the typed characters back instead.
+    await page.keyboard.type('## ');
+    await expect(editor.locator('h2')).toHaveCount(1);
+
+    await page.keyboard.press('Backspace');
+    await expect(editor.locator('h2')).toHaveCount(0);
+    await expect(editor.locator('p').first()).toHaveText('##');
   });
 });

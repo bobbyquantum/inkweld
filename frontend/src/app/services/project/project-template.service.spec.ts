@@ -76,10 +76,6 @@ describe('ProjectTemplateService', () => {
     httpMock = TestBed.inject(HttpTestingController);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('getCatalog', () => {
     it('returns the declared groups with their templates', async () => {
       const promise = service.getCatalog();
@@ -206,6 +202,7 @@ describe('ProjectTemplateService', () => {
       expect(archive.manifest.projectTitle).toBe('Empty Project');
       expect(archive.project.title).toBe('Empty Project');
       expect(archive.elements).toHaveLength(1);
+      expect(archive.media).toEqual([]);
     });
 
     it('should throw error when template not found', async () => {
@@ -491,35 +488,6 @@ describe('ProjectTemplateService', () => {
       expect(archive.media).toHaveLength(2);
       expect(archive.media[0].blob).toBeInstanceOf(Blob);
       expect(archive.media[1].blob).toBeInstanceOf(Blob);
-    });
-
-    it('should return empty media array when no media is present', async () => {
-      const promise = service.loadTemplate('empty');
-
-      const indexReq = httpMock.expectOne(
-        'assets/project-templates/index.json'
-      );
-      indexReq.flush(mockTemplateIndex);
-
-      await new Promise(resolve => setTimeout(resolve, 0));
-
-      const pending = httpMock.match(() => true);
-      for (const req of pending) {
-        if (req.request.url.includes('manifest.json')) {
-          req.flush(mockEmptyTemplate.manifest);
-        } else if (req.request.url.includes('project.json')) {
-          req.flush(mockEmptyTemplate.project);
-        } else if (req.request.url.includes('elements.json')) {
-          req.flush(mockEmptyTemplate.elements);
-        } else if (req.request.url.includes('documents.json')) {
-          req.flush(mockEmptyTemplate.documents);
-        } else {
-          req.flush([]);
-        }
-      }
-
-      const archive = await promise;
-      expect(archive.media).toHaveLength(0);
     });
 
     it('should handle failed media blob fetch gracefully', async () => {

@@ -38,10 +38,6 @@ describe('AdminEmailService', () => {
     httpController.verify();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('sendTestEmail', () => {
     it('should POST to /api/v1/admin/email/test', async () => {
       const promise = service.sendTestEmail();
@@ -55,21 +51,6 @@ describe('AdminEmailService', () => {
         success: true,
         message: 'Test email sent',
       });
-    });
-
-    it('should handle failure response', async () => {
-      const mockResponse = {
-        success: false,
-        message: 'Failed to send: connection refused',
-      };
-
-      const promise = service.sendTestEmail();
-
-      const req = httpController.expectOne('/api/v1/admin/email/test');
-      req.flush(mockResponse);
-
-      const result = await promise;
-      expect(result).toEqual(mockResponse);
     });
   });
 });

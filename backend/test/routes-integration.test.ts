@@ -575,8 +575,7 @@ describe('Snapshot Routes', () => {
       '/api/v1/snapshots/routeuser/snap-test-project'
     );
     expect(response.status).toBe(200);
-    const data = await json();
-    expect(Array.isArray(data)).toBe(true);
+    expect(await json()).toEqual([]);
   });
 
   it('should create a snapshot', async () => {

@@ -49,15 +49,6 @@ describe('TagEditorDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should have dialog data', () => {
-    expect(component.data.elementId).toBe('element-123');
-    expect(component.data.elementName).toBe('Test Element');
-  });
-
   it('should close dialog when close is called', () => {
     component.close();
     expect(dialogRefMock.close).toHaveBeenCalled();

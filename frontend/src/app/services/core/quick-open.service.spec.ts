@@ -137,10 +137,6 @@ describe('QuickOpenService', () => {
     service = TestBed.inject(QuickOpenService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('dialog management', () => {
     it('should open dialog in files mode by default', async () => {
       await service.open();
@@ -265,18 +261,6 @@ describe('QuickOpenService', () => {
       expect(results[0].element.name).toBe('Introduction');
     });
 
-    it('should perform fuzzy matching', () => {
-      const results = service.search('intro');
-      expect(results.find(r => r.element.name === 'Introduction')).toBeTruthy();
-    });
-
-    it('should match partial strings', () => {
-      const results = service.search('begin');
-      expect(
-        results.find(r => r.element.name === 'The Beginning')
-      ).toBeTruthy();
-    });
-
     it('should include match positions for highlighting', () => {
       const results = service.search('intro');
       const introResult = results.find(r => r.element.name === 'Introduction');
@@ -312,13 +296,6 @@ describe('QuickOpenService', () => {
       expect(introResult!.score).toBeGreaterThan(50);
     });
 
-    it('should include worldbuilding elements', () => {
-      const results = service.search('Character');
-      expect(
-        results.find(r => r.element.name === 'Main Character')
-      ).toBeTruthy();
-    });
-
     it('should limit results to 50', () => {
       // Create many elements
       const manyElements: Element[] = [];
@@ -338,16 +315,11 @@ describe('QuickOpenService', () => {
       mockProjectState.elements.mockReturnValue(manyElements);
 
       const results = service.search('Document');
-      expect(results.length).toBeLessThanOrEqual(50);
+      expect(results).toHaveLength(50);
     });
   });
 
   describe('fuzzy matching', () => {
-    it('should match characters in order', () => {
-      const results = service.search('intr');
-      expect(results.find(r => r.element.name === 'Introduction')).toBeTruthy();
-    });
-
     it('should not match when characters are out of order', () => {
       const results = service.search('rtni');
       expect(

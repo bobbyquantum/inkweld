@@ -299,10 +299,6 @@ describe('ElementPickerDialogComponent', () => {
     });
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should display title from dialog data', () => {
     expect(component.title).toBe('Select Elements');
   });

@@ -84,10 +84,6 @@ describe('AppearanceSettingsComponent', () => {
     });
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('density', () => {
     it('should report compact when the setting is unset, matching the default', () => {
       expect(settingsService.denseLayout()).toBe(true);
@@ -125,13 +121,6 @@ describe('AppearanceSettingsComponent', () => {
   });
 
   describe('previews', () => {
-    it('should offer exactly the two density options', () => {
-      expect(component['densityOptions'].map(o => o.value)).toEqual([
-        'comfortable',
-        'compact',
-      ]);
-    });
-
     it('should fit more rows into the compact preview than the comfortable one', () => {
       const [comfortable, compact] = component['densityOptions'];
       expect(compact.preview.rows.length).toBeGreaterThan(

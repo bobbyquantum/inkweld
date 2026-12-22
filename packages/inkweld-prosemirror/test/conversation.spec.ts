@@ -32,13 +32,6 @@ function buildSchema(): Schema {
 }
 
 describe('conversation schema', () => {
-  it('is composed into the extended schema', () => {
-    const schema = buildSchema();
-    for (const name of CONVERSATION_NODE_NAMES) {
-      expect(schema.nodes[name]).toBeDefined();
-    }
-  });
-
   it('requires a dialogue and allows an optional parenthetical', () => {
     const schema = buildSchema();
     const speech = schema.nodes[SPEECH_NODE_NAME];

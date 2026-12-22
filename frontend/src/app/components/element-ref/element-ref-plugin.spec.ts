@@ -61,11 +61,6 @@ describe('ElementRefPlugin', () => {
   });
 
   describe('createElementRefPlugin', () => {
-    it('should create a plugin with the correct key', () => {
-      const plugin = createElementRefPlugin(callbacks);
-      expect(plugin.spec.key).toBe(elementRefPluginKey);
-    });
-
     it('should initialize with inactive state', () => {
       const plugin = createElementRefPlugin(callbacks);
       const state = EditorState.create({
@@ -353,7 +348,8 @@ describe('ElementRefPlugin', () => {
       const pluginState = elementRefPluginKey.getState(newState);
 
       // Decoration should exist and cover @john
-      expect(pluginState!.decorations).not.toBe(DecorationSet.empty);
+      const [decoration] = pluginState!.decorations.find();
+      expect([decoration.from, decoration.to]).toEqual([7, 12]);
     });
 
     it('should clear decorations when deactivated', () => {
@@ -424,40 +420,6 @@ describe('ElementRefPlugin', () => {
 
       expect(pluginState!.active).toBe(false);
       expect(callbacks.onClose).toHaveBeenCalled();
-    });
-
-    it('should update query via setMeta action', () => {
-      const plugin = createElementRefPlugin(callbacks);
-
-      let state = EditorState.create({
-        schema: testSchema,
-        doc: testSchema.node('doc', null, [
-          testSchema.node('paragraph', null, [testSchema.text('Hello @j')]),
-        ]),
-        plugins: [plugin],
-      });
-
-      // Activate at position 7 (the @)
-      const activateTr = state.tr.setMeta(elementRefPluginKey, {
-        type: 'activate',
-        triggerPos: 7,
-        popupPosition: { x: 100, y: 200 },
-      });
-      state = state.apply(activateTr);
-
-      // Update query via setMeta
-      const updateQueryTr = state.tr.setMeta(elementRefPluginKey, {
-        type: 'updateQuery',
-        query: 'joh',
-      });
-      state = state.apply(updateQueryTr);
-
-      const pluginState = elementRefPluginKey.getState(state);
-
-      // Query should be updated in state
-      // Note: setMeta updateQuery doesn't trigger onQueryChange callback
-      // That only happens when query is extracted from document changes
-      expect(pluginState!.query).toBe('joh');
     });
 
     it('should keep state unchanged for non-active plugin with no action', () => {
@@ -677,48 +639,6 @@ describe('Plugin Public API', () => {
       expect(result).toBe(false);
     });
 
-    it('should return false when triggerPos is null', () => {
-      const plugin = createElementRefPlugin(callbacks);
-      let state = EditorState.create({
-        schema: testSchema,
-        doc: testSchema.node('doc', null, [
-          testSchema.node('paragraph', null, [testSchema.text('Hello')]),
-        ]),
-        plugins: [plugin],
-      });
-
-      // Manually set active but with null triggerPos (edge case)
-      const tr = state.tr.setMeta(elementRefPluginKey, {
-        type: 'activate',
-        triggerPos: 5,
-        popupPosition: { x: 100, y: 200 },
-      });
-      state = state.apply(tr);
-
-      // Now deactivate to get null triggerPos
-      const deactivateTr = state.tr.setMeta(elementRefPluginKey, {
-        type: 'deactivate',
-      });
-      state = state.apply(deactivateTr);
-
-      const view = {
-        state,
-        dispatch: vi.fn(),
-        focus: vi.fn(),
-      } as unknown as EditorView;
-
-      const attrs: ElementRefNodeAttrs = {
-        elementId: 'test-id',
-        elementType: ElementType.Worldbuilding,
-        displayText: 'John',
-        originalName: 'John',
-        relationshipTypeId: 'referenced-in',
-      };
-
-      const result = insertElementRef(view, attrs);
-      expect(result).toBe(false);
-    });
-
     it('should insert element ref and deactivate when in active state', () => {
       const view = createMockView('Hello @jo', true, 7);
       mockView = view;
@@ -740,7 +660,9 @@ describe('Plugin Public API', () => {
 
       const result = insertElementRef(view, attrs);
       expect(result).toBe(true);
-      expect(view.dispatch).toHaveBeenCalled();
+      const { doc } = dispatchedTransactions[dispatchedTransactions.length - 1];
+      expect(doc.nodeAt(7)?.attrs['elementId']).toBe('test-id');
+      expect(getElementRefState(view.state)?.active).toBe(false);
       expect(view.focus).toHaveBeenCalled();
     });
   });
@@ -766,13 +688,6 @@ describe('Plugin Public API', () => {
       const view = createMockView('Hello world', false);
 
       // Position 1 is inside the text node, not an elementRef
-      const result = updateElementRefText(view, 1, 'New Text');
-      expect(result).toBe(false);
-    });
-
-    it('should return false when node is not elementRef', () => {
-      const view = createMockView('Hello world', false);
-
       const result = updateElementRefText(view, 1, 'New Text');
       expect(result).toBe(false);
     });
@@ -809,7 +724,7 @@ describe('Plugin Public API', () => {
       // Position 7 is where the elementRef starts (after "Hello ")
       const result = updateElementRefText(view, 7, 'New Name');
       expect(result).toBe(true);
-      expect(view.dispatch).toHaveBeenCalled();
+      expect(state.doc.nodeAt(7)?.attrs['displayText']).toBe('New Name');
     });
   });
 
@@ -818,13 +733,6 @@ describe('Plugin Public API', () => {
       const view = createMockView('Hello world', false);
 
       // Position 1 is inside the text node, not an elementRef
-      const result = deleteElementRef(view, 1);
-      expect(result).toBe(false);
-    });
-
-    it('should return false when node is not elementRef', () => {
-      const view = createMockView('Hello world', false);
-
       const result = deleteElementRef(view, 1);
       expect(result).toBe(false);
     });
@@ -862,136 +770,9 @@ describe('Plugin Public API', () => {
       // Position 7 is where the elementRef starts
       const result = deleteElementRef(view, 7);
       expect(result).toBe(true);
-      expect(view.dispatch).toHaveBeenCalled();
+      expect(state.doc.textContent).toBe('Hello  world');
+      expect(state.doc.nodeAt(7)?.isText).toBe(true);
       expect(view.focus).toHaveBeenCalled();
-    });
-  });
-});
-
-describe('elementRefNodeSpec', () => {
-  it('should be inline and atomic', () => {
-    expect(elementRefNodeSpec.group).toBe('inline');
-    expect(elementRefNodeSpec.inline).toBe(true);
-    expect(elementRefNodeSpec.atom).toBe(true);
-  });
-
-  it('should have correct default attributes', () => {
-    expect(elementRefNodeSpec.attrs).toBeDefined();
-    expect(elementRefNodeSpec.attrs!['elementId']).toEqual({ default: null });
-    expect(elementRefNodeSpec.attrs!['elementType']).toEqual({ default: null });
-    expect(elementRefNodeSpec.attrs!['displayText']).toEqual({ default: '' });
-    expect(elementRefNodeSpec.attrs!['originalName']).toEqual({ default: '' });
-    expect(elementRefNodeSpec.attrs!['relationshipId']).toEqual({
-      default: null,
-    });
-    expect(elementRefNodeSpec.attrs!['relationshipTypeId']).toEqual({
-      default: 'referenced-in',
-    });
-    expect(elementRefNodeSpec.attrs!['relationshipNote']).toEqual({
-      default: null,
-    });
-  });
-
-  it('should serialize to DOM with correct structure', () => {
-    const node = testSchema.nodes[ELEMENT_REF_NODE_NAME].create({
-      elementId: 'test-id',
-      elementType: ElementType.Worldbuilding,
-      displayText: 'John Smith',
-      originalName: 'John Smith',
-      relationshipId: 'rel-1',
-      relationshipNote: 'Main character',
-    });
-
-    const toDOM = elementRefNodeSpec.toDOM!(node);
-    expect(toDOM).toBeDefined();
-    expect(Array.isArray(toDOM)).toBe(true);
-
-    // Cast to array type for easier access (DOMOutputSpec is readonly tuple)
-    const domArray = toDOM as unknown as unknown[];
-    expect(domArray[0]).toBe('span');
-
-    const attrs = domArray[1] as Record<string, string>;
-    expect(attrs['data-element-ref']).toBe('true');
-    expect(attrs['data-element-id']).toBe('test-id');
-    expect(attrs['data-element-type']).toBe(ElementType.Worldbuilding);
-    expect(attrs['data-original-name']).toBe('John Smith');
-    expect(attrs['data-relationship-id']).toBe('rel-1');
-    expect(attrs['data-relationship-note']).toBe('Main character');
-    expect(attrs['class']).toContain('element-ref');
-    expect(attrs['class']).toContain('element-ref--worldbuilding');
-    expect(attrs['class']).toContain('element-ref--has-note');
-
-    // Text content
-    expect(domArray[2]).toBe('John Smith');
-  });
-
-  it('should add deleted class when elementId is missing', () => {
-    const node = testSchema.nodes[ELEMENT_REF_NODE_NAME].create({
-      elementId: '',
-      elementType: ElementType.Worldbuilding,
-      displayText: 'Deleted Reference',
-      originalName: 'Deleted Reference',
-    });
-
-    const toDOM = elementRefNodeSpec.toDOM!(node);
-    const domArray = toDOM as unknown as unknown[];
-    const attrs = domArray[1] as Record<string, string>;
-    expect(attrs['class']).toContain('element-ref--deleted');
-  });
-
-  it('should show ??? when displayText is empty', () => {
-    const node = testSchema.nodes[ELEMENT_REF_NODE_NAME].create({
-      elementId: 'test-id',
-      elementType: ElementType.Item,
-      displayText: '',
-      originalName: '',
-    });
-
-    const toDOM = elementRefNodeSpec.toDOM!(node);
-    const domArray = toDOM as unknown as unknown[];
-    expect(domArray[2]).toBe('???');
-  });
-
-  describe('parseDOM', () => {
-    it('should parse from DOM element', () => {
-      const parseDOM = elementRefNodeSpec.parseDOM![0];
-      expect(parseDOM.tag).toBe('span[data-element-ref]');
-
-      // Create a mock DOM element
-      const mockElement = {
-        getAttribute: vi.fn((attr: string) => {
-          const attrs: Record<string, string> = {
-            'data-element-id': 'parsed-id',
-            'data-element-type': ElementType.Worldbuilding,
-            'data-original-name': 'Castle',
-            'data-relationship-id': 'rel-2',
-            'data-relationship-type': 'contains',
-            'data-relationship-note': 'Setting',
-          };
-          return attrs[attr] || '';
-        }),
-        dataset: {
-          elementId: 'parsed-id',
-          elementType: ElementType.Worldbuilding,
-          originalName: 'Castle',
-          relationshipId: 'rel-2',
-          relationshipType: 'contains',
-          relationshipNote: 'Setting',
-        },
-        textContent: 'Castle Blackwood',
-      } as unknown as HTMLElement;
-
-      const parsedAttrs = (
-        parseDOM.getAttrs as (dom: HTMLElement) => ElementRefNodeAttrs
-      )(mockElement);
-
-      expect(parsedAttrs.elementId).toBe('parsed-id');
-      expect(parsedAttrs.elementType).toBe(ElementType.Worldbuilding);
-      expect(parsedAttrs.displayText).toBe('Castle Blackwood');
-      expect(parsedAttrs.originalName).toBe('Castle');
-      expect(parsedAttrs.relationshipId).toBe('rel-2');
-      expect(parsedAttrs.relationshipTypeId).toBe('contains');
-      expect(parsedAttrs.relationshipNote).toBe('Setting');
     });
   });
 });

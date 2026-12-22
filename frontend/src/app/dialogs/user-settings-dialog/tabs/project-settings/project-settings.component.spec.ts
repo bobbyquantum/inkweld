@@ -75,10 +75,6 @@ describe('ProjectSettingsComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   // Updated tests for zenModeFullscreen
   describe('zenModeFullscreen', () => {
     it('should return default value (true) when setting is not set', () => {

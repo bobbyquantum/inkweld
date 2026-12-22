@@ -59,10 +59,4 @@ describe('PUBLISH_FONT_TOKENS', () => {
       ).toBe(typst);
     }
   });
-
-  it('every token has a non-empty human label', () => {
-    for (const token of tokens) {
-      expect(PUBLISH_FONT_TOKENS[token].label.trim().length).toBeGreaterThan(0);
-    }
-  });
 });

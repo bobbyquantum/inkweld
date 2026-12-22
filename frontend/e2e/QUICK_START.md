@@ -63,7 +63,7 @@ npm run e2e:screenshots     # Generate all screenshots
 # Local tests
 npx playwright test --config=playwright.local.config.ts e2e/local/about.spec.ts
 npx playwright test --config=playwright.local.config.ts e2e/local/projects.spec.ts
-npx playwright test --config=playwright.local.config.ts e2e/local/project-documents.spec.ts
+npx playwright test --config=playwright.local.config.ts e2e/local/snapshot.spec.ts
 
 # Online tests
 npx playwright test --config=playwright.online.config.ts e2e/online/auth/registration.spec.ts

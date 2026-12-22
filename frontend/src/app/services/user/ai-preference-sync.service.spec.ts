@@ -261,9 +261,10 @@ describe('AiPreferenceSyncService', () => {
 
   it('only starts once', () => {
     const service = start();
+    const reconciled = vi.spyOn(TestBed.inject(SetupService), 'isServerMode');
     service.start();
-    currentUser.set(author(true));
+    currentUser.set(author(undefined));
     TestBed.tick();
-    expect(settings.aiAllowed()).toBe(true);
+    expect(reconciled).toHaveBeenCalledTimes(1);
   });
 });

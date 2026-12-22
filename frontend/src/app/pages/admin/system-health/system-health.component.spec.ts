@@ -58,13 +58,6 @@ function createComponent() {
 }
 
 describe('AdminSystemHealthComponent', () => {
-  it('should create the component', () => {
-    const { component, httpMock } = createComponent();
-    expect(component).toBeTruthy();
-    // Drain the auto-triggered ngOnInit request
-    httpMock.match('http://localhost:8333/api/v1/admin/stats');
-  });
-
   it('should load stats on init', async () => {
     const { component, httpMock } = createComponent();
     await flushPromises();
@@ -145,14 +138,5 @@ describe('AdminSystemHealthComponent', () => {
     const { component, httpMock } = createComponent();
     httpMock.match('http://localhost:8333/api/v1/admin/stats');
     expect(component.formatUptime(seconds)).toBe(expected);
-  });
-
-  it('should handle large uptimes', () => {
-    const { component, httpMock } = createComponent();
-    httpMock.match('http://localhost:8333/api/v1/admin/stats');
-    // 30 days, 5 hours, 45 minutes
-    expect(component.formatUptime(30 * 86400 + 5 * 3600 + 45 * 60)).toBe(
-      '30d 5h 45m'
-    );
   });
 });

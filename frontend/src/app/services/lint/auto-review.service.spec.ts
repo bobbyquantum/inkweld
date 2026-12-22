@@ -103,10 +103,6 @@ describe('AutoReviewApiService', () => {
     service = TestBed.inject(AutoReviewApiService);
   });
 
-  it('should create', () => {
-    expect(service).toBeTruthy();
-  });
-
   it('should call reviewDocumentAutoReview on review', async () => {
     await service.reviewDocument('user', 'slug', 'doc-1');
     expect(mockGeneratedService.reviewDocumentAutoReview).toHaveBeenCalledWith(

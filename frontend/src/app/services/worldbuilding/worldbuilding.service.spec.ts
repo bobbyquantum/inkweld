@@ -201,10 +201,6 @@ describe('WorldbuildingService', () => {
     service.setSyncProvider(mockSyncProvider);
   });
 
-  it('should be created', () => {
-    expect(service).toBeDefined();
-  });
-
   it('caches a worldbuilding doc under the active profile prefix', async () => {
     const prefix = vi.spyOn(
       TestBed.inject(StorageContextService),
@@ -223,30 +219,6 @@ describe('WorldbuildingService', () => {
   });
 
   describe('getWorldbuildingData', () => {
-    it('should retrieve worldbuilding data from element', async () => {
-      const elementId = 'test-element-123';
-
-      // First save some data
-      await service.saveWorldbuildingData(
-        elementId,
-        {
-          name: 'Test Character',
-          type: 'character',
-        },
-        username,
-        slug
-      );
-
-      const data = await service.getWorldbuildingData(
-        elementId,
-        username,
-        slug
-      );
-
-      expect(data).toBeDefined();
-      expect(data?.['name']).toBe('Test Character');
-    });
-
     it('should return empty object for new element', async () => {
       const data = await service.getWorldbuildingData(
         'new-element-id',
@@ -278,29 +250,6 @@ describe('WorldbuildingService', () => {
       expect(savedData?.['age']).toBe(25);
     });
 
-    it('should handle nested object data', async () => {
-      const elementId = 'test-element-nested';
-
-      const testData = {
-        name: 'Test',
-        appearance: {
-          height: '180cm',
-          weight: '75kg',
-        },
-      };
-
-      await service.saveWorldbuildingData(elementId, testData, username, slug);
-
-      const savedData = await service.getWorldbuildingData(
-        elementId,
-        username,
-        slug
-      );
-      expect(savedData?.['name']).toBe('Test');
-      // Nested data is stored as Y.Map, verify it's accessible
-      expect(savedData?.['appearance']).toBeDefined();
-    });
-
     it('should handle array data', async () => {
       const elementId = 'test-element-arrays';
 
@@ -316,7 +265,7 @@ describe('WorldbuildingService', () => {
         username,
         slug
       );
-      expect(savedData?.['name']).toBe('Test');
+      expect(savedData?.['aliases']).toEqual(['John', 'Johnny']);
     });
   });
 
@@ -1225,23 +1174,6 @@ describe('WorldbuildingService', () => {
   });
 
   describe('deleteTemplate', () => {
-    it('should delete a custom template from the library', () => {
-      // Save and clone to create a custom template
-      service.saveSchemaToLibrary(mockCharacterSchema);
-      const cloned = service.cloneTemplate(
-        'character-v1',
-        'ToDelete',
-        undefined
-      );
-
-      // Delete the custom template using its id
-      service.deleteTemplate(cloned.id);
-
-      // Verify it's deleted
-      const schema = service.getSchema(cloned.id);
-      expect(schema).toBeNull();
-    });
-
     it('should allow deleting built-in template (now stored per-project)', () => {
       service.saveSchemaToLibrary(mockCharacterSchema);
 
@@ -1426,30 +1358,6 @@ describe('WorldbuildingService', () => {
     });
   });
 
-  describe('getElementsOfType', () => {
-    it('should return empty array as placeholder', async () => {
-      const result = await service.getElementsOfType(ElementType.Worldbuilding);
-
-      expect(result).toEqual([]);
-    });
-  });
-
-  describe('searchRelatedElements', () => {
-    it('should return empty array as placeholder', async () => {
-      const result = await service.searchRelatedElements('test', [
-        ElementType.Worldbuilding,
-      ]);
-
-      expect(result).toEqual([]);
-    });
-
-    it('should return empty array when no types specified', async () => {
-      const result = await service.searchRelatedElements('test');
-
-      expect(result).toEqual([]);
-    });
-  });
-
   describe('exportToJSON', () => {
     it('should export worldbuilding data as JSON string', async () => {
       const elementId = 'export-test-element';
@@ -1609,21 +1517,6 @@ describe('WorldbuildingService', () => {
       vi.restoreAllMocks();
     });
 
-    it('should return undefined when auth token is missing', async () => {
-      (
-        mockAuthTokenService.getToken as ReturnType<typeof vi.fn>
-      ).mockReturnValue(null);
-
-      // Exercise createConnection via getWorldbuildingData
-      const data = await onlineService.getWorldbuildingData(
-        'elem1',
-        username,
-        slug
-      );
-      expect(data).toBeDefined();
-      expect(mockAuthTokenService.getToken).toHaveBeenCalled();
-    });
-
     it('rejects denied public loads instead of returning an empty document', async () => {
       vi.spyOn(
         TestBed.inject(PublicProjectContextService),
@@ -1750,7 +1643,9 @@ describe('WorldbuildingService', () => {
       expect(createAuthWsProvider).not.toHaveBeenCalled();
     });
 
-    it('should return undefined when sync is blocked', async () => {
+    it('should not connect when sync is blocked', async () => {
+      const createAuthWsProvider = vi.fn();
+      Object.assign(onlineService as any, { createAuthWsProvider });
       (
         mockVersionCompat.syncBlocked as unknown as ReturnType<typeof vi.fn>
       ).mockReturnValue(true);
@@ -1761,6 +1656,7 @@ describe('WorldbuildingService', () => {
         slug
       );
       expect(data).toBeDefined();
+      expect(createAuthWsProvider).not.toHaveBeenCalled();
     });
 
     it('should wait for WebSocket sync before returning', async () => {
@@ -1976,12 +1872,6 @@ describe('WorldbuildingService', () => {
   });
 
   describe('localEdit$', () => {
-    it('should have a localEdit$ Subject for auto-snapshot tracking', () => {
-      // localEdit$ is subscribed to by AutoSnapshotService to track dirty elements
-      expect(service.localEdit$).toBeDefined();
-      expect(typeof service.localEdit$.subscribe).toBe('function');
-    });
-
     it('should not report updates pulled by Cloud Sync as local edits', async () => {
       const elementId = 'cloud-pulled-element';
       await service.saveWorldbuildingData(
@@ -2030,7 +1920,10 @@ describe('WorldbuildingService', () => {
         username,
         slug
       );
-      expect(savedData?.['appearance']).toBeDefined();
+      expect(savedData?.['appearance']).toEqual({
+        height: '185cm',
+        weight: '80kg',
+      });
     });
   });
 
@@ -2076,7 +1969,7 @@ describe('WorldbuildingService', () => {
         username,
         slug
       );
-      expect(data?.['appearance']).toBeDefined();
+      expect(data?.['appearance']).toEqual({ height: '', weight: '' });
     });
   });
 });

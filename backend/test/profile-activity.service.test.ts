@@ -87,11 +87,5 @@ describe('profile activity service helpers', () => {
       // Today (Jan 2) still empty → anchored on yesterday.
       expect(computeCurrentStreak(active, '2026-01-02')).toBe(3);
     });
-
-    it('is independent of the longest-streak series', () => {
-      const lastYear = [day('2025-06-01', 5), day('2025-06-02', 5), day('2025-06-03', 0)];
-      expect(computeLongestStreak(lastYear)).toBe(2);
-      expect(computeCurrentStreak(['2026-03-01'], '2026-03-01')).toBe(1);
-    });
   });
 });

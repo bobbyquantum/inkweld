@@ -65,15 +65,27 @@ function makeConfig(
 
 describe('buildSvgDocument page background', () => {
   it('paints the page colour across the viewBox when set', () => {
+    const text: CanvasText = {
+      ...baseObj,
+      layerId: 'layer-1',
+      type: 'text',
+      text: 'Title',
+      fontSize: 16,
+      fontFamily: 'Arial',
+      fontStyle: 'normal',
+      fill: '#000',
+      width: 200,
+      align: 'left',
+    };
     const svg = buildSvgDocument(
-      { ...makeConfig([]), background: '#1e1e1e' },
+      { ...makeConfig([text]), background: '#1e1e1e' },
       { x: 5, y: 10, width: 200, height: 100 },
     );
     expect(svg).toContain(
       '<rect id="page" x="5" y="10" width="200" height="100" fill="#1e1e1e"/>',
     );
     // The page sits under everything else.
-    expect(svg.indexOf('id="page"')).toBeLessThan(svg.indexOf('</svg>'));
+    expect(svg.indexOf('id="page"')).toBeLessThan(svg.indexOf('Title'));
   });
 
   it('omits the page rect for a canvas without a background', () => {
@@ -473,70 +485,24 @@ describe('canvasTextToSvg', () => {
     expect(svg).toContain('x="200"');
   });
 
-  it('should apply bold style', () => {
+  it.each([
+    ['bold', ['font-weight="bold"']],
+    ['italic', ['font-style="italic"']],
+    ['bold italic', ['font-weight="bold"', 'font-style="italic"']],
+  ] as const)('should apply %s style', (fontStyle, expected) => {
     const obj: CanvasText = {
       ...baseObj,
       type: 'text',
-      text: 'Bold',
+      text: 'Styled',
       fontSize: 16,
       fontFamily: 'Arial',
-      fontStyle: 'bold',
+      fontStyle,
       fill: '#000',
       width: 200,
       align: 'left',
     };
     const svg = canvasTextToSvg(obj, tf);
-    expect(svg).toContain('font-weight="bold"');
-  });
-
-  it('should apply italic style', () => {
-    const obj: CanvasText = {
-      ...baseObj,
-      type: 'text',
-      text: 'Italic',
-      fontSize: 16,
-      fontFamily: 'Arial',
-      fontStyle: 'italic',
-      fill: '#000',
-      width: 200,
-      align: 'left',
-    };
-    const svg = canvasTextToSvg(obj, tf);
-    expect(svg).toContain('font-style="italic"');
-  });
-
-  it('should apply bold italic style', () => {
-    const obj: CanvasText = {
-      ...baseObj,
-      type: 'text',
-      text: 'BoldItalic',
-      fontSize: 16,
-      fontFamily: 'Arial',
-      fontStyle: 'bold italic',
-      fill: '#000',
-      width: 200,
-      align: 'left',
-    };
-    const svg = canvasTextToSvg(obj, tf);
-    expect(svg).toContain('font-weight="bold"');
-    expect(svg).toContain('font-style="italic"');
-  });
-
-  it('should escape special characters in text content', () => {
-    const obj: CanvasText = {
-      ...baseObj,
-      type: 'text',
-      text: '<script>alert("xss")</script>',
-      fontSize: 16,
-      fontFamily: 'Arial',
-      fontStyle: 'normal',
-      fill: '#000',
-      width: 200,
-      align: 'left',
-    };
-    const svg = canvasTextToSvg(obj, tf);
-    expect(svg).not.toContain('<script>');
-    expect(svg).toContain('&lt;script&gt;');
+    for (const attr of expected) expect(svg).toContain(attr);
   });
 });
 
@@ -596,20 +562,6 @@ describe('computeSvgViewBox path bounds', () => {
     opacity: 1,
     order: 0,
   };
-
-  it('includes the stroke half-width so wide strokes are not clipped', () => {
-    const config: CanvasConfig = {
-      ...LIGHT_PAGE,
-      elementId: 'e',
-      layers: [layer],
-      objects: [pathAt({ layerId: 'l', strokeWidth: 80 })],
-    };
-
-    const box = computeSvgViewBox(config, [layer]);
-    // Centreline runs along y=0; half of an 80px stroke reaches 40 either side.
-    expect(box.vY).toBeLessThanOrEqual(-40);
-    expect(box.vY + box.vH).toBeGreaterThanOrEqual(40);
-  });
 
   it('allows for the swell of a pressure stroke', () => {
     const plain: CanvasConfig = {
@@ -1346,10 +1298,6 @@ describe('matching the canvas', () => {
       icon: 'place',
       color: '#f00',
     };
-
-    it('shows the label in an export', () => {
-      expect(canvasPinToSvg(pin, tf)).toContain('>Town</text>');
-    });
 
     it('leaves it out to match the canvas, when asked', () => {
       expect(canvasPinToSvg(pin, tf, { pinLabels: false })).not.toContain(

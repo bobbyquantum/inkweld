@@ -1,88 +1,31 @@
 /**
  * Forgot Password E2E Tests - Online Mode
  *
- * Tests the forgot password request form accessible to anonymous users.
- * Covers form validation, error states, and the success confirmation.
+ * Tests the forgot password request form accessible to anonymous users:
+ * the submit button's state, the success confirmation, and the way back home.
  */
 import { expect, test } from './fixtures';
 
 test.describe('Forgot Password', () => {
-  test.describe('Page Rendering', () => {
-    test('should render the forgot password page for anonymous users', async ({
-      anonymousPage: page,
-    }) => {
-      await page.goto('/forgot-password');
+  test('requests a reset link and returns home', async ({
+    anonymousPage: page,
+  }) => {
+    await page.goto('/forgot-password');
+    const submit = page.getByTestId('forgot-submit-button');
 
-      await expect(page.getByTestId('forgot-password-page')).toBeVisible();
-      await expect(page.getByTestId('forgot-password-form')).toBeVisible();
-      await expect(page.getByTestId('forgot-email-input')).toBeVisible();
-      await expect(page.getByTestId('forgot-submit-button')).toBeVisible();
-    });
-
-    test('should show back-to-login link', async ({ anonymousPage: page }) => {
-      await page.goto('/forgot-password');
-
-      await expect(page.getByTestId('back-to-login')).toBeVisible();
-    });
-  });
-
-  test.describe('Form Validation', () => {
-    test('should disable submit button when email is empty', async ({
-      anonymousPage: page,
-    }) => {
-      await page.goto('/forgot-password');
-
-      // Submit button should be disabled with empty email
-      await expect(page.getByTestId('forgot-submit-button')).toBeDisabled();
-    });
-
-    test('should enable submit button when email is filled', async ({
-      anonymousPage: page,
-    }) => {
-      await page.goto('/forgot-password');
-
+    await test.step('submit needs an email', async () => {
+      await expect(submit).toBeDisabled();
       await page.getByTestId('forgot-email-input').fill('user@example.com');
-      await expect(page.getByTestId('forgot-submit-button')).toBeEnabled();
+      await expect(submit).toBeEnabled();
     });
 
-    test('should show success after submitting valid email', async ({
-      anonymousPage: page,
-    }) => {
-      await page.goto('/forgot-password');
-
-      const email = 'user@example.com';
-      await page.getByTestId('forgot-email-input').fill(email);
-
-      // Click submit — the backend will respond even if email isn't configured;
-      // the page should show the success state
-      await page.getByTestId('forgot-submit-button').click();
-
-      // The success message should appear
+    await test.step('submitting shows the success state', async () => {
+      // The backend answers the same way whether or not the account exists
+      await submit.click();
       await expect(page.getByTestId('forgot-success')).toBeVisible();
     });
-  });
 
-  test.describe('Navigation', () => {
-    test('should navigate back to home page from the success state', async ({
-      anonymousPage: page,
-    }) => {
-      await page.goto('/forgot-password');
-
-      // Submit to get to success state
-      await page.getByTestId('forgot-email-input').fill('navigate@test.com');
-      await page.getByTestId('forgot-submit-button').click();
-      await expect(page.getByTestId('forgot-success')).toBeVisible();
-
-      // Click back to login/home
-      await page.getByTestId('back-to-login').click();
-      await expect(page).toHaveURL('/');
-    });
-
-    test('should navigate back to home from the form state', async ({
-      anonymousPage: page,
-    }) => {
-      await page.goto('/forgot-password');
-
+    await test.step('the back link returns home', async () => {
       await page.getByTestId('back-to-login').click();
       await expect(page).toHaveURL('/');
     });

@@ -45,11 +45,8 @@ describe('extractTextFromXmlString', () => {
   });
 
   it('collapses 3+ newlines into 2', () => {
-    const xml =
-      '<doc><paragraph>A</paragraph><paragraph>B</paragraph><paragraph>C</paragraph></doc>';
-    // Each closing paragraph tag adds a newline; the joiner between blocks
-    // is just the tag boundary, so we expect "A\nB\nC" with no trailing newline.
-    expect(extractTextFromXmlString(xml)).toBe('A\nB\nC');
+    const xml = '<doc><paragraph>A</paragraph>\n\n\n<paragraph>B</paragraph></doc>';
+    expect(extractTextFromXmlString(xml)).toBe('A\n\nB');
   });
 
   // A naive /<[^>]+>/ or /<[^<>]+>/ regex would stop at the ">" inside the

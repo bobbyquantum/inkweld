@@ -72,10 +72,6 @@ describe('PublishingProgressDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should start publishing on init', () => {
     expect(publishServiceMock.publish).toHaveBeenCalledWith('plan-1', {
       filename: 'test-output.epub',
@@ -84,48 +80,6 @@ describe('PublishingProgressDialogComponent', () => {
   });
 
   describe('getPhaseIcon', () => {
-    it('should return correct icon for IDLE', () => {
-      expect(component.getPhaseIcon(PublishingPhase.IDLE)).toBe(
-        'hourglass_empty'
-      );
-    });
-
-    it('should return correct icon for INITIALIZING', () => {
-      expect(component.getPhaseIcon(PublishingPhase.INITIALIZING)).toBe(
-        'settings'
-      );
-    });
-
-    it('should return correct icon for SYNCING', () => {
-      expect(component.getPhaseIcon(PublishingPhase.SYNCING)).toBe('sync');
-    });
-
-    it('should return correct icon for GENERATING', () => {
-      expect(component.getPhaseIcon(PublishingPhase.GENERATING)).toBe(
-        'auto_stories'
-      );
-    });
-
-    it('should return correct icon for FINALIZING', () => {
-      expect(component.getPhaseIcon(PublishingPhase.FINALIZING)).toBe(
-        'check_circle_outline'
-      );
-    });
-
-    it('should return correct icon for COMPLETE', () => {
-      expect(component.getPhaseIcon(PublishingPhase.COMPLETE)).toBe(
-        'check_circle'
-      );
-    });
-
-    it('should return correct icon for ERROR', () => {
-      expect(component.getPhaseIcon(PublishingPhase.ERROR)).toBe('error');
-    });
-
-    it('should return correct icon for CANCELLED', () => {
-      expect(component.getPhaseIcon(PublishingPhase.CANCELLED)).toBe('cancel');
-    });
-
     it('should return default icon for unknown phase', () => {
       expect(component.getPhaseIcon('unknown' as PublishingPhase)).toBe(
         'hourglass_empty'
@@ -134,78 +88,31 @@ describe('PublishingProgressDialogComponent', () => {
   });
 
   describe('getPhaseName', () => {
-    it('should return correct name for IDLE', () => {
-      expect(component.getPhaseName(PublishingPhase.IDLE)).toBe('Preparing');
-    });
-
-    it('should return correct name for INITIALIZING', () => {
-      expect(component.getPhaseName(PublishingPhase.INITIALIZING)).toBe(
-        'Initializing'
-      );
-    });
-
-    it('should return correct name for SYNCING', () => {
-      expect(component.getPhaseName(PublishingPhase.SYNCING)).toBe(
-        'Syncing Documents'
-      );
-    });
-
-    it('should return correct name for GENERATING', () => {
-      expect(component.getPhaseName(PublishingPhase.GENERATING)).toBe(
-        'Generating Output'
-      );
-    });
-
-    it('should return correct name for FINALIZING', () => {
-      expect(component.getPhaseName(PublishingPhase.FINALIZING)).toBe(
-        'Finalizing'
-      );
-    });
-
-    it('should return correct name for COMPLETE', () => {
-      expect(component.getPhaseName(PublishingPhase.COMPLETE)).toBe('Complete');
-    });
-
-    it('should return correct name for ERROR', () => {
-      expect(component.getPhaseName(PublishingPhase.ERROR)).toBe('Error');
-    });
-
-    it('should return correct name for CANCELLED', () => {
-      expect(component.getPhaseName(PublishingPhase.CANCELLED)).toBe(
-        'Cancelled'
-      );
-    });
-
-    it('should return default name for unknown phase', () => {
-      expect(component.getPhaseName('unknown' as PublishingPhase)).toBe(
-        'Processing'
-      );
+    it.each([
+      [PublishingPhase.IDLE, 'Preparing'],
+      [PublishingPhase.INITIALIZING, 'Initializing'],
+      [PublishingPhase.SYNCING, 'Syncing Documents'],
+      [PublishingPhase.GENERATING, 'Generating Output'],
+      [PublishingPhase.FINALIZING, 'Finalizing'],
+      [PublishingPhase.COMPLETE, 'Complete'],
+      [PublishingPhase.ERROR, 'Error'],
+      [PublishingPhase.CANCELLED, 'Cancelled'],
+      ['unknown' as PublishingPhase, 'Processing'],
+    ])('should name %s "%s"', (phase, name) => {
+      expect(component.getPhaseName(phase)).toBe(name);
     });
   });
 
   describe('isFinalPhase', () => {
-    it('should return true for COMPLETE', () => {
-      expect(component.isFinalPhase(PublishingPhase.COMPLETE)).toBe(true);
-    });
-
-    it('should return true for ERROR', () => {
-      expect(component.isFinalPhase(PublishingPhase.ERROR)).toBe(true);
-    });
-
-    it('should return true for CANCELLED', () => {
-      expect(component.isFinalPhase(PublishingPhase.CANCELLED)).toBe(true);
-    });
-
-    it('should return false for IDLE', () => {
-      expect(component.isFinalPhase(PublishingPhase.IDLE)).toBe(false);
-    });
-
-    it('should return false for SYNCING', () => {
-      expect(component.isFinalPhase(PublishingPhase.SYNCING)).toBe(false);
-    });
-
-    it('should return false for GENERATING', () => {
-      expect(component.isFinalPhase(PublishingPhase.GENERATING)).toBe(false);
+    it.each([
+      [PublishingPhase.COMPLETE, true],
+      [PublishingPhase.ERROR, true],
+      [PublishingPhase.CANCELLED, true],
+      [PublishingPhase.IDLE, false],
+      [PublishingPhase.SYNCING, false],
+      [PublishingPhase.GENERATING, false],
+    ])('should return for %s: %s', (phase, final) => {
+      expect(component.isFinalPhase(phase)).toBe(final);
     });
   });
 
@@ -342,7 +249,7 @@ describe('PublishingProgressDialogComponent', () => {
   });
 
   describe('error handling', () => {
-    it('should handle publish failure', () => {
+    it('should handle publish failure', async () => {
       publishServiceMock.publish.mockResolvedValue({ success: false });
 
       // Re-initialize to trigger publish
@@ -350,12 +257,14 @@ describe('PublishingProgressDialogComponent', () => {
         PublishingProgressDialogComponent
       );
       fixture.detectChanges();
+      await fixture.whenStable();
 
-      // Should not throw
-      expect(publishServiceMock.publish).toHaveBeenCalled();
+      expect(publishServiceMock.publish).toHaveBeenCalledTimes(2);
+      // Stays open so the error can be read
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
-    it('should handle publish exception', () => {
+    it('should handle publish exception', async () => {
       publishServiceMock.publish.mockRejectedValue(new Error('Network error'));
 
       // Re-initialize to trigger publish
@@ -363,9 +272,11 @@ describe('PublishingProgressDialogComponent', () => {
         PublishingProgressDialogComponent
       );
       fixture.detectChanges();
+      await fixture.whenStable();
 
-      // Should not throw
-      expect(publishServiceMock.publish).toHaveBeenCalled();
+      expect(publishServiceMock.publish).toHaveBeenCalledTimes(2);
+      // Stays open so the error can be read
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
   });
 });

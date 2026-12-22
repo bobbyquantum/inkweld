@@ -9,27 +9,12 @@ describe('StableDiffusionProvider', () => {
     provider = new StableDiffusionProvider();
   });
 
-  describe('constructor and type', () => {
-    it('should have correct type', () => {
-      expect(provider.type).toBe('stable-diffusion');
-    });
-
-    it('should have correct name', () => {
-      expect(provider.name).toBe('Stable Diffusion');
-    });
-  });
-
   describe('isAvailable', () => {
     it('should return false when not configured', () => {
       expect(provider.isAvailable()).toBe(false);
     });
 
     it('should return true when configured with endpoint and enabled', () => {
-      provider.configure({ endpoint: 'http://localhost:7860', enabled: true });
-      expect(provider.isAvailable()).toBe(true);
-    });
-
-    it('should return true without API key (key is optional for SD)', () => {
       provider.configure({ endpoint: 'http://localhost:7860', enabled: true });
       expect(provider.isAvailable()).toBe(true);
     });
@@ -46,11 +31,6 @@ describe('StableDiffusionProvider', () => {
   });
 
   describe('configure', () => {
-    it('should configure with endpoint and enabled', () => {
-      provider.configure({ endpoint: 'http://localhost:7860', enabled: true });
-      expect(provider.isAvailable()).toBe(true);
-    });
-
     it('should configure with optional API key', () => {
       provider.configure({
         apiKey: TEST_API_KEYS.GENERIC,
@@ -129,12 +109,6 @@ describe('StableDiffusionProvider', () => {
         expect(model).toHaveProperty('supportedSizes');
         expect(model.supportedSizes.length).toBeGreaterThan(0);
       }
-    });
-
-    it('default model should not support quality or style', () => {
-      const model = provider.getModels()[0];
-      expect(model.supportsQuality).toBe(false);
-      expect(model.supportsStyle).toBe(false);
     });
 
     it('default model should limit to 4 images', () => {

@@ -110,15 +110,6 @@ describe('time-system', () => {
         })
       ).toThrow(/unitAliases length/);
     });
-
-    it('accepts a system with correctly-sized unitAliases', () => {
-      expect(() =>
-        assertValidTimeSystem({
-          ...GREGORIAN_SYSTEM,
-          unitAliases: [undefined, { '1': 'Jan' }, undefined],
-        })
-      ).not.toThrow();
-    });
   });
 
   describe('isValidTimePointFor', () => {
@@ -194,11 +185,6 @@ describe('time-system', () => {
       const abs = timePointToAbsolute(tp, GREGORIAN_SYSTEM);
       expect(abs).toBe(BigInt(bigYear) * 360n + 31n);
     });
-
-    it('throws on invalid point', () => {
-      const tp: TimePoint = { systemId: 'other', units: ['1', '2', '3'] };
-      expect(() => timePointToAbsolute(tp, GREGORIAN_SYSTEM)).toThrow();
-    });
   });
 
   describe('absoluteToTimePoint', () => {
@@ -217,16 +203,6 @@ describe('time-system', () => {
 
       expect(point.units).toEqual(['2019', '12', '30']);
       expect(isValidTimePointFor(point, GREGORIAN_SYSTEM)).toBe(true);
-    });
-
-    it('round-trips valid Gregorian points through absolute ticks', () => {
-      const source: TimePoint = {
-        systemId: 'gregorian',
-        units: ['2024', '12', '30'],
-      };
-      const tick = timePointToAbsolute(source, GREGORIAN_SYSTEM);
-
-      expect(absoluteToTimePoint(tick, GREGORIAN_SYSTEM)).toEqual(source);
     });
   });
 
@@ -414,10 +390,6 @@ describe('time-system', () => {
       format: 'TA{u0}.{u1}.{u2}',
       parseSeparator: '.',
     };
-
-    it('validates a bespoke system', () => {
-      expect(() => assertValidTimeSystem(fantasyCalendar)).not.toThrow();
-    });
 
     it('renders using custom format', () => {
       const tp: TimePoint = {

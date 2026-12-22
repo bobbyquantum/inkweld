@@ -57,18 +57,4 @@ describe('app.config', () => {
       useClass: CustomRouteReuseStrategy,
     });
   });
-
-  it('configures the service worker to mirror dev mode enablement', () => {
-    const providers = appConfig.providers ?? [];
-    const serviceWorkerProvider = providers.find(
-      provider =>
-        typeof provider === 'object' &&
-        provider !== null &&
-        'ɵproviders' in provider
-    ) as
-      | { ɵproviders?: Array<{ provide: unknown; useValue?: unknown }> }
-      | undefined;
-
-    expect(serviceWorkerProvider?.ɵproviders).toBeDefined();
-  });
 });

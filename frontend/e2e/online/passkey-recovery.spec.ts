@@ -18,25 +18,6 @@ import { expect, test } from './fixtures';
  */
 
 test.describe('Passkey recovery (magic link)', () => {
-  test('renders the recovery request page with the email form', async ({
-    anonymousPage,
-  }) => {
-    await anonymousPage.goto('/recover-passkey');
-
-    await expect(
-      anonymousPage.getByTestId('recover-passkey-page')
-    ).toBeVisible();
-    await expect(
-      anonymousPage.getByTestId('recover-passkey-form')
-    ).toBeVisible();
-    await expect(
-      anonymousPage.getByTestId('recover-email-input')
-    ).toBeVisible();
-    await expect(
-      anonymousPage.getByTestId('recover-submit-button')
-    ).toBeVisible();
-  });
-
   test('submitting the recovery form shows the success state regardless of email', async ({
     anonymousPage,
   }) => {

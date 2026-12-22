@@ -48,9 +48,9 @@ describe('UnifiedUserService', () => {
     const errorSignal = signal(null);
 
     const offlineCurrentUserSignal = signal(mockOfflineUser);
-    const offlineIsLoadingSignal = signal(false);
-    const offlineIsAuthenticatedSignal = signal(true);
-    const offlineInitializedSignal = signal(true);
+    const offlineIsLoadingSignal = signal(true);
+    const offlineIsAuthenticatedSignal = signal(false);
+    const offlineInitializedSignal = signal(false);
 
     setupService = {
       getMode: vi.fn().mockReturnValue('server'),
@@ -99,29 +99,15 @@ describe('UnifiedUserService', () => {
     service = TestBed.inject(UnifiedUserService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('server mode', () => {
     beforeEach(() => {
       setupService.getMode.mockReturnValue('server');
     });
 
-    it('should return server currentUser', () => {
-      const user = service.currentUser();
-      expect(user).toEqual(mockServerUser);
-    });
-
-    it('should return server isLoading', () => {
+    it('should return the server user state', () => {
+      expect(service.currentUser()).toEqual(mockServerUser);
       expect(service.isLoading()).toBe(false);
-    });
-
-    it('should return server isAuthenticated', () => {
       expect(service.isAuthenticated()).toBe(true);
-    });
-
-    it('should return server initialized', () => {
       expect(service.initialized()).toBe(true);
     });
 
@@ -170,21 +156,11 @@ describe('UnifiedUserService', () => {
       setupService.getMode.mockReturnValue('local');
     });
 
-    it('should return offline currentUser', () => {
-      const user = service.currentUser();
-      expect(user).toEqual(mockOfflineUser);
-    });
-
-    it('should return offline isLoading', () => {
-      expect(service.isLoading()).toBe(false);
-    });
-
-    it('should return offline isAuthenticated', () => {
-      expect(service.isAuthenticated()).toBe(true);
-    });
-
-    it('should return offline initialized', () => {
-      expect(service.initialized()).toBe(true);
+    it('should return the offline user state', () => {
+      expect(service.currentUser()).toEqual(mockOfflineUser);
+      expect(service.isLoading()).toBe(true);
+      expect(service.isAuthenticated()).toBe(false);
+      expect(service.initialized()).toBe(false);
     });
 
     it('should return undefined error in offline mode', () => {

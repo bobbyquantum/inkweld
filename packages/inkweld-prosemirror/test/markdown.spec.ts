@@ -427,6 +427,6 @@ describe('markdownToXml performance', () => {
 
   it('still pairs inline tags after an unclosed one', () => {
     const xml = markdownToXml('<u>open <u>closed</u> tail');
-    expect(xml).toContain('closed');
+    expect(xml).toContain('<u>open &lt;u&gt;closed</u> tail');
   });
 });

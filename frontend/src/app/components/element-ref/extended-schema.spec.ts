@@ -1,4 +1,4 @@
-import { DOMParser, DOMSerializer, Schema } from 'prosemirror-model';
+import { DOMParser, DOMSerializer } from 'prosemirror-model';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -9,11 +9,6 @@ import {
 
 describe('extended-schema', () => {
   describe('buildInkweldSchema', () => {
-    it('should create a valid ProseMirror Schema', () => {
-      const schema = buildInkweldSchema();
-      expect(schema).toBeInstanceOf(Schema);
-    });
-
     it('should include the elementRef node type', () => {
       const schema = buildInkweldSchema();
       expect(schema.nodes['elementRef']).toBeDefined();
@@ -139,13 +134,6 @@ describe('extended-schema', () => {
     const schema = buildInkweldSchema();
     const linkMarkType = schema.marks['link'];
 
-    it('should declare href, title, target and rel attrs', () => {
-      expect(linkMarkType.spec.attrs).toHaveProperty('href');
-      expect(linkMarkType.spec.attrs).toHaveProperty('title');
-      expect(linkMarkType.spec.attrs).toHaveProperty('target');
-      expect(linkMarkType.spec.attrs).toHaveProperty('rel');
-    });
-
     describe('toDOM', () => {
       it('should render href, target and rel attributes', () => {
         const mark = linkMarkType.create({
@@ -267,21 +255,12 @@ describe('extended-schema', () => {
   });
 
   describe('extendedSchema', () => {
-    it('should be a pre-created Schema instance', () => {
-      expect(extendedSchema).toBeInstanceOf(Schema);
-    });
-
     it('should have elementRef node available', () => {
       expect(extendedSchema.nodes['elementRef']).toBeDefined();
     });
   });
 
   describe('ngxEditorSchema re-export', () => {
-    it('should re-export the original ngx-editor schema', () => {
-      expect(ngxEditorSchema).toBeDefined();
-      expect(ngxEditorSchema).toBeInstanceOf(Schema);
-    });
-
     it('should not include elementRef in the original schema', () => {
       // The original schema should NOT have our custom elementRef node
       expect(ngxEditorSchema.nodes['elementRef']).toBeUndefined();

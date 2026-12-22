@@ -4,7 +4,7 @@
  * Tests that verify the find and replace functionality (Cmd/Ctrl + F)
  * works correctly for searching and replacing text within documents.
  *
- * Consolidated from 13 individual tests into 3 grouped tests using
+ * Consolidated from 13 individual tests into 2 grouped tests using
  * `test.step()` to share the expensive project + document setup. Each
  * grouped test creates its own document(s) within a single shared
  * project so individual steps remain isolated and the find-bar state
@@ -51,37 +51,7 @@ async function openProjectAndCreateDocument(
 }
 
 test.describe('Find in Document', () => {
-  test('find bar lifecycle: open, close with Escape, close with button', async ({
-    localPageWithProject: page,
-  }) => {
-    const findBar = page.getByTestId('find-bar');
-    const findInput = page.getByTestId('find-input');
-
-    await test.step('open find bar with keyboard shortcut', async () => {
-      await openProjectAndCreateDocument(page, 'Find Lifecycle Doc');
-      await pressShortcut(page, 'f');
-      await expect(findBar).toBeVisible();
-      await expect(findInput).toBeVisible();
-    });
-
-    await test.step('close find bar with Escape', async () => {
-      await expect(findInput).toBeFocused();
-      await page.keyboard.press('Escape');
-      await expect(findBar).not.toBeVisible();
-    });
-
-    await test.step('close find bar with close button', async () => {
-      // Re-focus the editor and reopen the find bar.
-      await page.locator('ngx-editor .ProseMirror').click();
-      await pressShortcut(page, 'f');
-      await expect(findBar).toBeVisible();
-
-      await page.getByTestId('find-close').click();
-      await expect(findBar).not.toBeVisible();
-    });
-  });
-
-  test('find: text matches, no-results, navigation with keyboard and buttons', async ({
+  test('find: matches, no results, keyboard and button navigation, closing', async ({
     localPageWithProject: page,
   }) => {
     const editor = await openProjectAndCreateDocument(page, 'Find Search Doc');
@@ -128,6 +98,19 @@ test.describe('Find in Document', () => {
     await test.step('show "No results" when query has no matches', async () => {
       await findInput.fill('xyz123');
       await expect(matchCounter).toContainText('No results');
+    });
+
+    await test.step('close with Escape, reopen, close with the button', async () => {
+      const findBar = page.getByTestId('find-bar');
+      await expect(findInput).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(findBar).not.toBeVisible();
+
+      await editor.click();
+      await pressShortcut(page, 'f');
+      await expect(findBar).toBeVisible();
+      await page.getByTestId('find-close').click();
+      await expect(findBar).not.toBeVisible();
     });
   });
 

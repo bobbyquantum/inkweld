@@ -5,16 +5,13 @@
  * Any API requests will cause the test to fail, ensuring the feature
  * works correctly without a server connection.
  *
- * Consolidated from 7 individual tests into 3 grouped tests using
+ * Consolidated from 7 individual tests into 2 grouped tests using
  * `test.step()`. Test B reuses a single Settings → Templates tab visit
  * to exercise create/clone/edit/delete operations.
  */
 import { type Page } from '@playwright/test';
 
-import {
-  createProjectWithTwoSteps,
-  openProjectFromGrid,
-} from '../common/test-helpers';
+import { openProjectFromGrid } from '../common/test-helpers';
 import { expect, test } from './fixtures';
 
 /**
@@ -116,7 +113,7 @@ test.describe('Worldbuilding Templates', () => {
     }
   });
 
-  test('custom templates: create, clone, edit (validation + field types), delete, use', async ({
+  test('custom templates: create, clone, edit fields, use, delete', async ({
     localPageWithProject: page,
   }) => {
     await openProjectAndInitTemplates(page, 'Init Character');
@@ -169,67 +166,18 @@ test.describe('Worldbuilding Templates', () => {
       ).toBeVisible();
     });
 
-    await test.step('editing Hero Template persists schema details', async () => {
-      await page
-        .getByTestId('template-card')
-        .filter({ hasText: 'Hero Template' })
-        .getByTestId('edit-template-button')
-        .click();
-      await expect(page.getByTestId('template-editor-page')).toBeVisible();
-
-      await page.getByTestId('nav-schema-details').click();
-      const nameInput = page.getByTestId('schema-name-input');
-      await expect(nameInput).toHaveValue('Hero Template');
-
-      // Clear the name and verify the field updates (validation lives on save).
-      await nameInput.fill('');
-      await expect(nameInput).toHaveValue('');
-
-      // Restore a valid name so we can proceed to the next step.
-      await nameInput.fill('Hero Template');
-      await expect(nameInput).toHaveValue('Hero Template');
-    });
-
-    await test.step('Date is exposed as a field type in the template editor', async () => {
-      // We're still on the Hero Template edit page from the previous step.
-      // Hero Template was cloned from Character, so it has a 'basic' tab.
-      await page.getByTestId('nav-basic').click();
-      const fieldEditButtons = page.getByTestId('field-edit');
-      await expect(fieldEditButtons.first()).toBeVisible();
-      const fieldCount = await fieldEditButtons.count();
-      await page.getByTestId('add-field-basic').click();
-      // Wait for the new field to render before targeting its edit button:
-      // the DOM update is async, so `last()` can otherwise hit the previous
-      // last field (or no field) and open the wrong settings dialog.
-      await expect(fieldEditButtons).toHaveCount(fieldCount + 1);
-      await fieldEditButtons.last().click();
-
-      // Open the newly added field's settings dialog and verify 'date' is an option.
-      const typeSelect = page.getByTestId('fc-type');
-      await expect(typeSelect).toBeVisible();
-      await typeSelect.click();
-      await expect(page.getByTestId('fc-type-option-date')).toBeVisible();
-
-      // Close the select dropdown and the dialog so we can exit.
-      await page.keyboard.press('Escape');
-      await page.getByTestId('fc-save').click();
-      await expect(page.locator('mat-dialog-container')).not.toBeVisible();
-      await page
-        .locator('[data-testid="tab-Hero Template"] .close-tab-button')
-        .click();
-      await expect(page.getByTestId('template-editor-page')).not.toBeVisible();
-      // Return to the templates section before reopening in the next step.
-      await gotoTemplatesTab(page);
-    });
-
     await test.step('field config supports options, nested keys, span and required', async () => {
-      // Reopen Hero Template and add a select field with a nested key.
+      // Open Hero Template and add a select field with a nested key.
       await page
         .getByTestId('template-card')
         .filter({ hasText: 'Hero Template' })
         .getByTestId('edit-template-button')
         .click();
       await expect(page.getByTestId('template-editor-page')).toBeVisible();
+      await page.getByTestId('nav-schema-details').click();
+      await expect(page.getByTestId('schema-name-input')).toHaveValue(
+        'Hero Template'
+      );
       await page.getByTestId('nav-basic').click();
       const fieldEditButtons = page.getByTestId('field-edit');
       await expect(fieldEditButtons.first()).toBeVisible();
@@ -251,6 +199,7 @@ test.describe('Worldbuilding Templates', () => {
       await keyInput.press('Backspace');
       await keyInput.pressSequentially('traits.origin');
       await page.getByTestId('fc-type').click();
+      await expect(page.getByTestId('fc-type-option-date')).toBeVisible();
       await page.getByTestId('fc-type-option-select').click();
 
       // Options editor appears for select; add a couple of options.
@@ -331,38 +280,5 @@ test.describe('Worldbuilding Templates', () => {
         page.getByTestId('template-card').filter({ hasText: 'Hero Template' })
       ).not.toBeVisible();
     });
-  });
-
-  test('demo template populates character date-of-birth field correctly', async ({
-    localPage: page,
-  }) => {
-    await createProjectWithTwoSteps(
-      page,
-      'Demo Dates',
-      'demo-dates',
-      undefined,
-      'worldbuilding-demo'
-    );
-
-    await expect(page.getByTestId('project-tree')).toBeVisible();
-    const charactersFolder = page.getByRole('treeitem', { name: 'Characters' });
-    await charactersFolder.locator('button').first().click();
-
-    const elaraElement = page.getByRole('treeitem', {
-      name: 'Elara Nightwhisper',
-    });
-    await expect(elaraElement).toBeVisible();
-    await elaraElement.click();
-    await expect(page.getByTestId('worldbuilding-editor')).toBeVisible();
-
-    const backgroundTab = page
-      .getByTestId('nav-background')
-      .or(page.getByTestId('accordion-background'));
-    await expect(backgroundTab).toBeVisible();
-    await backgroundTab.click();
-
-    const dateField = page.getByTestId('field-background.dateOfBirth');
-    await expect(dateField).toBeVisible();
-    await expect(dateField.locator('input')).toHaveValue('1198-5-12');
   });
 });

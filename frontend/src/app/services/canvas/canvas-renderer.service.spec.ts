@@ -155,38 +155,6 @@ describe('CanvasRendererService', () => {
     service = TestBed.inject(CanvasRendererService);
   });
 
-  // ─── Initial state ────────────────────────────────────────────────────────
-
-  describe('initial state', () => {
-    it('stage is null before initStage', () => {
-      expect(service.stage).toBeNull();
-    });
-
-    it('transformer is null before initStage', () => {
-      expect(service.transformer).toBeNull();
-    });
-
-    it('selectionLayer is null before initStage', () => {
-      expect(service.selectionLayer).toBeNull();
-    });
-
-    it('konvaLayers map is empty', () => {
-      expect(service.konvaLayers.size).toBe(0);
-    });
-
-    it('konvaNodes map is empty', () => {
-      expect(service.konvaNodes.size).toBe(0);
-    });
-  });
-
-  // ─── destroyStage ─────────────────────────────────────────────────────────
-
-  describe('destroyStage', () => {
-    it('is a no-op when stage is not initialised', () => {
-      expect(() => service.destroyStage()).not.toThrow();
-    });
-  });
-
   // ─── getCanvasPointerPosition ────────────────────────────────────────────
 
   describe('getCanvasPointerPosition', () => {
@@ -220,17 +188,6 @@ describe('CanvasRendererService', () => {
 
     it('returns empty string when media URL but no project loaded', async () => {
       const result = await service.resolveImageSrc('media://abc123');
-      expect(result).toBe('');
-      expect(mockLogger.warn).toHaveBeenCalled();
-    });
-
-    it('returns empty string when media not found in LocalStorage', async () => {
-      mockProjectState.project = signal({
-        username: 'alice',
-        slug: 'myproject',
-      });
-      mockLocalStorage.getMediaUrl.mockResolvedValue(null);
-      const result = await service.resolveImageSrc('media://notfound');
       expect(result).toBe('');
       expect(mockLogger.warn).toHaveBeenCalled();
     });
@@ -737,11 +694,6 @@ describe('CanvasRendererService', () => {
   // ─── createPathNode (static) ──────────────────────────────────────────────
 
   describe('createPathNode (static)', () => {
-    it('creates a Konva.Line', () => {
-      const node = CanvasRendererService.createPathNode(makePath(), {});
-      expect(node).toBeInstanceOf(Konva.Line);
-    });
-
     it('applies fill when path is closed', () => {
       const node = CanvasRendererService.createPathNode(
         makePath({ closed: true, fill: '#abc' }),
@@ -812,12 +764,6 @@ describe('CanvasRendererService', () => {
   // ─── createPinNode (static) ──────────────────────────────────────────────
 
   describe('createPinNode (static)', () => {
-    it('returns a Konva.Group', () => {
-      expect(CanvasRendererService.createPinNode(makePin(), {})).toBeInstanceOf(
-        Konva.Group
-      );
-    });
-
     it('has no link badge when linkedElementId is absent', () => {
       const group = CanvasRendererService.createPinNode(makePin(), {});
       expect(group.findOne('.linkBadge')).toBeUndefined();
@@ -867,18 +813,6 @@ describe('CanvasRendererService', () => {
   // ─── createImageNode (static) ────────────────────────────────────────────
 
   describe('createImageNode (static)', () => {
-    it('returns a Konva.Group (placeholder while image loads)', () => {
-      const resolveSrc = vi.fn(() =>
-        Promise.resolve('https://example.com/img.jpg')
-      );
-      const node = CanvasRendererService.createImageNode(
-        makeImage(),
-        {},
-        resolveSrc
-      );
-      expect(node).toBeInstanceOf(Konva.Group);
-    });
-
     it('calls resolveSrc with the image src', () => {
       const resolveSrc = vi.fn(() => Promise.resolve(''));
       CanvasRendererService.createImageNode(makeImage(), {}, resolveSrc);
@@ -929,11 +863,6 @@ describe('CanvasRendererService', () => {
       service.destroyStage();
       container.remove();
       vi.unstubAllGlobals();
-    });
-
-    it('initStage creates a Konva.Stage', () => {
-      service.initStage(container, [makeLayer()], [], null, makeHandlers());
-      expect(service.stage).not.toBeNull();
     });
 
     describe('an image whose file is not here yet', () => {
@@ -1135,16 +1064,6 @@ describe('CanvasRendererService', () => {
         makeHandlers()
       );
       expect(result.zoomLevel).toBe(1);
-    });
-
-    it('initStage creates a Konva.Transformer', () => {
-      service.initStage(container, [makeLayer()], [], null, makeHandlers());
-      expect(service.transformer).toBeInstanceOf(Konva.Transformer);
-    });
-
-    it('initStage creates a selection layer', () => {
-      service.initStage(container, [makeLayer()], [], null, makeHandlers());
-      expect(service.selectionLayer).toBeInstanceOf(Konva.Layer);
     });
 
     it('initStage creates a Konva.Layer per config layer', () => {

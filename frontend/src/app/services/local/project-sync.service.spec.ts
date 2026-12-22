@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { ProjectSyncService } from './project-sync.service';
@@ -14,7 +14,7 @@ describe('ProjectSyncService', () => {
 
   const TEST_PROJECT_KEY = 'alice/my-novel';
 
-  beforeEach(() => {
+  function createService(): void {
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
       providers: [
@@ -25,16 +25,14 @@ describe('ProjectSyncService', () => {
     });
     storageService = TestBed.inject(StorageService);
     service = TestBed.inject(ProjectSyncService);
-  });
+  }
+
+  beforeEach(createService);
 
   afterEach(() => {
     storageService.closeAll();
     // Reset IndexedDB for clean state
     indexedDB = new IDBFactory();
-  });
-
-  it('should be created', () => {
-    expect(service).toBeTruthy();
   });
 
   describe('getSyncState', () => {
@@ -242,17 +240,16 @@ describe('ProjectSyncService', () => {
 
   describe('persistence', () => {
     it('should persist sync state across service instances', async () => {
-      // Mark pending upload
       await service.markPendingUpload(TEST_PROJECT_KEY, 'cover');
 
-      // Get state to trigger load
+      storageService.closeAll();
+      TestBed.resetTestingModule();
+      createService();
+
+      // Getting the state loads it from storage in the background
       const state = service.getSyncState(TEST_PROJECT_KEY);
-
-      // Wait a bit for async persistence
-      await new Promise(resolve => setTimeout(resolve, 50));
-
-      // Verify state is set (may need to wait for async load in real scenarios)
-      expect(state().pendingUploads).toContain('cover');
+      expect(state().pendingUploads).toEqual([]);
+      await vi.waitFor(() => expect(state().pendingUploads).toEqual(['cover']));
     });
   });
 

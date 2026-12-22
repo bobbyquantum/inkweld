@@ -114,12 +114,6 @@ describe('parseModelSchema with recorded Fal.ai schemas', () => {
 });
 
 describe('findInputSchema', () => {
-  it('reads the submit endpoint request body, not a fixed schema name', () => {
-    const schema = findInputSchema(fixture('google_nano-banana-2.1'));
-    expect(schema?.properties?.['aspect_ratio']).toBeDefined();
-    expect(schema?.properties?.['prompt']).toBeDefined();
-  });
-
   it('ignores the queue endpoints', () => {
     const schema = findInputSchema(
       model({
@@ -152,13 +146,6 @@ describe('findInputSchema', () => {
       })
     );
     expect(Object.keys(schema?.properties ?? {})).toEqual(['aspect_ratio']);
-  });
-
-  it('falls back to a schema named Input', () => {
-    const schema = findInputSchema(
-      model({ components: { schemas: { Input: { properties: { prompt: { type: 'string' } } } } } })
-    );
-    expect(schema?.properties?.['prompt']).toBeDefined();
   });
 
   it('falls back to any schema whose name ends in Input', () => {

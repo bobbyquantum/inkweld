@@ -95,13 +95,10 @@ describe('ThemeService', () => {
     setItemSpy = vi.spyOn(localStorage, 'setItem');
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   it('should initialize with system theme by default', () => {
     service.initTheme();
     expect(getItemSpy).toHaveBeenCalledWith('user-theme');
+    expect(addClassSpy).toHaveBeenCalledWith(document.body, 'dark-theme');
   });
 
   it('should update theme and persist in localStorage', () => {
@@ -118,11 +115,6 @@ describe('ThemeService', () => {
     service.initTheme();
     expect(matIconRegistry.addSvgIconLiteral).toHaveBeenCalledTimes(5);
     expect(domSanitizer.bypassSecurityTrustHtml).toHaveBeenCalled();
-  });
-
-  it('should update body class when system theme changes', () => {
-    service.initTheme();
-    expect(addEventListenerSpy).toHaveBeenCalled();
   });
 
   it('should clean up event listeners on destroy', () => {
@@ -152,19 +144,17 @@ describe('ThemeService', () => {
   it('should update body class when system theme changes and theme is system', () => {
     // First set to system theme
     service.update('system');
+    addClassSpy.mockClear();
 
     // Simulate system theme change event by triggering the listener
     const changeHandler = addEventListenerSpy.mock.calls.find(
       (call: any[]) => call[0] === 'change'
     )?.[1];
 
-    if (changeHandler) {
-      // Call the handler with a mock event
-      changeHandler({ matches: false });
-    }
+    changeHandler({ matches: false });
 
     // Should have updated body class
-    expect(addClassSpy).toHaveBeenCalled();
+    expect(addClassSpy).toHaveBeenCalledWith(document.body, 'dark-theme');
   });
 
   it('should NOT update body class when system theme changes but theme is dark-theme', () => {
@@ -179,13 +169,11 @@ describe('ThemeService', () => {
       (call: any[]) => call[0] === 'change'
     )?.[1];
 
-    if (changeHandler) {
-      // Call the handler
-      changeHandler({ matches: true });
-    }
+    changeHandler({ matches: true });
 
     // Explicit dark-theme should remain dark regardless of system theme change
     expect(service.isDarkMode()).toBe(true);
+    expect(addClassSpy).not.toHaveBeenCalled();
   });
 
   it('should return false for isDarkMode when theme is light-theme', () => {

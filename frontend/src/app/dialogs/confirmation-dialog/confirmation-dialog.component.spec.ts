@@ -38,10 +38,6 @@ describe('ConfirmationDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should close dialog with false when canceling', () => {
     component.onCancel();
     expect(dialogRef.close).toHaveBeenCalledWith(false);

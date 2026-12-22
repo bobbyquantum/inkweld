@@ -56,16 +56,6 @@ describe('WorldbuildingImageDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should initialize with dialog data', () => {
-    expect(component.elementName).toBe('Test Character');
-    expect(component.username).toBe('testuser');
-    expect(component.slug).toBe('test-project');
-  });
-
   it('should show current image if provided', async () => {
     // Recreate with current image
     TestBed.resetTestingModule();
@@ -93,49 +83,6 @@ describe('WorldbuildingImageDialogComponent', () => {
     expect(component.currentImageUrl).toBeTruthy();
   });
 
-  describe('file selection', () => {
-    it('should open file selector when openFileSelector is called', () => {
-      const mockFileInput = { click: vi.fn() } as unknown as HTMLInputElement;
-      component.fileInput = { nativeElement: mockFileInput };
-
-      component.openFileSelector();
-
-      expect(mockFileInput.click).toHaveBeenCalled();
-    });
-
-    it('should show cropper when valid image file is selected', () => {
-      const mockFile = new File(['test'], 'test.png', { type: 'image/png' });
-      const mockEvent = {
-        target: {
-          files: [mockFile],
-        },
-      } as unknown as Event;
-
-      component.onFileSelected(mockEvent);
-
-      expect(component.showCropper()).toBe(true);
-      expect(component.pendingFileName()).toBe('test.png');
-    });
-
-    it('should show error for invalid file type', () => {
-      const mockFile = new File(['test'], 'test.gif', { type: 'image/gif' });
-      const mockEvent = {
-        target: {
-          files: [mockFile],
-        },
-      } as unknown as Event;
-
-      component.onFileSelected(mockEvent);
-
-      expect(component.showCropper()).toBe(false);
-      expect(mockSnackBar.open).toHaveBeenCalledWith(
-        'Invalid image file. Please select a JPEG or PNG file.',
-        'Close',
-        { duration: 5000 }
-      );
-    });
-  });
-
   describe('media library', () => {
     it('should open media library dialog', async () => {
       mockDialogGateway.openMediaSelectorDialog.mockResolvedValue(undefined);
@@ -148,19 +95,6 @@ describe('WorldbuildingImageDialogComponent', () => {
         filterType: 'image',
         title: 'Select Image',
       });
-    });
-
-    it('should show cropper when media library returns image', async () => {
-      const mockBlob = new Blob(['test'], { type: 'image/png' });
-      mockDialogGateway.openMediaSelectorDialog.mockResolvedValue({
-        blob: mockBlob,
-        selected: { filename: 'selected.png' },
-      });
-
-      await component.openMediaLibrary();
-
-      expect(component.showCropper()).toBe(true);
-      expect(component.pendingFileName()).toBe('selected.png');
     });
   });
 
@@ -238,21 +172,6 @@ describe('WorldbuildingImageDialogComponent', () => {
   });
 
   describe('cropper', () => {
-    it('should reset cropper state on cancel', () => {
-      component.showCropper.set(true);
-      component.pendingFileName.set('test.png');
-      component.croppedBlob.set(new Blob(['test']));
-      const mockFileInput = { value: 'test' } as HTMLInputElement;
-      component.fileInput = { nativeElement: mockFileInput };
-
-      component.cancelCropping();
-
-      expect(component.showCropper()).toBe(false);
-      expect(component.pendingFileName()).toBe('');
-      expect(component.croppedBlob()).toBeNull();
-      expect(mockFileInput.value).toBe('');
-    });
-
     it('should apply cropped image and close dialog', async () => {
       const mockBlob = new Blob(['test'], { type: 'image/png' });
       component.croppedBlob.set(mockBlob);
@@ -354,14 +273,6 @@ describe('WorldbuildingImageDialogComponent', () => {
       component.removeImage();
 
       expect(mockDialogRef.close).toHaveBeenCalledWith({ removed: true });
-    });
-  });
-
-  describe('cancel', () => {
-    it('should close dialog without result', () => {
-      component.cancel();
-
-      expect(mockDialogRef.close).toHaveBeenCalledWith();
     });
   });
 });

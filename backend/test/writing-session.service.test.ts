@@ -94,22 +94,6 @@ describe('WritingSessionService – start', () => {
     expect(row.wordsDelta).toBeNull();
     expect(row.sessionStart).toBeGreaterThan(0);
   });
-
-  it('returns a unique id for each start call', async () => {
-    const id1 = await writingSessionService.start(db, {
-      projectId: PROJECT_ID,
-      elementId: ELEMENT_ID,
-      userId: USER_ID,
-      startWordCount: 0,
-    });
-    const id2 = await writingSessionService.start(db, {
-      projectId: PROJECT_ID,
-      elementId: ELEMENT_ID,
-      userId: USER_ID,
-      startWordCount: 0,
-    });
-    expect(id1).not.toBe(id2);
-  });
 });
 
 describe('WritingSessionService – finalize', () => {

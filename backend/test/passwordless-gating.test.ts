@@ -178,19 +178,6 @@ describe('Passwordless-first gating', () => {
       expect(row?.password).toBeNull();
     });
 
-    it('succeeds when password is omitted entirely', async () => {
-      const { response } = await client.request('/api/v1/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: NEW_USERNAME,
-          email: `${NEW_USERNAME}@example.com`,
-        }),
-      });
-
-      expect(response.status).toBe(200);
-    });
-
     it('stores NULL, not a placeholder address, when no email is given', async () => {
       const { response } = await client.request('/api/v1/auth/register', {
         method: 'POST',

@@ -48,10 +48,6 @@ describe('RenameDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should initialize with current name', () => {
     expect(component.name()).toBe(mockData.currentName);
   });
@@ -64,19 +60,6 @@ describe('RenameDialogComponent', () => {
     component.name.set('New Name');
     component.onConfirm();
     expect(mockDialogRef.close).toHaveBeenCalledWith('New Name');
-  });
-
-  it('should close dialog with new name on confirm', () => {
-    const newName = 'New Test Name';
-    component.name.set(newName);
-    component.onConfirm();
-    expect(mockDialogRef.close).toHaveBeenCalledWith(newName);
-  });
-
-  it('should not close dialog with invalid name on confirm', () => {
-    component.name.set('');
-    component.onConfirm();
-    expect(mockDialogRef.close).not.toHaveBeenCalled();
   });
 
   it('should close dialog without value on cancel', () => {

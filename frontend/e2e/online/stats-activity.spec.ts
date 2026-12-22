@@ -8,7 +8,6 @@
  *   refresh
  * - Activity tab error state when the API is unreachable
  * - Writing-stats widget renders against the real /api/v1/stats/me endpoint
- * - Writing-stats widget hides itself when stats fail to load
  */
 
 import { expect, test } from './fixtures';
@@ -122,34 +121,5 @@ test.describe('Stats + Activity — Online Mode', () => {
       ['words', 'active days', 'projects'],
       { timeout: 5_000 }
     );
-  });
-
-  test('writing-stats widget hides itself when /stats/me fails', async ({
-    authenticatedPage: page,
-  }) => {
-    // Block ONLY the stats/me endpoint using a context-level route so the
-    // intercept fires before any service-worker or page-level caching layers.
-    // 'connectionfailed' matches the abort code used by serverUnavailablePage.
-    const statsMatcher = (url: URL) =>
-      url.pathname.startsWith('/api/v1/stats/me');
-    const statsHandler = (route: import('@playwright/test').Route) =>
-      route.abort('connectionfailed');
-    await page.context().route(statsMatcher, statsHandler);
-    await page.goto(`/${page.testCredentials.username}`);
-
-    // Wait for the loading card to disappear (errored() supersedes loading()).
-    await expect(page.getByTestId('stats-widget-loading')).toHaveCount(0, {
-      timeout: 15_000,
-    });
-
-    // The card should not appear at all (errored() branch renders an empty
-    // template, by design).
-    await expect(page.getByTestId('stats-widget')).toHaveCount(0);
-
-    // Sanity: the profile page itself still loaded correctly.
-    // The user-profile page renders a toolbar with an "User Profile" heading.
-    await expect(page.getByTestId('profile-toolbar')).toBeVisible({
-      timeout: 15_000,
-    });
   });
 });

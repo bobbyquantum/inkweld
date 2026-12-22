@@ -10,6 +10,7 @@ import { type Observable, of } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
 
+import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   ARCHIVE_VERSION,
@@ -231,6 +232,9 @@ describe('ProjectImportService', () => {
     });
 
     service = TestBed.inject(ProjectImportService);
+
+    // JSZip yields to a timer between chunks; don't wait for real.
+    skipTimerWaits();
   });
 
   describe('initial state', () => {

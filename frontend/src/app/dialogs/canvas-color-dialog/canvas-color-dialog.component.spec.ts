@@ -51,15 +51,6 @@ describe('CanvasColorDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should initialize fill and stroke from data', () => {
-    expect(component['selectedFill']).toBe('#FF0000');
-    expect(component['selectedStroke']).toBe('#000000');
-  });
-
   it('should close dialog on cancel', () => {
     component['onCancel']();
     expect(mockDialogRef.close).toHaveBeenCalledWith();

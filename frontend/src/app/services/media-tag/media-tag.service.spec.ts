@@ -80,10 +80,6 @@ describe('MediaTagService', () => {
     service = TestBed.inject(MediaTagService);
   });
 
-  it('should create', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('reactive signals', () => {
     it('should update mediaTags from sync provider', () => {
       mediaTagsSubject.next([tag1, tag2]);

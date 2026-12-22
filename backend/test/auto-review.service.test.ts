@@ -308,6 +308,8 @@ describe('AutoReviewService', () => {
 
       expect(processDocSpy).toHaveBeenCalledTimes(1);
       expect(result.suggestions).toHaveLength(1);
+      const marks = readLintMarks(ydoc.getXmlFragment('prosemirror'));
+      expect(marks.map((mark) => mark.text)).toEqual(['First']);
     });
 
     it('should apply a mark spanning multiple adjacent XmlText nodes', async () => {

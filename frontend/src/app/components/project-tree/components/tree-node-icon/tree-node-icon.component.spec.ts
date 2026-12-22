@@ -113,7 +113,7 @@ describe('TreeNodeIconComponent', () => {
       expect(matIconEl.textContent.trim()).toBe('category');
     });
 
-    it('should display category fallback when worldbuilding has no schemaId', () => {
+    it('should display description icon when worldbuilding has no schemaId', () => {
       component.isExpandable = false;
       component.type = ElementType.Worldbuilding;
       component.schemaId = null;

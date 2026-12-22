@@ -56,10 +56,6 @@ describe('DocumentSyncService', () => {
     service = TestBed.inject(DocumentSyncService);
   });
 
-  it('should create', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('checkAvailability', () => {
     it('sets documentUnavailable to true when isDocumentUnavailable returns true', async () => {
       (

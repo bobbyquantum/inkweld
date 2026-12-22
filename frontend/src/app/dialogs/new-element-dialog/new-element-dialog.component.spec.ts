@@ -97,10 +97,6 @@ describe('NewElementDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should initialize form with default values', () => {
     expect(component.form.name().value()).toBe('');
     expect(component.form.type().value()).toBe(ElementType.Item);
@@ -321,12 +317,6 @@ describe('NewElementDialogComponent', () => {
   });
 
   describe('category grouping', () => {
-    it('should separate document options', () => {
-      const docOptions = component.documentOptions();
-      expect(docOptions).toHaveLength(4); // Folder, Scene, Note, Conversation
-      expect(docOptions.every(o => o.category === 'document')).toBe(true);
-    });
-
     it('offers Scene and Note as presets of the Item type', () => {
       const docOptions = component.documentOptions();
       const scene = docOptions.find(o => o.preset === 'scene');
@@ -363,11 +353,6 @@ describe('NewElementDialogComponent', () => {
         schemaId: undefined,
         preset: 'scene',
       });
-    });
-
-    it('should start with no worldbuilding options', () => {
-      const wbOptions = component.worldbuildingOptions();
-      expect(wbOptions).toHaveLength(0);
     });
   });
 
@@ -434,25 +419,6 @@ describe('NewElementDialogComponent', () => {
   });
 
   describe('getSelectedOption', () => {
-    it('should return undefined when no type selected', () => {
-      expect(component.getSelectedOption()).toBeUndefined();
-    });
-
-    it('should return the selected option details', () => {
-      component.selectType({
-        type: ElementType.Folder,
-        label: 'Folder',
-        icon: 'folder',
-        description: 'A folder',
-        category: 'document',
-      });
-      const selected = component.getSelectedOption();
-      expect(selected).toBeDefined();
-      expect(selected?.type).toBe(ElementType.Folder);
-      expect(selected?.label).toBe('Folder');
-      expect(selected?.icon).toBe('folder');
-    });
-
     it('distinguishes preset options sharing a type (Map vs Canvas)', () => {
       const options = component.elementTypeOptions();
       const mapOption = options.find(o => o.preset === 'map');

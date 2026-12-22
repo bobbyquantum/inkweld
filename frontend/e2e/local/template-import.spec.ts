@@ -7,7 +7,7 @@
  * These tests specifically verify the fix for cross-project data collisions,
  * proper IndexedDB persistence timing, and relationship import.
  *
- * Consolidated from 8 individual tests into 3 grouped tests using
+ * Consolidated from 8 individual tests into grouped tests using
  * `test.step()`. Tests A and B reuse a single demo-template project so we
  * only pay the project-creation cost once per group; test C deliberately
  * creates two projects to verify no cross-project data collision.
@@ -84,6 +84,18 @@ test.describe('Template Worldbuilding Import', () => {
       await expect(
         page.getByTestId('field-species').locator('input')
       ).toHaveValue('Half-Elf');
+    });
+
+    await test.step('Elara has her date of birth, in a nested field', async () => {
+      const backgroundTab = page
+        .getByTestId('nav-background')
+        .or(page.getByTestId('accordion-background'));
+      await expect(backgroundTab).toBeVisible();
+      await backgroundTab.click();
+
+      const dateField = page.getByTestId('field-background.dateOfBirth');
+      await expect(dateField).toBeVisible();
+      await expect(dateField.locator('input')).toHaveValue('1198-5-12');
     });
 
     await test.step('multiple characters each have unique imported data', async () => {

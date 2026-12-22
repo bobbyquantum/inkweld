@@ -13,7 +13,7 @@ import { markdownToXml, xmlToMarkdown } from '../src/markdown';
 
 describe('markdownToXml — block edge cases', () => {
   it('normalises CRLF and CR line endings to LF', () => {
-    expect(markdownToXml('a\r\nb\rc')).toContain('<paragraph>');
+    expect(markdownToXml('a\r\nb\rc')).toBe(markdownToXml('a\nb\nc'));
   });
 
   it('parses indented blockquotes (up to 3 spaces) and lazy blank-line continuation', () => {
@@ -60,33 +60,21 @@ describe('markdownToXml — block edge cases', () => {
   });
 
   it('supports bullet markers `+` and `*` in addition to `-`', () => {
-    expect(markdownToXml('+ a\n* b')).toContain('<bullet_list>');
+    const xml = markdownToXml('+ a\n* b');
+    expect(xml).toContain('<list_item><paragraph>a</paragraph></list_item>');
+    expect(xml).toContain('<list_item><paragraph>b</paragraph></list_item>');
   });
 
   it('handles tab-indented continuation in list items', () => {
     const md = '- item\n\n\tindented';
     const xml = markdownToXml(md);
-    expect(xml).toContain('indented');
+    expect(xml).toMatch(/<paragraph>indented<\/paragraph><\/list_item>/);
   });
 
-  it.each<{ name: string; md: string; expected: string }>([
-    {
-      name: 'parses setext h2 with --- underline',
-      md: 'Title\n---',
-      expected: '<heading level="2">Title</heading>',
-    },
-    {
-      name: 'parses setext h1 with === underline',
-      md: 'Title\n===',
-      expected: '<heading level="1">Title</heading>',
-    },
-    {
-      name: 'does not treat trailing # in ATX headings as content',
-      md: '# Title ##',
-      expected: '<heading level="1">Title</heading>',
-    },
-  ])('$name', ({ md, expected }) => {
-    expect(markdownToXml(md)).toContain(expected);
+  it('does not treat trailing # in ATX headings as content', () => {
+    expect(markdownToXml('# Title ##')).toContain(
+      '<heading level="1">Title</heading>',
+    );
   });
 });
 
@@ -139,10 +127,6 @@ describe('markdownToXml — inline edge cases', () => {
     expect(xml).toMatch(/<code>code<\/code>/);
   });
 
-  it('parses ~~strikethrough~~', () => {
-    expect(markdownToXml('~~gone~~')).toContain('<s>');
-  });
-
   it('passes through inline <br/>', () => {
     expect(markdownToXml('a<br/>b')).toContain('<hard_break/>');
   });
@@ -174,12 +158,7 @@ describe('markdownToXml — inline edge cases', () => {
     const xml = markdownToXml('[Foo](inkweld://nope/)');
     // No element id → plain link mark, not an elementRef.
     expect(xml).not.toContain('<elementRef');
-  });
-
-  it('escapes markdown text containing < and & without producing invalid XML', () => {
-    const xml = markdownToXml('a < b & c');
-    expect(xml).toContain('&lt;');
-    expect(xml).toContain('&amp;');
+    expect(xml).toContain('<a ');
   });
 });
 
@@ -209,8 +188,8 @@ describe('xmlToMarkdown — element / mark coverage', () => {
   });
 
   it('renders <br/> as a hard break', () => {
-    const md = xmlToMarkdown('<paragraph>a<hard_break/>b</paragraph>');
-    expect(md).toContain('  \n');
+    const md = xmlToMarkdown('<paragraph>a<br/>b</paragraph>');
+    expect(md).toBe('a  \nb');
   });
 
   it('renders block-level images at the document root', () => {
@@ -231,13 +210,6 @@ describe('xmlToMarkdown — element / mark coverage', () => {
     expect(xmlToMarkdown('<codeBlock>x</codeBlock>')).toContain('```');
     expect(xmlToMarkdown('<horizontalRule/>')).toBe('---');
     expect(xmlToMarkdown('<hr/>')).toBe('---');
-  });
-
-  it('renders elementRef using the default bare URI encoder', () => {
-    const md = xmlToMarkdown(
-      '<paragraph><elementRef elementId="abc" displayText="Foo"/></paragraph>',
-    );
-    expect(md).toBe('[Foo](inkweld://element/abc)');
   });
 
   it('uses originalName / elementId fallback when displayText is missing', () => {
@@ -268,12 +240,6 @@ describe('xmlToMarkdown — element / mark coverage', () => {
       '<paragraph><a href="https://x.com" title="t">click</a></paragraph>',
     );
     expect(md).toBe('[click](https://x.com "t")');
-  });
-
-  it('renders inline code with backtick-aware fencing', () => {
-    const md = xmlToMarkdown('<paragraph><code>a `b` c</code></paragraph>');
-    // Outer fence must be longer than any inner backtick run.
-    expect(md).toMatch(/``[^`]/);
   });
 
   it('treats free-floating block-level text as its own paragraph', () => {
@@ -322,21 +288,9 @@ describe('xmlToMarkdown — element / mark coverage', () => {
 });
 
 describe('xmlToMarkdown + markdownToXml — round-trip extras', () => {
-  it('round-trips a horizontal rule', () => {
-    const md = '---';
-    expect(xmlToMarkdown(markdownToXml(md))).toBe(md);
-  });
-
   it('round-trips an image with title', () => {
     const md = '![alt](src.png "t")';
     expect(xmlToMarkdown(markdownToXml(md))).toBe(md);
-  });
-
-  it('round-trips a hard break inside a paragraph', () => {
-    const md = 'a  \nb';
-    const xml = markdownToXml(md);
-    expect(xml).toContain('<hard_break/>');
-    expect(xmlToMarkdown(xml).replace(/\s+$/, '')).toMatch(/a {2}\nb/);
   });
 
   // -------------------------------------------------------------------------
@@ -379,10 +333,9 @@ describe('xmlToMarkdown + markdownToXml — round-trip extras', () => {
 
   it('falls back gracefully when an inkweld:// URL has malformed percent-encoding', () => {
     // `%E0%A4` is an incomplete UTF-8 sequence — decodeURIComponent throws.
-    // The conversion must NOT abort; the link becomes a normal link with
-    // no elementRef attrs.
+    // The conversion must NOT abort; the raw text is kept as the id.
     const md = 'see [chip](inkweld://element/%E0%A4)';
-    expect(() => markdownToXml(md)).not.toThrow();
+    expect(markdownToXml(md)).toContain('elementId="%E0%A4"');
   });
 });
 

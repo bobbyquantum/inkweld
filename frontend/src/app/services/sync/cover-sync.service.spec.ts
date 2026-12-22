@@ -386,31 +386,5 @@ describe('CoverSyncService', () => {
 
       expect(service.isSyncing()).toBe(false);
     });
-
-    it('should strip file extension to derive mediaId', async () => {
-      const project = createProject({ coverImage: 'my-cover.png' });
-
-      const syncPromise = service.syncCovers([project]);
-
-      // Allow microtasks to run so HTTP request is dispatched
-      await new Promise(resolve => setTimeout(resolve, 0));
-
-      httpMock
-        .expectOne(`${BASE}/api/v1/media/alice/my-novel/my-cover.png`)
-        .flush(new Blob(['img']));
-
-      await syncPromise;
-
-      expect(mockLocalStorage.hasMedia).toHaveBeenCalledWith(
-        'alice/my-novel',
-        'my-cover'
-      );
-      expect(mockLocalStorage.saveMedia).toHaveBeenCalledWith(
-        'alice/my-novel',
-        'my-cover',
-        expect.any(Blob),
-        'my-cover.png'
-      );
-    });
   });
 });

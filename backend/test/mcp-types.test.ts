@@ -10,15 +10,6 @@ describe('McpRpcError', () => {
     expect(error.message).toBe('Unknown tool: foo');
   });
 
-  it('should be catchable as an Error', () => {
-    try {
-      throw new McpRpcError(JSON_RPC_ERRORS.INVALID_REQUEST, 'Permission denied');
-    } catch (err) {
-      expect(err).toBeInstanceOf(McpRpcError);
-      expect((err as McpRpcError).code).toBe(JSON_RPC_ERRORS.INVALID_REQUEST);
-    }
-  });
-
   it('should work with RESOURCE_NOT_FOUND code', () => {
     const error = new McpRpcError(
       JSON_RPC_ERRORS.RESOURCE_NOT_FOUND,

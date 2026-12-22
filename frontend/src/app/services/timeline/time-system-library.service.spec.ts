@@ -61,14 +61,6 @@ describe('TimeSystemLibraryService', () => {
     vi.clearAllMocks();
   });
 
-  it('starts with no systems when no provider is set', () => {
-    expect(service.systems()).toEqual([]);
-  });
-
-  it('exposes built-in templates', () => {
-    expect(service.templates.length).toBeGreaterThan(0);
-  });
-
   describe('setSyncProvider', () => {
     it('loads initial systems from provider', () => {
       const sys = makeSystem();
@@ -104,12 +96,6 @@ describe('TimeSystemLibraryService', () => {
   });
 
   describe('findSystem', () => {
-    it('finds an installed system by id', () => {
-      const provider = makeSyncProvider([makeSystem({ id: 'my-sys' })]);
-      service.setSyncProvider(provider);
-      expect(service.findSystem('my-sys')).toBeDefined();
-    });
-
     it('returns undefined for unknown id', () => {
       service.setSyncProvider(makeSyncProvider([]));
       expect(service.findSystem('unknown')).toBeUndefined();
@@ -130,7 +116,7 @@ describe('TimeSystemLibraryService', () => {
     it('falls back to template for unknown id', () => {
       service.setSyncProvider(makeSyncProvider([]));
       const tplId = TIME_SYSTEM_TEMPLATES[0].id;
-      expect(service.resolveSystem(tplId)).toBeDefined();
+      expect(service.resolveSystem(tplId)?.id).toBe(tplId);
     });
 
     it('returns null for completely unknown id', () => {

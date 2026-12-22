@@ -9,16 +9,6 @@ describe('WorkersAIImageProvider', () => {
     provider = new WorkersAIImageProvider();
   });
 
-  describe('constructor and type', () => {
-    it('should have correct type', () => {
-      expect(provider.type).toBe('workersai');
-    });
-
-    it('should have correct name', () => {
-      expect(provider.name).toBe('Cloudflare Workers AI');
-    });
-  });
-
   describe('isAvailable', () => {
     it('should return false when not configured', () => {
       expect(provider.isAvailable()).toBe(false);
@@ -66,15 +56,6 @@ describe('WorkersAIImageProvider', () => {
   });
 
   describe('configure', () => {
-    it('should configure with REST API credentials', () => {
-      provider.configure({
-        apiKey: TEST_API_KEYS.GENERIC,
-        accountId: 'acct-123',
-        enabled: true,
-      });
-      expect(provider.isAvailable()).toBe(true);
-    });
-
     it('should configure with custom models', () => {
       const customModels = [{ id: '@cf/flux-schnell', name: 'FLUX Schnell' }];
       provider.configure({
@@ -95,12 +76,6 @@ describe('WorkersAIImageProvider', () => {
         enabled: true,
       });
       // Workers AI starts with no default models
-      expect(provider.getModels()).toEqual([]);
-    });
-  });
-
-  describe('getModels', () => {
-    it('should return empty array by default (no built-in defaults)', () => {
       expect(provider.getModels()).toEqual([]);
     });
   });

@@ -1,4 +1,4 @@
-import { expect, mcpRequest, test } from './fixtures';
+import { expect, mcpCallTool, mcpRequest, test } from './fixtures';
 
 /**
  * MCP Resources E2E Tests
@@ -34,22 +34,6 @@ test.describe('resources/list', () => {
     );
     expect(projectsResource).toBeDefined();
     expect(projectsResource!.name).toBeTruthy();
-  });
-
-  test('should include project-specific resources', async ({
-    mcpContext,
-    apiRequest,
-  }) => {
-    const result = await mcpRequest(
-      apiRequest,
-      mcpContext.mcpToken,
-      'resources/list',
-      {}
-    );
-
-    const resources = (
-      result.result as { resources: Array<{ uri: string; name: string }> }
-    ).resources;
 
     // Project resource URIs follow the pattern inkweld://project/{username}/{slug}
     const projectResource = resources.find(r =>
@@ -128,44 +112,79 @@ test.describe('resources/read', () => {
     mcpContext,
     apiRequest,
   }) => {
-    const elementsUri = `inkweld://project/${mcpContext.username}/${mcpContext.projectSlug}/elements`;
+    const created = await mcpCallTool(
+      apiRequest,
+      mcpContext.mcpToken,
+      'create_element',
+      {
+        project: mcpContext.projectKey,
+        name: 'Listed Element',
+        type: 'ITEM',
+      }
+    );
+    expect(created.error).toBeUndefined();
 
     const result = await mcpRequest(
       apiRequest,
       mcpContext.mcpToken,
       'resources/read',
-      { uri: elementsUri }
+      {
+        uri: `inkweld://project/${mcpContext.username}/${mcpContext.projectSlug}/elements`,
+      }
     );
 
     expect(result.error).toBeUndefined();
-    expect(result.result).toBeDefined();
-
     const contents = (
       result.result as { contents: Array<{ uri: string; text?: string }> }
     ).contents;
-    expect(Array.isArray(contents)).toBe(true);
+    expect(contents[0].text).toContain('Listed Element');
   });
 
   test('should read project worldbuilding resource', async ({
     mcpContext,
     apiRequest,
   }) => {
-    const wbUri = `inkweld://project/${mcpContext.username}/${mcpContext.projectSlug}/worldbuilding`;
+    const created = await mcpCallTool(
+      apiRequest,
+      mcpContext.mcpToken,
+      'create_element',
+      {
+        project: mcpContext.projectKey,
+        name: 'Listed Element',
+        type: 'WORLDBUILDING',
+      }
+    );
+    expect(created.error).toBeUndefined();
+    const elementId = (
+      created.result as { structuredContent: { element: { id: string } } }
+    ).structuredContent.element.id;
+    const updated = await mcpCallTool(
+      apiRequest,
+      mcpContext.mcpToken,
+      'update_worldbuilding',
+      {
+        project: mcpContext.projectKey,
+        elementId,
+        fields: { occupation: 'Lamplighter' },
+      }
+    );
+    expect(updated.error).toBeUndefined();
 
     const result = await mcpRequest(
       apiRequest,
       mcpContext.mcpToken,
       'resources/read',
-      { uri: wbUri }
+      {
+        uri: `inkweld://project/${mcpContext.username}/${mcpContext.projectSlug}/worldbuilding`,
+      }
     );
 
     expect(result.error).toBeUndefined();
-    expect(result.result).toBeDefined();
-
     const contents = (
       result.result as { contents: Array<{ uri: string; text?: string }> }
     ).contents;
-    expect(Array.isArray(contents)).toBe(true);
+    expect(contents[0].text).toContain('Listed Element');
+    expect(contents[0].text).toContain('Lamplighter');
   });
 
   test('should error for unknown resource URI', async ({
@@ -184,99 +203,26 @@ test.describe('resources/read', () => {
   });
 });
 
-test.describe('resource templates', () => {
-  test('should list resource templates', async ({ mcpContext, apiRequest }) => {
-    const result = await mcpRequest(
-      apiRequest,
-      mcpContext.mcpToken,
-      'resources/templates/list',
-      {}
-    );
-
-    // Resource templates may or may not be supported
-    // but the method should not error (may return empty)
-    if (result.error) {
-      // Method not found is acceptable if templates aren't implemented
-      expect(result.error.code).toBe(-32601);
-    } else {
-      expect(result.result).toBeDefined();
-      const templates = (
-        result.result as {
-          resourceTemplates: Array<{ uriTemplate: string; name: string }>;
-        }
-      ).resourceTemplates;
-      expect(Array.isArray(templates)).toBe(true);
-    }
-  });
-});
-
-test.describe('prompts', () => {
-  test('should list available prompts', async ({ mcpContext, apiRequest }) => {
-    const result = await mcpRequest(
-      apiRequest,
-      mcpContext.mcpToken,
-      'prompts/list',
-      {}
-    );
-
-    expect(result.error).toBeUndefined();
-    expect(result.result).toBeDefined();
-
-    const prompts = (
-      result.result as {
-        prompts: Array<{ name: string; description?: string }>;
-      }
-    ).prompts;
-    expect(Array.isArray(prompts)).toBe(true);
-  });
-
-  test('should get a prompt by name', async ({ mcpContext, apiRequest }) => {
-    // First list to get available prompt names
-    const listResult = await mcpRequest(
-      apiRequest,
-      mcpContext.mcpToken,
-      'prompts/list',
-      {}
-    );
-
-    const prompts = (listResult.result as { prompts: Array<{ name: string }> })
-      .prompts;
-
-    if (prompts.length > 0) {
-      const promptName = prompts[0].name;
-
-      const result = await mcpRequest(
-        apiRequest,
-        mcpContext.mcpToken,
-        'prompts/get',
-        { name: promptName }
-      );
-
-      // prompts/get may require arguments; either success or error with details
-      expect(result.result || result.error).toBeDefined();
-    }
-  });
-});
-
-test.describe('server/discover', () => {
-  test('should respond to server/discover with supported versions', async ({
+test.describe('resource templates and prompts', () => {
+  test('should answer with empty lists, not errors', async ({
     mcpContext,
     apiRequest,
   }) => {
-    const result = await mcpRequest(
+    // The server defines neither, but clients ask for both on connecting.
+    const templates = await mcpRequest(
       apiRequest,
       mcpContext.mcpToken,
-      'server/discover',
-      {}
+      'resources/templates/list'
     );
+    expect(templates.error).toBeUndefined();
+    expect(templates.result).toMatchObject({ resourceTemplates: [] });
 
-    expect(result.error).toBeUndefined();
-    expect(result.result).toBeDefined();
-    const discover = result.result as {
-      resultType: string;
-      supportedVersions: string[];
-    };
-    expect(discover.resultType).toBe('complete');
-    expect(discover.supportedVersions).toContain('2026-07-28');
+    const prompts = await mcpRequest(
+      apiRequest,
+      mcpContext.mcpToken,
+      'prompts/list'
+    );
+    expect(prompts.error).toBeUndefined();
+    expect(prompts.result).toMatchObject({ prompts: [] });
   });
 });

@@ -62,16 +62,8 @@ describe('AnnouncementEditorDialogComponent', () => {
       await createComponent({ mode: 'create' });
     });
 
-    it('should create', () => {
-      expect(component).toBeTruthy();
-    });
-
     it('should have correct title for create mode', () => {
       expect(component.dialogTitle).toBe('Create Announcement');
-    });
-
-    it('should not be in edit mode', () => {
-      expect(component.isEditMode).toBe(false);
     });
 
     it('should initialize empty form', () => {
@@ -242,40 +234,6 @@ describe('AnnouncementEditorDialogComponent', () => {
           { duration: 5000 }
         );
       });
-    });
-  });
-
-  describe('type and priority options', () => {
-    beforeEach(async () => {
-      await createComponent({ mode: 'create' });
-    });
-
-    it('should have correct type options', () => {
-      expect(component.typeOptions).toEqual([
-        {
-          value: 'announcement',
-          label: 'admin.announcementEditor.typeAnnouncement',
-          icon: 'campaign',
-        },
-        {
-          value: 'update',
-          label: 'admin.announcementEditor.typeUpdate',
-          icon: 'update',
-        },
-        {
-          value: 'maintenance',
-          label: 'admin.announcementEditor.typeMaintenance',
-          icon: 'build',
-        },
-      ]);
-    });
-
-    it('should have correct priority options', () => {
-      expect(component.priorityOptions).toEqual([
-        { value: 'low', label: 'admin.announcementEditor.priorityLow' },
-        { value: 'normal', label: 'admin.announcementEditor.priorityNormal' },
-        { value: 'high', label: 'admin.announcementEditor.priorityHigh' },
-      ]);
     });
   });
 });

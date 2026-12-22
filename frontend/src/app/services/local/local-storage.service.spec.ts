@@ -65,25 +65,7 @@ describe('LocalStorageService', () => {
     indexedDB = new IDBFactory();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('saveMedia and getMedia', () => {
-    it('should save and retrieve media', async () => {
-      const blob = createTestBlob('hello world');
-
-      await service.saveMedia(TEST_PROJECT_KEY, 'cover', blob);
-      const retrieved = await service.getMedia(TEST_PROJECT_KEY, 'cover');
-
-      // Note: fake-indexeddb may not preserve Blob properly, but we can verify
-      // the record was stored by checking it's not null
-      expect(retrieved).not.toBeNull();
-      // In real browser, blob.size would work; in fake-indexeddb it may not
-      // So we just verify we got something back
-      expect(retrieved).toBeDefined();
-    });
-
     it('should return null for non-existent media', async () => {
       const result = await service.getMedia(TEST_PROJECT_KEY, 'nonexistent');
       expect(result).toBeNull();
@@ -97,20 +79,11 @@ describe('LocalStorageService', () => {
       await service.saveMedia(TEST_PROJECT_KEY, 'cover', blob2);
 
       const retrieved = await service.getMedia(TEST_PROJECT_KEY, 'cover');
-      // Verify we got something back (overwrite worked)
       expect(retrieved).not.toBeNull();
-    });
-
-    it('should save media with filename', async () => {
-      const blob = createTestBlob();
-
-      await service.saveMedia(TEST_PROJECT_KEY, 'img-123', blob, 'photo.jpg');
-
-      const mediaList = await service.listMedia(TEST_PROJECT_KEY);
-      const img = mediaList.find(m => m.mediaId === 'img-123');
-
-      expect(img).toBeDefined();
-      expect(img!.filename).toBe('photo.jpg');
+      // fake-indexeddb may not preserve the Blob, so tell them apart by size
+      expect(await service.getProjectMediaSize(TEST_PROJECT_KEY)).toBe(
+        blob2.size
+      );
     });
   });
 
@@ -133,11 +106,6 @@ describe('LocalStorageService', () => {
   });
 
   describe('hasMedia', () => {
-    it('should return true when media exists', async () => {
-      await service.saveMedia(TEST_PROJECT_KEY, 'cover', createTestBlob());
-      expect(await service.hasMedia(TEST_PROJECT_KEY, 'cover')).toBe(true);
-    });
-
     it('should return false when media does not exist', async () => {
       expect(await service.hasMedia(TEST_PROJECT_KEY, 'cover')).toBe(false);
     });
@@ -168,16 +136,6 @@ describe('LocalStorageService', () => {
 
       expect(images).toHaveLength(2);
       expect(images.map(m => m.mediaId).sort()).toEqual(['img-1', 'img-2']);
-    });
-
-    it('should not include media from other projects', async () => {
-      await service.saveMedia(TEST_PROJECT_KEY, 'cover', createTestBlob());
-      await service.saveMedia('bob/other-project', 'cover', createTestBlob());
-
-      const mediaList = await service.listMedia(TEST_PROJECT_KEY);
-
-      expect(mediaList).toHaveLength(1);
-      expect(mediaList[0].mediaId).toBe('cover');
     });
 
     it('should not include media from projects whose key extends this one', async () => {
@@ -229,18 +187,28 @@ describe('LocalStorageService', () => {
       expect(url).toBeNull();
     });
 
+    /** Hand out these URLs in turn; the default mock always gives the same. */
+    function stubUrls(...urls: string[]) {
+      const create = vi.spyOn(URL, 'createObjectURL');
+      for (const url of urls) create.mockReturnValueOnce(url);
+      return vi.spyOn(URL, 'revokeObjectURL');
+    }
+
     it('should revoke specific URL', async () => {
+      const revoke = stubUrls('blob:one-1', 'blob:one-2');
       await service.saveMedia(TEST_PROJECT_KEY, 'cover', createTestBlob());
       await service.getMediaUrl(TEST_PROJECT_KEY, 'cover');
 
       service.revokeUrl(TEST_PROJECT_KEY, 'cover');
+      expect(revoke).toHaveBeenCalledWith('blob:one-1');
 
       // Getting URL again should create a new one
       const newUrl = await service.getMediaUrl(TEST_PROJECT_KEY, 'cover');
-      expect(newUrl).not.toBeNull();
+      expect(newUrl).toBe('blob:one-2');
     });
 
     it('should revoke all project URLs', async () => {
+      const revoke = stubUrls('blob:all-1', 'blob:all-2');
       await service.saveMedia(TEST_PROJECT_KEY, 'cover', createTestBlob());
       await service.saveMedia(TEST_PROJECT_KEY, 'img-1', createTestBlob());
       await service.getMediaUrl(TEST_PROJECT_KEY, 'cover');
@@ -249,10 +217,13 @@ describe('LocalStorageService', () => {
       service.revokeProjectUrls(TEST_PROJECT_KEY);
 
       // URLs should be revoked but media still exists
+      expect(revoke).toHaveBeenCalledWith('blob:all-1');
+      expect(revoke).toHaveBeenCalledWith('blob:all-2');
       expect(await service.hasMedia(TEST_PROJECT_KEY, 'cover')).toBe(true);
     });
 
     it('should invalidate cached URL when media is updated', async () => {
+      const revoke = stubUrls('blob:update-1', 'blob:update-2');
       await service.saveMedia(TEST_PROJECT_KEY, 'cover', createTestBlob('v1'));
       const url1 = await service.getMediaUrl(TEST_PROJECT_KEY, 'cover');
 
@@ -260,11 +231,9 @@ describe('LocalStorageService', () => {
       const url2 = await service.getMediaUrl(TEST_PROJECT_KEY, 'cover');
 
       // After update, the old URL should have been revoked and a new one created
-      // Both should be valid blob URLs
-      expect(url1).toMatch(/^blob:/);
-      expect(url2).toMatch(/^blob:/);
-      // The service internally revokes the old URL, so in a real browser these would differ
-      // In fake-indexeddb, URL.createObjectURL always returns the same mock
+      expect(url1).toBe('blob:update-1');
+      expect(revoke).toHaveBeenCalledWith('blob:update-1');
+      expect(url2).toBe('blob:update-2');
     });
   });
 

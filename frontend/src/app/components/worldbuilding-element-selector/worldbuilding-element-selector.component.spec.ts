@@ -132,29 +132,12 @@ describe('WorldbuildingElementSelectorComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should load worldbuilding elements on init', async () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.availableElements()).toHaveLength(3);
     expect(component.isLoading()).toBe(false);
-  });
-
-  it('should open element picker dialog when openElementPicker is called', async () => {
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    mockDialog.open.mockReturnValue({
-      afterClosed: () => of({ elements: [mockElements[0]] }),
-    });
-
-    await component.openElementPicker();
-
-    expect(mockDialog.open).toHaveBeenCalled();
   });
 
   it('should add elements returned from dialog to selection', async () => {
@@ -169,17 +152,6 @@ describe('WorldbuildingElementSelectorComponent', () => {
 
     // Wait for addElement to complete
     await fixture.whenStable();
-    expect(component.selectedElements()).toHaveLength(1);
-    expect(component.selectedElements()[0].id).toBe('char-1');
-  });
-
-  it('should add element to selection', async () => {
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    const element = mockElements[0];
-    await component.addElement(element);
-
     expect(component.selectedElements()).toHaveLength(1);
     expect(component.selectedElements()[0].id).toBe('char-1');
   });

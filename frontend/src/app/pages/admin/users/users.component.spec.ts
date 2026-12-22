@@ -19,6 +19,7 @@ import { of } from 'rxjs';
 import { type MockedObject } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { overrideComponentOnce } from '../../../../testing/override-component-once';
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
 import { AdminUsersComponent } from './users.component';
 
@@ -96,6 +97,11 @@ const CURRENT_USER: User = {
 };
 
 describe('AdminUsersComponent', () => {
+  overrideComponentOnce(AdminUsersComponent, {
+    remove: { imports: [UserAvatarComponent, MatSnackBarModule] },
+    add: { imports: [MockUserAvatarComponent] },
+  });
+
   let component: AdminUsersComponent;
   let fixture: ComponentFixture<AdminUsersComponent>;
   let adminServiceMock: {
@@ -179,19 +185,11 @@ describe('AdminUsersComponent', () => {
     })
       // MatSnackBarModule provides MatSnackBar at component level, which would
       // out-rank the TestBed mock — drop the module so the root mock is used.
-      .overrideComponent(AdminUsersComponent, {
-        remove: { imports: [UserAvatarComponent, MatSnackBarModule] },
-        add: { imports: [MockUserAvatarComponent] },
-      })
       .compileComponents();
 
     fixture = TestBed.createComponent(AdminUsersComponent);
     component = fixture.componentInstance;
   }, 10000);
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
 
   it('should load users on init', { timeout: 5000 }, async () => {
     fixture.detectChanges();

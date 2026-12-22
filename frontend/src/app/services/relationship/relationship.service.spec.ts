@@ -176,10 +176,6 @@ describe('RelationshipService', () => {
   });
 
   describe('initialization', () => {
-    it('should be created', () => {
-      expect(service).toBeTruthy();
-    });
-
     it('should initialize with seeded default types', () => {
       // Types are now seeded at project creation
       expect(service.customTypes()).toHaveLength(
@@ -316,18 +312,6 @@ describe('RelationshipService', () => {
   });
 
   describe('document context relationships', () => {
-    it('should add relationship with document context', () => {
-      const rel = service.addRelationship('char-1', 'char-2', 'referenced-in', {
-        documentContext: {
-          documentId: 'doc-1',
-          fullDocumentId: 'user:project:doc-1',
-          position: 100,
-        },
-      });
-
-      expect(rel.documentContext?.documentId).toBe('doc-1');
-    });
-
     it('should find relationships in a document', () => {
       service.addRelationship('char-1', 'char-2', 'referenced-in', {
         documentContext: { documentId: 'doc-1' },

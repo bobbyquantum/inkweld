@@ -59,21 +59,6 @@ describe('AnnouncementService', () => {
     service = TestBed.inject(AnnouncementService);
   });
 
-  describe('initialization', () => {
-    it('should be created', () => {
-      expect(service).toBeTruthy();
-    });
-
-    it('should have empty initial state', () => {
-      expect(service.publicAnnouncements()).toEqual([]);
-      expect(service.announcements()).toEqual([]);
-      expect(service.adminAnnouncements()).toEqual([]);
-      expect(service.unreadCount()).toBe(0);
-      expect(service.isLoading()).toBe(false);
-      expect(service.hasUnread()).toBe(false);
-    });
-  });
-
   describe('loadPublicAnnouncements', () => {
     it('should load public announcements', async () => {
       httpMock.request.mockReturnValue(of([mockAnnouncement]));

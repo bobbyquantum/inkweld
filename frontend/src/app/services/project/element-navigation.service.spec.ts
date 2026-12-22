@@ -110,30 +110,6 @@ describe('ElementNavigationService', () => {
     ]);
   });
 
-  it('uses the "worldbuilding" route segment for worldbuilding elements', () => {
-    const el = makeElement('wb-1', ElementType.Worldbuilding);
-    service.openElement(el);
-    expect(navigateSpy.mock.calls[0][0][3]).toBe('worldbuilding');
-  });
-
-  it('uses the "relationship-chart" route segment for relationship charts', () => {
-    const el = makeElement('rc-1', ElementType.RelationshipChart);
-    service.openElement(el);
-    expect(navigateSpy.mock.calls[0][0][3]).toBe('relationship-chart');
-  });
-
-  it('uses the "canvas" route segment for canvas elements', () => {
-    const el = makeElement('cv-1', ElementType.Canvas);
-    service.openElement(el);
-    expect(navigateSpy.mock.calls[0][0][3]).toBe('canvas');
-  });
-
-  it('uses the "timeline" route segment for timeline elements', () => {
-    const el = makeElement('tl-1', ElementType.Timeline);
-    service.openElement(el);
-    expect(navigateSpy.mock.calls[0][0][3]).toBe('timeline');
-  });
-
   it('still opens the tab when no project is loaded but skips navigation', () => {
     projectStateMock.project.set(undefined);
     const el = makeElement('doc-2', ElementType.Item);

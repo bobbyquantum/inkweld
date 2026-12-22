@@ -3,6 +3,7 @@ import { ElementType, type Project, ProjectsService } from '@inkweld/index';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
@@ -116,23 +117,12 @@ describe('SyncQueueService', () => {
     });
 
     service = TestBed.inject(SyncQueueService);
+
+    // The service pauses between projects; don't wait for real.
+    skipTimerWaits();
   });
 
   describe('initial state', () => {
-    it('should have initial queue state', () => {
-      expect(service.queueState()).toEqual({
-        isActive: false,
-        totalProjects: 0,
-        completedProjects: 0,
-        failedProjects: 0,
-        currentProjectKey: null,
-      });
-    });
-
-    it('should not be syncing initially', () => {
-      expect(service.isSyncing()).toBe(false);
-    });
-
     it('should have 0 overall progress initially', () => {
       expect(service.overallProgress()).toBe(0);
     });
@@ -186,8 +176,10 @@ describe('SyncQueueService', () => {
       // Check that status was created
       const status = service.getProjectStatus('testuser/project-1');
       expect(status).toBeDefined();
+      expect(service.isSyncing()).toBe(true);
 
       await syncPromise;
+      expect(service.isSyncing()).toBe(false);
 
       // Check final status
       expect(status?.().stage).toBe(SyncStage.Completed);
@@ -513,21 +505,6 @@ describe('SyncQueueService', () => {
       await service.syncAllProjects(projects, 'testuser:other-project:doc-x');
 
       // Original order preserved
-      expect(mockDocumentService.syncDocumentsToServer).toHaveBeenCalledWith([
-        'testuser:project-1:doc-a',
-        'testuser:project-1:doc-b',
-      ]);
-    });
-
-    it('should sync normally when no priority document is specified', async () => {
-      vi.spyOn(service as any, 'loadElementsFromIndexedDB').mockResolvedValue([
-        { id: 'doc-a', type: ElementType.Item, name: 'Chapter A' },
-        { id: 'doc-b', type: ElementType.Item, name: 'Chapter B' },
-      ]);
-
-      const projects = [createMockProject('1', 'project-1')];
-      await service.syncAllProjects(projects);
-
       expect(mockDocumentService.syncDocumentsToServer).toHaveBeenCalledWith([
         'testuser:project-1:doc-a',
         'testuser:project-1:doc-b',

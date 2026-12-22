@@ -57,10 +57,6 @@ describe('CanvasPinDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should initialize label control with provided label', () => {
     expect(component['form'].label().value()).toBe('Test Pin');
   });
@@ -94,14 +90,6 @@ describe('CanvasPinDialogComponent', () => {
   it('should update color on colorChange', () => {
     component['onColorChange']('#43A047');
     expect(component['selectedColor']).toBe('#43A047');
-  });
-
-  it('should initialize with linked element when provided', () => {
-    component['linkedElementId'].set('el-123');
-    component['linkedElementName'].set('Castle Town');
-
-    expect(component['linkedElementId']()).toBe('el-123');
-    expect(component['linkedElementName']()).toBe('Castle Town');
   });
 
   it('should clear linked element on clearLink', () => {

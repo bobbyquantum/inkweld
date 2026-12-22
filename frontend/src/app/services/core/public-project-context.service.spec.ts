@@ -256,9 +256,9 @@ describe('PublicProjectContextService', () => {
         search: '',
       });
 
-      expect(() =>
-        TestBed.inject(PublicProjectContextService).serverUrl()
-      ).not.toThrow();
+      expect(TestBed.inject(PublicProjectContextService).serverUrl()).toMatch(
+        /^https?:\/\//
+      );
     });
 
     it('ignores a server that is not an http(s) URL', () => {
@@ -282,9 +282,9 @@ describe('PublicProjectContextService', () => {
         search: '',
       });
 
-      expect(() =>
-        TestBed.inject(PublicProjectContextService).serverUrl()
-      ).not.toThrow();
+      expect(TestBed.inject(PublicProjectContextService).serverUrl()).toMatch(
+        /^https?:\/\//
+      );
     });
   });
 });

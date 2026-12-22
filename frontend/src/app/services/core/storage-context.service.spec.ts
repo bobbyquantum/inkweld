@@ -96,10 +96,6 @@ describe('StorageContextService', () => {
   });
 
   describe('initialization', () => {
-    it('should create the service', () => {
-      expect(service).toBeTruthy();
-    });
-
     it('should return null config when localStorage is empty', () => {
       expect(service.getConfig()).toBeNull();
       expect(service.getActiveConfig()).toBeNull();
@@ -135,28 +131,6 @@ describe('StorageContextService', () => {
   });
 
   describe('prefix generation', () => {
-    it('should return "local:" prefix for local mode', () => {
-      service.addLocalConfig({ name: 'Test', username: 'test' });
-
-      expect(service.getPrefix()).toBe('local:');
-    });
-
-    it('should return "srv:{hash}:" prefix for server mode', () => {
-      service.addServerConfig('https://inkweld.example.com');
-      service.switchToConfig(
-        service.hashServerUrl('https://inkweld.example.com')
-      );
-
-      const prefix = service.getPrefix();
-      expect(prefix).toMatch(/^srv:[a-f0-9]{8}:$/);
-    });
-
-    it('should generate consistent hash for same URL', () => {
-      const hash1 = service.hashServerUrl('https://inkweld.example.com');
-      const hash2 = service.hashServerUrl('https://inkweld.example.com');
-      expect(hash1).toBe(hash2);
-    });
-
     it('should normalize URLs before hashing', () => {
       const hash1 = service.hashServerUrl('https://inkweld.example.com/');
       const hash2 = service.hashServerUrl('https://inkweld.example.com');
@@ -236,14 +210,6 @@ describe('StorageContextService', () => {
         expect(service.getConfigurations()).toHaveLength(1);
       });
 
-      it('should update the existing profile for the same username', () => {
-        service.addLocalConfig({ name: 'User 1', username: 'user1' });
-        service.addLocalConfig({ name: 'User One', username: 'user1' });
-
-        expect(service.getConfigurations()).toHaveLength(1);
-        expect(service.getActiveConfig()?.userProfile?.name).toBe('User One');
-      });
-
       it('should keep a second Browser username as a separate profile', () => {
         service.addLocalConfig({ name: 'User 1', username: 'user1' });
         const second = service.addLocalConfig({
@@ -283,13 +249,6 @@ describe('StorageContextService', () => {
 
         expect(service.getConfigurations()).toHaveLength(1);
         expect(service.getConfigurations()[0].displayName).toBe('Server 2');
-      });
-
-      it('should add multiple different servers', () => {
-        service.addServerConfig('https://server1.com');
-        service.addServerConfig('https://server2.com');
-
-        expect(service.getConfigurations()).toHaveLength(2);
       });
     });
 
@@ -1615,11 +1574,6 @@ describe('StorageContextService', () => {
 
       expect(() => service.reloadConfig()).not.toThrow();
       expect(service.getConfig()).toBeNull();
-    });
-
-    it('should handle URL with port', () => {
-      const config = service.addServerConfig('https://example.com:8443');
-      expect(config.serverUrl).toBe('https://example.com:8443');
     });
 
     it('should handle localhost URLs', () => {

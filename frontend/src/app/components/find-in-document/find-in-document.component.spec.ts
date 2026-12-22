@@ -56,24 +56,6 @@ describe('FindInDocumentComponent', () => {
       fixture.detectChanges();
     });
 
-    it('should create', () => {
-      expect(component).toBeTruthy();
-    });
-
-    it('should render the find bar', () => {
-      const findBar = fixture.nativeElement.querySelector(
-        '[data-testid="find-bar"]'
-      );
-      expect(findBar).toBeTruthy();
-    });
-
-    it('should render the search input', () => {
-      const input = fixture.nativeElement.querySelector(
-        '[data-testid="find-input"]'
-      );
-      expect(input).toBeTruthy();
-    });
-
     it('should display "No results" when query exists but no matches', async () => {
       mockFindService = createMockFindService({ matchCount: 0, query: 'test' });
 
@@ -254,13 +236,6 @@ describe('FindInDocumentComponent', () => {
       fixture = TestBed.createComponent(FindInDocumentComponent);
       component = fixture.componentInstance;
       fixture.detectChanges();
-    });
-
-    it('should render replace bar when replace mode is enabled', () => {
-      const replaceBar = fixture.nativeElement.querySelector(
-        '[data-testid="replace-bar"]'
-      );
-      expect(replaceBar).toBeTruthy();
     });
 
     it('should call replace when replace button clicked', () => {

@@ -56,26 +56,6 @@ describe('Config', () => {
   });
 
   describe('GET /api/v1/config/features', () => {
-    it('should return system features configuration', async () => {
-      const { response, json } = await client.request('/api/v1/config/features');
-      expect(response.status).toBe(200);
-      const data = await json();
-
-      // Check all required properties exist
-      expect(data).toHaveProperty('aiAutoReview');
-      expect(data).toHaveProperty('aiImageGeneration');
-      expect(data).toHaveProperty('appMode');
-      expect(data).toHaveProperty('userApprovalRequired');
-
-      // Check types
-      expect(typeof data.aiAutoReview).toBe('boolean');
-      expect(typeof data.aiImageGeneration).toBe('boolean');
-      expect(typeof data.userApprovalRequired).toBe('boolean');
-
-      // Check appMode is valid enum value
-      expect(['ONLINE', 'OFFLINE', 'BOTH']).toContain(data.appMode);
-    });
-
     it('should return false for AI features when OPENAI_API_KEY is not set', async () => {
       const { response, json } = await client.request('/api/v1/config/features');
       expect(response.status).toBe(200);

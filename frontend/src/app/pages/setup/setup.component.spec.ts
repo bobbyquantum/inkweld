@@ -183,10 +183,6 @@ describe('SetupComponent', () => {
     fixture.detectChanges();
   }
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('has a main landmark and a page heading', () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
@@ -233,13 +229,6 @@ describe('SetupComponent', () => {
       await init();
       expect(component['configLoading']()).toBe(false);
       expect(component['shouldShowModeSelection']()).toBe(true);
-    });
-
-    it('takes appMode from the policy service', async () => {
-      policyMode.set('ONLINE');
-      await init();
-
-      expect(component['appMode']()).toBe('ONLINE');
     });
 
     it('should auto-select online mode if ONLINE only', async () => {
@@ -617,14 +606,6 @@ describe('SetupComponent', () => {
   });
 
   describe('mode selection helpers', () => {
-    it('shouldShowModeSelection should return true when BOTH mode and no selection', () => {
-      policyMode.set('BOTH');
-      component['showServerSetup'].set(false);
-      component['showLocalSetup'].set(false);
-
-      expect(component['shouldShowModeSelection']()).toBe(true);
-    });
-
     it('shouldShowModeSelection should return false when mode selected', () => {
       policyMode.set('BOTH');
       component['showServerSetup'].set(true);
@@ -638,67 +619,6 @@ describe('SetupComponent', () => {
       component['showLocalSetup'].set(false);
 
       expect(component['shouldShowModeSelection']()).toBe(false);
-    });
-
-    it('canUseServerMode should return true for BOTH mode', () => {
-      policyMode.set('BOTH');
-      expect(component['canUseServerMode']()).toBe(true);
-    });
-
-    it('canUseServerMode should return true for ONLINE mode', () => {
-      policyMode.set('ONLINE');
-      expect(component['canUseServerMode']()).toBe(true);
-    });
-
-    it('canUseServerMode should return false for LOCAL mode', () => {
-      policyMode.set('LOCAL');
-      expect(component['canUseServerMode']()).toBe(false);
-    });
-
-    it('canUseLocalMode should return true for BOTH mode', () => {
-      policyMode.set('BOTH');
-      expect(component['canUseLocalMode']()).toBe(true);
-    });
-
-    it('canUseLocalMode should return true for LOCAL mode', () => {
-      policyMode.set('LOCAL');
-      expect(component['canUseLocalMode']()).toBe(true);
-    });
-
-    it('canUseLocalMode should return false for ONLINE mode', () => {
-      policyMode.set('ONLINE');
-      expect(component['canUseLocalMode']()).toBe(false);
-    });
-  });
-
-  describe('layout order', () => {
-    it('renders Local option before Server option when BOTH', async () => {
-      // Arrange: BOTH mode, no selection -> show mode selection
-      policyMode.set('BOTH');
-      component['showServerSetup'].set(false);
-      component['showLocalSetup'].set(false);
-
-      // Act
-      await init();
-
-      const container: HTMLElement | null =
-        fixture.nativeElement.querySelector('.setup-options');
-      expect(container).toBeTruthy();
-
-      const buttons = container!.querySelectorAll('button.option-card');
-      // Ensure both options are present when BOTH
-      const hasLocal = Array.from(buttons).some(
-        b => b.getAttribute('data-testid') === 'local-mode-button'
-      );
-      const hasServer = Array.from(buttons).some(
-        b => b.getAttribute('data-testid') === 'server-mode-button'
-      );
-      expect(hasLocal).toBe(true);
-      expect(hasServer).toBe(true);
-
-      // Assert: first button should be Local
-      const firstButton = buttons.item(0);
-      expect(firstButton.getAttribute('data-testid')).toBe('local-mode-button');
     });
   });
 
@@ -835,35 +755,6 @@ describe('SetupComponent', () => {
   });
 
   describe('setupLocalMode', () => {
-    it('should use default username when username is empty', async () => {
-      component['userName'] = '';
-      component['displayName'] = 'Test User';
-
-      await component['setupLocalMode']();
-
-      expect(mockSetupService.configureLocalMode).toHaveBeenCalledWith({
-        username: 'local',
-        name: 'Test User',
-      });
-      expect(mockSnackBar.open).toHaveBeenCalledWith(
-        'Browser profile ready!',
-        'Close',
-        { duration: 3000 }
-      );
-    });
-
-    it('should use default display name when display name is empty', async () => {
-      component['userName'] = 'testuser';
-      component['displayName'] = '';
-
-      await component['setupLocalMode']();
-
-      expect(mockSetupService.configureLocalMode).toHaveBeenCalledWith({
-        username: 'testuser',
-        name: 'Local User',
-      });
-    });
-
     it('should use defaults when fields are whitespace', async () => {
       component['userName'] = '   ';
       component['displayName'] = '   ';

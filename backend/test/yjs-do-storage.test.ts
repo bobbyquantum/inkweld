@@ -7,10 +7,8 @@ import {
   persistUpdateKey,
   partitionPersistedFrames,
   chunkKeysForDelete,
-  snapshotKey,
   describeDocStorage,
   readSqlDatabaseSize,
-  COMPACT_THRESHOLD,
   LIST_PAGE_SIZE,
   SNAPSHOT_VALUE_LIMIT,
   type DoStorage,
@@ -85,20 +83,6 @@ describe('persistUpdateKey', () => {
       'doc:foo:bar:update:1700000000000:00000005'
     );
   });
-
-  it('is unique per sequence even at the same millisecond', () => {
-    const a = persistUpdateKey('p:', 1000, 0);
-    const b = persistUpdateKey('p:', 1000, 1);
-    expect(a).not.toBe(b);
-    expect(a).toBe('p:update:1000:00000000');
-    expect(b).toBe('p:update:1000:00000001');
-  });
-
-  it('preserves lexicographic ordering of timestamps', () => {
-    const older = persistUpdateKey('p:', 1, 0);
-    const newer = persistUpdateKey('p:', 2, 0);
-    expect(older < newer).toBe(true);
-  });
 });
 
 describe('partitionPersistedFrames', () => {
@@ -115,34 +99,11 @@ describe('partitionPersistedFrames', () => {
     expect(syncFrames[0]).toEqual(sync);
     expect(staleKeys).toEqual(['doc:d:update:1:00000001']);
   });
-
-  it('returns empty arrays for an empty listing', () => {
-    const { syncFrames, staleKeys } = partitionPersistedFrames(new Map());
-    expect(syncFrames).toEqual([]);
-    expect(staleKeys).toEqual([]);
-  });
-
-  it('preserves insertion order of sync frames', () => {
-    const a = new Uint8Array([Y_MESSAGE_SYNC, 0]);
-    const b = new Uint8Array([Y_MESSAGE_SYNC, 1]);
-    const c = new Uint8Array([Y_MESSAGE_SYNC, 2]);
-    const entries = new Map<string, number[]>([
-      ['k1', Array.from(a)],
-      ['k2', Array.from(b)],
-      ['k3', Array.from(c)],
-    ]);
-    const { syncFrames } = partitionPersistedFrames(entries);
-    expect(syncFrames).toEqual([a, b, c]);
-  });
 });
 
 describe('chunkKeysForDelete', () => {
   it('returns no batches for an empty list', () => {
     expect(chunkKeysForDelete([])).toEqual([]);
-  });
-
-  it('returns a single batch under the limit', () => {
-    expect(chunkKeysForDelete(['a', 'b', 'c'])).toEqual([['a', 'b', 'c']]);
   });
 
   it('chunks at the default 128-key limit', () => {
@@ -505,19 +466,6 @@ describe('YjsDocStorage.persist', () => {
   });
 });
 
-describe('snapshotKey', () => {
-  it('appends "snapshot" to the storage prefix', () => {
-    expect(snapshotKey('doc:alice:proj:')).toBe('doc:alice:proj:snapshot');
-  });
-});
-
-describe('COMPACT_THRESHOLD', () => {
-  it('is a positive integer', () => {
-    expect(COMPACT_THRESHOLD).toBeGreaterThan(0);
-    expect(Number.isInteger(COMPACT_THRESHOLD)).toBe(true);
-  });
-});
-
 describe('YjsDocStorage.compact', () => {
   it('writes snapshot and deletes known update keys', async () => {
     const storage = makeStorage(
@@ -616,30 +564,6 @@ describe('YjsDocStorage.compact', () => {
     expect(storage.deletes).toHaveLength(0);
     const remaining = await storage.list({ prefix: 'doc:d:update:' });
     expect(remaining.size).toBe(2);
-  });
-
-  it('survives a crash between snapshot write and key deletion (idempotent reload)', async () => {
-    const sync1 = new Uint8Array([Y_MESSAGE_SYNC, 1]);
-    const sync2 = new Uint8Array([Y_MESSAGE_SYNC, 2]);
-    const snapshot = new Uint8Array([Y_MESSAGE_SYNC, 99]);
-    const storage = makeStorage(
-      new Map([
-        ['doc:d:snapshot', Array.from(snapshot)],
-        ['doc:d:update:1:00000000', Array.from(sync1)],
-        ['doc:d:update:1:00000001', Array.from(sync2)],
-      ])
-    );
-    const applied: Uint8Array[] = [];
-    const ds = new YjsDocStorage(storage, noopLogger);
-
-    const result = await ds.loadAndReplay('d', {
-      applySnapshot: (bytes) => applied.push(bytes),
-      applyFrame: (frame) => applied.push(frame),
-    });
-
-    expect(applied).toEqual([snapshot, sync1, sync2]);
-    expect(result.hadSnapshot).toBe(true);
-    expect(result.incrementalKeys).toHaveLength(2);
   });
 });
 

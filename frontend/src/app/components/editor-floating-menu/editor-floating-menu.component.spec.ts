@@ -113,10 +113,6 @@ describe('EditorFloatingMenuComponent', () => {
     updateSubject.complete();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('names every formatting button after its tooltip', () => {
     const buttons = Array.from(
       (
@@ -130,48 +126,14 @@ describe('EditorFloatingMenuComponent', () => {
     }
   });
 
-  describe('initial state', () => {
-    it('should have bold state as false initially', () => {
-      expect(component.isBold()).toBe(false);
-    });
-
-    it('should have italic state as false initially', () => {
-      expect(component.isItalic()).toBe(false);
-    });
-
-    it('should have underline state as false initially', () => {
-      expect(component.isUnderline()).toBe(false);
-    });
-
-    it('should have strike state as false initially', () => {
-      expect(component.isStrike()).toBe(false);
-    });
-
-    it('should have link state as false initially', () => {
-      expect(component.isLink()).toBe(false);
-    });
-  });
-
-  describe('toggle methods', () => {
-    it('should call toggleBold and focus editor', () => {
-      component.toggleBold();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
-
-    it('should call toggleItalic and focus editor', () => {
-      component.toggleItalic();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
-
-    it('should call toggleUnderline and focus editor', () => {
-      component.toggleUnderline();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
-
-    it('should call toggleStrike and focus editor', () => {
-      component.toggleStrike();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
+  it.each([
+    'toggleBold',
+    'toggleItalic',
+    'toggleUnderline',
+    'toggleStrike',
+  ] as const)('should focus the editor after %s', name => {
+    component[name]();
+    expect(mockEditorView.focus).toHaveBeenCalled();
   });
 
   describe('link toggle', () => {

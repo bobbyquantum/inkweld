@@ -408,6 +408,12 @@ describe('AI Providers Routes', () => {
       expect(response.status).toBe(200);
       const data = (await json()) as { success: boolean };
       expect(data).toHaveProperty('success', true);
+
+      const { json: statusJson } = await adminClient.request('/api/v1/ai/providers/status');
+      const status = (await statusJson()) as {
+        providers: Array<{ id: string; imageEnabled?: boolean }>;
+      };
+      expect(status.providers.find((p) => p.id === 'falai')?.imageEnabled).toBe(false);
     });
 
     it('should reject providers without image support', async () => {

@@ -9,7 +9,7 @@ import {
   MAX_UNDO_CHARS,
   planCanvasEdit,
 } from '../src/agent-edit';
-import { CanvasInputError, MAX_POINTS } from '../src/agent-fields';
+import { MAX_POINTS } from '../src/agent-fields';
 import { applyCanvasEdit, type CanvasContents } from '../src/edit';
 import {
   type CanvasLayer,
@@ -462,14 +462,6 @@ describe('design fields', () => {
       stroke: '#000000',
       strokeWidth: 2,
     });
-  });
-
-  it('adds no spacing or outline unless asked', () => {
-    const { contents } = plan(canvas(), {
-      add: [{ id: 't', type: 'text', text: 'Title' }],
-    });
-    expect(objectIn(contents, 't')['lineHeight']).toBeUndefined();
-    expect(objectIn(contents, 't')['stroke']).toBeUndefined();
   });
 
   it('takes how an image fills its box', () => {
@@ -1503,9 +1495,5 @@ describe('planCanvasEdit', () => {
     const current = canvas([textObject]);
     const done = plan(current, { delete: ['t'] });
     expect(done.contents).toEqual(applyCanvasEdit(current, done.edit));
-  });
-
-  it('exposes its error type', () => {
-    expect(new CanvasInputError('x').name).toBe('CanvasInputError');
   });
 });

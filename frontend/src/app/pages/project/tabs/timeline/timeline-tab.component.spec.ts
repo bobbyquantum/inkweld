@@ -140,13 +140,7 @@ describe('TimelineTabComponent', () => {
         },
       ],
     })
-      .overrideComponent(TimelineTabComponent, {
-        set: {
-          providers: [
-            { provide: TimelineService, useValue: mockTimelineService },
-          ],
-        },
-      })
+      .overrideProvider(TimelineService, { useValue: mockTimelineService })
       .compileComponents();
 
     fixture = TestBed.createComponent(TimelineTabComponent);

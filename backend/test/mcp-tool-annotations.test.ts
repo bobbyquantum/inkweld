@@ -87,13 +87,6 @@ describe('MCP tool annotations', () => {
     expect(openWorld).toEqual(['apply_image']);
   });
 
-  it('does not mark update tools destructive', async () => {
-    const tools = await listTools();
-    for (const tool of tools.filter((t) => t.name.startsWith('update_'))) {
-      expect(tool.annotations?.destructiveHint, tool.name).toBe(false);
-    }
-  });
-
   it('warns in the description of tools that destroy data only depending on use', async () => {
     const tools = await listTools();
     for (const name of [

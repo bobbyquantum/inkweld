@@ -142,17 +142,9 @@ describe('QuickOpenDialogComponent', () => {
     unregisterCommands = undefined;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   describe('search', () => {
-    it('should update search query on input', () => {
-      component.onSearchChange('test');
-      expect(component.searchQuery()).toBe('test');
-    });
-
     it('should reset selection index when query changes', () => {
+      component.selectedIndex.set(1);
       component.onSearchChange('intro');
       expect(component.selectedIndex()).toBe(0);
     });

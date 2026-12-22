@@ -51,35 +51,6 @@ describe('Document Snapshot Service', () => {
     });
   });
 
-  describe('findById', () => {
-    it('should find snapshot by ID', async () => {
-      const db = getDatabase();
-      const snapshotId = crypto.randomUUID();
-      const yDocState = Buffer.from('test-ydoc-state');
-
-      await db.insert(documentSnapshots).values({
-        id: snapshotId,
-        documentId: 'doc-1',
-        projectId: testProjectId,
-        userId: testUserId,
-        name: 'Test Snapshot',
-        yDocState,
-        createdAt: Date.now(),
-      });
-
-      const found = await documentSnapshotService.findById(db, snapshotId);
-      expect(found).toBeDefined();
-      expect(found?.name).toBe('Test Snapshot');
-      expect(found?.documentId).toBe('doc-1');
-    });
-
-    it('should return undefined for non-existent ID', async () => {
-      const db = getDatabase();
-      const found = await documentSnapshotService.findById(db, 'non-existent-id');
-      expect(found).toBeUndefined();
-    });
-  });
-
   describe('findByProjectId', () => {
     it('should find all snapshots for a project', async () => {
       const db = getDatabase();

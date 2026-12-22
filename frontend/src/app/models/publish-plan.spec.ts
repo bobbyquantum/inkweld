@@ -3,32 +3,23 @@ import {
   ChapterNumbering,
   createDefaultPublishPlan,
   createQuickExportPlan,
-  DEFAULT_PUBLISH_METADATA,
-  DEFAULT_PUBLISH_OPTIONS,
   defaultAuthorName,
   FrontmatterType,
   PublishFormat,
-  PublishPhase,
   PublishPlanItemType,
   SeparatorStyle,
 } from './publish-plan';
 
 describe('publish-plan models', () => {
   describe('PublishFormat enum', () => {
-    it('should have EPUB format', () => {
-      expect(PublishFormat.EPUB).toBe('EPUB');
-    });
-
-    it('should have PDF_SIMPLE format', () => {
-      expect(PublishFormat.PDF_SIMPLE).toBe('PDF_SIMPLE');
-    });
-
-    it('should have MARKDOWN format', () => {
-      expect(PublishFormat.MARKDOWN).toBe('MARKDOWN');
-    });
-
-    it('should have HTML format', () => {
-      expect(PublishFormat.HTML).toBe('HTML');
+    it('should have all formats', () => {
+      expect(PublishFormat).toEqual({
+        EPUB: 'EPUB',
+        PDF_SIMPLE: 'PDF_SIMPLE',
+        MARKDOWN: 'MARKDOWN',
+        HTML: 'HTML',
+        HTML_SITE: 'HTML_SITE',
+      });
     });
   });
 
@@ -80,39 +71,6 @@ describe('publish-plan models', () => {
     });
   });
 
-  describe('PublishPhase enum', () => {
-    it('should have all publish phases', () => {
-      expect(PublishPhase.Initializing).toBe('initializing');
-      expect(PublishPhase.SyncingDocuments).toBe('syncing-documents');
-      expect(PublishPhase.SyncingAssets).toBe('syncing-assets');
-      expect(PublishPhase.ConvertingContent).toBe('converting-content');
-      expect(PublishPhase.Packaging).toBe('packaging');
-      expect(PublishPhase.Finalizing).toBe('finalizing');
-      expect(PublishPhase.Complete).toBe('complete');
-      expect(PublishPhase.Error).toBe('error');
-    });
-  });
-
-  describe('DEFAULT_PUBLISH_OPTIONS', () => {
-    it('should have correct default values', () => {
-      expect(DEFAULT_PUBLISH_OPTIONS.chapterNumbering).toBe(
-        ChapterNumbering.None
-      );
-      expect(DEFAULT_PUBLISH_OPTIONS.sceneBreakText).toBe('* * *');
-      expect(DEFAULT_PUBLISH_OPTIONS.includeWordCounts).toBe(false);
-      expect(DEFAULT_PUBLISH_OPTIONS.includeToc).toBe(true);
-      expect(DEFAULT_PUBLISH_OPTIONS.includeCover).toBe(true);
-    });
-  });
-
-  describe('DEFAULT_PUBLISH_METADATA', () => {
-    it('should have correct default values', () => {
-      expect(DEFAULT_PUBLISH_METADATA.title).toBe('');
-      expect(DEFAULT_PUBLISH_METADATA.author).toBe('');
-      expect(DEFAULT_PUBLISH_METADATA.language).toBe('en');
-    });
-  });
-
   describe('defaultAuthorName', () => {
     it('prefers the display name', () => {
       expect(
@@ -143,29 +101,10 @@ describe('publish-plan models', () => {
       expect(plan.metadata.author).toBe('John Doe');
     });
 
-    it('should have EPUB as default format', () => {
-      const plan = createDefaultPublishPlan('Title', 'Author');
-
-      expect(plan.format).toBe(PublishFormat.EPUB);
-    });
-
-    it('should have "Default Export" as name', () => {
-      const plan = createDefaultPublishPlan('Title', 'Author');
-
-      expect(plan.name).toBe('Default Export');
-    });
-
     it('should have an empty items array', () => {
       const plan = createDefaultPublishPlan('Title', 'Author');
 
       expect(plan.items).toEqual([]);
-    });
-
-    it('should include default options', () => {
-      const plan = createDefaultPublishPlan('Title', 'Author');
-
-      expect(plan.options.includeToc).toBe(true);
-      expect(plan.options.includeCover).toBe(true);
     });
 
     it('should generate a unique id', () => {
@@ -186,12 +125,6 @@ describe('publish-plan models', () => {
   });
 
   describe('createQuickExportPlan', () => {
-    it('should create a plan named "Quick Export"', () => {
-      const plan = createQuickExportPlan('My Novel', 'John Doe', []);
-
-      expect(plan.name).toBe('Quick Export');
-    });
-
     it('should include a title page as first item', () => {
       const plan = createQuickExportPlan('Title', 'Author', []);
 

@@ -18,10 +18,6 @@ describe('SettingsTabStatusComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should show loading spinner when isLoading is true', () => {
     fixture.componentRef.setInput('isLoading', true);
     fixture.detectChanges();
@@ -46,17 +42,6 @@ describe('SettingsTabStatusComponent', () => {
     const text = fixture.nativeElement.querySelector('p');
     expect(text).toBeTruthy();
     expect(text.textContent).toBe(errorMsg);
-  });
-
-  it('should show error icon when error is set', () => {
-    fixture.componentRef.setInput('error', 'An error occurred');
-    fixture.detectChanges();
-
-    const icon = fixture.nativeElement.querySelector(
-      '.empty mat-icon:first-child'
-    );
-    expect(icon).toBeTruthy();
-    expect(icon.textContent.trim()).toBe('error_outline');
   });
 
   it('should hide error section when error is null', () => {
