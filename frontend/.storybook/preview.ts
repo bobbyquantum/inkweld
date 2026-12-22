@@ -26,6 +26,8 @@ document.body.classList.add('mat-typography', 'mat-app-background');
 // opens a project can take on a busy machine.
 configure({ asyncUtilTimeout: 10_000 });
 
+const THEMES = { light: 'light-theme', dark: 'dark-theme' };
+
 const preview: Preview = {
   decorators: [
     // Mirrors the app's root providers (src/app/app.config.ts) so components
@@ -52,10 +54,18 @@ const preview: Preview = {
     // ThemeService swaps these classes on <body> at runtime; the toolbar
     // switcher does the same thing so stories can be checked in both themes.
     withThemeByClassName({
-      themes: { light: 'light-theme', dark: 'dark-theme' },
+      themes: THEMES,
       defaultTheme: 'light',
       parentSelector: 'body',
     }),
+    // The switcher sets the class only once a story has rendered, too late for
+    // `storyApp`, which starts the app's ThemeService on the class it finds.
+    (story, { globals }) => {
+      const dark = globals['theme'] === 'dark';
+      document.body.classList.toggle(THEMES.dark, dark);
+      document.body.classList.toggle(THEMES.light, !dark);
+      return story();
+    },
   ],
   parameters: {
     controls: {
