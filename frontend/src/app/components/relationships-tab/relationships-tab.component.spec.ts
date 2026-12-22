@@ -1,5 +1,9 @@
 import { provideHttpClient, withXhr } from '@angular/common/http';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -114,6 +118,7 @@ describe('RelationshipsTabComponent', () => {
     projectStateMock = {
       project: signal(mockProject as any),
       isLoading: signal(false),
+      canWrite: signal(true),
       getSyncState: syncStateSignal,
       openSystemTab: vi.fn(),
     };
@@ -560,6 +565,29 @@ describe('RelationshipsTabComponent', () => {
   });
 
   // ── field-managed types (auto-created by template relationship fields) ────
+
+  it('should let read-only members look but not change anything', async () => {
+    (projectStateMock.canWrite as WritableSignal<boolean>).set(false);
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    expect(
+      host.querySelectorAll('[data-testid="relationship-type-card"]')
+    ).toHaveLength(2);
+    for (const id of ['create', 'edit', 'clone', 'delete']) {
+      expect(
+        host.querySelector(`[data-testid="${id}-type-button"]`)
+      ).toBeNull();
+    }
+
+    const type = component.filteredTypes()[0];
+    await component.createType();
+    await component.editType(type);
+    await component.cloneType(type);
+    await component.deleteType(type);
+    expect(dialogMock.open).not.toHaveBeenCalled();
+    expect(dialogGatewayMock.openConfirmationDialog).not.toHaveBeenCalled();
+  });
 
   describe('field-managed types', () => {
     const fieldManagedType: RelationshipTypeDefinition = {

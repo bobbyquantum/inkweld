@@ -80,6 +80,24 @@ describe('prosemirror-text utilities', () => {
       expect(result).toContain('Quoted text');
     });
 
+    it('keeps the words of adjacent speeches apart', () => {
+      const speech = (line: string) => ({
+        type: 'speech',
+        content: [
+          { type: 'parenthetical', content: [{ type: 'text', text: 'quiet' }] },
+          { type: 'dialogue', content: [{ type: 'text', text: line }] },
+        ],
+      });
+      const result = flattenToPlainText([speech('Go now.'), speech('No.')]);
+      expect(result.split(/\s+/).filter(Boolean)).toEqual([
+        'quiet',
+        'Go',
+        'now.',
+        'quiet',
+        'No.',
+      ]);
+    });
+
     it('handles list items', () => {
       const list = {
         type: 'bullet_list',

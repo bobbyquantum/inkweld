@@ -72,6 +72,7 @@ export class TagsTabComponent {
   private readonly dialog = inject(MatDialog);
 
   readonly project = this.projectState.project;
+  readonly canWrite = this.projectState.canWrite;
   readonly tags = signal<TagView[]>([]);
   readonly isLoading = signal(false);
   readonly error = signal<string | null>(null);
@@ -157,6 +158,7 @@ export class TagsTabComponent {
    * Create a new custom tag
    */
   async createTag(): Promise<void> {
+    if (!this.canWrite()) return;
     const dialogRef = this.dialog.open<
       TagEditDialogComponent,
       unknown,
@@ -198,6 +200,7 @@ export class TagsTabComponent {
    * Edit a tag
    */
   async editTag(tag: TagView): Promise<void> {
+    if (!this.canWrite()) return;
     const dialogRef = this.dialog.open<
       TagEditDialogComponent,
       unknown,
@@ -249,6 +252,7 @@ export class TagsTabComponent {
    * Delete a tag
    */
   async deleteTag(tag: TagView): Promise<void> {
+    if (!this.canWrite()) return;
     const confirmed = await this.dialogGateway.openConfirmationDialog({
       title: this.transloco.translate('tags.tab.deleteTitle'),
       message: this.transloco.translate('tags.tab.deleteMessage', {

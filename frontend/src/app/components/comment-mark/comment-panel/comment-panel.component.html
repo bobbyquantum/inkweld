@@ -22,6 +22,17 @@
     <div class="comment-panel__loading">
       <mat-spinner diameter="24"></mat-spinner>
     </div>
+  } @else if (loadFailed()) {
+    <div class="comment-panel__empty" data-testid="comment-panel-error">
+      <mat-icon>error_outline</mat-icon>
+      <p>{{ 'editor.comments.loadFailed' | transloco }}</p>
+      <button
+        mat-button
+        (click)="fetchThreads()"
+        data-testid="comment-panel-retry">
+        {{ 'retry' | transloco }}
+      </button>
+    </div>
   } @else if (threads().length === 0) {
     <div class="comment-panel__empty" data-testid="comment-panel-empty">
       <mat-icon>chat_bubble_outline</mat-icon>
@@ -58,7 +69,7 @@
             <div class="comment-panel__thread-header">
               <app-user-avatar
                 [username]="thread.authorUsername || thread.authorName"
-                size="small"
+                size="xsmall"
                 class="comment-panel__thread-avatar"></app-user-avatar>
               <span class="comment-panel__thread-author">{{
                 thread.authorName
@@ -120,7 +131,7 @@
                     <div class="comment-panel__msg-header">
                       <app-user-avatar
                         [username]="msg.authorUsername || msg.authorName"
-                        size="small"
+                        size="xsmall"
                         class="comment-panel__msg-avatar"></app-user-avatar>
                       <span class="comment-panel__msg-author">{{
                         msg.authorName

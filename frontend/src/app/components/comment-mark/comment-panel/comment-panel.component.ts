@@ -117,6 +117,7 @@ export class CommentPanelComponent {
   scrollEditor = output<number>();
 
   loading = signal(false);
+  readonly loadFailed = signal(false);
   threads = signal<CommentThreadResponse[]>([]);
   expandedThreadId = signal<string | null>(null);
   /** The message whose delete button was clicked once and awaits a second click. */
@@ -200,13 +201,14 @@ export class CommentPanelComponent {
     });
   }
 
-  private async fetchThreads(): Promise<void> {
+  protected async fetchThreads(): Promise<void> {
     if (!this.commentService['isServerMode']) {
       this.buildLocalThreads();
       return;
     }
 
     this.loading.set(true);
+    this.loadFailed.set(false);
     try {
       const docId = this.documentId();
       let result: CommentThreadResponse[];
@@ -234,6 +236,7 @@ export class CommentPanelComponent {
       this.threads.set(result);
     } catch {
       this.threads.set([]);
+      this.loadFailed.set(true);
     } finally {
       this.loading.set(false);
     }

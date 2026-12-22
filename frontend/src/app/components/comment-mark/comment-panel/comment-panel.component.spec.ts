@@ -643,6 +643,30 @@ describe('CommentPanelComponent', () => {
     });
   });
 
+  it('offers to retry when the comments could not be loaded', async () => {
+    const byTestId = (id: string): HTMLElement | null =>
+      fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+    mockCommentService.isServerMode = true;
+    mockCommentService.listDocumentComments.mockRejectedValueOnce(
+      new Error('offline')
+    );
+    fixture.componentRef.setInput('documentId', 'doc-1');
+    fixture.componentRef.setInput('isOpen', true);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(byTestId('comment-panel-error')).toBeTruthy();
+    expect(byTestId('comment-panel-empty')).toBeNull();
+
+    mockCommentService.listDocumentComments.mockResolvedValue([makeThread()]);
+    byTestId('comment-panel-retry')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(byTestId('comment-panel-error')).toBeNull();
+    expect(byTestId('comment-panel-thread')).toBeTruthy();
+  });
+
   it('marks a thread whose text is no longer in the document', () => {
     component.threads.set([
       makeThread({ id: 'kept' }),

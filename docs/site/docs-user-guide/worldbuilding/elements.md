@@ -156,7 +156,7 @@ exactly how the fields will look as you build them.
 The editor is organised into sections down the left-hand navigation (or as
 stacked panels on narrow screens):
 
-- **Schema Details** (the top section) — the template's **name**, **icon**, and
+- **Template Details** (the top section) — the template's **name**, **icon**, and
   **description**
 - **Tabs** — one section per tab, where you manage that tab's fields
 - **Identity, Relationships, Media, Styling** — the fixed sections every element
@@ -176,7 +176,7 @@ In each tab you can:
 Column span controls how wide a field is across the tab's 12-column grid — pick
 a span in the field settings dialog, and the preview reflects it.
 
-Under **Schema Details** you set the template's name, icon, and description. Under
+Under **Template Details** you set the template's name, icon, and description. Under
 **Styling** you can set a default appearance (backgrounds) and default image that
 new elements of this type get.
 

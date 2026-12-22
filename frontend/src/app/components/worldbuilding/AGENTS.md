@@ -13,7 +13,7 @@ owning `TemplateEditorPageComponent` (`components/templates-tab/`) applies
 label/icon, `update-field` for field config, `add-tab`, etc.) and live-saves via
 the `schemaChange` output.
 
-- **Schema Details** is the top tab/section in edit mode (schema name, icon,
+- **Template Details** is the top tab/section in edit mode (schema name, icon,
   description); tabs follow, then the fixed Identity/Relationships/Media/Styling
   sections. Two responsive layouts: sidenav (wide) and accordion (narrow).
 - Tab and schema icon pickers come from `getAvailableIcons()` in

@@ -198,6 +198,17 @@ describe('MetaPanelComponent', () => {
   });
 
   describe('relationship grouping', () => {
+    it('should say so when the open panel has nothing to list', async () => {
+      if (!component.isExpanded()) component.toggleExpanded();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '[data-testid="no-relationships"]'
+        )?.textContent
+      ).toContain('No relationships');
+    });
+
     it('should have no relationships when service returns empty', () => {
       expect(component.hasRelationships()).toBe(false);
       expect(component.groupedRelationships()).toHaveLength(0);

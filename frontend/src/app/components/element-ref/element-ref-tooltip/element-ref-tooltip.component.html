@@ -1,7 +1,6 @@
 @if (isVisible()) {
   <div
     class="element-ref-tooltip tooltip-container"
-    data-testid="element-ref-tooltip"
     [class.tooltip-above]="showAbove()"
     [style.left.px]="tooltipPosition().x"
     [style.top.px]="tooltipPosition().y"
@@ -24,9 +23,10 @@
           <div class="tooltip-title">
             <span class="element-name">{{ data()?.originalName }}</span>
             @if (data()?.displayText !== data()?.originalName) {
-              <span class="display-alias"
-                >(shown as "{{ data()?.displayText }}")</span
-              >
+              <span class="display-alias">{{
+                'editor.elementRef.tooltip.shownAs'
+                  | transloco: { text: data()?.displayText }
+              }}</span>
             }
           </div>
         </div>
@@ -46,7 +46,11 @@
               'editor.elementRef.tooltip.loadingPreview' | transloco
             }}</span>
           </div>
-        } @else if (previewContent()) {
+        } @else if (isDeleted()) {
+          <div class="tooltip-preview" data-testid="element-ref-deleted">
+            {{ 'editor.elementRef.tooltip.deleted' | transloco }}
+          </div>
+        } @else if (hasPreview()) {
           <div class="tooltip-preview">
             @if (previewContent()?.path) {
               <div class="preview-path">
@@ -61,7 +65,13 @@
             }
             @if (previewContent()?.wordCount) {
               <div class="preview-meta">
-                {{ previewContent()?.wordCount }} words
+                {{ previewContent()?.wordCount }}
+                {{
+                  (previewContent()?.wordCount === 1
+                    ? 'editor.elementRef.tooltip.word'
+                    : 'editor.elementRef.tooltip.words'
+                  ) | transloco
+                }}
               </div>
             }
           </div>

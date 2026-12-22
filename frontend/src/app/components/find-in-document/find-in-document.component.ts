@@ -141,17 +141,12 @@ export class FindInDocumentComponent implements OnInit, OnDestroy {
    * Handle keyboard shortcuts within the replace input.
    */
   onReplaceKeydown(event: KeyboardEvent): void {
-    switch (event.key) {
-      case 'Enter':
-        event.preventDefault();
-        if (event.shiftKey) {
-          // Shift+Enter in replace field does replace all
-          this.onReplaceAll();
-        } else {
-          // Enter in replace field does single replace
-          this.onReplace();
-        }
-        break;
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    if (event.shiftKey) {
+      this.onReplaceAll();
+    } else {
+      this.onReplace();
     }
   }
 

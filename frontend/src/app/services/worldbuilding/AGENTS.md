@@ -24,7 +24,7 @@ to shared schema") get the shared schema copied in on first open by
   menu) and applies `SchemaEditEvent`s through the shared `SchemaEditService`
   reducer with `removeRelationshipTypes: false` — a per-element edit must never
   delete a relationship type other elements still use. The template editor uses
-  the same reducer with the default (`true`). Schema Details / defaults remain
+  the same reducer with the default (`true`). Template Details / defaults remain
   template-only (`templateEditingEnabled()`).
 - **Sync** ("Update from shared schema") is a whole-schema apply via
   `mergeElementSchema`: shared wins for matching keys, local-only tabs/fields are

@@ -130,6 +130,22 @@ export class ElementRefTooltipComponent {
   readonly previewContent = signal<ElementPreviewContent | null>(null);
   readonly isLoadingPreview = signal(false);
 
+  /** Whether the preview has anything to show below the type */
+  protected readonly hasPreview = computed(() => {
+    const preview = this.previewContent();
+    return !!(preview?.path || preview?.excerpt || preview?.wordCount);
+  });
+
+  /** The mention outlived the element it names */
+  protected readonly isDeleted = computed(() => {
+    const data = this._data();
+    return (
+      !!data &&
+      this.projectState.elements().length > 0 &&
+      !this.elementRefService.getElementById(data.elementId)
+    );
+  });
+
   /** Resolved image URL for display */
   readonly resolvedImageUrl = signal<string | null>(null);
 

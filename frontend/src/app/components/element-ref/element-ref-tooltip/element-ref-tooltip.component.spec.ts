@@ -118,6 +118,36 @@ describe('ElementRefTooltipComponent', () => {
     expect(component).toBeTruthy();
   });
 
+  describe('without a preview', () => {
+    const show = async (elementId: string) => {
+      component.tooltipData = {
+        elementId,
+        elementType: ElementType.Item,
+        displayText: 'Chapter 1',
+        originalName: 'Chapter 1',
+        position: { x: 100, y: 200 },
+      };
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    it('shows no empty strip for an element with nothing to preview', async () => {
+      await show('test-id');
+      expect(
+        fixture.nativeElement.querySelector('.tooltip-preview')
+      ).toBeNull();
+    });
+
+    it('says when the element is gone', async () => {
+      await show('deleted-id');
+      expect(
+        fixture.nativeElement.querySelector(
+          '[data-testid="element-ref-deleted"]'
+        )
+      ).toBeTruthy();
+    });
+  });
+
   describe('visibility', () => {
     it('should be hidden when no tooltip data', () => {
       expect(component.isVisible()).toBe(false);

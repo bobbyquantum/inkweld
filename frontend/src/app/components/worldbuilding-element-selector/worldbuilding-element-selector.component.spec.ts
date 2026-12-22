@@ -157,6 +157,17 @@ describe('WorldbuildingElementSelectorComponent', () => {
     expect(mockDialog.open).toHaveBeenCalled();
   });
 
+  it("should show the icon of each element's own template", async () => {
+    await component.addElement(mockElements[0]);
+    await component.addElement(mockElements[1]);
+    fixture.detectChanges();
+
+    const icons = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll('.type-icon'),
+    ].map(el => el.textContent?.trim());
+    expect(icons).toEqual(['person', 'place']);
+  });
+
   it('should add elements returned from dialog to selection', async () => {
     fixture.detectChanges();
     await fixture.whenStable();

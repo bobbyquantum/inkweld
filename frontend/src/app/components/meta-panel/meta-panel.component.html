@@ -32,18 +32,17 @@
             (click)="toggleExpanded()"
             [matTooltip]="getGroupTooltip(group)"
             matTooltipClass="multiline-tooltip"
+            [matBadge]="group.relationships.length"
+            matBadgeSize="large"
+            [matBadgeColor]="group.isIncoming ? 'primary' : 'accent'"
             [attr.data-testid]="
               'collapsed-type-' +
               group.type.id +
               (group.isIncoming ? '-incoming' : '')
             ">
-            <mat-icon
-              fontSet="material-symbols-outlined"
-              [matBadge]="group.relationships.length"
-              matBadgeSize="large"
-              [matBadgeColor]="group.isIncoming ? 'primary' : 'accent'"
-              >{{ group.type.icon || 'link' }}</mat-icon
-            >
+            <mat-icon fontSet="material-symbols-outlined">{{
+              group.type.icon || 'link'
+            }}</mat-icon>
           </button>
         } @empty {
           <!-- Show placeholder when no relationships -->
@@ -221,6 +220,10 @@
                 </ng-template>
               </div>
             </div>
+          } @empty {
+            <p class="no-relationships" data-testid="no-relationships">
+              {{ 'relationships.metaPanel.noRelationships' | transloco }}
+            </p>
           }
         </div>
       </div>

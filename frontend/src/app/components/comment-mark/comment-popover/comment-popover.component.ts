@@ -175,6 +175,11 @@ export class CommentPopoverComponent {
     );
   });
 
+  /** Whose picture to show: a display name would give someone else's */
+  threadAuthorUsername = computed(
+    () => this.openThread()?.authorUsername || this.threadAuthor()
+  );
+
   threadDate = computed(() => {
     const t = this.openThread();
     if (t) return this.formatDate(t.createdAt);

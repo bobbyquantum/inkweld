@@ -6,14 +6,16 @@
 
   <div class="controls">
     <div class="actions">
-      <button
-        mat-flat-button
-        color="primary"
-        (click)="createType()"
-        data-testid="create-type-button">
-        <mat-icon>add</mat-icon>
-        {{ 'relationships.tab.newType' | transloco }}
-      </button>
+      @if (canWrite()) {
+        <button
+          mat-flat-button
+          color="primary"
+          (click)="createType()"
+          data-testid="create-type-button">
+          <mat-icon>add</mat-icon>
+          {{ 'relationships.tab.newType' | transloco }}
+        </button>
+      }
     </div>
 
     <div class="search-bar">
@@ -43,8 +45,7 @@
       <mat-icon>link</mat-icon>
       <p>{{ 'relationships.tab.noTypes' | transloco }}</p>
       <p class="hint">
-        Relationship types define how elements connect — e.g. "Parent of",
-        "Lives at", "Owns".
+        {{ 'relationships.tab.noTypesHint' | transloco }}
       </p>
     </div>
   }
@@ -96,7 +97,7 @@
             </div>
           </div>
           <div class="type-actions">
-            @if (!type.isFieldManaged) {
+            @if (canWrite() && !type.isFieldManaged) {
               <button
                 mat-icon-button
                 appTooltipAriaLabel

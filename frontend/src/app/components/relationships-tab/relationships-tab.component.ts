@@ -84,6 +84,7 @@ export class RelationshipsTabComponent {
   private readonly ngZone = inject(NgZone);
 
   readonly project = this.projectState.project;
+  readonly canWrite = this.projectState.canWrite;
   readonly isLoading = computed(
     () =>
       this.projectState.isLoading() ||
@@ -210,6 +211,7 @@ export class RelationshipsTabComponent {
    * Create a new relationship type
    */
   async createType(): Promise<void> {
+    if (!this.canWrite()) return;
     const project = this.project();
     if (!project) return;
 
@@ -250,7 +252,7 @@ export class RelationshipsTabComponent {
    * Edit a relationship type (full editor)
    */
   async editType(type: RelationshipTypeView): Promise<void> {
-    if (type.isFieldManaged) return;
+    if (!this.canWrite() || type.isFieldManaged) return;
     const original = this.relationshipService.getTypeById(type.id);
     if (!original) return;
 
@@ -302,7 +304,7 @@ export class RelationshipsTabComponent {
    * Delete a relationship type
    */
   async deleteType(type: RelationshipTypeView): Promise<void> {
-    if (type.isFieldManaged) return;
+    if (!this.canWrite() || type.isFieldManaged) return;
     const inUse = this.relationshipService
       .getAllRelationships()
       .filter(r => r.relationshipTypeId === type.id).length;
@@ -362,6 +364,7 @@ export class RelationshipsTabComponent {
    * Duplicate a relationship type — opens full editor pre-filled with clone data
    */
   async cloneType(type: RelationshipTypeView): Promise<void> {
+    if (!this.canWrite()) return;
     const project = this.project();
     if (!project) return;
 

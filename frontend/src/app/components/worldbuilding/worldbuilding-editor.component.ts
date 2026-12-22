@@ -1339,9 +1339,9 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   }
 
   /** Ask before a template edit that deletes a field's links; true if none. */
-  private async confirmLinksLost(field: FieldSchema): Promise<boolean> {
+  private confirmLinksLost(field: FieldSchema): Promise<boolean> {
     const count = this.countLinksLost([field]);
-    if (count === 0) return true;
+    if (count === 0) return Promise.resolve(true);
     return this.dialogGateway.openConfirmationDialog({
       title: this.transloco.translate(
         'worldbuilding.schemaEdit.removeLinksTitle'
@@ -1429,17 +1429,21 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     this.onUpdateField(tabKey, field.key, patch);
   }
 
+  private fieldTypeName(type: string): string {
+    return this.transloco.translate(`templates.editor.fieldTypes.${type}`);
+  }
+
   /** Field types offered in the field settings dialog. */
   protected getFieldTypes(): { value: string; label: string }[] {
     return [
-      { value: 'text', label: 'Text' },
-      { value: 'textarea', label: 'Text Area' },
-      { value: 'number', label: 'Number' },
-      { value: 'date', label: 'Date' },
-      { value: 'select', label: 'Select' },
-      { value: 'multiselect', label: 'Multi Select' },
-      { value: 'checkbox', label: 'Checkbox' },
-      { value: 'array', label: 'Array (Tags)' },
+      { value: 'text', label: this.fieldTypeName('text') },
+      { value: 'textarea', label: this.fieldTypeName('textarea') },
+      { value: 'number', label: this.fieldTypeName('number') },
+      { value: 'date', label: this.fieldTypeName('date') },
+      { value: 'select', label: this.fieldTypeName('select') },
+      { value: 'multiselect', label: this.fieldTypeName('multiselect') },
+      { value: 'checkbox', label: this.fieldTypeName('checkbox') },
+      { value: 'array', label: this.fieldTypeName('array') },
       {
         value: 'relationship',
         label: this.transloco.translate(
@@ -1648,7 +1652,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
 
     const newName = await this.dialogGateway.openRenameDialog({
       currentName: element.name,
-      title: 'Rename Element',
+      title: this.transloco.translate('worldbuilding.editor.renameElement'),
     });
 
     if (newName) {
