@@ -35,6 +35,7 @@ describe('DocumentAccess', () => {
   let flush: ReturnType<typeof vi.fn>;
   let release: ReturnType<typeof vi.fn>;
   let syncDocumentToServer: ReturnType<typeof vi.fn>;
+  let getDocumentContent: ReturnType<typeof vi.fn>;
   let access: DocumentAccess;
 
   beforeEach(() => {
@@ -47,6 +48,7 @@ describe('DocumentAccess', () => {
     flush = vi.fn().mockResolvedValue(undefined);
     release = vi.fn().mockResolvedValue(undefined);
     syncDocumentToServer = vi.fn().mockResolvedValue('digest');
+    getDocumentContent = vi.fn();
     const localEdit$ = new Subject<string>();
     localEdit$.subscribe(id => localEdits.push(id));
 
@@ -60,7 +62,10 @@ describe('DocumentAccess', () => {
           },
         },
         { provide: SetupService, useValue: { getMode: () => mode } },
-        { provide: DocumentService, useValue: { syncDocumentToServer } },
+        {
+          provide: DocumentService,
+          useValue: { syncDocumentToServer, getDocumentContent },
+        },
         {
           provide: YDocAccessService,
           useValue: {
@@ -77,6 +82,28 @@ describe('DocumentAccess', () => {
       ],
     });
     access = new DocumentAccess(injector);
+  });
+
+  describe('readBlocks', () => {
+    const blocks = [{ type: 'paragraph' }];
+
+    it('syncs a document without an editor before reading it', async () => {
+      mode = 'server';
+      getDocumentContent.mockResolvedValue(blocks);
+      expect(await access.readBlocks(DOC_ID)).toEqual(blocks);
+      expect(syncDocumentToServer).toHaveBeenCalledBefore(getDocumentContent);
+
+      live.set(DOC_ID, docWith(''));
+      await access.readBlocks(DOC_ID);
+      expect(syncDocumentToServer).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads imported and never written documents', async () => {
+      getDocumentContent.mockResolvedValue({ type: 'doc', content: blocks });
+      expect(await access.readBlocks(DOC_ID)).toEqual(blocks);
+      getDocumentContent.mockResolvedValue(null);
+      expect(await access.readBlocks(DOC_ID)).toEqual([]);
+    });
   });
 
   describe('with an open editor', () => {

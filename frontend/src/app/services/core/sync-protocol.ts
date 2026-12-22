@@ -8,10 +8,12 @@ import { environment } from '../../../environments/environment';
  * sync socket refuses a client of any other protocol, and Cloud Sync stops
  * on a folder written by a newer one (`cloud-sync-protocol.ts`).
  *
+ * What each version added is listed on the server's constant.
+ *
  * Kept free of Angular imports so plain modules (the WebSocket provider,
  * Cloud Sync) can use it without pulling services in.
  */
-export const CLIENT_PROTOCOL_VERSION = 1;
+export const CLIENT_PROTOCOL_VERSION = 2;
 
 /** Socket query parameter carrying {@link CLIENT_PROTOCOL_VERSION}. */
 export const SYNC_PROTOCOL_PARAM = 'syncProtocol';

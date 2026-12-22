@@ -9,6 +9,7 @@ import { of } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
 import { type Element } from '../../../api-client/model/element';
+import { ElementType } from '../../../api-client/model/element-type';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { ProjectStateService } from '../../services/project/project-state.service';
 import {
@@ -129,7 +130,14 @@ describe('CanvasPinDialogComponent', () => {
 
       component['pickElement']();
 
-      expect(mockMatDialog.open).toHaveBeenCalled();
+      expect(mockMatDialog.open).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          data: expect.objectContaining({
+            excludeTypes: expect.arrayContaining([ElementType.VisualNovel]),
+          }),
+        })
+      );
       expect(component['linkedElementId']()).toBe('el-99');
       expect(component['linkedElementName']()).toBe('Dragon Keep');
     });

@@ -112,4 +112,52 @@ describe('flattenConversation', () => {
     const leaf = { type: 'horizontal_rule' };
     expect(flattenConversation(leaf)).toBe(leaf);
   });
+
+  describe('story blocks', () => {
+    const item = (value: string) => ({
+      type: 'list_item',
+      content: [part('paragraph', text(value))],
+    });
+
+    it('lists neighbouring choices together and drops the steps', () => {
+      const out = flattenConversation([
+        part('choice', text('Stay.')),
+        { ...part('choice', text('Go.')), attrs: { target: '@end' } },
+        { type: 'story_step', attrs: { kind: 'jump', target: '@next' } },
+        part('choice', text('Wait.')),
+        part('choice'),
+      ]);
+      expect(out).toEqual([
+        { type: 'bullet_list', content: [item('Stay.'), item('Go.')] },
+        { type: 'bullet_list', content: [item('Wait.')] },
+      ]);
+    });
+
+    it('turns a passage into a heading with its title, not its id', () => {
+      const out = flattenConversation({
+        type: 'doc',
+        content: [
+          { ...part('passage', text('The foundry')), attrs: { id: 'foundry' } },
+          { type: 'passage', attrs: { id: 'untitled' } },
+        ],
+      });
+      expect(out).toEqual({
+        type: 'doc',
+        content: [
+          {
+            type: 'heading',
+            attrs: { level: 3 },
+            content: [text('The foundry')],
+          },
+        ],
+      });
+    });
+
+    it('finds them inside other blocks', () => {
+      const out = flattenConversation([
+        part('blockquote', { type: 'story_step', attrs: { kind: 'endif' } }),
+      ]);
+      expect(out).toEqual([{ type: 'blockquote', content: [] }]);
+    });
+  });
 });

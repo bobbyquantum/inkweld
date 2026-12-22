@@ -97,7 +97,14 @@ async function serverDocumentText(
   );
   // y-websocket appends `/<room>` (an empty room) to the URL, so the app's
   // documents live under the id with a trailing slash. Ask for the same one.
-  const wsUrl = `${getApiBaseUrl().replace(/^http/, 'ws')}/api/v1/ws/yjs?documentId=${documentId}/`;
+  // The server refuses a socket that does not name its sync protocol.
+  const health = await page.request.get(`${getApiBaseUrl()}/api/v1/health`);
+  const { protocolVersion } = (await health.json()) as {
+    protocolVersion: number;
+  };
+  const wsUrl =
+    `${getApiBaseUrl().replace(/^http/, 'ws')}/api/v1/ws/yjs` +
+    `?syncProtocol=${protocolVersion}&documentId=${documentId}/`;
   const doc = new Y.Doc();
   try {
     await new Promise<void>((resolve, reject) => {

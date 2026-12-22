@@ -6,7 +6,8 @@
  * /manifest.json
  * /projects/<username>/<slug>/project.json        project metadata (LWW)
  * /projects/<username>/<slug>/elements.yjs        full Yjs state of the elements doc
- * /projects/<username>/<slug>/documents/<id>.yjs  prose documents (ITEM elements)
+ * /projects/<username>/<slug>/documents-2/<id>.yjs  prose documents (ITEM elements)
+ * /projects/<username>/<slug>/documents/<id>.yjs  the same, from before sync protocol 2: read, never written
  * /projects/<username>/<slug>/worldbuilding/<id>.yjs
  * /projects/<username>/<slug>/snapshots/<docId>/<snapshotId>.json  immutable version-history entries
  * /projects/<username>/<slug>/media.json          media index (union merge)
@@ -54,12 +55,32 @@ export function elementsPath(username: string, slug: string): string {
   return `${projectFolder(username, slug)}/elements${YJS_EXTENSION}`;
 }
 
+/**
+ * Prose documents live in a folder of the sync protocol that introduced their
+ * newest block types. Builds from before `/sync-protocol.json` can't be told
+ * to stop, and would delete the blocks they don't know from the documents
+ * they open, so they keep the folder they know to themselves.
+ */
+export const DOCUMENTS_FOLDER = 'documents-2';
+
+/** Where builds of sync protocol 1 keep prose documents. */
+export const LEGACY_DOCUMENTS_FOLDER = 'documents';
+
 export function documentPath(
   username: string,
   slug: string,
   elementId: string
 ): string {
-  return `${projectFolder(username, slug)}/documents/${safePathSegment(elementId)}${YJS_EXTENSION}`;
+  return `${projectFolder(username, slug)}/${DOCUMENTS_FOLDER}/${safePathSegment(elementId)}${YJS_EXTENSION}`;
+}
+
+/** A document as sync protocol 1 stored it. Only ever read. */
+export function legacyDocumentPath(
+  username: string,
+  slug: string,
+  elementId: string
+): string {
+  return `${projectFolder(username, slug)}/${LEGACY_DOCUMENTS_FOLDER}/${safePathSegment(elementId)}${YJS_EXTENSION}`;
 }
 
 export function worldbuildingPath(
@@ -139,6 +160,7 @@ export type RemotePathKind =
   | 'project'
   | 'elements'
   | 'document'
+  | 'legacy-document'
   | 'worldbuilding'
   | 'media-index'
   | 'media'
@@ -190,7 +212,10 @@ function parseFolderFile(folder: string, file: string): ParsedKindPart | null {
   if (folder === 'media') return { kind: 'media', id: file };
   const id = stripSuffix(file, YJS_EXTENSION);
   if (!id) return null;
-  if (folder === 'documents') return { kind: 'document', id };
+  if (folder === DOCUMENTS_FOLDER) return { kind: 'document', id };
+  if (folder === LEGACY_DOCUMENTS_FOLDER) {
+    return { kind: 'legacy-document', id };
+  }
   if (folder === 'worldbuilding') return { kind: 'worldbuilding', id };
   return null;
 }

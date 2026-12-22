@@ -264,6 +264,11 @@ describe('RelationshipChartService', () => {
           name: 'My Chart',
           type: ElementType.RelationshipChart,
         }),
+        makeElement({
+          id: 'd',
+          name: 'My Novel',
+          type: ElementType.VisualNovel,
+        }),
       ];
 
       const result = service.buildGraph(elements, [], [], {

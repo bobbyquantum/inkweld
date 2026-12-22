@@ -171,6 +171,15 @@ export class NewElementDialogComponent {
       testId: 'element-type-item-conversation',
     },
     {
+      type: ElementType.VisualNovel,
+      label: this.transloco.translate('dialogs.newElement.types.visualNovel'),
+      icon: 'theater_comedy',
+      description: this.transloco.translate(
+        'dialogs.newElement.types.visualNovelDesc'
+      ),
+      category: 'document',
+    },
+    {
       type: ElementType.RelationshipChart,
       label: 'Relationship Chart',
       icon: 'hub',

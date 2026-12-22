@@ -20,7 +20,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ElementType } from '@inkweld/index';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 
 import { FindInDocumentService } from '../../services/core/find-in-document.service';
 import {
@@ -67,6 +67,7 @@ const PAGE_SIZE = 50;
   styleUrls: ['./project-search-dialog.component.scss'],
 })
 export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
+  private readonly transloco = inject(TranslocoService);
   private readonly dialogRef = inject(
     MatDialogRef<ProjectSearchDialogComponent>
   );
@@ -164,6 +165,13 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
     { type: ElementType.RelationshipChart, label: 'Charts', icon: 'hub' },
     { type: ElementType.Canvas, label: 'Canvas', icon: 'dashboard' },
     { type: ElementType.Timeline, label: 'Timelines', icon: 'timeline' },
+    {
+      type: ElementType.VisualNovel,
+      label: this.transloco.translate(
+        'dialogs.projectSearch.types.visualNovels'
+      ),
+      icon: 'theater_comedy',
+    },
   ];
 
   /** Elements available for the relationship filter dropdown */
@@ -464,6 +472,8 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
         return 'dashboard';
       case ElementType.Timeline:
         return 'timeline';
+      case ElementType.VisualNovel:
+        return 'theater_comedy';
       default:
         return 'description';
     }

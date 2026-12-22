@@ -109,6 +109,7 @@ export class CanvasPinDialogComponent {
         ElementType.Folder,
         ElementType.Canvas,
         ElementType.Timeline,
+        ElementType.VisualNovel,
       ],
     };
     const pickerRef = this.dialog.open(ElementPickerDialogComponent, {

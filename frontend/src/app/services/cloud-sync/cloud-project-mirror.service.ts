@@ -19,6 +19,7 @@ import {
   documentDocId,
   documentPath,
   elementsPath,
+  legacyDocumentPath,
   mediaIndexPath,
   mediaPath,
   type ParsedRemotePath,
@@ -264,7 +265,8 @@ export class CloudProjectMirrorService {
               documentDocId(username, slug, element.id)
             ),
           files,
-          summary
+          summary,
+          legacyDocumentPath(username, slug, element.id)
         );
       } else if (element.type === ElementType.Worldbuilding) {
         const docId = worldbuildingDocId(username, slug, element.id);
@@ -383,6 +385,9 @@ export class CloudProjectMirrorService {
   /**
    * Sync a doc that may not exist on either side yet. Avoids creating an
    * empty local database when neither side has content.
+   *
+   * `legacyPath` is where older builds keep the same doc. What they wrote
+   * there is merged in first, but nothing is written back to it.
    */
   private async syncOptionalDoc(
     store: RemoteStore,
@@ -390,16 +395,49 @@ export class CloudProjectMirrorService {
     existsLocally: () => Promise<boolean>,
     acquire: () => Promise<AcquiredDoc>,
     files: Map<string, RemoteFileInfo>,
-    summary: ProjectSyncSummary
+    summary: ProjectSyncSummary,
+    legacyPath?: string
   ): Promise<void> {
-    const remote = files.get(path);
+    const legacy = legacyPath ? files.get(legacyPath) : undefined;
+    const remote = files.get(path) ?? legacy;
     if (!remote && !(await existsLocally())) return;
     const acquired = await acquire();
     try {
+      if (legacy) await this.pullLegacyDoc(store, legacy, acquired, summary);
       await this.syncYDoc(store, path, acquired, files, summary);
     } finally {
       await acquired.release();
     }
+  }
+
+  /** Merge a doc file an older build owns, when it changed since last time */
+  private async pullLegacyDoc(
+    store: RemoteStore,
+    remote: RemoteFileInfo,
+    acquired: AcquiredDoc,
+    summary: ProjectSyncSummary
+  ): Promise<void> {
+    const { doc } = acquired;
+    const record = await this.state.get(remote.path);
+    if (
+      record?.remoteVersion === remote.version &&
+      !lacksRecordedState(doc, record.localDigest)
+    ) {
+      return;
+    }
+    const file = await store.get(remote.path);
+    const before = stateVectorDigest(doc);
+    Y.applyUpdate(doc, file.content, CLOUD_SYNC_ORIGIN);
+    if (stateVectorDigest(doc) !== before) {
+      await acquired.flush();
+      summary.pulled++;
+    }
+    await this.state.set({
+      path: remote.path,
+      remoteVersion: file.version,
+      localDigest: base64(Y.encodeStateVectorFromUpdate(file.content)),
+      syncedAt: new Date().toISOString(),
+    });
   }
 
   private async syncYDoc(

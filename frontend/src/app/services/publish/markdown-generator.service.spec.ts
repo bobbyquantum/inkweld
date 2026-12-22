@@ -526,6 +526,40 @@ describe('MarkdownGeneratorService', () => {
       expect(text).toContain('Content unavailable');
     });
 
+    it('publishes the story blocks of a visual novel chapter as prose', async () => {
+      documentServiceMock.getDocumentContent.mockResolvedValue([
+        {
+          type: 'choice',
+          attrs: { target: 'foundry', when: 'charm >= 3' },
+          content: [{ type: 'text', text: 'Where is it' }],
+        },
+        {
+          type: 'passage',
+          attrs: { id: 'foundry' },
+          content: [{ type: 'text', text: 'The works' }],
+        },
+        { type: 'story_step', attrs: { kind: 'jump', target: '@choices' } },
+      ]);
+
+      const result = await service.generateMarkdown({
+        ...mockPlan,
+        items: [
+          {
+            id: 'item-1',
+            type: PublishPlanItemType.Element,
+            elementId: 'doc-1',
+            includeChildren: false,
+            isChapter: true,
+          },
+        ],
+      });
+
+      const text = await result.file!.text();
+      expect(text).toMatch(/[-*] Where is it/);
+      expect(text).toContain('### The works');
+      expect(text).not.toMatch(/charm|@choices|story_step/);
+    });
+
     it('should handle null document content', async () => {
       documentServiceMock.getDocumentContent.mockResolvedValue(null);
 

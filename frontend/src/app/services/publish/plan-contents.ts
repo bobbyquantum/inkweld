@@ -21,6 +21,7 @@ export const NON_TEXT_TYPES: readonly ElementType[] = [
   ElementType.Canvas,
   ElementType.Timeline,
   ElementType.RelationshipChart,
+  ElementType.VisualNovel,
 ];
 
 /** Folders, prose documents and worldbuilding entries can be listed. */

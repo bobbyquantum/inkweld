@@ -15,6 +15,7 @@ describe('worldbuilding.utils', () => {
     it('should return false for non-worldbuilding types', () => {
       expect(isWorldbuildingType(ElementType.Item)).toBe(false);
       expect(isWorldbuildingType(ElementType.Folder)).toBe(false);
+      expect(isWorldbuildingType(ElementType.VisualNovel)).toBe(false);
     });
 
     it('should return false for other strings', () => {

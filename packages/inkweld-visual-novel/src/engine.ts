@@ -152,7 +152,7 @@ export class StoryEngine {
   /** The backdrop last set above a step, for starting in mid-chapter. */
   private backgroundBefore(step: number): string {
     const above = this.chapter?.steps.slice(0, step) ?? [];
-    const last = above.findLast((s) => s.type === 'background');
+    const last = above.filter((s) => s.type === 'background').at(-1);
     return last?.type === 'background' ? last.src : '';
   }
 

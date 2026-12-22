@@ -79,6 +79,7 @@ describe('plan contents', () => {
       expect(isPlannableType(Worldbuilding)).toBe(true);
       expect(isPlannableType(Canvas)).toBe(false);
       expect(isPlannableType(ElementType.Timeline)).toBe(false);
+      expect(isPlannableType(ElementType.VisualNovel)).toBe(false);
       expect(isPlannableType(undefined)).toBe(false);
     });
   });

@@ -51,6 +51,7 @@ import {
   relationshipFieldLinkErrors,
   relationshipFieldsOfSchema,
 } from '@inkweld/project-library';
+import { STORY_XML_HELP, VISUAL_NOVEL_ELEMENT_TYPE } from '@inkweld/visual-novel';
 import {
   routeWorldbuildingFields,
   schemaFieldKeys,
@@ -282,7 +283,8 @@ Use move_elements or reorder_element to reposition after creation.`,
         type: {
           type: 'string',
           enum: ELEMENT_TYPES,
-          description: 'Type of element: FOLDER, ITEM (document), WORLDBUILDING',
+          description:
+            'Type of element: FOLDER, ITEM (document), WORLDBUILDING, RELATIONSHIP_CHART, CANVAS (see edit_canvas), TIMELINE or VISUAL_NOVEL (see update_visual_novel)',
         },
         schemaId: {
           type: 'string',
@@ -1659,6 +1661,7 @@ registerTool({
   Example: <paragraph>Hello <bold>world</bold></paragraph>
   Table cells hold block content, so each one wraps its text in a <paragraph>; an optional align="left|center|right" attribute on a cell sets column alignment.
   Conversation documents (element metadata format="conversation") hold one <speech> per spoken line, with descriptions as <paragraph> and scene breaks as <horizontal_rule/>: <speech speakerName="Mara" speakerId="el-123" extension="os"><parenthetical>not turning</parenthetical><dialogue>Then fix it.</dialogue></speech>. speakerName is required; speakerId (a worldbuilding element id) and the <parenthetical> (how the line is said) are optional. extension is optional and must be exactly "os" (off-screen) or "vo" (voice-over). Markdown input cannot express <speech>, so use prosemirror_xml for conversations.
+  ${STORY_XML_HELP}
 - "markdown": Standard CommonMark-style Markdown, plus GFM tables (including :--- / :---: / ---: column alignment). Lossy formatting (comments, text colors) can be expressed via inline <span data-mark="..."> elements. Element references use <code>[label](inkweld://username/slug/element/{id})</code> links.
 
 The content replaces the entire document. To change one part of a long document, use update_document_section instead (get_document_outline lists the sections). Don't edit comment mark attributes to change a comment: resolved and messageCount are only a cache of the thread. Use reply_to_comment and resolve_comment.`,
@@ -2130,6 +2133,12 @@ registerTool({
       if (element.type === 'CANVAS') {
         return toErrorResult(
           'Error: snapshots cover documents and worldbuilding, not canvases. To be able to reverse a canvas edit, keep the undo arguments edit_canvas returns.'
+        );
+      }
+
+      if (element.type === VISUAL_NOVEL_ELEMENT_TYPE) {
+        return toErrorResult(
+          'Error: a visual novel holds only settings, which snapshots do not cover. Create a snapshot of each chapter document instead, and keep the config get_visual_novel returns.'
         );
       }
 

@@ -23,6 +23,7 @@ export interface AppTab {
     | 'relationship-chart'
     | 'canvas'
     | 'timeline'
+    | 'visual-novel'
     | 'publishPlan'
     | 'schema-editor';
   /** For system tabs, specifies the system view type */
@@ -101,7 +102,8 @@ export class TabManagerService {
     | 'worldbuilding'
     | 'relationship-chart'
     | 'canvas'
-    | 'timeline' {
+    | 'timeline'
+    | 'visual-novel' {
     const typeStr = String(elementType);
 
     if (typeStr === String(ElementType.Folder)) {
@@ -114,6 +116,8 @@ export class TabManagerService {
       return 'canvas';
     } else if (typeStr === String(ElementType.Timeline)) {
       return 'timeline';
+    } else if (typeStr === String(ElementType.VisualNovel)) {
+      return 'visual-novel';
     } else {
       // All other types (built-in worldbuilding or custom templates) are worldbuilding
       return 'worldbuilding';

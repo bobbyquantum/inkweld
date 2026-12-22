@@ -64,14 +64,11 @@ describe('Yjs WebSocket route client versions', () => {
     });
   });
 
-  it('syncs a build from before clients sent their versions', async () => {
-    // Holds while the server speaks protocol 1; bumping it locks these out.
-    expect(PROTOCOL_VERSION).toBe(1);
-    await expectSyncs({});
-  });
-
   it('closes a client of another protocol, or below the minimum version, before it signs in', async () => {
-    const refused = [
+    const refused: Record<string, string>[] = [
+      // Builds from before clients sent their versions, which speak protocol 1.
+      {},
+      { [SYNC_PROTOCOL_PARAM]: String(PROTOCOL_VERSION - 1) },
       { [SYNC_PROTOCOL_PARAM]: String(PROTOCOL_VERSION + 1) },
       { [SYNC_PROTOCOL_PARAM]: 'garbage' },
       { [SYNC_PROTOCOL_PARAM]: String(PROTOCOL_VERSION), [CLIENT_VERSION_PARAM]: '0.0.1' },

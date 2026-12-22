@@ -40,6 +40,7 @@ describe('typeRouteForElement', () => {
     );
     expect(typeRouteForElement(ElementType.Canvas)).toBe('canvas');
     expect(typeRouteForElement(ElementType.Timeline)).toBe('timeline');
+    expect(typeRouteForElement(ElementType.VisualNovel)).toBe('visual-novel');
   });
 
   it('falls back to "document" for unknown types', () => {

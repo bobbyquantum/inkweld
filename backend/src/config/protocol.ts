@@ -10,8 +10,12 @@
  * upgrade. The sync socket then refuses clients of any other version
  * (`utils/sync-client-gate.ts`), including builds from before clients sent
  * their version, which count as protocol 1.
+ *
+ * - 1: every build up to 1.0.0-beta.11.
+ * - 2: documents can hold `choice`, `passage` and `story_step` blocks, which
+ *   an editor of protocol 1 deletes because its schema doesn't know them.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /**
  * Minimum client version required to connect to this server. Only

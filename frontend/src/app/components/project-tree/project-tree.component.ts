@@ -254,7 +254,8 @@ export class ProjectTreeComponent implements OnDestroy {
           (tab?.type === 'document' ||
             tab?.type === 'folder' ||
             tab?.type === 'worldbuilding' ||
-            tab?.type === 'timeline') &&
+            tab?.type === 'timeline' ||
+            tab?.type === 'visual-novel') &&
           tab.element
         ) {
           elemId = tab.element.id;

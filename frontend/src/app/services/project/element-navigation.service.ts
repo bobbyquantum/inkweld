@@ -20,6 +20,7 @@ export function typeRouteForElement(type: ElementType | string): string {
   if (t === 'RELATIONSHIP_CHART') return 'relationship-chart';
   if (t === 'CANVAS') return 'canvas';
   if (t === 'TIMELINE') return 'timeline';
+  if (t === 'VISUAL_NOVEL') return 'visual-novel';
   if (isWorldbuildingType(t)) return 'worldbuilding';
   return 'document';
 }

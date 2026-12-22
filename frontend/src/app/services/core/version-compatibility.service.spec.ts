@@ -281,7 +281,7 @@ describe('VersionCompatibilityService', () => {
       json: () =>
         Promise.resolve({
           version: '1.0.0',
-          protocolVersion: 1,
+          protocolVersion: CLIENT_PROTOCOL_VERSION,
           minClientVersion: '0.0.0',
         }),
     };
@@ -510,7 +510,7 @@ describe('VersionCompatibilityService', () => {
     it('should return false for recent version info', () => {
       const versionInfo = {
         serverVersion: '0.1.0',
-        protocolVersion: 1,
+        protocolVersion: CLIENT_PROTOCOL_VERSION,
         minClientVersion: '0.1.0',
         lastCheckedAt: new Date().toISOString(),
       };
@@ -522,7 +522,7 @@ describe('VersionCompatibilityService', () => {
       oldDate.setDate(oldDate.getDate() - 2); // 2 days ago
       const versionInfo = {
         serverVersion: '0.1.0',
-        protocolVersion: 1,
+        protocolVersion: CLIENT_PROTOCOL_VERSION,
         minClientVersion: '0.1.0',
         lastCheckedAt: oldDate.toISOString(),
       };
@@ -600,7 +600,7 @@ describe('VersionCompatibilityService', () => {
     it('should return versionInfo from profile', () => {
       const versionInfo = {
         serverVersion: '0.1.0',
-        protocolVersion: 1,
+        protocolVersion: CLIENT_PROTOCOL_VERSION,
         minClientVersion: '0.1.0',
         lastCheckedAt: new Date().toISOString(),
       };

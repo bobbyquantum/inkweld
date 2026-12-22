@@ -20,6 +20,7 @@ import {
   documentDocId,
   documentPath,
   elementsPath,
+  legacyDocumentPath,
   mediaIndexPath,
   mediaPath,
   projectJsonPath,
@@ -497,6 +498,76 @@ describe('CloudProjectMirrorService', () => {
     expect(saved?.blob.type).toBe('image/jpeg');
     expect(saved?.filename).toBe('m9.jpg');
     expect(mediaSyncVersion()).toBe(1);
+  });
+
+  describe('documents an older build keeps under their old path', () => {
+    const docId = documentDocId(username, slug, 'e1');
+    const oldPath = legacyDocumentPath(username, slug, 'e1');
+    const newPath = documentPath(username, slug, 'e1');
+
+    function docWith(text: string): Y.Doc {
+      const doc = new Y.Doc();
+      doc.getXmlFragment('prosemirror').insert(0, [new Y.XmlText(text)]);
+      return doc;
+    }
+
+    it('moves one to the new path and leaves the old file alone', async () => {
+      seedElements([{ id: 'e1', type: ElementType.Item }]);
+      const old = Y.encodeStateAsUpdate(docWith('Written before'));
+      store.seed(oldPath, old);
+
+      await service.syncProject(store, username, slug);
+
+      expect(docs.doc(docId).getXmlFragment('prosemirror').toJSON()).toBe(
+        'Written before'
+      );
+      expect(store.files.has(newPath)).toBe(true);
+      expect((await store.get(oldPath)).content).toEqual(old);
+    });
+
+    it('merges what an older build writes later, and reads it only once', async () => {
+      seedElements([{ id: 'e1', type: ElementType.Item }]);
+      docs
+        .doc(docId)
+        .getXmlFragment('prosemirror')
+        .insert(0, [new Y.XmlText('New build')]);
+      await service.syncProject(store, username, slug);
+      expect(store.files.has(oldPath)).toBe(false);
+
+      store.seed(oldPath, Y.encodeStateAsUpdate(docWith('Old build')));
+      await service.syncProject(store, username, slug);
+
+      const text = docs.doc(docId).getXmlFragment('prosemirror').toJSON();
+      expect(text).toContain('New build');
+      expect(text).toContain('Old build');
+      const pushed = new Y.Doc();
+      Y.applyUpdate(pushed, (await store.get(newPath)).content);
+      expect(pushed.getXmlFragment('prosemirror').toJSON()).toBe(text);
+
+      const get = vi.spyOn(store, 'get');
+      const summary = await service.syncProject(store, username, slug);
+      expect(get.mock.calls.map(([path]) => path)).not.toContain(oldPath);
+      expect(summary).toMatchObject({ pushed: 0, pulled: 0 });
+    });
+
+    it('reads it again when the local copy was lost before the move', async () => {
+      seedElements([{ id: 'e1', type: ElementType.Item }]);
+      const old = docWith('Written before');
+      store.seed(oldPath, Y.encodeStateAsUpdate(old));
+      const { version } = await store.get(oldPath);
+      records.set(oldPath, {
+        path: oldPath,
+        remoteVersion: version,
+        localDigest: btoa(String.fromCodePoint(...Y.encodeStateVector(old))),
+        syncedAt: '2026-01-01T00:00:00.000Z',
+      });
+
+      await service.syncProject(store, username, slug);
+
+      expect(docs.doc(docId).getXmlFragment('prosemirror').toJSON()).toBe(
+        'Written before'
+      );
+    });
   });
 
   describe('a local copy missing what was already synced', () => {

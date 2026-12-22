@@ -1,3 +1,4 @@
+export * from './agent';
 export * from './clauses';
 export * from './compile';
 export * from './config';

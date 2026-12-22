@@ -20,4 +20,6 @@ export enum ElementType {
   Canvas = 'CANVAS',
 
   Timeline = 'TIMELINE',
+
+  VisualNovel = 'VISUAL_NOVEL',
 }

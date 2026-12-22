@@ -102,6 +102,9 @@
   &.type-TIMELINE {
     color: var(--sys-tertiary);
   }
+  &.type-VISUAL_NOVEL {
+    color: var(--sys-tertiary);
+  }
   &.type-FOLDER {
     color: var(--sys-on-surface-variant);
   }
@@ -120,6 +123,9 @@
       color: var(--sys-secondary);
     }
     &.type-TIMELINE {
+      color: var(--sys-tertiary);
+    }
+    &.type-VISUAL_NOVEL {
       color: var(--sys-tertiary);
     }
     &.type-FOLDER {
@@ -189,6 +195,11 @@
   }
 
   &.badge-TIMELINE {
+    background: var(--sys-tertiary-container);
+    color: var(--sys-on-tertiary-container);
+  }
+
+  &.badge-VISUAL_NOVEL {
     background: var(--sys-tertiary-container);
     color: var(--sys-on-tertiary-container);
   }

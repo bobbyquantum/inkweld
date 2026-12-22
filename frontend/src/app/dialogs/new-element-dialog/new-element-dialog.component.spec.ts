@@ -361,7 +361,7 @@ describe('NewElementDialogComponent', () => {
       const sections = component.sections();
       expect(sections.map(s => s.key)).toEqual(['document', 'visualization']);
       expect(sections[0].className).toBe('category-document');
-      expect(sections[0].options).toHaveLength(4);
+      expect(sections[0].options).toHaveLength(5);
       expect(sections[1].className).toBe('category-visualization');
     });
 
@@ -419,6 +419,18 @@ describe('NewElementDialogComponent', () => {
   });
 
   describe('getSelectedOption', () => {
+    it('offers a visual novel among the documents, not worldbuilding', () => {
+      const option = component
+        .documentOptions()
+        .find(o => o.type === ElementType.VisualNovel);
+      expect(option?.label).toBe('Visual novel');
+      expect(option?.description).toContain('choices');
+      expect(component.optionTestId(option!)).toBe('element-type-visual_novel');
+      expect(component.worldbuildingOptions().map(o => o.type)).not.toContain(
+        ElementType.VisualNovel
+      );
+    });
+
     it('distinguishes preset options sharing a type (Map vs Canvas)', () => {
       const options = component.elementTypeOptions();
       const mapOption = options.find(o => o.preset === 'map');
@@ -522,7 +534,7 @@ describe('NewElementDialogComponent', () => {
       expect(consoleErrorSpy).toHaveBeenCalled();
       // Should still have default document types (Folder, Scene, Note,
       // Conversation)
-      expect(component.documentOptions()).toHaveLength(4);
+      expect(component.documentOptions()).toHaveLength(5);
 
       consoleErrorSpy.mockRestore();
     });

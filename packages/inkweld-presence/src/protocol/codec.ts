@@ -111,6 +111,7 @@ const LOC_TAG_WORLDBUILDING = 4;
 const LOC_TAG_MEDIA = 5;
 const LOC_TAG_SETTINGS = 6;
 const LOC_TAG_OTHER = 7;
+const LOC_TAG_VISUAL_NOVEL = 8;
 
 function writeLocation(encoder: encoding.Encoder, location: PresenceLocation): void {
   switch (location.kind) {
@@ -127,6 +128,10 @@ function writeLocation(encoder: encoding.Encoder, location: PresenceLocation): v
       return;
     case 'canvas':
       encoding.writeVarUint(encoder, LOC_TAG_CANVAS);
+      encoding.writeVarString(encoder, location.elementId);
+      return;
+    case 'visual-novel':
+      encoding.writeVarUint(encoder, LOC_TAG_VISUAL_NOVEL);
       encoding.writeVarString(encoder, location.elementId);
       return;
     case 'worldbuilding':
@@ -157,6 +162,8 @@ function readLocation(decoder: decoding.Decoder): PresenceLocation {
       return { kind: 'timeline', elementId: decoding.readVarString(decoder) };
     case LOC_TAG_CANVAS:
       return { kind: 'canvas', elementId: decoding.readVarString(decoder) };
+    case LOC_TAG_VISUAL_NOVEL:
+      return { kind: 'visual-novel', elementId: decoding.readVarString(decoder) };
     case LOC_TAG_WORLDBUILDING: {
       const schemaId = readOptionalString(decoder);
       return schemaId === undefined

@@ -1217,6 +1217,9 @@ describe('WorldbuildingService', () => {
       expect(service.getIconForType('WB_ITEM')).toBe('category');
       expect(service.getIconForType(ElementType.Item)).toBe('description');
       expect(service.getIconForType(ElementType.Folder)).toBe('folder');
+      expect(service.getIconForType(ElementType.VisualNovel)).toBe(
+        'theater_comedy'
+      );
     });
 
     it('should return default icon for unknown types', () => {

@@ -1176,6 +1176,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
         ElementType.Folder,
         ElementType.Canvas,
         ElementType.Timeline,
+        ElementType.VisualNovel,
       ],
     });
     const target = result?.elements?.[0];

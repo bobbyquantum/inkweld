@@ -235,7 +235,8 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
               e.type !== ElementType.Folder &&
               e.type !== ElementType.RelationshipChart &&
               e.type !== ElementType.Canvas &&
-              e.type !== ElementType.Timeline
+              e.type !== ElementType.Timeline &&
+              e.type !== ElementType.VisualNovel
           )
           .map(e => e.id)
       );
@@ -594,6 +595,7 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
           ElementType.RelationshipChart,
           ElementType.Canvas,
           ElementType.Timeline,
+          ElementType.VisualNovel,
         ],
       },
     });

@@ -1,4 +1,5 @@
 import type { Injector } from '@angular/core';
+import type { ProseMirrorJson } from '@inkweld/prosemirror/xml';
 import { YDocAccessService } from '@services/cloud-sync/ydoc-access.service';
 import { SetupService } from '@services/core/setup.service';
 import { DocumentService } from '@services/project/document.service';
@@ -79,6 +80,25 @@ export class DocumentAccess {
     } finally {
       await acquired.release();
     }
+  }
+
+  /**
+   * The document's top-level blocks as ProseMirror JSON, as publishing sees
+   * them: content still waiting to be imported counts too. A document that
+   * was never written reads as no blocks.
+   */
+  async readBlocks(documentId: string): Promise<ProseMirrorJson[]> {
+    if (!this.liveDocs.getConnectedYDoc(documentId)) {
+      await this.syncWithServer(documentId);
+    }
+    const content = await this.injector
+      .get(DocumentService)
+      .getDocumentContent(documentId);
+    // An import may hold the whole document node instead of its blocks.
+    const blocks = Array.isArray(content)
+      ? content
+      : (content as { content?: unknown } | null)?.content;
+    return Array.isArray(blocks) ? (blocks as ProseMirrorJson[]) : [];
   }
 
   /** The prose of a stored copy, refusing one whose import is still pending. */

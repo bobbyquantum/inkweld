@@ -18,10 +18,11 @@ export const ELEMENT_TYPES: readonly ElementType[] = [
   ElementType.RelationshipChart,
   ElementType.Canvas,
   ElementType.Timeline,
+  ElementType.VisualNovel,
 ];
 
 export const ELEMENT_TYPE_HELP =
-  'FOLDER (a folder), ITEM (a prose document: chapter, scene, note or conversation), WORLDBUILDING (a character, location or other entry built from a template), RELATIONSHIP_CHART, CANVAS (a drawing or map), TIMELINE.';
+  'FOLDER (a folder), ITEM (a prose document: chapter, scene, note or conversation), WORLDBUILDING (a character, location or other entry built from a template), RELATIONSHIP_CHART, CANVAS (a drawing or map), TIMELINE, VISUAL_NOVEL (a branching story whose chapters are conversations; set it up with update_visual_novel).';
 
 /** A compact, agent-friendly view of a tree element. */
 export interface ElementSummary {
@@ -107,6 +108,17 @@ export class ProjectToolContext {
     if (element.type !== ElementType.Canvas) {
       throw new ToolError(
         `"${element.name}" is a ${element.type}, not a CANVAS element.`
+      );
+    }
+    return element;
+  }
+
+  /** An element that must be a visual novel. */
+  visualNovel(elementId: string): Element {
+    const element = this.element(elementId);
+    if (element.type !== ElementType.VisualNovel) {
+      throw new ToolError(
+        `"${element.name}" is a ${element.type}, not a VISUAL_NOVEL element.`
       );
     }
     return element;

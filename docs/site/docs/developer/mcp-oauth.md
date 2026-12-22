@@ -71,6 +71,7 @@ statelessly.
 | `list_comments`           | Read a document's comment threads, every message in full   |
 | `get_canvas`              | Read a canvas: page colours, layers, frames and objects    |
 | `render_canvas`           | See a canvas as an image: a frame, an area or all of it    |
+| `get_visual_novel`        | Read a visual novel: settings, passages, links, problems   |
 | `get_relationships_graph` | Get all relationships as a graph structure                 |
 | `list_tags`               | List the project's tags, or the tags on one element        |
 | `get_project_metadata`    | Get project metadata and settings                          |
@@ -94,6 +95,7 @@ statelessly.
 | `update_document_content` | Replace prose content of a document element                         |
 | `update_document_section` | Replace, add to or delete one section of a document                 |
 | `edit_canvas`             | Add, change, delete and restack objects on a canvas                 |
+| `update_visual_novel`     | Change a visual novel's chapters, variables, cast and look          |
 | `create_media_upload`     | Get a short-lived URL for uploading an image file                   |
 | `save_canvas_image`       | Draw a canvas and keep the PNG in the project's media               |
 | `create_relationship`     | Create relationships between elements                               |
@@ -144,6 +146,15 @@ A comment thread is stored in two places: its messages and resolved state in the
 Editing a mark's `resolved` attribute through `update_document_content` changes only the cache, not the thread, so agents should use the tools. The tools live in `backend/src/mcp/tools/comment.tools.ts`.
 
 Documents are serialized for the MCP with the canonical serializer (`yjsFragmentToXml` in `backend/src/utils/xml-utils.ts`), never `Y.XmlFragment.toString()`: Yjs writes mark attributes unescaped, so a comment preview containing a `"` and then a `<` produced broken XML, and the Markdown conversion dropped everything after that comment.
+
+#### Working on a visual novel
+
+`get_visual_novel` (`read:elements`) and `update_visual_novel` (`write:elements`) work on a `VISUAL_NOVEL` element, which `create_element` makes. What they accept and return is shared with the WebMCP tools in `packages/inkweld-visual-novel/src/agent.ts`.
+
+- **Settings** are JSON in the element's `visualNovelConfig` metadata. An update changes only the fields it is given: `variables` and `cast` add or change entries by name or key, `removeVariables` and `removeCast` drop them, and `chapters` is always the whole list. Invalid input is refused with nothing written.
+- **Text** stays in the chapters, which are conversation documents. `update_document_content` writes them in `prosemirror_xml`; its description covers the `choice`, `passage` and `story_step` blocks and the condition language.
+- **Checking:** both tools return `issues`, the problems the designer shows (broken links, unknown variables, passages nothing leads to). `get_visual_novel` also returns the sections, the links between them and the endings. A chapter that was deleted or is not a document is an issue; a chapter that could not be read is an error, so an agent never repairs a story because of a failed read.
+- **Snapshots:** `create_snapshot` refuses a visual novel, since it has no document. Take one of each chapter instead.
 
 #### Working on a canvas
 

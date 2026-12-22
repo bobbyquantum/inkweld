@@ -7,6 +7,7 @@ import {
   sectionXml,
   xmlContentToText,
 } from '@inkweld/prosemirror/xml';
+import { STORY_XML_HELP } from '@inkweld/visual-novel';
 import { isConversation } from '@models/scene-metadata';
 import {
   type ProjectSearchResult,
@@ -33,7 +34,7 @@ const READ_FORMATS = ['markdown', 'xml', 'text'] as const;
 const WRITE_FORMATS = ['markdown', 'xml'] as const;
 const WRITE_MODES = ['replace', 'append', 'prepend'] as const;
 
-const XML_HELP = `Inkweld XML uses <paragraph>, <heading level="1">, <blockquote>, <bullet_list>/<ordered_list> with <list_item>, <horizontal_rule/>, marks such as <strong> and <em>, and <table><table_row><table_cell><paragraph>…</paragraph></table_cell></table_row></table>. Conversation documents hold one <speech speakerName="Mara" speakerId="<worldbuilding element id>"><parenthetical>quietly</parenthetical><dialogue>Then fix it.</dialogue></speech> per line, with descriptions as <paragraph>; Markdown cannot express speeches, so use xml for them.`;
+const XML_HELP = `Inkweld XML uses <paragraph>, <heading level="1">, <blockquote>, <bullet_list>/<ordered_list> with <list_item>, <horizontal_rule/>, marks such as <strong> and <em>, and <table><table_row><table_cell><paragraph>…</paragraph></table_cell></table_row></table>. Conversation documents hold one <speech speakerName="Mara" speakerId="<worldbuilding element id>"><parenthetical>quietly</parenthetical><dialogue>Then fix it.</dialogue></speech> per line, with descriptions as <paragraph>; Markdown cannot express speeches, so use xml for them. ${STORY_XML_HELP}`;
 
 function markdownToInkweldXml(markdown: string): string {
   return markdownToXml(markdown, {

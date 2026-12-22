@@ -257,13 +257,14 @@ Entry points per runtime are `bun-app.ts` / `bun-runner.ts`, `node-app.ts` / `no
 
 `packages/` holds TypeScript workspaces used by both the frontend and backend (installed from the repo root with `bun install`, tested with `npm run test:packages`):
 
-| Package                                                         | Purpose                                                                       |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `@inkweld/prosemirror` (`packages/inkweld-prosemirror`)         | ProseMirror schema _specs_, Yjs XML serialisation and Markdown/XML conversion |
-| `@inkweld/presence` (`packages/inkweld-presence`)               | Binary presence protocol multiplexed onto the elements Yjs WebSocket          |
-| `@inkweld/async` (`packages/inkweld-async`)                     | Sequential/paginated/bounded-concurrency promise helpers                      |
-| `@inkweld/canvas` (`packages/inkweld-canvas`)                   | Canvas data model, Yjs layout and the canvas tools' shared edit planning      |
-| `@inkweld/project-library` (`packages/inkweld-project-library`) | Time systems and random generators: model, validation and the roll engine     |
+| Package                                                         | Purpose                                                                                                  |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `@inkweld/prosemirror` (`packages/inkweld-prosemirror`)         | ProseMirror schema _specs_, Yjs XML serialisation and Markdown/XML conversion                            |
+| `@inkweld/presence` (`packages/inkweld-presence`)               | Binary presence protocol multiplexed onto the elements Yjs WebSocket                                     |
+| `@inkweld/async` (`packages/inkweld-async`)                     | Sequential/paginated/bounded-concurrency promise helpers                                                 |
+| `@inkweld/canvas` (`packages/inkweld-canvas`)                   | Canvas data model, Yjs layout and the canvas tools' shared edit planning                                 |
+| `@inkweld/project-library` (`packages/inkweld-project-library`) | Time systems and random generators: model, validation and the roll engine                                |
+| `@inkweld/visual-novel` (`packages/inkweld-visual-novel`)       | Branching stories: condition language, compiler, player engine, checks and the agent tools' shared logic |
 
 ## Real-Time Collaboration (Yjs)
 
@@ -839,7 +840,7 @@ graph TD
     BE --> BETest["test/"]
     BE --> BEMig["drizzle/ (migrations)"]
 
-    PK --> PKP["inkweld-prosemirror<br/>inkweld-presence<br/>inkweld-async<br/>inkweld-canvas<br/>inkweld-project-library"]
+    PK --> PKP["inkweld-prosemirror<br/>inkweld-presence<br/>inkweld-async<br/>inkweld-canvas<br/>inkweld-project-library<br/>inkweld-visual-novel"]
 
     style Root fill:#e3f2fd,stroke:#1565c0,stroke-width:3px
     style FE fill:#fff3e0,stroke:#f57c00,stroke-width:2px

@@ -16,8 +16,9 @@ import {
  * builds from before it rebuild the manifest from the fields they know, so a
  * new field would be dropped, and they never list or delete anything outside
  * `/projects`. Those builds can't be stopped this way. A protocol bump must
- * also keep them away from what the new protocol writes (by writing the
- * documents under new paths, for example).
+ * also keep them away from what the new protocol writes: protocol 2 writes
+ * the prose documents to a folder of their own (see `documentPath` in
+ * cloud-sync-layout.ts) and only reads the one those builds use.
  */
 export const CLOUD_SYNC_PROTOCOL_PATH = '/sync-protocol.json';
 
@@ -75,8 +76,7 @@ async function readMarker(
  * Make sure this build may sync the folder: throw
  * {@link CloudSyncProtocolError} when a newer protocol (or an unreadable
  * marker) wrote it, and raise the marker when this build's protocol is newer
- * than the folder's. Equal protocols write nothing, so while the protocol is
- * 1 no marker is ever created.
+ * than the folder's. Equal protocols write nothing.
  *
  * Providers can't all create a file only if it is absent (Drive has no
  * conditional writes), so two builds raising a marker at once can leave it

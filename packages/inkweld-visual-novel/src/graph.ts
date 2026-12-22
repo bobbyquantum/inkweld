@@ -119,7 +119,7 @@ function toNode(section: Section): StoryNode {
 
 /** Whether a section always leaves by a jump or choice, never by running out. */
 function neverRunsOut(steps: StoryStep[]): boolean {
-  const last = steps.findLast((step) => step.type !== 'return');
+  const last = steps.filter((step) => step.type !== 'return').at(-1);
   return !!last && alwaysLeaves(last) && !isJumpedOver(steps, last);
 }
 
