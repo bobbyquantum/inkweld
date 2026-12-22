@@ -215,6 +215,15 @@ describe('state', () => {
     expect(engine.state.variables).toEqual({ trust: 1 });
   });
 
+  it('gives a state saved by an older version the variables it lacks', () => {
+    const coal = variable('coal', 5);
+    const { story } = novel({ a: [p('{coal}')] }, { variables: [trust, coal] });
+    const engine = new StoryEngine(story);
+    const { state } = engine;
+    engine.restore({ ...state, variables: { trust: 3 } });
+    expect(engine.state.variables).toEqual({ trust: 3, coal: 5 });
+  });
+
   it('looks ahead for a menu without moving past anything else', () => {
     const { story } = novel({ a: [p('Line'), choice('Pick'), p('Next'), p('Last')] });
     const engine = new StoryEngine(story);

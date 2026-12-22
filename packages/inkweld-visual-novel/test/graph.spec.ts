@@ -44,10 +44,36 @@ describe('story graph', () => {
   it('links choices, jumps and chapter ends', () => {
     expect(
       links({
-        a: [choice('Go', { target: 'p' }), choice('Go', { target: 'p' }), passage('p'), jump('@choices')],
+        a: [choice('Go', { target: 'p' }), choice('Go', { target: 'p' }), passage('p'), p('x')],
         b: [p('x'), jump('@end', { label: 'Exiled' })],
       }),
     ).toEqual(['a -choice-> a#p (Go)', 'b -jump-> @end (Exiled)', 'a -jump-> b']);
+  });
+
+  it('leads on below a menu only when something comes back to it', () => {
+    const story = (...answer: DocNode[]) =>
+      links({
+        a: [choice('Go', { target: 'p' }), passage('p'), ...answer],
+        b: [p('x')],
+      }).includes('a -jump-> b');
+    expect(story(p('x'))).toBe(true);
+    expect(story(jump('@choices'))).toBe(false);
+    expect(story(jump('@end'))).toBe(false);
+    expect(story(jump('@end', { when: 'x' }))).toBe(true);
+    // Whatever the condition, both ways end the story.
+    const both = [step('if', { when: 'x' }), jump('@end'), step('else'), jump('@end')];
+    expect(story(...both, step('endif'))).toBe(false);
+    // It hands over to a passage that comes back in its place.
+    expect(story(jump('q'), passage('q'), p('x'))).toBe(true);
+    expect(story(jump('q'), passage('q'), jump('chapter:b'))).toBe(false);
+  });
+
+  it('leads on when a menu can run out of choices', () => {
+    const story = (attrs: Record<string, unknown>) =>
+      links({ a: [choice('Leave', { target: '@end', ...attrs })], b: [p('x')] });
+    expect(story({ once: 'true' })).toContain('a -jump-> b');
+    expect(story({ when: 'x' })).toContain('a -jump-> b');
+    expect(story({})).not.toContain('a -jump-> b');
   });
 
   it('does not lead on from a chapter that always leaves another way', () => {

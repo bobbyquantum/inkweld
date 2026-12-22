@@ -1,0 +1,79 @@
+@if (story(); as story) {
+  @if (story.chapters.length === 0) {
+    <p class="novel-empty" data-testid="novel-play-empty">
+      {{ 'visualNovel.play.empty' | transloco }}
+    </p>
+  } @else {
+    <div class="play">
+      <app-novel-player
+        class="play__stage"
+        [story]="story"
+        [pictures]="store.pictureUrls()"
+        [startAt]="store.startAt()"
+        [run]="run()"
+        (stateChange)="onState($event)" />
+      <aside class="play__side">
+        <div class="novel-field">
+          <label class="novel-label" for="novel-start-from">{{
+            'visualNovel.play.from' | transloco
+          }}</label>
+          <div class="play__start">
+            <select
+              id="novel-start-from"
+              class="novel-input"
+              (change)="startFrom($any($event.target).value)"
+              data-testid="novel-start-from">
+              <option value="" [selected]="!startId()">
+                {{ 'visualNovel.play.title' | transloco }}
+              </option>
+              @for (chapter of places(); track chapter.id) {
+                <optgroup [label]="chapter.title">
+                  <option
+                    [value]="chapter.id"
+                    [selected]="chapter.id === startId()">
+                    {{ chapter.title }}
+                  </option>
+                  @for (passage of chapter.passages; track passage.id) {
+                    <option
+                      [value]="passage.id"
+                      [selected]="passage.id === startId()">
+                      {{ passage.title }}
+                    </option>
+                  }
+                </optgroup>
+              }
+            </select>
+            <button
+              type="button"
+              class="novel-icon-button"
+              [attr.aria-label]="'visualNovel.play.restart' | transloco"
+              [title]="'visualNovel.play.restart' | transloco"
+              (click)="startFrom(startId())"
+              data-testid="novel-restart">
+              <mat-icon aria-hidden="true">replay</mat-icon>
+            </button>
+          </div>
+        </div>
+        <section>
+          <h2 class="novel-label">
+            {{ 'visualNovel.play.state' | transloco }}
+          </h2>
+          @if (rows().length > 0) {
+            <dl class="play__state" data-testid="novel-live-state">
+              @for (row of rows(); track row.name) {
+                <div [class.is-changed]="row.changed">
+                  <dt>{{ row.label }}</dt>
+                  <dd>{{ row.value }}</dd>
+                </div>
+              }
+            </dl>
+          } @else {
+            <p class="novel-hint">
+              {{ 'visualNovel.play.noState' | transloco }}
+            </p>
+          }
+        </section>
+      </aside>
+    </div>
+  }
+}

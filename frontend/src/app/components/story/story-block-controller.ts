@@ -6,16 +6,11 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { DialogGatewayService } from '@services/core/dialog-gateway.service';
-import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { NovelBuildService } from '@services/visual-novel/novel-build.service';
+import { NovelPicturesService } from '@services/visual-novel/novel-pictures.service';
 import { StoryEditorService } from '@services/visual-novel/story-editor.service';
 import { VisualNovelService } from '@services/visual-novel/visual-novel.service';
-import {
-  buildMediaReference,
-  mediaIdFromReference,
-} from '@utils/media-reference';
 import { type Node as PMNode } from 'prosemirror-model';
 import { type Command, NodeSelection } from 'prosemirror-state';
 import { type EditorView } from 'prosemirror-view';
@@ -51,8 +46,7 @@ export class StoryBlockController {
   private readonly novels = inject(VisualNovelService);
   private readonly build = inject(NovelBuildService);
   private readonly projectState = inject(ProjectStateService);
-  private readonly dialogs = inject(DialogGatewayService);
-  private readonly localStorage = inject(LocalStorageService);
+  private readonly pictures = inject(NovelPicturesService);
 
   private readonly view = signal<EditorView | null>(null);
   private readonly elementId = signal<string | null>(null);
@@ -112,10 +106,18 @@ export class StoryBlockController {
       const place = this.novels.pendingPlace();
       const view = this.view();
       if (!view || !place || place.elementId !== this.elementId()) return;
+      // The text arrives after the editor does: look again when it changes.
+      this.version();
+      const isEmpty = view.state.doc.textContent === '';
+      if (place.passageId && isEmpty) return;
       this.novels.pendingPlace.set(null);
       if (!place.passageId) return;
-      goToPassage(place.passageId)(view.state, view.dispatch);
-      view.focus();
+      untracked(() => {
+        if (!goToPassage(place.passageId)(view.state, view.dispatch)) return;
+        view.focus();
+        // A document that has only just opened has no height to scroll in yet.
+        requestAnimationFrame(() => this.showCursorBlock(view));
+      });
     });
   }
 
@@ -183,32 +185,26 @@ export class StoryBlockController {
   }
 
   async pickImage(): Promise<void> {
-    const project = this.projectState.project();
     const view = this.view();
-    if (!project || !view) return;
+    if (!view) return;
     // The dialog is outside the popover: hide it, but keep track of the block.
     this.anchor.set(null);
-    const { username, slug } = project;
-    const result = await this.dialogs.openMediaSelectorDialog({
-      username,
-      slug,
-      filterType: 'image',
-      title: this.story.label('pickImageTitle'),
-    });
+    const src = await this.pictures.pick(this.story.label('pickImageTitle'));
     if (this.view() !== view) return;
-    if (result?.selected) {
-      const src = buildMediaReference(result.selected);
-      if (result.blob) {
-        await this.localStorage.saveMedia(
-          `${username}/${slug}`,
-          mediaIdFromReference(src),
-          result.blob,
-          result.selected.filename
-        );
-      }
-      this.setAttrs({ src });
-    }
+    if (src) this.setAttrs({ src });
     this.close();
+  }
+
+  /** Scroll the block the cursor is in to the top. */
+  private showCursorBlock(view: EditorView): void {
+    if (this.view() !== view) return;
+    const { $from } = view.state.selection;
+    const block = $from.depth > 0 ? view.nodeDOM($from.before(1)) : null;
+    const scroller = scrollerOf(view.dom);
+    if (!(block instanceof HTMLElement) || !scroller) return;
+    // Not scrollIntoView: that also moves the app's own frame.
+    scroller.scrollTop +=
+      block.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
   }
 
   private openAt(pos: number, rect: DOMRect): void {
@@ -224,4 +220,14 @@ export class StoryBlockController {
     const block = view ? editingStoryBlock(view.state) : null;
     if (view && block) command(block.pos)(view.state, view.dispatch);
   }
+}
+
+/** The element that scrolls the text: the editor itself or one around it. */
+function scrollerOf(element: HTMLElement | null): HTMLElement | null {
+  for (let current = element; current; current = current.parentElement) {
+    const { overflowY } = getComputedStyle(current);
+    const scrolls = overflowY === 'auto' || overflowY === 'scroll';
+    if (scrolls && current.scrollHeight > current.clientHeight) return current;
+  }
+  return null;
 }

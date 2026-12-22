@@ -1,0 +1,167 @@
+<div class="novel-page">
+  <p class="novel-intro">{{ 'visualNovel.cast.intro' | transloco }}</p>
+
+  <label class="novel-field protagonist">
+    <span class="novel-label">{{
+      'visualNovel.cast.protagonist' | transloco
+    }}</span>
+    <select
+      class="novel-input"
+      [disabled]="!store.canWrite()"
+      (change)="store.set('protagonist', $any($event.target).value)"
+      data-testid="novel-protagonist">
+      <option value="" [selected]="!protagonist()">
+        {{ 'visualNovel.cast.nobody' | transloco }}
+      </option>
+      @if (offersYou()) {
+        <option [value]="youKey" [selected]="protagonist() === youKey">
+          {{ 'visualNovel.cast.you' | transloco }}
+        </option>
+      }
+      @for (speaker of speakers(); track speaker.key) {
+        <option
+          [value]="speaker.key"
+          [selected]="protagonist() === speaker.key">
+          {{ speaker.name }}
+        </option>
+      }
+    </select>
+  </label>
+
+  <ul class="cast">
+    @for (speaker of speakers(); track speaker.key) {
+      <li
+        class="member"
+        data-testid="novel-cast-member"
+        [attr.data-key]="speaker.key">
+        <button
+          type="button"
+          class="portrait"
+          [disabled]="!store.canWrite()"
+          [attr.aria-label]="
+            'visualNovel.cast.choosePortrait'
+              | transloco: { name: speaker.name }
+          "
+          (click)="choosePortrait(speaker.key)"
+          data-testid="novel-choose-portrait">
+          @if (speaker.pictureUrl) {
+            <img [src]="speaker.pictureUrl" alt="" />
+          } @else {
+            <mat-icon aria-hidden="true">person_add</mat-icon>
+          }
+        </button>
+        <div class="member__body">
+          <h3>{{ speaker.name }}</h3>
+          <div class="member__fields">
+            <label class="novel-field">
+              <span class="novel-label">{{
+                'visualNovel.cast.side' | transloco
+              }}</span>
+              <select
+                class="novel-input"
+                [disabled]="!store.canWrite()"
+                (change)="setSide(speaker.key, $any($event.target).value)"
+                data-testid="novel-side">
+                @for (side of sides; track side) {
+                  <option [value]="side" [selected]="side === speaker.side">
+                    {{ 'visualNovel.cast.sides.' + side | transloco }}
+                  </option>
+                }
+              </select>
+            </label>
+            <input
+              class="color"
+              type="color"
+              [value]="speaker.shownColor"
+              [disabled]="!store.canWrite()"
+              [attr.aria-label]="
+                'visualNovel.cast.color' | transloco: { name: speaker.name }
+              "
+              (change)="setColor(speaker.key, $any($event.target).value)"
+              data-testid="novel-color" />
+            @if (speaker.portrait && store.canWrite()) {
+              <button
+                type="button"
+                class="novel-button"
+                (click)="setPortrait(speaker.key, '')"
+                data-testid="novel-clear-portrait">
+                {{
+                  (speaker.isLinked
+                    ? 'visualNovel.cast.clearPortrait'
+                    : 'visualNovel.cast.clearPlain'
+                  ) | transloco
+                }}
+              </button>
+            }
+          </div>
+          <h4 class="novel-label">
+            {{ 'visualNovel.cast.expressions' | transloco }}
+          </h4>
+          <ul class="expressions">
+            @for (expression of speaker.expressions; track $index) {
+              <li class="expression" data-testid="novel-expression">
+                <button
+                  type="button"
+                  class="portrait is-small"
+                  [disabled]="!store.canWrite()"
+                  [attr.aria-label]="
+                    'visualNovel.cast.expressionImage' | transloco
+                  "
+                  (click)="chooseExpression(speaker.key, $index)">
+                  @if (expression.url) {
+                    <img [src]="expression.url" alt="" />
+                  } @else {
+                    <mat-icon aria-hidden="true">image</mat-icon>
+                  }
+                </button>
+                <input
+                  class="novel-input"
+                  type="text"
+                  [value]="expression.name"
+                  [disabled]="!store.canWrite()"
+                  [placeholder]="'visualNovel.cast.expressionHint' | transloco"
+                  [attr.aria-label]="
+                    'visualNovel.cast.expressionName' | transloco
+                  "
+                  (change)="
+                    renameExpression(
+                      speaker.key,
+                      $index,
+                      $any($event.target).value
+                    )
+                  "
+                  data-testid="novel-expression-name" />
+                @if (store.canWrite()) {
+                  <button
+                    type="button"
+                    class="novel-icon-button"
+                    [attr.aria-label]="
+                      'visualNovel.cast.removeExpression' | transloco
+                    "
+                    (click)="removeExpression(speaker.key, $index)"
+                    data-testid="novel-expression-remove">
+                    <mat-icon aria-hidden="true">close</mat-icon>
+                  </button>
+                }
+              </li>
+            }
+            @if (store.canWrite()) {
+              <li>
+                <button
+                  type="button"
+                  class="novel-button"
+                  (click)="addExpression(speaker.key)"
+                  data-testid="novel-add-expression">
+                  <mat-icon aria-hidden="true">add</mat-icon>
+                  {{ 'visualNovel.cast.addExpression' | transloco }}
+                </button>
+              </li>
+            }
+          </ul>
+        </div>
+      </li>
+    } @empty {
+      <li class="novel-empty">{{ 'visualNovel.cast.empty' | transloco }}</li>
+    }
+  </ul>
+</div>

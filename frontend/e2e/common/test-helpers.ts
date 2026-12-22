@@ -778,6 +778,7 @@ const TEMPLATE_GROUPS: Record<string, { group: string; single: boolean }> = {
   'worldbuilding-empty': { group: 'worldbuilding', single: false },
   'worldbuilding-demo': { group: 'worldbuilding', single: false },
   'script-demo': { group: 'script', single: true },
+  'visual-novel-demo': { group: 'visual-novel', single: true },
   'ttrpg-empty': { group: 'tabletop-rpg', single: false },
   'ttrpg-demo': { group: 'tabletop-rpg', single: false },
 };

@@ -266,7 +266,7 @@ class Player implements PlayerHandle {
   }
 
   private resume(): void {
-    if (this.session.resume()) this.render(true);
+    if (this.session.resume()) this.render(true, true);
   }
 
   /** The reader wants to go on: finish the line first if it is not done. */
@@ -398,7 +398,9 @@ class Player implements PlayerHandle {
       this.settings.layout === 'stage'
         ? this.drawStage(frame)
         : this.drawScroll(frame, afresh);
-    this.announce(frame);
+    // Settled: the reader has been here before, so nothing has just changed.
+    if (!settled) this.showChanges(frame);
+    this.speak(frame);
     this.root.focus({ preventScroll: true });
     this.options.onState?.(frame.state);
     this.typeOut(words, frame, settled || (afresh && this.scroll !== null));
@@ -759,8 +761,7 @@ class Player implements PlayerHandle {
     return this.options.image?.(reference) ?? reference;
   }
 
-  /** Tell the reader what has changed, and screen readers what was said. */
-  private announce({ moment, changes }: Frame): void {
+  private showChanges({ changes }: Frame): void {
     for (const change of changes) {
       const toast = el(
         'div',
@@ -770,6 +771,10 @@ class Player implements PlayerHandle {
       this.toasts.append(toast);
       this.later(TOAST_MS, () => toast.remove());
     }
+  }
+
+  /** Tell screen readers what was said. */
+  private speak({ moment }: Frame): void {
     if (!moment || !('text' in moment)) return;
     const name =
       moment.type === 'line' ? this.story.cast[moment.speaker]?.name : '';

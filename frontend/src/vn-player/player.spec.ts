@@ -437,6 +437,25 @@ describe('what the reader is told', () => {
     expect(get('novel-changes').textContent).toBe('');
   });
 
+  it('does not say it again on the way back or when continuing', () => {
+    const { story } = novel(
+      { a: [step('set', { effects: 'trust += 2' }), p('One'), p('Two')] },
+      { variables: [trust] }
+    );
+    const storage = reader();
+    begin(story, { storage });
+    if (find('novel-chapter')) next();
+    expect(get('novel-changes').textContent).toBe('Trust +2');
+    mount(story, { storage });
+    get('novel-continue').click();
+    expect(words()).toBe('One');
+    expect(get('novel-changes').textContent).toBe('');
+    next();
+    get('novel-back').click();
+    expect(words()).toBe('One');
+    expect(get('novel-changes').textContent).toBe('');
+  });
+
   it('numbers chapters only when that says something', () => {
     const { story } = novel({ a: [p('One')], b: [p('Two')] });
     const [first, second] = story.chapters;

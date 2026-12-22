@@ -1,0 +1,162 @@
+// Plain controls shared by the views of the visual novel designer.
+.novel-page {
+  box-sizing: border-box;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 20px 24px 48px;
+}
+
+.novel-intro,
+.novel-hint {
+  margin: 0;
+  color: var(--sys-on-surface-variant);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.novel-intro {
+  max-width: 68ch;
+  margin-bottom: 20px;
+}
+
+.novel-empty {
+  max-width: 46ch;
+  margin: 64px auto;
+  padding: 0 24px;
+  color: var(--sys-on-surface-variant);
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.novel-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.novel-label {
+  margin: 0;
+  color: var(--sys-on-surface-variant);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.novel-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--sys-outline-variant);
+  border-radius: 8px;
+  background: var(--sys-surface);
+  color: var(--sys-on-surface);
+  font: inherit;
+  font-size: 14px;
+
+  &:focus-visible {
+    outline: 2px solid var(--sys-primary);
+    outline-offset: -1px;
+  }
+
+  &:disabled {
+    opacity: 0.7;
+  }
+}
+
+.novel-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 16px;
+  border: 1px solid var(--sys-outline-variant);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sys-on-surface);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+
+  mat-icon {
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+  }
+
+  &:hover:not(:disabled) {
+    background: var(--sys-surface-container-high);
+  }
+
+  &.is-primary {
+    border-color: transparent;
+    background: var(--sys-primary);
+    color: var(--sys-on-primary);
+
+    &:hover:not(:disabled) {
+      background: color-mix(
+        in srgb,
+        var(--sys-primary),
+        var(--sys-on-primary) 12%
+      );
+    }
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.novel-icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sys-on-surface-variant);
+  cursor: pointer;
+
+  mat-icon {
+    width: 20px;
+    height: 20px;
+    font-size: 20px;
+  }
+
+  &:hover:not(:disabled) {
+    background: var(--sys-surface-container-high);
+    color: var(--sys-on-surface);
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+}
+
+.novel-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+
+  input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--sys-primary);
+  }
+}
+
+:is(button, input, select):focus-visible {
+  outline: 2px solid var(--sys-primary);
+  outline-offset: 1px;
+}

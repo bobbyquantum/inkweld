@@ -24,6 +24,7 @@ const SCOPES = [
   'templates',
   'messages',
   'tutorial',
+  'visualNovel',
 ] as const;
 
 @Injectable({ providedIn: 'root' })

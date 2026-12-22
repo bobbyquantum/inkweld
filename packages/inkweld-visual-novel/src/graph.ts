@@ -61,6 +61,8 @@ interface Section {
   chapter: StoryChapter;
   passageId?: string;
   title: string;
+  /** Index of its first step in the chapter. */
+  at: number;
   steps: StoryStep[];
 }
 
@@ -71,12 +73,13 @@ function sectionsOf(chapter: StoryChapter): Section[] {
   const { passages, steps, title } = chapter;
   const sections: Section[] = [];
   const openingEnd = passages[0]?.at ?? steps.length;
-  if (openingEnd > 0) sections.push({ chapter, title, steps: steps.slice(0, openingEnd) });
+  if (openingEnd > 0) sections.push({ chapter, title, at: 0, steps: steps.slice(0, openingEnd) });
   passages.forEach((passage, index) => {
     sections.push({
       chapter,
       passageId: passage.id,
       title: passage.title,
+      at: passage.at,
       steps: steps.slice(passage.at, passages[index + 1]?.at ?? steps.length),
     });
   });
@@ -117,27 +120,76 @@ function toNode(section: Section): StoryNode {
   };
 }
 
-/** Whether a section always leaves by a jump or choice, never by running out. */
-function neverRunsOut(steps: StoryStep[]): boolean {
-  const last = steps.filter((step) => step.type !== 'return').at(-1);
-  return !!last && alwaysLeaves(last) && !isJumpedOver(steps, last);
-}
-
-function alwaysLeaves(step: StoryStep): boolean {
-  if (step.type === 'jump') return !step.when;
-  // A menu with nothing to pick is passed by, and a passage comes back.
+/** Whether the story can go on below a menu, given who comes back there. */
+function goesOnBelow(step: StoryStep & { type: 'menu' }, comesBack: (id: string) => boolean): boolean {
+  // With nothing left to pick, a menu is passed by.
+  const canBeEmpty = step.choices.every((choice) => choice.when || choice.once);
   return (
-    step.type === 'menu' &&
-    step.choices.some((choice) => !choice.when && !choice.once) &&
-    step.choices.every(({ target }) => target.to !== 'below' && target.to !== 'passage')
+    canBeEmpty ||
+    step.choices.some(
+      ({ target }) =>
+        target.to === 'below' || (target.to === 'passage' && !target.chapter && comesBack(target.id)),
+    )
   );
 }
 
-/** A test or skip leads past `step`, so it is not always reached. */
-function isJumpedOver(steps: StoryStep[], step: StoryStep): boolean {
-  // Positions are relative, so any branch at all counts: better an arrow too
-  // many than a passage wrongly called unreachable.
-  return steps.slice(0, steps.indexOf(step)).some((s) => s.type === 'test');
+/** The steps that can be reached from the start of a section without leaving it. */
+function stepsWithin(section: Section, comesBack: (id: string) => boolean): StoryStep[] {
+  const { chapter, at } = section;
+  const seen = new Set<number>();
+  const queue = [at];
+  for (let index = queue.pop(); index !== undefined; index = queue.pop()) {
+    const step = chapter.steps[index];
+    if (!step || seen.has(index)) continue;
+    seen.add(index);
+    switch (step.type) {
+      case 'return':
+        break;
+      case 'skip':
+        queue.push(step.to);
+        break;
+      case 'test':
+        queue.push(index + 1, step.otherwise);
+        break;
+      case 'jump':
+        if (step.when) queue.push(index + 1);
+        break;
+      case 'menu':
+        if (goesOnBelow(step, comesBack)) queue.push(index + 1);
+        break;
+      default:
+        queue.push(index + 1);
+    }
+  }
+  return [...seen].map((index) => chapter.steps[index]);
+}
+
+/** Sections whose end can be reached, so that the story goes on elsewhere. */
+function sectionsThatRunOut(sections: Section[]): Set<Section> {
+  const back = new Set<string>();
+  const comesBackTo = (chapterId: string) => (id: string) => back.has(nodeIdOf(chapterId, id));
+  const runOut = new Set<Section>();
+  // One passage coming back can open the way below a menu in another, so go
+  // round until nothing changes.
+  for (let before = -1; before !== back.size + runOut.size; ) {
+    before = back.size + runOut.size;
+    for (const section of sections) {
+      const { chapter, passageId } = section;
+      const comesBack = comesBackTo(chapter.id);
+      const steps = stepsWithin(section, comesBack);
+      if (steps.some((step) => step.type === 'return')) runOut.add(section);
+      // A passage it jumps to goes back in its place.
+      const handsOver = steps.some(
+        (step) =>
+          step.type === 'jump' &&
+          step.target.to === 'passage' &&
+          !step.target.chapter &&
+          comesBack(step.target.id),
+      );
+      if (runOut.has(section) || handsOver) back.add(nodeIdOf(chapter.id, passageId));
+    }
+  }
+  return runOut;
 }
 
 class GraphBuilder {
@@ -211,9 +263,10 @@ class GraphBuilder {
         }
       }
     }
-    for (const { chapter, passageId, steps } of this.sections) {
+    for (const section of sectionsThatRunOut(this.sections)) {
+      const { chapter, passageId } = section;
       const from = nodeIdOf(chapter.id, passageId);
-      if (!withoutMenu.has(from) || neverRunsOut(steps)) continue;
+      if (!withoutMenu.has(from)) continue;
       const details = { kind: 'jump', label: '', conditional: false } as const;
       this.link(from, chapter, { to: 'next' }, details);
     }

@@ -1,0 +1,152 @@
+@if (store.elementId()) {
+  <app-document-breadcrumbs [elementId]="store.elementId()" />
+}
+@if (store.novel()) {
+  <div class="bar">
+    <div
+      class="bar__views"
+      role="tablist"
+      [attr.aria-label]="'visualNovel.views.label' | transloco">
+      @for (view of views; track view) {
+        <button
+          type="button"
+          role="tab"
+          class="bar__view"
+          [id]="'novel-tab-' + view"
+          aria-controls="novel-view"
+          [attr.aria-selected]="view === store.view()"
+          [tabindex]="view === store.view() ? 0 : -1"
+          (click)="store.view.set(view)"
+          (keydown)="onTabKey($event, view)"
+          [attr.data-testid]="'novel-view-' + view">
+          {{ 'visualNovel.views.' + view | transloco }}
+        </button>
+      }
+    </div>
+    <div class="bar__facts">
+      @for (fact of summary(); track $index) {
+        <span>{{ fact }}</span>
+      }
+    </div>
+    <app-tab-presence-indicator [location]="presenceLocation()" />
+    @if (issues().length > 0) {
+      <button
+        type="button"
+        class="novel-button bar__issues"
+        [class.has-errors]="hasErrors()"
+        [attr.aria-expanded]="showsIssues()"
+        aria-controls="novel-issues"
+        (click)="showsIssues.set(!showsIssues())"
+        data-testid="novel-issues-toggle">
+        <mat-icon aria-hidden="true">{{
+          hasErrors() ? 'error' : 'warning'
+        }}</mat-icon>
+        {{
+          (issues().length === 1
+            ? 'visualNovel.issues.one'
+            : 'visualNovel.issues.many'
+          ) | transloco: { count: issues().length }
+        }}
+      </button>
+    }
+    <button
+      type="button"
+      class="novel-icon-button"
+      [disabled]="store.building()"
+      [attr.aria-label]="'visualNovel.refresh' | transloco"
+      [title]="'visualNovel.refresh' | transloco"
+      (click)="store.refresh()"
+      data-testid="novel-refresh">
+      <mat-icon aria-hidden="true">refresh</mat-icon>
+    </button>
+    <button
+      type="button"
+      class="novel-button is-primary"
+      [disabled]="exporting() || !store.config()?.chapters?.length"
+      (click)="export()"
+      data-testid="novel-export">
+      {{
+        (exporting() ? 'visualNovel.export.busy' : 'visualNovel.export.button')
+          | transloco
+      }}
+    </button>
+  </div>
+
+  @if (showsIssues() && issues().length > 0) {
+    <section
+      class="issues"
+      id="novel-issues"
+      [attr.aria-label]="'visualNovel.issues.title' | transloco"
+      data-testid="novel-issues">
+      <ul>
+        @for (issue of issues(); track $index) {
+          <li [class.is-error]="issue.severity === 'error'">
+            <mat-icon aria-hidden="true">{{
+              issue.severity === 'error' ? 'error' : 'warning'
+            }}</mat-icon>
+            @if (issue.chapter) {
+              <button
+                type="button"
+                class="issues__open"
+                (click)="openIssue(issue)"
+                data-testid="novel-issue">
+                <span class="issues__chapter">{{ issue.chapter }}</span>
+                {{ issue.text }}
+              </button>
+            } @else {
+              <span class="issues__open">{{ issue.text }}</span>
+            }
+            @if (
+              issue.code === 'unknownVariable' &&
+              issue.detail &&
+              store.canWrite()
+            ) {
+              <button
+                type="button"
+                class="novel-button"
+                (click)="define(issue.detail)"
+                data-testid="novel-define-variable">
+                {{
+                  'visualNovel.issues.defineVariable'
+                    | transloco: { name: issue.detail }
+                }}
+              </button>
+            }
+          </li>
+        }
+      </ul>
+    </section>
+  }
+
+  <div
+    class="view"
+    id="novel-view"
+    role="tabpanel"
+    [attr.aria-labelledby]="'novel-tab-' + store.view()">
+    @if (!store.built()) {
+      <p class="novel-empty" role="status">
+        {{ 'visualNovel.loading' | transloco }}
+      </p>
+    } @else {
+      @switch (store.view()) {
+        @case ('map') {
+          <app-novel-map />
+        }
+        @case ('state') {
+          <app-novel-state />
+        }
+        @case ('cast') {
+          <app-novel-cast />
+        }
+        @case ('look') {
+          <app-novel-look />
+        }
+        @case ('play') {
+          <app-novel-play />
+        }
+      }
+    }
+  </div>
+} @else {
+  <p class="novel-empty">{{ 'visualNovel.missing' | transloco }}</p>
+}

@@ -21,6 +21,7 @@ import tagsEn from '../../public/assets/i18n/en/tags.json';
 import templatesEn from '../../public/assets/i18n/en/templates.json';
 import timelineEn from '../../public/assets/i18n/en/timeline.json';
 import tutorialEn from '../../public/assets/i18n/en/tutorial.json';
+import visualNovelEn from '../../public/assets/i18n/en/visualNovel.json';
 import worldbuildingEn from '../../public/assets/i18n/en/worldbuilding.json';
 
 const enTranslations = {
@@ -45,6 +46,7 @@ const enTranslations = {
   templates: templatesEn,
   messages: messagesEn,
   tutorial: tutorialEn,
+  visualNovel: visualNovelEn,
 };
 
 /** `{ a: { b: 'x' } }` to `{ 'a.b': 'x' }`, the form Transloco stores. */

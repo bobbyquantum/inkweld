@@ -1,0 +1,100 @@
+@if (store.config(); as config) {
+  <div class="look">
+    <div class="look__form">
+      @for (key of texts; track key) {
+        <label class="novel-field">
+          <span class="novel-label">{{
+            'visualNovel.look.' + key | transloco
+          }}</span>
+          <input
+            class="novel-input"
+            type="text"
+            [value]="config[key]"
+            [placeholder]="key === 'title' ? store.novel()?.element?.name : ''"
+            [disabled]="!store.canWrite()"
+            (change)="store.set(key, $any($event.target).value.trim())"
+            [attr.data-testid]="'novel-' + key" />
+        </label>
+      }
+
+      <div class="novel-field">
+        <span class="novel-label">{{
+          'visualNovel.look.cover' | transloco
+        }}</span>
+        <div class="look__buttons">
+          <button
+            type="button"
+            class="novel-button"
+            [disabled]="!store.canWrite()"
+            (click)="chooseCover()"
+            data-testid="novel-choose-cover">
+            {{ 'visualNovel.look.chooseCover' | transloco }}
+          </button>
+          @if (config.cover && store.canWrite()) {
+            <button
+              type="button"
+              class="novel-button"
+              (click)="store.set('cover', '')"
+              data-testid="novel-clear-cover">
+              {{ 'visualNovel.look.clearCover' | transloco }}
+            </button>
+          }
+        </div>
+      </div>
+
+      @for (choice of choices; track choice.key) {
+        <fieldset class="look__choice" [disabled]="!store.canWrite()">
+          <legend class="novel-label">
+            {{ 'visualNovel.look.' + choice.key | transloco }}
+          </legend>
+          <div class="look__options">
+            @for (option of choice.options; track option) {
+              <label
+                class="look__option"
+                [class.is-picked]="config.look[choice.key] === option">
+                <input
+                  type="radio"
+                  [name]="'novel-' + choice.key"
+                  [value]="option"
+                  [checked]="config.look[choice.key] === option"
+                  (change)="setLook(choice.key, option)"
+                  [attr.data-testid]="'novel-' + choice.key + '-' + option" />
+                {{
+                  'visualNovel.look.' + choice.labels + '.' + option | transloco
+                }}
+              </label>
+            }
+          </div>
+          @if (choice.key === 'layout') {
+            <p class="novel-hint">
+              {{
+                'visualNovel.look.layoutHints.' + config.look.layout | transloco
+              }}
+              {{ 'visualNovel.look.layoutHint' | transloco }}
+            </p>
+          }
+        </fieldset>
+      }
+
+      <label class="look__accent">
+        <input
+          type="color"
+          [value]="config.look.accent"
+          [disabled]="!store.canWrite()"
+          (change)="setLook('accent', $any($event.target).value)"
+          data-testid="novel-accent" />
+        <span class="novel-label">{{
+          'visualNovel.look.accent' | transloco
+        }}</span>
+      </label>
+    </div>
+    <div
+      class="look__preview"
+      role="region"
+      [attr.aria-label]="'visualNovel.look.preview' | transloco">
+      @if (story(); as story) {
+        <app-novel-player [story]="story" [pictures]="store.pictureUrls()" />
+      }
+    </div>
+  </div>
+}

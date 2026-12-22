@@ -121,6 +121,9 @@ export class StoryEngine {
 
   restore(state: StoryState): void {
     this.current = copyState(state);
+    // A variable the novel has gained since the state was saved.
+    const { variables } = initialState(this.story);
+    this.current.variables = { ...variables, ...this.current.variables };
     this.changes = [];
   }
 
