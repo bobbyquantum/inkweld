@@ -179,6 +179,8 @@ test.describe('Worldbuilding Custom Backgrounds', () => {
         .locator('label')
         .click();
       await page.getByTestId('appearance-menu-auto').locator('input').check();
+      // One editor takes the place of the light and dark ones.
+      await expect(page.getByTestId('appearance-menu-dark')).toHaveCount(0);
 
       const menuColour = page.getByTestId('appearance-menu');
       const chosen = await setColour(page, menuColour);
@@ -202,13 +204,16 @@ test.describe('Worldbuilding Custom Backgrounds', () => {
         .getByTestId('appearance-content-auto')
         .locator('input')
         .check();
+      await expect(page.getByTestId('appearance-content-dark')).toHaveCount(0);
       const gradient = page
         .getByTestId('appearance-content')
         .getByTestId('gradient-designer')
         .locator('ngx-input-gradient');
       // Stop 0 is auto-selected by default; set its colour.
       await setGradientStopColor(page, gradient, '#97f0ff');
-      // Click the range slider at ~40% to add a third stop, then colour it.
+      // Click the range slider at ~40% to add a stop to the template's three, then colour it.
+      const thumbs = gradient.locator('range-slider .thumb');
+      await expect(thumbs).toHaveCount(3);
       const slider = gradient.locator('range-slider .slider').first();
       await slider.scrollIntoViewIfNeeded();
       const sliderBox = await slider.boundingBox();
@@ -217,7 +222,7 @@ test.describe('Worldbuilding Custom Backgrounds', () => {
         sliderBox.x + sliderBox.width * 0.4,
         sliderBox.y + sliderBox.height / 2
       );
-      await expect(gradient.locator('range-slider .thumb')).toHaveCount(3);
+      await expect(thumbs).toHaveCount(4);
       await setGradientStopColor(page, gradient, '#ffd166');
       // Set the rotation angle.
       const rotation = gradient.locator('input[name="rotation"]');
