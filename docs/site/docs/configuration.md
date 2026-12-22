@@ -125,6 +125,10 @@ If a server has been running without a `SESSION_SECRET` of its own, setting
 one signs everyone out once. Settings it stored encrypted, such as API keys
 and OAuth client secrets, move to the new key automatically the first time
 they are read.
+
+This does not cover a key the Docker image generated. To take that one over, set
+`DATABASE_KEY` to the contents of `/data/.inkweld-key`; with a different key, the
+stored settings can't be read.
 :::
 
 :::danger[Critical Security Setting]

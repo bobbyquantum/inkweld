@@ -143,12 +143,12 @@ This analyzes all Hono routes and generates the OpenAPI specification.
 
 ## Documentation Updates
 
-When the API changes:
+When the API changes (run the commands from the repository root):
 
 1. Update Hono route definitions and Zod schemas
-2. Regenerate OpenAPI spec: `cd backend && bun run generate:openapi`
-3. Regenerate the Angular client: `cd backend && bun run generate:angular-client` (needs a Java runtime). CI fails when the committed spec or client is stale
-4. Regenerate docs: `cd docs/site && bun run gen-api-docs`
+2. Regenerate OpenAPI spec: `(cd backend && bun run generate:openapi)`
+3. Regenerate the Angular client: `(cd backend && bun run generate:angular-client)` (needs a Java runtime). CI fails when the committed spec or client is stale
+4. Regenerate docs: `(cd docs/site && bun run gen-api-docs)`
 5. Review changes in documentation site
 
 ## Developer Resources

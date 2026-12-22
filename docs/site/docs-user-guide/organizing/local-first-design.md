@@ -228,7 +228,7 @@ While Inkweld's local-first design protects against connection issues, you shoul
 
 If you'll be working without internet:
 
-1. Download the project to this device if you haven't (**⋮ → Download to this device** on the Bookshelf), or open it while connected
+1. Download the project to this device if you haven't (**⋮ → Download to this device** on the Bookshelf) and wait until its cover stops showing the download progress. Being connected doesn't mean every document has arrived yet
 2. Check that no **Offline** or **Connection Failed** bar is showing at the bottom of the project tree
 3. If you need every image on a server project, click **Refresh Status** under [Media Sync](#media-sync) and check that **Needs Download** is zero. With Cloud Sync, let a sync finish instead: it brings the images too. A Browser profile already has everything on this device
 4. You're ready to work offline

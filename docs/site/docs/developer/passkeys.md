@@ -48,7 +48,7 @@ server configuration is covered in the admin guide's [Passkeys](../admin-guide/p
 
 ## Environment variables
 
-- `WEBAUTHN_RP_ID` — domain only, no protocol or port (e.g. `inkweld.yourcompany.com`). Defaults to `localhost` in development; the Bun and Node servers refuse to start in production without it. **It cannot be changed after users register passkeys.**
+- `WEBAUTHN_RP_ID` — domain only, no protocol or port (e.g. `inkweld.yourcompany.com`). Defaults to `localhost` in development; the Bun and Node servers refuse to start in production without it, except in the Docker image, which uses the host name of the first `ALLOWED_ORIGINS` entry. **It cannot be changed after users register passkeys.**
 - `WEBAUTHN_RP_NAME` — display name shown in browser prompts. Defaults to `Inkweld`.
 - `ALLOWED_ORIGINS` — also used as `expectedOrigin` in WebAuthn verification; it must include every origin users open the app from. `*` is rejected outside development and tests.
 - `PASSKEYS_ENABLED` — master switch for the feature (default `true`).

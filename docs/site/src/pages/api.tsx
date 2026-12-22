@@ -118,7 +118,8 @@ Then: Authorization: Bearer eyJ...`}</code>
             <code>{`wss://your-server/api/v1/ws/yjs?documentId=<username>:<slug>:<elementId>&syncProtocol=1
 
 The first message is the client's token, sent as text. The server replies
-"authenticated", then Yjs CRDT updates are exchanged in binary format.`}</code>
+"authenticated", and Yjs CRDT updates are exchanged in binary format. Handle
+binary frames from the start: the first may arrive before "authenticated".`}</code>
           </pre>
         </section>
 

@@ -113,7 +113,8 @@ wrangler tail --env production --status error
 Logs are written to stdout/stderr. Redirect as needed:
 
 ```bash
-# Log to file (from backend/, after `bun run build`)
+# Log to file (from backend/, after `bun run build`). This runs in production
+# mode, so set SESSION_SECRET and WEBAUTHN_RP_ID first or the server won't start
 bun run start > inkweld.log 2>&1
 
 # Use a process manager like PM2

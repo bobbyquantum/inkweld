@@ -132,7 +132,7 @@ docker run -p 8333:8333 -v inkweld_data:/data \
 
 Key runtime notes:
 
-- The image runs with `NODE_ENV=production`, so set `SESSION_SECRET` (32+ characters) and `WEBAUTHN_RP_ID`. Without a secret the image generates one and keeps it in `/data/.inkweld-key`; without an RP ID it uses the host name of the first `ALLOWED_ORIGINS` entry. Keep the secret: a new one signs everyone out.
+- The image runs with `NODE_ENV=production`, so set `SESSION_SECRET` (32+ characters) and `WEBAUTHN_RP_ID`. Without a secret the image generates one and keeps it in `/data/.inkweld-key`; without an RP ID it uses the host name of the first `ALLOWED_ORIGINS` entry. Keep the secret: a new one signs everyone out and makes stored API keys and OAuth secrets unreadable. To move off the generated key, set `DATABASE_KEY` to the contents of `/data/.inkweld-key`.
 - Mount `/data` to persist SQLite database and Yjs documents between restarts.
 - Set `SERVE_FRONTEND=false` to run in API-only mode (if hosting frontend separately).
 - Drizzle migrations run automatically on container start.
