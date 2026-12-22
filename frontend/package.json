@@ -154,7 +154,7 @@
     "wrangler": "^4.124.0"
   },
   "resolutions": {
-    "prosemirror-commands": "1.7.2",
+    "prosemirror-commands": "1.7.3",
     "prosemirror-history": "1.5.3",
     "prosemirror-inputrules": "1.7.0",
     "prosemirror-keymap": "1.2.3",
