@@ -247,6 +247,9 @@ describe('normalizeRelationshipCategory', () => {
       targetEndpoint: { allowedSchemas: [] },
     } as RelationshipTypeDefinition;
     expect(withNormalizedCategory(type)).toBe(type);
+    expect(withNormalizedCategory({ ...type, icon: 'swords' }).icon).toBe(
+      'sports_martial_arts'
+    );
     expect(
       withNormalizedCategory({
         ...type,

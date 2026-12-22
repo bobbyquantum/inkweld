@@ -40,7 +40,9 @@
         [style.height.px]="editorContentHeight()">
         @for (thread of positionedThreads(); track thread.id) {
           <div
+            #threadElement
             class="comment-panel__thread"
+            [attr.data-thread-id]="thread.id"
             [class.comment-panel__thread--resolved]="thread.resolved"
             [class.comment-panel__thread--expanded]="
               expandedThreadId() === thread.id
@@ -72,6 +74,14 @@
                 >
               }
             </div>
+
+            @if (thread.detached) {
+              <div
+                class="comment-panel__detached"
+                data-testid="comment-panel-detached">
+                {{ 'editor.comments.textRemoved' | transloco }}
+              </div>
+            }
 
             @if (expandedThreadId() === thread.id) {
               <div class="comment-panel__thread-actions">
@@ -156,9 +166,9 @@
                         }
                       }
                     </div>
-                    <div class="comment-panel__msg-text">
-                      {{ msg.text }}
-                    </div>
+                    <div
+                      class="comment-panel__msg-text"
+                      [textContent]="msg.text"></div>
                   </div>
                 }
               </div>
@@ -199,7 +209,12 @@
               @if (thread.messages.length > 1) {
                 <span class="comment-panel__reply-count">
                   {{ thread.messages.length - 1 }}
-                  {{ thread.messages.length === 2 ? 'reply' : 'replies' }}</span
+                  {{
+                    (thread.messages.length === 2
+                      ? 'editor.comments.replyCount'
+                      : 'editor.comments.repliesCount'
+                    ) | transloco
+                  }}</span
                 >
               }
             }

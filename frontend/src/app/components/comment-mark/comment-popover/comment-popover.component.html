@@ -4,6 +4,9 @@
   [style.z-index]="'1100'"
   [style.top.px]="adjustedPosition().top"
   [style.left.px]="adjustedPosition().left"
+  appDismissable
+  [keepOpen]="!!model().replyText.trim()"
+  (dismissed)="closed.emit()"
   data-testid="comment-popover">
   @if (loading()) {
     <div class="comment-popover__loading">

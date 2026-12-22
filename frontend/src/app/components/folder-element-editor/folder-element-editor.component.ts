@@ -18,8 +18,10 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
+import { ElementType } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
 import { SceneOverviewService } from '@services/project/scene-overview.service';
+import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 
 import { type ProjectElement } from '../../models/project-element';
 import { ProjectStateService } from '../../services/project/project-state.service';
@@ -73,6 +75,7 @@ function isViewMode(value: unknown): value is FolderViewMode {
 export class FolderElementEditorComponent {
   private readonly projectStateService = inject(ProjectStateService);
   private readonly overview = inject(SceneOverviewService);
+  private readonly worldbuilding = inject(WorldbuildingService);
 
   /** Folder id, bare or as a full `username:slug:elementId`. */
   readonly elementId = input<string>();
@@ -130,6 +133,14 @@ export class FolderElementEditorComponent {
     } else {
       this.localViewMode.set(mode);
     }
+  }
+
+  /** What a worldbuilding element is: a Character, a Location. */
+  protected schemaName(element: ProjectElement): string | undefined {
+    if (element.type !== ElementType.Worldbuilding || !element.schemaId) {
+      return undefined;
+    }
+    return this.worldbuilding.getSchemaById(element.schemaId)?.name;
   }
 
   openElement(element: ProjectElement): void {

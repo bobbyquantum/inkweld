@@ -34,8 +34,10 @@ export {
   deleteElementRef,
   elementRefPluginKey,
   getElementRefState,
+  hasElementRef,
   insertElementRef,
   isElementRefActive,
+  removeElementRefTrigger,
   updateElementRefText,
 } from './element-ref-plugin';
 

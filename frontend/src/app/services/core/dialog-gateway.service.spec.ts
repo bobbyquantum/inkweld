@@ -745,6 +745,15 @@ describe('DialogGatewayService', () => {
           }),
       ],
       ['file upload', () => service.openFileUploadDialog()],
+      [
+        'scene details',
+        () =>
+          service.openSceneDetailsDialog({
+            elementName: 'A',
+            metadata: {},
+            timeSystems: [],
+          }),
+      ],
     ];
 
     it.each(escapable)('closes the %s dialog on Escape', async (_, open) => {

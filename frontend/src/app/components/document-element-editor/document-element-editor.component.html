@@ -77,7 +77,12 @@
           <span class="status-stats">
             <span
               >{{ wordCountFormatted() }}
-              {{ 'editor.document.words' | transloco }}</span
+              {{
+                (wordCount() === 1
+                  ? 'editor.document.word'
+                  : 'editor.document.words'
+                ) | transloco
+              }}</span
             >
             @if (readingTime()) {
               <span class="reading-time">· {{ readingTime() }}</span>
@@ -158,7 +163,7 @@
           [editorScrollTop]="editorScrollTop()"
           [editorContentHeight]="editorContentHeight()"
           [canWrite]="projectState.canWrite()"
-          (closed)="commentPanelOpen.set(false)"
+          (closed)="toggleCommentPanel()"
           (threadSelected)="commentService.activeCommentId.set($event)"
           (commentResolved)="onCommentResolved($event)"
           (commentDeleted)="onCommentDeleted($event)"
@@ -185,7 +190,7 @@
           [suggestionPositions]="autoReviewSuggestionPositions()"
           [editorScrollTop]="editorScrollTop()"
           [editorContentHeight]="editorContentHeight()"
-          (closed)="autoReviewPanelOpen.set(false)"
+          (closed)="toggleAutoReviewPanel()"
           (suggestionAccepted)="onAutoReviewSuggestionAccepted($event)"
           (suggestionRejected)="onAutoReviewSuggestionRejected($event)"
           (suggestionHovered)="onAutoReviewHover($event)"
@@ -202,7 +207,8 @@
       [position]="elementRefService.popupPosition()!"
       [initialQuery]="elementRefService.searchQuery()"
       (selected)="onElementSelected($event)"
-      (closed)="elementRefService.closePopup()">
+      (triggerRemoved)="onElementRefTriggerRemoved()"
+      (closed)="onElementRefPopupClosed()">
     </app-element-ref-popup>
   }
 
@@ -253,6 +259,8 @@
       class="auto-review-popover"
       [style.left.px]="autoReviewPopoverPosition().x"
       [style.top.px]="autoReviewPopoverPosition().y + 12"
+      appDismissable
+      (dismissed)="closeAutoReviewPopover()"
       data-testid="auto-review-popover">
       <div class="auto-review-popover__message">
         {{ autoReviewPopoverAttrs()!.message }}
@@ -271,7 +279,7 @@
           (click)="onPopoverAccept()"
           data-testid="auto-review-popover-accept">
           <mat-icon>check</mat-icon>
-          Accept
+          {{ 'editor.document.accept' | transloco }}
         </button>
         <button
           mat-stroked-button
@@ -279,7 +287,7 @@
           (click)="onPopoverReject()"
           data-testid="auto-review-popover-reject">
           <mat-icon>close</mat-icon>
-          Reject
+          {{ 'editor.document.reject' | transloco }}
         </button>
       </div>
       <button

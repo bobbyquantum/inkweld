@@ -77,8 +77,12 @@
               >block</mat-icon
             >
             <span class="auto-review-panel__rejections-text">
-              {{ rejectionCount() }} rejected suggestion{{
-                rejectionCount() > 1 ? 's' : ''
+              {{ rejectionCount() }}
+              {{
+                (rejectionCount() === 1
+                  ? 'editor.autoReview.rejectedSuggestion'
+                  : 'editor.autoReview.rejectedSuggestions'
+                ) | transloco
               }}
               {{ 'editor.autoReview.onRecord' | transloco }}
             </span>
@@ -158,7 +162,8 @@
                   "
                   [class.auto-review-panel__severity-icon--suggestion]="
                     s.severity === 'suggestion'
-                  ">
+                  "
+                  [matTooltip]="getSeverityLabel(s.severity)">
                   @if (s.resolved === 'accepted') {
                     check_circle
                   } @else if (s.resolved === 'rejected') {
@@ -230,11 +235,7 @@
                           [disabled]="processingId() === s.id"
                           (click)="onUndo(s, $event)"
                           data-testid="auto-review-undo-btn">
-                          @if (processingId() === s.id) {
-                            <mat-spinner diameter="16"></mat-spinner>
-                          } @else {
-                            <mat-icon>undo</mat-icon>
-                          }
+                          <mat-icon>undo</mat-icon>
                           {{ 'editor.autoReview.undo' | transloco }}
                         </button>
                       }

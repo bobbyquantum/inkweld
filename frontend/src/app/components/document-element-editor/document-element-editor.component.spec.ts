@@ -25,7 +25,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { ZenModeService } from '@services/project/zen-mode.service';
 import { RelationshipService } from '@services/relationship';
 import { TagService } from '@services/tag/tag.service';
-import { EditorState } from 'prosemirror-state';
+import { EditorState, type Transaction } from 'prosemirror-state';
 import {
   type EditorView,
   EditorView as ProseMirrorView,
@@ -162,6 +162,29 @@ describe('DocumentElementEditorComponent', () => {
     it("delete removes the reference's relationship", () => {
       expect(deleteReference()).toHaveBeenCalledWith('invalid', 'el-1');
       expect(component.contextMenuData()).toBeNull();
+    });
+
+    it('delete keeps the relationship while another mention remains', () => {
+      const mention = extendedSchema.nodes['elementRef'].create({
+        elementId: 'el-1',
+        displayText: 'Ada',
+      });
+      const view = {
+        state: EditorState.create({
+          doc: extendedSchema.node('doc', null, [
+            extendedSchema.node('paragraph', null, [mention, mention]),
+          ]),
+        }),
+        dispatch(tr: Transaction) {
+          this.state = this.state.apply(tr);
+        },
+        focus: vi.fn(),
+      };
+      component.editor = { view, destroy: vi.fn() } as unknown as Editor;
+
+      expect(deleteReference()).not.toHaveBeenCalled();
+      expect(view.state.doc.firstChild!.childCount).toBe(1);
+      expect(deleteReference()).toHaveBeenCalledWith('invalid', 'el-1');
     });
 
     it('neither edits nor deletes for someone who cannot write', () => {
@@ -895,6 +918,7 @@ describe('DocumentElementEditorComponent', () => {
             content: { size: 0 },
             nodeSize: 0,
             rangeHasMark: () => false,
+            slice: () => ({ content: [fakeNode] }),
           },
           tr: {},
           reconfigure: () => ({}),
@@ -904,7 +928,10 @@ describe('DocumentElementEditorComponent', () => {
         await component.openInsertLinkDialog();
 
         expect(dialogGatewayMock.openInsertLinkDialog).toHaveBeenCalledWith(
-          expect.objectContaining({ existingHref: 'https://existing.com' })
+          expect.objectContaining({
+            existingHref: 'https://existing.com',
+            linkText: 'link text',
+          })
         );
       });
 

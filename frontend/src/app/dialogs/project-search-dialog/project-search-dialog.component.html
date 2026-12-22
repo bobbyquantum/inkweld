@@ -63,7 +63,7 @@
               (click)="toggleElementType(opt.type)"
               [attr.data-testid]="'filter-type-' + opt.type">
               <mat-icon class="chip-icon">{{ opt.icon }}</mat-icon>
-              {{ opt.label }}
+              {{ 'dialogs.projectSearch.types.' + opt.labelKey | transloco }}
             </button>
           }
         </div>

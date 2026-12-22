@@ -34,6 +34,17 @@ const BLOCK_NODES = new Set([
   'doc',
 ]);
 
+/** The text a text node or an inline leaf (reference, line break) reads as. */
+function inlineText(node: ProseMirrorNode): string {
+  if (node.type === 'text') return node.text ?? '';
+  if (node.type === 'hard_break') return ' ';
+  if (node.type === 'elementRef') {
+    const displayText = node.attrs?.['displayText'];
+    return typeof displayText === 'string' ? displayText : '';
+  }
+  return '';
+}
+
 /**
  * Recursively extract text spans from ProseMirror JSON nodes,
  * returning each span with its character offset in the flattened string.
@@ -46,13 +57,10 @@ export function extractTextSpans(nodes: unknown[]): TextSpan[] {
   let offset = 0;
 
   function walk(node: ProseMirrorNode): void {
-    if (
-      node.type === 'text' &&
-      typeof node.text === 'string' &&
-      node.text.length > 0
-    ) {
-      spans.push({ text: node.text, offset });
-      offset += node.text.length;
+    const text = inlineText(node);
+    if (text) {
+      spans.push({ text, offset });
+      offset += text.length;
     } else if (Array.isArray(node.content)) {
       const prevOffset = offset;
       for (const child of node.content) {
@@ -84,8 +92,9 @@ export function flattenToPlainText(nodes: unknown[]): string {
   const parts: string[] = [];
 
   function walk(node: ProseMirrorNode): void {
-    if (node.type === 'text' && typeof node.text === 'string') {
-      parts.push(node.text);
+    const text = inlineText(node);
+    if (text) {
+      parts.push(text);
     } else if (Array.isArray(node.content)) {
       const lengthBefore = parts.length;
       for (const child of node.content) {

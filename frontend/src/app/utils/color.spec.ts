@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { adjustGradient, adjustHex, normalizeHex } from './color';
+import { adjustGradient, adjustHex, contrastText, normalizeHex } from './color';
 
 describe('color utils', () => {
   describe('normalizeHex', () => {
@@ -59,5 +59,16 @@ describe('color utils', () => {
     it('should return the input unchanged for a non-gradient', () => {
       expect(adjustGradient('#ff0000', 0.25)).toBe('#ff0000');
     });
+  });
+});
+
+describe('contrastText', () => {
+  it.each([
+    ['#FFD700', '#000000'],
+    ['#fff', '#000000'],
+    ['#228B22', '#ffffff'],
+    ['not a colour', '#000000'],
+  ])('reads on %s as %s', (background, text) => {
+    expect(contrastText(background)).toBe(text);
   });
 });

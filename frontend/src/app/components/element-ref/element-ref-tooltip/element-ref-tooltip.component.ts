@@ -18,6 +18,7 @@ import {
   HostListener,
   inject,
   Input,
+  input,
   signal,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
@@ -108,6 +109,9 @@ export class ElementRefTooltipComponent {
       this.isLoadingPreview.set(false);
     }
   }
+
+  /** Whether to mention the click and right-click actions of a mention. */
+  readonly showHint = input(true);
 
   // Internal state
   private readonly _data = signal<ElementRefTooltipData | null>(null);

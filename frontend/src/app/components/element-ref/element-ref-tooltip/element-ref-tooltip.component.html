@@ -70,8 +70,10 @@
     </div>
 
     <!-- Hint -->
-    <div class="tooltip-hint">
-      <span>{{ 'editor.elementRef.tooltip.hint' | transloco }}</span>
-    </div>
+    @if (showHint()) {
+      <div class="tooltip-hint">
+        <span>{{ 'editor.elementRef.tooltip.hint' | transloco }}</span>
+      </div>
+    }
   </div>
 }

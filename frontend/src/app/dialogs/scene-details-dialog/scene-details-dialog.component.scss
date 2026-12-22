@@ -34,6 +34,10 @@
   color: var(--sys-on-surface-variant);
 }
 
+.error-hint {
+  color: var(--sys-error);
+}
+
 .error-text {
   margin: -8px 0 8px;
   font-size: 0.75rem;

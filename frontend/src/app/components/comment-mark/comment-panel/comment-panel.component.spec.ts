@@ -642,4 +642,29 @@ describe('CommentPanelComponent', () => {
       expect(updatedSpy).not.toHaveBeenCalled();
     });
   });
+
+  it('marks a thread whose text is no longer in the document', () => {
+    component.threads.set([
+      makeThread({ id: 'kept' }),
+      makeThread({ id: 'orphan' }),
+    ]);
+    fixture.componentRef.setInput('threadPositions', { kept: 100 });
+    expect(
+      component.positionedThreads().map(({ id, detached }) => [id, detached])
+    ).toEqual([
+      ['kept', false],
+      ['orphan', true],
+    ]);
+  });
+
+  it('makes room for the drawn height of a thread', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(90);
+    component.threads.set([makeThread({ id: 'a' }), makeThread({ id: 'b' })]);
+    fixture.componentRef.setInput('threadPositions', { a: 10, b: 20 });
+    await fixture.whenStable();
+    expect(component.positionedThreads().map(t => t.displayTop)).toEqual([
+      10, 104,
+    ]);
+    vi.restoreAllMocks();
+  });
 });

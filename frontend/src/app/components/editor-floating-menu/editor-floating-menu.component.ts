@@ -4,7 +4,9 @@ import {
   Component,
   computed,
   effect,
+  ElementRef,
   HostListener,
+  inject,
   Input,
   type OnDestroy,
   output,
@@ -17,7 +19,12 @@ import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.direct
 import { TranslocoModule } from '@jsverse/transloco';
 import { toggleMark } from 'prosemirror-commands';
 import { type MarkType } from 'prosemirror-model';
-import { type EditorState, type Transaction } from 'prosemirror-state';
+import {
+  type EditorState,
+  NodeSelection,
+  type Transaction,
+} from 'prosemirror-state';
+import { type EditorView } from 'prosemirror-view';
 import { type Subscription } from 'rxjs';
 
 type Command = (
@@ -86,7 +93,29 @@ export class EditorFloatingMenuComponent implements OnDestroy {
   /** Whether mouse is being dragged (selecting text) */
   private isDragging = false;
 
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  /** Pending position update after a scroll, at most one per frame */
+  private scrollFrame: number | null = null;
+
+  /** Keep the menu beside the selection while the text scrolls under it */
+  private readonly onScroll = (): void => {
+    if (this.scrollFrame !== null || this.editor?.view?.state.selection.empty) {
+      return;
+    }
+    this.scrollFrame = requestAnimationFrame(() => {
+      this.scrollFrame = null;
+      this.updatePosition();
+    });
+  };
+
   constructor() {
+    // Capture: scroll events of the editor's own container don't bubble
+    document.addEventListener('scroll', this.onScroll, {
+      capture: true,
+      passive: true,
+    });
+
     // Watch for editor changes and subscribe to updates
     effect(() => {
       this.stateSubscription?.unsubscribe();
@@ -114,6 +143,12 @@ export class EditorFloatingMenuComponent implements OnDestroy {
     setTimeout(() => this.updatePosition(), 10);
   }
 
+  @HostListener('document:focusin')
+  onDocumentFocusIn(): void {
+    // Focus moved into or out of the editor (the find bar, a dialog)
+    this.updatePosition();
+  }
+
   @HostListener('document:touchstart')
   onDocumentTouchStart(): void {
     this.updatePosition();
@@ -127,6 +162,8 @@ export class EditorFloatingMenuComponent implements OnDestroy {
 
   ngOnDestroy(): void {
     this.stateSubscription?.unsubscribe();
+    document.removeEventListener('scroll', this.onScroll, { capture: true });
+    if (this.scrollFrame !== null) cancelAnimationFrame(this.scrollFrame);
   }
 
   /**
@@ -154,7 +191,14 @@ export class EditorFloatingMenuComponent implements OnDestroy {
 
     // Don't show if no selection or still dragging. Read-only content can
     // be selected (to copy it), but nothing in the menu applies to it.
-    if (empty || this.isDragging || !view.editable) {
+    // An image or a rule held by the selection has no text to format.
+    if (
+      empty ||
+      selection instanceof NodeSelection ||
+      this.isDragging ||
+      !view.editable ||
+      !this.isInUse(view)
+    ) {
       this.hide();
       return;
     }
@@ -170,6 +214,19 @@ export class EditorFloatingMenuComponent implements OnDestroy {
     const selectionRight = Math.max(start.right, end.right);
     const selectionCenterX = (selectionLeft + selectionRight) / 2;
 
+    // The text scrolls under the toolbar and the status bar: a selection out
+    // of sight has no menu.
+    const textArea = view.dom
+      ?.closest?.('.NgxEditor__Content')
+      ?.getBoundingClientRect();
+    if (
+      textArea &&
+      (selectionBottom < textArea.top || selectionTop > textArea.bottom)
+    ) {
+      this.hide();
+      return;
+    }
+
     // Menu dimensions (approximate)
     const menuHeight = 40;
     const menuWidth = 220;
@@ -178,7 +235,8 @@ export class EditorFloatingMenuComponent implements OnDestroy {
     const touchGapBelow = 32;
 
     // Viewport boundaries with some padding
-    const viewportTop = 60; // Account for app toolbar
+    // Never over the editor's toolbar (or the app's, without one)
+    const viewportTop = Math.max(60, textArea?.top ?? 0);
     const viewportLeft = 10;
     const viewportRight = globalThis.innerWidth - 10;
     const viewportBottom = globalThis.innerHeight - 10;
@@ -197,7 +255,7 @@ export class EditorFloatingMenuComponent implements OnDestroy {
       }
     } else if (selectionTop - menuHeight - gap < viewportTop) {
       // Desktop: prefer above, flip to below if not enough room
-      top = selectionBottom + gap;
+      top = Math.min(selectionBottom + gap, viewportBottom - menuHeight);
     } else {
       top = selectionTop - menuHeight - gap;
     }
@@ -217,6 +275,14 @@ export class EditorFloatingMenuComponent implements OnDestroy {
       top,
       left,
     });
+  }
+
+  /** Whether the editor, or this menu, has the focus. */
+  private isInUse(view: EditorView): boolean {
+    return (
+      view.hasFocus() ||
+      this.host.nativeElement.contains(document.activeElement)
+    );
   }
 
   private shouldPreferBelowSelection(): boolean {

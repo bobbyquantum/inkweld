@@ -25,9 +25,17 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatListModule } from '@angular/material/list';
 import { ElementRefService } from '@components/element-ref/element-ref.service';
+import { type ElementRefPopupPosition } from '@components/element-ref/element-ref-plugin';
 import { type ElementType } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
 import { type ElementSearchResult } from '@models/element-ref.model';
+
+/** Largest size of the popup, mirrored from the stylesheet. */
+const POPUP_MAX_WIDTH = 400;
+const POPUP_MAX_HEIGHT = 350;
+const VIEWPORT_MARGIN = 8;
+/** Space between the popup and the line it opens above. */
+const LINE_GAP = 4;
 
 @Component({
   selector: 'app-element-ref-popup',
@@ -48,7 +56,29 @@ export class ElementRefPopupComponent implements AfterViewInit, OnDestroy {
   @ViewChild('searchInput') searchInput!: ElementRef<HTMLInputElement>;
 
   /** Position for the popup */
-  position = input.required<{ x: number; y: number }>();
+  position = input.required<ElementRefPopupPosition>();
+
+  /**
+   * Where the popup goes: below the cursor's line, or above it when there is
+   * more room there, and always inside the viewport.
+   */
+  protected readonly placement = computed(() => {
+    const { x, y, lineTop } = this.position();
+    const viewportHeight = window.innerHeight;
+    const left = Math.max(
+      VIEWPORT_MARGIN,
+      Math.min(x, window.innerWidth - POPUP_MAX_WIDTH - VIEWPORT_MARGIN)
+    );
+    const roomBelow = viewportHeight - y - VIEWPORT_MARGIN;
+    const roomAbove = (lineTop ?? 0) - LINE_GAP - VIEWPORT_MARGIN;
+    const above = roomBelow < POPUP_MAX_HEIGHT && roomAbove > roomBelow;
+    return {
+      left,
+      top: above ? null : y,
+      bottom: above ? viewportHeight - (lineTop ?? 0) + LINE_GAP : null,
+      maxHeight: Math.min(POPUP_MAX_HEIGHT, above ? roomAbove : roomBelow),
+    };
+  });
 
   /** Initial search query */
   initialQuery = input<string>('');
@@ -58,6 +88,9 @@ export class ElementRefPopupComponent implements AfterViewInit, OnDestroy {
 
   /** Emitted when the popup should close */
   closed = output<void>();
+
+  /** Emitted on Backspace in an empty search: the `@` should go too */
+  triggerRemoved = output<void>();
 
   /** Current search query */
   query = signal('');
@@ -132,6 +165,13 @@ export class ElementRefPopupComponent implements AfterViewInit, OnDestroy {
       case 'Escape':
         event.preventDefault();
         this.closed.emit();
+        break;
+
+      case 'Backspace':
+        if (!this.query()) {
+          event.preventDefault();
+          this.triggerRemoved.emit();
+        }
         break;
 
       case 'Tab':

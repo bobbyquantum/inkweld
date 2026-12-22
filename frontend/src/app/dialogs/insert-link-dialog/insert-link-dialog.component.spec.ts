@@ -174,6 +174,33 @@ describe('InsertLinkDialogComponent', () => {
     });
   });
 
+  describe('completing the URL', () => {
+    it('starts empty, without a scheme to type after', () => {
+      const { component } = createFixture({});
+      expect(component.model().href).toBe('');
+    });
+
+    it.each([
+      ['example.com', 'https://example.com'],
+      ['ada@example.com', 'mailto:ada@example.com'],
+      ['/about', '/about'],
+      ['http://example.com', 'http://example.com'],
+    ])('links %s as %s', (typed, href) => {
+      const { component, closeSpy } = createFixture({ selectedText: 'text' });
+      component['form'].href().value.set(typed);
+      component.onConfirm();
+      expect(closeSpy).toHaveBeenCalledWith(expect.objectContaining({ href }));
+    });
+
+    it('offers the text of the link being edited', () => {
+      const { component } = createFixture({
+        existingHref: 'https://old.com',
+        linkText: 'the site',
+      });
+      expect(component.model().linkText).toBe('the site');
+    });
+  });
+
   describe('URL validation', () => {
     let component: InsertLinkDialogComponent;
 
@@ -188,6 +215,8 @@ describe('InsertLinkDialogComponent', () => {
       ['tel:+1234567890'],
       ['/about'],
       ['#section-1'],
+      ['example.com'],
+      ['www.example.com/a?b=c'],
     ])('should accept %s', href => {
       component['form'].href().value.set(href);
       expect(component['form'].href().errors()).toEqual([]);
@@ -198,7 +227,7 @@ describe('InsertLinkDialogComponent', () => {
       ['vbscript:msgbox(1)'],
       ['data:text/html,<h1>xss</h1>'],
       ['//example.com'],
-      ['example.com'],
+      ['not a link'],
     ])('should reject %s', href => {
       component['form'].href().value.set(href);
       expect(

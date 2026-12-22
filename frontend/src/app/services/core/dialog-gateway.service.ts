@@ -240,16 +240,18 @@ export class DialogGatewayService {
   ): Promise<SceneDetailsDialogResult | undefined> {
     const { SceneDetailsDialogComponent } =
       await import('../../dialogs/scene-details-dialog/scene-details-dialog.component');
-    const dialogRef = this.dialog.open<
-      InstanceType<typeof SceneDetailsDialogComponent>,
-      SceneDetailsDialogData,
-      SceneDetailsDialogResult
-    >(SceneDetailsDialogComponent, {
-      data,
-      disableClose: true,
-      width: '520px',
-      maxWidth: '95vw',
-    });
+    const dialogRef = this.closeOnEscape(
+      this.dialog.open<
+        InstanceType<typeof SceneDetailsDialogComponent>,
+        SceneDetailsDialogData,
+        SceneDetailsDialogResult
+      >(SceneDetailsDialogComponent, {
+        data,
+        disableClose: true,
+        width: '520px',
+        maxWidth: '95vw',
+      })
+    );
     return firstValueFrom(dialogRef.afterClosed());
   }
 

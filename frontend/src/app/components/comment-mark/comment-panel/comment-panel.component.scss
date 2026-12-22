@@ -73,6 +73,14 @@
   margin-top: 4px !important;
 }
 
+/* The commented text was deleted; the conversation is kept */
+.comment-panel__detached {
+  margin: 2px 0;
+  font-size: 11px;
+  font-style: italic;
+  color: var(--sys-on-surface-variant);
+}
+
 /* Gutter layout - scroll-synced with editor */
 .comment-panel__gutter {
   flex: 1;

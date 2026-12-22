@@ -118,6 +118,26 @@ describe('prosemirror-text utilities', () => {
       expect(spans.some(s => s.text === 'Hello')).toBe(true);
     });
 
+    it('reads a mention as its text and a line break as a space', () => {
+      const nodes = [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Then ' },
+            { type: 'elementRef', attrs: { displayText: 'Ada Quill' } },
+            { type: 'hard_break' },
+            { type: 'text', text: 'spoke' },
+          ],
+        },
+      ];
+      expect(flattenToPlainText(nodes)).toContain('Then Ada Quill spoke');
+      expect(
+        extractTextSpans(nodes)
+          .map(span => span.text)
+          .join('')
+      ).toBe('Then Ada Quill spoke');
+    });
+
     it('assigns increasing offsets', () => {
       const spans = extractTextSpans([paragraph('Hello'), paragraph('World')]);
       expect(spans.length).toBeGreaterThanOrEqual(2);

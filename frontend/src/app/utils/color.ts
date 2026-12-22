@@ -52,3 +52,13 @@ export function adjustGradient(input: string, amount: number): string {
     return adjusted ?? match;
   });
 }
+
+/** Black or white, whichever reads better on the given hex colour. */
+export function contrastText(background: string): '#000000' | '#ffffff' {
+  const hex = normalizeHex(background ?? '');
+  if (!hex) return '#000000';
+  const channel = (i: number) => Number.parseInt(hex.slice(i, i + 2), 16);
+  const luminance =
+    (0.299 * channel(1) + 0.587 * channel(3) + 0.114 * channel(5)) / 255;
+  return luminance > 0.5 ? '#000000' : '#ffffff';
+}

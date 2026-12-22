@@ -149,17 +149,24 @@
                   cdkDrag
                   [cdkDragData]="element"
                   (dblclick)="openElement(element)">
-                  <td class="element-name-cell">
-                    <app-tree-node-icon
-                      [isExpandable]="element.expandable"
-                      [isExpanded]="false"
-                      [type]="element.type"
-                      [schemaId]="element.schemaId"
-                      [metadata]="element.metadata">
-                    </app-tree-node-icon>
-                    <span class="element-name">{{ element.name }}</span>
+                  <td>
+                    <div class="element-name-content">
+                      <app-tree-node-icon
+                        [isExpandable]="element.expandable"
+                        [isExpanded]="false"
+                        [type]="element.type"
+                        [schemaId]="element.schemaId"
+                        [metadata]="element.metadata">
+                      </app-tree-node-icon>
+                      <span class="element-name">{{ element.name }}</span>
+                    </div>
                   </td>
-                  <td>{{ element.type }}</td>
+                  <td data-testid="folder-element-type">
+                    {{
+                      schemaName(element) ??
+                        ('project.folder.types.' + element.type | transloco)
+                    }}
+                  </td>
                   <td class="actions-cell">
                     <button
                       mat-icon-button

@@ -25,6 +25,17 @@ import { ElementType } from '../../../api-client';
 import { ELEMENT_REF_NODE_NAME } from './element-ref-schema';
 import type { ElementRefTooltipData } from './element-ref-tooltip/element-ref-tooltip.component';
 
+/** Where the popup opens: just below the cursor's line. */
+export interface ElementRefPopupPosition {
+  x: number;
+  y: number;
+  /** Top of the cursor's line, for a popup that has to open above it. */
+  lineTop?: number;
+}
+
+/** Letters and digits before an `@` make it part of a word (an address). */
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Plugin State
 // ─────────────────────────────────────────────────────────────────────────────
@@ -75,7 +86,7 @@ type PluginAction =
  */
 export interface ElementRefPluginCallbacks {
   /** Called when popup should open */
-  onOpen: (position: { x: number; y: number }, query: string) => void;
+  onOpen: (position: ElementRefPopupPosition, query: string) => void;
   /** Called when popup should close */
   onClose: () => void;
   /** Called when query changes */
@@ -203,11 +214,22 @@ export function createElementRefPlugin(
             return false;
           }
 
+          // Don't trigger inside a word, such as an email address
+          const $from = view.state.doc.resolve(from);
+          const before = $from.parent.textBetween(
+            Math.max(0, $from.parentOffset - 1),
+            $from.parentOffset
+          );
+          if (WORD_CHAR.test(before)) {
+            return false;
+          }
+
           // Get cursor screen coordinates for popup positioning
           const coords = view.coordsAtPos(from);
           const popupPosition = {
             x: coords.left,
             y: coords.bottom + 4, // Slight offset below cursor
+            lineTop: coords.top,
           };
 
           // Activate the plugin
@@ -626,6 +648,38 @@ export function cancelElementRef(view: EditorView): void {
   });
   view.dispatch(tr);
   view.focus();
+}
+
+/**
+ * Cancel the current mention and delete the `@` that started it
+ */
+export function removeElementRefTrigger(view: EditorView): void {
+  const pos = elementRefPluginKey.getState(view.state)?.triggerPos ?? null;
+  const tr = view.state.tr.setMeta(elementRefPluginKey, {
+    type: 'deactivate',
+  });
+  if (pos !== null && view.state.doc.textBetween(pos, pos + 1) === '@') {
+    tr.delete(pos, pos + 1);
+  }
+  view.dispatch(tr);
+  view.focus();
+}
+
+/**
+ * Whether the document mentions an element
+ */
+export function hasElementRef(state: EditorState, elementId: string): boolean {
+  let found = false;
+  state.doc.descendants(node => {
+    if (
+      node.type.name === ELEMENT_REF_NODE_NAME &&
+      node.attrs['elementId'] === elementId
+    ) {
+      found = true;
+    }
+    return !found;
+  });
+  return found;
 }
 
 /**
