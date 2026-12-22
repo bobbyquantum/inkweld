@@ -57,6 +57,11 @@
       "description": "Conversation (speech-bubble) scenes",
       "aliases": ["conversation"]
     },
+    "visual-novels": {
+      "emoji": "🎭",
+      "description": "Visual novel designer, story blocks, player and HTML export",
+      "aliases": ["visual-novel", "novel"]
+    },
     "comments": {
       "emoji": "💭",
       "description": "Comments and threaded discussions"
