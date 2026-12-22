@@ -382,6 +382,12 @@ export class TimePointTimelineComponent {
     if (this.press?.moved) return;
     click.stopPropagation();
     this.press = null;
+    const tick = safeTick(event.start, this.system());
+    if (tick === null) return;
+    const x = tickToX(tick, this.view());
+    if (x < 0 || x > this.width()) {
+      this.view.update(view => centerOn(view, tick, this.width()));
+    }
     this.picked.emit([...event.start.units]);
   }
 

@@ -94,14 +94,26 @@ describe('TimePointCalendarComponent', () => {
     expect(el('crumb-1')!.textContent.trim()).toBe('Dec');
   });
 
-  it('turns pages of years, also before year zero', async () => {
-    await setup({ value: at('5', '1', '1') });
+  it('turns pages of years, from the first year on', async () => {
+    await setup({ value: at('25', '1', '1') });
     await click('crumb-0');
-    expect(cells()[0]).toBe('0');
+    expect(cells()[0]).toBe('20');
     await click('previous');
-    expect(cells()[0]).toBe('-20');
+    expect(cells()[0]).toBe('1');
+    expect(el<HTMLButtonElement>('previous')!.disabled).toBe(true);
+    await press('ArrowLeft');
+    await press('PageUp');
+    expect(cells()[0]).toBe('1');
+    expect(active()).toBe('1');
     await click('next');
-    expect(cells()[0]).toBe('0');
+    expect(cells()[0]).toBe('20');
+  });
+
+  it('has nothing before the first month', async () => {
+    await setup({ value: at('1', '1', '3') });
+    expect(el<HTMLButtonElement>('previous')!.disabled).toBe(true);
+    await click('next');
+    expect(el<HTMLButtonElement>('previous')!.disabled).toBe(false);
   });
 
   it('jumps to a typed year and ignores anything else', async () => {
@@ -115,7 +127,9 @@ describe('TimePointCalendarComponent', () => {
     await type('');
     expect(el('jump')).not.toBeNull();
     await type('-350');
-    expect(el('crumb-0')!.textContent.trim()).toBe('-350');
+    expect(el('jump')).not.toBeNull();
+    await type('350');
+    expect(el('crumb-0')!.textContent.trim()).toBe('350');
   });
 
   it('marks and names the units that hold events', async () => {

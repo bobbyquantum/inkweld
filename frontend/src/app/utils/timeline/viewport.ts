@@ -14,6 +14,7 @@ import {
   timePointToAbsolute,
   type TimeSystem,
   unitLengthInTicks,
+  unitMinValue,
   unitStartTick,
 } from '@models/time-system';
 import type { TimelineEra, TimelineEvent } from '@models/timeline.model';
@@ -110,6 +111,11 @@ export function centerOn(
   return rebase({ anchor: tick, offset: width / 2, scale: view.scale });
 }
 
+/** The first tick of the calendar; there are no dates before it. */
+export function firstTick(system: TimeSystem): bigint {
+  return unitStartTick(system, [String(unitMinValue(system, 0))]);
+}
+
 /** The tick of `point`, or null when it doesn't fit `system`. */
 export function safeTick(
   point: TimePoint | undefined,
@@ -171,8 +177,10 @@ export function initialRange(
   const content = contentRange(system, events, eras);
   if (!content) {
     const first = around - EMPTY_TOP_UNITS / 2n;
+    const start = unitStartTick(system, [first.toString()]);
+    const earliest = firstTick(system);
     return {
-      start: unitStartTick(system, [first.toString()]),
+      start: start < earliest ? earliest : start,
       end: unitStartTick(system, [(first + EMPTY_TOP_UNITS).toString()]),
     };
   }

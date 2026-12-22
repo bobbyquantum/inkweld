@@ -616,6 +616,27 @@ describe('TimelineTabComponent', () => {
       expect(event('x').start.units).toEqual(['1235']);
     });
 
+    it("stops at the calendar's first year", async () => {
+      await render(
+        config({
+          events: [{ id: 'x', trackId: 'a', title: 'X', start: year(3) }],
+          eras: [],
+        })
+      );
+      await drag(get('timeline-event-x'), 100, 100 - px(50), 0, {
+        altKey: true,
+      });
+      const first = Number(event('x').start.units[0]);
+      expect(first).toBeLessThan(3);
+      expect(first).toBeGreaterThanOrEqual(0);
+      expect(query('timeline-event-x')).toBeTruthy();
+      get('timeline-lanes').dispatchEvent(
+        pointer('pointermove', 0, 0, { buttons: 0 })
+      );
+      await settle();
+      expect(get('timeline-hover-date').textContent).toMatch(/\d+/);
+    });
+
     it('pans when the background is dragged', async () => {
       await render();
       const before = ticks();

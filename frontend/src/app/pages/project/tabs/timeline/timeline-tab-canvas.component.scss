@@ -554,6 +554,7 @@ app-timeline-item-card {
   top: var(--card-top);
   bottom: var(--card-bottom);
   left: var(--card-left);
+  max-height: calc(100% - var(--card-edge) - 8px);
 }
 
 app-timeline-event-list {
@@ -566,6 +567,7 @@ app-timeline-event-list {
   app-timeline-item-card {
     inset: auto 8px 8px;
     width: auto;
+    max-height: calc(100% - 16px);
   }
 
   app-timeline-event-list {

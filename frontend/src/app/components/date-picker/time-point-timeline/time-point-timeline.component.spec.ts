@@ -115,6 +115,38 @@ describe('TimePointTimelineComponent', () => {
     expect(picked).toEqual([['1900', '3', '4']]);
   });
 
+  it('brings the start of an event into view when it is picked', async () => {
+    await setup();
+    fixture.componentInstance['view'].update(view => ({
+      ...view,
+      offset: view.offset - left('event-war') - 20,
+    }));
+    await fixture.whenStable();
+    expect(left('event-war')).toBeLessThan(0);
+    el('event-war')!.click();
+    await fixture.whenStable();
+    expect(picked).toEqual([['1950', '1', '1']]);
+    expect(left('event-war')).toBeCloseTo(280, 0);
+  });
+
+  it("offers no date before the calendar's first", async () => {
+    await setup({
+      timelines: [
+        {
+          ...main,
+          eras: [],
+          events: [
+            { id: 'a', title: 'A', trackId: 't', start: at('1', '1', '1') },
+          ],
+        },
+      ],
+    });
+    await pointer('pointermove', 5);
+    expect(readout()).toBe('1-Jan-1');
+    await pointer('click', 5);
+    expect(picked).toEqual([['1', '1', '1']]);
+  });
+
   it('picks the date named under the pointer', async () => {
     await setup();
     const x = left('event-war') + 1;

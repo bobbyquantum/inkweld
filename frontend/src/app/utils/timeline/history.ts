@@ -2,8 +2,8 @@
  * Undo and redo for a timeline.
  *
  * Each step remembers the events, eras and tracks an edit changed, not the
- * whole timeline, so undoing never discards what a collaborator has added or
- * changed elsewhere since.
+ * whole timeline, and puts back only the properties it changed, so undoing
+ * never discards what a collaborator has added or changed elsewhere since.
  */
 import type { TimelineConfig } from '@models/timeline.model';
 
@@ -61,22 +61,51 @@ export function applyEdit(
     const result = [...items];
     for (const change of edit) {
       if (change.list !== list) continue;
-      const target = (
-        direction === 'undo' ? change.before : change.after
-      ) as T | null;
+      const [from, target] = (
+        direction === 'undo'
+          ? [change.after, change.before]
+          : [change.before, change.after]
+      ) as [T | null, T | null];
       const index = result.findIndex(item => item.id === change.id);
-      if (target && index >= 0) result[index] = target;
-      else if (target) result.push(target);
+      if (target && index >= 0) {
+        result[index] = mergeItem(result[index], from, target);
+      } else if (target) result.push(target);
       else if (index >= 0) result.splice(index, 1);
     }
     return result;
   };
+  const events = patch('events', config.events);
   const tracks = patch('tracks', config.tracks);
+  // A track that a collaborator has put events on meanwhile stays.
+  const used = new Set(events.map(event => event.trackId));
+  const kept = config.tracks.filter(
+    track => used.has(track.id) && !tracks.some(t => t.id === track.id)
+  );
+  const allTracks = [...tracks, ...kept];
+  // A timeline always has a track.
+  if (allTracks.length === 0) allTracks.push(...config.tracks);
+  const trackIds = new Set(allTracks.map(track => track.id));
   return {
     ...config,
-    // A timeline always has a track.
-    tracks: tracks.length > 0 ? tracks : config.tracks,
-    events: patch('events', config.events),
+    tracks: allTracks,
+    // An event that comes back after its track was deleted moves to another.
+    events: events.map(event =>
+      trackIds.has(event.trackId)
+        ? event
+        : { ...event, trackId: allTracks[0].id }
+    ),
     eras: patch('eras', config.eras),
   };
+}
+
+/** `current` with the properties that differ from `from` to `to` set to `to`. */
+function mergeItem<T extends object>(current: T, from: T | null, to: T): T {
+  if (!from) return to;
+  const result: Partial<T> = { ...current };
+  for (const key of Object.keys({ ...from, ...to }) as (keyof T)[]) {
+    if (sameItem(from[key], to[key])) continue;
+    if (to[key] === undefined) delete result[key];
+    else result[key] = to[key];
+  }
+  return result as T;
 }

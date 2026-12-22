@@ -742,8 +742,12 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     }
     const from = this.view();
     const width = this.width();
-    const fromEdges = edges(from, width, from.anchor);
-    const toEdges = edges(target, width, from.anchor);
+    const fromLeft = leftEdge(from, from.anchor);
+    const toLeft = leftEdge(target, from.anchor);
+    // Worked out apart from the edges, which are too large to tell apart when
+    // the target is far away.
+    const fromSpan = width / from.scale;
+    const toSpan = width / target.scale;
     const started = performance.now();
     const step = () => {
       const t = Math.min(1, (performance.now() - started) / ANIMATION_MS);
@@ -752,9 +756,8 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
         return;
       }
       const ease = 1 - (1 - t) ** 3;
-      const left = fromEdges.left + (toEdges.left - fromEdges.left) * ease;
-      const right = fromEdges.right + (toEdges.right - fromEdges.right) * ease;
-      const scale = width / (right - left);
+      const left = fromLeft + (toLeft - fromLeft) * ease;
+      const scale = width / (fromSpan + (toSpan - fromSpan) * ease);
       const view = { anchor: from.anchor, offset: -left * scale, scale };
       this.view.set(panBy(view, 0));
       this.animationFrame = requestAnimationFrame(step);
@@ -1551,17 +1554,9 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
   }
 }
 
-/** Left and right edges of a view, in ticks counted from `from`. */
-function edges(
-  view: TimelineViewport,
-  width: number,
-  from: bigint
-): { left: number; right: number } {
-  const anchor = Number(view.anchor - from);
-  return {
-    left: anchor - view.offset / view.scale,
-    right: anchor + (width - view.offset) / view.scale,
-  };
+/** Left edge of a view, in ticks counted from `from`. */
+function leftEdge(view: TimelineViewport, from: bigint): number {
+  return Number(view.anchor - from) - view.offset / view.scale;
 }
 
 /** Show everything, leaving room for the labels of the last events. */

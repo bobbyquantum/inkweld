@@ -4,6 +4,7 @@ import {
   computed,
   inject,
   input,
+  linkedSignal,
 } from '@angular/core';
 import { type FieldTree, FormField } from '@angular/forms/signals';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -50,7 +51,16 @@ export class DateFieldComponent {
   /** The form node that holds the text. */
   readonly control = input.required<FieldTree<string>>();
 
-  private readonly text = computed(() => this.control()().value() ?? '');
+  /** Imported data can hold a number where text belongs. */
+  private readonly text = computed(() =>
+    String(this.control()().value() ?? '')
+  );
+
+  /** The calendar last picked from here, for text that several can read. */
+  private readonly pickedSystemId = linkedSignal({
+    source: this.control,
+    computation: () => '',
+  });
 
   /** The calendar the template chose for this field, if it is installed. */
   private readonly fixedSystem = computed(() => {
@@ -64,8 +74,8 @@ export class DateFieldComponent {
   });
 
   /**
-   * The calendar to read the text with: one that can, else the one the
-   * project's timelines use, else the first.
+   * The calendar to read the text with: the one it was picked from, else one
+   * that can read it, else the one the project's timelines use, else the first.
    */
   protected readonly system = computed<TimeSystem | null>(() => {
     const systems = this.systems();
@@ -74,6 +84,8 @@ export class DateFieldComponent {
       .map(timeline => systems.find(s => s.id === timeline.systemId))
       .find(system => system !== undefined);
     const text = this.text();
+    const picked = systems.find(s => s.id === this.pickedSystemId());
+    if (picked && parseDate(text, picked)) return picked;
     if (used && parseDate(text, used)) return used;
     return (
       systems.find(system => parseDate(text, system)) ??
@@ -98,6 +110,7 @@ export class DateFieldComponent {
   });
 
   protected onPicked({ system, point }: PickedDate): void {
+    this.pickedSystemId.set(system.id);
     this.write(timePointToInput(point, system));
   }
 
@@ -108,6 +121,6 @@ export class DateFieldComponent {
 
 /** `text` as a date that exists in `system`, or null. */
 function parseDate(text: string, system: TimeSystem): TimePoint | null {
-  const point = parseTimePoint(String(text), system);
+  const point = parseTimePoint(text, system);
   return point && isValidTimePointFor(point, system) ? point : null;
 }

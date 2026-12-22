@@ -14,7 +14,13 @@ import {
   unitStartTick,
 } from '@models/time-system';
 
-import { tickToX, type TimelineViewport, visibleRange } from './viewport';
+import {
+  firstTick,
+  type TickRange,
+  tickToX,
+  type TimelineViewport,
+  visibleRange,
+} from './viewport';
 
 /** Marks every `stride`-th value of unit `level`. */
 export interface RulerStep {
@@ -52,7 +58,9 @@ const MIN_TICK_PX = 9;
 /** Most marks one pass produces (a guard against a degenerate calendar). */
 const MAX_MARKS = 600;
 
-const ROUND_STRIDES = new Set([5, 10, 20, 25, 50, 100, 200, 250, 500]);
+const ROUND_STRIDES = [5, 10, 20, 25, 50, 100, 200, 250, 500];
+/** Divisors are looked for up to here (and their counterparts above it). */
+const MAX_DIVISOR = 1000;
 
 /**
  * The finest step whose marks are at least `minPx` apart at `scale` pixels
@@ -65,14 +73,28 @@ export function chooseStep(
 ): RulerStep {
   for (let level = system.unitLabels.length - 1; level > 0; level--) {
     const unitPx = Number(unitLengthInTicks(system, level)) * scale;
-    const count = system.subdivisions[level - 1];
-    for (let stride = 1; stride <= Math.max(1, count / 2); stride++) {
-      if (count % stride !== 0 && !ROUND_STRIDES.has(stride)) continue;
-      if (unitPx * stride >= minPx) return { level, stride };
-    }
+    const stride = strides(system.subdivisions[level - 1]).find(
+      candidate => unitPx * candidate >= minPx
+    );
+    if (stride !== undefined) return { level, stride };
   }
   const topPx = Number(unitLengthInTicks(system, 0)) * scale;
   return { level: 0, stride: niceCeil(minPx / topPx) };
+}
+
+/**
+ * Steps that divide `count` evenly or land on round numbers, ascending, up to
+ * half of it. A calendar can put any number of units in one, so this must not
+ * try them all.
+ */
+function strides(count: number): number[] {
+  const found = new Set([1, ...ROUND_STRIDES]);
+  for (let i = 2; i <= MAX_DIVISOR && i * i <= count; i++) {
+    if (count % i === 0) found.add(i).add(count / i);
+  }
+  return [...found]
+    .filter(stride => stride === 1 || stride <= count / 2)
+    .sort((a, b) => a - b);
 }
 
 /** The step dragged dates snap to: the smallest one that is easy to hit. */
@@ -105,13 +127,24 @@ export function buildRuler(
   return { marks, minor, spans };
 }
 
+/** The visible ticks that are dates: from the calendar's first one on. */
+function visibleDates(
+  view: TimelineViewport,
+  width: number,
+  system: TimeSystem
+): TickRange {
+  const { start, end } = visibleRange(view, width);
+  const first = firstTick(system);
+  return { start: start < first ? first : start, end };
+}
+
 function enclosingSpans(
   view: TimelineViewport,
   width: number,
   system: TimeSystem,
   level: number
 ): RulerSpan[] {
-  const range = visibleRange(view, width);
+  const range = visibleDates(view, width, system);
   const spans: RulerSpan[] = [];
   let prefix = prefixAt(range.start, system, level);
   let start = unitStartTick(system, prefix);
@@ -140,7 +173,7 @@ function stepTicks(
   system: TimeSystem,
   step: RulerStep
 ): bigint[] {
-  const range = visibleRange(view, width);
+  const range = visibleDates(view, width, system);
   const ticks: bigint[] = [];
   if (step.level === 0) {
     const stride = BigInt(step.stride);
@@ -149,19 +182,22 @@ function stepTicks(
     while (ticks.length < MAX_MARKS) {
       const tick = unitStartTick(system, [value.toString()]);
       if (tick >= range.end) break;
-      ticks.push(tick);
+      if (tick >= firstTick(system)) ticks.push(tick);
       value += stride;
     }
     return ticks;
   }
   let parent = prefixAt(range.start, system, step.level - 1);
+  let from = valueAt(range.start, system, step.level);
   while (ticks.length < MAX_MARKS) {
     if (unitStartTick(system, parent) >= range.end) break;
-    for (const value of stepValues(system, step, parent)) {
+    const to = from + step.stride * MAX_MARKS;
+    for (const value of stepValues(system, step, parent, from, to)) {
       const tick = unitStartTick(system, [...parent, String(value)]);
       if (tick >= range.start && tick < range.end) ticks.push(tick);
     }
     parent = nextPrefix(parent, system);
+    from = unitMinValue(system, step.level);
   }
   return ticks;
 }
@@ -169,12 +205,15 @@ function stepTicks(
 /**
  * Values of unit `step.level` inside `parent` that get a mark. Strides of 5
  * and 10 land on round numbers (1, 5, 10, 15…); others count on from the
- * first value (months 1, 4, 7, 10).
+ * first value (months 1, 4, 7, 10). Only the first value and those between
+ * `from` and `to` are listed: a unit can hold a billion.
  */
 function stepValues(
   system: TimeSystem,
   step: RulerStep,
-  parent: readonly string[]
+  parent: readonly string[],
+  from: number,
+  to: number
 ): number[] {
   const { level, stride } = step;
   const min = unitMinValue(system, level);
@@ -182,7 +221,9 @@ function stepValues(
   const round = stride % 5 === 0;
   const values = [min];
   const first = round ? (Math.floor(min / stride) + 1) * stride : min + stride;
-  for (let value = first; value <= max; value += stride) {
+  const skipped = Math.max(0, Math.floor((from - first) / stride));
+  const last = Math.min(max, to);
+  for (let value = first + skipped * stride; value <= last; value += stride) {
     // Leave out a mark that would crowd its neighbours.
     if (value - min < stride * 0.6 || max + 1 - value < stride * 0.6) continue;
     values.push(value);
@@ -190,7 +231,10 @@ function stepValues(
   return values;
 }
 
-/** The start of the `step` interval that contains `tick`. */
+/**
+ * The start of the `step` interval that contains `tick`, or the calendar's
+ * first date for a tick before it.
+ */
 export function floorToStep(
   tick: bigint,
   system: TimeSystem,
@@ -210,23 +254,32 @@ export function roundToStep(
 }
 
 function intervalAt(
-  tick: bigint,
+  at: bigint,
   system: TimeSystem,
   step: RulerStep
-): { start: bigint; end: bigint } {
+): TickRange {
+  const earliest = firstTick(system);
+  const tick = at < earliest ? earliest : at;
   if (step.level === 0) {
     const stride = BigInt(step.stride);
     let value = topValueAt(tick, system);
     value -= ((value % stride) + stride) % stride;
+    const start = unitStartTick(system, [value.toString()]);
     return {
-      start: unitStartTick(system, [value.toString()]),
+      start: start < earliest ? earliest : start,
       end: unitStartTick(system, [(value + stride).toString()]),
     };
   }
   const parent = prefixAt(tick, system, step.level - 1);
-  const starts = stepValues(system, step, parent).map(value =>
-    unitStartTick(system, [...parent, String(value)])
-  );
+  const value = valueAt(tick, system, step.level);
+  const reach = step.stride * 3;
+  const starts = stepValues(
+    system,
+    step,
+    parent,
+    value - reach,
+    value + reach
+  ).map(v => unitStartTick(system, [...parent, String(v)]));
   const index = starts.filter(start => start <= tick).length - 1;
   return {
     start: starts[Math.max(0, index)],
@@ -279,6 +332,10 @@ function stepPrefix(
     return [...stepPrefix(parent, system, 1), String(min)];
   }
   return [...parent, String(value)];
+}
+
+function valueAt(tick: bigint, system: TimeSystem, level: number): number {
+  return Number(absoluteToTimePoint(tick, system).units[level]);
 }
 
 function topValueAt(tick: bigint, system: TimeSystem): bigint {

@@ -122,7 +122,8 @@ export class TimelineOverviewComponent {
   protected onPointerDown(event: PointerEvent): void {
     if (event.button !== 0) return;
     this.dragging = true;
-    this.host.nativeElement.setPointerCapture?.(event.pointerId);
+    // The element that listens for the moves has to be the one that gets them.
+    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
     this.moveTo(event);
   }
 

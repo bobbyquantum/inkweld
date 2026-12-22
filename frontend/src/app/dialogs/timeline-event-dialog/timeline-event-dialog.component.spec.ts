@@ -395,6 +395,19 @@ describe('TimelineEventDialogComponent', () => {
       expect(saved(closeSpy)).not.toHaveProperty('color');
     });
 
+    it('unlinks an element that no longer exists', async () => {
+      const { find, click, closeSpy } = await open({
+        ...existing,
+        event: { ...existing.event!, linkedElementId: 'gone' },
+      });
+      expect(find('timeline-event-element')?.textContent).not.toContain(
+        'Elara'
+      );
+      await click('timeline-event-unlink-element');
+      await click('timeline-event-save');
+      expect(saved(closeSpy)).not.toHaveProperty('linkedElementId');
+    });
+
     it('keeps the element of an auto-built event', async () => {
       const { find } = await open({
         ...existing,

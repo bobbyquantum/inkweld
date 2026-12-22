@@ -11,6 +11,7 @@ import { type Page } from '@playwright/test';
 import {
   createProjectWithTwoSteps,
   expandTreeFolder,
+  waitForIndexedDBPersisted,
 } from '../common/test-helpers';
 import { expect, test } from './fixtures';
 
@@ -58,9 +59,13 @@ test.describe('Date field picker', () => {
       'C1195 M9 N3'
     );
 
-    // Edits are saved half a second after the last one, with nothing on
-    // screen to say so.
-    await page.waitForTimeout(1000);
+    // Nothing on screen says when an edit is saved.
+    const elementId = page.url().split('/').at(-1);
+    await waitForIndexedDBPersisted(
+      page,
+      `local:worldbuilding:testuser:date-picker-calendar:${elementId}`,
+      ['1195-9-3']
+    );
     await page.getByTestId('element-Theron Blackwood').click();
     await page.getByTestId('element-Elara Nightwhisper').click();
     await page.getByTestId('nav-background').click();

@@ -116,7 +116,7 @@ If your worldbuilding templates have **date** fields (a character's birth date, 
 
 Each ticked date becomes an event titled _Element: Field_ (for example _Elara: Born_), linked to its element and placed on the first track. Drag it to another track or edit it like any other event.
 
-A date only appears in the list if it is written in the timeline's calendar, with every unit filled in (for the Gregorian calendar, year, month and day). Dates in another calendar, or missing a unit, are skipped. If nothing qualifies the dialog says so: add a date field to a template and fill it in on some elements first.
+A date only appears in the list if it is written in the timeline's calendar, with every unit filled in (for the Gregorian calendar, year, month and day). Dates in another calendar, or missing a unit, are skipped. If your project has two calendars that write dates the same way, set the calendar on the date field in its template, so auto-build can tell them apart. If nothing qualifies the dialog says so: add a date field to a template and fill it in on some elements first.
 
 ### Running it again
 

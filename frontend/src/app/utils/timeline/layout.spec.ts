@@ -1,4 +1,4 @@
-import { GREGORIAN_SYSTEM, ISO_YEAR_SYSTEM } from '@models/time-system';
+import { ISO_YEAR_SYSTEM, RELATIVE_YEARS_SYSTEM } from '@models/time-system';
 import {
   createDefaultTimelineConfig,
   type TimelineConfig,
@@ -101,9 +101,21 @@ describe('dragRange', () => {
     expect(
       dragRange('resize-start', range, 50n, ISO_YEAR_SYSTEM, year)
     ).toEqual({ start: 104n, end: 105n });
-    expect(
-      dragRange('resize-end', range, -50n, GREGORIAN_SYSTEM, null)
-    ).toEqual({ start: 100n, end: 101n });
+    expect(dragRange('resize-end', range, -50n, ISO_YEAR_SYSTEM, null)).toEqual(
+      { start: 100n, end: 101n }
+    );
+  });
+
+  it("stops at the calendar's first date", () => {
+    const early = { start: 3n, end: 8n };
+    for (const step of [null, { level: 0, stride: 10 }]) {
+      expect(
+        dragRange('move', early, -50n, RELATIVE_YEARS_SYSTEM, step)
+      ).toEqual({ start: 1n, end: 6n });
+      expect(
+        dragRange('resize-start', early, -50n, RELATIVE_YEARS_SYSTEM, step)
+      ).toEqual({ start: 1n, end: 8n });
+    }
   });
 });
 
@@ -142,6 +154,42 @@ describe('timeline history', () => {
       'C',
       'From someone else',
     ]);
+  });
+
+  it('puts back only what the edit changed about an item', () => {
+    const moved = { ...event('a', 'A'), trackId: 'u', color: 'red' };
+    const edit = diffTimeline(
+      { ...base, events: [event('a', 'A')] },
+      { ...base, events: [moved] }
+    );
+    const track = (id: string) => ({ ...base.tracks[0], id });
+    const renamed = {
+      ...base,
+      tracks: [track('t'), track('u')],
+      events: [{ ...moved, title: 'Renamed' }],
+    };
+    const undone = applyEdit(renamed, edit, 'undo');
+    expect(undone.events).toEqual([event('a', 'Renamed')]);
+    expect(applyEdit(undone, edit, 'redo').events).toEqual(renamed.events);
+  });
+
+  it('never leaves an event without a track', () => {
+    const track = { ...base.tracks[0], id: 't' };
+    const added = { ...track, id: 'added' };
+    const before = { ...base, tracks: [track], events: [] };
+    const addTrack = diffTimeline(before, {
+      ...before,
+      tracks: [track, added],
+    });
+    const used = {
+      ...before,
+      tracks: [track, added],
+      events: [{ ...event('a', 'A'), trackId: 'added' }],
+    };
+    expect(applyEdit(used, addTrack, 'undo').tracks).toEqual([track, added]);
+
+    const removeEvent = diffTimeline(used, { ...used, events: [] });
+    expect(applyEdit(before, removeEvent, 'undo').events[0].trackId).toBe('t');
   });
 
   it('sees no change between equal timelines', () => {

@@ -515,6 +515,10 @@ export class TimelineService {
     candidates: AutoBuildCandidate[]
   ): void {
     for (const field of dateFields) {
+      // The same text can be a date in several calendars, so go by the one
+      // the template sets.
+      const fixed = this.library.findSystem(field.timeSystemId ?? '');
+      if (fixed && fixed.id !== system.id) continue;
       const raw = readNestedValue(data, field.key);
       if (
         raw === null ||

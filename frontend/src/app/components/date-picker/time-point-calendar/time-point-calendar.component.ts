@@ -103,7 +103,8 @@ export class TimePointCalendarComponent {
       !!selected && prefix.every((value, i) => value === selected[i]);
     const ticks = this.eventTicks();
     const cells: CalendarCell[] = [];
-    for (let v = first; v <= last; v++) {
+    const min = this.minValue(prefix);
+    for (let v = first < min ? min : first; v <= last; v++) {
       const value = v.toString();
       const path = [...prefix, value];
       const start = unitStartTick(system, path);
@@ -116,6 +117,17 @@ export class TimePointCalendarComponent {
       });
     }
     return cells;
+  });
+
+  /** The first year. */
+  protected readonly topMin = computed(() => unitMinValue(this.system(), 0));
+
+  /** Whether there are dates before this page. */
+  protected readonly hasPrevious = computed(() => {
+    const { prefix, first } = this.page();
+    return [...prefix, first.toString()].some(
+      (value, level) => BigInt(value) > unitMinValue(this.system(), level)
+    );
   });
 
   /** Fewer columns for names, more for long runs of numbers. */
@@ -190,6 +202,7 @@ export class TimePointCalendarComponent {
 
   /** The previous or next page, carrying into the units above. */
   protected turnPage(delta: 1 | -1): void {
+    if (delta === -1 && !this.hasPrevious()) return;
     const { prefix, first } = this.page();
     if (prefix.length === 0) {
       this.page.set({ prefix, first: first + TOP_PAGE * BigInt(delta) });
@@ -225,7 +238,8 @@ export class TimePointCalendarComponent {
   protected jumpTo(event: Event): void {
     event.preventDefault();
     const raw = (event.target as HTMLInputElement).value.trim();
-    if (INT_RE.test(raw)) this.choose(BigInt(raw).toString());
+    if (!INT_RE.test(raw) || BigInt(raw) < this.minValue([])) return;
+    this.choose(BigInt(raw).toString());
   }
 
   protected onKeydown(event: KeyboardEvent): void {
@@ -250,7 +264,9 @@ export class TimePointCalendarComponent {
 
   private moveActive(index: number): void {
     const count = this.cells().length;
-    if (index < 0) {
+    if (index < 0 && !this.hasPrevious()) {
+      this.activeIndex.set(0);
+    } else if (index < 0) {
       this.turnPage(-1);
       this.activeIndex.set(Math.max(0, this.cells().length + index));
     } else if (index >= count) {

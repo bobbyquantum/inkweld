@@ -728,6 +728,31 @@ describe('TimelineService', () => {
       expect(candidates![0].alreadyOnTimeline).toBe(false);
     });
 
+    it('skips dates written in another calendar', async () => {
+      const charEl = makeWorldbuildingElement('char-1', 'Alice', 'schema-char');
+      mockElements.set([makeTimelineElement(), charEl]);
+      service.loadConfig('timeline-1');
+      service.setTimeSystem(GREGORIAN_SYSTEM.id);
+      const inCalendar = (timeSystemId: string): ElementTypeSchema => {
+        const [tab] = schemaWithDateField.tabs;
+        const fields = tab.fields.map(field => ({ ...field, timeSystemId }));
+        return { ...schemaWithDateField, tabs: [{ ...tab, fields }] };
+      };
+      mockWorldbuilding.getWorldbuildingData.mockResolvedValue({
+        birthDate: '1999-3-15',
+      });
+      const count = async (timeSystemId: string) => {
+        mockWorldbuilding.getSchemaForElement.mockResolvedValue(
+          inCalendar(timeSystemId)
+        );
+        const found = await service.scanAutoBuildCandidates('user', 'slug');
+        return found?.length;
+      };
+      expect(await count(RELATIVE_YEARS_SYSTEM.id)).toBe(0);
+      expect(await count(GREGORIAN_SYSTEM.id)).toBe(1);
+      expect(await count('not-installed')).toBe(1);
+    });
+
     it('skips elements with no date fields', async () => {
       const timelineEl = makeTimelineElement();
       const placeEl = makeWorldbuildingElement(

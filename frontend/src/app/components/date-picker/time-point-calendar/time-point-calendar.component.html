@@ -2,6 +2,7 @@
   <button
     mat-icon-button
     type="button"
+    [disabled]="!hasPrevious()"
     (click)="turnPage(-1)"
     [attr.aria-label]="'datePicker.previous' | transloco"
     data-testid="date-calendar-previous">
@@ -25,6 +26,7 @@
         class="jump"
         type="number"
         step="1"
+        [min]="topMin()"
         [placeholder]="'datePicker.goTo' | transloco: { unit: unitLabel() }"
         [attr.aria-label]="'datePicker.goTo' | transloco: { unit: unitLabel() }"
         (keydown.enter)="jumpTo($event)"

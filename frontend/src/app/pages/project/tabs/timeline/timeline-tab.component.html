@@ -594,6 +594,7 @@
             [style.--card-bottom]="
               at.bottom === null ? 'auto' : at.bottom + 'px'
             "
+            [style.--card-edge]="(at.top ?? at.bottom) + 'px'"
             (edit)="onEdit(item)"
             (duplicate)="onDuplicateEvent(item.id)"
             (remove)="onRemove(item)"

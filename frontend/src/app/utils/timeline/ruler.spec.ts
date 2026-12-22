@@ -2,6 +2,7 @@ import {
   FANTASY_LUNAR_SYSTEM,
   GREGORIAN_SYSTEM,
   ISO_YEAR_SYSTEM,
+  RELATIVE_YEARS_SYSTEM,
   STARDATE_SYSTEM,
   timePointToAbsolute,
   type TimeSystem,
@@ -100,9 +101,43 @@ describe('timeline ruler', () => {
     expect(november?.tick).toBe(unitStartTick(IRREGULAR, ['5', '11']));
   });
 
-  it('works before the epoch', () => {
-    const ruler = rulerFor(-100n, 100n, ISO_YEAR_SYSTEM);
-    expect(ruler.marks.map(m => m.label)).toContain('-20');
+  it("starts at the calendar's first date", () => {
+    const ruler = rulerFor(-100n, 100n, RELATIVE_YEARS_SYSTEM);
+    expect(ruler.marks[0].label).toBe('20');
+    expect([...ruler.marks, ...ruler.minor].every(m => m.tick >= 1n)).toBe(
+      true
+    );
+    const step = { level: 0, stride: 10 };
+    expect(floorToStep(-40n, RELATIVE_YEARS_SYSTEM, step)).toBe(1n);
+    expect(floorToStep(7n, RELATIVE_YEARS_SYSTEM, step)).toBe(1n);
+    expect(roundToStep(7n, RELATIVE_YEARS_SYSTEM, step)).toBe(10n);
+  });
+
+  it('copes with a unit that holds a billion others', () => {
+    const huge: TimeSystem = {
+      ...FANTASY_LUNAR_SYSTEM,
+      id: 'huge',
+      unitLabels: ['Age', 'Beat'],
+      subdivisions: [1_000_000_000],
+      unitAliases: undefined,
+      unitAllowZero: undefined,
+      unitInputMode: undefined,
+      unitSubdivisionOverrides: undefined,
+      format: '{u0}-{u1}',
+    };
+    const start = unitStartTick(huge, ['5', '700000000']);
+    const near = rulerFor(start, start + 20n, huge);
+    expect(near.marks.length).toBeGreaterThan(3);
+    expect(near.marks.length + near.minor.length).toBeLessThan(40);
+    expect(floorToStep(start + 7n, huge, { level: 1, stride: 5 })).toBe(
+      start + 5n
+    );
+    const far = rulerFor(
+      unitStartTick(huge, ['1']),
+      unitStartTick(huge, ['11']),
+      huge
+    );
+    expect(far.marks.map(m => m.label)).toContain('5');
   });
 
   it('returns nothing without a width', () => {

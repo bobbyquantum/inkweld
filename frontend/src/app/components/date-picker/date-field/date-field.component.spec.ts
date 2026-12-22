@@ -124,6 +124,22 @@ describe('DateFieldComponent', () => {
     expect(hint()).toBe('Y1990 M5 D12');
   });
 
+  it('keeps to the calendar a date was picked from', async () => {
+    systems.set([GREGORIAN_SYSTEM, twin]);
+    timelines.set([{ systemId: 'twin' }]);
+    await show('1990-5-12');
+    await pick('date-calendar-value-20');
+    timelines.set([{ systemId: 'gregorian' }]);
+    await fixture.whenStable();
+    expect(hint()).toBe('Y1990 M5 D20');
+  });
+
+  it('reads a number that was imported as the date', async () => {
+    systems.set([{ ...moon, unitLabels: ['Cycle'], subdivisions: [] }]);
+    await show(1198 as unknown as string);
+    expect(hint()).toContain('C1198');
+  });
+
   it('uses the calendar the template sets', async () => {
     systems.set([GREGORIAN_SYSTEM, twin]);
     host.field.update(field => ({ ...field, timeSystemId: 'twin' }));
