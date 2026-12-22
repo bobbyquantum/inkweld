@@ -515,7 +515,12 @@ test.describe('Offline to Server Migration', () => {
             .locator('[data-testid="user-menu-button"]')
             .waitFor({ state: 'visible' })
             .catch(() => {});
-          return projectAButton.isVisible({ timeout: 5000 }).catch(() => false);
+          // `isVisible` answers at once, so give each load time to show the
+          // list before reloading again.
+          return projectAButton
+            .waitFor({ state: 'visible', timeout: 5000 })
+            .then(() => true)
+            .catch(() => false);
         },
         { timeout: 30_000, intervals: [0] }
       )
