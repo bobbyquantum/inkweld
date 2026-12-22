@@ -96,5 +96,8 @@ describe('RenameDialogComponent', () => {
     );
     expect(confirmBtn).toBeTruthy();
     expect(confirmBtn?.disabled).toBe(true);
+    expect(
+      compiled.querySelector('[data-testid="rename-error"]')?.textContent
+    ).toContain('required');
   });
 });

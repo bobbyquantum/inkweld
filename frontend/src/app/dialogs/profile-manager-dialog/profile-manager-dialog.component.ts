@@ -432,9 +432,18 @@ export class ProfileManagerDialogComponent {
     if (profile.type === 'server' && !this.hasAuthForProfile(profile)) {
       // Will need to login after switch
       const confirmed = await this.confirmAction(
-        'Login Required',
-        `You'll need to log in to ${profile.displayName ?? 'this server'} after switching.`,
-        'Switch & Login'
+        this.transloco.translate('dialogs.profileManager.loginRequiredTitle'),
+        this.transloco.translate(
+          'dialogs.profileManager.loginRequiredMessage',
+          {
+            server:
+              profile.displayName ??
+              this.transloco.translate<string>(
+                'dialogs.profileManager.thisServer'
+              ),
+          }
+        ),
+        this.transloco.translate('dialogs.profileManager.switchAndLogin')
       );
       if (!confirmed) return;
     }
@@ -1493,7 +1502,7 @@ export class ProfileManagerDialogComponent {
           this.recordMigrationHistory(selectedSlugs.length);
         } else {
           this.syncError.set(
-            'Some projects failed to sync. They will be synced automatically later.'
+            this.transloco.translate('dialogs.profileManager.someSyncFailed')
           );
         }
       } catch (syncErr) {
@@ -1501,14 +1510,20 @@ export class ProfileManagerDialogComponent {
         this.syncError.set(
           syncErr instanceof Error
             ? syncErr.message
-            : 'Sync failed. Projects will sync automatically when online.'
+            : this.transloco.translate('dialogs.profileManager.someSyncFailed')
         );
       } finally {
         this.isSyncing.set(false);
       }
     } else if (state.status === MigrationStatus.Failed) {
       this.authError.set(
-        `Migration completed with errors. ${state.completedProjects} succeeded, ${state.failedProjects} failed.`
+        this.transloco.translate(
+          'dialogs.profileManager.migrationErrorMessage',
+          {
+            success: state.completedProjects,
+            failed: state.failedProjects,
+          }
+        )
       );
     }
   }
@@ -1623,8 +1638,10 @@ export class ProfileManagerDialogComponent {
       // Show warning if there are conflicts
       if (conflicts.size > 0) {
         this.snackBar.open(
-          `${conflicts.size} project(s) have slug conflicts. Please rename them before migrating.`,
-          'Close',
+          this.transloco.translate('dialogs.profileManager.slugConflicts', {
+            count: conflicts.size,
+          }),
+          this.transloco.translate('close'),
           { duration: 5000 }
         );
       }

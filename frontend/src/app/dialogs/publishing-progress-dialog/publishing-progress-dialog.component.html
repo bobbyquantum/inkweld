@@ -3,7 +3,9 @@
     <mat-icon [class]="'phase-icon phase-' + progress.phase">
       {{ getPhaseIcon(progress.phase) }}
     </mat-icon>
-    <span data-testid="phase-name">{{ getPhaseName(progress.phase) }}</span>
+    <span data-testid="phase-name">{{
+      phaseKey(progress.phase) | transloco
+    }}</span>
   } @else {
     <mat-icon class="phase-icon">hourglass_empty</mat-icon>
     <span>{{ 'publish.progress.publishing' | transloco }}</span>
@@ -90,7 +92,7 @@
   @if (progress$ | async; as progress) {
     @if (isFinalPhase(progress.phase)) {
       <button
-        mat-button
+        mat-flat-button
         color="primary"
         (click)="onClose()"
         data-testid="close-button">

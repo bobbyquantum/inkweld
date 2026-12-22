@@ -1,4 +1,4 @@
-<h2 mat-dialog-title>{{ 'dialogs.snapshots.title' | transloco }}</h2>
+<h2 mat-dialog-title>{{ 'dialogs.templateSnapshots.title' | transloco }}</h2>
 
 <mat-dialog-content class="snapshots-content">
   @if (loading()) {
@@ -57,7 +57,7 @@
     type="button"
     (click)="close()"
     data-testid="snapshots-close">
-    {{ 'cancel' | transloco }}
+    {{ 'close' | transloco }}
   </button>
   <button
     mat-flat-button

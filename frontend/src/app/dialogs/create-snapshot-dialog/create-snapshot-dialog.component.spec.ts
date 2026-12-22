@@ -120,7 +120,8 @@ describe('CreateSnapshotDialogComponent', () => {
       });
     });
 
-    it('should generate ISO date-time name when name is left blank', () => {
+    it('should use the date and time as the name when name is left blank', () => {
+      vi.useFakeTimers({ now: new Date('2026-03-05T10:20:00') });
       component.form.name().value.set('');
       component.form.description().value.set('Test');
 
@@ -128,8 +129,14 @@ describe('CreateSnapshotDialogComponent', () => {
 
       expect(dialogRefMock.close).toHaveBeenCalled();
       const result = dialogRefMock.close.mock.calls[0][0] as { name: string };
-      // Verify the name is an ISO date-time string (starts with date format)
-      expect(result.name).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+      // Written for a reader, not a raw ISO time
+      expect(result.name).toBe(
+        new Date('2026-03-05T10:20:00').toLocaleString(undefined, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        })
+      );
+      vi.useRealTimers();
     });
   });
 

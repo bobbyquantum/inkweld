@@ -133,52 +133,58 @@ describe('PublishingProgressDialogComponent', () => {
     });
   });
 
-  describe('getPhaseName', () => {
+  describe('phaseKey', () => {
     it('should return correct name for IDLE', () => {
-      expect(component.getPhaseName(PublishingPhase.IDLE)).toBe('Preparing');
+      expect(component.phaseKey(PublishingPhase.IDLE)).toBe(
+        'publish.progress.phases.preparing'
+      );
     });
 
     it('should return correct name for INITIALIZING', () => {
-      expect(component.getPhaseName(PublishingPhase.INITIALIZING)).toBe(
-        'Initializing'
+      expect(component.phaseKey(PublishingPhase.INITIALIZING)).toBe(
+        'publish.progress.phases.initializing'
       );
     });
 
     it('should return correct name for SYNCING', () => {
-      expect(component.getPhaseName(PublishingPhase.SYNCING)).toBe(
-        'Syncing Documents'
+      expect(component.phaseKey(PublishingPhase.SYNCING)).toBe(
+        'publish.progress.phases.syncingDocuments'
       );
     });
 
     it('should return correct name for GENERATING', () => {
-      expect(component.getPhaseName(PublishingPhase.GENERATING)).toBe(
-        'Generating Output'
+      expect(component.phaseKey(PublishingPhase.GENERATING)).toBe(
+        'publish.progress.phases.generatingOutput'
       );
     });
 
     it('should return correct name for FINALIZING', () => {
-      expect(component.getPhaseName(PublishingPhase.FINALIZING)).toBe(
-        'Finalizing'
+      expect(component.phaseKey(PublishingPhase.FINALIZING)).toBe(
+        'publish.progress.phases.finalizing'
       );
     });
 
     it('should return correct name for COMPLETE', () => {
-      expect(component.getPhaseName(PublishingPhase.COMPLETE)).toBe('Complete');
+      expect(component.phaseKey(PublishingPhase.COMPLETE)).toBe(
+        'publish.progress.phases.complete'
+      );
     });
 
     it('should return correct name for ERROR', () => {
-      expect(component.getPhaseName(PublishingPhase.ERROR)).toBe('Error');
+      expect(component.phaseKey(PublishingPhase.ERROR)).toBe(
+        'publish.progress.phases.error'
+      );
     });
 
     it('should return correct name for CANCELLED', () => {
-      expect(component.getPhaseName(PublishingPhase.CANCELLED)).toBe(
-        'Cancelled'
+      expect(component.phaseKey(PublishingPhase.CANCELLED)).toBe(
+        'publish.progress.phases.cancelled'
       );
     });
 
     it('should return default name for unknown phase', () => {
-      expect(component.getPhaseName('unknown' as PublishingPhase)).toBe(
-        'Processing'
+      expect(component.phaseKey('unknown' as PublishingPhase)).toBe(
+        'publish.progress.phases.processing'
       );
     });
   });

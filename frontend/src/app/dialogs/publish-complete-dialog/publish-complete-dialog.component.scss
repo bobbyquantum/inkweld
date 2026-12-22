@@ -142,8 +142,8 @@ mat-dialog-actions {
   margin: 16px 0 0;
   padding: 12px;
   border-radius: 8px;
-  background: var(--mat-sys-error-container);
-  color: var(--mat-sys-on-error-container);
+  background: var(--sys-error-container);
+  color: var(--sys-on-error-container);
 
   mat-icon {
     flex: 0 0 auto;
@@ -151,21 +151,25 @@ mat-dialog-actions {
 }
 
 .warning-icon {
-  color: var(--mat-sys-error);
+  color: var(--sys-error);
 }
 
 .upload-failed {
   margin: 16px 0 0;
   padding: 12px;
   border-radius: 8px;
-  background: var(--mat-sys-error-container);
-  color: var(--mat-sys-on-error-container);
+  background: var(--sys-error-container);
+  color: var(--sys-on-error-container);
 
   p {
     display: flex;
     align-items: flex-start;
     gap: 8px;
     margin: 0 0 12px;
+  }
+
+  mat-icon {
+    flex: 0 0 auto;
   }
 }
 

@@ -86,6 +86,7 @@ export class CanvasSetupDialogComponent {
 
   protected readonly isCreate = this.data.mode === 'create';
   protected readonly presets = FRAME_PRESETS;
+  protected readonly minSize = MIN_FRAME_SIZE;
 
   private readonly initialPage: CanvasPageSettings =
     this.data.page ?? defaultPageSettings(this.themeService.isDarkMode());
@@ -95,6 +96,9 @@ export class CanvasSetupDialogComponent {
   protected readonly size = signal<CanvasSizeChoice>(this.data.size ?? 'none');
   protected readonly customWidth = signal('1000');
   protected readonly customHeight = signal('1000');
+
+  protected readonly isLightPage = computed(() => this.isPage(LIGHT_PAGE));
+  protected readonly isDarkPage = computed(() => this.isPage(DARK_PAGE));
 
   /** Whether the current ink would be hard to see on the current page. */
   protected readonly lowContrast = computed(
@@ -130,6 +134,12 @@ export class CanvasSetupDialogComponent {
     const page = dark ? DARK_PAGE : LIGHT_PAGE;
     this.background.set(page.background);
     this.inkColor.set(page.inkColor);
+  }
+
+  private isPage(page: CanvasPageSettings): boolean {
+    return (
+      this.background() === page.background && this.inkColor() === page.inkColor
+    );
   }
 
   protected onBackgroundChange(color: string): void {

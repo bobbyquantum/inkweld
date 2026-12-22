@@ -202,6 +202,9 @@
         (change)="onSourceMaxCountChange($any($event.target))"
         data-testid="source-max-count-input"
         [placeholder]="'relationships.editDialog.unlimited' | transloco" />
+      <mat-hint>{{
+        'relationships.editDialog.maxRelationshipsHint' | transloco
+      }}</mat-hint>
     </mat-form-field>
   </div>
 
@@ -257,6 +260,9 @@
         (change)="onTargetMaxCountChange($any($event.target))"
         data-testid="target-max-count-input"
         [placeholder]="'relationships.editDialog.unlimited' | transloco" />
+      <mat-hint>{{
+        'relationships.editDialog.maxRelationshipsHint' | transloco
+      }}</mat-hint>
     </mat-form-field>
   </div>
 </mat-dialog-content>

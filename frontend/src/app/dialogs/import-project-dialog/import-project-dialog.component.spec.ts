@@ -248,7 +248,9 @@ describe('ImportProjectDialogComponent', () => {
       component.onFileSelected(event);
 
       await vi.waitFor(() => {
-        expect(component.parseError()).toBe('Invalid archive');
+        expect(component.parseError()).toContain(
+          "isn't an Inkweld project archive"
+        );
       });
     });
   });

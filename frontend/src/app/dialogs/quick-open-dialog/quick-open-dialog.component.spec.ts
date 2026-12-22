@@ -283,6 +283,33 @@ describe('QuickOpenDialogComponent', () => {
     });
   });
 
+  it('should not call files recent that were never opened', () => {
+    const headings = () =>
+      [
+        ...(fixture.nativeElement as HTMLElement).querySelectorAll(
+          '.results-header'
+        ),
+      ].map(el => el.textContent?.trim());
+    const [recent, other] = mockSearchResults;
+
+    mockQuickOpenService.search.mockReturnValue([
+      { ...recent, isRecent: true },
+      { ...other, isRecent: false },
+    ]);
+    component.onSearchChange('x');
+    component.onSearchChange('');
+    fixture.detectChanges();
+    expect(headings()).toEqual(['Recent Files', 'Other Files']);
+
+    mockQuickOpenService.search.mockReturnValue([
+      { ...recent, isRecent: false },
+    ]);
+    component.onSearchChange('x');
+    component.onSearchChange('');
+    fixture.detectChanges();
+    expect(headings()).toEqual(['Files']);
+  });
+
   describe('showingRecent', () => {
     it('should return true when query is empty', () => {
       component.onSearchChange('');

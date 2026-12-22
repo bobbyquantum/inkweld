@@ -150,6 +150,21 @@ export class QuickOpenDialogComponent implements AfterViewInit {
   });
 
   /**
+   * Heading above a row while no search is typed: the recent files come
+   * first, then files that fill up the list without having been opened.
+   */
+  sectionTitle(index: number): string | null {
+    if (!this.showingRecent()) return null;
+    const results = this.results();
+    const isRecent = results[index].isRecent;
+    if (index > 0 && results[index - 1].isRecent === isRecent) return null;
+    if (isRecent) return 'dialogs.quickOpen.recentFiles';
+    return index > 0
+      ? 'dialogs.quickOpen.otherFiles'
+      : 'dialogs.quickOpen.filesList';
+  }
+
+  /**
    * Listbox value: the selected option's index, so it gets aria-selected.
    * Empty when there are no options (the listbox rejects unknown values).
    */

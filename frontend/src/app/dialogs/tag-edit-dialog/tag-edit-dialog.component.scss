@@ -19,6 +19,7 @@
 
 .preview-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   padding: 12px;
@@ -29,7 +30,7 @@
 .tag-preview {
   display: flex;
   justify-content: center;
-  flex-shrink: 0;
+  max-width: min(180px, 100%);
 }
 
 .preview-chip {
@@ -39,12 +40,21 @@
   padding: 6px 12px;
   border-radius: 16px;
   font-weight: 500;
+  max-width: 100%;
+  box-sizing: border-box;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .chip-icon {
   font-size: 18px;
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
 }
 
 .section-label {
@@ -55,7 +65,7 @@
 
 .icon-grid {
   display: grid;
-  grid-template-columns: repeat(10, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
   gap: 4px;
 }
 
@@ -92,9 +102,9 @@
 
 .color-grid {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  grid-template-columns: repeat(auto-fill, 24px);
   gap: 4px;
-  flex: 1;
+  flex: 0 1 220px; // eight colours a row
 }
 
 .color-button {
@@ -111,6 +121,11 @@
 
   &:hover {
     transform: scale(1.15);
+  }
+
+  &:focus-visible {
+    outline: 2px dashed var(--sys-primary);
+    outline-offset: 2px;
   }
 
   &.selected {

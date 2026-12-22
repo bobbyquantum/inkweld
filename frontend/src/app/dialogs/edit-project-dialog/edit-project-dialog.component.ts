@@ -316,7 +316,7 @@ export class EditProjectDialogComponent implements OnInit {
       username: this.project.username,
       slug: this.project.slug,
       filterType: 'image',
-      title: 'Select Cover Image',
+      title: this.transloco.translate('dialogs.editProject.selectCover'),
     });
 
     if (result?.blob) {

@@ -31,6 +31,8 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
   type ArchiveManifest,
   type ArchiveProject,
+  ProjectArchiveError,
+  ProjectArchiveErrorType,
 } from '../../models/project-archive';
 import { ProjectImportService } from '../../services/project/project-import.service';
 
@@ -63,6 +65,19 @@ interface ImportProjectFormValue {
 }
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** Why a file could not be read, in words for someone who picked the wrong one. */
+function parseErrorKey(error: unknown): string {
+  const type = error instanceof ProjectArchiveError ? error.type : null;
+  switch (type) {
+    case ProjectArchiveErrorType.UnsupportedVersion:
+      return 'dialogs.importProject.newerVersion';
+    case ProjectArchiveErrorType.VersionMismatch:
+      return 'dialogs.importProject.unsupportedVersion';
+    default:
+      return 'dialogs.importProject.notAnArchive';
+  }
+}
 
 @Component({
   selector: 'app-import-project-dialog',
@@ -227,11 +242,7 @@ export class ImportProjectDialogComponent {
         this.validateSlugAvailability(suggestedSlug);
       }
     } catch (error) {
-      this.parseError.set(
-        error instanceof Error
-          ? error.message
-          : this.transloco.translate('dialogs.importProject.parseFailed')
-      );
+      this.parseError.set(this.transloco.translate(parseErrorKey(error)));
     } finally {
       this.isParsing.set(false);
     }
@@ -282,7 +293,7 @@ export class ImportProjectDialogComponent {
       this.importError.set(
         error instanceof Error
           ? error.message
-          : this.transloco.translate('dialogs.importProject.importFailed')
+          : this.transloco.translate('dialogs.importProject.nothingImported')
       );
       this.step.set('complete');
     }

@@ -188,28 +188,28 @@ export class PublishingProgressDialogComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Get human-readable phase name
+   * Translation key of a phase's name
    */
-  getPhaseName(phase: PublishingPhase): string {
+  phaseKey(phase: PublishingPhase): string {
     switch (phase) {
       case PublishingPhase.IDLE:
-        return 'Preparing';
+        return 'publish.progress.phases.preparing';
       case PublishingPhase.INITIALIZING:
-        return 'Initializing';
+        return 'publish.progress.phases.initializing';
       case PublishingPhase.SYNCING:
-        return 'Syncing Documents';
+        return 'publish.progress.phases.syncingDocuments';
       case PublishingPhase.GENERATING:
-        return 'Generating Output';
+        return 'publish.progress.phases.generatingOutput';
       case PublishingPhase.FINALIZING:
-        return 'Finalizing';
+        return 'publish.progress.phases.finalizing';
       case PublishingPhase.COMPLETE:
-        return 'Complete';
+        return 'publish.progress.phases.complete';
       case PublishingPhase.ERROR:
-        return 'Error';
+        return 'publish.progress.phases.error';
       case PublishingPhase.CANCELLED:
-        return 'Cancelled';
+        return 'publish.progress.phases.cancelled';
       default:
-        return 'Processing';
+        return 'publish.progress.phases.processing';
     }
   }
 
