@@ -221,6 +221,7 @@ const CANVAS_TAB_ICON = 'dashboard';
   styleUrls: [
     './worldbuilding-editor.component.scss',
     './worldbuilding-editor-field-grid.scss',
+    './worldbuilding-editor-content-tabs.scss',
   ],
 })
 export class WorldbuildingEditorComponent implements OnDestroy {

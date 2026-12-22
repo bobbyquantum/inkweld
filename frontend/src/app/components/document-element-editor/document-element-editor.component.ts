@@ -152,6 +152,7 @@ import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-over
     './document-element-editor-tables.scss',
     './document-element-editor-conversation.scss',
     './document-element-editor-read-only.scss',
+    './document-element-editor-embedded.scss',
   ],
 })
 export class DocumentElementEditorComponent

@@ -1,0 +1,38 @@
+// A prose or canvas tab: its editor fills the area and scrolls by itself.
+.content-tab-section {
+  min-height: 0;
+  background-color: var(--sys-surface);
+}
+
+// The same on narrow screens, where it opens among the other panels.
+.content-tab-inline {
+  height: 70dvh;
+  min-height: 320px;
+  background-color: var(--sys-surface);
+}
+
+.content-tab-section,
+.content-tab-inline {
+  app-document-element-editor,
+  app-canvas-tab {
+    height: 100%;
+    min-height: 0;
+  }
+}
+
+.content-tab-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 160px;
+  padding: 24px;
+  text-align: center;
+  color: var(--sys-on-surface-variant);
+
+  p {
+    margin: 0;
+    max-width: 48ch;
+  }
+}
