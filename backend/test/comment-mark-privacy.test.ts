@@ -94,6 +94,13 @@ function markOf(doc: Y.Doc, commentId: string) {
   return findCommentAnchors(doc.getXmlFragment('prosemirror')).get(commentId);
 }
 
+/** The text of the document's first paragraph, without its marks. */
+function plainText(doc: Y.Doc): string {
+  const paragraph = doc.getXmlFragment('prosemirror').get(0) as Y.XmlElement;
+  const delta = (paragraph.get(0) as Y.XmlText).toDelta() as { insert: string }[];
+  return delta.map((op) => op.insert).join('');
+}
+
 describe('clearCommentMarkText', () => {
   it('removes the author and preview from the document and what it syncs', () => {
     const doc = new Y.Doc();
@@ -123,19 +130,11 @@ describe('clearCommentMarkText', () => {
     (paragraph.get(0) as Y.XmlText).delete(0, 'Commented'.length);
 
     for (const doc of [updated, deleted]) {
-      const before = doc
-        .getXmlFragment('prosemirror')
-        .toJSON()
-        .replaceAll(/<[^>]*>/g, '');
+      const before = plainText(doc);
       expect(holds(Y.encodeStateAsUpdate(doc), PREVIEW)).toBe(true);
       expect(clearCommentMarkText(doc)).toBe(true);
       expect(holds(Y.encodeStateAsUpdate(doc), PREVIEW)).toBe(false);
-      expect(
-        doc
-          .getXmlFragment('prosemirror')
-          .toJSON()
-          .replaceAll(/<[^>]*>/g, '')
-      ).toBe(before);
+      expect(plainText(doc)).toBe(before);
     }
     expect(markOf(updated, THREAD_ID)?.attrs.resolved).toBe(true);
   });
