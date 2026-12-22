@@ -16,14 +16,17 @@ server, not the service: a stubbed service goes stale when its API grows.
     `public/assets/project-templates/<template>/elements.json`. Use the
     smallest template that shows the component; `ttrpg-demo` is large.
   - `mode: 'server'` signs in as `STORY_USER` on a mocked server. `api` maps
-    `'GET /api/v1/…'` to a JSON answer, a function of the request, `apiError(…)`
+    `'GET /api/v1/…'` (or `/oauth/…`) to a JSON answer, a function of the request, `apiError(…)`
     or `API_PENDING` (to hold a loading state). Unmatched requests get a 404
     and a `[story] No mock for …` console warning. `user` and `features` change
-    the account and the server's feature flags.
+    the account and the server's feature flags. Preferences a story stores in
+    the browser are forgotten when it closes.
+  - `aiAllowed` sets the user's "Allow AI" choice, off by default as in the app.
   - `readOnly`, `route` (params, query, data) and `setup` (runs in an injection
     context just before the render) cover the rest.
-- `dialogStory(Component, config)` (`story-dialog.ts`) opens a dialog in a real
-  Material dialog. Pass the same size and `data` as the code that opens it.
+- `dialogStory(Component, config, app)` (`story-dialog.ts`) opens a dialog in a
+  real Material dialog. Pass the same size and `data` as the code that opens
+  it; `app` takes the `storyApp` options.
 - `projectTab()` gives a project tab the full frame.
 - Links lead to a blank page; the frame's address never changes.
 
@@ -39,7 +42,7 @@ server, not the service: a stubbed service goes stale when its API grows.
   belongs in the unit spec; don't repeat it here.
 - Overlays (menus, dialogs, tooltips) render outside the story's root: query
   them with `screen`, not `canvas`.
-- No fixed waits: use `findBy…` or `waitFor`.
+- No fixed waits: use `findBy…` or `waitFor`, which allow 10 s.
 - `tags: ['autodocs']` is for small components without `storyApp` projects or
   overlays; a docs page renders all of a component's stories at once.
 - New dependencies are found by scanning the stories
