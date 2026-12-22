@@ -14,6 +14,7 @@ import {
   SharePermission,
 } from '../../models/published-file';
 import { SetupService } from '../../services/core/setup.service';
+import { ProjectStateService } from '../../services/project/project-state.service';
 import { PublishedFilesService } from '../../services/publish/published-files.service';
 import {
   PublishCompleteDialogComponent,
@@ -30,7 +31,10 @@ describe('PublishCompleteDialogComponent', () => {
     lastUploadRefusedForQuota: ReturnType<typeof signal<boolean>>;
     lastUploadError: ReturnType<typeof signal<string | null>>;
     retryUpload: Mock;
+    getFileBlob: Mock;
+    isDeviceOnly: Mock;
   };
+  let isOwner: ReturnType<typeof signal<boolean>>;
   let mockSetupService: { getMode: Mock };
 
   const mockFile: PublishedFile = {
@@ -58,6 +62,20 @@ describe('PublishCompleteDialogComponent', () => {
     blob: new Blob(['test content'], { type: 'application/epub+zip' }),
   };
 
+  function configure(data: PublishCompleteDialogData): void {
+    TestBed.configureTestingModule({
+      imports: [translocoTestProvider()],
+      providers: [
+        { provide: MatDialogRef, useValue: mockDialogRef },
+        { provide: MAT_DIALOG_DATA, useValue: data },
+        { provide: MatSnackBar, useValue: mockSnackBar },
+        { provide: PublishedFilesService, useValue: mockPublishedFilesService },
+        { provide: SetupService, useValue: mockSetupService },
+        { provide: ProjectStateService, useValue: { isOwner } },
+      ],
+    });
+  }
+
   beforeEach(() => {
     mockDialogRef = { close: vi.fn() };
     mockSnackBar = { open: vi.fn() };
@@ -67,21 +85,15 @@ describe('PublishCompleteDialogComponent', () => {
       lastUploadRefusedForQuota: signal(false),
       lastUploadError: signal<string | null>(null),
       retryUpload: vi.fn(),
+      getFileBlob: vi.fn().mockResolvedValue(null),
+      isDeviceOnly: vi.fn().mockReturnValue(false),
     };
+    isOwner = signal(true);
     mockSetupService = {
       getMode: vi.fn().mockReturnValue('server'),
     };
 
-    TestBed.configureTestingModule({
-      imports: [translocoTestProvider()],
-      providers: [
-        { provide: MatDialogRef, useValue: mockDialogRef },
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData },
-        { provide: MatSnackBar, useValue: mockSnackBar },
-        { provide: PublishedFilesService, useValue: mockPublishedFilesService },
-        { provide: SetupService, useValue: mockSetupService },
-      ],
-    });
+    configure(mockDialogData);
 
     component = TestBed.runInInjectionContext(
       () => new PublishCompleteDialogComponent()
@@ -125,6 +137,66 @@ describe('PublishCompleteDialogComponent', () => {
 
       expect(component.file()).toBe(mockFile);
       expect(component.retrying()).toBe(false);
+    });
+  });
+
+  describe('what the dialog shows', () => {
+    const render = (data: Partial<PublishCompleteDialogData>) => {
+      TestBed.resetTestingModule();
+      configure({ ...mockDialogData, ...data });
+      const fixture = TestBed.createComponent(PublishCompleteDialogComponent);
+      fixture.detectChanges();
+      return {
+        root: fixture.nativeElement as HTMLElement,
+        component: fixture.componentInstance,
+      };
+    };
+    const find = (root: HTMLElement, id: string) =>
+      root.querySelector(`[data-testid="${id}"]`);
+
+    it('lists what was left out of the output', () => {
+      const { root } = render({ warnings: ['“Glossary” has no text'] });
+      expect(find(root, 'publish-warnings')?.textContent).toContain(
+        '“Glossary” has no text'
+      );
+    });
+
+    it('tells a collaborator the file stays on this device', () => {
+      isOwner.set(false);
+      mockPublishedFilesService.isDeviceOnly.mockReturnValue(true);
+      const { root } = render({});
+      expect(find(root, 'publish-owner-only')).toBeTruthy();
+      expect(find(root, 'publish-retry-upload')).toBeNull();
+      expect(root.querySelector('mat-select')).toBeNull();
+    });
+
+    it('does not blame an earlier version for the last failed upload', () => {
+      mockPublishedFilesService.lastUploadError.set('400 Bad Request');
+      mockPublishedFilesService.isDeviceOnly.mockReturnValue(true);
+      const { root } = render({ existing: true });
+      const notice = find(root, 'publish-upload-failed');
+      expect(notice?.textContent).not.toContain('400');
+      expect(notice).toBeTruthy();
+    });
+
+    it('reads an earlier version from storage to download it', async () => {
+      const { component: dialog } = render({
+        existing: true,
+        blob: undefined,
+      });
+      await dialog.download();
+      expect(mockPublishedFilesService.getFileBlob).toHaveBeenCalledWith(
+        'testuser/my-novel',
+        'file-123'
+      );
+    });
+
+    it('keeps a way to finish once the file is shared', () => {
+      const { root } = render({
+        file: { ...mockFile, sharePermission: SharePermission.Link },
+      });
+      expect(find(root, 'close-button')).toBeTruthy();
+      expect(find(root, 'copy-link-button')).toBeTruthy();
     });
   });
 
@@ -202,7 +274,7 @@ describe('PublishCompleteDialogComponent', () => {
   });
 
   describe('Download', () => {
-    it('should trigger file download', () => {
+    it('should trigger file download', async () => {
       // Mock document methods
       const createElementSpy = vi.spyOn(document, 'createElement');
       const appendChildSpy = vi
@@ -222,7 +294,7 @@ describe('PublishCompleteDialogComponent', () => {
       } as unknown as HTMLAnchorElement;
       createElementSpy.mockReturnValue(mockAnchor);
 
-      component.download();
+      await component.download();
 
       expect(mockAnchor.href).toBe('blob:test');
       expect(mockAnchor.download).toBe('My Novel.epub');
@@ -395,7 +467,6 @@ describe('PublishCompleteDialogComponent', () => {
         o => o.value === SharePermission.Collaborators
       );
       expect(collaboratorsOption?.disabled).toBe(true);
-      expect(collaboratorsOption?.tooltip).toBe('Coming soon');
     });
   });
 });

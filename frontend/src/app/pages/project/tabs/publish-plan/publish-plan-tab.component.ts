@@ -11,12 +11,14 @@ import {
   Component,
   computed,
   effect,
+  ElementRef,
   inject,
   type OnDestroy,
   type OnInit,
   signal,
   untracked,
 } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDialog } from '@angular/material/dialog';
@@ -30,7 +32,7 @@ import { MatMenuModule } from '@angular/material/menu';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ProjectCoverComponent } from '@components/project-cover/project-cover.component';
 import { PublishPreviewComponent } from '@components/publish-preview/publish-preview.component';
 import { PublishStyleEditorComponent } from '@components/publish-style-editor/publish-style-editor.component';
@@ -43,10 +45,12 @@ import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.direct
 import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
+  type BackmatterItem,
   BackmatterType,
   ChapterHeadingStyle,
   ChapterNumbering,
   type ElementItem,
+  type FrontmatterItem,
   FrontmatterType,
   PublishFormat,
   type PublishPlan,
@@ -61,6 +65,11 @@ import {
 import { type PublishedFile } from '@models/published-file';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { ProjectStateService } from '@services/project/project-state.service';
+import {
+  defaultMatterTitle,
+  isGeneratedMatter,
+  matterContent,
+} from '@services/publish/matter-content';
 import {
   addablePlanItems,
   coveredElementIds,
@@ -110,6 +119,7 @@ type PlanSection =
     MatSelectModule,
     MatTooltipModule,
     ProjectCoverComponent,
+    RouterLink,
     PublishPreviewComponent,
     PublishStyleEditorComponent,
     DatePipe,
@@ -120,6 +130,7 @@ type PlanSection =
 })
 export class PublishPlanTabComponent implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly dialog = inject(MatDialog);
   protected projectState = inject(ProjectStateService);
   private readonly publishService = inject(PublishService);
@@ -131,6 +142,17 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
   private readonly dialogGateway = inject(DialogGatewayService);
   private paramSubscription: Subscription | null = null;
   private readonly resizeCleanup: (() => void) | null = null;
+
+  /** The front or back matter item whose text is being edited. */
+  protected readonly editingItemId = signal<string | null>(null);
+
+  /** The project has loaded, but it has no plan with the id in the address. */
+  protected readonly planMissing = computed(
+    () =>
+      this.plan() === null &&
+      this.projectState.project() !== undefined &&
+      !this.projectState.isLoading()
+  );
 
   /** Expose ElementType for template */
   protected readonly ElementType = ElementType;
@@ -254,10 +276,18 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
   );
 
   /** Published files for this plan (filtered by planId, falling back to planName) */
-  protected publishedFiles = signal<PublishedFile[]>([]);
+  protected publishedFiles = computed(() => {
+    const plan = this.plan();
+    if (!plan) return [];
+    return this.allPublishedFiles().filter(
+      f => f.planId === plan.id || (!f.planId && f.planName === plan.name)
+    );
+  });
 
-  /** Subscription to published files observable */
-  private publishedFilesSub: Subscription | null = null;
+  private readonly allPublishedFiles = toSignal(
+    this.publishedFilesService.files$,
+    { initialValue: [] as PublishedFile[] }
+  );
 
   constructor() {
     const browserWindow = globalThis.window;
@@ -302,31 +332,12 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
       const newPlanId = params.get('tabId') || '';
       this.planId.set(newPlanId);
     });
-
-    // Subscribe to published files and filter for this plan
-    this.publishedFilesSub = this.publishedFilesService.files$.subscribe(
-      files => {
-        const plan = this.plan();
-        if (!plan) {
-          this.publishedFiles.set([]);
-          return;
-        }
-        const filtered = files.filter(
-          f => f.planId === plan.id || (!f.planId && f.planName === plan.name)
-        );
-        this.publishedFiles.set(filtered);
-      }
-    );
   }
 
   ngOnDestroy(): void {
     if (this.paramSubscription) {
       this.paramSubscription.unsubscribe();
       this.paramSubscription = null;
-    }
-    if (this.publishedFilesSub) {
-      this.publishedFilesSub.unsubscribe();
-      this.publishedFilesSub = null;
     }
     if (this.resizeCleanup) {
       this.resizeCleanup();
@@ -403,7 +414,15 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     const plan = this.plan();
     if (!plan) return;
     const name = (event.target as HTMLInputElement).value;
+    // A plan without a name can't be told apart in the list or on its tab.
+    if (!name.trim()) return;
     this.updatePlan({ name });
+  }
+
+  /** Put the last saved name back when the field is left empty. */
+  restoreBlankName(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    if (!input.value.trim()) input.value = this.plan()?.name ?? '';
   }
 
   updateFormat(event: Event): void {
@@ -610,6 +629,21 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     return index === -1 ? items.length : index;
   }
 
+  /**
+   * Add items to the end of the body: ahead of the run of back matter that
+   * closes the plan, so a new chapter doesn't follow the acknowledgments.
+   */
+  private appendToBody(
+    items: readonly PublishPlanItem[],
+    added: readonly PublishPlanItem[]
+  ): PublishPlanItem[] {
+    let end = items.length;
+    while (end > 0 && items[end - 1].type === PublishPlanItemType.Backmatter) {
+      end--;
+    }
+    return [...items.slice(0, end), ...added, ...items.slice(end)];
+  }
+
   addElement(elementId: string, index?: number): void {
     const plan = this.plan();
     if (!plan) return;
@@ -630,11 +664,12 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const items = [...plan.items];
-    if (index !== undefined && index >= 0 && index <= items.length) {
+    let items: PublishPlanItem[];
+    if (index !== undefined && index >= 0 && index <= plan.items.length) {
+      items = [...plan.items];
       items.splice(index, 0, newItem);
     } else {
-      items.push(newItem);
+      items = this.appendToBody(plan.items, [newItem]);
     }
     this.updatePlan({ items });
     this.showAddItemMenu.set(false);
@@ -654,6 +689,7 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     items.splice(this.frontInsertIndex(items), 0, newItem);
     this.updatePlan({ items });
     this.showAddItemMenu.set(false);
+    if (this.hasMatterText(newItem)) this.editingItemId.set(newItem.id);
   }
 
   addBackmatter(contentType: BackmatterType): void {
@@ -668,6 +704,7 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
 
     this.updatePlan({ items: [...plan.items, newItem] });
     this.showAddItemMenu.set(false);
+    this.editingItemId.set(newItem.id);
   }
 
   addSeparator(style: SeparatorStyle): void {
@@ -680,7 +717,7 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
       style,
     };
 
-    this.updatePlan({ items: [...plan.items, newItem] });
+    this.updatePlan({ items: this.appendToBody(plan.items, [newItem]) });
     this.showAddItemMenu.set(false);
   }
 
@@ -729,7 +766,7 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
       result.elements
     );
     if (newItems.length === 0) return;
-    this.updatePlan({ items: [...current.items, ...newItems] });
+    this.updatePlan({ items: this.appendToBody(current.items, newItems) });
   }
 
   /**
@@ -743,7 +780,7 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
 
     const newItems = uncoveredPlanItems(plan, this.elements());
     if (newItems.length > 0) {
-      this.updatePlan({ items: [...plan.items, ...newItems] });
+      this.updatePlan({ items: this.appendToBody(plan.items, newItems) });
     }
   }
 
@@ -753,6 +790,46 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
 
     const items = plan.items.filter(item => item.id !== itemId);
     this.updatePlan({ items });
+  }
+
+  /** Whether a row is a front or back matter page with text of its own. */
+  hasMatterText(
+    item: PublishPlanItem
+  ): item is FrontmatterItem | BackmatterItem {
+    return (
+      (item.type === PublishPlanItemType.Frontmatter ||
+        item.type === PublishPlanItemType.Backmatter) &&
+      !isGeneratedMatter(item.contentType)
+    );
+  }
+
+  /** Whether publishing leaves the page out because nothing was typed. */
+  isMatterEmpty(item: FrontmatterItem | BackmatterItem): boolean {
+    const metadata = this.plan()?.metadata;
+    return !!metadata && matterContent(item, metadata) === null;
+  }
+
+  /** Open or close the title and text fields of a front/back matter row. */
+  toggleItemEditor(itemId: string): void {
+    this.editingItemId.update(id => (id === itemId ? null : itemId));
+  }
+
+  updateMatter(
+    itemId: string,
+    field: 'customTitle' | 'customContent',
+    event: Event
+  ): void {
+    const plan = this.plan();
+    if (!plan) return;
+    const value = (event.target as HTMLInputElement | HTMLTextAreaElement)
+      .value;
+    this.updatePlan({
+      items: plan.items.map(item =>
+        item.id === itemId && this.hasMatterText(item)
+          ? { ...item, [field]: value }
+          : item
+      ),
+    });
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -767,9 +844,7 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
       }
       case PublishPlanItemType.Frontmatter:
       case PublishPlanItemType.Backmatter:
-        return (
-          item.customTitle?.trim() || this.formatEnumLabel(item.contentType)
-        );
+        return item.customTitle?.trim() || this.matterLabel(item.contentType);
       case PublishPlanItemType.Separator:
         return `Separator: ${this.formatEnumLabel(item.style)}`;
       case PublishPlanItemType.TableOfContents: {
@@ -803,6 +878,11 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
       default:
         return 'help';
     }
+  }
+
+  /** Name of a kind of page: the heading it gets when published. */
+  matterLabel(contentType: FrontmatterType | BackmatterType): string {
+    return defaultMatterTitle(contentType) ?? this.formatEnumLabel(contentType);
   }
 
   formatEnumLabel(value: string): string {
@@ -906,14 +986,32 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Open the sharing options and link of an earlier version. */
+  openPublishedFile(file: PublishedFile): void {
+    this.showPublishDialog({ file, existing: true });
+  }
+
   /** Delete a published file */
-  async deletePublishedFile(fileId: string): Promise<void> {
+  async deletePublishedFile(file: PublishedFile): Promise<void> {
     if (!this.projectState.canWrite()) return;
     const project = this.projectState.project();
     if (!project) return;
     const projectKey = `${project.username}/${project.slug}`;
+    const shared = this.publishedFilesService.getShareUrl(file) !== null;
+    const confirmed = await this.dialogGateway.openConfirmationDialog({
+      title: this.transloco.translate('publish.planEditor.deleteVersionTitle'),
+      message: this.transloco.translate(
+        shared
+          ? 'publish.planEditor.deleteSharedVersionMessage'
+          : 'publish.planEditor.deleteVersionMessage',
+        { name: file.filename }
+      ),
+      confirmText: this.transloco.translate('delete'),
+      cancelText: this.transloco.translate('cancel'),
+    });
+    if (!confirmed) return;
     try {
-      await this.publishedFilesService.deleteFile(projectKey, fileId);
+      await this.publishedFilesService.deleteFile(projectKey, file.id);
     } catch (error) {
       const msg =
         error instanceof Error
@@ -996,7 +1094,11 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     const blob: Blob | undefined = result.blob;
 
     if (result.success && savedFile && blob) {
-      this.showPublishDialog(savedFile, blob);
+      this.showPublishDialog({
+        file: savedFile,
+        blob,
+        warnings: result.warnings,
+      });
     } else if (result.success) {
       const stats = result.stats;
       let message: string;
@@ -1041,7 +1143,9 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     }
   }
 
-  private showPublishDialog(savedFile: PublishedFile, blob: Blob): void {
+  private showPublishDialog(
+    data: Omit<PublishCompleteDialogData, 'projectKey'>
+  ): void {
     const currentProject = this.projectState.project();
     if (!currentProject) {
       throw new Error('No active project');
@@ -1049,9 +1153,8 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     const projectKey = `${currentProject.username}/${currentProject.slug}`;
 
     const dialogData: PublishCompleteDialogData = {
-      file: savedFile,
+      ...data,
       projectKey,
-      blob,
     };
 
     const dialogRef = this.dialog.open<
@@ -1065,8 +1168,21 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     });
 
     firstValueFrom(dialogRef.afterClosed())
-      .then(() => undefined)
+      .then(() => this.focusGenerateButton())
       .catch(() => {});
+  }
+
+  /**
+   * The button that started the export was disabled while it ran, so the
+   * dialog has nothing to give focus back to.
+   */
+  private focusGenerateButton(): void {
+    if (document.activeElement !== document.body) return;
+    this.host.nativeElement
+      .querySelector<HTMLElement>(
+        '[data-testid="sidenav-generate-button"], [data-testid="generate-button"]'
+      )
+      ?.focus();
   }
 
   // ─────────────────────────────────────────────────────────────────────────────

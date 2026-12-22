@@ -2,9 +2,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   inject,
-  type OnInit,
   signal,
+  untracked,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -46,7 +47,7 @@ import { FileSizePipe } from '../../../../pipes/file-size.pipe';
     TranslocoModule,
   ],
 })
-export class PublishPlansListTabComponent implements OnInit {
+export class PublishPlansListTabComponent {
   protected readonly projectState = inject(ProjectStateService);
   private readonly userService = inject(UnifiedUserService);
   private readonly router = inject(Router);
@@ -59,8 +60,13 @@ export class PublishPlansListTabComponent implements OnInit {
   /** All publish plans */
   protected plans = computed(() => this.projectState.publishPlans());
 
-  /** Published files grouped by plan ID */
-  protected publishHistory = signal<Map<string, PublishedFile[]>>(new Map());
+  /** The project's published files, as last loaded */
+  private readonly publishedFiles = signal<PublishedFile[]>([]);
+
+  /** Published files grouped by plan ID, newest first */
+  protected publishHistory = computed(() =>
+    this.groupByPlan(this.publishedFiles(), this.plans())
+  );
 
   /** Loading state for history */
   protected historyLoading = signal(false);
@@ -68,52 +74,67 @@ export class PublishPlansListTabComponent implements OnInit {
   /** Currently expanded plan ID for history */
   protected expandedPlanId = signal<string | null>(null);
 
-  ngOnInit(): void {
-    this.loadPublishHistory().catch(() => {});
+  /** `username/slug` of the open project, once it has loaded */
+  private readonly projectKey = computed(() => {
+    const project = this.projectState.project();
+    return project ? `${project.username}/${project.slug}` : null;
+  });
+
+  constructor() {
+    // On a page reload the project arrives after this tab is created.
+    effect(() => {
+      const projectKey = this.projectKey();
+      if (!projectKey) return;
+      untracked(() => {
+        this.loadPublishHistory(projectKey).catch(() => {});
+      });
+    });
   }
 
-  private async loadPublishHistory(): Promise<void> {
-    const project = this.projectState.project();
-    if (!project) return;
-
+  private async loadPublishHistory(projectKey: string): Promise<void> {
     this.historyLoading.set(true);
     try {
-      const projectKey = `${project.username}/${project.slug}`;
-      const files = await this.publishedFilesService.loadFiles(projectKey);
-      const grouped = new Map<string, PublishedFile[]>();
-      // Older files predate planId; they fall back to matching by plan
-      // name, but only when exactly one plan carries that name.
-      const nameCounts = new Map<string, number>();
-      for (const plan of this.plans()) {
-        nameCounts.set(plan.name, (nameCounts.get(plan.name) ?? 0) + 1);
-      }
-      const plansByName = new Map(
-        this.plans()
-          .filter(p => nameCounts.get(p.name) === 1)
-          .map(p => [p.name, p.id])
+      this.publishedFiles.set(
+        await this.publishedFilesService.loadFiles(projectKey)
       );
-      for (const file of files) {
-        const key =
-          file.planId ||
-          (file.planName && plansByName.get(file.planName)) ||
-          file.planName ||
-          'Unknown';
-        const existing = grouped.get(key) ?? [];
-        existing.push(file);
-        grouped.set(key, existing);
-      }
-      // Sort each group by date descending
-      for (const [key, group] of grouped) {
-        const sorted = [...group].sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        );
-        grouped.set(key, sorted);
-      }
-      this.publishHistory.set(grouped);
     } finally {
       this.historyLoading.set(false);
     }
+  }
+
+  private groupByPlan(
+    files: readonly PublishedFile[],
+    plans: readonly PublishPlan[]
+  ): Map<string, PublishedFile[]> {
+    const grouped = new Map<string, PublishedFile[]>();
+    // Older files predate planId; they fall back to matching by plan
+    // name, but only when exactly one plan carries that name.
+    const nameCounts = new Map<string, number>();
+    for (const plan of plans) {
+      nameCounts.set(plan.name, (nameCounts.get(plan.name) ?? 0) + 1);
+    }
+    const plansByName = new Map(
+      plans.filter(p => nameCounts.get(p.name) === 1).map(p => [p.name, p.id])
+    );
+    for (const file of files) {
+      const key =
+        file.planId ||
+        (file.planName && plansByName.get(file.planName)) ||
+        file.planName ||
+        'Unknown';
+      const existing = grouped.get(key) ?? [];
+      existing.push(file);
+      grouped.set(key, existing);
+    }
+    // Sort each group by date descending
+    for (const [key, group] of grouped) {
+      const sorted = [...group].sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+      grouped.set(key, sorted);
+    }
+    return grouped;
   }
 
   createPublishPlan(): void {

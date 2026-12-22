@@ -99,6 +99,7 @@ mat-dialog-content {
 
     .share-url-input {
       flex: 1;
+      min-width: 0;
       padding: 8px 12px;
       border: 1px solid var(--sys-outline-variant);
       border-radius: 4px;
@@ -165,5 +166,31 @@ mat-dialog-actions {
     align-items: flex-start;
     gap: 8px;
     margin: 0 0 12px;
+  }
+}
+
+.publish-warnings {
+  margin: 0 0 24px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--sys-surface-container-high);
+  color: var(--sys-on-surface);
+
+  p {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-weight: 500;
+  }
+
+  ul {
+    margin: 8px 0 0;
+    padding-left: 32px;
+    max-height: 160px;
+    overflow-y: auto;
+    font-size: 0.875rem;
+    color: var(--sys-on-surface-variant);
+    overflow-wrap: anywhere;
   }
 }

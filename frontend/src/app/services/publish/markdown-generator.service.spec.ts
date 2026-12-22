@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
+  BackmatterType,
   ChapterHeadingStyle,
   ChapterNumbering,
   FrontmatterType,
@@ -23,6 +24,7 @@ import {
   MarkdownPhase,
   type MarkdownProgress,
 } from './markdown-generator.service';
+import { WorldbuildingPublishRendererService } from './worldbuilding-publish-renderer.service';
 
 describe('MarkdownGeneratorService', () => {
   let service: MarkdownGeneratorService;
@@ -425,6 +427,59 @@ describe('MarkdownGeneratorService', () => {
       expect(text).toContain('**Part One**');
     });
 
+    it('should list the worldbuilding entries of a folder in the contents', async () => {
+      const base = {
+        parentId: null,
+        order: 0,
+        level: 0,
+        expandable: false,
+        version: 1,
+        metadata: {},
+      };
+      projectStateMock.elements = signal<Element[]>([
+        { ...base, id: 'f', name: 'Cast', type: ElementType.Folder },
+        {
+          ...base,
+          id: 'wb-1',
+          name: 'Aria Voss',
+          type: ElementType.Worldbuilding,
+          parentId: 'f',
+          order: 1,
+          level: 1,
+        },
+      ]);
+      vi.spyOn(
+        TestBed.inject(WorldbuildingPublishRendererService),
+        'renderItem'
+      ).mockResolvedValue([
+        { elementId: 'wb-1', title: 'Aria Voss', layout: 'card', tabs: [] },
+      ] as never);
+
+      const result = await service.generateMarkdown({
+        ...mockPlan,
+        items: [
+          {
+            id: 'toc-1',
+            type: PublishPlanItemType.TableOfContents,
+            title: 'Contents',
+            depth: 2,
+            includePageNumbers: false,
+          },
+          {
+            id: 'item-1',
+            type: PublishPlanItemType.Element,
+            elementId: 'f',
+            includeChildren: true,
+            isChapter: false,
+          },
+        ],
+      });
+      const text = await result.file!.text();
+
+      expect(text).toContain('  - [Aria Voss](#aria-voss)');
+      expect(text).toContain('### Aria Voss');
+    });
+
     it('should handle chapter break separator', async () => {
       const planWithChapterBreak: PublishPlan = {
         ...mockPlan,
@@ -502,6 +557,40 @@ describe('MarkdownGeneratorService', () => {
       const text = await result.file!.text();
       expect(text).toContain('Acknowledgements');
       expect(text).toContain('Thank you all');
+    });
+
+    it('prints typed front and back matter and leaves empty pages out', async () => {
+      const result = await service.generateMarkdown({
+        ...mockPlan,
+        items: [
+          {
+            id: 'fm-1',
+            type: PublishPlanItemType.Frontmatter,
+            contentType: FrontmatterType.Epigraph,
+            customContent: 'All happy families',
+          },
+          ...mockPlan.items,
+          {
+            id: 'bm-1',
+            type: PublishPlanItemType.Backmatter,
+            contentType: BackmatterType.Acknowledgments,
+            customContent: 'Thanks, Ann.',
+          },
+          {
+            id: 'bm-2',
+            type: PublishPlanItemType.Backmatter,
+            contentType: BackmatterType.Glossary,
+          },
+        ],
+      });
+
+      const text = await result.file!.text();
+      expect(text).toContain('All happy families');
+      expect(text).toMatch(/# Acknowledgments\n+Thanks, Ann\./);
+      expect(text).not.toContain('Glossary');
+      expect(result.warnings).toContain(
+        '“Glossary” has no text, so it was left out'
+      );
     });
 
     it('should format chapters with numeric numbering', async () => {

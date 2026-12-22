@@ -1,5 +1,6 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
 
@@ -329,6 +330,36 @@ describe('PublishedFilesService', () => {
 
       expect(fetch).toHaveBeenCalled();
       expect(result.shareToken).toBe('server-token');
+    });
+
+    it('keeps a file off the server when told to, listed newest first', async () => {
+      localStorage.setItem(
+        `${mockProjectKey}:published-files`,
+        JSON.stringify([mockFile])
+      );
+      await service.loadFiles(mockProjectKey);
+      setupService.getMode.mockReturnValue('server');
+      localStorageService.saveMedia.mockResolvedValue(undefined);
+      vi.stubGlobal('fetch', vi.fn());
+
+      const result = await service.savePublishedFile(
+        mockProjectKey,
+        mockBlob,
+        {
+          filename: 'new-book.epub',
+          format: PublishFormat.EPUB,
+          mimeType: 'application/epub+zip',
+          planName: 'Default Export',
+          metadata: mockMetadata,
+        },
+        { upload: false }
+      );
+
+      expect(fetch).not.toHaveBeenCalled();
+      expect(service.lastUploadError()).toBeNull();
+      expect(service.isDeviceOnly(mockProjectKey, result)).toBe(true);
+      const files = await firstValueFrom(service.files$);
+      expect(files.map(f => f.id)).toEqual([result.id, 'file-1']);
     });
 
     it('adopts the server id so later server calls address the right file', async () => {
@@ -934,7 +965,8 @@ describe('PublishedFilesService', () => {
   describe('deleteFile', () => {
     beforeEach(async () => {
       const key = `${mockProjectKey}:published-files`;
-      localStorage.setItem(key, JSON.stringify([mockFile]));
+      const stored = { ...mockFile, projectId: 'server-project-id' };
+      localStorage.setItem(key, JSON.stringify([stored]));
       await service.loadFiles(mockProjectKey);
     });
 
@@ -966,6 +998,22 @@ describe('PublishedFilesService', () => {
         'http://localhost:8333/api/v1/projects/testuser/test-project/published/file-1',
         expect.objectContaining({ method: 'DELETE' })
       );
+    });
+
+    it('does not ask the server to delete a file it never stored', async () => {
+      localStorage.setItem(
+        `${mockProjectKey}:published-files`,
+        JSON.stringify([mockFile])
+      );
+      await service.loadFiles(mockProjectKey);
+      setupService.getMode.mockReturnValue('server');
+      localStorageService.deleteMedia.mockResolvedValue(undefined);
+      vi.stubGlobal('fetch', vi.fn());
+
+      await service.deleteFile(mockProjectKey, 'file-1');
+
+      expect(fetch).not.toHaveBeenCalled();
+      expect(localStorageService.deleteMedia).toHaveBeenCalled();
     });
 
     it('keeps the local copy when the server refuses the delete', async () => {

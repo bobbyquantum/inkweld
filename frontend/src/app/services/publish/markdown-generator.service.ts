@@ -10,6 +10,7 @@ import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
 
 import {
+  type BackmatterItem,
   ChapterNumbering,
   type ElementItem,
   type FrontmatterItem,
@@ -34,8 +35,14 @@ import {
 } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
 import { mediaIdFromSrc } from './html-generator.service';
+import { emptyMatterWarning, matterContent } from './matter-content';
 import { shrinkImageToJpeg } from './publish-image-shrink';
 import { countTextWords } from './publish-word-count';
+import {
+  typesetElements,
+  typesetPlan,
+  typographyLanguageFor,
+} from './typography';
 import {
   type RenderedWorldbuildingEntry,
   WorldbuildingPublishRendererService,
@@ -120,7 +127,8 @@ export class MarkdownGeneratorService {
   readonly complete$: Observable<MarkdownResult> =
     this.completeSubject.asObservable();
 
-  async generateMarkdown(plan: PublishPlan): Promise<MarkdownResult> {
+  async generateMarkdown(sourcePlan: PublishPlan): Promise<MarkdownResult> {
+    const plan = typesetPlan(sourcePlan);
     const startTime = Date.now();
     const result: MarkdownResult = { success: false, warnings: [] };
     this.resolvedImages.clear();
@@ -185,7 +193,10 @@ export class MarkdownGeneratorService {
     plan: PublishPlan,
     _result: MarkdownResult
   ): Promise<string> {
-    const elements = this.projectStateService.elements();
+    const elements = typesetElements(
+      this.projectStateService.elements(),
+      typographyLanguageFor(plan)
+    );
     const sections: string[] = [];
     let chapterNumber = 0;
 
@@ -255,7 +266,10 @@ export class MarkdownGeneratorService {
         return Promise.resolve(this.processSeparator(item, options));
 
       case PublishPlanItemType.Frontmatter:
-        return Promise.resolve(this.processFrontmatter(item));
+        return Promise.resolve(this.processFrontmatter(item, plan.metadata));
+
+      case PublishPlanItemType.Backmatter:
+        return Promise.resolve(this.renderMatter(item, plan.metadata));
 
       case PublishPlanItemType.TableOfContents:
         return Promise.resolve(
@@ -377,19 +391,39 @@ export class MarkdownGeneratorService {
     }
   }
 
-  private processFrontmatter(item: FrontmatterItem): string {
+  private processFrontmatter(
+    item: FrontmatterItem,
+    metadata: PublishMetadata
+  ): string {
     switch (item.contentType) {
       case FrontmatterType.TitlePage:
         return ''; // Already in YAML frontmatter
       case FrontmatterType.Copyright:
         return '## Copyright\n\nAll rights reserved.';
-      case FrontmatterType.Dedication:
-        return `## Dedication\n\n*${item.customContent || ''}*`;
-      case FrontmatterType.Custom:
-        return `## ${item.customTitle || ''}\n\n${item.customContent || ''}`;
       default:
-        return '';
+        return this.renderMatter(item, metadata);
     }
+  }
+
+  /**
+   * A front or back matter page of typed text. Unlike the paged formats,
+   * where a dedication stands alone on its page, every one gets a heading:
+   * nothing else would mark where it starts.
+   */
+  private renderMatter(
+    item: FrontmatterItem | BackmatterItem,
+    metadata: PublishMetadata
+  ): string {
+    const content = matterContent(item, metadata);
+    if (!content) {
+      this.pendingWarnings.push(emptyMatterWarning(item));
+      return '';
+    }
+    const untitledCustom =
+      item.contentType === FrontmatterType.Custom && !content.heading;
+    return [...(untitledCustom ? [] : [`## ${content.title}`]), content.text]
+      .filter(Boolean)
+      .join('\n\n');
   }
 
   /**
@@ -1006,8 +1040,9 @@ export class MarkdownGeneratorService {
       const children = this.getChildElements(element, elements);
       for (const child of children) {
         if (
-          child.type === ElementType.Item &&
-          isPublishableByDefault(child.metadata)
+          isWorldbuildingType(child.type) ||
+          (child.type === ElementType.Item &&
+            isPublishableByDefault(child.metadata))
         ) {
           const childAnchor = this.headingToAnchor(child.name);
           lines.push(`  - [${child.name}](#${childAnchor})`);

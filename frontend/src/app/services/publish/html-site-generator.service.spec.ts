@@ -492,7 +492,9 @@ describe('HtmlSiteGeneratorService', () => {
         'preface.html',
       ]);
       expect(await read('copyright.html')).toContain('Jane Writer');
-      expect(await read('preface.html')).toContain('<h2>Preface</h2>');
+      expect(await read('preface.html')).toContain(
+        '<h2 class="ink-frontmatter-title">Preface</h2>'
+      );
     });
 
     it('should render worldbuilding items as their own page', async () => {
@@ -580,7 +582,7 @@ describe('HtmlSiteGeneratorService', () => {
       const plan = buildPlan([elementItem('doc-1')], {
         metadata: {
           title: 'Tom & <Jerry>',
-          author: '"Quotes"',
+          author: 'A "B" C',
           language: 'en',
         },
       });
@@ -590,7 +592,7 @@ describe('HtmlSiteGeneratorService', () => {
       const index = await read('index.html');
 
       expect(index).toContain('<title>Tom &amp; &lt;Jerry&gt;</title>');
-      expect(index).toContain('content="&quot;Quotes&quot;"');
+      expect(index).toContain('content="A “B” C"');
       expect(result.filename).toBe('tom-jerry-site.zip');
     });
 
@@ -841,7 +843,7 @@ describe('HtmlSiteGeneratorService', () => {
       expect(about).toContain('<p>Jane Writer</p>');
       expect(about).toContain('rel="prev" href="introduction.html"');
       expect(result.warnings).toContain(
-        'Glossary back matter has no content and was skipped'
+        '“Glossary” has no text, so it was left out'
       );
     });
 

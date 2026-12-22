@@ -1,5 +1,5 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
@@ -179,6 +179,32 @@ describe('PublishStyleEditorComponent', () => {
       expect(component.parseNumber(make('42'))).toBe(42);
       expect(component.parseNumber(make(''))).toBeUndefined();
       expect(component.parseNumber(make('abc'))).toBeUndefined();
+    });
+
+    it('refuses a value below the minimum and restores the field', () => {
+      const { component } = setupComponent();
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '1';
+      input.value = '-5';
+      input.addEventListener('change', event => {
+        expect(component.parseNumber(event, 12)).toBe(12);
+      });
+      input.dispatchEvent(new Event('change'));
+      expect(input.value).toBe('12');
+    });
+
+    it('refuses text that is not a colour and restores the field', () => {
+      const { component } = setupComponent();
+      vi.stubGlobal('CSS', { supports: () => false });
+      const input = document.createElement('input');
+      input.value = 'banana';
+      input.addEventListener('change', event => {
+        expect(component.parseColor(event, '#111111')).toBe('#111111');
+      });
+      input.dispatchEvent(new Event('change'));
+      expect(input.value).toBe('#111111');
+      vi.unstubAllGlobals();
     });
 
     it('parseColor returns trimmed string or undefined for blank', () => {
