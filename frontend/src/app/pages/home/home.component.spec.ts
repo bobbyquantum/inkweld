@@ -353,6 +353,7 @@ describe('HomeComponent', () => {
           provide: StorageContextService,
           useValue: {
             getPrefix: vi.fn().mockReturnValue('srv:test:'),
+            prefixKey: vi.fn((key: string) => `srv:test:${key}`),
             configurations: signal([]),
             activeConfig: signal(null),
             getActiveConfig: vi.fn(() => null),

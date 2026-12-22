@@ -39,6 +39,7 @@ describe('UserMenuComponent', () => {
   let themeServiceMock: MockedObject<ThemeService>;
   let storageContextMock: MockedObject<StorageContextService>;
   let authTokenServiceMock: MockedObject<AuthTokenService>;
+  const loadUnreadCount = vi.fn().mockResolvedValue(undefined);
 
   // Writable signals for dynamic updates in tests
   let configurationsSignal: ReturnType<typeof signal<ServerConfig[]>>;
@@ -132,6 +133,7 @@ describe('UserMenuComponent', () => {
     } as unknown as MockedObject<StorageContextService>;
 
     authTokenServiceMock = {
+      hasToken: vi.fn().mockReturnValue(true),
       hasTokenForConfig: vi.fn().mockReturnValue(true),
       getTokenForConfig: vi.fn().mockReturnValue('mock-token'),
       clearTokenForConfig: vi.fn(),
@@ -170,7 +172,7 @@ describe('UserMenuComponent', () => {
             unreadCount: signal(0),
             announcements: signal([]),
             isLoading: signal(false),
-            loadUnreadCount: vi.fn().mockResolvedValue(undefined),
+            loadUnreadCount,
           },
         },
       ],
@@ -179,6 +181,15 @@ describe('UserMenuComponent', () => {
     fixture = TestBed.createComponent(UserMenuComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  });
+
+  it('asks for the unread count only when signed in', () => {
+    expect(loadUnreadCount).toHaveBeenCalled();
+
+    loadUnreadCount.mockClear();
+    authTokenServiceMock.hasToken.mockReturnValue(false);
+    TestBed.createComponent(UserMenuComponent).detectChanges();
+    expect(loadUnreadCount).not.toHaveBeenCalled();
   });
 
   /**
