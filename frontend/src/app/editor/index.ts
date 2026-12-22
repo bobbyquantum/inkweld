@@ -41,6 +41,14 @@ export {
   MAX_PASTE_BYTES,
 } from '@components/image-paste/image-paste-plugin';
 export {
+  createStoryPlugin,
+  type PassageEntry,
+  type StoryBlockEvent,
+  type StoryDescription,
+  storyOutline,
+  type StoryViewHost,
+} from '@components/story';
+export {
   createWritingModesPlugin,
   getWritingModes,
   setWritingModes,

@@ -18,6 +18,7 @@ import {
   createFindPlugin,
   createImagePastePlugin,
   createKeyboardShortcutsPlugin,
+  createStoryPlugin,
   createUndoInputRulePlugin,
   createWritingModesPlugin,
   ElementRefService,
@@ -91,6 +92,7 @@ import {
   retryAfterInitialConnectFailure,
 } from '../sync/reconnect-scheduler';
 import { UnifiedUserService } from '../user/unified-user.service';
+import { StoryEditorService } from '../visual-novel/story-editor.service';
 import { AppearanceService } from '../worldbuilding/appearance.service';
 import { CommentService } from './comment.service';
 import { ConversationService } from './conversation.service';
@@ -233,6 +235,7 @@ export class DocumentService {
   private readonly localStorage = inject(LocalStorageService);
   private readonly elementRefService = inject(ElementRefService);
   private readonly conversationService = inject(ConversationService);
+  private readonly storyHost = inject(StoryEditorService);
   private readonly appearance = inject(AppearanceService);
   private readonly findInDocumentService = inject(FindInDocumentService);
   private readonly insertImageService = inject(InsertImageService);
@@ -1350,6 +1353,12 @@ export class DocumentService {
       this.conversationService.pluginOptions()
     );
 
+    // Choices, passages and story steps. Like the conversation keys, these
+    // only act inside such a block.
+    const storyPlugin = createStoryPlugin(
+      this.storyHost.viewHost(documentId.split(':').at(-1) ?? documentId)
+    );
+
     // Reconfigure state with new plugins - this triggers ySyncPlugin's init()
     // which binds Yjs content to ProseMirror
     // The undo-input-rule keymap goes first so it beats ngx-editor's baseKeymap
@@ -1359,6 +1368,7 @@ export class DocumentService {
       plugins: [
         createUndoInputRulePlugin(),
         conversationPlugin,
+        storyPlugin,
         ...view.state.plugins,
         ...plugins,
       ],

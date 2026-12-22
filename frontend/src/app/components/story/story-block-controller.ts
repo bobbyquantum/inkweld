@@ -1,0 +1,218 @@
+import {
+  computed,
+  effect,
+  inject,
+  Injectable,
+  signal,
+  untracked,
+} from '@angular/core';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { LocalStorageService } from '@services/local/local-storage.service';
+import { ProjectStateService } from '@services/project/project-state.service';
+import { NovelBuildService } from '@services/visual-novel/novel-build.service';
+import { StoryEditorService } from '@services/visual-novel/story-editor.service';
+import { VisualNovelService } from '@services/visual-novel/visual-novel.service';
+import {
+  buildMediaReference,
+  mediaIdFromReference,
+} from '@utils/media-reference';
+import { type Node as PMNode } from 'prosemirror-model';
+import { type Command, NodeSelection } from 'prosemirror-state';
+import { type EditorView } from 'prosemirror-view';
+
+import {
+  branchToNewPassage,
+  deleteStoryBlock,
+  goToPassage,
+  setStoryAttrs,
+} from './story-commands';
+import {
+  editingStoryBlock,
+  refreshStoryBlocks,
+  setEditingStoryBlock,
+} from './story-plugin';
+
+/** The block whose editor is open, as it is now. */
+export interface OpenStoryBlock {
+  anchor: DOMRect;
+  node: PMNode;
+  doc: PMNode;
+}
+
+/**
+ * Connects one document editor with the branching blocks in it: opens and
+ * applies the block editor, keeps what the blocks say about the rest of the
+ * novel up to date, and goes to a passage someone followed a link to.
+ * Provided by the editor component, so each editor has its own.
+ */
+@Injectable()
+export class StoryBlockController {
+  private readonly story = inject(StoryEditorService);
+  private readonly novels = inject(VisualNovelService);
+  private readonly build = inject(NovelBuildService);
+  private readonly projectState = inject(ProjectStateService);
+  private readonly dialogs = inject(DialogGatewayService);
+  private readonly localStorage = inject(LocalStorageService);
+
+  private readonly view = signal<EditorView | null>(null);
+  private readonly elementId = signal<string | null>(null);
+  /** Bumped on every editor update. */
+  private readonly version = signal(0);
+  private readonly anchor = signal<DOMRect | null>(null);
+
+  readonly open = computed<OpenStoryBlock | null>(() => {
+    this.version();
+    const view = this.view();
+    const anchor = this.anchor();
+    const block = view && anchor ? editingStoryBlock(view.state) : null;
+    return block && anchor && view
+      ? { anchor, node: block.node, doc: view.state.doc }
+      : null;
+  });
+
+  constructor() {
+    effect(() => {
+      const event = this.story.blockClick();
+      if (!event || event.view !== this.view()) return;
+      this.story.blockClick.set(null);
+      untracked(() => this.openAt(event.pos, event.rect));
+    });
+
+    // The other chapters are read once per document, and again when the
+    // novel's list of chapters changes.
+    effect(() => {
+      const view = this.view();
+      const id = this.elementId();
+      const chapters = this.story.novel()?.config.chapters ?? [];
+      if (!view || !id) return;
+      void this.build
+        .readPassages(chapters.filter(chapter => chapter !== id))
+        .then(passages => {
+          if (this.elementId() === id) this.story.passages.set(passages);
+        });
+    });
+
+    // Blocks name variables and other chapters: draw them again when those
+    // change.
+    effect(() => {
+      const view = this.view();
+      this.story.variables();
+      this.story.otherChapters();
+      if (view) untracked(() => refreshStoryBlocks(view));
+    });
+
+    effect(() => {
+      const place = this.novels.pendingPlace();
+      const view = this.view();
+      if (!view || !place || place.elementId !== this.elementId()) return;
+      this.novels.pendingPlace.set(null);
+      if (!place.passageId) return;
+      goToPassage(place.passageId)(view.state, view.dispatch);
+      view.focus();
+    });
+  }
+
+  /** The document `elementId` is ready in `view`. */
+  connect(view: EditorView, elementId: string): void {
+    this.elementId.set(elementId);
+    this.story.documentId.set(elementId);
+    this.view.set(view);
+  }
+
+  disconnect(): void {
+    this.anchor.set(null);
+    this.view.set(null);
+    this.elementId.set(null);
+  }
+
+  /** The editor has changed. */
+  tick(): void {
+    this.version.update(version => version + 1);
+  }
+
+  /** Open the editor of the story step that has just been added. */
+  openSelected(): void {
+    const view = this.view();
+    if (!view || !(view.state.selection instanceof NodeSelection)) return;
+    const pos = view.state.selection.from;
+    const dom = view.nodeDOM(pos);
+    if (dom instanceof HTMLElement) {
+      this.openAt(pos, dom.getBoundingClientRect());
+    }
+  }
+
+  close(): void {
+    this.anchor.set(null);
+    const view = this.view();
+    if (!view) return;
+    setEditingStoryBlock(view, null);
+    view.focus();
+  }
+
+  setAttrs(attrs: Record<string, string | null>): void {
+    this.apply(pos => setStoryAttrs(pos, attrs));
+  }
+
+  /** Lead the block to a new passage, and go there to write it. */
+  branch(): void {
+    this.apply(pos => branchToNewPassage(pos));
+    this.close();
+  }
+
+  delete(): void {
+    this.apply(pos => deleteStoryBlock(pos));
+    this.close();
+  }
+
+  /** Make a visual novel with this conversation as its first chapter. */
+  createNovel(): void {
+    const id = this.elementId();
+    const element = this.projectState.elements().find(e => e.id === id);
+    if (!element) return;
+    const name = this.story.label('novelName', { name: element.name });
+    this.novels.createFromChapter(element.id, name);
+  }
+
+  async pickImage(): Promise<void> {
+    const project = this.projectState.project();
+    const view = this.view();
+    if (!project || !view) return;
+    // The dialog is outside the popover: hide it, but keep track of the block.
+    this.anchor.set(null);
+    const { username, slug } = project;
+    const result = await this.dialogs.openMediaSelectorDialog({
+      username,
+      slug,
+      filterType: 'image',
+      title: this.story.label('pickImageTitle'),
+    });
+    if (this.view() !== view) return;
+    if (result?.selected) {
+      const src = buildMediaReference(result.selected);
+      if (result.blob) {
+        await this.localStorage.saveMedia(
+          `${username}/${slug}`,
+          mediaIdFromReference(src),
+          result.blob,
+          result.selected.filename
+        );
+      }
+      this.setAttrs({ src });
+    }
+    this.close();
+  }
+
+  private openAt(pos: number, rect: DOMRect): void {
+    const view = this.view();
+    if (!view) return;
+    setEditingStoryBlock(view, pos);
+    this.anchor.set(rect);
+    this.tick();
+  }
+
+  private apply(command: (pos: number) => Command): void {
+    const view = this.view();
+    const block = view ? editingStoryBlock(view.state) : null;
+    if (view && block) command(block.pos)(view.state, view.dispatch);
+  }
+}

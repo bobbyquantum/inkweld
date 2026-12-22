@@ -109,6 +109,8 @@ import {
 } from '../element-ref';
 import { FindInDocumentComponent } from '../find-in-document';
 import { createMediaUrl } from '../image-paste';
+import { StoryBlockEditorComponent } from '../story/block-editor/story-block-editor.component';
+import { StoryBlockController } from '../story/story-block-controller';
 import { setWritingModes } from '../writing-modes';
 import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-overlay.component';
 
@@ -133,9 +135,11 @@ import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-over
     CommentPanelComponent,
     ConversationBarComponent,
     SpeakerPickerComponent,
+    StoryBlockEditorComponent,
     TranslocoModule,
     ZenStatusOverlayComponent,
   ],
+  providers: [StoryBlockController],
   // The user's editor appearance (font, size, spacing, column width), as CSS
   // custom properties the stylesheets below read.
   host: { '[style]': 'appearanceStyles()' },
@@ -146,6 +150,7 @@ import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-over
     './document-element-editor-appearance.scss',
     './document-element-editor-tables.scss',
     './document-element-editor-conversation.scss',
+    './document-element-editor-story.scss',
     './document-element-editor-read-only.scss',
   ],
 })
@@ -166,6 +171,8 @@ export class DocumentElementEditorComponent
   private readonly tagService = inject(TagService);
   protected commentService = inject(CommentService);
   private readonly conversationService = inject(ConversationService);
+  /** Choices, passages and story steps. */
+  protected readonly story = inject(StoryBlockController);
   private readonly logger = inject(LoggerService);
   @ViewChild('fileInput') fileInput!: ElementRef<HTMLInputElement>;
 
@@ -654,6 +661,7 @@ export class DocumentElementEditorComponent
 
             // Plugins are in place: conversation mode can now be applied.
             this.editorReady.set(true);
+            this.story.connect(this.editor.view, this.bareElementId());
 
             // Set read-only mode for viewers who can't write
             this.updateEditableState();
@@ -664,6 +672,7 @@ export class DocumentElementEditorComponent
               if (this.isConversationDoc()) {
                 this.editorVersion.update(v => v + 1);
               }
+              this.story.tick();
               this.autoReviewApi.tickDocVersion();
               if (this.autoReviewPanelOpen()) {
                 this.refreshAutoReviewPanel();
@@ -702,6 +711,7 @@ export class DocumentElementEditorComponent
       }
 
       this.editorReady.set(false);
+      this.story.disconnect();
       // A new document starts a new zen session count.
       this.zenStartWords.set(null);
       this.speakerPicker.set(null);
@@ -746,6 +756,7 @@ export class DocumentElementEditorComponent
   ngOnDestroy(): void {
     // Mark as destroyed to prevent stale async operations
     this.destroyed = true;
+    this.story.disconnect();
 
     // Clean up scroll listener
     this.teardownEditorScrollListener();

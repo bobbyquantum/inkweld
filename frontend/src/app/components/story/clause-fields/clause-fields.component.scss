@@ -1,0 +1,139 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+select,
+input,
+textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--sys-outline-variant);
+  border-radius: 8px;
+  background: var(--sys-surface);
+  color: var(--sys-on-surface);
+  font: inherit;
+  font-size: 13px;
+
+  &:focus-visible {
+    outline: 2px solid var(--sys-primary);
+    outline-offset: -1px;
+  }
+}
+
+.clause-row,
+.clause-new {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  > :first-child {
+    flex: 1.4;
+  }
+}
+
+.clause-row__op {
+  flex: 1;
+}
+
+.clause-row__value {
+  flex: 0.8;
+}
+
+.clause-text {
+  width: 100%;
+  height: auto;
+  resize: vertical;
+  font-family: var(--sys-code-font, ui-monospace, Menlo, Consolas, monospace);
+
+  &.is-problem {
+    border-color: var(--sys-error);
+  }
+}
+
+.clause-problem {
+  margin: 0;
+  color: var(--sys-error);
+  font-size: 12px;
+}
+
+.clause-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.clause-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 10px 2px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sys-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+  }
+
+  &:hover:not(:disabled) {
+    background: var(--sys-surface-container-high);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  &.is-quiet {
+    margin-left: auto;
+    padding: 2px 6px;
+    color: var(--sys-on-surface-variant);
+    font-size: 12px;
+  }
+
+  &.is-primary {
+    padding: 2px 12px;
+    background: var(--sys-primary);
+    color: var(--sys-on-primary);
+  }
+}
+
+.clause-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sys-on-surface-variant);
+  cursor: pointer;
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+  }
+
+  &:hover {
+    background: var(--sys-surface-container-high);
+  }
+}

@@ -63,6 +63,52 @@
         'editor.conversation.sceneBreak' | transloco
       }}</span>
     </button>
+    <span class="conversation-bar__divider" aria-hidden="true"></span>
+    <button
+      type="button"
+      class="chip"
+      [disabled]="disabled()"
+      (mousedown)="$event.preventDefault()"
+      (click)="addChoice()"
+      data-testid="conversation-add-choice">
+      <mat-icon aria-hidden="true">call_split</mat-icon>
+      <span class="chip__label">{{
+        'editor.conversation.choice' | transloco
+      }}</span>
+    </button>
+    <button
+      type="button"
+      class="chip"
+      [disabled]="disabled()"
+      [matMenuTriggerFor]="storyMenu"
+      [matMenuTriggerRestoreFocus]="false"
+      [attr.aria-label]="'editor.conversation.storyMenu' | transloco"
+      (mousedown)="$event.preventDefault()"
+      data-testid="conversation-story-menu">
+      <mat-icon aria-hidden="true">theater_comedy</mat-icon>
+      <span class="chip__label">{{
+        'editor.conversation.story' | transloco
+      }}</span>
+      <mat-icon class="chip__more" aria-hidden="true">arrow_drop_down</mat-icon>
+    </button>
+    <mat-menu #storyMenu="matMenu">
+      @for (item of storyItems(); track item.kind) {
+        <button
+          mat-menu-item
+          (click)="addStory(item.kind)"
+          [attr.data-testid]="'story-add-' + item.kind">
+          <mat-icon aria-hidden="true">{{ item.icon }}</mat-icon>
+          <span class="story-item">
+            {{ 'editor.story.menu.' + item.kind | transloco }}
+            @if (item.hint) {
+              <span class="story-item__hint">{{
+                'editor.story.menu.' + item.hint | transloco
+              }}</span>
+            }
+          </span>
+        </button>
+      }
+    </mat-menu>
     <span class="conversation-bar__spacer"></span>
     <fieldset class="view-toggle">
       <legend class="sr-only">

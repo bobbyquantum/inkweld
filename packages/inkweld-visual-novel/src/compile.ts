@@ -163,6 +163,13 @@ function isBlank(node: DocNode): boolean {
   return node.type === 'paragraph' && !node.content?.length;
 }
 
+/** The passages of a chapter that can be led to, in order. */
+export function passagesIn(chapter: ChapterSource): { id: string; title: string }[] {
+  return (chapter.content ?? [])
+    .filter((node) => node.type === 'passage' && attr(node, 'id'))
+    .map((node) => ({ id: attr(node, 'id'), title: plainText(textOf(node)) }));
+}
+
 /** Look up of what every chapter contains, for checking links. */
 export interface PassageIndex {
   chapters: Set<string>;
@@ -173,11 +180,7 @@ export interface PassageIndex {
 export function indexPassages(chapters: readonly ChapterSource[]): PassageIndex {
   const passages = new Map<string, Set<string>>();
   for (const chapter of chapters) {
-    const ids = (chapter.content ?? [])
-      .filter((node) => node.type === 'passage')
-      .map((node) => attr(node, 'id'))
-      .filter(Boolean);
-    passages.set(chapter.id, new Set(ids));
+    passages.set(chapter.id, new Set(passagesIn(chapter).map(({ id }) => id)));
   }
   return { chapters: new Set(passages.keys()), passages };
 }

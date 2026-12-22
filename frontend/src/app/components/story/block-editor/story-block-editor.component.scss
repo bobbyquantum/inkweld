@@ -1,0 +1,154 @@
+.block-editor {
+  position: fixed;
+  inset: auto;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--sys-outline-variant);
+  border-radius: 14px;
+  background: var(--sys-surface-container-lowest);
+  color: var(--sys-on-surface);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 20%);
+}
+
+.block-editor__header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 8px 4px 16px;
+
+  h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+}
+
+.block-editor__body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 6px 16px 16px;
+  overflow-y: auto;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  > select,
+  > input[type='text'] {
+    box-sizing: border-box;
+    width: 100%;
+    height: 36px;
+    padding: 4px 10px;
+    border: 1px solid var(--sys-outline-variant);
+    border-radius: 8px;
+    background: var(--sys-surface);
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+
+    &:focus-visible {
+      outline: 2px solid var(--sys-primary);
+      outline-offset: -1px;
+    }
+  }
+}
+
+.field__label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sys-on-surface-variant);
+}
+
+.field__hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--sys-on-surface-variant);
+}
+
+.field__buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+
+  input {
+    margin: 0;
+    accent-color: var(--sys-primary);
+  }
+}
+
+.novel-hint {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--sys-surface-container);
+  font-size: 13px;
+  line-height: 1.45;
+
+  p {
+    margin: 0 0 10px;
+  }
+}
+
+.button {
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 1px solid var(--sys-outline-variant);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+
+  &.is-primary {
+    border-color: transparent;
+    background: var(--sys-primary);
+    color: var(--sys-on-primary);
+  }
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sys-on-surface-variant);
+  cursor: pointer;
+
+  mat-icon {
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+  }
+
+  &:hover {
+    background: var(--sys-surface-container-high);
+  }
+
+  &.is-danger:hover {
+    color: var(--sys-error);
+  }
+}

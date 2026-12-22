@@ -1,0 +1,429 @@
+/**
+ * Editing commands for the branching blocks of a conversation: choices,
+ * passages and story steps. Like the conversation commands they are plain
+ * ProseMirror commands, tested against an `EditorState` without a view.
+ */
+import {
+  CHOICE_NODE_NAME,
+  type ChoiceNodeAttrs,
+  PASSAGE_NODE_NAME,
+  type PassageNodeAttrs,
+  STORY_STEP_NODE_NAME,
+  type StoryStepKind,
+  type StoryStepNodeAttrs,
+} from '@inkweld/prosemirror/schema';
+import { Fragment, type Node as PMNode, Slice } from 'prosemirror-model';
+import {
+  type Command,
+  NodeSelection,
+  TextSelection,
+  type Transaction,
+} from 'prosemirror-state';
+
+import {
+  insertAfterCurrent,
+  nodeAt,
+  type TopBlock,
+  topBlockAt,
+  topBlocks,
+} from '../conversation/conversation-commands';
+
+export type ChoiceNode = PMNode & { readonly attrs: ChoiceNodeAttrs };
+export type PassageNode = PMNode & { readonly attrs: PassageNodeAttrs };
+export type StoryStepNode = PMNode & { readonly attrs: StoryStepNodeAttrs };
+export type StoryBlockNode = ChoiceNode | PassageNode | StoryStepNode;
+
+type MaybeNode = PMNode | null | undefined;
+
+export function isChoice(node: MaybeNode): node is ChoiceNode {
+  return node?.type.name === CHOICE_NODE_NAME;
+}
+
+export function isPassage(node: MaybeNode): node is PassageNode {
+  return node?.type.name === PASSAGE_NODE_NAME;
+}
+
+export function isStoryStep(node: MaybeNode): node is StoryStepNode {
+  return node?.type.name === STORY_STEP_NODE_NAME;
+}
+
+export function isStoryBlock(node: MaybeNode): node is StoryBlockNode {
+  return isChoice(node) || isPassage(node) || isStoryStep(node);
+}
+
+/** A passage as choices and jumps refer to it. */
+export interface PassageEntry {
+  id: string;
+  title: string;
+}
+
+/** What the branching blocks of a document add up to. */
+export interface StoryOutline {
+  /** In document order. */
+  passages: PassageEntry[];
+  /** Passage id → choices and jumps in this document that lead to it. */
+  incoming: ReadonlyMap<string, number>;
+  /** Changes whenever anything a story block displays about others does. */
+  signature: string;
+}
+
+const outlines = new WeakMap<PMNode, StoryOutline>();
+
+/** The outline of `doc`, worked out once per document state. */
+export function storyOutline(doc: PMNode): StoryOutline {
+  let outline = outlines.get(doc);
+  if (!outline) {
+    outline = readOutline(doc);
+    outlines.set(doc, outline);
+  }
+  return outline;
+}
+
+function readOutline(doc: PMNode): StoryOutline {
+  const passages: PassageEntry[] = [];
+  const incoming = new Map<string, number>();
+  doc.forEach(node => {
+    if (isPassage(node)) {
+      const { id } = node.attrs;
+      passages.push({ id, title: node.textContent.trim() });
+    } else if (isChoice(node) || isStoryStep(node)) {
+      const { target } = node.attrs;
+      if (target) incoming.set(target, (incoming.get(target) ?? 0) + 1);
+    }
+  });
+  return {
+    passages,
+    incoming,
+    signature: JSON.stringify([passages, [...incoming]]),
+  };
+}
+
+const MAX_ID_LENGTH = 40;
+
+/**
+ * An id for a new passage, readable when it has a title so that conditions
+ * such as `seen("ask-about-the-ship")` make sense to a person.
+ */
+export function newPassageId(
+  title: string,
+  taken: ReadonlySet<string>
+): string {
+  const base =
+    title
+      .normalize('NFC')
+      .toLocaleLowerCase('en')
+      .replaceAll(/['’]/g, '')
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean)
+      .join('-')
+      .slice(0, MAX_ID_LENGTH)
+      .replace(/-$/, '') || 'passage';
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+function passageIds(doc: PMNode): Set<string> {
+  return new Set(storyOutline(doc).passages.map(passage => passage.id));
+}
+
+function cursorIn(tr: Transaction, pos: number): Transaction {
+  return tr.setSelection(TextSelection.create(tr.doc, pos));
+}
+
+/** Add an empty choice after the current block. */
+export const addChoice: Command = (state, dispatch) => {
+  const block = topBlockAt(state.selection.$from);
+  if (isChoice(block?.node) && block.node.content.size === 0) return false;
+  if (dispatch) {
+    const choice = state.schema.nodes[CHOICE_NODE_NAME].create();
+    const { tr, pos } = insertAfterCurrent(state.tr, choice);
+    dispatch(cursorIn(tr, pos + 1).scrollIntoView());
+  }
+  return true;
+};
+
+/** Where the section holding `block` ends: the next passage or the end. */
+function sectionEnd(doc: PMNode, block: TopBlock | null): number {
+  const next = topBlocks(doc).find(
+    ({ node, index }) => block && index > block.index && isPassage(node)
+  );
+  return next?.pos ?? doc.content.size;
+}
+
+/**
+ * Add an empty passage after the section holding the cursor, so that the
+ * lines below the cursor stay where they were read.
+ */
+export const addPassage: Command = (state, dispatch) => {
+  if (dispatch) {
+    const { tr, pos } = insertPassage(state.tr, '');
+    dispatch(cursorIn(tr, pos + 1).scrollIntoView());
+  }
+  return true;
+};
+
+function insertPassage(
+  tr: Transaction,
+  title: string
+): { tr: Transaction; pos: number; id: string } {
+  const { doc } = tr;
+  const { schema } = doc.type;
+  const id = newPassageId(title, passageIds(doc));
+  const passage = schema.nodes[PASSAGE_NODE_NAME].create(
+    { id },
+    title ? schema.text(title) : null
+  );
+  const pos = sectionEnd(doc, topBlockAt(tr.selection.$from));
+  tr.insert(pos, [passage, schema.nodes['paragraph'].create()]);
+  return { tr, pos, id };
+}
+
+/** Add a story step after the current block and select it. */
+export function addStep(
+  kind: StoryStepKind,
+  attrs: Partial<StoryStepNodeAttrs> = {}
+): Command {
+  return (state, dispatch) => {
+    if (dispatch) {
+      const step = state.schema.nodes[STORY_STEP_NODE_NAME].create({
+        ...attrs,
+        kind,
+      });
+      const { tr, pos } = insertAfterCurrent(state.tr, step);
+      dispatch(selectStep(tr, pos).scrollIntoView());
+    }
+    return true;
+  };
+}
+
+/** Select a step, with somewhere to go on writing below it. */
+function selectStep(tr: Transaction, pos: number): Transaction {
+  if (pos + 1 >= tr.doc.content.size) {
+    tr.insert(pos + 1, tr.doc.type.schema.nodes['paragraph'].create());
+  }
+  return tr.setSelection(NodeSelection.create(tr.doc, pos));
+}
+
+/** Add an `if` with its `endif` and an empty description between them. */
+export const addIf: Command = (state, dispatch) => {
+  if (dispatch) {
+    const { nodes } = state.schema;
+    const step = nodes[STORY_STEP_NODE_NAME];
+    const { tr, pos } = insertAfterCurrent(
+      state.tr,
+      step.create({ kind: 'if' })
+    );
+    tr.insert(pos + 1, [
+      nodes['paragraph'].create(),
+      step.create({ kind: 'endif' }),
+    ]);
+    const end = pos + 4;
+    if (end >= tr.doc.content.size) {
+      tr.insert(end, nodes['paragraph'].create());
+    }
+    dispatch(selectStep(tr, pos).scrollIntoView());
+  }
+  return true;
+};
+
+/** The `if` blocks around `pos` that have not been closed before it. */
+export function openIfsAt(doc: PMNode, pos: number): number {
+  let open = 0;
+  doc.forEach((node, at) => {
+    if (at >= pos) return;
+    if (isPassage(node)) open = 0;
+    const kind = isStoryStep(node) ? node.attrs.kind : null;
+    if (kind === 'if') open++;
+    else if (kind === 'endif') open = Math.max(0, open - 1);
+  });
+  return open;
+}
+
+/** Change attributes of the story block at `pos`. Blank strings are stored as unset. */
+export function setStoryAttrs(
+  pos: number,
+  attrs: Record<string, string | null>
+): Command {
+  return (state, dispatch) => {
+    const node = nodeAt(state.doc, pos);
+    if (!isStoryBlock(node)) return false;
+    if (dispatch) {
+      const next = Object.fromEntries(
+        Object.entries(attrs).map(([key, value]) => [key, value || null])
+      );
+      const selection = state.selection;
+      const tr = state.tr.setNodeMarkup(pos, undefined, {
+        ...node.attrs,
+        ...next,
+      });
+      if (selection instanceof NodeSelection && selection.from === pos) {
+        tr.setSelection(NodeSelection.create(tr.doc, pos));
+      }
+      dispatch(tr);
+    }
+    return true;
+  };
+}
+
+/**
+ * Point the choice or jump at `pos` to a new passage named after it, added
+ * at the end of its section, and put the cursor there to write it.
+ */
+export function branchToNewPassage(pos: number, title = ''): Command {
+  return (state, dispatch) => {
+    const node = nodeAt(state.doc, pos);
+    if (!isChoice(node) && !isStoryStep(node)) return false;
+    if (dispatch) {
+      const tr = cursorNear(state.tr, pos);
+      const name = title || (isChoice(node) ? node.textContent.trim() : '');
+      const { pos: at, id } = insertPassage(tr, name);
+      tr.setNodeMarkup(pos, undefined, { ...node.attrs, target: id });
+      // Straight into the words when the passage already has its name.
+      const passage = tr.doc.nodeAt(at)!;
+      cursorIn(tr, name ? at + passage.nodeSize + 1 : at + 1);
+      dispatch(tr.scrollIntoView());
+    }
+    return true;
+  };
+}
+
+function cursorNear(tr: Transaction, pos: number): Transaction {
+  return tr.setSelection(TextSelection.near(tr.doc.resolve(pos)));
+}
+
+/** Put the cursor in the passage `id`. */
+export function goToPassage(id: string): Command {
+  return (state, dispatch) => {
+    const found = topBlocks(state.doc).find(
+      ({ node }) => isPassage(node) && node.attrs.id === id
+    );
+    if (!found) return false;
+    if (dispatch) dispatch(cursorIn(state.tr, found.pos + 1).scrollIntoView());
+    return true;
+  };
+}
+
+/** Delete the story block at `pos`. */
+export function deleteStoryBlock(pos: number): Command {
+  return (state, dispatch) => {
+    const node = nodeAt(state.doc, pos);
+    if (!isStoryBlock(node)) return false;
+    if (dispatch) {
+      const tr = state.tr;
+      if (state.doc.childCount === 1) {
+        tr.replaceWith(
+          pos,
+          pos + node.nodeSize,
+          state.schema.nodes['paragraph'].create()
+        );
+      } else {
+        tr.delete(pos, pos + node.nodeSize);
+      }
+      const near = Math.min(pos, tr.doc.content.size);
+      dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(near), -1)));
+    }
+    return true;
+  };
+}
+
+/**
+ * Enter in a choice adds the next choice, and on an empty one ends the menu.
+ * Enter in a passage's name moves on to its first line.
+ */
+export const enterInStory: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection;
+  const block = topBlockAt($from);
+  if (!empty || $from.depth !== 1 || !block) return false;
+  const paragraph = state.schema.nodes['paragraph'];
+  const after = block.pos + block.node.nodeSize;
+  if (isPassage(block.node)) {
+    if (dispatch) {
+      const tr = state.tr;
+      const next = state.doc.maybeChild(block.index + 1);
+      if (!next?.isTextblock || next.content.size > 0 || isPassage(next)) {
+        tr.insert(after, paragraph.create());
+      }
+      dispatch(cursorIn(tr, after + 1).scrollIntoView());
+    }
+    return true;
+  }
+  if (!isChoice(block.node)) return false;
+  if (dispatch) {
+    if (block.node.content.size === 0) {
+      const tr = state.tr.setNodeMarkup(block.pos, paragraph, null);
+      dispatch(tr.scrollIntoView());
+    } else {
+      // The rest of the words become the next choice; where this one leads
+      // and what it needs stay with it.
+      const rest = block.node.content.cut($from.parentOffset);
+      const tr = state.tr.delete($from.pos, $from.end());
+      const at = tr.mapping.map(after);
+      tr.insert(at, block.node.type.create(null, rest));
+      dispatch(cursorIn(tr, at + 1).scrollIntoView());
+    }
+  }
+  return true;
+};
+
+/**
+ * Backspace at the start of a choice turns it into a description, or removes
+ * it when empty. A passage's name never merges with the line above, because
+ * choices would lose where they lead; an empty one is removed.
+ */
+export const backspaceInStory: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.parentOffset !== 0 || $from.depth !== 1) return false;
+  const block = topBlockAt($from);
+  if (!block || !isStoryBlock(block.node)) return false;
+  if (block.node.content.size === 0) {
+    return deleteStoryBlock(block.pos)(state, dispatch);
+  }
+  if (isPassage(block.node)) return true;
+  if (dispatch) {
+    const paragraph = state.schema.nodes['paragraph'];
+    dispatch(state.tr.setNodeMarkup(block.pos, paragraph, null));
+  }
+  return true;
+};
+
+/**
+ * Give pasted passages ids that are free in `doc`, and point the choices
+ * pasted along with them to the new ones.
+ */
+export function withUniquePassages(slice: Slice, doc: PMNode): Slice {
+  const taken = passageIds(doc);
+  const renamed = new Map<string, string>();
+  slice.content.forEach(node => {
+    if (!isPassage(node)) return;
+    const { id } = node.attrs;
+    const next =
+      id && !taken.has(id) ? id : newPassageId(node.textContent, taken);
+    taken.add(next);
+    if (next !== id) renamed.set(id, next);
+  });
+  if (renamed.size === 0) return slice;
+  const blocks: PMNode[] = [];
+  const used = new Set<string>();
+  slice.content.forEach(node => blocks.push(rename(node, renamed, used)));
+  return new Slice(Fragment.fromArray(blocks), slice.openStart, slice.openEnd);
+}
+
+/** Give a pasted passage its new id, and pasted choices the way to it. */
+function rename(
+  node: PMNode,
+  renamed: ReadonlyMap<string, string>,
+  used: Set<string>
+): PMNode {
+  if (isPassage(node)) {
+    const id = renamed.get(node.attrs.id);
+    if (!id || used.has(id)) return node;
+    used.add(id);
+    return node.type.create({ id }, node.content);
+  }
+  if (!isChoice(node) && !isStoryStep(node)) return node;
+  const target = renamed.get(node.attrs.target ?? '');
+  return target
+    ? node.type.create({ ...node.attrs, target }, node.content)
+    : node;
+}
