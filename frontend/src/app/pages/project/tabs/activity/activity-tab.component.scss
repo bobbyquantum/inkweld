@@ -122,7 +122,9 @@
   text-decoration: none;
   cursor: pointer;
   font-weight: 500;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
   transition: all 0.2s ease;
   border: 1px solid var(--sys-outline-variant, rgba(121, 116, 126, 0.3));
   box-shadow:

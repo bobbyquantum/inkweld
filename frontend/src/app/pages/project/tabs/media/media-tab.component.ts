@@ -719,6 +719,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
         imageUrl: item.url,
         fileName: item.filename || item.mediaId,
         canEdit: this.projectState.canWrite(),
+        canChange: false,
         mediaId: item.mediaId,
         metadata: {
           category: item.categoryLabel,

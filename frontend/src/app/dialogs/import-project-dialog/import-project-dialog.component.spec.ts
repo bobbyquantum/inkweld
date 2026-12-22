@@ -363,6 +363,7 @@ describe('ImportProjectDialogComponent', () => {
         await vi.advanceTimersByTimeAsync(350);
 
         expect(component.canImport()).toBe(false);
+        expect(component.form.slug().touched()).toBe(true);
       } finally {
         vi.useRealTimers();
       }

@@ -135,6 +135,21 @@ describe('ImageViewerDialogComponent', () => {
     expect(imageElement.alt).toBe('test.jpg');
   });
 
+  it('offers changing the image only where the caller can use the result', () => {
+    const changeButton = (canChange?: boolean) => {
+      fixture.destroy();
+      Object.assign(mockDialogData, { canEdit: true, canChange });
+      fixture = TestBed.createComponent(ImageViewerDialogComponent);
+      fixture.detectChanges();
+      return (fixture.nativeElement as HTMLElement).querySelector(
+        '[aria-label="Change image"]'
+      );
+    };
+
+    expect(changeButton()).not.toBeNull();
+    expect(changeButton(false)).toBeNull();
+  });
+
   it('should close the dialog when closeDialog is called', () => {
     component.closeDialog();
     expect(mockDialogRef.close).toHaveBeenCalled();

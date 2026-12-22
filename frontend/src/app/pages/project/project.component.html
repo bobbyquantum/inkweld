@@ -204,6 +204,9 @@
           <!-- Content area only (tabs removed since we now use sidenav navigation) -->
           <main id="main-content" class="content-area">
             <router-outlet></router-outlet>
+            @if (urlElementMissing()) {
+              <ng-container *ngTemplateOutlet="missingElement"></ng-container>
+            }
           </main>
         </div>
       } @else {
@@ -492,6 +495,15 @@
               <!-- Drag handle to resize the sidebar -->
               <div
                 class="sidebar-resize-gutter"
+                data-testid="sidebar-resize-gutter"
+                role="separator"
+                tabindex="0"
+                aria-orientation="vertical"
+                aria-valuemin="200"
+                aria-valuemax="480"
+                [attr.aria-valuenow]="sidebarWidth()"
+                [attr.aria-label]="'project.nav.resizeSidebar' | transloco"
+                (keydown)="onSidebarResizeKeydown($event)"
                 (mousedown)="onSidebarResizeStart($event)"
                 (touchstart)="onSidebarResizeStart($event)"></div>
             }
@@ -514,6 +526,9 @@
             }
             <main id="main-content" class="content-area">
               <router-outlet></router-outlet>
+              @if (urlElementMissing()) {
+                <ng-container *ngTemplateOutlet="missingElement"></ng-container>
+              }
             </main>
           </div>
         </div>
@@ -521,3 +536,18 @@
     </mat-sidenav-content>
   </mat-sidenav-container>
 }
+
+<!-- A link to an element that is no longer in the project -->
+<ng-template #missingElement>
+  <div class="missing-element" data-testid="missing-element" role="status">
+    <mat-icon>search_off</mat-icon>
+    <h2>{{ 'project.missingElement.title' | transloco }}</h2>
+    <p>{{ 'project.missingElement.hint' | transloco }}</p>
+    <button
+      mat-stroked-button
+      data-testid="missing-element-home"
+      (click)="goHome()">
+      {{ 'project.missingElement.goHome' | transloco }}
+    </button>
+  </div>
+</ng-template>

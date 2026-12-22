@@ -805,6 +805,72 @@ describe('MediaSyncService', () => {
     });
   });
 
+  describe('one bad file', () => {
+    const image = new Blob(['test'], { type: 'image/jpeg' });
+    const local = (mediaId: string) => ({
+      mediaId,
+      mimeType: 'image/jpeg',
+      size: 4,
+      createdAt: '2024-01-01',
+    });
+
+    it('does not stop the other uploads', async () => {
+      httpMock.get.mockReturnValue(of({ items: [], total: 0 }));
+      localStorageMock.listMedia.mockResolvedValue([local('a'), local('b')]);
+      localStorageMock.getMedia.mockResolvedValue(image);
+      httpMock.post
+        .mockReturnValueOnce(throwError(() => new Error('Invalid file type')))
+        .mockReturnValueOnce(of({ filename: 'b.jpg' }));
+
+      await expect(service.fullSync(TEST_PROJECT_KEY)).rejects.toThrow(
+        'Invalid file type'
+      );
+
+      const state = service.getSyncState(TEST_PROJECT_KEY)();
+      expect(state.items.map(i => [i.mediaId, i.status])).toEqual([
+        ['a', 'local-only'],
+        ['b', 'synced'],
+      ]);
+      expect(state.error).toContain('Upload failed');
+      expect(projectSyncMock.markSynced).not.toHaveBeenCalled();
+    });
+
+    it('that cannot be downloaded does not stop the uploads', async () => {
+      httpMock.get
+        .mockReturnValueOnce(
+          of({ items: [{ filename: 'gone.jpg', size: 9 }], total: 1 })
+        )
+        .mockReturnValueOnce(throwError(() => new Error('404')));
+      localStorageMock.listMedia.mockResolvedValue([local('a')]);
+      localStorageMock.getMedia.mockResolvedValue(image);
+      httpMock.post.mockReturnValue(of({ filename: 'a.jpg' }));
+
+      await expect(service.fullSync(TEST_PROJECT_KEY)).rejects.toThrow('404');
+
+      expect(httpMock.post).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('leaves published files to their own upload', async () => {
+    httpMock.get.mockReturnValue(
+      of({ items: [{ filename: 'published-old.pdf', size: 9 }], total: 1 })
+    );
+    localStorageMock.listMedia.mockResolvedValue([
+      {
+        mediaId: 'published-1',
+        mimeType: 'application/zip',
+        size: 5,
+        createdAt: '2024-01-01',
+      },
+    ]);
+
+    const state = await service.checkSyncStatus(TEST_PROJECT_KEY);
+
+    expect(state.items).toEqual([]);
+    expect(state.needsUpload).toBe(0);
+    expect(state.needsDownload).toBe(0);
+  });
+
   describe('fullSync', () => {
     it('should perform full bidirectional sync', async () => {
       const serverResponse: ServerMediaListResponse = {

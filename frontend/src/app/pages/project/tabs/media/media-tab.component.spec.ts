@@ -245,6 +245,7 @@ describe('MediaTabComponent', () => {
         imageUrl: expect.any(String),
         fileName: 'cover.jpg',
         canEdit: true,
+        canChange: false,
         mediaId: 'cover-1700000000000',
         metadata: {
           category: coverItem.categoryLabel,
@@ -523,6 +524,26 @@ describe('MediaTabComponent', () => {
       const filtered = component.filteredItems();
       expect(filtered).toHaveLength(1);
       expect(filtered[0].mediaId).toBe('cover-1700000000000');
+    });
+
+    it('offers to clear the filters when nothing matches them', async () => {
+      fixture.detectChanges();
+      await component.loadMedia();
+      component.onFilterChange({
+        category: 'all',
+        elementIds: [],
+        tagIds: [],
+        dateFrom: new Date(2030, 0, 1),
+        dateTo: null,
+      });
+      fixture.detectChanges();
+
+      const clear = (
+        fixture.nativeElement as HTMLElement
+      ).querySelector<HTMLButtonElement>('mat-card-content button');
+      expect(clear?.textContent).toContain('Clear');
+      clear?.click();
+      expect(component.filteredItems()).toHaveLength(3);
     });
 
     it('should clear all filters', async () => {

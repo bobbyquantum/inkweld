@@ -35,10 +35,12 @@ describe('AutoSnapshotService', () => {
     getSetting: ReturnType<typeof vi.fn>;
     setSetting: ReturnType<typeof vi.fn>;
   };
-  let snapshotService: { createSnapshot: ReturnType<typeof vi.fn> };
+  let snapshotService: {
+    createSnapshot: ReturnType<typeof vi.fn>;
+    deleteSnapshot: ReturnType<typeof vi.fn>;
+  };
   let localSnapshots: {
     getSnapshotsForExport: ReturnType<typeof vi.fn>;
-    deleteSnapshotById: ReturnType<typeof vi.fn>;
   };
   let logger: {
     debug: ReturnType<typeof vi.fn>;
@@ -87,11 +89,11 @@ describe('AutoSnapshotService', () => {
 
     snapshotService = {
       createSnapshot: vi.fn().mockResolvedValue({ id: 'snap-1' }),
+      deleteSnapshot: vi.fn().mockResolvedValue(undefined),
     };
 
     localSnapshots = {
       getSnapshotsForExport: vi.fn().mockResolvedValue([]),
-      deleteSnapshotById: vi.fn().mockResolvedValue(undefined),
     };
 
     logger = {
@@ -310,10 +312,16 @@ describe('AutoSnapshotService', () => {
       await new Promise(resolve => setTimeout(resolve, 0));
 
       // Should delete the 2 oldest (12 - 10 = 2)
-      expect(localSnapshots.deleteSnapshotById).toHaveBeenCalledTimes(2);
+      expect(snapshotService.deleteSnapshot).toHaveBeenCalledTimes(2);
       // Oldest snapshots (snap-0, snap-1) should be deleted
-      expect(localSnapshots.deleteSnapshotById).toHaveBeenCalledWith('snap-0');
-      expect(localSnapshots.deleteSnapshotById).toHaveBeenCalledWith('snap-1');
+      expect(snapshotService.deleteSnapshot).toHaveBeenCalledWith(
+        'snap-0',
+        mockProject
+      );
+      expect(snapshotService.deleteSnapshot).toHaveBeenCalledWith(
+        'snap-1',
+        mockProject
+      );
     });
 
     it('should not prune manual snapshots', async () => {
@@ -341,10 +349,11 @@ describe('AutoSnapshotService', () => {
       await new Promise(resolve => setTimeout(resolve, 0));
 
       // Should only delete 1 excess auto-snapshot (11 - 10)
-      expect(localSnapshots.deleteSnapshotById).toHaveBeenCalledTimes(1);
+      expect(snapshotService.deleteSnapshot).toHaveBeenCalledTimes(1);
       // Manual snapshot should NOT be deleted
-      expect(localSnapshots.deleteSnapshotById).not.toHaveBeenCalledWith(
-        'manual-1'
+      expect(snapshotService.deleteSnapshot).not.toHaveBeenCalledWith(
+        'manual-1',
+        expect.anything()
       );
     });
   });

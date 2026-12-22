@@ -20,7 +20,7 @@
         <mat-icon>{{ showInfo() ? 'info' : 'info_outline' }}</mat-icon>
       </button>
     }
-    @if (data.canEdit) {
+    @if (data.canEdit && data.canChange !== false) {
       <button
         mat-icon-button
         appTooltipAriaLabel

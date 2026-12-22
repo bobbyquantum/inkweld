@@ -113,6 +113,13 @@ const DOWNLOAD_CONCURRENCY = 4;
  */
 export const QUOTA_UPLOAD_PAUSE_MS = 15 * 60_000;
 
+/**
+ * Published output (EPUB, PDF, …) is cached with the project's media under this
+ * prefix, but is uploaded, listed and downloaded through its own endpoints. It
+ * takes no part in media sync, which would upload every file a second time.
+ */
+const PUBLISHED_MEDIA_PREFIX = 'published-';
+
 const DEFAULT_STATE: MediaSyncState = {
   isSyncing: false,
   lastChecked: null,
@@ -240,7 +247,10 @@ export class MediaSyncService {
       // (every id this app creates) take part in sync.
       const localMap = new Map<string, MediaInfo>();
       for (const item of localMedia) {
-        if (isSafeMediaFilename(item.mediaId)) {
+        if (
+          isSafeMediaFilename(item.mediaId) &&
+          !item.mediaId.startsWith(PUBLISHED_MEDIA_PREFIX)
+        ) {
           localMap.set(item.mediaId, item);
         }
       }
@@ -249,7 +259,9 @@ export class MediaSyncService {
       const serverMap = new Map<string, ServerMediaItem>();
       for (const item of serverResponse.items) {
         const mediaId = this.filenameToMediaId(item.filename);
-        serverMap.set(mediaId, item);
+        if (!mediaId.startsWith(PUBLISHED_MEDIA_PREFIX)) {
+          serverMap.set(mediaId, item);
+        }
       }
 
       // Combine into unified list with sync status
@@ -643,11 +655,21 @@ export class MediaSyncService {
         item => item.status === 'local-only'
       );
 
-      // Sequential: uploads go out one at a time and the first failure stops
-      // the rest.
-      await forEachSequential(toUpload, item =>
-        this.uploadToServer(projectKey, item.mediaId)
-      );
+      // Sequential: uploads go out one at a time. A file the server rejects
+      // does not hold back the others; the first failure is rethrown once all
+      // have been tried. A full quota stops the rest, which would be refused.
+      const errors: unknown[] = [];
+      await forEachSequential(toUpload, async item => {
+        try {
+          await this.uploadToServer(projectKey, item.mediaId);
+        } catch (error) {
+          if (error instanceof MediaQuotaExceededError) throw error;
+          errors.push(error);
+        }
+      });
+      if (errors.length > 0) {
+        throw errors[0];
+      }
 
       // Mark the project as synced
       await this.projectSync.markSynced(projectKey);
@@ -667,6 +689,8 @@ export class MediaSyncService {
 
   /**
    * Full bidirectional sync: download missing from server, upload local changes.
+   * A file that cannot be downloaded does not hold back the uploads; the
+   * failure is rethrown afterwards.
    * `background` honours a quota pause (see {@link uploadAllToServer}).
    */
   async fullSync(
@@ -676,11 +700,12 @@ export class MediaSyncService {
     // First check status
     await this.checkSyncStatus(projectKey);
 
-    // Download from server first (so we have latest)
-    await this.downloadAllFromServer(projectKey);
-
-    // Then upload local changes
-    await this.uploadAllToServer(projectKey, options);
+    // Download from server first (so we have latest), then upload local changes
+    try {
+      await this.downloadAllFromServer(projectKey);
+    } finally {
+      await this.uploadAllToServer(projectKey, options);
+    }
   }
 
   /**

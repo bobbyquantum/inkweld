@@ -35,6 +35,12 @@ export interface ImageViewerDialogData {
   imageUrl: string;
   fileName: string;
   canEdit?: boolean;
+  /**
+   * Whether the image can be swapped for another one. False where the viewer
+   * shows a library file rather than a slot that holds an image; defaults to
+   * `canEdit`.
+   */
+  canChange?: boolean;
   /** Media item ID — enables download and tag management */
   mediaId?: string;
   /** Optional metadata displayed in an expandable info panel (mobile-friendly) */

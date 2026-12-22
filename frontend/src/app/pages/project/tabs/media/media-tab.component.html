@@ -177,17 +177,15 @@
               <button mat-button color="primary" (click)="clearSearch()">
                 {{ 'media.tab.clearSearchButton' | transloco }}
               </button>
-            } @else if (selectedCategory() === 'all') {
+            } @else if (activeFilterCount() > 0) {
+              <p>{{ 'media.tab.noFilterMatch' | transloco }}</p>
+              <button mat-button color="primary" (click)="clearAllFilters()">
+                {{ 'media.filterPanel.clearAll' | transloco }}
+              </button>
+            } @else {
               <p>{{ 'media.tab.noMediaLocal' | transloco }}</p>
               <p class="hint">
                 {{ 'media.tab.mediaHint' | transloco }}
-              </p>
-            } @else {
-              <p>
-                {{
-                  'media.tab.noMediaFiltered'
-                    | transloco: { filter: selectedCategory() }
-                }}
               </p>
             }
           </mat-card-content>

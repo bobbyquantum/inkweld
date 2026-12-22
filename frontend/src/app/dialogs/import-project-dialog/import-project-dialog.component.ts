@@ -217,7 +217,8 @@ export class ImportProjectDialogComponent {
       this.archivePreview.set(preview);
       this.archiveFile.set(file);
       const suggestedSlug = this.importService.suggestSlug(
-        preview.manifest.originalSlug
+        preview.manifest.originalSlug,
+        this.data?.username
       );
       this.model.set({ slug: suggestedSlug });
       this.slugTaken.set(false);
@@ -245,6 +246,8 @@ export class ImportProjectDialogComponent {
     });
     if (!result.available) {
       this.slugTaken.set(true);
+      // Say why Import is disabled without waiting for the field to be left.
+      this.form.slug().markAsTouched();
     } else if (this.slugTaken()) {
       this.slugTaken.set(false);
     }

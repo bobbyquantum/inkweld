@@ -51,8 +51,8 @@ describe('FileUploadComponent', () => {
     });
 
     it('should select file on drop', () => {
-      const mockFile = new File(['content'], 'test.txt', {
-        type: 'text/plain',
+      const mockFile = new File(['content'], 'test.png', {
+        type: 'image/png',
       });
       const event = {
         preventDefault: vi.fn(),
@@ -98,8 +98,8 @@ describe('FileUploadComponent', () => {
 
   describe('file selection', () => {
     it('should select file from input', () => {
-      const mockFile = new File(['content'], 'test.txt', {
-        type: 'text/plain',
+      const mockFile = new File(['content'], 'test.png', {
+        type: 'image/png',
       });
       const event = {
         target: {
@@ -110,6 +110,32 @@ describe('FileUploadComponent', () => {
       component.onFileSelected(event);
 
       expect(component.selectedFile).toBe(mockFile);
+    });
+
+    it('refuses a type the server would not store and says so', async () => {
+      component.onFileSelected({
+        target: {
+          files: [new File(['x'], 'notes.txt', { type: 'text/plain' })],
+        },
+      } as unknown as Event);
+      fixture.changeDetectorRef.markForCheck();
+      await fixture.whenStable();
+
+      expect(component.selectedFile).toBeNull();
+      const error = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="upload-type-error"]'
+      );
+      expect(error?.textContent).toContain('notes.txt');
+    });
+
+    it('fills in the type a browser leaves blank for Markdown', () => {
+      component.onFileSelected({
+        target: { files: [new File(['# x'], 'notes.md', { type: '' })] },
+      } as unknown as Event);
+
+      expect(component.selectedFile?.type).toBe('text/markdown');
+      expect(component.selectedFile?.name).toBe('notes.md');
+      expect(component.rejectedName).toBeNull();
     });
 
     it('should handle empty file input', () => {
@@ -139,8 +165,8 @@ describe('FileUploadComponent', () => {
 
   describe('upload', () => {
     it('should close dialog with file when uploading', () => {
-      const mockFile = new File(['content'], 'test.txt', {
-        type: 'text/plain',
+      const mockFile = new File(['content'], 'test.png', {
+        type: 'image/png',
       });
       component.selectedFile = mockFile;
 

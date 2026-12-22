@@ -33,6 +33,7 @@ import { LoggerService } from '../core/logger.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
+import { MediaSyncService } from '../local/media-sync.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { DocumentService } from './document.service';
@@ -82,6 +83,7 @@ export class ProjectExportService {
   private readonly localSnapshots = inject(LocalSnapshotService);
   private readonly syncFactory = inject(ElementSyncProviderFactory);
   private readonly imagesService = inject(ImagesService);
+  private readonly mediaSync = inject(MediaSyncService);
   private readonly snapshotsApi = inject(SnapshotsService);
 
   /** Current export progress */
@@ -93,6 +95,12 @@ export class ProjectExportService {
 
   /** Whether an export is in progress */
   readonly isExporting = signal(false);
+
+  /**
+   * Whether the last export may lack media, because some of the project's
+   * files could not be downloaded from the server.
+   */
+  readonly mediaIncomplete = signal(false);
 
   /** Error from last export attempt */
   readonly error = signal<string | undefined>(undefined);
@@ -121,6 +129,7 @@ export class ProjectExportService {
 
     this.isExporting.set(true);
     this.error.set(undefined);
+    this.mediaIncomplete.set(false);
 
     try {
       const isOffline = this.syncFactory.isLocalMode();
@@ -221,6 +230,8 @@ export class ProjectExportService {
           description: project.description ?? undefined,
           slug: slug,
           hasCover: mediaManifest.some(m => m.mediaId.startsWith('cover')),
+          pinnedElementIds: this.projectState.pinnedElementIds(),
+          coverSource: this.projectState.coverSource(),
         },
         elements: elements.map(e => this.elementToArchive(e)),
         documents,
@@ -313,8 +324,9 @@ export class ProjectExportService {
   }
 
   /**
-   * Ensure all media is downloaded from server.
-   * Downloads cover image if not already cached locally.
+   * Ensure all media is downloaded from server, since the archive is packed
+   * from the local copies. A file that cannot be fetched does not stop the
+   * export: {@link mediaIncomplete} reports it.
    */
   private async ensureMediaDownloaded(
     username: string,
@@ -322,6 +334,18 @@ export class ProjectExportService {
     projectKey: string
   ): Promise<void> {
     this.updateProgress(ExportPhase.DownloadingMedia, 10, 'Checking media...');
+
+    try {
+      await this.mediaSync.checkSyncStatus(projectKey);
+      await this.mediaSync.downloadAllFromServer(projectKey);
+    } catch (err) {
+      this.mediaIncomplete.set(true);
+      this.logger.warn(
+        'ProjectExport',
+        'Some media could not be downloaded from the server',
+        err
+      );
+    }
 
     // Determine cover media ID from the project's coverImage field
     const project = this.projectState.project();
@@ -359,9 +383,6 @@ export class ProjectExportService {
         this.logger.debug('ProjectExport', 'No cover image on server');
       }
     }
-
-    // For inline images, we assume they're already in IndexedDB if they exist
-    // (they're uploaded when pasted and should be synced)
   }
 
   // ─────────────────────────────────────────────────────────────────────────────

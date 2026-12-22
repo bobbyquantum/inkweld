@@ -250,6 +250,7 @@ describe('ProjectComponent', () => {
 
     exportService = {
       exportProject: vi.fn().mockResolvedValue(undefined),
+      mediaIncomplete: signal(false),
     };
 
     projectService = {};
@@ -865,6 +866,23 @@ describe('ProjectComponent', () => {
       localStorage.removeItem('sidebarWidth');
     });
 
+    it('resizes with the arrow keys', () => {
+      component['isMobile'].set(false);
+      component['sidebarWidth'].set(470);
+
+      const press = (key: string) =>
+        component['onSidebarResizeKeydown'](
+          new KeyboardEvent('keydown', { key })
+        );
+      press('ArrowRight');
+      expect(component['sidebarWidth']()).toBe(480);
+      press('ArrowLeft');
+      press('Tab');
+      expect(component['sidebarWidth']()).toBe(460);
+      expect(localStorage.getItem('sidebarWidth')).toBe('460');
+      localStorage.removeItem('sidebarWidth');
+    });
+
     it('should not resize on mobile', () => {
       component['isMobile'].set(true);
       localStorage.removeItem('sidebarWidth');
@@ -944,6 +962,18 @@ describe('ProjectComponent', () => {
         'Project exported successfully',
         'Close',
         { duration: 3000 }
+      );
+    });
+
+    it('says so when some media could not be downloaded', async () => {
+      (exportService.mediaIncomplete as WritableSignal<boolean>).set(true);
+
+      await component.onExportClicked();
+
+      expect(snackBar.open).toHaveBeenCalledWith(
+        expect.stringContaining('some media files could not be downloaded'),
+        'Close',
+        { duration: 8000 }
       );
     });
 
@@ -1359,6 +1389,52 @@ describe('ProjectComponent', () => {
         );
       });
       expect(router.navigate).not.toHaveBeenCalledWith(['/']);
+    });
+  });
+
+  describe('a URL naming an element that is gone', () => {
+    const notice = () =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="missing-element"]'
+      );
+    const visit = (url: string) => {
+      routerUrl = url;
+      routerEvents.next(new NavigationEnd(1, url, url));
+      fixture.detectChanges();
+    };
+
+    beforeEach(() => {
+      elementsSignal.set([mockElement, mockFolderElement]);
+      fixture.detectChanges();
+    });
+
+    it.each(['document', 'folder', 'canvas', 'worldbuilding'])(
+      'says so instead of opening an empty %s',
+      kind => {
+        visit(`/testuser/test-project/${kind}/gone`);
+        expect(notice()).not.toBeNull();
+      }
+    );
+
+    it('stays out of the way for elements that exist and other tabs', () => {
+      visit('/testuser/test-project/document/elem-1');
+      expect(notice()).toBeNull();
+      visit('/testuser/test-project/publish-plan/gone');
+      expect(notice()).toBeNull();
+    });
+
+    it('waits until the element list is up to date', () => {
+      syncStateSignal.set(DocumentSyncState.Syncing);
+      visit('/testuser/test-project/document/gone');
+      expect(notice()).toBeNull();
+
+      syncStateSignal.set(DocumentSyncState.Synced);
+      fixture.detectChanges();
+      expect(notice()).not.toBeNull();
+
+      elementsSignal.update(list => [...list, { ...mockElement, id: 'gone' }]);
+      fixture.detectChanges();
+      expect(notice()).toBeNull();
     });
   });
 

@@ -17,6 +17,14 @@
     opacity: 1;
     pointer-events: auto;
   }
+
+  // Touch has no hover to reveal the actions with
+  @media (hover: none) {
+    .card-overlay {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
 }
 
 .card-preview {

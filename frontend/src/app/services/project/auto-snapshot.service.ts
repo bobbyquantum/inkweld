@@ -377,7 +377,7 @@ export class AutoSnapshotService implements OnDestroy {
 
       let pruned = 0;
 
-      // Sequential: one IndexedDB delete at a time.
+      // Sequential: one delete at a time.
       await forEachSequential(byDocument, async ([docId, snapshots]) => {
         // Sort newest first
         snapshots.sort(
@@ -390,7 +390,8 @@ export class AutoSnapshotService implements OnDestroy {
           const toDelete = snapshots.slice(MAX_AUTO_SNAPSHOTS_PER_DOC);
           await forEachSequential(toDelete, async snap => {
             try {
-              await this.localSnapshots.deleteSnapshotById(snap.id);
+              // Drops the server's copy as well, or they would pile up there
+              await this.snapshotService.deleteSnapshot(snap.id, project);
               pruned++;
             } catch (err) {
               this.logger.warn(

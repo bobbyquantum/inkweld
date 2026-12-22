@@ -15,6 +15,7 @@
       [attr.aria-label]="'dialogs.fileUpload.selectFileAria' | transloco"
       #fileInput
       type="file"
+      [accept]="accept"
       (change)="onFileSelected($event)"
       style="display: none" />
     @if (!selectedFile) {
@@ -35,6 +36,13 @@
       </div>
     }
   </div>
+  @if (rejectedName) {
+    <p class="upload-error" role="alert" data-testid="upload-type-error">
+      {{
+        'dialogs.fileUpload.unsupportedType' | transloco: { name: rejectedName }
+      }}
+    </p>
+  }
 </mat-dialog-content>
 <mat-dialog-actions>
   <button mat-button mat-dialog-close>{{ 'cancel' | transloco }}</button>

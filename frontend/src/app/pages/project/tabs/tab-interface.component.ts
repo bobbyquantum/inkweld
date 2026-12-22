@@ -93,6 +93,9 @@ const TAB_TYPE_ICONS: Partial<Record<AppTab['type'], string>> = {
   'schema-editor': 'edit_note',
 };
 
+/** Width of a scroll arrow button, as set in the stylesheet. */
+const SCROLL_ARROW_WIDTH = 32;
+
 @Component({
   selector: 'app-tab-interface',
   templateUrl: './tab-interface.component.html',
@@ -441,6 +444,13 @@ export class TabInterfaceComponent implements OnInit, OnDestroy, AfterViewInit {
 
     if (!activeTabButton) return;
 
+    // A scroll arrow that is not shown yet narrows the bar when it appears,
+    // and would then cover the end of a tab scrolled flush with the edge
+    const overflows = container.scrollWidth > container.clientWidth;
+    const hiddenArrows =
+      Number(!this.canScrollLeft()) + Number(!this.canScrollRight());
+    const arrowRoom = overflows ? hiddenArrows * SCROLL_ARROW_WIDTH : 0;
+
     const containerRect = container.getBoundingClientRect();
     const tabRect = activeTabButton.getBoundingClientRect();
 
@@ -450,8 +460,8 @@ export class TabInterfaceComponent implements OnInit, OnDestroy, AfterViewInit {
       container.scrollBy({ left: scrollAmount, behavior: 'smooth' });
     }
     // Check if tab is out of view on the right
-    else if (tabRect.right > containerRect.right) {
-      const scrollAmount = tabRect.right - containerRect.right + 8; // 8px padding
+    else if (tabRect.right + arrowRoom > containerRect.right) {
+      const scrollAmount = tabRect.right + arrowRoom - containerRect.right + 8; // 8px padding
       container.scrollBy({ left: scrollAmount, behavior: 'smooth' });
     }
 

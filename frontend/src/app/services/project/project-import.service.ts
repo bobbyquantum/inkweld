@@ -1,6 +1,7 @@
 import { inject, Injectable, signal } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 import { type Element, type Project, ProjectsService } from '@inkweld/index';
+import { parseCoverSource } from '@models/cover-source';
 import {
   type ElementRelationship,
   type RelationshipTypeDefinition,
@@ -300,20 +301,33 @@ export class ProjectImportService {
         error: existing ? 'A project with this slug already exists' : undefined,
       };
     } else {
-      // In server mode, we'll rely on the server to tell us if slug is taken
-      // when we create the project
+      // Check the projects already loaded; the server has the last word when
+      // the project is created.
+      const existing = this.projectService
+        .projects()
+        .some(p => p.username === username && p.slug === slug);
       return {
         valid: true,
-        available: true,
+        available: !existing,
+        error: existing ? 'A project with this slug already exists' : undefined,
       };
     }
   }
 
   /**
-   * Generate a slug suggestion from a title.
+   * Generate a slug suggestion from a title. When that slug is taken, as it is
+   * when a project is imported next to its original, the first free number is
+   * added.
    */
-  suggestSlug(title: string): string {
-    return slugify(title);
+  suggestSlug(title: string, username?: string): string {
+    const base = slugify(title);
+    let suggestion = base;
+    for (let copy = 2; copy < 100; copy++) {
+      const { valid, available } = this.validateSlug(suggestion, username);
+      if (!valid || available) break;
+      suggestion = `${base.slice(0, 46).replace(/-+$/, '')}-${copy}`;
+    }
+    return suggestion;
   }
 
   /**
@@ -708,6 +722,16 @@ export class ProjectImportService {
     // Import media tag assignments
     if (archive.mediaTags && archive.mediaTags.length > 0) {
       await this.localElements.saveMediaTags(username, slug, archive.mediaTags);
+    }
+
+    // Import sidebar pins and the live cover link
+    const { pinnedElementIds } = archive.project;
+    const coverSource = parseCoverSource(archive.project.coverSource);
+    if (pinnedElementIds?.length || coverSource) {
+      await this.localElements.saveProjectMeta(username, slug, {
+        pinnedElementIds,
+        ...(coverSource && { coverSource }),
+      });
     }
 
     // Import publish plans

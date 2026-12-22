@@ -6,6 +6,7 @@ import {
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 
 import { type ElementType } from '../../api-client';
+import { type CoverSource } from './cover-source';
 import { type Generator } from './generator';
 import { type MediaTag } from './media-tag.model';
 import { type PublishPlan } from './publish-plan';
@@ -23,7 +24,8 @@ import { type TimeSystem } from './time-system';
  *
  * ### Version 1 - Initial Format
  * - manifest.json: Archive metadata (version, timestamp, appVersion)
- * - project.json: Project settings (title, description, slug, cover flag)
+ * - project.json: Project settings (title, description, slug, cover flag,
+ *   sidebar pins, live cover link)
  * - elements.json: Element tree structure (folders, documents, worldbuilding)
  * - documents.json: ProseMirror JSON content for ITEM elements
  * - worldbuilding.json: Flattened Yjs data for WORLDBUILDING elements, each
@@ -80,6 +82,10 @@ export interface ArchiveProject {
   slug: string;
   /** Whether project has a cover image (stored in media/) */
   hasCover?: boolean;
+  /** Elements pinned in the sidebar, in order */
+  pinnedElementIds?: string[];
+  /** Canvas frame the cover is drawn from, when it is a live cover */
+  coverSource?: CoverSource;
 }
 
 /**
