@@ -37,13 +37,35 @@ describe('novel config', () => {
         { name: 'who', type: 'text', initial: 5, ask: true },
         'nonsense',
       ],
-      cast: [{ key: 'name:juno', color: 'red', side: 'up', expressions: [{ name: 'wry' }] }, {}],
+      cast: [
+        {
+          key: 'name:juno',
+          color: 'red',
+          side: 'up',
+          expressions: [{ name: 'wry' }],
+        },
+        {},
+      ],
       look: { layout: 'cube', accent: '#12345z' },
     });
     expect(config.chapters).toEqual(['a']);
     expect(config.variables).toEqual([
-      { name: 'trust', type: 'number', initial: 3, label: '', shown: true, ask: false },
-      { name: 'who', type: 'text', initial: '5', label: '', shown: false, ask: true },
+      {
+        name: 'trust',
+        type: 'number',
+        initial: 3,
+        label: '',
+        shown: true,
+        ask: false,
+      },
+      {
+        name: 'who',
+        type: 'text',
+        initial: '5',
+        label: '',
+        shown: false,
+        ask: true,
+      },
     ]);
     expect(config.cast).toEqual([
       {
@@ -54,7 +76,10 @@ describe('novel config', () => {
         expressions: [{ name: 'wry', image: '' }],
       },
     ]);
-    expect(config.look).toMatchObject({ layout: 'stage', accent: DEFAULT_ACCENT });
+    expect(config.look).toMatchObject({
+      layout: 'stage',
+      accent: DEFAULT_ACCENT,
+    });
   });
 
   it('coerces values to the variable type', () => {

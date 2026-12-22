@@ -1,11 +1,11 @@
 <dialog
   open
   class="block-editor"
-  [attr.aria-label]="'editor.story.titles.' + kind() | transloco"
+  [attr.aria-label]="titleKey() | transloco"
   [style]="panelStyle()"
   data-testid="story-block-editor">
   <header class="block-editor__header">
-    <h2>{{ 'editor.story.titles.' + kind() | transloco }}</h2>
+    <h2>{{ titleKey() | transloco }}</h2>
     <button
       type="button"
       class="icon-button is-danger"

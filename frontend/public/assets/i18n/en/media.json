@@ -40,6 +40,7 @@
     "addTagsTitle": "Add Tags",
     "addTagsDesc": "Tag \"{{name}}\" with elements or project tags.",
     "deleteServerFailed": "Couldn't delete this file from the server. Check your connection and try again.",
+    "usedInVisualNovel": "Used in the visual novel \"{{name}}\"",
     "usedAsIdentityImage": "Image of element \"{{name}}\"",
     "usedAsBackground": "Background of element \"{{name}}\"",
     "usedOnHomePage": "Shown on the project home page"

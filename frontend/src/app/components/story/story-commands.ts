@@ -388,6 +388,20 @@ export const backspaceInStory: Command = (state, dispatch) => {
 };
 
 /**
+ * Delete at the end of a line never pulls the name of the passage below into
+ * it: choices would lose where they lead.
+ */
+export const deleteInStory: Command = state => {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.depth === 0) return false;
+  const after = $from.after(1);
+  if (after - $from.pos !== $from.depth) return false;
+  const [block, next] = [$from.node(1), state.doc.nodeAt(after)];
+  // An empty line above a passage can go, and so can a passage without a name.
+  return block.textContent !== '' && isPassage(next) && !!next?.content.size;
+};
+
+/**
  * Give pasted passages ids that are free in `doc`, and point the choices
  * pasted along with them to the new ones.
  */

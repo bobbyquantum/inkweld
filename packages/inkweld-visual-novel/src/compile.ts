@@ -3,12 +3,7 @@
  * way. The input is ProseMirror JSON, which both the browser and the server
  * can produce, so both see the same story and the same problems.
  */
-import {
-  type NovelCastEntry,
-  type NovelConfig,
-  type NovelVariable,
-  speakerKeyOf,
-} from './config';
+import { type NovelCastEntry, type NovelConfig, type NovelVariable, speakerKeyOf } from './config';
 import {
   type Expression,
   type ExpressionError,
@@ -62,6 +57,7 @@ export type StoryIssueCode =
   | 'emptyChoice'
   | 'unclosedIf'
   | 'strayStep'
+  | 'unknownStep'
   | 'unreachablePassage'
   | 'unreachableChapter';
 
@@ -101,7 +97,12 @@ export interface CompileInput {
 /** Name colours for speakers without one, readable on both tones. */
 const CAST_COLORS = ['#e0a458', '#6fb1c7', '#c98bb9', '#8fb573', '#d9776a', '#9b94d9'];
 
-const MARK_STYLES: Record<string, string> = { strong: 'b', em: 'i', u: 'u', s: 's' };
+const MARK_STYLES: Record<string, string> = {
+  strong: 'b',
+  em: 'i',
+  u: 'u',
+  s: 's',
+};
 
 function attr(node: DocNode, name: string): string {
   const value = node.attrs?.[name];
@@ -267,7 +268,10 @@ class ChapterCompiler {
     for (const leaf of textBlocksIn(node)) {
       const text = this.text(leaf);
       if (text.length === 0) continue;
-      this.steps.push({ type: 'narration', text: listed ? [{ text: '• ' }, ...text] : text });
+      this.steps.push({
+        type: 'narration',
+        text: listed ? [{ text: '• ' }, ...text] : text,
+      });
     }
     for (const image of picturesIn(node)) {
       const src = attr(image, 'src');
@@ -323,7 +327,9 @@ class ChapterCompiler {
     const id = attr(node, 'id');
     this.passageId = id || undefined;
     if (!id) {
-      this.report('passageWithoutId', 'error', { detail: plainText(textOf(node)) });
+      this.report('passageWithoutId', 'error', {
+        detail: plainText(textOf(node)),
+      });
     } else if (this.passages.some((passage) => passage.id === id)) {
       this.report('duplicatePassage', 'error', { detail: id });
     } else {
@@ -354,7 +360,11 @@ class ChapterCompiler {
         this.steps.push({ type: 'background', src: attr(node, 'src') });
         break;
       case 'if':
-        this.open.push({ block: this.block, test: this.addTest(when), exits: [] });
+        this.open.push({
+          block: this.block,
+          test: this.addTest(when),
+          exits: [],
+        });
         break;
       case 'elseif':
       case 'else':
@@ -364,6 +374,8 @@ class ChapterCompiler {
         if (this.open.length > 0) this.endIf();
         else this.report('strayStep', 'warning', { detail: 'endif' });
         break;
+      default:
+        this.report('unknownStep', 'error', { detail: attr(node, 'kind') });
     }
   }
 
@@ -388,7 +400,9 @@ class ChapterCompiler {
   private nextBranch(when: string | null): void {
     const current = this.open.at(-1);
     if (!current || current.test === null) {
-      this.report('strayStep', 'warning', { detail: when === null ? 'else' : 'elseif' });
+      this.report('strayStep', 'warning', {
+        detail: when === null ? 'else' : 'elseif',
+      });
       return;
     }
     current.exits.push(this.steps.length);
@@ -446,7 +460,10 @@ class ChapterCompiler {
 
   private checked<T>(parsed: Parsed<T>, source: string): parsed is { ok: true; value: T } {
     if (parsed.ok) return true;
-    this.report('badExpression', 'error', { detail: source, error: parsed.error.code });
+    this.report('badExpression', 'error', {
+      detail: source,
+      error: parsed.error.code,
+    });
     return false;
   }
 
@@ -460,7 +477,9 @@ class ChapterCompiler {
         this.index.chapters.has(String(id.value)) ||
         [...this.index.passages.values()].some((ids) => ids.has(String(id.value)));
       if (!known) {
-        this.report('unknownPassageInCondition', 'warning', { detail: String(id.value) });
+        this.report('unknownPassageInCondition', 'warning', {
+          detail: String(id.value),
+        });
       }
     });
   }
@@ -538,7 +557,11 @@ export function compileNovel(input: CompileInput): CompiledNovel {
     chapters.push(chapter);
     issues.push(...compiler.issues);
     if (chapter.steps.every((step) => step.type === 'return')) {
-      issues.push({ code: 'emptyChapter', severity: 'warning', chapterId: source.id });
+      issues.push({
+        code: 'emptyChapter',
+        severity: 'warning',
+        chapterId: source.id,
+      });
     }
     for (const [key, speaker] of compiler.speakers) {
       if (!speakers.has(key)) speakers.set(key, speaker);
@@ -549,7 +572,10 @@ export function compileNovel(input: CompileInput): CompiledNovel {
   const { protagonist } = config;
   if (protagonist && !speakers.has(protagonist)) {
     const id = protagonist.startsWith('id:') ? protagonist.slice(3) : '';
-    speakers.set(protagonist, { id, name: id ? '' : capitalized(protagonist.slice('name:'.length)) });
+    speakers.set(protagonist, {
+      id,
+      name: id ? '' : capitalized(protagonist.slice('name:'.length)),
+    });
   }
 
   const entries = new Map(config.cast.map((entry) => [entry.key, entry]));

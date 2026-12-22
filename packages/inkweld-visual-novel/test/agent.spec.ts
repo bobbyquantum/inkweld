@@ -71,7 +71,13 @@ describe('describeNovel', () => {
         choices: 3,
         reachable: true,
         passages: [
-          { id: 'foundry', title: 'The foundry', words: 2, choices: 0, reachable: true },
+          {
+            id: 'foundry',
+            title: 'The foundry',
+            words: 2,
+            choices: 0,
+            reachable: true,
+          },
           { id: 'lost', title: 'lost', words: 2, choices: 1, reachable: false },
         ],
       },
@@ -135,7 +141,10 @@ describe('planNovelUpdate', () => {
   });
 
   it('does not touch the config it is given', () => {
-    const config = { ...createNovelConfig(), variables: [variable('trust', 1)] };
+    const config = {
+      ...createNovelConfig(),
+      variables: [variable('trust', 1)],
+    };
     const copy = JSON.parse(JSON.stringify(config)) as NovelConfig;
     planNovelUpdate(config, { variables: [{ name: 'trust', initial: 5 }] }, elements);
     expect(config).toEqual(copy);
@@ -192,7 +201,10 @@ describe('planNovelUpdate', () => {
     });
 
     it('removes before it adds, so a rename fits in one call', () => {
-      const args = { removeVariables: ['trust'], variables: [{ name: 'faith', initial: 1 }] };
+      const args = {
+        removeVariables: ['trust'],
+        variables: [{ name: 'faith', initial: 1 }],
+      };
       expect(planned(args, { variables: [variable('trust', 1)] }).variables).toEqual([
         variable('faith', 1),
       ]);
@@ -221,12 +233,22 @@ describe('planNovelUpdate', () => {
       const config = planned({
         cast: [
           { key: 'juno', color: '#aabbcc' },
-          { key: 'name: Mara ', side: 'left', expressions: [{ name: 'angry', image: 'media:1' }] },
+          {
+            key: 'name: Mara ',
+            side: 'left',
+            expressions: [{ name: 'angry', image: 'media:1' }],
+          },
         ],
         protagonist: 'name:YOU',
       });
       expect(config.cast).toEqual([
-        { key: 'id:juno', color: '#aabbcc', side: 'auto', portrait: '', expressions: [] },
+        {
+          key: 'id:juno',
+          color: '#aabbcc',
+          side: 'auto',
+          portrait: '',
+          expressions: [],
+        },
         {
           key: 'name:mara',
           color: '',

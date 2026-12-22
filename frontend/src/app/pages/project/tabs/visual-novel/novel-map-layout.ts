@@ -138,12 +138,20 @@ function heightOf(cards: { height: number }[]): number {
   );
 }
 
-/** Lines the reader follows back and forth say no more than the way there. */
+/**
+ * Lines the reader follows back and forth say no more than the way there.
+ * Of two jumps, the one listed first is the way there.
+ */
 function isWayBack(link: StoryLink, links: StoryLink[]): boolean {
   return (
     link.kind === 'return' ||
     (link.kind === 'jump' &&
-      links.some(l => l.from === link.to && l.to === link.from))
+      links.some(
+        (l, index) =>
+          l.from === link.to &&
+          l.to === link.from &&
+          (l.kind === 'choice' || index < links.indexOf(link))
+      ))
   );
 }
 
@@ -218,7 +226,11 @@ export function layOutNovel(
   chapterIds: readonly string[],
   graph: StoryGraph
 ): NovelMap {
-  const links = withEndings(graph);
+  // In the order of the story, so that the way on comes before the way back.
+  const order = new Map(graph.nodes.map(({ id }, index) => [id, index]));
+  const links = withEndings(graph).sort(
+    (a, b) => (order.get(a.from) ?? 0) - (order.get(b.from) ?? 0)
+  );
   const lanes: MapLane[] = [];
   let top = PADDING;
   for (const chapterId of chapterIds) {

@@ -25,10 +25,12 @@ import {
   type EditorView,
   type NodeViewConstructor,
 } from 'prosemirror-view';
+import { ySyncPluginKey } from 'y-prosemirror';
 
 import { elementRefPluginKey } from '../element-ref/element-ref-plugin';
 import {
   backspaceInStory,
+  deleteInStory,
   enterInStory,
   isChoice,
   isPassage,
@@ -101,6 +103,8 @@ export function storyDecorations(
 const storyKeys = keydownHandler({
   Enter: enterInStory,
   Backspace: backspaceInStory,
+  Delete: deleteInStory,
+  'Mod-Delete': deleteInStory,
 });
 
 /** The story blocks on screen, per editor. */
@@ -152,14 +156,31 @@ export function setEditingStoryBlock(
   );
 }
 
+/**
+ * Where the block at `pos` is after its whole surroundings were replaced, as
+ * y-prosemirror does for every change by a collaborator and every undo.
+ */
+function findAgain(before: PMNode, after: PMNode, pos: number): number | null {
+  const start = before.content.findDiffStart(after.content);
+  if (start === null) return pos;
+  const size = before.nodeAt(pos)?.nodeSize ?? 0;
+  if (pos + size <= start) return pos;
+  const end = before.content.findDiffEnd(after.content);
+  if (end && pos >= end.a) return pos + end.b - end.a;
+  // The change is in the block itself.
+  return before.childCount === after.childCount ? pos : null;
+}
+
 function nextEditing(tr: Transaction, editing: number | null): number | null {
   const meta = tr.getMeta(storyPluginKey) as
     Pick<StoryPluginState, 'editing'> | undefined;
   if (meta) return meta.editing;
   if (editing === null || !tr.docChanged) return editing;
   const moved = tr.mapping.mapResult(editing, 1);
-  if (moved.deletedAcross) return null;
-  return isStoryBlock(tr.doc.nodeAt(moved.pos)) ? moved.pos : null;
+  const isReplaced = moved.deletedAcross && !!tr.getMeta(ySyncPluginKey);
+  if (moved.deletedAcross && !isReplaced) return null;
+  const pos = isReplaced ? findAgain(tr.before, tr.doc, editing) : moved.pos;
+  return pos !== null && isStoryBlock(tr.doc.nodeAt(pos)) ? pos : null;
 }
 
 export function createStoryPlugin(

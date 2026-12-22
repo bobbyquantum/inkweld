@@ -52,7 +52,8 @@ function toClause(expression: Expression): ConditionClause | null {
   if (expression.left.type !== 'variable' || value === null) return null;
   const { name } = expression.left;
   // "is not yes" is "no": the form of a yes or no shows only the value.
-  if (typeof value === 'boolean' && expression.op === '!=') return { name, op: '==', value: !value };
+  if (typeof value === 'boolean' && expression.op === '!=')
+    return { name, op: '==', value: !value };
   return { name, op: expression.op as ClauseOperator, value };
 }
 

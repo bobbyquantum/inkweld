@@ -104,7 +104,11 @@ describe('flow', () => {
   });
 
   it('starts in the first passage of a chapter that has no opening', () => {
-    expect(playThrough(novel({ a: [passage('p'), p('Hi')] }))).toEqual(['# Chapter a', 'Hi', 'THE END']);
+    expect(playThrough(novel({ a: [passage('p'), p('Hi')] }))).toEqual([
+      '# Chapter a',
+      'Hi',
+      'THE END',
+    ]);
   });
 });
 
@@ -165,7 +169,9 @@ describe('state', () => {
 
   it('tells the reader about changes to shown variables only', () => {
     const { story } = novel(
-      { a: [step('set', { effects: 'trust += 2; hidden = true; trust += 0' }), p('x'), p('y')] },
+      {
+        a: [step('set', { effects: 'trust += 2; hidden = true; trust += 0' }), p('x'), p('y')],
+      },
       { variables: [trust, variable('hidden', false)] },
     );
     const engine = new StoryEngine(story);
@@ -178,7 +184,9 @@ describe('state', () => {
   it('keeps a variable to its type and takes answers', () => {
     const { story } = novel(
       { a: [step('set', { effects: 'met = 1; name += 2' }), p('x')] },
-      { variables: [variable('met', false), variable('name', '', { ask: true })] },
+      {
+        variables: [variable('met', false), variable('name', '', { ask: true })],
+      },
     );
     const engine = new StoryEngine(story);
     engine.start({ name: 'Dubs', other: 'x' });
@@ -195,7 +203,9 @@ describe('state', () => {
         jump('@choices', { when: 'seen("p") < 3' }),
       ],
     });
-    expect(playThrough(compiled, ['Ask', 'Ask', 'Ask']).filter((s) => s === 'Again')).toHaveLength(3);
+    expect(playThrough(compiled, ['Ask', 'Ask', 'Ask']).filter((s) => s === 'Again')).toHaveLength(
+      3,
+    );
   });
 
   it('goes back exactly by restoring a state', () => {
@@ -224,8 +234,63 @@ describe('state', () => {
     expect(engine.state.variables).toEqual({ trust: 3, coal: 5 });
   });
 
+  it('reads what is below a menu once, however often a passage jumps back to it', () => {
+    const compiled = novel(
+      {
+        a: [
+          jump('hub'),
+          passage('hub'),
+          choice('Ask', { target: 'ask' }),
+          choice('Leave'),
+          step('set', { effects: 'trust += 1' }),
+          p('Goodbye'),
+          passage('ask'),
+          p('Answer'),
+          jump('hub'),
+        ],
+      },
+      { variables: [trust] },
+    );
+    const told = playThrough(compiled, ['Ask', 'Ask', 'Leave']);
+    expect(told.filter((line) => line === 'Answer')).toHaveLength(2);
+    expect(told.slice(-2)).toEqual(['Goodbye', 'THE END']);
+    expect(told.filter((line) => line === 'Goodbye')).toHaveLength(1);
+  });
+
+  it('still returns to the menu before the one it comes back to', () => {
+    const compiled = novel({
+      a: [
+        choice('In', { target: 'hub' }),
+        p('Outside'),
+        passage('hub'),
+        choice('Ask', { target: 'ask' }),
+        choice('Leave'),
+        passage('ask'),
+        choice('Again', { target: 'hub' }),
+      ],
+    });
+    const told = playThrough(compiled, ['In', 'Ask', 'Again', 'Leave']);
+    expect(told.slice(-2)).toEqual(['Outside', 'THE END']);
+    expect(told.filter((line) => line === 'Outside')).toHaveLength(1);
+  });
+
+  it('keeps a line in its own scene when the menu is in the next', () => {
+    const { story } = novel({
+      a: [p('Follow me'), step('background', { src: 'cellar.png' }), choice('Pick')],
+    });
+    const engine = new StoryEngine(story);
+    engine.start();
+    engine.advance();
+    expect(engine.menuAhead()).toBeNull();
+    expect(engine.state.background).toBe('');
+    expect(engine.advance().type).toBe('menu');
+    expect(engine.state.background).toBe('cellar.png');
+  });
+
   it('looks ahead for a menu without moving past anything else', () => {
-    const { story } = novel({ a: [p('Line'), choice('Pick'), p('Next'), p('Last')] });
+    const { story } = novel({
+      a: [p('Line'), choice('Pick'), p('Next'), p('Last')],
+    });
     const engine = new StoryEngine(story);
     engine.start();
     expect(engine.menuAhead()).toBeNull();
@@ -251,7 +316,10 @@ describe('starting part way', () => {
   });
   const at = (chapter: string, id?: string) => {
     const engine = new StoryEngine(story);
-    return { moment: show(engine.startAt(chapter, id)), background: engine.state.background };
+    return {
+      moment: show(engine.startAt(chapter, id)),
+      background: engine.state.background,
+    };
   };
 
   it('starts at a chapter or passage, with the backdrop set above it', () => {
@@ -290,7 +358,10 @@ describe('the stage', () => {
   }
 
   it('fills left, then right, then replaces whoever is not being answered', () => {
-    expect(stageAfter(three.slice(0, 2))).toEqual({ left: 'juno.png', right: 'dubs.png' });
+    expect(stageAfter(three.slice(0, 2))).toEqual({
+      left: 'juno.png',
+      right: 'dubs.png',
+    });
     expect(stageAfter(three)).toEqual({ left: 'val.png', right: 'dubs.png' });
     expect(stageAfter([...three.slice(0, 2), say('Juno', '3'), say('Val', '4')])).toEqual({
       left: 'juno.png',
@@ -307,15 +378,23 @@ describe('the stage', () => {
 
   it('honours fixed sides and leaves out unseen and hidden speakers', () => {
     const cast = [entry('juno', { side: 'right' }), entry('dubs', { side: 'none' })];
-    expect(stageAfter([...three, say('Juno', '4', '', { extension: 'vo' })], { cast })).toEqual({
+    expect(
+      stageAfter([...three, say('Juno', '4', '', { extension: 'vo' })], {
+        cast,
+      }),
+    ).toEqual({
       right: 'juno.png',
     });
   });
 
   it('picks the expression that the note mentions', () => {
     const cast = [entry('juno', { expressions: [{ name: 'Wry', image: 'wry.png' }] })];
-    expect(stageAfter([say('Juno', '1', 'a wry look')], { cast })).toEqual({ left: 'wry.png' });
-    expect(stageAfter([say('Juno', '1', 'flat')], { cast })).toEqual({ left: 'juno.png' });
+    expect(stageAfter([say('Juno', '1', 'a wry look')], { cast })).toEqual({
+      left: 'wry.png',
+    });
+    expect(stageAfter([say('Juno', '1', 'flat')], { cast })).toEqual({
+      left: 'juno.png',
+    });
   });
 
   it('is cleared by a scene break', () => {

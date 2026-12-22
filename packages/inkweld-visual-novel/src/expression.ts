@@ -11,18 +11,7 @@
 export type StoryValue = number | boolean | string;
 
 export type BinaryOperator =
-  | 'and'
-  | 'or'
-  | '=='
-  | '!='
-  | '>='
-  | '<='
-  | '>'
-  | '<'
-  | '+'
-  | '-'
-  | '*'
-  | '/';
+  'and' | 'or' | '==' | '!=' | '>=' | '<=' | '>' | '<' | '+' | '-' | '*' | '/';
 
 export type Expression =
   | { type: 'value'; value: StoryValue }
@@ -116,11 +105,26 @@ function readWhile(source: string, from: number, test: RegExp): number {
   return at;
 }
 
+/** Word processors and phones turn quotes curly. What may close each: */
+const CURLY_QUOTES: Record<string, { curly: RegExp; straight: string }> = {
+  '“': { curly: /[“”]/, straight: '"' },
+  '”': { curly: /[“”]/, straight: '"' },
+  '‘': { curly: /[‘’]/, straight: "'" },
+  '’': { curly: /[‘’]/, straight: "'" },
+};
+
+/** Whether a character ends the text that starts at `from`. */
+function closingQuote(source: string, from: number): (char: string) => boolean {
+  const quotes = CURLY_QUOTES[source[from]];
+  if (quotes && quotes.curly.test(source.slice(from + 1))) return (char) => quotes.curly.test(char);
+  return (char) => char === (quotes?.straight ?? source[from]);
+}
+
 function readText(source: string, from: number): { text: string; end: number } {
-  const quote = source[from];
+  const closes = closingQuote(source, from);
   let text = '';
   let at = from + 1;
-  while (at < source.length && source[at] !== quote) {
+  while (at < source.length && !closes(source[at])) {
     if (source[at] === '\\' && at + 1 < source.length) at++;
     text += source[at];
     at++;
@@ -129,9 +133,7 @@ function readText(source: string, from: number): { text: string; end: number } {
   return { text, end: at + 1 };
 }
 
-function tokenize(input: string): Token[] {
-  // Word processors and phones turn quotes curly; accept them.
-  const source = input.replaceAll(/[“”]/g, '"').replaceAll(/[‘’]/g, "'");
+function tokenize(source: string): Token[] {
   const tokens: Token[] = [];
   let at = 0;
   while (at < source.length) {
@@ -148,7 +150,7 @@ function tokenize(input: string): Token[] {
       }
       tokens.push({ kind: 'number', text: source.slice(at, end), at });
       at = end;
-    } else if (char === '"' || char === "'") {
+    } else if (char === '"' || char === "'" || char in CURLY_QUOTES) {
       const { text, end } = readText(source, at);
       tokens.push({ kind: 'text', text, at });
       at = end;
@@ -169,7 +171,11 @@ function tokenize(input: string): Token[] {
 }
 
 /** Symbols that mean the same as a word or another symbol. */
-const OPERATOR_ALIASES: Record<string, BinaryOperator> = { '&&': 'and', '||': 'or', '=': '==' };
+const OPERATOR_ALIASES: Record<string, BinaryOperator> = {
+  '&&': 'and',
+  '||': 'or',
+  '=': '==',
+};
 
 /** Binary operators from loosest to tightest. */
 const PRECEDENCE: readonly (readonly BinaryOperator[])[] = [

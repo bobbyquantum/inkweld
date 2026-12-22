@@ -12,7 +12,10 @@ import { PresenceService } from '@services/presence/presence.service';
 import { DocumentService } from '@services/project/document.service';
 import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
-import { ProjectSyncService } from '@services/publish/project-sync.service';
+import {
+  ProjectSyncService,
+  type SyncResult,
+} from '@services/publish/project-sync.service';
 import {
   type ExportedNovel,
   NovelExportService,
@@ -57,6 +60,15 @@ const CHAPTERS: Record<string, unknown> = {
     ).content.toJSON() as unknown[]),
   ],
   c2: [paragraph('Morning.').toJSON()],
+};
+
+const SYNCED: SyncResult = {
+  success: true,
+  syncedDocuments: [],
+  failedDocuments: [],
+  syncedAssets: [],
+  failedAssets: [],
+  warnings: [],
 };
 
 describe('VisualNovelTabComponent', () => {
@@ -151,14 +163,7 @@ describe('VisualNovelTabComponent', () => {
     presence = mock<PresenceService>();
     snackBar = mock<MatSnackBar>();
     sync = mock<ProjectSyncService>();
-    sync.syncDocuments.mockResolvedValue({
-      success: true,
-      syncedDocuments: [],
-      failedDocuments: [],
-      syncedAssets: [],
-      failedAssets: [],
-      warnings: [],
-    });
+    sync.syncDocuments.mockResolvedValue(SYNCED);
     const worldbuilding = mock<WorldbuildingService>();
     worldbuilding.getIdentityData.mockResolvedValue({});
     TestBed.configureTestingModule({
@@ -223,14 +228,63 @@ describe('VisualNovelTabComponent', () => {
       expect(document.activeElement).toBe(get('novel-view-play'));
     });
 
-    it('fetches newer chapters once, and reads again when asked', async () => {
+    it('fetches and reads the chapters again when asked', async () => {
       await open();
       expect(sync.syncDocuments).toHaveBeenCalledOnce();
       expect(textOf('novel-card')[0]).not.toContain('Changed');
       documents['c1'] = [paragraph('Changed.').toJSON()];
       await click('novel-refresh');
       expect(textOf('novel-card')[0]).toContain('Changed');
-      expect(sync.syncDocuments).toHaveBeenCalledOnce();
+      expect(sync.syncDocuments).toHaveBeenCalledTimes(2);
+    });
+
+    it('fetches a chapter that is added, and only that one', async () => {
+      await open();
+      sync.syncDocuments.mockClear();
+      sync.syncDocuments.mockImplementation(() => {
+        documents['c3'] = [paragraph('From elsewhere.').toJSON()];
+        return Promise.resolve(SYNCED);
+      });
+      TestBed.inject(VisualNovelService).update('novel', before => ({
+        ...before,
+        chapters: [...before.chapters, 'c3'],
+      }));
+      await settle();
+      expect(sync.syncDocuments).toHaveBeenCalledExactlyOnceWith(['c3'], false);
+      expect(textOf('novel-card').join()).toContain('From elsewhere');
+    });
+
+    it('shows fetched text even when the novel changed meanwhile', async () => {
+      let arrive = () => {};
+      sync.syncDocuments.mockImplementation(
+        () =>
+          new Promise(resolve => {
+            arrive = () => {
+              documents['c1'] = [paragraph('Newer.').toJSON()];
+              resolve(SYNCED);
+            };
+          })
+      );
+      await open();
+      TestBed.inject(VisualNovelService).update('novel', before => ({
+        ...before,
+        title: 'Low Water',
+      }));
+      await settle();
+      arrive();
+      await settle();
+      expect(textOf('novel-card')[0]).toContain('Newer');
+    });
+
+    it('does not read again for changes that are not its own', async () => {
+      await open();
+      documents['c1'] = [paragraph('Changed.').toJSON()];
+      project.elements.update(elements => [
+        ...elements,
+        novelElement('juno', ElementType.Worldbuilding, 'Juno'),
+      ]);
+      await settle();
+      expect(textOf('novel-card')[0]).not.toContain('Changed');
     });
 
     it('lists what is wrong and goes there', async () => {

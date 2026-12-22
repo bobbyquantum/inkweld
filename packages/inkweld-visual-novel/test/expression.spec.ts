@@ -100,7 +100,12 @@ describe('state changes', () => {
   }
 
   it('runs in order, separated by semicolons, commas or lines', () => {
-    expect(apply('a = 2; b = a + 1, c += b\nd', { c: 10 })).toEqual({ a: 2, b: 3, c: 13, d: true });
+    expect(apply('a = 2; b = a + 1, c += b\nd', { c: 10 })).toEqual({
+      a: 2,
+      b: 3,
+      c: 13,
+      d: true,
+    });
   });
 
   it('subtracts, joins text and clears flags', () => {
@@ -147,5 +152,25 @@ describe('names and values', () => {
     const value = String.raw`say "hi" \ bye`;
     expect(run(formatValue(value))).toBe(value);
     expect(formatValue(3)).toBe('3');
+  });
+});
+
+describe('curly quotes', () => {
+  const effectValue = (source: string) => {
+    const parsed = parseEffects(source);
+    if (!parsed.ok || parsed.value[0].value.type !== 'value') return undefined;
+    return parsed.value[0].value.value;
+  };
+
+  it('can stand around a text', () => {
+    expect(effectValue('name = “Ace”')).toBe('Ace');
+    expect(effectValue('name = ‘Ace’')).toBe('Ace');
+    expect(effectValue('name = “Ace"')).toBe('Ace');
+  });
+
+  it('are kept inside one', () => {
+    expect(effectValue('name = "the “Ace”"')).toBe('the “Ace”');
+    expect(effectValue('name = "D’Arcy"')).toBe('D’Arcy');
+    expect(effectValue(`name = ${formatValue('the “Ace”, "D’Arcy"')}`)).toBe('the “Ace”, "D’Arcy"');
   });
 });

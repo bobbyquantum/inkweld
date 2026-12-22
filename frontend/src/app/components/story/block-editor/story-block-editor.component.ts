@@ -11,6 +11,7 @@ import {
 import { MatIconModule } from '@angular/material/icon';
 import {
   type ChoiceNodeAttrs,
+  isStoryStepKind,
   type PassageNodeAttrs,
   type StoryStepNodeAttrs,
 } from '@inkweld/prosemirror/schema';
@@ -90,6 +91,14 @@ export class StoryBlockEditorComponent implements AfterViewInit {
     const node = this.node();
     if (isChoice(node)) return 'choice';
     return isStoryStep(node) ? node.attrs.kind : 'passage';
+  });
+
+  /** A step may be of a kind this version of the app does not have. */
+  protected readonly titleKey = computed(() => {
+    const kind = this.kind();
+    const isKnown =
+      kind === 'choice' || kind === 'passage' || isStoryStepKind(kind);
+    return `editor.story.titles.${isKnown ? kind : 'unknown'}`;
   });
 
   protected readonly attrs = computed(

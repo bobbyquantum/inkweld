@@ -35,7 +35,10 @@ Potentially destructive depending on use: chapters replaces the whole list, and 
 
 /** JSON Schema properties of `update_visual_novel`, besides the element id. */
 export const UPDATE_VISUAL_NOVEL_PROPERTIES = {
-  title: { type: 'string', description: "Shown to readers. Empty uses the element's name." },
+  title: {
+    type: 'string',
+    description: "Shown to readers. Empty uses the element's name.",
+  },
   subtitle: { type: 'string' },
   author: { type: 'string' },
   chapters: {
@@ -58,7 +61,8 @@ export const UPDATE_VISUAL_NOVEL_PROPERTIES = {
         type: {
           type: 'string',
           enum: [...VARIABLE_TYPES],
-          description: 'flag is true or false. For a new variable, defaults to the type of initial.',
+          description:
+            'flag is true or false. For a new variable, defaults to the type of initial.',
         },
         initial: {
           type: ['number', 'boolean', 'string'],
@@ -94,11 +98,15 @@ export const UPDATE_VISUAL_NOVEL_PROPERTIES = {
           description:
             '"id:<element id>" for a speaker linked to a worldbuilding element (speakerId), else "name:<speaker name>".',
         },
-        color: { type: 'string', description: 'Name colour as #rrggbb; empty picks one.' },
+        color: {
+          type: 'string',
+          description: 'Name colour as #rrggbb; empty picks one.',
+        },
         side: { type: 'string', enum: [...CAST_SIDES] },
         portrait: {
           type: 'string',
-          description: "Image reference such as media://juno.png; empty uses the element's own image.",
+          description:
+            "Image reference such as media://juno.png; empty uses the element's own image.",
         },
         expressions: {
           type: 'array',
@@ -176,6 +184,7 @@ const ISSUE_TEXT: Record<StoryIssue['code'], string> = {
   emptyChoice: 'the choice has no text and is left out',
   unclosedIf: 'the if has no endif, so it ends with its section',
   strayStep: 'the step has no if before it',
+  unknownStep: 'a story_step has a kind that does not exist, so it does nothing',
   unreachablePassage: 'no choice or jump leads to the passage',
   unreachableChapter: 'nothing leads to the chapter',
 };
@@ -194,7 +203,13 @@ export interface NovelView extends Record<string, unknown> {
     choices: number;
     reachable: boolean;
     missing?: true;
-    passages: { id: string; title: string; words: number; choices: number; reachable: boolean }[];
+    passages: {
+      id: string;
+      title: string;
+      words: number;
+      choices: number;
+      reachable: boolean;
+    }[];
   }[];
   links: StoryLink[];
   endings: string[];
@@ -246,7 +261,10 @@ export function describeNovel(input: DescribeNovelInput): NovelView {
     }),
     links: graph.links,
     endings: graph.endings,
-    speakers: Object.entries(story.cast).map(([key, { name }]) => ({ key, name })),
+    speakers: Object.entries(story.cast).map(([key, { name }]) => ({
+      key,
+      name,
+    })),
     issues: checkNovel(compiled, graph).map((issue) => ({
       ...issue,
       message: `${ISSUE_TEXT[issue.code]}${issue.detail ? `: ${issue.detail}` : ''}`,
@@ -534,7 +552,9 @@ export function planNovelUpdate(
 ): { config: NovelConfig; changed: string[] } | { error: string } {
   const changes = Object.entries(CHANGES).filter(([name]) => args[name] !== undefined);
   if (changes.length === 0) {
-    return { error: `nothing to change. Give at least one of ${Object.keys(CHANGES).join(', ')}.` };
+    return {
+      error: `nothing to change. Give at least one of ${Object.keys(CHANGES).join(', ')}.`,
+    };
   }
   const next = { ...config };
   try {
@@ -543,5 +563,8 @@ export function planNovelUpdate(
     if (error instanceof InvalidArgument) return { error: error.message };
     throw error;
   }
-  return { config: normalizeNovelConfig(next), changed: changes.map(([name]) => name) };
+  return {
+    config: normalizeNovelConfig(next),
+    changed: changes.map(([name]) => name),
+  };
 }

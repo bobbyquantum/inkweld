@@ -107,7 +107,11 @@ export interface Story {
   chapters: StoryChapter[];
 }
 
-const SPECIAL_TARGETS = { '@choices': 'choices', '@next': 'next', '@end': 'end' } as const;
+const SPECIAL_TARGETS = {
+  '@choices': 'choices',
+  '@next': 'next',
+  '@end': 'end',
+} as const;
 
 /**
  * Read a target as stored on a node: empty, `@choices`, `@next`, `@end`,
@@ -123,7 +127,11 @@ export function parseTarget(target: string | null | undefined): StoryTarget {
   const rest = value.slice('chapter:'.length);
   const hash = rest.indexOf('#');
   if (hash === -1) return { to: 'chapter', chapter: rest };
-  return { to: 'passage', chapter: rest.slice(0, hash), id: rest.slice(hash + 1) };
+  return {
+    to: 'passage',
+    chapter: rest.slice(0, hash),
+    id: rest.slice(hash + 1),
+  };
 }
 
 /** The stored form of a target; the reverse of {@link parseTarget}. */

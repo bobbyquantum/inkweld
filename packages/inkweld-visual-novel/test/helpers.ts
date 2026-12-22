@@ -26,7 +26,10 @@ export function say(speakerName: string, text: string, note = '', attrs = {}): D
   };
 }
 
-export const p = (text: string): DocNode => ({ type: 'paragraph', content: words(text) });
+export const p = (text: string): DocNode => ({
+  type: 'paragraph',
+  content: words(text),
+});
 export const choice = (text: string, attrs: Record<string, unknown> = {}): DocNode => ({
   type: 'choice',
   attrs,

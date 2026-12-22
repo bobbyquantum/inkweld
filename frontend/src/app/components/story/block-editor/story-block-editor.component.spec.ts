@@ -205,6 +205,14 @@ describe('StoryBlockEditorComponent', () => {
     expect(fixture.nativeElement.textContent).toContain(hint);
   });
 
+  it('names a step it does not know, which can only be deleted', () => {
+    show(step('goto'));
+    const heading = (fixture.nativeElement as HTMLElement).querySelector('h2');
+    expect(heading?.textContent).toBe('Unknown step');
+    find('story-block-delete')?.click();
+    expect(deleted).toHaveBeenCalledOnce();
+  });
+
   it('deletes the block, and closes', () => {
     show(choice('Go'));
     find('story-block-delete')?.click();

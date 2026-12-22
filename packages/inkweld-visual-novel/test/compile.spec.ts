@@ -10,7 +10,18 @@ import {
   placeholdersIn,
   textOf,
 } from '../src';
-import { choice, jump, novel, p, passage, playThrough, say, step, variable, words } from './helpers';
+import {
+  choice,
+  jump,
+  novel,
+  p,
+  passage,
+  playThrough,
+  say,
+  step,
+  variable,
+  words,
+} from './helpers';
 
 describe('targets', () => {
   it.each(['', '@choices', '@next', '@end', 'foundry', 'chapter:c1', 'chapter:c1#foundry'])(
@@ -30,7 +41,11 @@ describe('text', () => {
       type: 'paragraph',
       content: [
         { type: 'text', text: '  Hello ' },
-        { type: 'text', text: 'there', marks: [{ type: 'strong' }, { type: 'em' }, { type: 'link' }] },
+        {
+          type: 'text',
+          text: 'there',
+          marks: [{ type: 'strong' }, { type: 'em' }, { type: 'link' }],
+        },
         { type: 'hard_break' },
         { type: 'elementRef', attrs: { displayText: 'Juno' } },
         { type: 'text', text: '. ' },
@@ -61,10 +76,16 @@ describe('compiling a chapter', () => {
         p(''),
         {
           type: 'bullet_list',
-          content: [{ type: 'list_item', content: [p('One')] }, { type: 'list_item', content: [p('Two')] }],
+          content: [
+            { type: 'list_item', content: [p('One')] },
+            { type: 'list_item', content: [p('Two')] },
+          ],
         },
         { type: 'blockquote', content: [p('Quoted')] },
-        { type: 'paragraph', content: [{ type: 'image', attrs: { src: 'media:x', alt: 'Pad' } }] },
+        {
+          type: 'paragraph',
+          content: [{ type: 'image', attrs: { src: 'media:x', alt: 'Pad' } }],
+        },
         { type: 'horizontal_rule' },
         say('Juno', 'Welcome.', 'forced cheer', { extension: 'os' }),
         say('Juno', ''),
@@ -92,7 +113,13 @@ describe('compiling a chapter', () => {
 
   it('groups neighbouring choices, ignoring blank lines between them', () => {
     const { story } = novel({
-      a: [choice('A'), p(''), choice('B', { once: 'true', locked: 'hide' }), p('Then'), choice('C')],
+      a: [
+        choice('A'),
+        p(''),
+        choice('B', { once: 'true', locked: 'hide' }),
+        p('Then'),
+        choice('C'),
+      ],
     });
     const menus = story.chapters[0].steps.filter((s) => s.type === 'menu');
     expect(menus.map((m) => m.choices.length)).toEqual([2, 1]);
@@ -101,7 +128,9 @@ describe('compiling a chapter', () => {
 
   it('does not join a choice after "end if" to one inside it', () => {
     const compiled = novel(
-      { a: [step('if', { when: 'met' }), choice('A'), step('endif'), choice('B')] },
+      {
+        a: [step('if', { when: 'met' }), choice('A'), step('endif'), choice('B')],
+      },
       { variables: [variable('met', false)] },
     );
     expect(playThrough(compiled)).toEqual(['# Chapter a', 'B']);
@@ -130,7 +159,11 @@ describe('the cast', () => {
         protagonist: 'name:dubs',
       },
       chapters: [
-        { id: 'a', title: 'A', content: [say('Old name', 'Hi', '', { speakerId: 'juno' })] },
+        {
+          id: 'a',
+          title: 'A',
+          content: [say('Old name', 'Hi', '', { speakerId: 'juno' })],
+        },
       ],
       speakerName: (id) => (id === 'juno' ? 'Juno' : undefined),
       speakerImage: (id) => `media:${id}`,
@@ -142,7 +175,10 @@ describe('the cast', () => {
       portrait: 'media:juno',
       expressions: [{ name: 'wry', image: 'wry.png' }],
     });
-    expect(story.cast['name:dubs']).toMatchObject({ name: 'Dubs', portrait: '' });
+    expect(story.cast['name:dubs']).toMatchObject({
+      name: 'Dubs',
+      portrait: '',
+    });
   });
 });
 
@@ -165,7 +201,9 @@ describe('problems', () => {
   });
 
   it('says where a problem is', () => {
-    const { issues } = novel({ a: [p('x'), passage('one'), choice('y', { when: 'trust >' })] });
+    const { issues } = novel({
+      a: [p('x'), passage('one'), choice('y', { when: 'trust >' })],
+    });
     expect(issues).toEqual([
       {
         code: 'badExpression',
@@ -197,8 +235,14 @@ describe('problems', () => {
 
   it('checks passages named in seen()', () => {
     expect(
-      codes({ a: [jump('p', { when: 'seen("p") or seen("a") or seen("q")' }), passage('p'), p('x')] }),
+      codes({
+        a: [jump('p', { when: 'seen("p") or seen("a") or seen("q")' }), passage('p'), p('x')],
+      }),
     ).toEqual(['unknownPassageInCondition q']);
+  });
+
+  it('reports a step it does not know', () => {
+    expect(codes({ a: [step('goto', { target: 'p' }), p('x')] })).toEqual(['unknownStep goto']);
   });
 
   it('reports structure mistakes and still compiles', () => {

@@ -182,6 +182,8 @@ export class ClauseFieldsComponent {
   }
 
   protected setText(text: string): void {
+    // Stay with the text, even once it could be shown as rows.
+    this.asText.set(true);
     this.source.set(text);
     this.changed.emit(text.trim());
   }

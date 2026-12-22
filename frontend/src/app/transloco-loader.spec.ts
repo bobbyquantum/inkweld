@@ -57,6 +57,8 @@ describe('TranslocoHttpLoader', () => {
   const mockMessages = { inbox: 'Inbox' };
   const mockTutorial = { takeTour: 'Take the tour' };
 
+  const mockVisualNovel = { map: 'Story map' };
+
   const allScopeMocks: Record<string, Record<string, unknown>> = {
     app: mockApp,
     login: mockLogin,
@@ -78,6 +80,7 @@ describe('TranslocoHttpLoader', () => {
     templates: mockTemplates,
     messages: mockMessages,
     tutorial: mockTutorial,
+    visualNovel: mockVisualNovel,
   };
 
   const allScopeNames = Object.keys(allScopeMocks);

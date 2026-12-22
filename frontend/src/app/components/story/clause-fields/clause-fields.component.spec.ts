@@ -163,8 +163,10 @@ describe('ClauseFieldsComponent', () => {
       fill('clause-text', source, 'input');
       expect(field('clause-text').getAttribute('aria-invalid')).toBe('true');
       expect(fixture.nativeElement.textContent).toContain(message);
+      // It stays a text field while it is being typed in.
       fill('clause-text', 'met_mara', 'input');
-      expect(all('clause-text')).toHaveLength(0);
+      expect(field('clause-text').value).toBe('met_mara');
+      click('clause-toggle-text');
       expect(rows()).toEqual(['Met Mara yes']);
     });
 

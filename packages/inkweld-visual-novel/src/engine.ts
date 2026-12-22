@@ -17,14 +17,7 @@ import {
   type StoryScope,
   type StoryValue,
 } from './expression';
-import type {
-  Story,
-  StoryChapter,
-  StoryChoice,
-  StoryStep,
-  StoryTarget,
-  StoryText,
-} from './story';
+import type { Story, StoryChapter, StoryChoice, StoryStep, StoryTarget, StoryText } from './story';
 
 export type StageSide = 'left' | 'right';
 
@@ -198,9 +191,23 @@ export class StoryEngine {
   menuAhead(): StoryMoment | null {
     const before = this.state;
     const moment = this.advance();
-    if (moment.type === 'menu') return moment;
+    // A new scene on the way must not change the one the line is said in.
+    if (moment.type === 'menu' && this.looksLike(before)) return moment;
     this.restore(before);
     return null;
+  }
+
+  /** Whether the reader sees the same backdrop and people as in `state`. */
+  private looksLike({ background, stage }: StoryState): boolean {
+    const { current } = this;
+    return (
+      background === current.background &&
+      (['left', 'right'] as const).every(
+        (side) =>
+          stage[side]?.speaker === current.stage[side]?.speaker &&
+          stage[side]?.image === current.stage[side]?.image,
+      )
+    );
   }
 
   /** Pick an option of the menu being shown. */
@@ -347,12 +354,27 @@ export class StoryEngine {
     const exists = this.story.chapters[index]?.passages.some((p) => p.id === target.id);
     if (!exists) return null;
     if (index === this.current.chapter) {
-      if (from) this.current.stack.push(from);
+      this.current.stack = this.framesInto(target.id, from);
     } else {
       this.moveToChapter(index);
     }
     this.goToPassage(target.id);
     return null;
+  }
+
+  /**
+   * The menus to come back to once in passage `id`. Entering the passage that
+   * holds one of them again is the way back to it, so it and those after it
+   * are done with; otherwise what is below it would be read once per visit.
+   */
+  private framesInto(id: string, from: Frame | null): Frame[] {
+    const frames = [...this.current.stack, ...(from ? [from] : [])];
+    const passages = this.chapter?.passages ?? [];
+    const index = passages.findIndex((p) => p.id === id);
+    const start = passages[index].at;
+    const end = passages[index + 1]?.at ?? Infinity;
+    const again = frames.findIndex(({ menu }) => menu >= start && menu < end);
+    return again === -1 ? frames : frames.slice(0, again);
   }
 
   private goToPassage(id: string): void {
@@ -396,7 +418,11 @@ export class StoryEngine {
     this.markSeen(chapter.id);
     const first = chapter.passages.find((passage) => passage.at === 0);
     if (first) this.markSeen(first.id);
-    return this.moment({ type: 'chapter', number: index + 1, title: chapter.title });
+    return this.moment({
+      type: 'chapter',
+      number: index + 1,
+      title: chapter.title,
+    });
   }
 
   private markSeen(id: string): void {
@@ -457,10 +483,7 @@ function sideOf(stage: StoryState['stage'], speaker: string): StageSide | undefi
 }
 
 /** The picture whose expression the note mentions, else the usual one. */
-export function portraitFor(
-  member: Story['cast'][string],
-  note: string | undefined,
-): string {
+export function portraitFor(member: Story['cast'][string], note: string | undefined): string {
   const words = note?.toLocaleLowerCase() ?? '';
   const expression = words
     ? member.expressions.find((e) => words.includes(e.name.trim().toLocaleLowerCase()))
@@ -486,9 +509,7 @@ function initialState(story: Story): StoryState {
     step: 0,
     stack: [],
     lastMenu: null,
-    variables: Object.fromEntries(
-      story.variables.map((v: NovelVariable) => [v.name, v.initial]),
-    ),
+    variables: Object.fromEntries(story.variables.map((v: NovelVariable) => [v.name, v.initial])),
     seen: {},
     picked: {},
     background: '',

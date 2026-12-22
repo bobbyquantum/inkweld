@@ -9,7 +9,9 @@ import {
 
 describe('condition rows', () => {
   it('reads comparisons joined by "and"', () => {
-    expect(readConditionClauses('charm >= 3 and met and not rude and name != "x" and t > -1')).toEqual([
+    expect(
+      readConditionClauses('charm >= 3 and met and not rude and name != "x" and t > -1'),
+    ).toEqual([
       { name: 'charm', op: '>=', value: 3 },
       { name: 'met', op: '==', value: true },
       { name: 'rude', op: '==', value: false },
@@ -19,12 +21,18 @@ describe('condition rows', () => {
     expect(readConditionClauses('')).toEqual([]);
   });
 
-  it.each(['a or b', 'a > b', 'seen("x")', 'a + 1 > 2', 'not (a and b)', 'a >', '3 > a', 'a > -"x"'])(
-    'leaves %s as text',
-    (source) => {
-      expect(readConditionClauses(source)).toBeNull();
-    },
-  );
+  it.each([
+    'a or b',
+    'a > b',
+    'seen("x")',
+    'a + 1 > 2',
+    'not (a and b)',
+    'a >',
+    '3 > a',
+    'a > -"x"',
+  ])('leaves %s as text', (source) => {
+    expect(readConditionClauses(source)).toBeNull();
+  });
 
   it('writes rows back as they are usually typed', () => {
     const source = 'charm >= 3 and met and not rude and name != "x"';

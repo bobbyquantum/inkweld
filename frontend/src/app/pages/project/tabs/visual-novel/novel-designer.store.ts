@@ -1,4 +1,11 @@
-import { computed, effect, inject, Injectable, signal } from '@angular/core';
+import {
+  computed,
+  effect,
+  inject,
+  Injectable,
+  signal,
+  untracked,
+} from '@angular/core';
 import {
   type NovelConfig,
   picturesIn,
@@ -15,7 +22,10 @@ import {
   NovelBuildService,
 } from '@services/visual-novel/novel-build.service';
 import { NovelPicturesService } from '@services/visual-novel/novel-pictures.service';
-import { VisualNovelService } from '@services/visual-novel/visual-novel.service';
+import {
+  type ProjectNovel,
+  VisualNovelService,
+} from '@services/visual-novel/visual-novel.service';
 
 import { type PlayerStart } from '../../../../../vn-player';
 
@@ -47,7 +57,8 @@ export class NovelDesignerStore {
 
   /** The story as last read; undefined until the first time. */
   readonly built = signal<BuiltNovel | undefined>(undefined);
-  readonly building = signal(false);
+  private readonly reading = signal(0);
+  readonly building = computed(() => this.reading() > 0);
   /** What is wrong with the story. One that isn't begun has nothing wrong. */
   readonly issues = computed<StoryIssue[]>(() =>
     this.config()?.chapters.length ? (this.built()?.issues ?? []) : []
@@ -88,11 +99,12 @@ export class NovelDesignerStore {
 
   /** Later builds overtake earlier ones that are still reading. */
   private generation = 0;
-  private syncedId = '';
+  /** Chapters whose newest text has been asked for. */
+  private readonly fetched = new Set<string>();
 
   constructor() {
     effect(() => {
-      if (this.ingredients()) void this.refresh();
+      if (this.ingredients()) untracked(() => void this.refresh());
     });
     effect(() => {
       this.elementId();
@@ -102,30 +114,42 @@ export class NovelDesignerStore {
     });
   }
 
-  /** Read the chapters again. */
-  async refresh(): Promise<void> {
+  /**
+   * Read the chapters again. Those new to the story are fetched from the
+   * server too, as they may be newer there; `all` fetches every one.
+   */
+  async refresh(all = false): Promise<void> {
     const novel = this.novel();
     if (!novel) return;
-    const generation = ++this.generation;
-    this.building.set(true);
+    this.reading.update(n => n + 1);
     try {
-      this.show(await this.builder.build(novel), generation);
-      if (this.syncedId !== novel.element.id) {
-        // The chapters may be newer on the server than on this device.
-        this.syncedId = novel.element.id;
-        await this.builder.syncChapters(novel);
-        if (generation !== this.generation) return;
-        this.show(await this.builder.build(novel), generation);
-      }
+      await this.read(novel);
+      const chapters = novel.config.chapters.filter(
+        id => all || !this.fetched.has(id)
+      );
+      if (chapters.length === 0) return;
+      for (const id of chapters) this.fetched.add(id);
+      await this.builder.syncChapters({
+        ...novel,
+        config: { ...novel.config, chapters },
+      });
+      // Meanwhile the writer may have changed the novel, or left it.
+      const now = this.novel();
+      if (now?.element.id === novel.element.id) await this.read(now);
     } catch (error) {
       this.logger.error('VisualNovel', 'Could not read the story', error);
     } finally {
-      if (generation === this.generation) this.building.set(false);
+      this.reading.update(n => n - 1);
     }
   }
 
-  private show(built: BuiltNovel, generation: number): void {
-    if (generation !== this.generation) return;
+  private async read(novel: ProjectNovel): Promise<void> {
+    const generation = ++this.generation;
+    const built = await this.builder.build(novel);
+    if (generation === this.generation) this.show(built);
+  }
+
+  private show(built: BuiltNovel): void {
     // The same story again must not start what is playing from the top.
     if (JSON.stringify(built) === JSON.stringify(this.built())) return;
     this.built.set(built);

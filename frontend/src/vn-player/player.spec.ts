@@ -45,6 +45,7 @@ afterEach(() => {
   player?.destroy();
   player = undefined;
   host.remove();
+  vi.useRealTimers();
   if (ownScrollIntoView) {
     Object.defineProperty(
       Element.prototype,

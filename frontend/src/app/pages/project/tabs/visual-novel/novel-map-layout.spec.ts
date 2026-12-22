@@ -122,6 +122,11 @@ describe('layOutNovel', () => {
     expect(cards['a#hub'].returns).toBe(false);
   });
 
+  it('draws one of two jumps back and forth', () => {
+    const map = mapOf({ a: [p('One')], b: [p('Two'), jump('chapter:a')] });
+    expect(linksOf(map)).toEqual(['a>b']);
+  });
+
   it('keeps a lane for a chapter that could not be read', () => {
     const map = layOutNovel(['gone'], { nodes: [], links: [], endings: [] });
     expect(map.lanes).toHaveLength(1);

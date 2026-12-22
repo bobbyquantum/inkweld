@@ -10,7 +10,10 @@ describe('picturesIn', () => {
         a: [
           step('background', { src: 'media://hall' }),
           say('Juno', 'Hello.'),
-          { type: 'paragraph', content: [{ type: 'image', attrs: { src: 'media://map' } }] },
+          {
+            type: 'paragraph',
+            content: [{ type: 'image', attrs: { src: 'media://map' } }],
+          },
         ],
         b: [step('background', { src: 'media://hall' }), step('background', {}), p('Dark.')],
       },
@@ -42,7 +45,10 @@ describe('variableUses', () => {
     const { story } = novel({
       a: [
         p('Hello {name}.'),
-        choice('Ask {name}', { when: 'trust > 1 and met', effects: 'trust += luck' }),
+        choice('Ask {name}', {
+          when: 'trust > 1 and met',
+          effects: 'trust += luck',
+        }),
         step('if', { when: 'met' }),
         step('set', { effects: 'met = false' }),
         step('endif'),

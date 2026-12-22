@@ -15,6 +15,7 @@ import {
   addStep,
   backspaceInStory,
   branchToNewPassage,
+  deleteInStory,
   deleteStoryBlock,
   enterInStory,
   goToPassage,
@@ -232,6 +233,27 @@ describe('Backspace', () => {
     const state = run(stateOf([p('Hi'), passage('a')], 1, 0), backspaceInStory);
     expect(blocks(state)).toEqual(['p:Hi', 'passage#a:a']);
     expect(backspaceInStory(stateOf([passage('a')]))).toBe(false);
+  });
+});
+
+describe('Delete at the end of a line', () => {
+  it('never pulls in the name of the passage below', () => {
+    const speech = schema.nodes['speech'].create(null, [
+      schema.nodes['dialogue'].create(null, text('Hi')),
+    ]);
+    expect(deleteInStory(stateOf([p('Hi'), passage('a')]))).toBe(true);
+    const state = stateOf([speech, passage('a')]);
+    const end = TextSelection.create(state.doc, 4);
+    expect(end.$from.parent.type.name).toBe('dialogue');
+    expect(deleteInStory(state.apply(state.tr.setSelection(end)))).toBe(true);
+  });
+
+  it('is left to the editor everywhere else', () => {
+    expect(deleteInStory(stateOf([p('Hi'), passage('a')], 0, 1))).toBe(false);
+    expect(deleteInStory(stateOf([p('Hi'), p('Ho')]))).toBe(false);
+    expect(deleteInStory(stateOf([p(), passage('a')]))).toBe(false);
+    expect(deleteInStory(stateOf([p('Hi'), passage('a', '')]))).toBe(false);
+    expect(deleteInStory(stateOf([p('Hi')]))).toBe(false);
   });
 });
 

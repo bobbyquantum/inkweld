@@ -413,6 +413,16 @@ export class StoryStepView extends StoryBlockView {
           },
         ];
       }
+      default:
+        // Written by an assistant or a newer version of the app.
+        return [
+          {
+            kind: 'unknown',
+            icon: 'help_outline',
+            text: String(kind),
+            problem: host.label('unknownStep'),
+          },
+        ];
     }
   }
 }

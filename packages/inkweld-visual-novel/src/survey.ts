@@ -11,9 +11,7 @@ export function picturesIn(story: Story): string[] {
       ...member.expressions.map((expression) => expression.image),
     ]),
     ...story.chapters.flatMap(({ steps }) =>
-      steps.map((step) =>
-        step.type === 'background' || step.type === 'picture' ? step.src : '',
-      ),
+      steps.map((step) => (step.type === 'background' || step.type === 'picture' ? step.src : '')),
     ),
   ];
   return [...new Set(references.filter(Boolean))];

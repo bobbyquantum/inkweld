@@ -213,7 +213,8 @@
       "elseif": "Otherwise, if",
       "else": "Otherwise",
       "endif": "End of the condition",
-      "background": "Backdrop"
+      "background": "Backdrop",
+      "unknown": "Unknown step"
     },
     "menu": {
       "passage": "Passage",
@@ -275,7 +276,8 @@
     "oneWayHere": "1 way here",
     "waysHere": "{{count}} ways here",
     "noWaysHere": "Nothing leads here yet",
-    "needsCondition": "Say when this is shown",
+    "unknownStep": "This step can't be understood, so it does nothing. Delete it and add another.",
+      "needsCondition": "Say when this is shown",
     "needsEffects": "Say what changes",
     "needsTarget": "Choose where this goes",
     "brokenTarget": "This leads to something that no longer exists",

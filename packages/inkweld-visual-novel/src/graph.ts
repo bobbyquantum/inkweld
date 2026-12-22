@@ -120,16 +120,26 @@ function toNode(section: Section): StoryNode {
   };
 }
 
+/** The passage of the same chapter that `target` leads to, however it is written. */
+function ownPassage(target: StoryTarget, chapter: StoryChapter): string | null {
+  const isOwn = target.to === 'passage' && (target.chapter ?? chapter.id) === chapter.id;
+  return isOwn ? target.id : null;
+}
+
 /** Whether the story can go on below a menu, given who comes back there. */
-function goesOnBelow(step: StoryStep & { type: 'menu' }, comesBack: (id: string) => boolean): boolean {
+function goesOnBelow(
+  step: StoryStep & { type: 'menu' },
+  chapter: StoryChapter,
+  comesBack: (id: string) => boolean,
+): boolean {
   // With nothing left to pick, a menu is passed by.
   const canBeEmpty = step.choices.every((choice) => choice.when || choice.once);
   return (
     canBeEmpty ||
-    step.choices.some(
-      ({ target }) =>
-        target.to === 'below' || (target.to === 'passage' && !target.chapter && comesBack(target.id)),
-    )
+    step.choices.some(({ target }) => {
+      const passage = ownPassage(target, chapter);
+      return target.to === 'below' || (passage !== null && comesBack(passage));
+    })
   );
 }
 
@@ -155,7 +165,7 @@ function stepsWithin(section: Section, comesBack: (id: string) => boolean): Stor
         if (step.when) queue.push(index + 1);
         break;
       case 'menu':
-        if (goesOnBelow(step, comesBack)) queue.push(index + 1);
+        if (goesOnBelow(step, chapter, comesBack)) queue.push(index + 1);
         break;
       default:
         queue.push(index + 1);
@@ -171,7 +181,7 @@ function sectionsThatRunOut(sections: Section[]): Set<Section> {
   const runOut = new Set<Section>();
   // One passage coming back can open the way below a menu in another, so go
   // round until nothing changes.
-  for (let before = -1; before !== back.size + runOut.size; ) {
+  for (let before = -1; before !== back.size + runOut.size;) {
     before = back.size + runOut.size;
     for (const section of sections) {
       const { chapter, passageId } = section;
@@ -179,13 +189,10 @@ function sectionsThatRunOut(sections: Section[]): Set<Section> {
       const steps = stepsWithin(section, comesBack);
       if (steps.some((step) => step.type === 'return')) runOut.add(section);
       // A passage it jumps to goes back in its place.
-      const handsOver = steps.some(
-        (step) =>
-          step.type === 'jump' &&
-          step.target.to === 'passage' &&
-          !step.target.chapter &&
-          comesBack(step.target.id),
-      );
+      const handsOver = steps.some((step) => {
+        const passage = step.type === 'jump' ? ownPassage(step.target, chapter) : null;
+        return passage !== null && comesBack(passage);
+      });
       if (runOut.has(section) || handsOver) back.add(nodeIdOf(chapter.id, passageId));
     }
   }

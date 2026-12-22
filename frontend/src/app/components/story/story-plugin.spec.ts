@@ -2,6 +2,7 @@ import { type Node as PMNode } from 'prosemirror-model';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ySyncPluginKey } from 'y-prosemirror';
 
 import { extendedSchema as schema } from '../element-ref/extended-schema';
 import { setStoryAttrs } from './story-commands';
@@ -177,6 +178,47 @@ describe('story plugin', () => {
     view.dispatch(view.state.tr.delete(10, 17));
     expect(editingStoryBlock(view.state)).toBeNull();
     setEditingStoryBlock(view, null);
+  });
+
+  describe('when a collaborator changes the document', () => {
+    /** Replace everything at once, as y-prosemirror does. */
+    const replaceAll = (...blocks: PMNode[]) => {
+      const { tr, doc } = view.state;
+      view.dispatch(
+        tr
+          .replaceWith(0, doc.content.size, blocks)
+          .setMeta(ySyncPluginKey, { isChangeOrigin: true })
+      );
+    };
+    const edited = () => editingStoryBlock(view.state)?.node.textContent;
+
+    beforeEach(() => {
+      open([p('One'), choice('Go'), choice('Stay'), p('Two')]);
+      setEditingStoryBlock(view, 5);
+      expect(edited()).toBe('Go');
+    });
+
+    it('follows the block being edited', () => {
+      replaceAll(p('One more'), choice('Go'), choice('Stay'), p('Two'));
+      expect(edited()).toBe('Go');
+      replaceAll(p('One more'), choice('Go'), choice('Stay'), p('Two!'));
+      expect(edited()).toBe('Go');
+      replaceAll(p('One more'), choice('Go on'), choice('Stay'), p('Two!'));
+      expect(edited()).toBe('Go on');
+      replaceAll(p(), p(), choice('Go on'), choice('Stay'), p('Two!'));
+      expect(edited()).toBe('Go on');
+    });
+
+    it('lets go of it when it is deleted', () => {
+      replaceAll(p('One'), choice('Stay'), p('Two'));
+      expect(edited()).toBeUndefined();
+    });
+  });
+
+  it('shows a step it does not know, as something to delete', () => {
+    open([step('goto', { target: 'x' })]);
+    expect(chips('.story-step')).toEqual(['goto']);
+    expect(view.dom.querySelector('.story-block--problem')).not.toBeNull();
   });
 
   it('keeps track of a step being edited', () => {

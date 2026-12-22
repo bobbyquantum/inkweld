@@ -103,7 +103,12 @@ export function createNovelConfig(): NovelConfig {
     variables: [],
     cast: [],
     protagonist: '',
-    look: { layout: 'stage', tone: 'dark', font: 'serif', accent: DEFAULT_ACCENT },
+    look: {
+      layout: 'stage',
+      tone: 'dark',
+      font: 'serif',
+      accent: DEFAULT_ACCENT,
+    },
   };
 }
 
@@ -210,9 +215,7 @@ export function normalizeNovelConfig(value: unknown): NovelConfig {
 }
 
 /** Read a config from element metadata. */
-export function readNovelConfig(
-  metadata: Record<string, string> | null | undefined,
-): NovelConfig {
+export function readNovelConfig(metadata: Record<string, string> | null | undefined): NovelConfig {
   const serialized = metadata?.[NOVEL_CONFIG_META_KEY];
   if (!serialized) return createNovelConfig();
   try {

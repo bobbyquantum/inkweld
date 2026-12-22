@@ -44,6 +44,7 @@
     "emptyChoice": "A choice has no text, so readers don’t see it.",
     "unclosedIf": "An “Only if” has no end, so it lasts until the passage does.",
     "strayStep": "An “Otherwise” or an end of a condition has no “Only if” before it.",
+    "unknownStep": "A step can’t be understood, so it does nothing: {{detail}}",
     "unreachablePassage": "No choice leads to the passage “{{detail}}”.",
     "unreachableChapter": "Nothing leads to the chapter “{{detail}}”."
   },
