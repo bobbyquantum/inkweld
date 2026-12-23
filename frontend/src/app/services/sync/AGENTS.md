@@ -59,6 +59,13 @@ canvas open there). Nothing they could do loses the element or its documents,
 and a bump would have stopped every older build from syncing at all. See
 "The Trash" in `docs/site/docs/developer/architecture.md`.
 
+The project home page (`homePage` in the `projectMeta` map, one JSON string,
+model in `models/home-page.ts`) needed no bump either: older builds ignore the
+key and show the default page. A new block type can be added the same way,
+because `parseHomePage()` drops blocks it doesn't know. An older build that
+then edits and saves the page loses those blocks, though, as a save replaces
+the whole page.
+
 ## Bulk sync fast path (document revision manifest)
 
 Design: `docs/site/docs/developer/architecture.md` → "Bulk Sync Fast Path".

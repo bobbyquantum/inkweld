@@ -7,6 +7,7 @@ import { type ElementTag, type TagDefinition } from '@models/tag.model';
 
 import { type ElementType } from '../../api-client';
 import { type Generator } from './generator';
+import { type HomePage } from './home-page';
 import { type MediaTag } from './media-tag.model';
 import { type PublishPlan } from './publish-plan';
 import { type ElementTypeSchema } from './schema-types';
@@ -80,6 +81,11 @@ export interface ArchiveProject {
   slug: string;
   /** Whether project has a cover image (stored in media/) */
   hasCover?: boolean;
+  /**
+   * The project's own home page. Optional, so archives from before it existed
+   * import cleanly without an archive-version bump; absent for the default.
+   */
+  homePage?: HomePage;
 }
 
 /**

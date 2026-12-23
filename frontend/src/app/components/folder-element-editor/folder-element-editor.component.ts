@@ -20,6 +20,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule } from '@jsverse/transloco';
 import { SceneOverviewService } from '@services/project/scene-overview.service';
+import { childElementsOf } from '@utils/element-children';
 
 import { type ProjectElement } from '../../models/project-element';
 import { ProjectStateService } from '../../services/project/project-state.service';
@@ -93,19 +94,9 @@ export class FolderElementEditorComponent {
   });
 
   /** Direct children of the folder, in tree order. */
-  readonly childElements = computed<ProjectElement[]>(() => {
-    const elements = this.projectStateService.elements();
-    const index = elements.findIndex(e => e.id === this.folderId());
-    if (index === -1) return [];
-
-    const level = elements[index].level;
-    const children: ProjectElement[] = [];
-    for (let i = index + 1; i < elements.length; i++) {
-      if (elements[i].level <= level) break;
-      if (elements[i].level === level + 1) children.push(elements[i]);
-    }
-    return children;
-  });
+  readonly childElements = computed<ProjectElement[]>(() =>
+    childElementsOf(this.projectStateService.elements(), this.folderId())
+  );
 
   readonly hasElements = computed(() => this.childElements().length > 0);
 

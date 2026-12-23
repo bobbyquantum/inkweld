@@ -6,6 +6,7 @@ import {
   type RelationshipTypeDefinition,
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
+import { parseHomePage, serializeHomePage } from '@models/home-page';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import {
   readTrashEntries,
@@ -628,14 +629,18 @@ export class LocalProjectElementsService {
           }
         }
         if ('coverSource' in meta) {
-          if (meta.coverSource === undefined) {
-            connection.projectMetaMap.delete('coverSource');
-          } else {
-            connection.projectMetaMap.set(
-              'coverSource',
-              serializeCoverSource(meta.coverSource)
-            );
-          }
+          setOrDelete(
+            connection.projectMetaMap,
+            'coverSource',
+            meta.coverSource && serializeCoverSource(meta.coverSource)
+          );
+        }
+        if ('homePage' in meta) {
+          setOrDelete(
+            connection.projectMetaMap,
+            'homePage',
+            meta.homePage && serializeHomePage(meta.homePage)
+          );
         }
         connection.projectMetaMap.set('updatedAt', new Date().toISOString());
       });
@@ -669,6 +674,7 @@ export class LocalProjectElementsService {
       description: map.get('description') || '',
       coverMediaId: map.get('coverMediaId'),
       coverSource: parseCoverSource(map.get('coverSource')),
+      homePage: parseHomePage(map.get('homePage')),
       pinnedElementIds: (() => {
         const raw = map.get('pinnedElementIds');
         if (!raw) return undefined;
@@ -979,4 +985,14 @@ export class LocalProjectElementsService {
       order: index,
     }));
   }
+}
+
+/** Store a value, or remove the key when there is none. */
+function setOrDelete(
+  map: Y.Map<string>,
+  key: string,
+  value: string | undefined
+): void {
+  if (value === undefined) map.delete(key);
+  else map.set(key, value);
 }

@@ -1,0 +1,14 @@
+@for (element of elements(); track element.id) {
+  <button
+    type="button"
+    class="element-link"
+    [attr.data-testid]="'home-link-' + element.name"
+    (click)="open(element)">
+    <app-tree-node-icon
+      [type]="element.type"
+      [schemaId]="element.schemaId"
+      [isExpandable]="isFolder(element)"
+      [metadata]="element.metadata" />
+    <span class="element-name">{{ element.name }}</span>
+  </button>
+}

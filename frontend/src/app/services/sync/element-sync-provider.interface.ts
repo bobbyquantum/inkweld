@@ -13,6 +13,7 @@ import {
   type RelationshipTypeDefinition,
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
+import type { HomePage } from '@models/home-page';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import { type TrashChange, type TrashEntry } from '@models/trash';
 import { type Observable } from 'rxjs';
@@ -78,6 +79,11 @@ export interface ProjectMeta {
    * the key present to clear it (see {@link IElementSyncProvider.updateProjectMeta}).
    */
   coverSource?: CoverSource;
+  /**
+   * The project's own home page; absent for the default one. Pass `undefined`
+   * with the key present to go back to the default.
+   */
+  homePage?: HomePage;
   /** Last update timestamp (ISO string) for debugging */
   updatedAt: string;
 }

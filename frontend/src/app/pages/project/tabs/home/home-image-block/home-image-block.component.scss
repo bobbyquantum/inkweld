@@ -1,0 +1,38 @@
+:host {
+  display: block;
+}
+
+figure {
+  margin: 0;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+  border-radius: 6px;
+}
+
+.image-link {
+  display: block;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--sys-primary);
+    outline-offset: 2px;
+  }
+}
+
+figcaption {
+  margin-top: 8px;
+  color: var(--sys-on-surface-variant);
+  font-size: 0.875rem;
+  text-align: center;
+}

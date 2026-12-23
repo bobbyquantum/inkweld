@@ -304,6 +304,42 @@ describe('YjsElementSyncProvider', () => {
     expect(provider.getProjectMeta()?.coverSource).toBeUndefined();
   });
 
+  it('stores the home page as JSON and deletes it when cleared', () => {
+    const doc = attachDoc();
+    const homePage = {
+      blocks: [
+        {
+          id: 'a',
+          type: 'text' as const,
+          width: 'full' as const,
+          markdown: 'Hi',
+        },
+      ],
+    };
+
+    provider.updateProjectMeta({ name: 'P', homePage });
+    expect(doc.getMap('projectMeta').get('homePage')).toBe(
+      JSON.stringify(homePage)
+    );
+
+    provider.updateProjectMeta({ description: 'd' });
+    expect(provider.getProjectMeta()?.homePage).toEqual(homePage);
+
+    provider.updateProjectMeta({ homePage: undefined });
+    expect(doc.getMap('projectMeta').has('homePage')).toBe(false);
+    expect(provider.getProjectMeta()?.homePage).toBeUndefined();
+  });
+
+  it('does not write the home page back with other changes', () => {
+    const doc = attachDoc();
+    const stored = '{"blocks":[{"id":"a","type":"from-a-newer-version"}]}';
+    doc.getMap('projectMeta').set('homePage', stored);
+
+    provider.updateProjectMeta({ name: 'New title' });
+
+    expect(doc.getMap('projectMeta').get('homePage')).toBe(stored);
+  });
+
   it('warns and keeps state unchanged when updates are attempted without a document', () => {
     provider.updateElements(sampleElements);
     provider.updatePublishPlans(samplePlans);

@@ -1,0 +1,19 @@
+@if (url(); as src) {
+  <figure>
+    @if (target(); as element) {
+      <button
+        type="button"
+        class="image-link"
+        data-testid="home-image-link"
+        [attr.aria-label]="block().alt || element.name"
+        (click)="openTarget()">
+        <img [src]="src" alt="" />
+      </button>
+    } @else {
+      <img [src]="src" [alt]="block().alt ?? ''" data-testid="home-image" />
+    }
+    @if (block().caption; as caption) {
+      <figcaption>{{ caption }}</figcaption>
+    }
+  </figure>
+}

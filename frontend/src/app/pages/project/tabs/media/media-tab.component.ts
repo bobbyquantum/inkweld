@@ -828,6 +828,17 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     if (this.projectState.coverMediaId() === mediaId) {
       usages.push('Used as the project cover image');
     }
+    const onHomePage = this.projectState
+      .homePage()
+      ?.blocks.some(
+        block =>
+          block.type === 'image' &&
+          !!block.image &&
+          mediaIdFromReference(block.image) === mediaId
+      );
+    if (onHomePage) {
+      usages.push(this.transloco.translate('media.tab.usedOnHomePage'));
+    }
 
     const elements = this.projectState.elements();
     const mediaUrl = createMediaUrl(mediaId);

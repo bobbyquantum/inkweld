@@ -6,9 +6,11 @@ import {
   type RelationshipTypeDefinition,
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
+import { type HomePage, parseHomePage } from '@models/home-page';
 import { type MediaTag } from '@models/media-tag.model';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import JSZip from '@progress/jszip-esm';
+import { mediaIdFromReference } from '@utils/media-reference';
 import { slugify } from '@utils/string-utils';
 import { firstValueFrom } from 'rxjs';
 
@@ -718,6 +720,17 @@ export class ProjectImportService {
         archive.publishPlans
       );
     }
+
+    // Import the project's own home page. The name goes with it: a server
+    // project reads no metadata from the document until it has one.
+    const homePage = parseHomePage(archive.project.homePage);
+    if (homePage) {
+      await this.localElements.saveProjectMeta(username, slug, {
+        name: archive.project.title,
+        description: archive.project.description,
+        homePage,
+      });
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -829,7 +842,13 @@ export class ProjectImportService {
       const blob = raw.slice(0, raw.size, await resolveMediaType(media, raw));
 
       if (media === cover) {
-        await this.applyCover(username, slug, blob);
+        await this.applyCover(
+          username,
+          slug,
+          blob,
+          media.mediaId,
+          parseHomePage(archive.project.homePage)
+        );
         return;
       }
 
@@ -864,12 +883,15 @@ export class ProjectImportService {
 
   /**
    * Make an image the project's cover: upload it (the server, or local
-   * storage, names it) and record it in the project's Yjs metadata.
+   * storage, names it) and record it in the project's Yjs metadata. Images
+   * on the home page that showed the cover follow it to its new name.
    */
   private async applyCover(
     username: string,
     slug: string,
-    blob: Blob
+    blob: Blob,
+    archivedMediaId: string,
+    homePage: HomePage | undefined
   ): Promise<void> {
     try {
       const filename = await this.projectService.uploadProjectCover(
@@ -879,6 +901,17 @@ export class ProjectImportService {
       );
       await this.localElements.saveProjectMeta(username, slug, {
         coverMediaId: filename.replace(/\.[^.]+$/, ''),
+        ...(homePage && {
+          homePage: {
+            blocks: homePage.blocks.map(block =>
+              block.type === 'image' &&
+              block.image &&
+              mediaIdFromReference(block.image) === archivedMediaId
+                ? { ...block, image: `media://${filename}` }
+                : block
+            ),
+          },
+        }),
       });
     } catch (err) {
       // The project is usable without a cover; don't fail the import over it.
