@@ -277,12 +277,43 @@ describe('typing', () => {
   });
 });
 
+describe('a menu the reader comes back to', () => {
+  const { story } = novel({
+    a: [
+      say('Juno', 'Ask me.'),
+      choice('Why?', { target: 'why', once: 'true' }),
+      choice('Enough', { target: '@end' }),
+      passage('why'),
+      p('Because.'),
+      choice('And?', { target: '@choices' }),
+    ],
+  });
+
+  it('keeps the last words in view above the choices', () => {
+    fakeTime();
+    begin(story, { storage: null });
+    next();
+    vi.advanceTimersByTime(2000);
+    get('novel-choice').click();
+    vi.advanceTimersByTime(2000);
+    get('novel-choice').click();
+    expect(all('novel-choice')).toHaveLength(1);
+    expect(words()).toBe('Because.');
+    // They have been read already, so the choices are there at once.
+    expect(root().querySelector('.vn-unsaid')).toBeNull();
+    expect(get('novel-menu').hasAttribute('inert')).toBe(false);
+  });
+});
+
 describe('going on and back', () => {
   it('works with a press on the page', () => {
     begin(walk);
     next();
     get('novel-line').click();
     expect(words()).toBe('Two');
+    // The stage above the words counts as well.
+    root().querySelector<HTMLElement>('.vn-actors')?.click();
+    expect(words()).toBe('Three');
   });
 
   it('does not turn the page while words are selected', () => {
@@ -751,6 +782,19 @@ describe('panels', () => {
     expect(press('Escape')).toBe(false);
     press('ArrowRight');
     expect(words()).toBe('Two');
+  });
+
+  it('open the log at its latest entry, also when that is an ending', () => {
+    const height = vi
+      .spyOn(Element.prototype, 'scrollHeight', 'get')
+      .mockReturnValue(900);
+    begin(novel({ a: [p('One')] }).story);
+    next();
+    next();
+    expect(find('novel-end')).toBeDefined();
+    get('novel-log').click();
+    expect(root().querySelector('.vn-panel__body')?.scrollTop).toBe(900);
+    height.mockRestore();
   });
 
   it('close with their button or a press beside them', () => {

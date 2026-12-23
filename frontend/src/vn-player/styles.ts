@@ -89,7 +89,7 @@ export const PLAYER_STYLES = /* css */ String.raw`
 .vn-ask input:focus-visible { border-color: var(--vn-accent); outline: none; }
 
 /* Who is there: they stand on the box, in what it leaves of the height */
-.vn[data-view="line"] .vn-actors { position: relative; z-index: 1; flex: 1; min-height: 0; }
+.vn[data-view="line"] .vn-actors { position: relative; z-index: 1; flex: 1; min-height: 0; pointer-events: auto; }
 .vn[data-view="line"] .vn-page { flex: none; max-height: calc(100% - 56px); }
 .vn-actor { position: absolute; bottom: 0; max-width: 46cqw; height: calc(100% - 56px); object-fit: contain; object-position: bottom; animation: vn-enter 0.45s ease both; transition: filter 0.35s, opacity 0.35s; }
 .vn-actor:not(.is-cutout) { bottom: 20px; width: auto; max-width: 40cqw; height: min(calc(100% - 84px), 46cqh); border-radius: 8px; object-fit: cover; box-shadow: 0 10px 40px rgb(0 0 0 / 35%); }
@@ -147,7 +147,7 @@ export const PLAYER_STYLES = /* css */ String.raw`
 .vn-entry.is-picked { padding-left: 1em; border-left: 2px solid var(--vn-accent); }
 .vn-entry.is-picture img { max-width: 100%; border-radius: 6px; }
 .vn-scroll .vn-entry:not(.is-now) { opacity: 0.66; }
-.vn-scroll .vn-entry:not(.is-now):hover { opacity: 1; }
+@media (hover: hover) { .vn-scroll .vn-entry:not(.is-now):hover { opacity: 1; } }
 .vn-scroll .vn-card { padding: 48px 0; }
 
 /* What has changed */

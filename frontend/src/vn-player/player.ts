@@ -143,7 +143,9 @@ class Player implements PlayerHandle {
     this.applySettings();
     host.append(this.root);
 
+    // The words and the stage above them; not the bar or an open panel.
     this.page.addEventListener('click', this.onPageClick);
+    this.actors.addEventListener('click', this.onPageClick);
     this.keys = options.keys ?? this.root;
     this.keys.addEventListener('keydown', this.onKey);
 
@@ -474,20 +476,38 @@ class Player implements PlayerHandle {
       this.page.replaceChildren(this.ending(moment));
       return null;
     }
-    const words = moment ? this.wordsOf(moment.text) : null;
+    const shown = moment ?? this.lastWords();
+    const words = shown ? this.wordsOf(shown.text) : null;
     this.page.replaceChildren(
       el(
         'div',
         {
-          class: `vn-box is-${moment?.type ?? 'menu'}`,
+          class: `vn-box is-${shown?.type ?? 'menu'}`,
           'data-testid': 'novel-line',
         },
-        moment?.type === 'line' && this.speakerName(moment),
+        shown?.type === 'line' && this.speakerName(shown),
         words,
         menu ? this.menu(menu) : this.nextButton()
       )
     );
-    return words;
+    return moment ? words : null;
+  }
+
+  /**
+   * What was said before a menu that comes on its own, such as one the reader
+   * returns to: it stays in view, so that the box is not empty.
+   */
+  private lastWords(): Extract<
+    LogEntry,
+    { type: 'line' | 'narration' }
+  > | null {
+    const { log } = this.session;
+    for (let index = log.length - 1; index >= 0; index--) {
+      const entry = log[index];
+      if (entry.type === 'line' || entry.type === 'narration') return entry;
+      if (entry.type !== 'picked') break;
+    }
+    return null;
   }
 
   private drawScroll(frame: Frame, afresh: boolean): HTMLElement | null {
@@ -828,7 +848,9 @@ class Player implements PlayerHandle {
     const list = el('div', { class: 'vn-scroll__log' });
     log.forEach((_, index) => list.append(this.logEntry(log, index)));
     this.open(this.options.strings.log, list);
-    list.lastElementChild?.scrollIntoView({ block: 'end' });
+    // The last entry can be an ending, which has no height to scroll to.
+    const body = list.parentElement;
+    if (body) body.scrollTop = body.scrollHeight;
   }
 
   private openState(): void {
