@@ -484,7 +484,7 @@ describe('MediaSyncService', () => {
     it('should upload media and update status to synced', async () => {
       const blob = new Blob(['test'], { type: 'image/jpeg' });
       localStorageMock.getMedia.mockResolvedValue(blob);
-      httpMock.post.mockReturnValue(of({ filename: 'cover.jpg' }));
+      httpMock.post.mockReturnValue(of({ filename: 'map.jpg' }));
 
       const state = service.getSyncState(TEST_PROJECT_KEY);
       state.update(s => ({
@@ -492,7 +492,7 @@ describe('MediaSyncService', () => {
         needsUpload: 1,
         items: [
           {
-            mediaId: 'cover',
+            mediaId: 'map',
             size: 1000,
             mimeType: 'image/jpeg',
             status: 'local-only',
@@ -500,12 +500,12 @@ describe('MediaSyncService', () => {
         ],
       }));
 
-      await service.uploadToServer(TEST_PROJECT_KEY, 'cover');
+      await service.uploadToServer(TEST_PROJECT_KEY, 'map');
 
       expect(httpMock.post).toHaveBeenCalled();
       expect(projectSyncMock.clearPendingUpload).toHaveBeenCalledWith(
         TEST_PROJECT_KEY,
-        'cover'
+        'map'
       );
 
       const newState = state();
@@ -769,16 +769,76 @@ describe('MediaSyncService', () => {
       await expect(service.fullSync(TEST_PROJECT_KEY)).rejects.toThrow('404');
 
       expect(httpMock.post).toHaveBeenCalledTimes(1);
+      expect(service.getSyncState(TEST_PROJECT_KEY)().error).toBe(
+        'Download failed: 404'
+      );
     });
+
+    it('reports the download failure when an upload fails too', async () => {
+      httpMock.get
+        .mockReturnValueOnce(
+          of({ items: [{ filename: 'gone.jpg', size: 9 }], total: 1 })
+        )
+        .mockReturnValueOnce(throwError(() => new Error('404')));
+      localStorageMock.listMedia.mockResolvedValue([local('a')]);
+      localStorageMock.getMedia.mockResolvedValue(image);
+      httpMock.post.mockReturnValue(throwError(() => new Error('refused')));
+
+      await expect(service.fullSync(TEST_PROJECT_KEY)).rejects.toThrow('404');
+
+      expect(service.getSyncState(TEST_PROJECT_KEY)().error).toBe(
+        'Download failed: 404. Upload failed: refused'
+      );
+    });
+  });
+
+  it('leaves an uploaded cover in the queue that sets it on the project', async () => {
+    localStorageMock.getMedia.mockResolvedValue(
+      new Blob(['x'], { type: 'image/jpeg' })
+    );
+    httpMock.post.mockReturnValue(of({}));
+
+    await service.uploadToServer(TEST_PROJECT_KEY, 'cover-1');
+    expect(projectSyncMock.clearPendingUpload).not.toHaveBeenCalled();
+
+    await service.uploadToServer(TEST_PROJECT_KEY, 'img-1');
+    expect(projectSyncMock.clearPendingUpload).toHaveBeenCalledWith(
+      TEST_PROJECT_KEY,
+      'img-1'
+    );
+  });
+
+  it('syncs ordinary media whose name starts like a published file', async () => {
+    httpMock.get.mockReturnValue(
+      of({
+        items: [
+          { filename: 'published-map.png', size: 9, mimeType: 'image/png' },
+          // As long as a published file's id, but a picture
+          {
+            filename: 'published-harbour-map1.png',
+            size: 9,
+            mimeType: 'image/png',
+          },
+        ],
+        total: 2,
+      })
+    );
+
+    const state = await service.checkSyncStatus(TEST_PROJECT_KEY);
+
+    expect(state.needsDownload).toBe(2);
   });
 
   it('leaves published files to their own upload', async () => {
     httpMock.get.mockReturnValue(
-      of({ items: [{ filename: 'published-old.pdf', size: 9 }], total: 1 })
+      of({
+        items: [{ filename: `published-${crypto.randomUUID()}.pdf`, size: 9 }],
+        total: 1,
+      })
     );
     localStorageMock.listMedia.mockResolvedValue([
       {
-        mediaId: 'published-1',
+        mediaId: 'published-V1StGXR8_Z5j',
         mimeType: 'application/zip',
         size: 5,
         createdAt: '2024-01-01',

@@ -546,7 +546,7 @@ describe('ProjectExportService', () => {
         return Promise.resolve();
       });
 
-      await service.exportProject();
+      const result = await service.exportProject();
 
       expect(mediaSync.checkSyncStatus).toHaveBeenCalledWith(
         'testuser/test-project'
@@ -554,17 +554,69 @@ describe('ProjectExportService', () => {
       const index =
         await readJsonFromZip<Array<{ mediaId: string }>>('media-index.json');
       expect(index.map(m => m.mediaId)).toEqual(['map']);
-      expect(service.mediaIncomplete()).toBe(false);
+      expect(result).toEqual({ mediaIncomplete: false });
     });
 
     it('still exports, and says so, when media cannot be downloaded', async () => {
       documentService.hasUnsyncedChanges.mockReturnValue(false);
       mediaSync.downloadAllFromServer.mockRejectedValue(new Error('404'));
 
-      await service.exportProject();
+      const result = await service.exportProject();
 
       expect(service.progress().phase).toBe(ExportPhase.Complete);
-      expect(service.mediaIncomplete()).toBe(true);
+      expect(result).toEqual({ mediaIncomplete: true });
+    });
+
+    it('packs the project it started with when another is opened meanwhile', async () => {
+      documentService.hasUnsyncedChanges.mockReturnValue(false);
+      projectState.pinnedElementIds.mockReturnValue(['mine']);
+      projectState.elements.mockReturnValue([
+        { ...mockElements[0], id: 'mine' },
+      ]);
+      mediaSync.downloadAllFromServer.mockImplementation(() => {
+        projectState.pinnedElementIds.mockReturnValue(['other']);
+        projectState.elements.mockReturnValue([
+          { ...mockElements[0], id: 'other' },
+        ]);
+        return Promise.resolve();
+      });
+
+      await service.exportProject();
+
+      const project = await readJsonFromZip<{ pinnedElementIds: string[] }>(
+        'project.json'
+      );
+      expect(project.pinnedElementIds).toEqual(['mine']);
+      const elements = await readJsonFromZip<Element[]>('elements.json');
+      expect(elements.map(e => e.id)).toEqual(['mine']);
+    });
+
+    it("packs a canvas's current drawing, not the copy in its metadata", async () => {
+      documentService.hasUnsyncedChanges.mockReturnValue(false);
+      const saved = JSON.stringify({ layers: [{ id: 'saved' }], objects: [] });
+      const canvas = (id: string): Element => ({
+        ...mockElements[0],
+        id,
+        type: ElementType.Canvas,
+        metadata: { canvasConfig: saved },
+      });
+      projectState.elements.mockReturnValue([
+        canvas('drawn'),
+        canvas('never-opened'),
+      ]);
+      projectState.getCanvasContents.mockImplementation((id: string) =>
+        id === 'drawn'
+          ? ({ layers: [{ id: 'live' }], objects: [] } as never)
+          : null
+      );
+
+      await service.exportProject();
+
+      const elements = await readJsonFromZip<Element[]>('elements.json');
+      expect(elements.map(e => e.metadata?.['canvasConfig'])).toEqual([
+        JSON.stringify({ layers: [{ id: 'live' }], objects: [] }),
+        saved,
+      ]);
     });
 
     it('downloads a missing cover under its media id', async () => {

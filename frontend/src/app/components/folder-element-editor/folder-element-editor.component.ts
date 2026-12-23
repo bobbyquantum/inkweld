@@ -131,7 +131,9 @@ export class FolderElementEditorComponent {
     if (element.type !== ElementType.Worldbuilding || !element.schemaId) {
       return undefined;
     }
-    return this.worldbuilding.getSchemaById(element.schemaId)?.name;
+    // The signal, so a card named before the schemas arrive updates.
+    return this.worldbuilding.schemas().find(s => s.id === element.schemaId)
+      ?.name;
   }
 
   openElement(element: ProjectElement): void {

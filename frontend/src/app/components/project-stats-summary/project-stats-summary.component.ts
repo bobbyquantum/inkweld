@@ -198,11 +198,11 @@ export class ProjectStatsSummaryComponent {
     }
   }
 
-  /** Display label for a contributor: username, which a deleted account has none of. */
+  /** Display label for a contributor: the username, when the server found one. */
   protected contributorLabel(c: ContributorWords): string {
     return (
       c.username ||
-      this.transloco.translate('project.activity.stats.deletedUser')
+      this.transloco.translate('project.activity.stats.unknownUser')
     );
   }
 }

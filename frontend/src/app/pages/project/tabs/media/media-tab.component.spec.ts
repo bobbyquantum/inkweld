@@ -874,6 +874,30 @@ describe('MediaTabComponent', () => {
       expect(usages ?? []).not.toContain('Placed on canvas "Bad Canvas"');
     });
 
+    it('skips broken objects on a canvas and still finds the image', async () => {
+      const canvasConfig = JSON.stringify({
+        objects: [
+          null,
+          { type: 'image' },
+          { type: 'image', src: 7 },
+          { type: 'image', src: TARGET_MEDIA_URL },
+        ],
+      });
+      (projectStateService.elements as ReturnType<typeof signal>).set([
+        {
+          id: 'canvas-1',
+          name: 'Scene Board',
+          type: 'CANVAS',
+          sortIndex: 0,
+          metadata: { canvasConfig },
+        },
+      ] as never[]);
+
+      const usages = await getUsagesFor(TARGET_MEDIA_ID);
+
+      expect(usages).toEqual(['Placed on canvas "Scene Board"']);
+    });
+
     it('should detect a worldbuilding identity image', async () => {
       (projectStateService.elements as ReturnType<typeof signal>).set([
         { id: 'wb-1', name: 'Elara', type: 'WORLDBUILDING', sortIndex: 0 },

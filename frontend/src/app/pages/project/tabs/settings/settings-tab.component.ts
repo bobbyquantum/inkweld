@@ -770,6 +770,19 @@ export class SettingsTabComponent implements OnDestroy {
   // Reset Local Data
   // =====================
 
+  /** Whether the server has everything; says why not when it doesn't. */
+  private canResetLocalData(): boolean {
+    if (this.projectState.getSyncState() === DocumentSyncState.Synced) {
+      return true;
+    }
+    this.snackBar.open(
+      this.transloco.translate('settings.resetLocal.offline'),
+      this.transloco.translate('close'),
+      { duration: 6000 }
+    );
+    return false;
+  }
+
   /**
    * Reset all local IndexedDB data for this project.
    * This will close connections, delete local databases, and reload the project.
@@ -779,14 +792,7 @@ export class SettingsTabComponent implements OnDestroy {
     // Other profiles have no server to download the project from again
     if (!project || this.currentMode !== 'server') return;
 
-    if (this.projectState.getSyncState() !== DocumentSyncState.Synced) {
-      this.snackBar.open(
-        this.transloco.translate('settings.resetLocal.offline'),
-        this.transloco.translate('close'),
-        { duration: 6000 }
-      );
-      return;
-    }
+    if (!this.canResetLocalData()) return;
 
     const username = project.username;
     const slug = project.slug;
@@ -803,6 +809,8 @@ export class SettingsTabComponent implements OnDestroy {
     });
 
     if (!confirmed) return;
+    // The connection may have dropped while the question was open.
+    if (!this.canResetLocalData()) return;
 
     this.isResettingLocalData.set(true);
 
@@ -1246,16 +1254,15 @@ export class SettingsTabComponent implements OnDestroy {
    */
   async exportProject(): Promise<void> {
     try {
-      await this.exportService.exportProject();
-      const mediaMissing = this.exportService.mediaIncomplete();
+      const { mediaIncomplete } = await this.exportService.exportProject();
       this.snackBar.open(
         this.transloco.translate(
-          mediaMissing
+          mediaIncomplete
             ? 'project.snackbar.projectExportedMediaMissing'
             : 'project.snackbar.projectExported'
         ),
         this.transloco.translate('close'),
-        { duration: mediaMissing ? 8000 : 3000 }
+        { duration: mediaIncomplete ? 8000 : 3000 }
       );
     } catch (error) {
       console.error('Export failed:', error);

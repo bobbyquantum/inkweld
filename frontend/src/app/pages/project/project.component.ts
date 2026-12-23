@@ -173,20 +173,20 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
    * Whether the URL names an element that isn't in the project: a link to one
    * that was deleted or moved to the Trash. Without a notice its tab would
    * open an editor on nothing. Only decided on an up-to-date element list; a
-   * device that is still catching up may just not know the element yet.
+   * device that is still catching up may just not know the element yet. A
+   * server project counts as synced a moment before its elements arrive, so
+   * an empty list says nothing there; a local project's list is complete as
+   * soon as it has loaded.
    */
   protected readonly urlElementMissing = computed(() => {
     const elementId = this.urlElementId();
     if (!elementId || this.projectState.isLoading()) return false;
-    const upToDate =
-      this.isLocalMode() ||
-      this.projectSyncState() === DocumentSyncState.Synced;
     const elements = this.projectState.elements();
-    return (
-      upToDate &&
-      elements.length > 0 &&
-      !elements.some(element => element.id === elementId)
-    );
+    const upToDate = this.isLocalMode()
+      ? !!this.projectState.project() && !this.projectState.error()
+      : this.projectSyncState() === DocumentSyncState.Synced &&
+        elements.length > 0;
+    return upToDate && !elements.some(element => element.id === elementId);
   });
 
   /** Document id the URL has already been turned into an open tab for. */
@@ -805,15 +805,15 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
 
   async onExportClicked(): Promise<void> {
     try {
-      await this.exportService.exportProject();
+      const { mediaIncomplete } = await this.exportService.exportProject();
       this.snackBar.open(
         this.transloco.translate(
-          this.exportService.mediaIncomplete()
+          mediaIncomplete
             ? 'project.snackbar.projectExportedMediaMissing'
             : 'project.snackbar.projectExported'
         ),
         this.transloco.translate('close'),
-        { duration: this.exportService.mediaIncomplete() ? 8000 : 3000 }
+        { duration: mediaIncomplete ? 8000 : 3000 }
       );
     } catch (error) {
       console.error('Export failed:', error);

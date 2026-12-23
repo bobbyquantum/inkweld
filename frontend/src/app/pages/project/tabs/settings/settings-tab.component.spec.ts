@@ -260,8 +260,7 @@ describe('SettingsTabComponent', () => {
     };
 
     exportService = {
-      exportProject: vi.fn().mockResolvedValue(undefined),
-      mediaIncomplete: signal(false),
+      exportProject: vi.fn().mockResolvedValue({ mediaIncomplete: false }),
     };
 
     dialog = {
@@ -1660,6 +1659,24 @@ describe('SettingsTabComponent', () => {
 
       expect(dialogGateway.openConfirmationDialog).not.toHaveBeenCalled();
       expect(snackBar.open).toHaveBeenCalledOnce();
+    });
+
+    it('keeps local data when the connection drops while asking', async () => {
+      vi.mocked(dialogGateway.openConfirmationDialog!).mockImplementation(
+        () => {
+          (
+            projectStateService.getSyncState as WritableSignal<DocumentSyncState>
+          ).set(DocumentSyncState.Local);
+          return Promise.resolve(true);
+        }
+      );
+      const getDatabasesSpy = vi.spyOn(component as any, 'getProjectDatabases');
+
+      await component.resetLocalData();
+
+      expect(getDatabasesSpy).not.toHaveBeenCalled();
+      expect(snackBar.open).toHaveBeenCalledOnce();
+      expect(component['isResettingLocalData']()).toBe(false);
     });
 
     it('should reset local data and schedule a reload', async () => {

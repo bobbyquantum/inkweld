@@ -1064,6 +1064,29 @@ describe('ProjectImportService', () => {
       );
     });
 
+    it('ignores pins that are not a list of ids', async () => {
+      const importPins = async (pinnedElementIds: unknown) => {
+        const file = await createTestArchive({
+          ...mockArchive,
+          project: {
+            ...mockArchive.project,
+            pinnedElementIds: pinnedElementIds as string[],
+          },
+        });
+        await service.importProject(file, { slug: 'imported-project' });
+      };
+
+      await importPins('elem-1');
+      expect(localElements.saveProjectMeta).not.toHaveBeenCalled();
+
+      await importPins([7, null, 'elem-1']);
+      expect(localElements.saveProjectMeta).toHaveBeenCalledWith(
+        'testuser',
+        'imported-project',
+        expect.objectContaining({ pinnedElementIds: ['elem-1'] })
+      );
+    });
+
     it('should skip saving media tags when array is empty', async () => {
       const file = await createTestArchive(mockArchive);
 

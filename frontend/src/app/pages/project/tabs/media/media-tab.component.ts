@@ -98,6 +98,17 @@ export interface MediaItem extends MediaInfo {
   categoryLabel: string;
 }
 
+/** Whether a canvas object shows a media file. Canvas data is not checked on load. */
+function isImageOfMedia(object: unknown, mediaId: string): boolean {
+  if (typeof object !== 'object' || object === null) return false;
+  const { type, src } = object as { type?: unknown; src?: unknown };
+  return (
+    type === 'image' &&
+    typeof src === 'string' &&
+    extractMediaId(src) === mediaId
+  );
+}
+
 @Component({
   selector: 'app-media-tab',
   templateUrl: './media-tab.component.html',
@@ -900,8 +911,8 @@ export class MediaTabComponent implements OnInit, OnDestroy {
         synced && (synced.layers.length > 0 || synced.objects.length > 0)
           ? synced
           : parseCanvasContents(el.metadata?.[CANVAS_CONFIG_META_KEY]);
-      const hasImage = contents?.objects.some(
-        obj => obj.type === 'image' && extractMediaId(obj.src) === mediaId
+      const hasImage = contents?.objects.some(obj =>
+        isImageOfMedia(obj, mediaId)
       );
       if (hasImage) {
         usages.push(

@@ -52,7 +52,7 @@
   <button
     mat-flat-button
     color="primary"
-    [disabled]="!selectedFile"
+    [disabled]="!selectedFile || checkingImage"
     (click)="onUpload()">
     {{ 'dialogs.fileUpload.upload' | transloco }}
   </button>

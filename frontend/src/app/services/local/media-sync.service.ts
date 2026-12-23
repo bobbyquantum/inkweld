@@ -13,7 +13,7 @@ import { toReadableBlob, UnreadableBlobError } from '@utils/readable-blob';
 import { firstValueFrom } from 'rxjs';
 
 import { LocalStorageService, type MediaInfo } from './local-storage.service';
-import { ProjectSyncService } from './project-sync.service';
+import { isCoverMediaId, ProjectSyncService } from './project-sync.service';
 
 /**
  * Media item from the server
@@ -115,11 +115,22 @@ const DOWNLOAD_CONCURRENCY = 4;
 export const QUOTA_UPLOAD_PAUSE_MS = 15 * 60_000;
 
 /**
- * Published output (EPUB, PDF, …) is cached with the project's media under this
- * prefix, but is uploaded, listed and downloaded through its own endpoints. It
+ * Published output (EPUB, PDF, …) is cached with the project's media as
+ * `published-` and its id (12 characters, or the server's UUID), but is uploaded, listed and downloaded through its own endpoints. It
  * takes no part in media sync, which would upload every file a second time.
  */
-const PUBLISHED_MEDIA_PREFIX = 'published-';
+const PUBLISHED_MEDIA_ID =
+  /^published-(?:[\w-]{12}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i;
+
+/** Published output is a book or a page, never a picture, sound or film. */
+const MEDIA_LIBRARY_TYPE = /^(?:image|audio|video)\//;
+
+/** Whether a stored file is published output, not a file of that name. */
+function isPublishedOutput(mediaId: string, mimeType?: string): boolean {
+  return (
+    PUBLISHED_MEDIA_ID.test(mediaId) && !MEDIA_LIBRARY_TYPE.test(mimeType ?? '')
+  );
+}
 
 const DEFAULT_STATE: MediaSyncState = {
   isSyncing: false,
@@ -276,7 +287,7 @@ export class MediaSyncService {
       for (const item of localMedia) {
         if (
           isSafeMediaFilename(item.mediaId) &&
-          !item.mediaId.startsWith(PUBLISHED_MEDIA_PREFIX)
+          !isPublishedOutput(item.mediaId, item.mimeType)
         ) {
           localMap.set(item.mediaId, item);
         }
@@ -286,7 +297,7 @@ export class MediaSyncService {
       const serverMap = new Map<string, ServerMediaItem>();
       for (const item of serverResponse.items) {
         const mediaId = this.filenameToMediaId(item.filename);
-        if (!mediaId.startsWith(PUBLISHED_MEDIA_PREFIX)) {
+        if (!isPublishedOutput(mediaId, item.mimeType)) {
           serverMap.set(mediaId, item);
         }
       }
@@ -536,8 +547,11 @@ export class MediaSyncService {
         throw error;
       }
 
-      // Clear from pending uploads
-      await this.projectSync.clearPendingUpload(projectKey, mediaId);
+      // Clear from pending uploads, except a cover: storing the file does not
+      // make it the project's cover, which its own queue still has to do.
+      if (!isCoverMediaId(mediaId)) {
+        await this.projectSync.clearPendingUpload(projectKey, mediaId);
+      }
 
       // Update state
       state.update(s => ({
@@ -692,7 +706,7 @@ export class MediaSyncService {
   /**
    * Full bidirectional sync: download missing from server, upload local changes.
    * A file that cannot be downloaded does not hold back the uploads; the
-   * failure is rethrown afterwards.
+   * failure is rethrown afterwards, also when an upload failed too.
    * `background` honours a quota pause (see {@link uploadAllToServer}).
    */
   async fullSync(
@@ -703,10 +717,26 @@ export class MediaSyncService {
     await this.checkSyncStatus(projectKey);
 
     // Download from server first (so we have latest), then upload local changes
+    const state = this.getSyncState(projectKey);
+    let failedDownload: { error: unknown; message?: string } | undefined;
     try {
       await this.downloadAllFromServer(projectKey);
-    } finally {
+    } catch (error) {
+      failedDownload = { error, message: state().error };
+    }
+
+    try {
       await this.uploadAllToServer(projectKey, options);
+    } catch (error) {
+      if (!failedDownload) throw error;
+    }
+
+    if (failedDownload) {
+      // The upload phase replaced the message with its own, or with none.
+      const messages = [failedDownload.message, state().error];
+      const error = [...new Set(messages.filter(Boolean))].join('. ');
+      state.update(s => ({ ...s, error }));
+      throw failedDownload.error;
     }
   }
 

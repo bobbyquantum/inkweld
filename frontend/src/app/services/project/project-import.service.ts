@@ -79,6 +79,12 @@ export interface ImportOptions {
  * 7. Import schemas, relationships, publish plans
  * 8. Import media files
  */
+/** The sidebar pins an archive names, or undefined when it names none. */
+function parsePinnedIds(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.filter((id): id is string => typeof id === 'string');
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -739,7 +745,7 @@ export class ProjectImportService {
     // Import the sidebar pins, the live cover link and the project's own home
     // page. The name goes with them: a server project reads no metadata from
     // the document until it has one.
-    const { pinnedElementIds } = archive.project;
+    const pinnedElementIds = parsePinnedIds(archive.project.pinnedElementIds);
     const coverSource = parseCoverSource(archive.project.coverSource);
     const homePage = parseHomePage(archive.project.homePage);
     if (pinnedElementIds?.length || coverSource || homePage) {

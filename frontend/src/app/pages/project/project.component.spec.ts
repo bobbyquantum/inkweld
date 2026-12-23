@@ -172,6 +172,7 @@ describe('ProjectComponent', () => {
   const openTabsSignal = signal<any[]>([]);
   const selectedTabIndexSignal = signal(0);
   const isLoadingSignal = signal(false);
+  const localMode = signal(false);
   const restoredTabsProjectKeySignal = signal<string | null>(null);
   const errorSignal = signal<string | undefined>(undefined);
   const openDocumentsSignal = signal<Element[]>([]);
@@ -188,6 +189,7 @@ describe('ProjectComponent', () => {
     openTabsSignal.set([]);
     selectedTabIndexSignal.set(0);
     isLoadingSignal.set(false);
+    localMode.set(false);
     restoredTabsProjectKeySignal.set(null);
     errorSignal.set(undefined);
     openDocumentsSignal.set([]);
@@ -269,8 +271,7 @@ describe('ProjectComponent', () => {
     };
 
     exportService = {
-      exportProject: vi.fn().mockResolvedValue(undefined),
-      mediaIncomplete: signal(false),
+      exportProject: vi.fn().mockResolvedValue({ mediaIncomplete: false }),
     };
 
     projectService = {};
@@ -341,7 +342,7 @@ describe('ProjectComponent', () => {
         {
           provide: StorageContextService,
           useValue: {
-            isLocalMode: signal(false),
+            isLocalMode: localMode,
             isCloudMode: cloudMode,
             prefixDbName: vi.fn((name: string) => name),
             getActiveConfig: vi.fn(() => ({ id: 'test-config' })),
@@ -857,7 +858,9 @@ describe('ProjectComponent', () => {
     });
 
     it('says so when some media could not be downloaded', async () => {
-      (exportService.mediaIncomplete as WritableSignal<boolean>).set(true);
+      vi.mocked(exportService.exportProject!).mockResolvedValue({
+        mediaIncomplete: true,
+      });
 
       await component.onExportClicked();
 
@@ -1301,6 +1304,24 @@ describe('ProjectComponent', () => {
       visit('/testuser/test-project/document/elem-1');
       expect(notice()).toBeNull();
       visit('/testuser/test-project/publish-plan/gone');
+      expect(notice()).toBeNull();
+    });
+
+    it('says so in an empty local project once it has loaded', () => {
+      localMode.set(true);
+      elementsSignal.set([]);
+      isLoadingSignal.set(true);
+      visit('/testuser/test-project/document/gone');
+      expect(notice()).toBeNull();
+
+      isLoadingSignal.set(false);
+      fixture.detectChanges();
+      expect(notice()).not.toBeNull();
+    });
+
+    it('waits for the elements of a server project that only just connected', () => {
+      elementsSignal.set([]);
+      visit('/testuser/test-project/document/gone');
       expect(notice()).toBeNull();
     });
 

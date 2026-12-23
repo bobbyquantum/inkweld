@@ -95,9 +95,6 @@ export class QuickOpenDialogComponent implements AfterViewInit {
   protected readonly commandPrefix = COMMAND_MODE_PREFIX;
   protected readonly groupTitleKey = shortcutGroupTitleKey;
 
-  /** Whether the pointer moved since the query last changed */
-  private mouseMoved = false;
-
   /** Current search query, including the `>` of commands mode */
   readonly searchQuery = signal(
     this.data?.mode === 'commands' ? COMMAND_MODE_PREFIX : ''
@@ -192,7 +189,6 @@ export class QuickOpenDialogComponent implements AfterViewInit {
   onSearchChange(value: string): void {
     this.searchQuery.set(value);
     this.selectedIndex.set(0); // Reset selection when query changes
-    this.mouseMoved = false;
   }
 
   /**
@@ -303,18 +299,12 @@ export class QuickOpenDialogComponent implements AfterViewInit {
   }
 
   /**
-   * Handle mouse enter on a result item. A list drawn under a pointer that
-   * isn't moving fires this too; that must not take the selection from the
-   * best match.
+   * Select the row the pointer moves over. Not on mouseenter: a list drawn
+   * under a pointer that isn't moving fires that too, and must not take the
+   * selection from the best match.
    */
-  onResultMouseEnter(index: number): void {
-    if (this.mouseMoved) this.selectedIndex.set(index);
-  }
-
-  /** The pointer has moved since the results last changed. */
-  @HostListener('document:mousemove')
-  onMouseMove(): void {
-    this.mouseMoved = true;
+  onResultMouseMove(index: number): void {
+    this.selectedIndex.set(index);
   }
 
   /**

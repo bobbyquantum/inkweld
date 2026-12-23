@@ -130,6 +130,49 @@ describe('FileUploadComponent', () => {
       expect(component.rejectedName).toBeNull();
     });
 
+    it.each([
+      ['photo.PNG', 'image/png'],
+      ['draft.pdf', 'application/pdf'],
+      ['page.htm', 'text/html'],
+      ['theme.mp3', 'audio/mpeg'],
+    ])('reads a blank type off the name %s', (name, type) => {
+      component.onFileSelected({
+        target: { files: [new File(['x'], name, { type: '' })] },
+      } as unknown as Event);
+
+      expect(component.selectedFile?.type).toBe(type);
+    });
+
+    it('still refuses a blank type whose extension the server would not store', () => {
+      component.onFileSelected({
+        target: { files: [new File(['x'], 'all.zip', { type: '' })] },
+      } as unknown as Event);
+
+      expect(component.selectedFile).toBeNull();
+      expect(component.rejectedName).toBe('all.zip');
+    });
+
+    it('holds the upload until the image has been checked', async () => {
+      let finish!: (bitmap: { close: () => void }) => void;
+      vi.stubGlobal(
+        'createImageBitmap',
+        vi.fn(() => new Promise(resolve => (finish = resolve)))
+      );
+      const file = new File(['png'], 'real.png', { type: 'image/png' });
+      component.onFileSelected({
+        target: { files: [file] },
+      } as unknown as Event);
+
+      component.onUpload();
+      expect(dialogRef.close).not.toHaveBeenCalled();
+
+      finish({ close: vi.fn() });
+      await vi.waitFor(() => expect(component.checkingImage).toBeNull());
+      vi.unstubAllGlobals();
+      component.onUpload();
+      expect(dialogRef.close).toHaveBeenCalledWith(file);
+    });
+
     it('refuses a file that is an image by name only', async () => {
       vi.stubGlobal(
         'createImageBitmap',

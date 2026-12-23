@@ -264,7 +264,7 @@
       "bestDay": "best day",
       "sparklineLabel": "Daily words written over the last {{days}} days",
       "contributors": "Contributors",
-      "deletedUser": "Deleted user",
+      "unknownUser": "Unknown user",
       "moreContributors": "+{{count}} more"
     },
     "events": {

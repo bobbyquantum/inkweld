@@ -170,17 +170,18 @@ describe('QuickOpenDialogComponent', () => {
       });
     });
 
-    it('should update selected index on mouse enter', () => {
-      document.dispatchEvent(new MouseEvent('mousemove'));
-      component.onResultMouseEnter(1);
-      expect(component.selectedIndex()).toBe(1);
-    });
+    it('selects the row the pointer moves over, not one drawn under a still pointer', () => {
+      component.onSearchChange('test');
+      fixture.detectChanges();
+      const row = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="quick-open-result-1"]'
+      )!;
 
-    it('keeps the best match selected when results appear under a still pointer', () => {
-      document.dispatchEvent(new MouseEvent('mousemove'));
-      component.onSearchChange('a');
-      component.onResultMouseEnter(1);
+      row.dispatchEvent(new MouseEvent('mouseenter'));
       expect(component.selectedIndex()).toBe(0);
+
+      row.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+      expect(component.selectedIndex()).toBe(1);
     });
 
     it('should not select undefined result', () => {

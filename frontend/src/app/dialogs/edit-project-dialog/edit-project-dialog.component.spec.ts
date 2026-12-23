@@ -210,15 +210,15 @@ describe('EditProjectDialogComponent', () => {
       );
     });
 
-    it('does not ask the server when the project has no cover', async () => {
+    it('asks the server even when no cover is known on this device', async () => {
       projectService.getProjectCover.mockClear();
       component.project = { ...mockProject, coverImage: undefined };
       component['currentCoverMediaId'] = undefined;
 
       await component.loadCoverImage();
 
-      expect(projectService.getProjectCover).not.toHaveBeenCalled();
-      expect(component.isLoadingCover()).toBe(false);
+      expect(projectService.getProjectCover).toHaveBeenCalledOnce();
+      expect(component.coverImage).toBe(mockCoverBlob);
     });
 
     // Testing loadCoverImage directly for more predictable behavior

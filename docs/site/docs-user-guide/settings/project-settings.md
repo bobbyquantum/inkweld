@@ -142,6 +142,7 @@ Changing the project URL has important consequences:
 - **Existing bookmarks and links will stop working once the redirect ends** — anyone who saved a link to the old URL will need the new one
 - **Collaborators with offline copies will need to re-sync** — only the device you renamed from moves its offline copy; everyone else's old offline copy is not moved
 - The old URL will temporarily redirect to the new one, but this is not permanent
+- **Public links stop working at once** — the redirect only helps people who are signed in, so share the new [public link](../collaboration/sharing.md#public-project-link) with your readers straight away
   :::
 
 ### To Rename Your Project

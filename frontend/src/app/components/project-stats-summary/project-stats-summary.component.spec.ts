@@ -194,7 +194,7 @@ describe('ProjectStatsSummaryComponent', () => {
     expect(el('project-stats-contributors')?.textContent).toContain('+2 more');
   });
 
-  it('names a contributor without a username as a deleted user', async () => {
+  it('does not claim to know who a contributor without a username is', async () => {
     await setup();
     expect(
       (component as any).contributorLabel({
@@ -202,7 +202,7 @@ describe('ProjectStatsSummaryComponent', () => {
         username: null,
         words: 1,
       })
-    ).toBe('Deleted user');
+    ).toBe('Unknown user');
   });
 
   it('reloads when the active project changes and discards stale responses', async () => {
