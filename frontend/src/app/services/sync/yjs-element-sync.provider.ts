@@ -1464,6 +1464,11 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       if (reason !== null && HARD_DENIAL_REASONS.has(reason)) {
         this.terminalDenialReason = reason;
         this.syncStateSubject.next(DocumentSyncState.Unavailable);
+        // Refused on a retry: the check made on opening had failed too
+        if (reason === 'forbidden' && this.accessUnverified) {
+          this.accessUnverified = false;
+          this.recheckAccessSubject.next();
+        }
       } else {
         this.syncStateSubject.next(DocumentSyncState.Local);
       }

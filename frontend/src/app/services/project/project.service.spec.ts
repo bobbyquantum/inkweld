@@ -14,7 +14,7 @@ import {
   type ProjectAccess,
   ProjectAccessRole,
 } from '@inkweld/model/project-access';
-import { type Observable } from 'rxjs';
+import { type Observable, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
 
@@ -379,7 +379,12 @@ describe('ProjectService', () => {
       it.each([403, 404])(
         'makes the local copy read-only after a %i',
         async status => {
-          store.get.mockResolvedValue({ ...BASE[0], access: editor });
+          const shared = { ...BASE[0], access: editor };
+          store.get.mockImplementation((_db, storeName) =>
+            Promise.resolve(
+              (storeName === 'projects' ? shared : [shared]) as any
+            )
+          );
           api.getProject.mockReturnValue(
             apiErr(new HttpErrorResponse({ status }))
           );
@@ -389,6 +394,8 @@ describe('ProjectService', () => {
           expect(updates).toEqual([
             { username: 'alice', slug: 'project-1', access: none },
           ]);
+          // The list too: writing it later would bring the old access back
+          expect(service.projects()).toEqual([{ ...BASE[0], access: none }]);
           expect(store.put).toHaveBeenCalledWith(
             DB,
             'projects',
@@ -412,6 +419,44 @@ describe('ProjectService', () => {
           expect(store.put).not.toHaveBeenCalled();
         }
       );
+
+      it("leaves a copy without access info alone, as it may be the owner's", async () => {
+        store.get.mockImplementation((_db, storeName) =>
+          Promise.resolve(
+            (storeName === 'projects' ? BASE[0] : [BASE[0]]) as any
+          )
+        );
+        api.getProject.mockReturnValue(
+          apiErr(new HttpErrorResponse({ status: 404 }))
+        );
+
+        await service.refreshProject('alice', 'project-1');
+
+        expect(service.projects()).toEqual([BASE[0]]);
+        expect(store.put).not.toHaveBeenCalledWith(
+          DB,
+          'projects',
+          expect.objectContaining({ access: none }),
+          'alice/project-1'
+        );
+      });
+
+      it('ignores a slow answer that a newer refresh has overtaken', async () => {
+        store.get.mockResolvedValue(undefined);
+        const slow = new Subject<Project>();
+        api.getProject
+          .mockReturnValueOnce(
+            slow as unknown as Observable<HttpResponse<Project>>
+          )
+          .mockReturnValueOnce(apiOk({ ...BASE[0], access: editor }));
+
+        const older = service.refreshProject('alice', 'project-1');
+        await service.refreshProject('alice', 'project-1');
+        slow.next({ ...BASE[0], access: viewer });
+        await older;
+
+        expect(updates.map(update => update.access)).toEqual([editor]);
+      });
 
       it("keeps an owner's access when the server has lost the project", async () => {
         store.get.mockResolvedValue({

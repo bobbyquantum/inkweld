@@ -165,6 +165,10 @@ export class ProjectService {
    */
   readonly accessUpdates$ = this.accessUpdatesSubject.asObservable();
 
+  /** Numbers the refreshes, so a slow one can't undo a newer answer. */
+  private refreshCount = 0;
+  private readonly lastAnswered = new Map<string, number>();
+
   /** Whether `projects()` holds a real list yet. See {@link projectList}. */
   private listLoaded = false;
 
@@ -324,6 +328,7 @@ export class ProjectService {
    */
   async refreshProject(username: string, slug: string): Promise<void> {
     const cacheKey = `${username}/${slug}`;
+    const refresh = ++this.refreshCount;
 
     try {
       const project = await firstValueFrom(
@@ -340,7 +345,7 @@ export class ProjectService {
         )
       );
 
-      if (project) {
+      if (project && this.isLatestAnswer(cacheKey, refresh)) {
         if (project.access) {
           this.accessUpdatesSubject.next({
             username,
@@ -369,11 +374,19 @@ export class ProjectService {
       console.warn(`Background refresh failed for project ${cacheKey}:`, error);
       if (
         error instanceof HttpErrorResponse &&
-        (error.status === 403 || error.status === 404)
+        (error.status === 403 || error.status === 404) &&
+        this.isLatestAnswer(cacheKey, refresh)
       ) {
         await this.recordAccessLost(username, slug);
       }
     }
+  }
+
+  /** False when a refresh that started later has already been answered. */
+  private isLatestAnswer(cacheKey: string, refresh: number): boolean {
+    if (refresh < (this.lastAnswered.get(cacheKey) ?? 0)) return false;
+    this.lastAnswered.set(cacheKey, refresh);
+    return true;
   }
 
   /**
@@ -390,8 +403,23 @@ export class ProjectService {
     if (cached?.access?.isOwner) return;
 
     this.accessUpdatesSubject.next({ username, slug, access: NO_ACCESS });
-    if (cached) {
-      await this.setCachedProject(cacheKey, { ...cached, access: NO_ACCESS });
+
+    // A copy without access info is read-only for everyone but its owner, who
+    // may not have created it on the server yet: leave it as it is.
+    const withoutAccess = (project: Project): Project =>
+      project.access && !project.access.isOwner
+        ? { ...project, access: NO_ACCESS }
+        : project;
+    // The list first: writing it also writes each project's own entry.
+    await this.mutateProjectList(projects =>
+      projects.map(project =>
+        project.username === username && project.slug === slug
+          ? withoutAccess(project)
+          : project
+      )
+    );
+    if (cached?.access) {
+      await this.setCachedProject(cacheKey, withoutAccess(cached));
     }
   }
 

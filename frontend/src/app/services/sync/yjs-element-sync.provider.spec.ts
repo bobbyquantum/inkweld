@@ -2039,6 +2039,26 @@ describe('YjsElementSyncProvider', () => {
       expect(createWs).toHaveBeenCalledTimes(2);
     });
 
+    it('has the access checked again when the first contact after going online is refused', async () => {
+      setOnline(false);
+      createWs
+        .mockRejectedValueOnce(offlineError)
+        .mockRejectedValue(
+          new Error('WebSocket authentication denied: forbidden')
+        );
+      const recheck = vi.fn();
+      provider.recheckAccess$.subscribe(recheck);
+      await provider.connect(config);
+      expect(recheck).not.toHaveBeenCalled();
+
+      setOnline(true);
+      globalThis.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(provider.getSyncState()).toBe(DocumentSyncState.Unavailable);
+      expect(recheck).toHaveBeenCalledTimes(1);
+    });
+
     it('stays local when the token is not for the server it connects to', async () => {
       authTokenService.getTokenForUrl.mockReturnValue(null);
 
