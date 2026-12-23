@@ -6,7 +6,7 @@ import {
   type ImageGenerationAudit,
   ImageGenerationAuditStatus,
 } from 'api-client';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
@@ -99,6 +99,33 @@ describe('AdminImageAuditsComponent', () => {
 
       expect(mockAuditService.adminGetImageAuditStats).toHaveBeenCalled();
     });
+  });
+
+  it.each([
+    ['fails', (older: Subject<unknown>) => older.error(new Error('down'))],
+    [
+      'answers',
+      (older: Subject<unknown>) => older.next({ audits: [], total: 0 }),
+    ],
+  ])('keeps the latest results when an older request %s', async (_, end) => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const older = new Subject<unknown>();
+    const audit = createMockAudit();
+    mockAuditService.adminListImageAudits
+      .mockReturnValueOnce(older)
+      .mockReturnValueOnce(of({ audits: [audit], total: 1 }));
+    fixture.detectChanges();
+    component.onStatusFilterChange('success');
+    await fixture.whenStable();
+
+    end(older);
+    await fixture.whenStable();
+
+    expect(component.audits()).toEqual([audit]);
+    expect(component.total()).toBe(1);
+    expect(component.loadFailed()).toBe(false);
+    expect(component.isLoading()).toBe(false);
+    consoleSpy.mockRestore();
   });
 
   it('says a failed load failed, and retries', async () => {

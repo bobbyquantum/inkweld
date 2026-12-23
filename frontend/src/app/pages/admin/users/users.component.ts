@@ -395,6 +395,8 @@ export class AdminUsersComponent implements OnInit, OnDestroy {
 
     try {
       await this.adminService.deleteUser(user.id);
+      // Under a search the reload below only counts the matches
+      this.allUsersCount.update(count => Math.max(0, count - 1));
       this.snackBar.open(
         this.transloco.translate('admin.users.deleted', {
           name: user.username,

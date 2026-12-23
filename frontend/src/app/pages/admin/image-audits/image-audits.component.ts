@@ -89,6 +89,8 @@ export class AdminImageAuditsComponent implements OnInit {
     'actions',
   ];
 
+  private auditsRequest = 0;
+
   ngOnInit(): void {
     this.searchSubject
       .pipe(debounceTime(300), distinctUntilChanged())
@@ -103,6 +105,8 @@ export class AdminImageAuditsComponent implements OnInit {
   }
 
   async loadAudits(): Promise<void> {
+    // The filters stay usable while loading: only the latest request counts
+    const request = ++this.auditsRequest;
     this.isLoading.set(true);
     this.loadFailed.set(false);
     try {
@@ -118,13 +122,14 @@ export class AdminImageAuditsComponent implements OnInit {
           this.limit() // limit
         )
       );
+      if (request !== this.auditsRequest) return;
       this.audits.set(result.audits);
       this.total.set(result.total);
     } catch (err) {
       console.error('Failed to load audits:', err);
-      this.loadFailed.set(true);
+      if (request === this.auditsRequest) this.loadFailed.set(true);
     } finally {
-      this.isLoading.set(false);
+      if (request === this.auditsRequest) this.isLoading.set(false);
     }
   }
 

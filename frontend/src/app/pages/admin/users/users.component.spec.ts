@@ -210,6 +210,16 @@ describe('AdminUsersComponent', () => {
     expect(component.totalUsers()).toBe(1);
   });
 
+  it('counts a deleted user out while a search is on', async () => {
+    await component.loadUsers();
+    component.searchQuery.set('user1');
+    adminServiceMock.totalUsers.set(0);
+
+    await component.deleteUser(MOCK_USERS[1]);
+
+    expect(component.allUsersCount()).toBe(2);
+  });
+
   it('should compute active users correctly', { timeout: 5000 }, () => {
     fixture.detectChanges();
 

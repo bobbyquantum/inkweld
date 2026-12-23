@@ -34,11 +34,11 @@ import {
   type AdminListImageProviders200ResponseInner,
   AIImageGenerationService,
   AIProvidersService,
-  type CreateImageModelProfileRequest,
-  type CreateImageModelProfileRequestProvider,
   FalaiModelMetadataSizeMode,
   type ImageModelInfo,
   type ImageProviderType,
+  type UpdateImageModelProfileRequest,
+  type UpdateImageModelProfileRequestProvider,
 } from 'api-client';
 import { firstValueFrom } from 'rxjs';
 
@@ -341,6 +341,11 @@ export class ImageProfileDialogComponent {
   }
 
   toggleModelConfig(): void {
+    // Folded away, a mistake would keep Save disabled without a reason in sight
+    if (this.showModelConfig() && this.form.modelConfigJson().invalid()) {
+      this.form.modelConfigJson().markAsTouched();
+      return;
+    }
     this.showModelConfig.update(v => !v);
   }
 
@@ -621,28 +626,28 @@ export class ImageProfileDialogComponent {
       // Mark all fields touched so validation errors are visible when the
       // user tries to save an invalid form (e.g. OpenAI model not selected).
       this.form().markAsTouched();
-      // The JSON field may be folded away, which would hide its error
-      if (this.form.modelConfigJson().invalid()) this.showModelConfig.set(true);
       return;
     }
 
     const values = this.model();
+    // Leaving a field out of an update keeps its old value; null clears it
+    const blank = this.isEditMode ? null : undefined;
 
-    const result: CreateImageModelProfileRequest = {
+    const result = {
       name: values.name.trim(),
-      description: values.description?.trim() || undefined,
-      provider: values.provider as CreateImageModelProfileRequestProvider,
+      description: values.description?.trim() || blank,
+      provider: values.provider as UpdateImageModelProfileRequestProvider,
       modelId: values.modelId.trim(),
       enabled: values.enabled,
       supportsImageInput: values.supportsImageInput,
       supportsCustomResolutions: values.supportsCustomResolutions,
       usesAspectRatioOnly: values.usesAspectRatioOnly,
       supportedSizes:
-        values.supportedSizes.length > 0 ? values.supportedSizes : undefined,
-      defaultSize: values.defaultSize || undefined,
+        values.supportedSizes.length > 0 ? values.supportedSizes : blank,
+      defaultSize: values.defaultSize || blank,
       sortOrder: values.sortOrder,
-      modelConfig: parseModelConfig(values.modelConfigJson) ?? undefined,
-    };
+      modelConfig: parseModelConfig(values.modelConfigJson) ?? blank,
+    } satisfies UpdateImageModelProfileRequest;
 
     this.dialogRef.close(result);
   }

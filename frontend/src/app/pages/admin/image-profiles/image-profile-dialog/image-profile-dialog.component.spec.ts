@@ -185,9 +185,11 @@ describe('ImageProfileDialogComponent', () => {
         component.form.name().value.set('Test Profile');
         component.form.provider().value.set('openai');
         component.form.modelId().value.set('gpt-image-1');
+        component.toggleModelConfig();
         component.form.modelConfigJson().value.set(json);
-        component.showModelConfig.set(false);
 
+        // Folding the field away would hide why Save is disabled
+        component.toggleModelConfig();
         component.onSubmit();
         fixture.detectChanges();
 
@@ -255,6 +257,27 @@ describe('ImageProfileDialogComponent', () => {
 
     it('should show model config when profile has config', () => {
       expect(component.showModelConfig()).toBe(true);
+    });
+
+    it('clears the fields that were emptied', () => {
+      component.model.update(model => ({
+        ...model,
+        description: ' ',
+        supportedSizes: [],
+        defaultSize: '',
+        modelConfigJson: '',
+      }));
+
+      component.onSubmit();
+
+      expect(mockDialogRef.close).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: null,
+          supportedSizes: null,
+          defaultSize: null,
+          modelConfig: null,
+        })
+      );
     });
   });
 
