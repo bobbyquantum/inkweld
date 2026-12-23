@@ -312,20 +312,20 @@ export class CanvasPlacementService {
 
     const projectKey = `${project.username}/${project.slug}`;
 
-    // An image picked from the library is stored already, with its details
     if (!result.reused) {
       await this.localStorageService.saveMedia(
+        projectKey,
+        result.mediaId,
+        result.imageBlob,
+        result.filename
+      );
+
+      this.localStorageService.preCacheMediaUrl(
         projectKey,
         result.mediaId,
         result.imageBlob
       );
     }
-
-    this.localStorageService.preCacheMediaUrl(
-      projectKey,
-      result.mediaId,
-      result.imageBlob
-    );
 
     const blobUrl = URL.createObjectURL(result.imageBlob);
     return new Promise<CanvasImage | null>(resolve => {
@@ -363,7 +363,7 @@ export class CanvasPlacementService {
           src: createMediaUrl(result.mediaId),
           width: img.naturalWidth,
           height: img.naturalHeight,
-          name: result.mediaId,
+          name: result.filename?.replace(/\.[^.]+$/, '') || undefined,
           isBackground: options?.background || undefined,
         };
         this.canvasService.addObject(imageObj);

@@ -338,6 +338,7 @@ describe('CanvasPlacementService', () => {
       dialogGateway.openInsertImageDialog.mockResolvedValue({
         mediaId: 'm1',
         imageBlob: blob,
+        filename: 'harbour map.png',
       });
       // jsdom Image: stub onload by overriding global Image constructor
       const origImage = global.Image;
@@ -357,23 +358,51 @@ describe('CanvasPlacementService', () => {
       } finally {
         (global as any).Image = origImage;
       }
-      expect(localStorage.saveMedia).toHaveBeenCalledWith('u/s', 'm1', blob);
+      expect(localStorage.saveMedia).toHaveBeenCalledWith(
+        'u/s',
+        'm1',
+        blob,
+        'harbour map.png'
+      );
       expect(canvasService.addObject).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'image', name: 'm1', scaleX: 1 })
+        expect.objectContaining({
+          type: 'image',
+          name: 'harbour map',
+          scaleX: 1,
+        })
       );
     });
 
-    it('does not store an image from the library again', async () => {
+    it('uses a picked library image as it is instead of saving a copy', async () => {
       dialogGateway.openInsertImageDialog.mockResolvedValue({
-        mediaId: 'library-1',
+        mediaId: 'upload-1',
         imageBlob: new Blob(['x'], { type: 'image/png' }),
+        filename: 'map.png',
         reused: true,
       });
-      void service.addImage(handlers);
-      await vi.waitFor(() =>
-        expect(localStorage.preCacheMediaUrl).toHaveBeenCalled()
-      );
+      const origImage = global.Image;
+      class FakeImage {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        naturalWidth = 80;
+        naturalHeight = 60;
+        set src(_v: string) {
+          setTimeout(() => this.onload?.(), 0);
+        }
+      }
+      (global as any).Image = FakeImage;
+      try {
+        await service.addImage(handlers);
+      } finally {
+        (global as any).Image = origImage;
+      }
       expect(localStorage.saveMedia).not.toHaveBeenCalled();
+      expect(canvasService.addObject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          src: expect.stringContaining('upload-1'),
+          name: 'map',
+        })
+      );
     });
 
     it('scales an image down to fit the canvas-size frame', async () => {
