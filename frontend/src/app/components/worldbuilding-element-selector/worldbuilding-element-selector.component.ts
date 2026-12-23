@@ -16,7 +16,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { forEachSequential } from '@inkweld/async';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 
 import { type Element, ElementType } from '../../../api-client/model/models';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
@@ -36,7 +36,9 @@ export interface SelectedWorldbuildingElement {
   name: string;
   /** Element type (e.g., 'worldbuilding/character') */
   type: string;
-  /** Short type label without prefix */
+  /** Id of the element's template */
+  schemaId?: string;
+  /** Name of the element's template */
   typeLabel: string;
   /** Whether the element has an image */
   hasImage: boolean;
@@ -61,6 +63,7 @@ export interface WorldbuildingElementSelection {
   id: string;
   name: string;
   type: string;
+  schemaId?: string;
   typeLabel: string;
   hasImage: boolean;
   imageUrl?: string;
@@ -100,6 +103,7 @@ export class WorldbuildingElementSelectorComponent implements OnInit {
   private readonly projectState = inject(ProjectStateService);
   private readonly worldbuildingService = inject(WorldbuildingService);
   private readonly dialogGateway = inject(DialogGatewayService);
+  private readonly transloco = inject(TranslocoService);
 
   /** Maximum number of elements that can be selected */
   readonly maxElements = input<number>(4);
@@ -205,14 +209,17 @@ export class WorldbuildingElementSelectorComponent implements OnInit {
     const hasImage = !!identity.image;
     const hasDescription = !!identity.description;
 
-    // Get schema type label (e.g., 'character' from 'character-v1')
-    const schemaId = element.schemaId || '';
-    const typeLabel = schemaId.replace(/-v\d+$/, ''); // Remove version suffix
+    // The template's name, or its id without the version suffix
+    const schemaId = element.schemaId ?? '';
+    const typeLabel =
+      this.worldbuildingService.getSchemaById(schemaId)?.name ||
+      schemaId.replace(/-v\d+$/, '');
 
     const selectedElement: SelectedWorldbuildingElement = {
       id: element.id,
       name: element.name,
       type: element.type || '',
+      schemaId,
       typeLabel,
       hasImage,
       imageUrl: identity.image,
@@ -251,7 +258,9 @@ export class WorldbuildingElementSelectorComponent implements OnInit {
       filterType: ElementType.Worldbuilding,
       excludeIds: this.selectedIds(),
       maxSelections: remainingSlots,
-      title: 'Add Worldbuilding Elements',
+      title: this.transloco.translate(
+        'worldbuilding.elementSelector.pickerTitle'
+      ),
     });
 
     if (result?.elements.length) {
@@ -279,6 +288,7 @@ export class WorldbuildingElementSelectorComponent implements OnInit {
         id: e.id,
         name: e.name,
         type: e.type,
+        schemaId: e.schemaId,
         typeLabel: e.typeLabel,
         hasImage: e.hasImage,
         imageUrl: e.imageUrl,
@@ -307,6 +317,7 @@ export class WorldbuildingElementSelectorComponent implements OnInit {
       id: e.id,
       name: e.name,
       type: e.type,
+      schemaId: e.schemaId,
       typeLabel: e.typeLabel,
       hasImage: e.hasImage,
       imageUrl: e.imageUrl,

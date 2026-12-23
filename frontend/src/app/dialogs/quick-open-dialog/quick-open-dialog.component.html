@@ -67,17 +67,16 @@
     "
     data-testid="quick-open-results">
     @if (mode() === 'files') {
-      @if (showingRecent() && results().length > 0) {
-        <div class="results-header" aria-hidden="true">
-          {{ 'dialogs.quickOpen.recentFiles' | transloco }}
-        </div>
-      }
-
       @for (
         result of results();
         track trackByElementId($index, result);
         let i = $index
       ) {
+        @if (sectionTitle(i); as title) {
+          <div class="results-header" aria-hidden="true">
+            {{ title | transloco }}
+          </div>
+        }
         <div
           class="result-item"
           [id]="optionId(i)"

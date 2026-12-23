@@ -27,18 +27,18 @@
     font-size: 64px;
     width: 64px;
     height: 64px;
-    color: var(--sys-color-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     margin-bottom: 16px;
   }
 
   p {
     margin: 8px 0;
-    color: var(--sys-color-on-surface);
+    color: var(--sys-on-surface);
   }
 
   .hint {
     font-size: 14px;
-    color: var(--sys-color-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
 }
 
@@ -49,7 +49,7 @@
 
   mat-icon[matPrefix] {
     margin-right: 8px;
-    color: var(--sys-color-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
 }
 
@@ -67,18 +67,20 @@
   overflow: hidden;
   cursor: pointer;
   border: 2px solid transparent;
-  transition: all 0.2s ease;
-  background: var(--sys-color-surface-container);
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+  background: var(--sys-surface-container);
   padding: 0;
   font: inherit;
   text-align: left;
 
   &:hover {
-    border-color: var(--sys-color-outline);
+    border-color: var(--sys-outline);
   }
 
   &:focus {
-    outline: 2px solid var(--sys-color-primary);
+    outline: 2px solid var(--sys-primary);
     outline-offset: 2px;
   }
 
@@ -101,7 +103,7 @@
     font-size: 40px;
     width: 40px;
     height: 40px;
-    color: var(--sys-color-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
 
   .download-spinner {
@@ -160,8 +162,8 @@
   font-weight: normal;
   padding: 4px 8px;
   border-radius: 12px;
-  background: var(--sys-color-primary-container);
-  color: var(--sys-color-on-primary-container);
+  background: var(--sys-primary-container);
+  color: var(--sys-on-primary-container);
   margin-left: 8px;
   vertical-align: middle;
 }
@@ -173,19 +175,26 @@
 
   p {
     margin-top: 8px;
-    color: var(--sys-color-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
 }
 
-// Items that need downloading
+// Items that need downloading. Without a thumbnail behind it, the name needs
+// the theme's own colours.
 .media-item.needs-download {
-  opacity: 0.7;
+  .item-info {
+    background: none;
+
+    .item-name {
+      color: var(--sys-on-surface);
+    }
+  }
 
   &:hover {
-    border-color: var(--sys-color-primary);
+    border-color: var(--sys-primary);
   }
 
   .placeholder-icon {
-    color: var(--sys-color-primary);
+    color: var(--sys-primary);
   }
 }

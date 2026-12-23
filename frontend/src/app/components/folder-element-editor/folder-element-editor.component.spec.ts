@@ -167,4 +167,16 @@ describe('FolderElementEditorComponent', () => {
     expect(query('[data-testid="folder-empty"]')).toBeTruthy();
     expect(query('app-scene-corkboard')).toBeNull();
   });
+
+  it('names the type of each element in the list', () => {
+    setFolderMetadata('book', { viewMode: 'list' });
+    create('book');
+    const types = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll(
+        '[data-testid="folder-element-type"]'
+      ),
+      cell => cell.textContent?.trim()
+    );
+    expect(types).toEqual(['Document', 'Folder', 'Document', 'Canvas']);
+  });
 });

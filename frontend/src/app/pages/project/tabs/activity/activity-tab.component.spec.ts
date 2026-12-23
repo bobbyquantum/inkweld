@@ -165,7 +165,7 @@ describe('ActivityTabComponent', () => {
     await setup(err);
 
     expect((component as any).error()).toBe(
-      'Could not load activity. Check your connection.'
+      'Check your connection and try again.'
     );
     expect(logger.error).toHaveBeenCalledWith(
       'ActivityTab',

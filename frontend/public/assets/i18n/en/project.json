@@ -43,6 +43,7 @@
     "exitProject": "Exit Project",
     "expandSidebar": "Expand Sidebar",
     "collapseSidebar": "Collapse Sidebar",
+    "resizeSidebar": "Resize sidebar",
     "searchInProject": "Search in Project (Ctrl+Shift+F)",
     "searchInProjectAria": "Search in Project",
     "browseElements": "Browse Documents",
@@ -131,7 +132,15 @@
     "viewOutline": "Outline",
     "viewGrid": "Grid",
     "viewList": "List",
-    "refreshWordCounts": "Refresh word counts"
+    "refreshWordCounts": "Refresh word counts",
+    "types": {
+      "FOLDER": "Folder",
+      "ITEM": "Document",
+      "WORLDBUILDING": "Worldbuilding",
+      "RELATIONSHIP_CHART": "Relationship Chart",
+      "CANVAS": "Canvas",
+      "TIMELINE": "Timeline"
+    }
   },
   "corkboard": {
     "open": "Open",
@@ -153,6 +162,11 @@
     "storyDate": "Story date",
     "words": "Words",
     "empty": "No scenes or notes in this folder yet."
+  },
+  "missingElement": {
+    "title": "This item isn't in the project",
+    "hint": "It may have been deleted or moved to the Trash.",
+    "goHome": "Go to project home"
   },
   "homeTab": {
     "editDetails": "Edit project details",
@@ -235,6 +249,7 @@
     "title": "Activity",
     "refresh": "Refresh",
     "loadFailed": "Could not load activity",
+    "loadFailedHint": "Check your connection and try again.",
     "retry": "Retry",
     "noActivity": "No activity yet",
     "noActivityHint": "Edits, comments, snapshots and other changes will appear here.",
@@ -243,11 +258,13 @@
       "title": "Writing Stats",
       "window": "Last {{days}} days",
       "empty": "No words recorded in this window yet. Stats appear as you write.",
+      "activeDay": "active day",
       "activeDays": "active days",
       "perActiveDay": "per active day",
       "bestDay": "best day",
       "sparklineLabel": "Daily words written over the last {{days}} days",
       "contributors": "Contributors",
+      "deletedUser": "Deleted user",
       "moreContributors": "+{{count}} more"
     },
     "events": {
@@ -274,6 +291,10 @@
       "element_renamed_generic": "{{who}} renamed an item",
       "element_deleted": "{{who}} deleted {{name}}",
       "element_deleted_generic": "{{who}} deleted an item",
+      "element_trashed": "{{who}} moved {{name}} to the Trash",
+      "element_trashed_generic": "{{who}} moved an item to the Trash",
+      "element_restored": "{{who}} restored {{name}} from the Trash",
+      "element_restored_generic": "{{who}} restored an item from the Trash",
       "elements_reorganized": "{{who}} reorganized items",
       "element_tagged": "{{who}} updated tags on {{name}}",
       "element_tagged_generic": "{{who}} updated tags",
@@ -357,6 +378,7 @@
     "projectCreated": "Project created!",
     "view": "View",
     "projectExported": "Project exported successfully",
+    "projectExportedMediaMissing": "Project exported, but some media files could not be downloaded from the server and may be missing from it. Export again when you are back online to include them.",
     "exportFailed": "Failed to export project",
     "reconnecting": "Reconnecting...",
     "reconnected": "Reconnected successfully",
@@ -366,7 +388,17 @@
     "popoutBlocked": "Your browser blocked the new window. Allow pop-ups for this site to open a document in its own window."
   },
   "projectCard": {
-    "sharedBy": "Shared by {{username}}"
+    "sharedBy": "Shared by {{username}}",
+    "sync": {
+      "waiting": "Waiting...",
+      "metadata": "Syncing metadata...",
+      "structure": "Syncing structure...",
+      "documents": "Syncing documents...",
+      "media": "Syncing media...",
+      "worldbuilding": "Syncing worldbuilding...",
+      "synced": "Synced!",
+      "failed": "Sync failed"
+    }
   },
   "projectCover": {
     "loading": "Loading...",

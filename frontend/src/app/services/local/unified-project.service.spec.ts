@@ -158,6 +158,7 @@ describe('UnifiedProjectService', () => {
       saveTimeSystems: vi.fn().mockResolvedValue(undefined),
       saveCustomTags: vi.fn().mockResolvedValue(undefined),
       saveElementTags: vi.fn().mockResolvedValue(undefined),
+      saveMediaTags: vi.fn().mockResolvedValue(undefined),
     };
 
     const mockLocalStorage = {
@@ -669,6 +670,9 @@ describe('UnifiedProjectService', () => {
         version: 0,
         metadata: {},
       };
+      const mediaTags = [
+        { id: 'mt-1', mediaId: 'img-readme', elementId: 'readme-001' },
+      ];
       (
         mockTemplateService.loadTemplate as ReturnType<typeof vi.fn>
       ).mockResolvedValue({
@@ -686,6 +690,7 @@ describe('UnifiedProjectService', () => {
         timeSystems: [],
         snapshots: [],
         media: [],
+        mediaTags,
       });
 
       const mockLocalElements = TestBed.inject(
@@ -702,6 +707,11 @@ describe('UnifiedProjectService', () => {
         'offlineuser',
         'offline-project',
         [expect.objectContaining({ id: 'readme-001', name: 'README' })]
+      );
+      expect(mockLocalElements.saveMediaTags).toHaveBeenCalledWith(
+        'offlineuser',
+        'offline-project',
+        mediaTags
       );
     });
   });

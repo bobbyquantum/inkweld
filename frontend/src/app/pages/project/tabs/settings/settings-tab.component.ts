@@ -1,4 +1,5 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -43,6 +44,7 @@ import {
   type UpdateProjectRequest,
 } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { DocumentSyncState } from '@models/document-sync-state';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { PublicProjectContextService } from '@services/core/public-project-context.service';
 import { SetupService } from '@services/core/setup.service';
@@ -75,6 +77,17 @@ import { TimeSystemsSettingsComponent } from './time-systems-settings/time-syste
  */
 /** A public link's optional extras: the project's comments and activity. */
 type PublicSharingOption = 'publicComments' | 'publicActivity';
+
+/**
+ * What the server said was wrong, when it said so. `error` is only the status
+ * in words ("Not Found") if there is a `message` beside it.
+ */
+function serverErrorMessage(error: unknown): string | null {
+  if (!(error instanceof HttpErrorResponse)) return null;
+  const body = error.error as { error?: unknown; message?: unknown } | null;
+  const text = body?.message ?? body?.error;
+  return typeof text === 'string' ? text : null;
+}
 
 @Component({
   selector: 'app-settings-tab',
@@ -117,30 +130,60 @@ export class SettingsTabComponent implements OnDestroy {
 
   // Section definitions — dynamically computed based on access level
   protected readonly sections = computed(() => {
-    const sections = [{ key: 'actions', icon: 'build', label: 'Actions' }];
+    const sections = [
+      { key: 'actions', icon: 'build', label: 'settings.sections.actions' },
+    ];
 
     if (this.projectState.accessLoaded() && this.projectState.canWrite()) {
       sections.push(
-        { key: 'templates', icon: 'description', label: 'Templates' },
-        { key: 'relationships', icon: 'hub', label: 'Relationships' },
-        { key: 'tags', icon: 'local_offer', label: 'Tags' },
-        { key: 'time-systems', icon: 'schedule', label: 'Time Systems' },
-        { key: 'generators', icon: 'casino', label: 'Generators' }
+        {
+          key: 'templates',
+          icon: 'description',
+          label: 'settings.sections.templates',
+        },
+        {
+          key: 'relationships',
+          icon: 'hub',
+          label: 'settings.sections.relationships',
+        },
+        { key: 'tags', icon: 'local_offer', label: 'settings.sections.tags' },
+        {
+          key: 'time-systems',
+          icon: 'schedule',
+          label: 'settings.sections.timeSystems',
+        },
+        {
+          key: 'generators',
+          icon: 'casino',
+          label: 'settings.sections.generators',
+        }
       );
     }
 
-    sections.push({ key: 'sync', icon: 'sync', label: 'Sync' });
+    sections.push({
+      key: 'sync',
+      icon: 'sync',
+      label: 'settings.sections.sync',
+    });
 
     if (this.projectState.accessLoaded() && this.projectState.isOwner()) {
       sections.push({
         key: 'collaboration',
         icon: 'group',
-        label: 'Collaboration',
+        label: 'settings.sections.collaboration',
       });
       if (!this.isAiKillSwitchEnabled() && this.isMcpEnabled()) {
-        sections.push({ key: 'mcp', icon: 'key', label: 'MCP' });
+        sections.push({
+          key: 'mcp',
+          icon: 'key',
+          label: 'settings.sections.mcp',
+        });
       }
-      sections.push({ key: 'danger', icon: 'warning', label: 'Danger Zone' });
+      sections.push({
+        key: 'danger',
+        icon: 'warning',
+        label: 'settings.dangerZone.title',
+      });
     }
 
     return sections;
@@ -403,14 +446,22 @@ export class SettingsTabComponent implements OnDestroy {
     const url = this.getMcpEndpointUrl();
     navigator.clipboard.writeText(url).then(
       () => {
-        this.snackBar.open('MCP endpoint URL copied to clipboard', 'Close', {
-          duration: 2000,
-        });
+        this.snackBar.open(
+          this.transloco.translate('settings.mcp.urlCopied'),
+          this.transloco.translate('close'),
+          {
+            duration: 2000,
+          }
+        );
       },
       () => {
-        this.snackBar.open('Failed to copy to clipboard', 'Close', {
-          duration: 2000,
-        });
+        this.snackBar.open(
+          this.transloco.translate('settings.mcp.copyFailed'),
+          this.transloco.translate('close'),
+          {
+            duration: 2000,
+          }
+        );
       }
     );
   }
@@ -440,7 +491,9 @@ export class SettingsTabComponent implements OnDestroy {
       this.collaborators.set(collabs);
     } catch (error) {
       console.error('Failed to load collaborators:', error);
-      this.collaboratorsError.set('Failed to load collaborators');
+      this.collaboratorsError.set(
+        this.transloco.translate('settings.collaboration.loadFailed')
+      );
     } finally {
       this.isLoadingCollaborators.set(false);
     }
@@ -570,9 +623,15 @@ export class SettingsTabComponent implements OnDestroy {
       );
 
       this.collaborators.update(collabs => [...collabs, collaborator]);
+      const role: string = this.transloco.translate(
+        this.roleLabel(this.inviteModel().inviteRole)
+      );
       this.snackBar.open(
-        `Invited ${this.inviteModel().inviteUsername} as ${this.inviteModel().inviteRole}`,
-        'Close',
+        this.transloco.translate('settings.collaboration.invitedAs', {
+          username: this.inviteModel().inviteUsername.trim(),
+          role,
+        }),
+        this.transloco.translate('close'),
         {
           duration: 3000,
         }
@@ -581,11 +640,12 @@ export class SettingsTabComponent implements OnDestroy {
       this.showInviteForm.set(false);
     } catch (error) {
       console.error('Failed to invite collaborator:', error);
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Failed to invite collaborator';
-      this.snackBar.open(message, 'Close', { duration: 5000 });
+      const message: string =
+        serverErrorMessage(error) ??
+        this.transloco.translate('settings.collaboration.inviteFailed');
+      this.snackBar.open(message, this.transloco.translate('close'), {
+        duration: 5000,
+      });
     } finally {
       this.isInviting.set(false);
     }
@@ -615,16 +675,24 @@ export class SettingsTabComponent implements OnDestroy {
         )
       );
 
+      const role: string = this.transloco.translate(this.roleLabel(newRole));
       this.snackBar.open(
-        `Updated ${collaborator.username}'s role to ${newRole}`,
-        'Close',
+        this.transloco.translate('settings.collaboration.roleUpdated', {
+          username: collaborator.username,
+          role,
+        }),
+        this.transloco.translate('close'),
         {
           duration: 3000,
         }
       );
     } catch (error) {
       console.error('Failed to update collaborator:', error);
-      this.snackBar.open('Failed to update role', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('settings.collaboration.roleUpdateFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
     }
   }
 
@@ -652,17 +720,23 @@ export class SettingsTabComponent implements OnDestroy {
       );
 
       this.snackBar.open(
-        `Removed ${collaborator.username} from project`,
-        'Close',
+        this.transloco.translate('settings.collaboration.removed', {
+          username: collaborator.username,
+        }),
+        this.transloco.translate('close'),
         {
           duration: 3000,
         }
       );
     } catch (error) {
       console.error('Failed to remove collaborator:', error);
-      this.snackBar.open('Failed to remove collaborator', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('settings.collaboration.removeFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     }
   }
 
@@ -702,18 +776,31 @@ export class SettingsTabComponent implements OnDestroy {
    */
   async resetLocalData(): Promise<void> {
     const project = this.projectState.project();
-    if (!project) return;
+    // Other profiles have no server to download the project from again
+    if (!project || this.currentMode !== 'server') return;
+
+    if (this.projectState.getSyncState() !== DocumentSyncState.Synced) {
+      this.snackBar.open(
+        this.transloco.translate('settings.resetLocal.offline'),
+        this.transloco.translate('close'),
+        { duration: 6000 }
+      );
+      return;
+    }
 
     const username = project.username;
     const slug = project.slug;
-    const _projectKey = `${username}/${slug}`;
 
     // Confirm with user
-    const confirmed = globalThis.confirm(
-      `This will delete all locally cached data for "${project.title}" and re-download from the server.\n\n` +
-        `This can fix sync issues but any unsynced local changes will be lost.\n\n` +
-        `Continue?`
-    );
+    const confirmed = await this.dialogGateway.openConfirmationDialog({
+      title: this.transloco.translate('settings.resetLocal.title'),
+      message: this.transloco.translate('settings.resetLocal.message', {
+        title: project.title,
+      }),
+      details: [this.transloco.translate('settings.resetLocal.unsynced')],
+      confirmText: this.transloco.translate('settings.resetLocal.confirm'),
+      cancelText: this.transloco.translate('cancel'),
+    });
 
     if (!confirmed) return;
 
@@ -731,9 +818,13 @@ export class SettingsTabComponent implements OnDestroy {
       // The media service stores in 'inkweld-media' with keys like 'projectKey:mediaId'
       // We'll let the project reload handle re-downloading
 
-      this.snackBar.open(`Local data cleared. Reloading project...`, 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('settings.resetLocal.done'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
 
       // Reload the page to force fresh load from server
       setTimeout(() => {
@@ -741,9 +832,13 @@ export class SettingsTabComponent implements OnDestroy {
       }, 1000);
     } catch (error) {
       console.error('Failed to reset local data:', error);
-      this.snackBar.open('Failed to reset local data', 'Close', {
-        duration: 5000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('settings.resetLocal.failed'),
+        this.transloco.translate('close'),
+        {
+          duration: 5000,
+        }
+      );
       this.isResettingLocalData.set(false);
     }
   }
@@ -873,9 +968,13 @@ export class SettingsTabComponent implements OnDestroy {
       // directly from the service's reactive signal
     } catch (error) {
       console.error('Failed to check media sync status:', error);
-      this.snackBar.open('Failed to check media sync status', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('settings.mediaSync.checkFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     }
   }
 
@@ -885,16 +984,24 @@ export class SettingsTabComponent implements OnDestroy {
 
     try {
       await this.mediaSyncService.downloadAllFromServer(key);
-      this.snackBar.open('All media downloaded successfully', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('settings.mediaSync.downloaded'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
       // Re-check status to update counts (downloads don't update item list)
       await this.checkMediaSyncStatus();
     } catch (error) {
       console.error('Failed to download media:', error);
-      this.snackBar.open('Failed to download some media files', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('settings.mediaSync.downloadFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     }
   }
 
@@ -904,9 +1011,13 @@ export class SettingsTabComponent implements OnDestroy {
 
     try {
       await this.mediaSyncService.uploadAllToServer(key);
-      this.snackBar.open('All media uploaded successfully', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('settings.mediaSync.uploaded'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
       // Re-check status to update counts
       await this.checkMediaSyncStatus();
     } catch (error) {
@@ -918,9 +1029,13 @@ export class SettingsTabComponent implements OnDestroy {
           { duration: 8000 }
         );
       } else {
-        this.snackBar.open('Failed to upload some media files', 'Close', {
-          duration: 3000,
-        });
+        this.snackBar.open(
+          this.transloco.translate('settings.mediaSync.uploadFailed'),
+          this.transloco.translate('close'),
+          {
+            duration: 3000,
+          }
+        );
       }
       await this.checkMediaSyncStatus();
     }
@@ -962,13 +1077,18 @@ export class SettingsTabComponent implements OnDestroy {
   // Danger Zone Methods
   // =====================
 
+  /** Whether a slug has been typed that the server would refuse. */
+  isSlugMalformed(): boolean {
+    const slug = this.renameModel().newProjectSlug.trim();
+    return !!slug && !/^[a-z0-9-]{3,}$/.test(slug);
+  }
+
   /**
    * Check if the entered slug is valid
    */
   isValidSlug(): boolean {
     const slug = this.renameModel().newProjectSlug.trim();
-    if (!slug || slug.length < 3) return false;
-    if (!/^[a-z0-9-]+$/.test(slug)) return false;
+    if (!slug || this.isSlugMalformed()) return false;
 
     // Check it's different from current slug
     const project = this.projectState.project();
@@ -1127,14 +1247,25 @@ export class SettingsTabComponent implements OnDestroy {
   async exportProject(): Promise<void> {
     try {
       await this.exportService.exportProject();
-      this.snackBar.open('Project exported successfully', 'Close', {
-        duration: 3000,
-      });
+      const mediaMissing = this.exportService.mediaIncomplete();
+      this.snackBar.open(
+        this.transloco.translate(
+          mediaMissing
+            ? 'project.snackbar.projectExportedMediaMissing'
+            : 'project.snackbar.projectExported'
+        ),
+        this.transloco.translate('close'),
+        { duration: mediaMissing ? 8000 : 3000 }
+      );
     } catch (error) {
       console.error('Export failed:', error);
-      this.snackBar.open('Failed to export project', 'Close', {
-        duration: 5000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('settings.projectActions.exportFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 5000,
+        }
+      );
     }
   }
 

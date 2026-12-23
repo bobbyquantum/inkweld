@@ -107,7 +107,7 @@ describe('ProjectStatsSummaryComponent', () => {
     expect(el('project-stat-average')?.textContent).toContain('750');
     expect(el('project-stat-best-day')?.textContent).toContain('1,000');
     expect(el('project-stat-best-day-date')?.textContent).toContain(
-      '2025-01-03'
+      'Jan 3, 2025'
     );
   });
 
@@ -194,7 +194,7 @@ describe('ProjectStatsSummaryComponent', () => {
     expect(el('project-stats-contributors')?.textContent).toContain('+2 more');
   });
 
-  it('falls back to a truncated user id when a contributor has no username', async () => {
+  it('names a contributor without a username as a deleted user', async () => {
     await setup();
     expect(
       (component as any).contributorLabel({
@@ -202,7 +202,7 @@ describe('ProjectStatsSummaryComponent', () => {
         username: null,
         words: 1,
       })
-    ).toBe('abcdefgh');
+    ).toBe('Deleted user');
   });
 
   it('reloads when the active project changes and discards stale responses', async () => {

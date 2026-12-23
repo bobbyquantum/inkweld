@@ -25,6 +25,10 @@ export interface ActivityDescriptionSegment {
   kind: 'who' | 'entity' | 'text';
 }
 
+/** The parts of an event its description depends on. */
+type DescribedEvent = Pick<ProjectActivityEvent, 'eventType' | 'entityName'> &
+  Partial<Pick<ProjectActivityEvent, 'metadata'>>;
+
 /** Resolve the "who" display label shared by every description. */
 function resolveWho(
   event: Pick<ProjectActivityEvent, 'username' | 'actorLabel'>,
@@ -39,9 +43,7 @@ function resolveWho(
  * fallback (used when it isn't). Events that don't reference a specific
  * entity (collaborator_joined, elements_reorganized) use a single key.
  */
-function resolveKey(
-  event: Pick<ProjectActivityEvent, 'eventType' | 'entityName'>
-): string {
+function resolveKey(event: DescribedEvent): string {
   const name = event.entityName ?? '';
   const named = (n: string, g: string) =>
     name ? `${KEY_PREFIX}.${n}` : `${KEY_PREFIX}.${g}`;
@@ -70,11 +72,15 @@ function resolveKey(
     case 'collaborator_removed':
       return named('collaborator_removed', 'collaborator_removed_generic');
     case 'element_created':
-      return named('element_created', 'element_created_generic');
+      return event.metadata?.['restored']
+        ? named('element_restored', 'element_restored_generic')
+        : named('element_created', 'element_created_generic');
     case 'element_renamed':
       return named('element_renamed', 'element_renamed_generic');
     case 'element_deleted':
-      return named('element_deleted', 'element_deleted_generic');
+      return event.metadata?.['trashed']
+        ? named('element_trashed', 'element_trashed_generic')
+        : named('element_deleted', 'element_deleted_generic');
     case 'elements_reorganized':
       return single('elements_reorganized');
     case 'element_tagged':
@@ -111,10 +117,7 @@ function resolveKey(
  * @param t - Transloco-style translate function.
  */
 export function describeActivityEventSegments(
-  event: Pick<
-    ProjectActivityEvent,
-    'username' | 'actorLabel' | 'entityName' | 'eventType'
-  >,
+  event: Pick<ProjectActivityEvent, 'username' | 'actorLabel'> & DescribedEvent,
   t: ActivityTranslateFn
 ): ActivityDescriptionSegment[] {
   const who = resolveWho(event, t);
@@ -174,10 +177,7 @@ const WHO_MARKER = '\u0000WHO\u0000';
  * @param t - Transloco-style translate function.
  */
 export function describeActivityEvent(
-  event: Pick<
-    ProjectActivityEvent,
-    'username' | 'actorLabel' | 'entityName' | 'eventType'
-  >,
+  event: Pick<ProjectActivityEvent, 'username' | 'actorLabel'> & DescribedEvent,
   t: ActivityTranslateFn
 ): string {
   return describeActivityEventSegments(event, t)

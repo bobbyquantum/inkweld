@@ -25,8 +25,13 @@
   }
 
   &:disabled {
-    opacity: 0.5;
     cursor: not-allowed;
+
+    mat-icon,
+    .option-label,
+    .option-desc {
+      opacity: 0.5;
+    }
   }
 
   mat-icon {
@@ -44,6 +49,12 @@
   .option-desc {
     font-size: 13px;
     color: var(--sys-on-surface-variant);
+    text-align: center;
+  }
+
+  .option-reason {
+    font-size: 13px;
+    color: var(--sys-on-surface);
     text-align: center;
   }
 }

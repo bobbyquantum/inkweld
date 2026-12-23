@@ -38,6 +38,7 @@ import { LoggerService } from '../core/logger.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
+import { MediaSyncService } from '../local/media-sync.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { DocumentService } from './document.service';
@@ -62,6 +63,7 @@ describe('ProjectExportService', () => {
   let syncFactory: DeepMockProxy<ElementSyncProviderFactory>;
   let snapshotsApi: DeepMockProxy<SnapshotsService>;
   let imagesService: DeepMockProxy<ImagesService>;
+  let mediaSync: DeepMockProxy<MediaSyncService>;
 
   // Capture the generated ZIP blob for verification
   let capturedBlob: Blob | null = null;
@@ -177,10 +179,13 @@ describe('ProjectExportService', () => {
     snapshotsApi = mockDeep<SnapshotsService>();
     snapshotsApi.listProjectSnapshots.mockReturnValue(of([]) as never);
     imagesService = mockDeep<ImagesService>();
+    mediaSync = mockDeep<MediaSyncService>();
 
     // Setup default mocks
     projectState.project.mockReturnValue(mockProject);
     projectState.elements.mockReturnValue(mockElements);
+    projectState.pinnedElementIds.mockReturnValue([]);
+    projectState.coverSource.mockReturnValue(undefined);
     syncFactory.isLocalMode.mockReturnValue(true);
     localElements.elements.mockReturnValue(mockElements);
     localElements.schemas.mockReturnValue([]);
@@ -235,6 +240,7 @@ describe('ProjectExportService', () => {
         { provide: ElementSyncProviderFactory, useValue: syncFactory },
         { provide: SnapshotsService, useValue: snapshotsApi },
         { provide: ImagesService, useValue: imagesService },
+        { provide: MediaSyncService, useValue: mediaSync },
       ],
     });
 
@@ -292,6 +298,23 @@ describe('ProjectExportService', () => {
       expect(service.error()).toBeUndefined();
       expect(service.progress().phase).toBe(ExportPhase.Complete);
       expect(service.progress().progress).toBe(100);
+    });
+
+    it('keeps the sidebar pins and the live cover link', async () => {
+      const coverSource = {
+        type: 'canvas' as const,
+        elementId: 'elem-1',
+        frameId: 'frame-1',
+      };
+      projectState.pinnedElementIds.mockReturnValue(['elem-1']);
+      projectState.coverSource.mockReturnValue(coverSource);
+
+      await service.exportProject();
+
+      expect(await readJsonFromZip('project.json')).toMatchObject({
+        pinnedElementIds: ['elem-1'],
+        coverSource,
+      });
     });
 
     it('should set isExporting during export', async () => {
@@ -506,6 +529,44 @@ describe('ProjectExportService', () => {
       expect(imagesService.getProjectCover).not.toHaveBeenCalled();
     });
 
+    it('packs media that was only on the server', async () => {
+      documentService.hasUnsyncedChanges.mockReturnValue(false);
+      const image = new Blob(['png'], { type: 'image/png' });
+      mediaSync.downloadAllFromServer.mockImplementation(() => {
+        localStorage.listMedia.mockResolvedValue([
+          {
+            mediaId: 'map',
+            mimeType: 'image/png',
+            size: 3,
+            createdAt: '2024-01-01',
+            filename: 'map.png',
+          },
+        ]);
+        localStorage.getMedia.mockResolvedValue(image);
+        return Promise.resolve();
+      });
+
+      await service.exportProject();
+
+      expect(mediaSync.checkSyncStatus).toHaveBeenCalledWith(
+        'testuser/test-project'
+      );
+      const index =
+        await readJsonFromZip<Array<{ mediaId: string }>>('media-index.json');
+      expect(index.map(m => m.mediaId)).toEqual(['map']);
+      expect(service.mediaIncomplete()).toBe(false);
+    });
+
+    it('still exports, and says so, when media cannot be downloaded', async () => {
+      documentService.hasUnsyncedChanges.mockReturnValue(false);
+      mediaSync.downloadAllFromServer.mockRejectedValue(new Error('404'));
+
+      await service.exportProject();
+
+      expect(service.progress().phase).toBe(ExportPhase.Complete);
+      expect(service.mediaIncomplete()).toBe(true);
+    });
+
     it('downloads a missing cover under its media id', async () => {
       documentService.hasUnsyncedChanges.mockReturnValue(false);
       projectState.project.mockReturnValue({
@@ -570,6 +631,13 @@ describe('ProjectExportService', () => {
           filename: 'test.webp',
           createdAt: new Date().toISOString(),
         },
+        {
+          mediaId: 'published-book',
+          mimeType: 'text/markdown',
+          size: 100,
+          filename: 'book.md',
+          createdAt: new Date().toISOString(),
+        },
       ];
       localStorage.listMedia.mockResolvedValue(mediaList);
       localStorage.getMedia.mockResolvedValue(
@@ -583,6 +651,7 @@ describe('ProjectExportService', () => {
       expect(await fileExistsInZip('media/img2.png')).toBe(true);
       expect(await fileExistsInZip('media/img3.gif')).toBe(true);
       expect(await fileExistsInZip('media/img4.webp')).toBe(true);
+      expect(await fileExistsInZip('media/published-book.md')).toBe(true);
     });
   });
 

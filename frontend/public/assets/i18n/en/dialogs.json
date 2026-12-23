@@ -200,9 +200,11 @@
     "slugFormat": "Use lowercase letters, numbers, and hyphens only",
     "slugTaken": "This slug is already taken",
     "selectZip": "Please select a ZIP file",
-    "parseFailed": "Failed to parse archive",
+    "notAnArchive": "This file isn't an Inkweld project archive, or it is damaged.",
+    "newerVersion": "This archive was made by a newer version of Inkweld. Update Inkweld, then try again.",
+    "unsupportedVersion": "This archive was made by a version of Inkweld that can no longer be imported.",
     "startingImport": "Starting import...",
-    "importFailed": "Import failed"
+    "nothingImported": "Something went wrong and nothing was imported. Try again."
   },
   "createSnapshot": {
     "title": "Create Snapshot",
@@ -263,6 +265,7 @@
     "commandsList": "Commands",
     "clearSearch": "Clear search",
     "recentFiles": "Recent Files",
+    "otherFiles": "Other Files",
     "recentlyOpened": "Recently opened",
     "noMatch": "No files match \"{{query}}\"",
     "noDocuments": "No documents in project",
@@ -281,8 +284,9 @@
     "noMatch": "No shortcuts match \"{{query}}\""
   },
   "projectSearch": {
-    "placeholder": "Search in project…",
-    "searchAria": "Search in project",
+    "placeholder": "Search document text…",
+    "searchAria": "Search document text",
+    "resultsAria": "Search results",
     "clearSearch": "Clear search",
     "hideFilters": "Hide filters",
     "showFilters": "Show filters",
@@ -327,9 +331,11 @@
   "fileUpload": {
     "title": "Upload File",
     "selectFileAria": "Select a file to upload",
+    "unreadableImage": "“{{name}}” can't be read as an image. It may be damaged, or another kind of file.",
     "dropZone": "Drop a file here or click to select",
     "selectedFile": "Selected file:",
     "size": "Size:",
+    "unsupportedType": "“{{name}}” is not a supported type. Choose an image, audio, video, PDF, EPUB, HTML or Markdown file.",
     "upload": "Upload"
   },
   "tagPicker": {
@@ -548,7 +554,7 @@
   },
   "aiPreferenceInfo": {
     "title": "About No AI and Allow AI",
-    "intro": "AI in Inkweld is off until you choose Allow AI. Your choice is saved in this browser, applies to every profile in it, and can be changed any time in Settings → General.",
+    "intro": "AI in Inkweld is off until you choose Allow AI. Your choice applies to every profile in this browser and, when you're signed in to a server, is saved to your account so your other devices follow it. You can change it any time in Settings → General.",
     "none": "Every AI feature stays off and hidden, even on a server where the administrator has turned AI on.",
     "allow": "Turns on the AI features available to you:",
     "serverTitle": "On your server:",

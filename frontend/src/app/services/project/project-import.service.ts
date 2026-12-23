@@ -1,6 +1,7 @@
 import { inject, Injectable, signal } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 import { type Element, type Project, ProjectsService } from '@inkweld/index';
+import { parseCoverSource } from '@models/cover-source';
 import {
   type ElementRelationship,
   type RelationshipTypeDefinition,
@@ -11,7 +12,7 @@ import { type MediaTag } from '@models/media-tag.model';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import JSZip from '@progress/jszip-esm';
 import { mediaIdFromReference } from '@utils/media-reference';
-import { slugify } from '@utils/string-utils';
+import { slugify, trimHyphens } from '@utils/string-utils';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -302,20 +303,33 @@ export class ProjectImportService {
         error: existing ? 'A project with this slug already exists' : undefined,
       };
     } else {
-      // In server mode, we'll rely on the server to tell us if slug is taken
-      // when we create the project
+      // Check the projects already loaded; the server has the last word when
+      // the project is created.
+      const existing = this.projectService
+        .projects()
+        .some(p => p.username === username && p.slug === slug);
       return {
         valid: true,
-        available: true,
+        available: !existing,
+        error: existing ? 'A project with this slug already exists' : undefined,
       };
     }
   }
 
   /**
-   * Generate a slug suggestion from a title.
+   * Generate a slug suggestion from a title. When that slug is taken, as it is
+   * when a project is imported next to its original, the first free number is
+   * added.
    */
-  suggestSlug(title: string): string {
-    return slugify(title);
+  suggestSlug(title: string, username?: string): string {
+    const base = slugify(title);
+    let suggestion = base;
+    for (let copy = 2; copy < 100; copy++) {
+      const { valid, available } = this.validateSlug(suggestion, username);
+      if (!valid || available) break;
+      suggestion = `${trimHyphens(base.slice(0, 46))}-${copy}`;
+    }
+    return suggestion;
   }
 
   /**
@@ -333,6 +347,7 @@ export class ProjectImportService {
     };
   }> {
     const archive = await this.loadArchive(file);
+    this.validateArchive(archive);
     return {
       manifest: archive.manifest,
       project: archive.project,
@@ -721,14 +736,19 @@ export class ProjectImportService {
       );
     }
 
-    // Import the project's own home page. The name goes with it: a server
-    // project reads no metadata from the document until it has one.
+    // Import the sidebar pins, the live cover link and the project's own home
+    // page. The name goes with them: a server project reads no metadata from
+    // the document until it has one.
+    const { pinnedElementIds } = archive.project;
+    const coverSource = parseCoverSource(archive.project.coverSource);
     const homePage = parseHomePage(archive.project.homePage);
-    if (homePage) {
+    if (pinnedElementIds?.length || coverSource || homePage) {
       await this.localElements.saveProjectMeta(username, slug, {
         name: archive.project.title,
         description: archive.project.description,
-        homePage,
+        pinnedElementIds,
+        ...(coverSource && { coverSource }),
+        ...(homePage && { homePage }),
       });
     }
   }

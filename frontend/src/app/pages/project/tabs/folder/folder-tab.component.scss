@@ -1,5 +1,11 @@
 :host {
-  display: block;
+  display: flex;
+  flex-direction: column;
   height: 100%;
   overflow: hidden;
+}
+
+app-folder-element-editor {
+  flex: 1;
+  min-height: 0;
 }

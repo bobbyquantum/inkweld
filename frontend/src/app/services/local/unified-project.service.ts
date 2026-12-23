@@ -427,6 +427,11 @@ export class UnifiedProjectService {
       );
     }
 
+    // Import media tags, which link the template's pictures to its elements
+    if (archive.mediaTags?.length) {
+      await this.localElements.saveMediaTags(username, slug, archive.mediaTags);
+    }
+
     await this.importTemplateMedia(username, slug, archive.media);
     await this.applyTemplateCover(username, slug, archive.media);
 

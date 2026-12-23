@@ -128,15 +128,25 @@ export class CreateProjectComponent implements OnInit {
     'home.createProjectPage.slugMinLength'
   );
 
+  private readonly titleRequiredMessage = translateSignal(
+    'validation.titleRequired'
+  );
+  private readonly slugRequiredMessage = translateSignal(
+    'validation.slugRequired'
+  );
+  private readonly slugPatternMessage = translateSignal(
+    'validation.lowercaseHyphens'
+  );
+
   readonly projectForm = form(this.model, schemaPath => {
-    required(schemaPath.title, { message: 'Title is required' });
-    required(schemaPath.slug, { message: 'Slug is required' });
+    required(schemaPath.title, { message: () => this.titleRequiredMessage() });
+    required(schemaPath.slug, { message: () => this.slugRequiredMessage() });
     // The server refuses shorter slugs; say so here instead of failing on create
     minLength(schemaPath.slug, 3, {
       message: () => this.slugMinLengthMessage(),
     });
     pattern(schemaPath.slug, SLUG_PATTERN, {
-      message: 'Slug can only contain lowercase letters, numbers, and hyphens',
+      message: () => this.slugPatternMessage(),
     });
   });
 

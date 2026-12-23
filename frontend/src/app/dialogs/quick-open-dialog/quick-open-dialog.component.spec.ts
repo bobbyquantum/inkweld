@@ -171,8 +171,16 @@ describe('QuickOpenDialogComponent', () => {
     });
 
     it('should update selected index on mouse enter', () => {
+      document.dispatchEvent(new MouseEvent('mousemove'));
       component.onResultMouseEnter(1);
       expect(component.selectedIndex()).toBe(1);
+    });
+
+    it('keeps the best match selected when results appear under a still pointer', () => {
+      document.dispatchEvent(new MouseEvent('mousemove'));
+      component.onSearchChange('a');
+      component.onResultMouseEnter(1);
+      expect(component.selectedIndex()).toBe(0);
     });
 
     it('should not select undefined result', () => {
@@ -265,6 +273,33 @@ describe('QuickOpenDialogComponent', () => {
       expect(html).not.toContain('<script>');
       expect(html).toContain('&lt;script&gt;');
     });
+  });
+
+  it('should not call files recent that were never opened', () => {
+    const headings = () =>
+      [
+        ...(fixture.nativeElement as HTMLElement).querySelectorAll(
+          '.results-header'
+        ),
+      ].map(el => el.textContent?.trim());
+    const [recent, other] = mockSearchResults;
+
+    mockQuickOpenService.search.mockReturnValue([
+      { ...recent, isRecent: true },
+      { ...other, isRecent: false },
+    ]);
+    component.onSearchChange('x');
+    component.onSearchChange('');
+    fixture.detectChanges();
+    expect(headings()).toEqual(['Recent Files', 'Other Files']);
+
+    mockQuickOpenService.search.mockReturnValue([
+      { ...recent, isRecent: false },
+    ]);
+    component.onSearchChange('x');
+    component.onSearchChange('');
+    fixture.detectChanges();
+    expect(headings()).toEqual(['Files']);
   });
 
   describe('showingRecent', () => {
