@@ -38,6 +38,8 @@ interface RateLimitOptions {
   keyGenerator?: (c: Context) => string;
   /** Optional message in the 429 response body */
   message?: string;
+  /** In-memory counter to use, when something else counts in it too */
+  window?: RateWindow;
 }
 
 interface WindowEntry {
@@ -159,6 +161,10 @@ function defaultKey(c: Context): string {
   return ip ? rateLimitAddress(ip) : 'unknown';
 }
 
+function logSharedCounterFailure(name: string, error: unknown): void {
+  logger.error('RateLimit', `Shared rate-limit counter failed for ${name}`, error);
+}
+
 /**
  * Create a rate limiter middleware.
  *
@@ -175,7 +181,7 @@ export function rateLimit(options: RateLimitOptions): MiddlewareHandler {
     message = 'Too many requests, please try again later',
   } = options;
 
-  const window = createRateWindow(windowMs, max);
+  const window = options.window ?? createRateWindow(windowMs, max);
 
   const take = async (c: Context, key: string): Promise<number | null> => {
     const db = c.get('db') as DatabaseInstance | undefined;
@@ -183,7 +189,7 @@ export function rateLimit(options: RateLimitOptions): MiddlewareHandler {
     try {
       return await takeSharedRateWindow(db, `${name}:${key}`, windowMs, max);
     } catch (error) {
-      logger.error('RateLimit', `Shared rate-limit counter failed for ${name}`, error);
+      logSharedCounterFailure(name, error);
       return null;
     }
   };
@@ -201,27 +207,69 @@ export function rateLimit(options: RateLimitOptions): MiddlewareHandler {
   };
 }
 
+/** Counter key of a signed-in user, the same for every way to reach a limit. */
+function userKey(userId: string): string {
+  return `user:${userId}`;
+}
+
+/** A per-account limit that applies to HTTP requests and to MCP tool calls. */
+export interface UserRateLimiter {
+  middleware: MiddlewareHandler;
+  /**
+   * Count one use by `userId` outside the middleware, or give the seconds to
+   * wait if it would be over the limit. `sharedDb` is the database to count
+   * in on Workers, where in-memory counts are useless; leave it out on Bun.
+   */
+  take(userId: string, sharedDb?: DatabaseInstance): Promise<number | null>;
+}
+
 /**
  * Per-account limit for endpoints that cost money or can be abused at scale
  * (AI generation, reviews, invitations): counts by the signed-in user,
- * falling back to the client IP. Mount it after `requireAuth`. A passthrough
- * when limits are off ({@link rateLimitsDisabled}).
+ * falling back to the client IP. Mount the middleware after `requireAuth`.
+ * A passthrough when limits are off ({@link rateLimitsDisabled}).
  */
+export function userRateLimiter(
+  name: string,
+  windowMs: number,
+  max: number,
+  message?: string
+): UserRateLimiter {
+  if (rateLimitsDisabled()) {
+    return { middleware: (_c, next) => next(), take: () => Promise.resolve(null) };
+  }
+  const window = createRateWindow(windowMs, max);
+  return {
+    middleware: rateLimit({
+      name,
+      windowMs,
+      max,
+      window,
+      keyGenerator: (c) => {
+        const userId = (c.get('user') as { id?: string } | undefined)?.id;
+        return userId ? userKey(userId) : defaultKey(c);
+      },
+      message,
+    }),
+    async take(userId, sharedDb) {
+      const key = userKey(userId);
+      if (!sharedDb) return window.take(key);
+      try {
+        return await takeSharedRateWindow(sharedDb, `${name}:${key}`, windowMs, max);
+      } catch (error) {
+        logSharedCounterFailure(name, error);
+        return null;
+      }
+    },
+  };
+}
+
+/** The middleware of a {@link userRateLimiter} that only guards HTTP routes. */
 export function userRateLimit(
   name: string,
   windowMs: number,
   max: number,
-  message = 'Too many requests, please try again later'
+  message?: string
 ): MiddlewareHandler {
-  if (rateLimitsDisabled()) return (_c, next) => next();
-  return rateLimit({
-    name,
-    windowMs,
-    max,
-    keyGenerator: (c) => {
-      const userId = (c.get('user') as { id?: string } | undefined)?.id;
-      return userId ? `user:${userId}` : defaultKey(c);
-    },
-    message,
-  });
+  return userRateLimiter(name, windowMs, max, message).middleware;
 }
