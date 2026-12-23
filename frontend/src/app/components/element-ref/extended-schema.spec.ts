@@ -69,7 +69,7 @@ describe('extended-schema', () => {
 
     const doc = yXmlFragmentToProseMirrorRootNode(fragment, extendedSchema);
 
-    expect(fragment.length).toBe(3);
+    expect(fragment).toHaveLength(3);
     expect(doc.child(0).attrs['order']).toBe(3);
     expect(doc.child(1).firstChild?.firstChild?.attrs['colspan']).toBe(2);
     expect(doc.child(1).textContent).toBe('wide');
