@@ -135,6 +135,23 @@ export class CanvasSelectionService {
     this.canvasService.removeObject(objectId);
   }
 
+  /**
+   * The given objects that are not on a locked or hidden layer. Pins belong to
+   * no layer, so they always count.
+   */
+  editableIds(objectIds: readonly string[]): string[] {
+    const config = this.canvasService.activeConfig();
+    const closed = new Set(
+      config?.layers.filter(l => l.locked || !l.visible).map(l => l.id)
+    );
+    const kept = new Set(
+      config?.objects
+        .filter(o => o.type !== 'pin' && closed.has(o.layerId))
+        .map(o => o.id)
+    );
+    return objectIds.filter(id => !kept.has(id));
+  }
+
   /** Remove several objects as one undo step. */
   deleteObjects(objectIds: string[]): void {
     this.canvasService.removeObjects(objectIds);

@@ -1,3 +1,5 @@
+import type { TranslocoService } from '@jsverse/transloco';
+
 import {
   type BackmatterItem,
   BackmatterType,
@@ -82,8 +84,11 @@ export function matterContent(
 }
 
 /** Warning shown after publishing when an empty item was left out. */
-export function emptyMatterWarning(item: MatterItem): string {
+export function emptyMatterWarning(
+  item: MatterItem,
+  transloco: TranslocoService
+): string {
   const name =
     item.customTitle?.trim() || DEFAULT_TITLES[item.contentType] || 'Custom';
-  return `“${name}” has no text, so it was left out`;
+  return transloco.translate('publish.complete.emptyMatter', { name });
 }

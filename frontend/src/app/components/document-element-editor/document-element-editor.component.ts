@@ -1017,13 +1017,15 @@ export class DocumentElementEditorComponent
     });
 
     if (result?.mediaId && result?.imageBlob) {
-      // Save the image to local storage
+      // Save the image to local storage, unless it came from there
       const projectKey = `${project.username}/${project.slug}`;
-      await this.localStorage.saveMedia(
-        projectKey,
-        result.mediaId,
-        result.imageBlob
-      );
+      if (!result.reused) {
+        await this.localStorage.saveMedia(
+          projectKey,
+          result.mediaId,
+          result.imageBlob
+        );
+      }
 
       // Insert image at stored position
       const imageNode = this.editor.view.state.schema.nodes['image'].create({

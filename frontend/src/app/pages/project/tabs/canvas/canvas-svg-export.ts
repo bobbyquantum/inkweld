@@ -1,6 +1,7 @@
 import {
   buildSvgDocument,
   type CanvasFontSpec,
+  canvasObjectsShown,
   type MeasuredText,
   type SvgExportRegion,
   type SvgOptions,
@@ -34,6 +35,21 @@ export function browserTextMeasurer(): TextMeasurer | undefined {
 /** The options for an SVG this browser makes. */
 export function browserSvgOptions(): SvgOptions {
   return { measureText: browserTextMeasurer() };
+}
+
+/**
+ * The canvas with only the objects that show in a region, so that a cropped
+ * file does not carry the text and images that were cropped away.
+ */
+export function croppedToRegion<T extends SvgSource>(
+  config: T,
+  region: SvgExportRegion
+): T {
+  const { measureText } = browserSvgOptions();
+  return {
+    ...config,
+    objects: canvasObjectsShown(config, region, measureText),
+  };
 }
 
 /**

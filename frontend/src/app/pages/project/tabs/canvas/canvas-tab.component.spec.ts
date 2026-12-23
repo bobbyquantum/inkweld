@@ -1220,6 +1220,27 @@ describe('CanvasTabComponent', () => {
       expect(snack.mock.calls[0][0]).toContain(message);
     });
 
+    it.each([
+      ['locked', { locked: true }],
+      ['hidden', { visible: false }],
+    ])('keeps selected objects whose layer was %s since', (_, change) => {
+      component['selectedObjectId'].set('shape-1');
+      mockCanvasService.activeConfig.set({
+        ...defaultConfig,
+        objects: mockCanvasService.activeConfig()!.objects,
+        layers: [{ ...defaultConfig.layers[0], ...change }],
+      });
+      const snack = vi.spyOn(component['snackBar'], 'open');
+
+      component['onContextDelete']();
+      component['onCut']();
+
+      expect(mockCanvasService.removeObjects).not.toHaveBeenCalled();
+      expect(component['clipboard']()).toBeNull();
+      expect(component['selectedIds']()).toEqual(['shape-1']);
+      expect(snack).toHaveBeenCalledTimes(2);
+    });
+
     it('should duplicate selected object', () => {
       component['selectedObjectId'].set('shape-1');
       component['onDuplicateObject']();
@@ -2805,6 +2826,31 @@ describe('CanvasTabComponent', () => {
       component['selectKonvaNode'](mockNode);
 
       expect(mockPresenceService.setSelection).not.toHaveBeenCalled();
+    });
+
+    it('announces each change of selection once, however it came about', () => {
+      fixture.detectChanges();
+      component['elementId'].set('element-abc');
+      mockPresenceService.setSelection.mockClear();
+      const node = {
+        id: () => 'shape-1',
+      } as unknown as import('konva/lib/Node').Node;
+      vi.spyOn(component['canvasSelection'], 'selectNode').mockReturnValue();
+
+      component['onSelectObject']('shape-1');
+      component['selectKonvaNode'](node);
+      expect(mockPresenceService.setSelection).toHaveBeenCalledTimes(1);
+
+      component['menuCallbacks'].setSelectedIds(['copy-1', 'copy-2']);
+      expect(mockPresenceService.setSelection).toHaveBeenLastCalledWith({
+        kind: 'canvas',
+        elementId: 'element-abc',
+        selectedIds: ['copy-1', 'copy-2'],
+      });
+
+      component['deleteSelectedObjects']();
+      expect(mockPresenceService.setSelection).toHaveBeenLastCalledWith(null);
+      expect(mockPresenceService.setSelection).toHaveBeenCalledTimes(3);
     });
 
     it('selectNodesInRect reports single-select to presence and clears on deselect', () => {

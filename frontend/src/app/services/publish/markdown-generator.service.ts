@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
 import { xmlToMarkdown } from '@inkweld/prosemirror/markdown';
+import { TranslocoService } from '@jsverse/transloco';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import { blobToDataUrl } from '@utils/base64-utils';
 import { mediaIdFromReference } from '@utils/media-reference';
@@ -78,6 +79,24 @@ export interface MarkdownResult {
  */
 const MARKDOWN_IMAGE_SHRINK_THRESHOLD_BYTES = 512 * 1024;
 
+/**
+ * Plain text typed into the plan, as Markdown that reads the same: markup in it
+ * is escaped, and its line breaks and blank lines are kept.
+ */
+function escapeTypedText(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map(line =>
+      line
+        .trim()
+        .replaceAll(/[\\`*_~[\]<&|]/g, String.raw`\$&`)
+        .replace(/^([#>+=-])/, String.raw`\$1`)
+        .replace(/^(\d+)([.)])/, String.raw`$1\$2`)
+    )
+    .map((line, i, lines) => (line && lines[i + 1] ? `${line}  ` : line))
+    .join('\n');
+}
+
 type ProseMirrorNode =
   string | { [key: string]: unknown } | ProseMirrorNode[] | null | undefined;
 
@@ -101,6 +120,7 @@ interface ProseMirrorMark {
 })
 export class MarkdownGeneratorService {
   private readonly logger = inject(LoggerService);
+  private readonly transloco = inject(TranslocoService);
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
   private readonly localStorage = inject(LocalStorageService);
@@ -416,12 +436,15 @@ export class MarkdownGeneratorService {
   ): string {
     const content = matterContent(item, metadata);
     if (!content) {
-      this.pendingWarnings.push(emptyMatterWarning(item));
+      this.pendingWarnings.push(emptyMatterWarning(item, this.transloco));
       return '';
     }
     const untitledCustom =
       item.contentType === FrontmatterType.Custom && !content.heading;
-    return [...(untitledCustom ? [] : [`## ${content.title}`]), content.text]
+    return [
+      ...(untitledCustom ? [] : [`## ${escapeTypedText(content.title)}`]),
+      escapeTypedText(content.text),
+    ]
       .filter(Boolean)
       .join('\n\n');
   }

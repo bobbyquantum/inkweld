@@ -1,5 +1,8 @@
+import { TestBed } from '@angular/core/testing';
+import { TranslocoService } from '@jsverse/transloco';
 import { describe, expect, it } from 'vitest';
 
+import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   type BackmatterItem,
   BackmatterType,
@@ -91,7 +94,9 @@ describe('matterContent', () => {
 
 describe('emptyMatterWarning', () => {
   it('names the page that was left out', () => {
-    expect(emptyMatterWarning(back(BackmatterType.Glossary))).toBe(
+    TestBed.configureTestingModule({ imports: [translocoTestProvider()] });
+    const transloco = TestBed.inject(TranslocoService);
+    expect(emptyMatterWarning(back(BackmatterType.Glossary), transloco)).toBe(
       '“Glossary” has no text, so it was left out'
     );
   });

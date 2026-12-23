@@ -1213,6 +1213,10 @@ describe('PdfGeneratorService', () => {
       new Response('<html>', { headers: { 'content-type': 'text/html' } })
     );
     expect((await (await fetchFont()).arrayBuffer()).byteLength).toBe(0);
+    const cutOff = new Response(new Uint8Array([1]));
+    vi.spyOn(cutOff, 'arrayBuffer').mockRejectedValue(new TypeError('reset'));
+    respond(cutOff);
+    expect((await (await fetchFont()).arrayBuffer()).byteLength).toBe(0);
     const blank = await service.generatePdf(mockPlan);
     expect(blank.success).toBe(false);
     expect(blank.error).toContain('No fonts could be loaded');

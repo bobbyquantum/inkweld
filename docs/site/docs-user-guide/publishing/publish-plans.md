@@ -60,7 +60,7 @@ The **Add** menu can also insert:
 | **Separator**         | Page Break, Scene Break, Chapter Break                 |
 | **Table of contents** | A contents page                                        |
 
-Frontmatter and the table of contents go in at the start of the list, after any frontmatter already there. Backmatter and separators go in at the end, and content you add later goes in ahead of the closing backmatter. Drag any of them to where you want it.
+Frontmatter and the table of contents go in at the start of the list, after any frontmatter already there. Backmatter goes in at the end. Separators, and content you add later, go in ahead of the closing backmatter. Drag any of them to where you want it.
 
 The Title Page and Copyright page are built from the plan's metadata. For the others, click **Edit title and text** on the item's row and type the page there, leaving a blank line between paragraphs. An item with no text is left out of the export, and the completion dialog tells you so. There are two exceptions: an empty **About Author** prints the author's name, and a **Custom** page with only a title is kept, so it can work as a divider.
 

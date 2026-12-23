@@ -885,10 +885,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     if (tool === 'shape') this.placeDefaultShape();
   }
 
-  /** Select exactly these objects, or nothing. */
+  /** Select exactly these objects, or nothing, and tell collaborators. */
   private setSelectedIds(ids: readonly string[]): void {
     this.selectedObjectId.set(ids.length === 1 ? ids[0] : null);
     this.groupSelection.set(ids.length > 1 ? ids : []);
+    this.broadcastSelection(ids);
   }
 
   /** Tell collaborators what is selected here. */
@@ -896,7 +897,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     const elementId = this.elementId();
     if (ids.length === 0) {
       this.presence.setSelection(null);
-    } else if (elementId) {
+    } else if (elementId && this.projectState.canWrite()) {
       this.presence.setSelection({
         kind: 'canvas',
         elementId,
@@ -909,7 +910,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     this.setSelectedIds([]);
     this.selectedFrameId.set(null);
     this.canvasSelection.clearSelection();
-    this.presence.setSelection(null);
   }
 
   private get drawingHandlers(): DrawingHandlers {
@@ -1063,7 +1063,8 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     if (!this.projectState.canWrite()) return;
     this.canvasSelection.selectNode(node);
     const id = node.id();
-    if (id) this.broadcastSelection([id]);
+    // A selection made here was announced when it was set.
+    if (id && id !== this.selectedObjectId()) this.broadcastSelection([id]);
   }
 
   /**
@@ -1087,7 +1088,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   private onRectSelected(ids: readonly string[]): void {
     this.selectedFrameId.set(null);
     this.setSelectedIds(ids);
-    this.broadcastSelection(ids);
     if (ids.length > 0) this.activeTool.set('select');
   }
 
@@ -1795,10 +1795,28 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     this.setSelectedIds(remaining);
   }
 
-  private deleteSelectedObjects(): void {
+  /**
+   * The selected objects that may be removed. A layer can be locked or hidden
+   * after its objects were selected, here or by a collaborator; its objects
+   * stay, and a message says so.
+   */
+  private removableSelection(): string[] {
     const ids = this.selectedIds();
+    const removable = this.canvasSelection.editableIds(ids);
+    if (removable.length < ids.length) {
+      this.snackBar.open(
+        this.transloco.translate('canvas.selectionProtected'),
+        undefined,
+        { duration: 4000 }
+      );
+    }
+    return removable;
+  }
+
+  private deleteSelectedObjects(): void {
+    const ids = this.removableSelection();
     if (ids.length === 0) return;
-    this.canvasSelection.deleteObjects([...ids]);
+    this.canvasSelection.deleteObjects(ids);
     this.setSelectedIds([]);
     this.canvasSelection.clearSelection();
   }
@@ -1910,7 +1928,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   /** Cut the selected objects (copy + remove) */
   protected onCut(): void {
-    this.canvasContextMenu.cut(this.menuCallbacks);
+    const ids = this.removableSelection();
+    this.canvasContextMenu.cut({
+      ...this.menuCallbacks,
+      getSelectedIds: () => ids,
+    });
   }
 
   /** Paste from clipboard at the context menu position (or viewport center) */

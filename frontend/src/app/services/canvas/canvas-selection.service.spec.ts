@@ -55,7 +55,10 @@ describe('CanvasSelectionService', () => {
   let getPointerPosition: ReturnType<typeof vi.fn>;
   let konvaNodes: Map<string, MockNode>;
   let konvaLayers: Map<string, MockLayer>;
-  let activeConfigSig: { objects: { id: string; type: string }[] } | null;
+  let activeConfigSig: {
+    layers?: { id: string; locked: boolean; visible: boolean }[];
+    objects: { id: string; type: string; layerId?: string }[];
+  } | null;
 
   beforeEach(() => {
     transformerNodes = vi.fn();
@@ -231,5 +234,22 @@ describe('CanvasSelectionService', () => {
     activeConfigSig = { objects: [] };
     service.deleteObject('missing');
     expect(removeObject).toHaveBeenCalledWith('missing');
+  });
+
+  it('leaves out objects on locked or hidden layers, but never pins', () => {
+    activeConfigSig = {
+      layers: [
+        { id: 'open', locked: false, visible: true },
+        { id: 'locked', locked: true, visible: true },
+        { id: 'hidden', locked: false, visible: false },
+      ],
+      objects: [
+        { id: 'a', type: 'shape', layerId: 'open' },
+        { id: 'b', type: 'shape', layerId: 'locked' },
+        { id: 'c', type: 'image', layerId: 'hidden' },
+        { id: 'd', type: 'pin', layerId: 'locked' },
+      ],
+    };
+    expect(service.editableIds(['a', 'b', 'c', 'd'])).toEqual(['a', 'd']);
   });
 });

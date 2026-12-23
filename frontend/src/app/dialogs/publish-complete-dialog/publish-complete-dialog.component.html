@@ -68,29 +68,34 @@
         {{ 'publish.complete.retryUpload' | transloco }}
       </button>
     </div>
-  } @else if (isOnline) {
+  } @else if (isOnline && (isOwner() || canShare)) {
     <div class="sharing-section">
       <h3>{{ 'publish.complete.shareSettings' | transloco }}</h3>
 
-      <mat-form-field appearance="outline" class="share-select">
-        <mat-label>{{ 'publish.complete.whoCanAccess' | transloco }}</mat-label>
-        <mat-select
-          [value]="sharePermission()"
-          (selectionChange)="onPermissionChange($event.value)"
-          [disabled]="updating()">
-          @for (option of shareOptions; track option.value) {
-            <mat-option [value]="option.value" [disabled]="option.disabled">
-              <mat-icon>{{ option.icon }}</mat-icon>
-              {{ option.labelKey | transloco }}
-              @if (option.disabled) {
-                <span class="coming-soon">{{
-                  'publish.complete.comingSoon' | transloco
-                }}</span>
-              }
-            </mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
+      @if (isOwner()) {
+        <mat-form-field appearance="outline" class="share-select">
+          <mat-label>{{
+            'publish.complete.whoCanAccess' | transloco
+          }}</mat-label>
+          <mat-select
+            data-testid="publish-share-select"
+            [value]="sharePermission()"
+            (selectionChange)="onPermissionChange($event.value)"
+            [disabled]="updating()">
+            @for (option of shareOptions; track option.value) {
+              <mat-option [value]="option.value" [disabled]="option.disabled">
+                <mat-icon>{{ option.icon }}</mat-icon>
+                {{ option.labelKey | transloco }}
+                @if (option.disabled) {
+                  <span class="coming-soon">{{
+                    'publish.complete.comingSoon' | transloco
+                  }}</span>
+                }
+              </mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      }
 
       @if (canShare) {
         <div class="share-link-row">
@@ -111,7 +116,7 @@
         </div>
       }
     </div>
-  } @else {
+  } @else if (!isOnline) {
     <div class="local-notice" data-testid="local-notice">
       <mat-icon>cloud_off</mat-icon>
       <span>{{ 'publish.complete.sharingOnlineOnly' | transloco }}</span>

@@ -1,3 +1,4 @@
+import { InputModalityDetector } from '@angular/cdk/a11y';
 import { DestroyRef, inject, Injectable } from '@angular/core';
 import type { CanvasTool } from '@models/canvas.model';
 
@@ -47,6 +48,7 @@ const INTERACTIVE_SELECTOR =
 @Injectable()
 export class CanvasKeyboardService {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly inputModality = inject(InputModalityDetector);
 
   private static readonly TOOL_KEY_MAP: Record<string, CanvasTool> = {
     v: 'select',
@@ -77,18 +79,33 @@ export class CanvasKeyboardService {
     // Alt-tabbing away while space is held never delivers the keyup, which
     // would otherwise leave the canvas stuck in pan mode.
     const onBlur = () => this.releaseSpacePan(handlers);
+    const onFocusIn = (e: FocusEvent) => this.trackFocus(e.target);
 
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('keyup', onKeyUp);
+    document.addEventListener('focusin', onFocusIn);
     globalThis.addEventListener('blur', onBlur);
     this.destroyRef.onDestroy(() => {
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('keyup', onKeyUp);
+      document.removeEventListener('focusin', onFocusIn);
       globalThis.removeEventListener('blur', onBlur);
     });
   }
 
   private attached = false;
+
+  /** The focused control, when it was reached with the keyboard. */
+  private keyboardFocused: EventTarget | null = null;
+
+  /**
+   * Note whether focus arrived by keyboard. `:focus-visible` can't tell later:
+   * a clicked button matches it as soon as any key is pressed.
+   */
+  private trackFocus(target: EventTarget | null): void {
+    this.keyboardFocused =
+      this.inputModality.mostRecentModality === 'keyboard' ? target : null;
+  }
 
   /** Whether space is currently held down (temporary pan). */
   private spaceHeld = false;
@@ -219,7 +236,11 @@ export class CanvasKeyboardService {
     const outside = !!this.host && !this.host.contains(target);
     if (key === ' ' || key === 'spacebar') {
       if (!target.closest(INTERACTIVE_SELECTOR)) return false;
-      return outside || !!target.closest('.cdk-keyboard-focused');
+      return (
+        outside ||
+        target === this.keyboardFocused ||
+        !!target.closest('.cdk-keyboard-focused')
+      );
     }
     return outside && (key === 'delete' || key === 'backspace');
   }

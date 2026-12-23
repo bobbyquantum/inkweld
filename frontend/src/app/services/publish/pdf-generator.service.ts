@@ -1,6 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { firstResultSequential, forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
+import { TranslocoService } from '@jsverse/transloco';
 import { type PublishStyles } from '@models/publish-style';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import { $typst, TypstSnippet } from '@myriaddreamin/typst.ts/contrib/snippet';
@@ -195,6 +196,7 @@ export const BUNDLED_TYPST_FONT_URLS: readonly string[] = [
 })
 export class PdfGeneratorService {
   private readonly logger = inject(LoggerService);
+  private readonly transloco = inject(TranslocoService);
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
   private readonly localStorage = inject(LocalStorageService);
@@ -280,8 +282,10 @@ export class PdfGeneratorService {
       // A server may answer a missing file with the app's own page.
       const type = response.headers.get('content-type') ?? '';
       if (response.ok && !type.startsWith('text/html')) {
+        // Read it here: a font that breaks off part-way did not arrive.
+        const font = await response.arrayBuffer();
         this.fonts.loaded++;
-        return response;
+        return new Response(font);
       }
     } catch {
       // Offline or blocked; the other fonts may be enough.
@@ -867,7 +871,7 @@ export class PdfGeneratorService {
   ): void {
     const content = matterContent(item, metadata);
     if (!content) {
-      ctx.warnings.push(emptyMatterWarning(item));
+      ctx.warnings.push(emptyMatterWarning(item, this.transloco));
       return;
     }
     const heading = content.heading

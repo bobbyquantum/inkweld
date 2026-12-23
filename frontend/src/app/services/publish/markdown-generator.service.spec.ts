@@ -455,6 +455,33 @@ describe('MarkdownGeneratorService', () => {
       );
     });
 
+    it('prints typed text as it was typed, whatever it looks like', async () => {
+      const result = await service.generateMarkdown({
+        ...mockPlan,
+        items: [
+          {
+            id: 'fm-1',
+            type: PublishPlanItemType.Frontmatter,
+            contentType: FrontmatterType.Custom,
+            customTitle: 'A <b>note</b>',
+            customContent: '# 1 *fan*\n- to [you]\n\n1. <script>\nsnake_case',
+          },
+        ],
+      });
+
+      const text = await result.file!.text();
+      expect(text).toContain(String.raw`## A \<b>note\</b>`);
+      expect(text).toContain(
+        [
+          String.raw`\# 1 \*fan\*  `,
+          String.raw`\- to \[you\]`,
+          '',
+          String.raw`1\. \<script>  `,
+          String.raw`snake\_case`,
+        ].join('\n')
+      );
+    });
+
     it.each([
       [ChapterNumbering.Numeric, 'Chapter 1:'],
       [ChapterNumbering.Roman, 'Chapter I:'],

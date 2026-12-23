@@ -202,11 +202,7 @@ export class PublishCompleteDialogComponent {
   async download(): Promise<void> {
     const blob = await this.loadBlob();
     if (!blob) {
-      this.snackBar.open(
-        this.transloco.translate('publish.planEditor.downloadFailed'),
-        this.transloco.translate('dismiss'),
-        { duration: 5000 }
-      );
+      this.reportMissingContent('publish.planEditor.downloadFailed');
       return;
     }
     const url = URL.createObjectURL(blob);
@@ -225,14 +221,27 @@ export class PublishCompleteDialogComponent {
     );
   }
 
-  /** The file's content: just generated, or stored for an older version. */
+  /**
+   * The file's content: just generated, or stored for an older version. Null
+   * when neither this device nor the server has it.
+   */
   private async loadBlob(): Promise<Blob | null> {
-    return (
-      this.data.blob ??
-      (await this.publishedFilesService.getFileBlob(
+    if (this.data.blob) return this.data.blob;
+    try {
+      return await this.publishedFilesService.getFileBlob(
         this.data.projectKey,
         this.file().id
-      ))
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  private reportMissingContent(messageKey: string): void {
+    this.snackBar.open(
+      this.transloco.translate(messageKey),
+      this.transloco.translate('dismiss'),
+      { duration: 5000 }
     );
   }
 
@@ -313,13 +322,15 @@ export class PublishCompleteDialogComponent {
     this.retrying.set(true);
     try {
       const blob = await this.loadBlob();
-      const updated = blob
-        ? await this.publishedFilesService.retryUpload(
-            this.data.projectKey,
-            this.file(),
-            blob
-          )
-        : null;
+      if (!blob) {
+        this.reportMissingContent('publish.complete.contentMissing');
+        return;
+      }
+      const updated = await this.publishedFilesService.retryUpload(
+        this.data.projectKey,
+        this.file(),
+        blob
+      );
       this.uploadTried.set(true);
       if (updated) {
         this.file.set(updated);

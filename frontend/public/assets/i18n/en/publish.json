@@ -244,11 +244,13 @@
     "shareUpdateFailed": "Failed to update sharing",
     "existingTitle": "Published file",
     "warningsTitle": "Some things were left out or may look different",
+    "emptyMatter": "“{{name}}” has no text, so it was left out",
     "ownerOnly": "This file is saved on this device. Only the project's owner can store and share published files on the server.",
     "notUploaded": "This file is saved on this device only. Upload it to the server to share it.",
     "savedLocallyTitle": "Saved on this device only",
     "uploadFailed": "The file was generated and saved on this device, but uploading it to the server failed ({{reason}}). It isn't published or shareable yet.",
     "retryUpload": "Retry upload",
+    "contentMissing": "This file's content is no longer on this device, so it can't be uploaded. Generate it again to share it.",
     "quotaRefused": "Your sync capacity is full, so this file was saved on this device only and can't be shared yet. Free up space and publish again to share it."
   }
 }

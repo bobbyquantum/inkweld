@@ -5,6 +5,7 @@ import {
   mapSequential,
 } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
+import { TranslocoService } from '@jsverse/transloco';
 import {
   createDefaultPublishStyles,
   type PublishStyles,
@@ -298,6 +299,7 @@ function intAbove1(value: unknown): number | null {
 })
 export class EpubGeneratorService {
   private readonly logger = inject(LoggerService);
+  private readonly transloco = inject(TranslocoService);
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
   private readonly coverSourceService = inject(CoverSourceService);
@@ -636,7 +638,7 @@ export class EpubGeneratorService {
     item: FrontmatterItem | BackmatterItem
   ): Slot[] {
     if (chapter) return [this.chapterSlot(chapter)];
-    this.warnings.push(emptyMatterWarning(item));
+    this.warnings.push(emptyMatterWarning(item, this.transloco));
     return [];
   }
 

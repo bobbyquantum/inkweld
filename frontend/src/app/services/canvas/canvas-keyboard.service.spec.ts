@@ -155,6 +155,23 @@ describe('CanvasKeyboardService', () => {
       expect(handlers.onDelete).toHaveBeenCalled();
     });
 
+    it('tells a plain button reached with Tab from one that was clicked', () => {
+      const plain = button(host);
+      press(document.body, 'Tab');
+      plain.focus();
+      expect(press(plain, ' ').defaultPrevented).toBe(false);
+      expect(handlers.onSpacePanChange).not.toHaveBeenCalled();
+      plain.blur();
+
+      plain.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, buttons: 1, detail: 1 })
+      );
+      plain.focus();
+      press(plain, 'v');
+      expect(press(plain, ' ').defaultPrevented).toBe(true);
+      expect(handlers.onSpacePanChange).toHaveBeenCalledWith(true);
+    });
+
     it('leaves Space to a button reached by keyboard', () => {
       const focused = button(host);
       focused.classList.add('cdk-keyboard-focused');

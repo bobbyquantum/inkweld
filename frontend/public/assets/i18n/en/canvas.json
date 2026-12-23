@@ -74,6 +74,7 @@
   },
   "layerLocked": "“{{name}}” is locked. Unlock it to add to it.",
   "layerHidden": "“{{name}}” is hidden. Show it to add to it.",
+  "selectionProtected": "Objects on a locked or hidden layer were left in place.",
   "contextMenu": {
     "cut": "Cut",
     "copy": "Copy",

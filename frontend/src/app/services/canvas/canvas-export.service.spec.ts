@@ -373,8 +373,8 @@ describe('CanvasExportService', () => {
     const image = {
       layerId: 'L1',
       type: 'image',
-      x: 0,
-      y: 0,
+      x: 110,
+      y: 210,
       width: 10,
       height: 10,
       rotation: 0,
@@ -388,20 +388,24 @@ describe('CanvasExportService', () => {
       objects: [
         { ...image, id: 'i1', src: 'media:map' },
         { ...image, id: 'i2', src: 'media:gone' },
+        { ...image, id: 'i3', src: 'media:page' },
+        { ...image, id: 'i4', src: 'media:cropped', x: 5000 },
       ],
       frames: [frame],
     });
     renderer.resolveImageSrc = vi.fn((src: string) =>
-      Promise.resolve(src === 'media:map' ? 'blob:map' : '')
+      Promise.resolve(src === 'media:gone' ? '' : src.replace('media', 'blob'))
     );
     vi.stubGlobal(
       'fetch',
-      vi.fn(() =>
-        Promise.resolve({
+      vi.fn((url: string) => {
+        // A server can answer a missing file with a web page.
+        const type = url === 'blob:page' ? 'text/html' : 'image/png';
+        return Promise.resolve({
           ok: true,
-          blob: () => Promise.resolve(new Blob(['png'], { type: 'image/png' })),
-        })
-      )
+          blob: () => Promise.resolve(new Blob(['x'], { type })),
+        });
+      })
     );
     let file: Blob | undefined;
     vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => {
@@ -417,10 +421,11 @@ describe('CanvasExportService', () => {
       vi.unstubAllGlobals();
     }
 
+    expect(renderer.resolveImageSrc).not.toHaveBeenCalledWith('media:cropped');
     const svg = await file!.text();
     expect(svg).toContain('viewBox="100 200 400 640"');
     expect(svg.match(/href="data:[^"]*base64,/g)).toHaveLength(1);
-    expect(svg).toContain('fill="#ccc"');
+    expect(svg.match(/fill="#ccc"/g)).toHaveLength(2);
     expect(svg).not.toContain('media:');
   });
 

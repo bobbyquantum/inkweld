@@ -170,6 +170,39 @@ describe('PublishCompleteDialogComponent', () => {
       expect(root.querySelector('mat-select')).toBeNull();
     });
 
+    it('offers sharing settings to the owner only', () => {
+      const shared = { ...mockFile, sharePermission: SharePermission.Link };
+      expect(
+        render({ file: shared }).root.querySelector('mat-select')
+      ).toBeTruthy();
+
+      isOwner.set(false);
+      const { root } = render({ file: shared });
+      expect(root.querySelector('mat-select')).toBeNull();
+      expect(root.querySelector('#publish-share-url-input')).toBeTruthy();
+      expect(find(root, 'copy-link-button')).toBeTruthy();
+      expect(render({}).root.querySelector('.sharing-section')).toBeNull();
+    });
+
+    it('says so when a file can no longer be read', async () => {
+      mockPublishedFilesService.getFileBlob.mockRejectedValue(
+        new Error('offline')
+      );
+      const { component: dialog } = render({ existing: true, blob: undefined });
+
+      const open = vi.spyOn(dialog['snackBar'], 'open').mockReturnValue(null!);
+
+      await dialog.download();
+      expect(open.mock.lastCall?.[0]).toBe('Download failed');
+
+      mockPublishedFilesService.lastUploadError.set('400 for another file');
+      await dialog.retryUpload();
+      expect(open.mock.lastCall?.[0]).toContain('no longer on this device');
+      expect(mockPublishedFilesService.retryUpload).not.toHaveBeenCalled();
+      expect(dialog.uploadError()).toBeNull();
+      expect(dialog.retrying()).toBe(false);
+    });
+
     it('does not blame an earlier version for the last failed upload', () => {
       mockPublishedFilesService.lastUploadError.set('400 Bad Request');
       mockPublishedFilesService.isDeviceOnly.mockReturnValue(true);

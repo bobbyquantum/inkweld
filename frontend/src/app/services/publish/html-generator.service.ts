@@ -5,6 +5,7 @@ import {
 } from '@components/image-paste/image-paste-plugin';
 import { firstResultSequential, forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
+import { TranslocoService } from '@jsverse/transloco';
 import { type BackgroundSetting } from '@models/element-appearance';
 import {
   createDefaultPublishStyles,
@@ -196,6 +197,7 @@ export type ImageHrefResolver = (
 })
 export class HtmlGeneratorService {
   private readonly logger = inject(LoggerService);
+  private readonly transloco = inject(TranslocoService);
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
   private readonly coverSourceService = inject(CoverSourceService);
@@ -544,7 +546,7 @@ export class HtmlGeneratorService {
   ): { title: string; html: string } | null {
     const content = matterContent(item, metadata);
     if (!content) {
-      this.pendingWarnings.push(emptyMatterWarning(item));
+      this.pendingWarnings.push(emptyMatterWarning(item, this.transloco));
       return null;
     }
     const part =

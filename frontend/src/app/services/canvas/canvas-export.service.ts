@@ -11,6 +11,7 @@ import { blobToDataUrl } from '@utils/base64-utils';
 import type Konva from 'konva';
 
 import {
+  croppedToRegion,
   downloadSvg,
   type SvgExportRegion,
 } from '../../pages/project/tabs/canvas/canvas-svg-export';
@@ -30,6 +31,18 @@ const EXPORT_PAD = 20;
 
 /** How many images are read at once for an SVG export. */
 const IMAGE_CONCURRENCY = 4;
+
+/**
+ * Whether a file could be an image: it says so, or doesn't say what it is. A
+ * server can answer a missing file with a web page instead.
+ */
+function mayBeImage(blob: Blob): boolean {
+  return (
+    blob.type === '' ||
+    blob.type === 'application/octet-stream' ||
+    blob.type.startsWith('image/')
+  );
+}
 
 /**
  * Component-scoped service that exports the active canvas as PNG (1x/2x/3x)
@@ -96,8 +109,7 @@ export class CanvasExportService {
   async exportAsSvg(filename: string): Promise<void> {
     const config = this.canvasService.activeConfig();
     if (!config) return;
-    const images = await this.embeddedImages(config);
-    downloadSvg(config, filename, canvasSizeFrame(config.frames), images);
+    await this.saveSvg(config, filename, canvasSizeFrame(config.frames));
   }
 
   /** Export one frame's region as a PNG download. */
@@ -113,8 +125,17 @@ export class CanvasExportService {
   async exportFrameAsSvg(frame: CanvasFrame): Promise<void> {
     const config = this.canvasService.activeConfig();
     if (!config) return;
-    const images = await this.embeddedImages(config);
-    downloadSvg(config, frame.name, frame, images);
+    await this.saveSvg(config, frame.name, frame);
+  }
+
+  private async saveSvg(
+    config: CanvasConfig,
+    name: string,
+    region?: ExportRect
+  ): Promise<void> {
+    const shown = region ? croppedToRegion(config, region) : config;
+    const images = await this.embeddedImages(shown);
+    downloadSvg(shown, name, region, images);
   }
 
   /**
@@ -133,9 +154,9 @@ export class CanvasExportService {
         const url = await this.renderer.resolveImageSrc(src);
         if (!url || url.startsWith('data:')) return;
         const response = await fetch(url);
-        if (response.ok) {
-          embedded.set(src, await blobToDataUrl(await response.blob()));
-        }
+        if (!response.ok) return;
+        const blob = await response.blob();
+        if (mayBeImage(blob)) embedded.set(src, await blobToDataUrl(blob));
       } catch {
         // Exported as the placeholder the builder draws
       }
