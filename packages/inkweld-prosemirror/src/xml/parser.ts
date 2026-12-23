@@ -48,6 +48,7 @@ import {
   textEnd,
 } from './scan';
 import { NODE_TAG_ALIASES, TAG_TO_MARK } from './tags';
+import { typedMarkAttrs, typedNodeAttrs } from './typed-attrs';
 
 /**
  * A loose Yjs node returned by the parser. Either Y.XmlElement or
@@ -277,7 +278,7 @@ function parseGenericMarkTag(
     if (key === 'data-mark') continue;
     markAttrs[key] = parseAttrValue(value);
   }
-  const newMarks: MarkMap = { ...marks, [markName]: markAttrs };
+  const newMarks: MarkMap = { ...marks, [markName]: typedMarkAttrs(markName, markAttrs) };
 
   if (xml[cursor] === '/' && xml[cursor + 1] === '>') {
     return { children: [], pos: cursor + 2 };
@@ -286,6 +287,19 @@ function parseGenericMarkTag(
 
   const { children, cursor: afterChildren } = parseChildren(Y, xml, cursor, 'span', newMarks);
   return { children, pos: afterChildren };
+}
+
+function setAttributes(
+  yElement: YModule.XmlElement<any>,
+  tagName: string,
+  attrs: Record<string, string>
+): void {
+  const parsed = Object.fromEntries(
+    Object.entries(attrs).map(([key, value]) => [key, parseAttrValue(value)])
+  );
+  for (const [key, value] of Object.entries(typedNodeAttrs(tagName, parsed))) {
+    yElement.setAttribute(key, value);
+  }
 }
 
 function parseRegularElement(
@@ -305,9 +319,7 @@ function parseRegularElement(
   if (selfClosing) {
     cursor += 2;
     const yElement = new Y.XmlElement<any>(tagName);
-    for (const [key, value] of Object.entries(attrs)) {
-      yElement.setAttribute(key, parseAttrValue(value));
-    }
+    setAttributes(yElement, tagName, attrs);
     return { children: [{ kind: 'element', element: yElement }], pos: cursor };
   }
 
@@ -320,9 +332,7 @@ function parseRegularElement(
   const { children, cursor: afterChildren } = parseChildren(Y, xml, cursor, rawTagName, marks);
 
   const yElement = new Y.XmlElement<any>(tagName);
-  for (const [key, value] of Object.entries(attrs)) {
-    yElement.setAttribute(key, parseAttrValue(value));
-  }
+  setAttributes(yElement, tagName, attrs);
   const finalChildren = materialize(Y, children);
   if (finalChildren.length > 0) {
     yElement.insert(0, finalChildren);
@@ -371,8 +381,8 @@ function parseChildren(
  * strings (e.g. `"123"`, `"true"`) into their scalar forms. Element IDs
  * and similar identifiers are frequently numeric strings, and silently
  * turning them into `number` would break round-tripping and downstream
- * type assumptions. Schemas that need typed scalars should encode them
- * explicitly as JSON (e.g. `attr='[42]'`) or unmarshal at the consumer.
+ * type assumptions. Attributes that hold a number or a boolean are listed in
+ * `typed-attrs.ts`, which converts them by node and mark name.
  */
 export function parseAttrValue(value: string): unknown {
   if (value.startsWith('{') || value.startsWith('[')) {

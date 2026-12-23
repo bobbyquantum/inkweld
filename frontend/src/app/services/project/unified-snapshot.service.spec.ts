@@ -9,9 +9,14 @@ import {
 import { readProseTabs, writeProseTabs } from '@utils/prose-tabs';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  prosemirrorToYXmlFragment,
+  yXmlFragmentToProseMirrorRootNode,
+} from 'y-prosemirror';
 import * as Y from 'yjs';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { extendedSchema } from '../../components/element-ref/extended-schema';
 import { type ProjectElement } from '../../models/project-element';
 import { LoggerService } from '../core/logger.service';
 import {
@@ -588,6 +593,57 @@ describe('UnifiedSnapshotService', () => {
         'UnifiedSnapshot',
         expect.stringContaining('using XML content')
       );
+    });
+
+    it('should bring back lists, tables and comments as they were', async () => {
+      const { nodes, marks } = extendedSchema;
+      const paragraph = (text: string, commentAttrs?: object) =>
+        nodes['paragraph'].create(
+          null,
+          extendedSchema.text(
+            text,
+            commentAttrs && [marks['comment'].create({ ...commentAttrs })]
+          )
+        );
+      const cell = (text: string, attrs = {}) =>
+        nodes['table_cell'].create(attrs, paragraph(text));
+      const original = nodes['doc'].create(null, [
+        nodes['heading'].create({ level: 2 }, extendedSchema.text('Crew')),
+        nodes['ordered_list'].create(
+          { order: 3 },
+          nodes['list_item'].create(null, paragraph('Third mate'))
+        ),
+        nodes['table'].create(null, [
+          nodes['table_row'].create(null, cell('Watch', { colspan: 2 })),
+          nodes['table_row'].create(null, [cell('Night'), cell('Marlow')]),
+        ]),
+        paragraph('an open thread', { commentId: 'c1', messageCount: 2 }),
+        paragraph('a local thread', {
+          commentId: 'c2',
+          localOnly: true,
+          messages: JSON.stringify([{ id: 'm1', text: 'Who is this?' }]),
+        }),
+      ]);
+      const ydoc = new Y.Doc();
+      const fragment = ydoc.getXmlFragment('prosemirror');
+      prosemirrorToYXmlFragment(original, fragment);
+      documentService.getYDoc.mockResolvedValue(ydoc);
+
+      await service.createSnapshot('doc-123', 'Before');
+      const { xmlContent } = localSnapshots.createSnapshot.mock
+        .calls[0][2] as StoredSnapshot;
+      localSnapshots.getSnapshotById.mockResolvedValue({
+        ...mockStoredSnapshot,
+        xmlContent,
+      });
+      fragment.delete(0, fragment.length);
+      await service.restoreFromSnapshot('doc-123', mockStoredSnapshot.id);
+
+      const restored = yXmlFragmentToProseMirrorRootNode(
+        fragment,
+        extendedSchema
+      );
+      expect(restored.toJSON()).toEqual(original.toJSON());
     });
 
     it('should throw if snapshot has no content', async () => {
