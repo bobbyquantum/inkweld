@@ -186,6 +186,13 @@ export interface IElementSyncProvider {
    */
   lastConnectionError$: Observable<string | null>;
 
+  /**
+   * Emits when the user's access to the project may have changed: the
+   * connection is back after a drop (the server drops it when their role
+   * changes), or the server refused them.
+   */
+  recheckAccess$: Observable<void>;
+
   // ─────────────────────────────────────────────────────────────────────────────
   // Publish Plans
   // ─────────────────────────────────────────────────────────────────────────────

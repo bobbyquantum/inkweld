@@ -1,9 +1,14 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
-import { ImagesService, type Project, ProjectsService } from '@inkweld/index';
+import {
+  ImagesService,
+  type Project,
+  type ProjectAccess,
+  ProjectsService,
+} from '@inkweld/index';
 import { encodePathSegment } from '@utils/url-path';
-import { catchError, firstValueFrom, retry, throwError } from 'rxjs';
+import { catchError, firstValueFrom, retry, Subject, throwError } from 'rxjs';
 
 import { PublicProjectContextService } from '../core/public-project-context.service';
 import { SetupService } from '../core/setup.service';
@@ -99,6 +104,22 @@ function isRecoverableWithCache(error: unknown): boolean {
   return false;
 }
 
+/** What the server says the current user may do in a project. */
+export interface ProjectAccessUpdate {
+  username: string;
+  slug: string;
+  access: ProjectAccess;
+}
+
+/** Access of someone the server no longer lets into a project. */
+const NO_ACCESS: Readonly<ProjectAccess> = {
+  isOwner: false,
+  canRead: false,
+  canWrite: false,
+  canAdmin: false,
+  role: null,
+};
+
 const PROJECT_CACHE_DB_BASE_NAME = 'projectCache';
 
 const PROJECTS_LIST_CACHE_KEY = 'allProjects';
@@ -135,6 +156,14 @@ export class ProjectService {
   readonly error = signal<ProjectServiceError | undefined>(undefined);
   readonly hasProjects = computed(() => this.projects().length > 0);
   readonly initialized = signal(false);
+
+  private readonly accessUpdatesSubject = new Subject<ProjectAccessUpdate>();
+
+  /**
+   * Access levels found by {@link refreshProject}. A project opens from the
+   * cache, so its access can be out of date until this reports the server's.
+   */
+  readonly accessUpdates$ = this.accessUpdatesSubject.asObservable();
 
   /** Whether `projects()` holds a real list yet. See {@link projectList}. */
   private listLoaded = false;
@@ -252,10 +281,7 @@ export class ProjectService {
         if (cachedProject) {
           // Return cached project immediately for fast UI response
           // But continue fetching fresh data in the background
-          setTimeout(
-            () => void this.refreshProjectInBackground(username, slug),
-            0
-          );
+          setTimeout(() => void this.refreshProject(username, slug), 0);
           this.isLoading.set(false);
           return cachedProject;
         }
@@ -293,12 +319,10 @@ export class ProjectService {
 
   /**
    * Refreshes a project in the background without blocking UI
-   * This helps keep cached data fresh without disrupting the user experience
+   * This helps keep cached data fresh without disrupting the user experience.
+   * The user's current access goes out on {@link accessUpdates$}. Never rejects.
    */
-  private async refreshProjectInBackground(
-    username: string,
-    slug: string
-  ): Promise<void> {
+  async refreshProject(username: string, slug: string): Promise<void> {
     const cacheKey = `${username}/${slug}`;
 
     try {
@@ -317,6 +341,14 @@ export class ProjectService {
       );
 
       if (project) {
+        if (project.access) {
+          this.accessUpdatesSubject.next({
+            username,
+            slug,
+            access: project.access,
+          });
+        }
+
         // Update the cache with fresh data
         await this.setCachedProject(cacheKey, project);
 
@@ -335,6 +367,31 @@ export class ProjectService {
     } catch (error: unknown) {
       // Just log errors for background operations
       console.warn(`Background refresh failed for project ${cacheKey}:`, error);
+      if (
+        error instanceof HttpErrorResponse &&
+        (error.status === 403 || error.status === 404)
+      ) {
+        await this.recordAccessLost(username, slug);
+      }
+    }
+  }
+
+  /**
+   * The server refused the project: the user was removed from it, or it is
+   * gone. The local copy stays, but read-only, as edits could never sync.
+   * An owner keeps full access to their own copy.
+   */
+  private async recordAccessLost(
+    username: string,
+    slug: string
+  ): Promise<void> {
+    const cacheKey = `${username}/${slug}`;
+    const cached = await this.getCachedProject(cacheKey);
+    if (cached?.access?.isOwner) return;
+
+    this.accessUpdatesSubject.next({ username, slug, access: NO_ACCESS });
+    if (cached) {
+      await this.setCachedProject(cacheKey, { ...cached, access: NO_ACCESS });
     }
   }
 

@@ -10,6 +10,10 @@ import { TestBed } from '@angular/core/testing';
 import { ImagesService } from '@inkweld/api/images.service';
 import { ProjectsService } from '@inkweld/api/projects.service';
 import { type Project } from '@inkweld/model/project';
+import {
+  type ProjectAccess,
+  ProjectAccessRole,
+} from '@inkweld/model/project-access';
 import { type Observable } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
@@ -21,7 +25,11 @@ import { LocalProjectService } from '../local/local-project.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { ProjectSyncService } from '../local/project-sync.service';
 import { StorageService } from '../local/storage.service';
-import { ProjectService, ProjectServiceError } from './project.service';
+import {
+  type ProjectAccessUpdate,
+  ProjectService,
+  ProjectServiceError,
+} from './project.service';
 
 const date = new Date().toISOString();
 const BASE: Project[] = [
@@ -273,8 +281,7 @@ describe('ProjectService', () => {
       store.get.mockResolvedValue(BASE[0]);
       api.getProject.mockReturnValue(apiOk(updatedProject));
 
-      // We can't call refreshProjectInBackground directly as it's private
-      // But we can test its effect after a call to getProjectByUsernameAndSlug
+      // Opening a cached project refreshes it in the background
       await service.getProjectByUsernameAndSlug('alice', 'project-1');
 
       // Should update cache with the new data
@@ -322,6 +329,104 @@ describe('ProjectService', () => {
       expect(service.error()).toBeUndefined();
       expect(store.put).not.toHaveBeenCalled();
       warn.mockRestore();
+    });
+
+    describe('access', () => {
+      const editor: ProjectAccess = {
+        isOwner: false,
+        canRead: true,
+        canWrite: true,
+        canAdmin: false,
+        role: ProjectAccessRole.Editor,
+      };
+      const viewer: ProjectAccess = {
+        ...editor,
+        canWrite: false,
+        role: ProjectAccessRole.Viewer,
+      };
+      const none: ProjectAccess = {
+        isOwner: false,
+        canRead: false,
+        canWrite: false,
+        canAdmin: false,
+        role: null,
+      };
+      let updates: ProjectAccessUpdate[];
+
+      beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        updates = [];
+        service.accessUpdates$.subscribe(update => updates.push(update));
+      });
+
+      it('reports a role that changed since the project was cached', async () => {
+        store.get.mockResolvedValue({ ...BASE[0], access: viewer });
+        api.getProject.mockReturnValue(apiOk({ ...BASE[0], access: editor }));
+
+        const opened = await service.getProjectByUsernameAndSlug(
+          'alice',
+          'project-1'
+        );
+
+        expect(opened.access).toEqual(viewer);
+        await vi.waitFor(() =>
+          expect(updates).toEqual([
+            { username: 'alice', slug: 'project-1', access: editor },
+          ])
+        );
+      });
+
+      it.each([403, 404])(
+        'makes the local copy read-only after a %i',
+        async status => {
+          store.get.mockResolvedValue({ ...BASE[0], access: editor });
+          api.getProject.mockReturnValue(
+            apiErr(new HttpErrorResponse({ status }))
+          );
+
+          await service.refreshProject('alice', 'project-1');
+
+          expect(updates).toEqual([
+            { username: 'alice', slug: 'project-1', access: none },
+          ]);
+          expect(store.put).toHaveBeenCalledWith(
+            DB,
+            'projects',
+            { ...BASE[0], access: none },
+            'alice/project-1'
+          );
+        }
+      );
+
+      it.each([0, 401, 503])(
+        'keeps the known access after a %i',
+        async status => {
+          store.get.mockResolvedValue({ ...BASE[0], access: editor });
+          api.getProject.mockReturnValue(
+            apiErr(new HttpErrorResponse({ status }))
+          );
+
+          await service.refreshProject('alice', 'project-1');
+
+          expect(updates).toEqual([]);
+          expect(store.put).not.toHaveBeenCalled();
+        }
+      );
+
+      it("keeps an owner's access when the server has lost the project", async () => {
+        store.get.mockResolvedValue({
+          ...BASE[0],
+          access: { ...editor, isOwner: true, canAdmin: true, role: null },
+        });
+        api.getProject.mockReturnValue(
+          apiErr(new HttpErrorResponse({ status: 404 }))
+        );
+
+        await service.refreshProject('alice', 'project-1');
+
+        expect(updates).toEqual([]);
+        expect(store.put).not.toHaveBeenCalled();
+      });
     });
   });
 

@@ -1792,6 +1792,49 @@ describe('YjsElementSyncProvider', () => {
       expect(provider.getSyncState()).toBe(DocumentSyncState.Unavailable);
     });
 
+    it('reports lost access, but not other denials', () => {
+      setWsStub();
+      const recheck = vi.fn();
+      provider.recheckAccess$.subscribe(recheck);
+
+      privateProvider().handleAccessDenied('rate-limited');
+      privateProvider().handleAccessDenied('invalid-token');
+      expect(recheck).not.toHaveBeenCalled();
+
+      privateProvider().handleAccessDenied('forbidden');
+      expect(recheck).toHaveBeenCalledTimes(1);
+    });
+
+    it('has the access checked again each time the connection is back', () => {
+      const listeners = new Map<string, (event: unknown) => void>();
+      const priv = provider as unknown as {
+        wsProvider: unknown;
+        setupWebSocketHandlers: () => void;
+      };
+      priv.wsProvider = {
+        shouldConnect: true,
+        on: (name: string, listener: (event: unknown) => void) =>
+          listeners.set(name, listener),
+        disconnect: vi.fn(),
+        destroy: vi.fn(),
+      };
+      const recheck = vi.fn();
+      provider.recheckAccess$.subscribe(recheck);
+      priv.setupWebSocketHandlers();
+      const status = (value: string) =>
+        listeners.get('status')?.({ status: value });
+
+      // The first connection follows a load, which has just asked
+      listeners.get('sync')?.(true);
+      expect(recheck).not.toHaveBeenCalled();
+
+      status('disconnected');
+      status('connected');
+      expect(recheck).not.toHaveBeenCalled();
+      listeners.get('sync')?.(true);
+      expect(recheck).toHaveBeenCalledTimes(1);
+    });
+
     it('rate-limited is not terminal and stops the internal reconnect loop', () => {
       const stub = setWsStub();
       const priv = privateProvider();
