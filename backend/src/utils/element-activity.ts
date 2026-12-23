@@ -30,7 +30,8 @@ export function readElementsSnapshot(doc: Y.Doc): ElementsSnapshot {
     if (!value || typeof value !== 'object') return;
     const element = value as Record<string, unknown>;
     const id = fieldText(element.id);
-    if (!id) return;
+    // Of two rows with one id, the first is the one the app shows.
+    if (!id || elements.has(id)) return;
     elements.set(id, { name: fieldText(element.name), type: fieldText(element.type) || 'ITEM' });
   });
 

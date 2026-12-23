@@ -408,6 +408,117 @@ describe('YjsElementSyncProvider', () => {
     });
   });
 
+  it('merges simultaneous edits to every list without duplicating it', () => {
+    const doc = attachDoc();
+    (
+      provider as unknown as { setupDocumentObserver: () => void }
+    ).setupDocumentObserver();
+
+    interface Row {
+      id: string;
+      name: string;
+    }
+    const lists: Array<{
+      name: string;
+      get: () => unknown[];
+      update: (rows: Row[]) => void;
+    }> = [
+      {
+        name: 'elements',
+        get: () => provider.getElements(),
+        update: rows => provider.updateElements(rows as unknown as Element[]),
+      },
+      {
+        name: 'publishPlans',
+        get: () => provider.getPublishPlans(),
+        update: rows =>
+          provider.updatePublishPlans(rows as unknown as PublishPlan[]),
+      },
+      {
+        name: 'relationships',
+        get: () => provider.getRelationships(),
+        update: rows =>
+          provider.updateRelationships(
+            rows as unknown as ElementRelationship[]
+          ),
+      },
+      {
+        name: 'schemas',
+        get: () => provider.getSchemas(),
+        update: rows =>
+          provider.updateSchemas(rows as unknown as ElementTypeSchema[]),
+      },
+      {
+        name: 'timeSystems',
+        get: () => provider.getTimeSystems(),
+        update: rows =>
+          provider.updateTimeSystems(rows as unknown as TimeSystem[]),
+      },
+      {
+        name: 'customTags',
+        get: () => provider.getCustomTags(),
+        update: rows =>
+          provider.updateCustomTags(rows as unknown as TagDefinition[]),
+      },
+      {
+        name: 'mediaTags',
+        get: () => provider.getMediaTags(),
+        update: rows => provider.updateMediaTags(rows as unknown as MediaTag[]),
+      },
+      {
+        name: 'mediaProjectTags',
+        get: () => provider.getMediaProjectTags(),
+        update: rows =>
+          provider.updateMediaProjectTags(rows as unknown as MediaProjectTag[]),
+      },
+    ];
+
+    for (const list of lists) {
+      const rows = ['a', 'b', 'c'].map(id => ({ id, name: id }));
+      list.update(rows);
+
+      // Someone else renames the last row while we rename the first.
+      const other = new Y.Doc();
+      Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+      const array = other.getArray<Row>(list.name);
+      const last = { ...array.get(2), name: 'theirs' };
+      array.delete(2, 1);
+      array.push([last]);
+
+      list.update(
+        (list.get() as Row[]).map(row =>
+          row.id === 'a' ? { ...row, name: 'ours' } : row
+        )
+      );
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+
+      expect(
+        (list.get() as Row[]).map(row => row.name),
+        list.name
+      ).toEqual(['ours', 'b', 'theirs']);
+      expect(doc.getArray(list.name).length, list.name).toBe(3);
+    }
+  });
+
+  it('shows a project that is already duplicated once, and heals it on the next edit', () => {
+    const doc = attachDoc();
+    const array = doc.getArray<Element>('elements');
+    const second = { ...sampleElements[0], id: 'element-2', order: 1 };
+    const elements = [sampleElements[0], second];
+    array.insert(0, [...elements, ...elements]);
+
+    (
+      provider as unknown as { loadElementsFromDoc: () => void }
+    ).loadElementsFromDoc();
+    expect(provider.getElements()).toEqual(elements);
+
+    provider.updateElements([
+      { ...sampleElements[0], name: 'Renamed' },
+      second,
+    ]);
+    expect(array.map(e => e.name)).toEqual(['Renamed', 'Chapter 1']);
+  });
+
   it('shows tags written elsewhere without a reconnect', () => {
     const doc = attachDoc();
     (

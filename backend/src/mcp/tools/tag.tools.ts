@@ -167,7 +167,7 @@ function elementNames(doc: Y.Doc): Map<string, string> {
   const names = new Map<string, string>();
   for (const value of doc.getArray<unknown>('elements').toArray()) {
     const element = value as { id?: unknown; name?: unknown } | null;
-    if (typeof element?.id === 'string') {
+    if (typeof element?.id === 'string' && !names.has(element.id)) {
       names.set(element.id, typeof element.name === 'string' ? element.name : '');
     }
   }

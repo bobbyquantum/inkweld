@@ -16,6 +16,7 @@
  * back as a Yjs update on Workers).
  */
 
+import { uniqueRows } from '@inkweld/project-library';
 import { nanoid } from 'nanoid';
 import type * as Y from 'yjs';
 import type { McpContext, McpToolResult } from '../mcp.types';
@@ -183,13 +184,10 @@ function deleteWhere<T>(array: Y.Array<T>, predicate: (item: T) => boolean): num
 }
 
 function readRelationshipTypes(doc: Y.Doc): RelationshipTypeDef[] {
-  return doc
-    .getArray<unknown>('customRelationshipTypes')
-    .toArray()
-    .filter(
-      (t): t is RelationshipTypeDef =>
-        !!t && typeof t === 'object' && typeof (t as RelationshipTypeDef).id === 'string'
-    );
+  return uniqueRows(doc.getArray<unknown>('customRelationshipTypes').toArray()).filter(
+    (t): t is RelationshipTypeDef =>
+      !!t && typeof t === 'object' && typeof (t as RelationshipTypeDef).id === 'string'
+  );
 }
 
 /**
@@ -665,8 +663,9 @@ registerTool({
       if (!schemaId) throw new SchemaToolError('schemaId is required');
 
       const result = await editProjectDoc(ctx, username, slug, (doc) => {
-        const { index, schema } = findSchema(doc, schemaId);
-        doc.getArray<unknown>('schemas').delete(index, 1);
+        const { schema } = findSchema(doc, schemaId);
+        // Every copy: a merge can leave two, and the other would come back.
+        deleteWhere(doc.getArray<unknown>('schemas'), (s) => isSchema(s) && s.id === schemaId);
         // Every type this schema's fields manage, even ones whose field is gone.
         const ownedTypeIds = readRelationshipTypes(doc)
           .filter((t) => t.fieldSource?.schemaId === schemaId)

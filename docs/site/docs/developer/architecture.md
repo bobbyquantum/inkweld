@@ -303,6 +303,20 @@ graph TD
     style YLevel fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
 ```
 
+### Lists in the Elements Document
+
+The project tree, relationships, templates, publish plans, tags, calendars and
+generators are arrays of plain objects in the project elements document, one
+row per id. The app and the MCP tools work with whole lists, but only the rows
+that changed are written (`rows.ts` in `@inkweld/project-library`), so two
+people changing different elements at the same moment, or on two offline
+devices, both keep their change.
+
+When two people change the _same_ element at the same moment, both rows
+survive the merge. Every client and the server then show the first one, and
+the next change to the list deletes the other. Projects that an earlier
+version left with every element twice are repaired the same way.
+
 ### The Trash
 
 Deleting from the project tree moves the element and its subtree to the

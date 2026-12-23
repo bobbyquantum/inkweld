@@ -66,6 +66,29 @@ because `parseHomePage()` drops blocks it doesn't know. An older build that
 then edits and saves the page loses those blocks, though, as a save replaces
 the whole page.
 
+## Lists in the elements document
+
+Every top-level array of the elements doc (`elements`, `relationships`,
+`schemas`, `publishPlans`, tags, ...) is read and written through `rows.ts` in
+`@inkweld/project-library`: `readElementRows` / `writeElementRows` for
+`elements`, `readRows` / `writeRows` for the rest. **Never empty an array and
+insert the whole list again**: two devices that do so at the same moment, or
+offline, merge into two copies of everything.
+
+- Writers touch only the rows that changed. A row moved or edited is still
+  deleted and inserted, so two edits of the *same* row leave two rows, and one
+  of the edits loses.
+- Readers keep the first row of each id, on every client and on the server, so
+  everyone sees the same one. The next write of the list deletes the rest,
+  which is also how projects duplicated by older builds heal.
+- The array's sequence is the tree order. The stored `order` can repeat (but
+  not decrease): rows whose `order` alone changed are not rewritten.
+  `readElementRows` fills in the index.
+- No sync protocol bump: older builds read what this writes. One that is still
+  open replaces the whole list with each edit, so an edit made at the same
+  moment elsewhere can lose to its copy, but updated clients never show
+  duplicates.
+
 ## Bulk sync fast path (document revision manifest)
 
 Design: `docs/site/docs/developer/architecture.md` → "Bulk Sync Fast Path".
