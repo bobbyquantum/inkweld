@@ -374,21 +374,7 @@ export class WorldbuildingService {
         throw error;
       }
     } else if (provider && !provider.synced) {
-      await new Promise<void>(resolve => {
-        const onSync = (isSynced: boolean) => {
-          if (isSynced) {
-            provider.off('sync', onSync);
-            clearTimeout(timeoutId);
-            resolve();
-          }
-        };
-        provider.on('sync', onSync);
-        // Safety timeout — don't block forever if server is unreachable
-        const timeoutId = setTimeout(() => {
-          provider.off('sync', onSync);
-          resolve();
-        }, 10000);
-      });
+      await this.waitForFirstSync(provider);
     }
 
     const connection: WorldbuildingConnection = {
@@ -421,6 +407,25 @@ export class WorldbuildingService {
       this.retryFirstConnect(connectionKey, connection, connect);
 
     return dataMap;
+  }
+
+  /** Resolves once a socket has synced, or after a while if it doesn't. */
+  private waitForFirstSync(provider: WebsocketProvider): Promise<void> {
+    return new Promise<void>(resolve => {
+      const onSync = (isSynced: boolean) => {
+        if (isSynced) {
+          provider.off('sync', onSync);
+          clearTimeout(timeoutId);
+          resolve();
+        }
+      };
+      provider.on('sync', onSync);
+      // Safety timeout — don't block forever if server is unreachable
+      const timeoutId = setTimeout(() => {
+        provider.off('sync', onSync);
+        resolve();
+      }, 10000);
+    });
   }
 
   /**

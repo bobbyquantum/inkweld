@@ -1737,6 +1737,7 @@ The content replaces the entire document. To change one part of a long document,
     const tab = readTabKey(args);
     if ('error' in tab) return toErrorResult(`Error: ${tab.error}`);
     const { tabKey } = tab;
+    const tabInfo = tabKey === null ? {} : { tabKey };
     const content = args.content;
     // 'text' is not supported on the write side: callers can trivially
     // produce a single-paragraph XML / Markdown payload themselves, and
@@ -1791,9 +1792,7 @@ The content replaces the entire document. To change one part of a long document,
       );
 
       // Calculate word count from the new content
-      const textContent = xmlContentToText(xmlContent);
-
-      const wordCount = textContent.split(/\s+/).filter((w) => w.length > 0).length;
+      const wordCount = countWords(xmlContentToText(xmlContent));
       const wordsDelta = wordCount - preWordCount;
 
       await activityService.recordOrCoalesceEdit(db, {
@@ -1807,7 +1806,7 @@ The content replaces the entire document. To change one part of a long document,
         metadata: {
           source: 'mcp',
           format,
-          ...(tabKey === null ? {} : { tabKey }),
+          ...tabInfo,
           ...(preWordCountReliable ? {} : { previousWordCountEstimated: true }),
         },
       });
@@ -1816,16 +1815,14 @@ The content replaces the entire document. To change one part of a long document,
         content: [
           {
             type: 'text',
-            text: `Updated content for "${element.name}" (${wordCount} words, ${
-              wordsDelta >= 0 ? '+' : ''
-            }${wordsDelta} vs. previous)`,
+            text: `Updated content for "${element.name}" (${wordCount} words, ${signed(wordsDelta)} vs. previous)`,
           },
         ],
         structuredContent: {
           success: true,
           elementId,
           elementName: element.name,
-          ...(tabKey === null ? {} : { tabKey }),
+          ...tabInfo,
           wordCount,
           previousWordCount: preWordCount,
           wordsDelta,
@@ -2369,6 +2366,11 @@ async function extractSnapshotContentOnBun(
     mcpMutLog.warn('Could not get document content for snapshot', { error: String(err) });
     throw err;
   }
+}
+
+/** A change in words with its sign: `+12`, `-3`, `+0`. */
+function signed(delta: number): string {
+  return delta >= 0 ? `+${delta}` : `${delta}`;
 }
 
 export function countWords(text: string): number {

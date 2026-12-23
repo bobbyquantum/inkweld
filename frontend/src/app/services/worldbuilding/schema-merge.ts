@@ -79,9 +79,10 @@ function localOnlyFieldsOf(
 /** `key`, numbered when a tab has it already. */
 function unusedTabKey(key: string, tabs: TabSchema[]): string {
   const used = new Set(tabs.map(tab => tab.key));
-  let candidate = key;
-  for (let n = 2; used.has(candidate); n++) candidate = `${key}-${n}`;
-  return candidate;
+  if (!used.has(key)) return key;
+  let n = 2;
+  while (used.has(`${key}-${n}`)) n++;
+  return `${key}-${n}`;
 }
 
 /** Summary of how a merge would change an element schema, for confirmations. */

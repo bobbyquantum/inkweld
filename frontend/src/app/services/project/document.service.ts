@@ -1088,31 +1088,7 @@ export class DocumentService {
       await indexeddbProvider?.whenSynced;
       this.logger.debug('DocumentService', 'IndexedDB sync complete');
 
-      // Check for imported content from project import
-      // This is content stored as JSON in importedContentMap that needs to be
-      // applied to the XmlFragment using forward CRDT operations
-      const importedContentMap = ydoc.getMap<unknown>('importedContent');
-      const importedContent = importedContentMap.get('content');
-      if (importedContent && type.length === 0) {
-        this.logger.info(
-          'DocumentService',
-          `Found imported content for ${documentId}, applying to XmlFragment`
-        );
-        // Convert the JSON content to XML and apply it
-        const xmlContent = this.prosemirrorJsonToXml(importedContent);
-        if (xmlContent) {
-          this.importXmlString(ydoc, type, xmlContent);
-          // Clear the importedContent map now that we've applied it
-          ydoc.transact(() => {
-            importedContentMap.delete('content');
-            importedContentMap.delete('importedAt');
-          });
-          this.logger.debug(
-            'DocumentService',
-            `Applied imported content and cleared importedContentMap`
-          );
-        }
-      }
+      this.applyImportedContent(ydoc, type, documentId);
 
       // Try to setup WebSocket provider if URL is available
       const websocketUrl = this.setupService.getWebSocketUrl();
@@ -2928,7 +2904,6 @@ export class DocumentService {
       `syncDocumentToServer: IndexedDB synced for ${localDocId}, XmlFragment length: ${type.length}`
     );
 
-    // Check for imported content and apply it to the XmlFragment
     this.applyImportedContent(ydoc, type, documentId);
 
     // Format documentId for WebSocket URL
@@ -2945,6 +2920,11 @@ export class DocumentService {
     });
   }
 
+  /**
+   * Content of a project import is stored as JSON in the document's
+   * `importedContent` map. The first time the document is opened it is written
+   * to the text with forward CRDT operations.
+   */
   private applyImportedContent(
     ydoc: Y.Doc,
     type: Y.XmlFragment,
@@ -2956,7 +2936,7 @@ export class DocumentService {
 
     this.logger.info(
       'DocumentService',
-      `syncDocumentToServer: Found imported content for ${documentId}, applying to XmlFragment`
+      `Found imported content for ${documentId}, applying to XmlFragment`
     );
     const xmlContent = this.prosemirrorJsonToXml(importedContent);
     if (!xmlContent) return;
@@ -2968,7 +2948,7 @@ export class DocumentService {
     });
     this.logger.debug(
       'DocumentService',
-      `syncDocumentToServer: Applied imported content and cleared importedContentMap`
+      `Applied imported content and cleared importedContentMap`
     );
   }
 
