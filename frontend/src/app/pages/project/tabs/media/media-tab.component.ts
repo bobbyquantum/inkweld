@@ -24,7 +24,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { type MatSidenav, MatSidenavModule } from '@angular/material/sidenav';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { extractMediaId } from '@components/image-paste';
+import { createMediaUrl, extractMediaId } from '@components/image-paste';
 import { MediaItemCardComponent } from '@components/media-item-card/media-item-card.component';
 import {
   AddMediaDialogComponent,
@@ -41,10 +41,7 @@ import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.direct
 import { forEachSequential } from '@inkweld/async';
 import { ElementType } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import {
-  CANVAS_CONFIG_META_KEY,
-  parseCanvasContents,
-} from '@models/canvas-edit';
+import type { CanvasConfig } from '@models/canvas.model';
 import { type TagDefinition } from '@models/tag.model';
 import {
   type GenerationJob,
@@ -844,9 +841,10 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     }
 
     const elements = this.projectState.elements();
+    const mediaUrl = createMediaUrl(mediaId);
 
     // 2. Canvas images
-    this.findCanvasUsages(elements, mediaId, usages);
+    this.findCanvasUsages(elements, mediaUrl, usages);
 
     // 3. Document embedded images
     await this.findDocumentUsages(
@@ -877,25 +875,22 @@ export class MediaTabComponent implements OnInit, OnDestroy {
 
   private findCanvasUsages(
     elements: ReturnType<typeof this.projectState.elements>,
-    mediaId: string,
+    mediaUrl: string,
     usages: string[]
   ): void {
     for (const el of elements.filter(e => e.type === ElementType.Canvas)) {
-      // An imported canvas has only its metadata until it is first opened.
-      const synced = this.projectState.getCanvasContents(el.id);
-      const contents =
-        synced && (synced.layers.length > 0 || synced.objects.length > 0)
-          ? synced
-          : parseCanvasContents(el.metadata?.[CANVAS_CONFIG_META_KEY]);
-      const hasImage = contents?.objects.some(
-        obj => obj.type === 'image' && extractMediaId(obj.src) === mediaId
-      );
-      if (hasImage) {
-        usages.push(
-          this.transloco.translate('media.tab.placedOnCanvas', {
-            name: el.name,
-          })
+      const configStr = el.metadata?.['canvasConfig'];
+      if (!configStr) continue;
+      try {
+        const config = JSON.parse(configStr) as CanvasConfig;
+        const hasImage = config.objects?.some(
+          obj => obj.type === 'image' && obj.src === mediaUrl
         );
+        if (hasImage) {
+          usages.push(`Placed on canvas "${el.name}"`);
+        }
+      } catch {
+        /* ignore malformed config */
       }
     }
   }

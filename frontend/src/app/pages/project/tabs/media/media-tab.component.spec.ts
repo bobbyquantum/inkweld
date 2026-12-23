@@ -91,7 +91,6 @@ describe('MediaTabComponent', () => {
       elements: signal([]),
       coverMediaId: signal(undefined),
       homePage: signal(undefined),
-      getCanvasContents: vi.fn(() => null),
     };
 
     localStorage = {
@@ -789,34 +788,6 @@ describe('MediaTabComponent', () => {
       const usages = await getUsagesFor(TARGET_MEDIA_ID);
 
       expect(usages).toContain('Placed on canvas "Scene Board"');
-    });
-
-    it("reads a canvas's current contents rather than its old metadata", async () => {
-      const contents = (src: string) => ({
-        layers: [{ id: 'l1' }],
-        objects: [{ type: 'image', src }],
-      });
-      (projectStateService.elements as ReturnType<typeof signal>).set([
-        { id: 'canvas-1', name: 'New', type: 'CANVAS' },
-        {
-          id: 'canvas-2',
-          name: 'Removed',
-          type: 'CANVAS',
-          metadata: {
-            canvasConfig: JSON.stringify(contents(TARGET_MEDIA_URL)),
-          },
-        },
-      ] as never[]);
-      vi.mocked(projectStateService.getCanvasContents!).mockImplementation(
-        id =>
-          contents(
-            id === 'canvas-1' ? `media://${TARGET_MEDIA_ID}.png` : 'media:other'
-          ) as never
-      );
-
-      const usages = await getUsagesFor(TARGET_MEDIA_ID);
-
-      expect(usages).toEqual(['Placed on canvas "New"']);
     });
 
     it('should not report canvas usage when image src does not match', async () => {

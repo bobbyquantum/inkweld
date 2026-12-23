@@ -42,8 +42,7 @@
     "deleteServerFailed": "Couldn't delete this file from the server. Check your connection and try again.",
     "usedAsIdentityImage": "Image of element \"{{name}}\"",
     "usedAsBackground": "Background of element \"{{name}}\"",
-    "usedOnHomePage": "Shown on the project home page",
-    "placedOnCanvas": "Placed on canvas \"{{name}}\""
+    "usedOnHomePage": "Shown on the project home page"
   },
   "filterPanel": {
     "title": "Filters",
