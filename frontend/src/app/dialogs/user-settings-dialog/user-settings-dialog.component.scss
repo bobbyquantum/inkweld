@@ -170,6 +170,16 @@ h2 {
   }
 }
 
+// The panels swap at once; Angular removes the old one when nothing animates.
+@media (prefers-reduced-motion: reduce) {
+  .slide-from-bottom,
+  .slide-from-top,
+  .slide-to-top,
+  .slide-to-bottom {
+    animation: none;
+  }
+}
+
 .mat-mdc-list-item {
   border-radius: 24px;
   margin-bottom: 4px;

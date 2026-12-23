@@ -842,6 +842,29 @@ describe('MediaSyncService', () => {
       expect(result.items[0].filename).toBe('cover');
     });
 
+    it('downloads a file again when its size on the server changed', async () => {
+      httpMock.get.mockReturnValue(
+        of({ items: [{ filename: 'cover.jpg', size: 2000 }], total: 1 })
+      );
+      localStorageMock.listMedia.mockResolvedValue([
+        {
+          mediaId: 'cover',
+          mimeType: 'image/jpeg',
+          size: 1000,
+          createdAt: '2024-01-01',
+        },
+      ]);
+
+      const result = await service.checkSyncStatus(TEST_PROJECT_KEY);
+
+      expect(result.items[0]).toMatchObject({
+        status: 'server-only',
+        size: 2000,
+      });
+      expect(result.needsDownload).toBe(1);
+      expect(result.needsUpload).toBe(0);
+    });
+
     it('should handle mixed local and server items correctly', async () => {
       const serverResponse: ServerMediaListResponse = {
         items: [

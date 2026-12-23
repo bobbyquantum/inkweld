@@ -163,7 +163,10 @@ mat-card-actions {
   border: 2px solid var(--sys-outline-variant);
   border-radius: 8px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
 
   &:hover {
     border-color: var(--sys-outline);
@@ -245,7 +248,10 @@ mat-card-actions {
   border: 2px solid var(--sys-outline-variant);
   border-radius: 8px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
 
   &:hover {
     border-color: var(--sys-outline);

@@ -161,11 +161,19 @@ mat-dialog-content.dialog-body {
     background-color 0.12s ease,
     box-shadow 0.12s ease;
 
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+
   &:hover {
     transform: translateY(-1px);
     border-color: var(--sys-outline);
     background: var(--sys-surface-container);
     box-shadow: 0 3px 10px rgb(0 0 0 / 0.1);
+
+    @media (prefers-reduced-motion: reduce) {
+      transform: none;
+    }
   }
 
   &:focus-visible {

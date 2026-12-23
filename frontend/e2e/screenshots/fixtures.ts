@@ -212,13 +212,7 @@ export const test = base.extend<ScreenshotFixtures>({
 
     // Wait for the user menu to appear (indicates user is authenticated
     // and Angular has fully rendered the shell).
-    try {
-      await page.waitForSelector(
-        '[data-testid="user-menu-button"], .user-menu'
-      );
-    } catch {
-      await page.waitForTimeout(2000);
-    }
+    await page.waitForSelector('[data-testid="user-menu-button"], .user-menu');
 
     // The adminPage fixture is ready - tests can navigate to admin routes
 

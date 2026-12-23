@@ -13,6 +13,10 @@
   pointer-events: none;
   animation: tooltip-fade-in 0.15s ease-out;
 
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+
   :host-context(.dark-theme) & {
     background: var(--sys-surface-container, #2d2d2d);
     border-color: var(--sys-outline-variant, rgba(255, 255, 255, 0.12));
@@ -35,6 +39,10 @@
 
 .tooltip-container.tooltip-above {
   animation: tooltip-fade-in-above 0.15s ease-out;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 }
 
 @keyframes tooltip-fade-in-above {

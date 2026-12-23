@@ -88,6 +88,16 @@ describe('UserAvatarComponent', () => {
     expect(component.avatarAlt).toBe('alice avatar');
   });
 
+  it('names the placeholder drawing when there is no username to draw from', () => {
+    fixture.componentRef.setInput('username', '');
+    component['error'].set(true);
+    fixture.detectChanges();
+
+    const svg = (fixture.nativeElement as HTMLElement).querySelector('svg');
+    expect(svg?.getAttribute('role')).toBe('img');
+    expect(svg?.querySelector('title')?.textContent).toBe(component.avatarAlt);
+  });
+
   describe('loadAvatar', () => {
     it('should load avatar from cache when available in server mode', async () => {
       const cachedUrl = 'blob:cached-avatar-url';

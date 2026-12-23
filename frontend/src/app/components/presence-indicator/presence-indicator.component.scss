@@ -25,6 +25,10 @@
   cursor: default;
   transition: transform 0.2s ease;
 
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+
   &--idle {
     filter: grayscale(1);
     opacity: 0.55;
@@ -51,6 +55,10 @@
   &:hover {
     transform: scale(1.1);
     z-index: 1;
+
+    @media (prefers-reduced-motion: reduce) {
+      transform: none;
+    }
   }
 
   &.overflow {

@@ -172,6 +172,10 @@
 
       &.spinning {
         animation: spin 1s linear infinite;
+
+        @media (prefers-reduced-motion: reduce) {
+          animation: reduced-motion-pulse 2s ease-in-out infinite;
+        }
       }
     }
   }
@@ -443,7 +447,9 @@ mat-expansion-panel {
   background: var(--sys-surface);
   border: 1px solid var(--sys-outline-variant);
   border-radius: 8px;
-  transition: all 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
 
   &:hover {
     border-color: var(--sys-outline);
@@ -708,6 +714,10 @@ mat-expansion-panel {
 
       &.spinning {
         animation: spin 1s linear infinite;
+
+        @media (prefers-reduced-motion: reduce) {
+          animation: reduced-motion-pulse 2s ease-in-out infinite;
+        }
       }
     }
   }

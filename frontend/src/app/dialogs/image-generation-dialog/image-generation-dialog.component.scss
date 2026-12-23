@@ -387,8 +387,16 @@ mat-expansion-panel {
     transform 0.2s;
   flex-shrink: 0;
 
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+
   &:hover {
     transform: scale(1.02);
+
+    @media (prefers-reduced-motion: reduce) {
+      transform: none;
+    }
   }
 
   &:focus {

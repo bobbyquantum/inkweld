@@ -86,6 +86,16 @@
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.1);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+
+  .card:hover {
+    transform: none;
+  }
+}
+
 .cardIcon {
   font-size: 1.75rem;
   line-height: 1;

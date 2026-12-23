@@ -11,6 +11,10 @@
   &.spinning mat-icon {
     animation: spin 1.5s linear infinite;
     opacity: 0.6;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: reduced-motion-pulse 2s ease-in-out infinite;
+    }
   }
 }
 .connection-status {
@@ -58,6 +62,10 @@
       mat-icon {
         animation: spin 1.5s linear infinite;
         opacity: 0.6;
+
+        @media (prefers-reduced-motion: reduce) {
+          animation: reduced-motion-pulse 2s ease-in-out infinite;
+        }
       }
     }
   }
@@ -121,6 +129,10 @@
     mat-icon {
       animation: spin 1.5s linear infinite;
       opacity: 0.6;
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: reduced-motion-pulse 2s ease-in-out infinite;
+      }
     }
   }
 
