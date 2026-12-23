@@ -48,7 +48,9 @@ On a server project:
 | Delete a message    | The person who wrote it, or the project owner   |
 | Delete a thread     | The person who started it, or the project owner |
 
-If the project has a [public link](./sharing#public-project-link), its readers see comments only when the owner has turned on **Show comments**, and can never add any. The switch controls what Inkweld shows. Don't rely on it to keep something secret: resolve and delete sensitive comments before you make a project public. The [activity feed](./activity-and-stats#project-activity-tab) keeps a short preview of a comment even after you delete it, and shows it to readers when both **Show comments** and **Show activity** are on.
+If the project has a [public link](./sharing#public-project-link), its readers see comments only when the owner has turned on **Show comments**, and can never add any. While it is off, readers don't receive who wrote a comment or what it says. One exception: comments made in a Browser profile keep their text in the document itself, so if you moved the project to a server later, delete the sensitive ones before you share it.
+
+The [activity feed](./activity-and-stats#project-activity-tab) keeps a short preview of a comment even after you delete it, and shows it to readers when both **Show comments** and **Show activity** are on.
 
 A connected AI tool can also read, reply to and resolve comments. See [MCP clients](../ai-mcp/mcp-clients).
 

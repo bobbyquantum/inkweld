@@ -61,7 +61,7 @@ The page is a live, read-only view of the project, so readers see your changes a
 While public access is on, two more switches appear. Both are off until you turn them on:
 
 - **Show comments**: readers can see the comments on each document
-- **Show activity**: readers can open the project's [activity feed](./activity-and-stats#project-activity-tab). Comment events are left out unless **Show comments** is on too
+- **Show activity**: readers can open the project's [activity feed](./activity-and-stats#project-activity-tab). Comment events are left out unless **Show comments** is on too, and readers never see which files you published or who was invited or removed
 
 Inkweld remembers both switches when you turn **Public access** off, so check them when you turn it on again.
 
