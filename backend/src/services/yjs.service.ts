@@ -15,6 +15,11 @@ import { forEachSequential } from '@inkweld/async';
 import { documentProjectKey, parseDocumentId } from '../utils/yjs-document-id';
 import { MAX_YJS_JSON_DEPTH, isYjsMessageWithinLimits } from '../utils/yjs-message-limits';
 import { onSessionsRevoked } from '../utils/session-validity';
+import {
+  elementActivityBetween,
+  readElementsSnapshot,
+  type ElementsSnapshot,
+} from '../utils/element-activity';
 
 const yjsLog = logger.child('Yjs');
 
@@ -137,15 +142,6 @@ const messageAwareness = 1;
  */
 export const LEVELDB_COMPACT_THRESHOLD = 50;
 
-/**
- * Lightweight snapshot of a single element used for diffing before/after
- * each Yjs update on the `elements/` shared doc.
- */
-interface ElementSnapshot {
-  name: string;
-  type: string;
-}
-
 /** Convert a non-null value to a string without producing '[object Object]'. */
 export function coerceToString(value: NonNullable<unknown>): string {
   if (typeof value === 'string') return value;
@@ -191,7 +187,7 @@ interface WSSharedDoc {
    * Last-known snapshot of the elements array (only populated for `elements/`
    * documents). Keyed by element id; used to diff creates/renames/deletes.
    */
-  elementSnapshot?: Map<string, ElementSnapshot>;
+  elementSnapshot?: ElementsSnapshot;
 }
 
 /** How long an idle document (no sockets) stays in memory before eviction. */
@@ -885,27 +881,14 @@ export class YjsService {
     });
   }
 
-  /** Build a snapshot Map<elementId, {name, type}> from the current Y.Array state. */
-  private buildElementSnapshot(doc: Y.Doc): Map<string, ElementSnapshot> {
-    const snapshot = new Map<string, ElementSnapshot>();
+  /** Read the elements and the Trash; empty when the document can't be read. */
+  private buildElementSnapshot(doc: Y.Doc): ElementsSnapshot {
     try {
-      const arr = doc.getArray('elements');
-      arr.forEach((value) => {
-        if (value && typeof value === 'object') {
-          const elem = value as Record<string, unknown>;
-          const id = this.coerceFieldString(elem.id);
-          if (id) {
-            snapshot.set(id, {
-              name: this.coerceFieldString(elem.name),
-              type: this.coerceFieldString(elem.type) || 'ITEM',
-            });
-          }
-        }
-      });
+      return readElementsSnapshot(doc);
     } catch (err) {
       yjsLog.debug(`Failed to build element snapshot: ${String(err)}`);
+      return { elements: new Map(), trashRoots: new Map() };
     }
-    return snapshot;
   }
 
   /**
@@ -913,8 +896,8 @@ export class YjsService {
    * Best-effort — failures are logged and swallowed.
    */
   private async emitElementDiffEvents(
-    prev: Map<string, ElementSnapshot>,
-    next: Map<string, ElementSnapshot>,
+    prev: ElementsSnapshot,
+    next: ElementsSnapshot,
     projectId: string,
     userId: string,
     db: DatabaseInstance
@@ -922,41 +905,8 @@ export class YjsService {
     try {
       // Sequential: activity rows are written in a stable order, and the first
       // failure stops the remaining writes (best-effort, logged below).
-      await forEachSequential(next, async ([id, nextElem]) => {
-        if (prev.has(id)) {
-          const prevElem = prev.get(id)!;
-          if (prevElem.name !== nextElem.name) {
-            await activityService.record(db, {
-              projectId,
-              userId,
-              eventType: 'element_renamed',
-              entityId: id,
-              entityName: nextElem.name || null,
-              metadata: { oldName: prevElem.name, newName: nextElem.name },
-            });
-          }
-        } else {
-          await activityService.record(db, {
-            projectId,
-            userId,
-            eventType: 'element_created',
-            entityId: id,
-            entityName: nextElem.name || null,
-            metadata: { elementType: nextElem.type },
-          });
-        }
-      });
-      await forEachSequential(prev, async ([id, prevElem]) => {
-        if (!next.has(id)) {
-          await activityService.record(db, {
-            projectId,
-            userId,
-            eventType: 'element_deleted',
-            entityId: id,
-            entityName: prevElem.name || null,
-            metadata: { elementType: prevElem.type },
-          });
-        }
+      await forEachSequential(elementActivityBetween(prev, next), async (event) => {
+        await activityService.record(db, { projectId, userId, ...event });
       });
     } catch (err) {
       yjsLog.error('Failed to emit element diff activity events', err, { projectId, userId });

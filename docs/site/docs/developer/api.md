@@ -102,13 +102,13 @@ General API endpoints are not rate limited by the server. A fixed set of abuse-s
 
 Endpoints that cost the instance money or land in other people's inboxes are limited per account instead:
 
-| Endpoint                                                   | Limit per account |
-| ---------------------------------------------------------- | ----------------- |
-| `POST /api/v1/ai/image/generate`, `/generate-stream`       | 60 per hour       |
-| `POST /api/v1/ai/text/optimize-image-prompt`               | 120 per hour      |
-| `POST /api/v1/ai/lint`                                     | 120 per hour      |
-| `POST …/docs/:docId/auto-review/review`                    | 60 per hour       |
-| `POST /api/v1/collaboration/:username/:slug/collaborators` | 30 per hour       |
+| Endpoint                                                                            | Limit per account |
+| ----------------------------------------------------------------------------------- | ----------------- |
+| `POST /api/v1/ai/image/generate`, `/generate-stream`, MCP `apply_image` generations | 60 per hour       |
+| `POST /api/v1/ai/text/optimize-image-prompt`                                        | 120 per hour      |
+| `POST /api/v1/ai/lint`                                                              | 120 per hour      |
+| `POST …/docs/:docId/auto-review/review`                                             | 60 per hour       |
+| `POST /api/v1/collaboration/:username/:slug/collaborators`                          | 30 per hour       |
 
 Password-reset and passkey-recovery emails are also sent at most once a minute per account, whoever asks; a request inside that minute answers as usual but sends nothing and keeps the earlier link valid.
 

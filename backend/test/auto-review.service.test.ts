@@ -216,6 +216,7 @@ describe('AutoReviewService', () => {
       );
 
       expect(result.suggestions).toHaveLength(1);
+      expect(result.suggestions[0].severity).toBe('error');
       expect(result.clearedMarks).toBe(0);
 
       const marks = readLintMarks(fragment);

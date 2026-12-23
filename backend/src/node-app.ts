@@ -24,7 +24,7 @@ import {
 import { setupBetterSqliteDatabase } from './db/better-sqlite';
 
 // Import common route registration (no WebSocket/Yjs routes - Node doesn't support those easily)
-import { registerCommonRoutes } from './config/routes';
+import { API_ENDPOINTS, registerCommonRoutes } from './config/routes';
 import { isCrossOriginPath, registerOpenOriginRoutes } from './middleware/open-origin';
 
 registerCanvasRenderAssets(fileCanvasRenderAssets);
@@ -89,19 +89,7 @@ app.get('/api', (c) => {
   return c.json({
     message: 'Inkweld API - Hono version (Node.js)',
     version: config.version,
-    endpoints: {
-      auth: '/api/auth',
-      csrf: '/csrf',
-      users: '/api/v1/users',
-      projects: '/api/v1/projects',
-      documents: '/api/v1/projects/:username/:slug/docs',
-      elements: '/api/v1/projects/:username/:slug/elements',
-      epub: '/api/v1/projects/:username/:slug/epub',
-      images: '/api/images',
-      snapshots: '/api/snapshots',
-      health: '/health',
-      config: '/api/config',
-    },
+    endpoints: API_ENDPOINTS,
   });
 });
 

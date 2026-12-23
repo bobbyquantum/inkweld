@@ -133,7 +133,7 @@ Image generation is also gated by the [AI Kill Switch](./ai-kill-switch), which 
 
 ## Image audits
 
-**Admin → Image Audits** (hidden while the AI kill switch is on) lists every image generation in the app that completed or was moderated, newest first. Images an MCP client generates with `apply_image` are not recorded. Each record keeps:
+**Admin → Image Audits** (hidden while the AI kill switch is on) lists every image generation that completed or was moderated, newest first, including images an MCP client generates with `apply_image`. Each record keeps:
 
 - the date and the user who made the request,
 - the profile used and the prompt text,

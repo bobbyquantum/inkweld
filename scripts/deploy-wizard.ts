@@ -131,22 +131,8 @@ async function gatherDockerConfig(): Promise<Record<string, string>> {
     );
   }
 
-  // Database type
-  console.log('');
-  console.log('Database options:');
-  console.log('  1. SQLite (simpler, single file)');
-  console.log('  2. PostgreSQL (production-ready, requires separate DB)');
-  const dbChoice = await promptSelection('Select database type (1-2):', [
-    '1',
-    '2',
-  ]);
-  config.DB_TYPE = dbChoice === '1' ? 'sqlite' : 'postgres';
-
-  if (config.DB_TYPE === 'postgres') {
-    config.DATABASE_URL = await promptRequired(
-      'Enter PostgreSQL connection URL',
-    );
-  }
+  // SQLite is the only database the server runs on outside Cloudflare.
+  config.DB_TYPE = 'sqlite';
 
   // Client URL / Domain
   config.CLIENT_URL = await promptWithDefault(
@@ -197,10 +183,6 @@ async function generateEnvFile(config: Record<string, string>): Promise<void> {
     '# Database Configuration',
     `DB_TYPE=${config.DB_TYPE}`,
   ];
-
-  if (config.DATABASE_URL) {
-    envContent.push(`DATABASE_URL=${config.DATABASE_URL}`);
-  }
 
   envContent.push(
     '',
