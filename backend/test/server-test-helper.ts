@@ -101,19 +101,19 @@ export async function startTestServer(): Promise<{ port: number; baseUrl: string
   // This makes registration + login flow work for integration tests
   process.env.USER_APPROVAL_REQUIRED ??= 'false';
 
-  // Try to find an available port
-  testPort = 18333 + Math.floor(Math.random() * 1000);
-
   // Create app instance if not exists
   app ??= await createBunApp();
 
   testServer = serve({
     hostname: TEST_HOST,
-    port: testPort,
+    // The system picks a free port: test files run in parallel, and a random
+    // one could already belong to another file's server.
+    port: 0,
     fetch: app.fetch,
     // Required for the Yjs WebSocket route to upgrade connections in tests
     websocket,
   });
+  testPort = testServer.port ?? 0;
 
   await waitForServer(baseUrl());
 
