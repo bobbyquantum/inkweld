@@ -31,6 +31,10 @@
   <a href="https://sonarcloud.io/summary/new_code?id=bobbyquantum_inkweld"><img src="https://sonarcloud.io/api/project_badges/measure?project=bobbyquantum_inkweld&metric=sqale_rating" alt="Maintainability Rating"></a>
 </p>
 
+<p align="center">
+  <a href="assets/promo.mp4">Watch the 8-second promo video</a>
+</p>
+
 ---
 
 ## Quick Start
