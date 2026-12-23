@@ -1,12 +1,17 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { requireAdmin } from '../middleware/auth';
-import { configService, ConfigValidationError } from '../services/config.service';
+import {
+  configService,
+  ConfigValidationError,
+  type ConfigValue,
+  type ConfigValues,
+} from '../services/config.service';
 import { oidcAuthService, isOidcConfigKey } from '../services/oidc-auth.service';
 import { imageGenerationService } from '../services/image-generation.service';
 import { clearInkweldAppClientCache } from '../services/inkweld-app-client.service';
 import type { AppContext } from '../types/context';
 import { ErrorResponseSchema, errorResponses } from '../schemas/common.schemas';
-import { CONFIG_KEYS, CONFIG_CATEGORIES } from '../db/schema/config';
+import { CONFIG_KEYS, CONFIG_CATEGORIES, type ConfigKey } from '../db/schema/config';
 
 // Schema for config value response
 const ConfigValueSchema = z.object({
@@ -37,6 +42,20 @@ export const adminConfigRoutes = new OpenAPIHono<AppContext>();
 
 // Apply admin middleware to all routes
 adminConfigRoutes.use('*', requireAdmin);
+
+/**
+ * Hide a secret's value, wherever it comes from. `encrypted` on the value only
+ * says how a database row is stored, so a secret set by an environment
+ * variable has it false.
+ */
+function maskSecret(config: ConfigValue): ConfigValue {
+  const isSecret = config.encrypted || CONFIG_KEYS[config.key as ConfigKey]?.encrypted;
+  return isSecret && config.value ? { ...config, value: '********' } : config;
+}
+
+function maskSecrets(values: ConfigValues): ConfigValues {
+  return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, maskSecret(value)]));
+}
 
 // Get available config keys
 const listConfigKeysRoute = createRoute({
@@ -97,21 +116,7 @@ adminConfigRoutes.openapi(getAllConfigRoute, async (c) => {
   const db = c.get('db');
   const values = await configService.getAll(db);
 
-  // Mask encrypted values that come from database
-  const maskedValues = Object.fromEntries(
-    Object.entries(values).map(([key, value]) => {
-      if (value.encrypted && value.source === 'database' && value.value) {
-        return [key, { ...value, value: '********' }];
-      }
-      // Also mask env-sourced sensitive values
-      if (CONFIG_KEYS[key as keyof typeof CONFIG_KEYS]?.encrypted && value.value) {
-        return [key, { ...value, value: '********' }];
-      }
-      return [key, value];
-    })
-  );
-
-  return c.json(maskedValues, 200);
+  return c.json(maskSecrets(values), 200);
 });
 
 // Get config by category
@@ -145,17 +150,7 @@ adminConfigRoutes.openapi(getConfigByCategoryRoute, async (c) => {
   const { category } = c.req.valid('param');
   const values = await configService.getByCategory(db, category);
 
-  // Mask encrypted values
-  const maskedValues = Object.fromEntries(
-    Object.entries(values).map(([key, value]) => {
-      if (value.encrypted && value.value) {
-        return [key, { ...value, value: '********' }];
-      }
-      return [key, value];
-    })
-  );
-
-  return c.json(maskedValues, 200);
+  return c.json(maskSecrets(values), 200);
 });
 
 // Get a single config value
@@ -199,12 +194,7 @@ adminConfigRoutes.openapi(getConfigRoute, async (c) => {
 
   const value = await configService.get(db, key as keyof typeof CONFIG_KEYS);
 
-  // Mask encrypted values
-  if (value.encrypted && value.value) {
-    return c.json({ ...value, value: '********' }, 200);
-  }
-
-  return c.json(value, 200);
+  return c.json(maskSecret(value), 200);
 });
 
 // Set a config value
@@ -292,11 +282,7 @@ adminConfigRoutes.openapi(setConfigRoute, async (c) => {
 
   // Return the updated value (masked if encrypted)
   const updated = await configService.get(db, configKey);
-  if (updated.encrypted && updated.value) {
-    return c.json({ ...updated, value: '********' }, 200);
-  }
-
-  return c.json(updated, 200);
+  return c.json(maskSecret(updated), 200);
 });
 
 // Delete a config value (revert to env/default)
@@ -353,5 +339,5 @@ adminConfigRoutes.openapi(deleteConfigRoute, async (c) => {
 
   // Return the reverted value
   const reverted = await configService.get(db, configKey);
-  return c.json(reverted, 200);
+  return c.json(maskSecret(reverted), 200);
 });

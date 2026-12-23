@@ -30,6 +30,7 @@ const sidebars: SidebarsConfig = {
       },
       items: [
         'organizing/project-structure',
+        'organizing/project-home-page',
         'organizing/documents',
         'organizing/scenes-corkboard-outline',
         'organizing/tags',

@@ -166,6 +166,7 @@ describe('ProjectExportService', () => {
     logger = mockDeep<LoggerService>();
     projectState = mockDeep<ProjectStateService>();
     projectState.trashedElementIds.mockReturnValue(new Set());
+    projectState.homePage.mockReturnValue(undefined);
     documentService = mockDeep<DocumentService>();
     worldbuildingService = mockDeep<WorldbuildingService>();
     localElements = mockDeep<LocalProjectElementsService>();
@@ -855,6 +856,27 @@ describe('ProjectExportService', () => {
       const relationships =
         await readJsonFromZip<Array<{ id: string }>>('relationships.json');
       expect(relationships.map(r => r.id)).toEqual(['rel-live']);
+    });
+
+    it("includes the project's own home page", async () => {
+      const homePage = {
+        blocks: [
+          {
+            id: 'a',
+            type: 'text' as const,
+            width: 'full' as const,
+            markdown: 'Hi',
+          },
+        ],
+      };
+      projectState.homePage.mockReturnValue(homePage);
+
+      await service.exportProject();
+
+      const project = await readJsonFromZip<{ homePage?: unknown }>(
+        'project.json'
+      );
+      expect(project.homePage).toEqual(homePage);
     });
 
     it('leaves out relationships and tags of elements in the Trash', async () => {

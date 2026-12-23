@@ -233,6 +233,7 @@ export class ProjectExportService {
           hasCover: mediaManifest.some(m => m.mediaId.startsWith('cover')),
           pinnedElementIds: this.projectState.pinnedElementIds(),
           coverSource: this.projectState.coverSource(),
+          homePage: this.projectState.homePage(),
         },
         elements: elements.map(e => this.elementToArchive(e)),
         documents,

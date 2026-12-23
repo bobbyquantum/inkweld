@@ -1,0 +1,119 @@
+.home-rich-text {
+  display: block;
+  max-width: 80ch; // Keeps lines readable in a full-width block
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+
+  > :first-child {
+    margin-top: 0;
+  }
+
+  > :last-child {
+    margin-bottom: 0;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 1.25em 0 0.5em;
+    line-height: 1.25;
+  }
+
+  h1 {
+    font-size: 1.6rem;
+  }
+
+  h2 {
+    font-size: 1.35rem;
+  }
+
+  h3 {
+    font-size: 1.15rem;
+  }
+
+  h4,
+  h5,
+  h6 {
+    font-size: 1rem;
+  }
+
+  p,
+  ul,
+  ol,
+  pre,
+  table,
+  blockquote {
+    margin: 0 0 0.75em;
+  }
+
+  ul,
+  ol {
+    padding-left: 1.5em;
+  }
+
+  a {
+    color: var(--sys-primary);
+  }
+
+  blockquote {
+    margin-inline: 0;
+    padding-left: 1em;
+    border-left: 3px solid var(--sys-outline-variant);
+    color: var(--sys-on-surface-variant);
+  }
+
+  code {
+    padding: 0.1em 0.3em;
+    border-radius: 4px;
+    background-color: var(--sys-surface-container-high);
+    font-size: 0.9em;
+  }
+
+  pre {
+    padding: 12px;
+    border-radius: 4px;
+    background-color: var(--sys-surface-container-high);
+    overflow-x: auto;
+
+    code {
+      padding: 0;
+      background: none;
+    }
+  }
+
+  hr {
+    margin: 1.25em 0;
+    border: 0;
+    border-top: 1px solid var(--sys-outline-variant);
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  table {
+    display: block;
+    border-collapse: collapse;
+    overflow-x: auto;
+  }
+
+  th,
+  td {
+    padding: 6px 10px;
+    border: 1px solid var(--sys-outline-variant);
+    text-align: left;
+  }
+
+  // Alignment of paragraphs and headings in a document
+  .ink-doc-align-center {
+    text-align: center;
+  }
+
+  .ink-doc-align-right {
+    text-align: right;
+  }
+}

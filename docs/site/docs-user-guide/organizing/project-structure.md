@@ -37,6 +37,8 @@ The first tab (with a home icon) takes you to the **Project Home** page, which d
 - **Pinned** — Elements the owner has [pinned](#pinning) (only shown when something is pinned)
 - **Recent Elements** — Elements you've opened recently for quick access
 
+That is what a new project shows. You can replace it with a page of your own: see [Customize the Home Page](./project-home-page).
+
 Exporting, importing and publishing live elsewhere: see [Bottom Navigation](#bottom-navigation) for **Publishing** and **Project Settings**.
 
 ### Document Tabs
@@ -123,7 +125,7 @@ Pin the elements you go back to all the time, such as an outline, a style sheet 
 - **To pin**, right-click an element in the project tree (or its tab) and choose **Pin**.
 - **To unpin**, do the same and choose **Unpin**.
 
-Pinned elements appear in a **Pinned** section above the project tree and in a **Pinned** column on the Home tab, in the order they were pinned. Click one to open it.
+Pinned elements appear in a **Pinned** section above the project tree and in a **Pinned** column on the Home tab (unless it was [customized](./project-home-page) to leave them out), in the order they were pinned. Click one to open it.
 
 Pins belong to the project, not to you: every collaborator sees the same list, and it is kept when you reload or come back later. Only the project owner can pin and unpin. Neither section is shown while nothing is pinned.
 

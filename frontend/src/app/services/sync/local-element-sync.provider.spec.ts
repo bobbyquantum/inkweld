@@ -729,6 +729,33 @@ describe('LocalElementSyncProvider', () => {
       expect(saved && 'coverSource' in saved).toBe(true);
     });
 
+    it('keeps the home page unless it is replaced or cleared', async () => {
+      await provider.connect(config);
+      const homePage = {
+        blocks: [
+          {
+            id: 'a',
+            type: 'text' as const,
+            width: 'full' as const,
+            markdown: 'Hi',
+          },
+        ],
+      };
+
+      provider.updateProjectMeta({ homePage });
+      provider.updateProjectMeta({ description: 'Still there' });
+      expect(provider.getProjectMeta()?.homePage).toEqual(homePage);
+      expect(
+        mockOfflineElementsService.saveProjectMeta.mock.lastCall?.[2]
+      ).not.toHaveProperty('homePage');
+
+      provider.updateProjectMeta({ homePage: undefined });
+      expect(provider.getProjectMeta()?.homePage).toBeUndefined();
+      const saved =
+        mockOfflineElementsService.saveProjectMeta.mock.lastCall?.[2];
+      expect(saved && 'homePage' in saved).toBe(true);
+    });
+
     it('should merge and save project metadata updates', async () => {
       mockOfflineElementsService._projectMetaSubject.next(mockProjectMeta);
       mockOfflineElementsService.projectMeta.mockReturnValue(mockProjectMeta);

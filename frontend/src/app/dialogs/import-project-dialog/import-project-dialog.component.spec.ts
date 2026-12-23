@@ -534,7 +534,7 @@ describe('ImportProjectDialogComponent', () => {
       const invalidDate = 'not a date';
       const result = component.formatDate(invalidDate);
 
-      expect(typeof result).toBe('string');
+      expect(result).toBe(invalidDate);
     });
   });
 

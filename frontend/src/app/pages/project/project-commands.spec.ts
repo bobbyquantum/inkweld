@@ -53,6 +53,7 @@ describe('buildProjectCommands', () => {
       toggleZenMode: vi.fn(),
       toggleSidebar: vi.fn(),
       goHome: vi.fn(),
+      customizeHome: vi.fn(),
       showMedia: vi.fn(),
       showPublishing: vi.fn(),
       showActivity: vi.fn(),
@@ -201,6 +202,16 @@ describe('buildProjectCommands', () => {
       expect(visible('project.settings')).toBe(false);
       expect(visible('project.openSnapshots')).toBe(false);
       expect(visible('project.media')).toBe(true);
+      expect(visible('project.customizeHome')).toBe(false);
+    });
+
+    it('offer customizing the home page to people who can edit', () => {
+      expect(visible('project.customizeHome')).toBe(true);
+      run('project.customizeHome');
+      expect(host.customizeHome).toHaveBeenCalled();
+
+      host.canWrite.mockReturnValue(false);
+      expect(enabled('project.customizeHome')).toBe(false);
     });
 
     it('hide activity when the project has none', () => {

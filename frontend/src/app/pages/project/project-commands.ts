@@ -27,6 +27,8 @@ export interface ProjectCommandHost {
   toggleZenMode(): void;
   toggleSidebar(): void;
   goHome(): void;
+  /** Go to the project home and start editing it. */
+  customizeHome(): void;
   showMedia(): void;
   showPublishing(): void;
   showActivity(): void;
@@ -186,6 +188,16 @@ export function buildProjectCommands(host: ProjectCommandHost): AppCommand[] {
       icon: 'dashboard',
       category: 'navigation',
       run: () => host.goHome(),
+    },
+    {
+      id: 'project.customizeHome',
+      labelKey: 'app.commands.customizeHome',
+      keywordsKey: 'app.commands.keywords.customizeHome',
+      icon: 'dashboard_customize',
+      category: 'navigation',
+      visible: () => !host.isPublicView() && !host.isPopout(),
+      enabled: () => host.canWrite(),
+      run: () => host.customizeHome(),
     },
     {
       id: 'project.media',

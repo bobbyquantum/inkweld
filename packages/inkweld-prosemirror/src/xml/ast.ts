@@ -15,6 +15,16 @@
  * to the Yjs parser to avoid silently dropping marks.
  */
 import { decodeXmlEntities, skipTopLevelWhitespace } from './entities';
+import {
+  assertClosingTag,
+  isBlankLineBreak,
+  matchClosingTag,
+  matchOpeningTag,
+  parseAttributes,
+  skipComment,
+  skipXmlDeclaration,
+  textEnd,
+} from './scan';
 import { NODE_TAG_ALIASES, TAG_TO_MARK } from './tags';
 
 /** Mark map: `{ markName: markAttrs }`. */
@@ -44,13 +54,12 @@ export type AstNode = AstText | AstElement;
 export function parseXmlToAst(xmlString: string): AstNode[] {
   if (!xmlString.trim()) return [];
   const out: AstNode[] = [];
-  let pos = 0;
+  let pos = skipXmlDeclaration(xmlString);
   while (pos < xmlString.length) {
     pos = skipTopLevelWhitespace(xmlString, pos);
     if (pos >= xmlString.length) break;
     const result = parseAstNode(xmlString, pos, {});
-    if (!result || result.pos <= pos) break;
-    out.push(...result.nodes);
+    for (const node of result.nodes) out.push(node);
     pos = result.pos;
   }
   return out;
@@ -61,43 +70,37 @@ interface ParseResult {
   pos: number;
 }
 
-function parseAstNode(xml: string, pos: number, marks: MarkMap): ParseResult | null {
-  if (pos >= xml.length) return null;
-  if (xml[pos] === '<') {
-    if (xml.startsWith('<!--', pos)) {
-      const end = xml.indexOf('-->', pos + 4);
-      if (end === -1) return null;
-      return { nodes: [], pos: end + 3 };
-    }
-    if (xml[pos + 1] === '/') return null;
-    return parseAstElement(xml, pos, marks);
-  }
-  return parseAstText(xml, pos, marks);
+/** Parse the node at `pos`. Always moves past it, so no input is dropped. */
+function parseAstNode(xml: string, pos: number, marks: MarkMap): ParseResult {
+  if (xml.startsWith('<!--', pos)) return { nodes: [], pos: skipComment(xml, pos) };
+
+  // parseChildren handles the closing tags of open elements.
+  const closing = matchClosingTag(xml, pos);
+  if (closing) throw new Error(`Unexpected closing tag </${closing.name}> at offset ${pos}`);
+
+  return parseAstElement(xml, pos, marks) ?? parseAstText(xml, pos, textEnd(xml, pos), marks);
 }
 
-function parseAstText(xml: string, pos: number, marks: MarkMap): ParseResult {
-  let end = xml.indexOf('<', pos);
-  if (end === -1) end = xml.length;
-  const raw = xml.substring(pos, end);
-  const text = decodeXmlEntities(raw);
-  if (!text.trim() && /\n/.test(text)) {
-    return { nodes: [], pos: end };
-  }
+function parseAstText(xml: string, pos: number, end: number, marks: MarkMap): ParseResult {
+  const text = decodeXmlEntities(xml.slice(pos, end));
+  if (isBlankLineBreak(text)) return { nodes: [], pos: end };
   const node: AstText = { type: 'text', text };
   if (Object.keys(marks).length > 0) node.marks = { ...marks };
   return { nodes: [node], pos: end };
 }
 
-function parseAstElement(xml: string, pos: number, marks: MarkMap): ParseResult {
-  const tagMatch = /^<([a-zA-Z_][a-zA-Z0-9_-]*)/.exec(xml.substring(pos));
-  if (!tagMatch) return parseAstText(xml, pos, marks);
+/** Parse the element at `pos`, or return null when no opening tag starts there. */
+function parseAstElement(xml: string, pos: number, marks: MarkMap): ParseResult | null {
+  const tag = matchOpeningTag(xml, pos);
+  if (!tag) return null;
 
-  const rawTagName = tagMatch[1];
+  const rawTagName = tag.name;
   const lowerTagName = rawTagName.toLowerCase();
-  let cursor = pos + tagMatch[0].length;
 
-  const { attrs: rawAttrs, cursor: afterAttrs } = parseAttrs(xml, cursor);
-  cursor = afterAttrs;
+  const { attrs: rawAttrs, cursor: afterAttrs, closed } = parseAttributes(xml, tag.end);
+  // Not a tag after all ("x <y and more"): keep what was read as text.
+  if (!closed) return parseAstText(xml, pos, afterAttrs, marks);
+  let cursor = afterAttrs;
 
   // Generic mark <span data-mark="...">
   if (lowerTagName === 'span' && typeof rawAttrs['data-mark'] === 'string') {
@@ -187,50 +190,21 @@ function parseChildren(
   marks: MarkMap
 ): { children: AstNode[]; cursor: number } {
   const children: AstNode[] = [];
-  const closingTag = `</${rawTagName.toLowerCase()}>`;
   let cursor = start;
 
   while (cursor < xml.length) {
-    if (xml.substring(cursor).toLowerCase().startsWith(closingTag)) {
-      cursor += closingTag.length;
+    const closing = matchClosingTag(xml, cursor);
+    if (closing) {
+      assertClosingTag(closing.name, rawTagName, cursor);
+      cursor = closing.end;
       break;
     }
     const result = parseAstNode(xml, cursor, marks);
-    if (!result) {
-      // See `parser.ts` — refuse to silently consume a closing tag that
-      // belongs to an ancestor; otherwise malformed XML is normalised
-      // into a different AST.
-      const closeMatch = /^<\/([a-zA-Z_][a-zA-Z0-9_-]*)>/.exec(xml.substring(cursor));
-      if (closeMatch) {
-        throw new Error(
-          `Mismatched closing tag </${closeMatch[1]}> while inside <${rawTagName}> at offset ${cursor}`
-        );
-      }
-      break;
-    }
     for (const n of result.nodes) children.push(n);
-    if (result.pos <= cursor) break;
     cursor = result.pos;
   }
 
   return { children, cursor };
-}
-
-function parseAttrs(xml: string, start: number): { attrs: Record<string, string>; cursor: number } {
-  const attrs: Record<string, string> = {};
-  let cursor = start;
-  while (cursor < xml.length) {
-    while (cursor < xml.length && /\s/.test(xml[cursor])) cursor++;
-    if (xml[cursor] === '>' || (xml[cursor] === '/' && xml[cursor + 1] === '>')) break;
-    const m = /^([a-zA-Z_:][a-zA-Z0-9_:.-]*)=(?:"([^"]*)"|'([^']*)')/.exec(xml.substring(cursor));
-    if (m) {
-      attrs[m[1]] = decodeXmlEntities(m[2] ?? m[3] ?? '');
-      cursor += m[0].length;
-    } else {
-      cursor++;
-    }
-  }
-  return { attrs, cursor };
 }
 
 /**

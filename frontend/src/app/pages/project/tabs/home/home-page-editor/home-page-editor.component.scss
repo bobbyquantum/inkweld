@@ -1,0 +1,188 @@
+// The bar, the blocks and the footer are laid out by the Home tab itself, so
+// the bar stays in reach over the preview too, which is outside this component.
+:host {
+  display: contents;
+}
+
+.editor-bar {
+  flex-shrink: 0;
+  // Sticks to the top edge, over the Home tab's own padding.
+  position: sticky;
+  top: -24px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 16px;
+  border: 1px solid var(--sys-outline-variant);
+  border-radius: 8px;
+  background-color: var(--sys-surface);
+  color: var(--sys-on-surface);
+
+  @media (max-width: 759px) {
+    top: -12px;
+    padding: 12px;
+  }
+}
+
+.editor-intro {
+  flex: 1 1 280px;
+
+  h2 {
+    margin: 0;
+    font-size: 1.125rem;
+  }
+
+  p {
+    margin: 4px 0 0;
+    color: var(--sys-on-surface-variant);
+    font-size: 0.875rem;
+  }
+
+  @media (max-width: 759px) {
+    flex-basis: 100%;
+
+    p {
+      display: none;
+    }
+  }
+}
+
+.editor-actions {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+
+  @media (max-width: 759px) {
+    flex: 1 1 100%;
+  }
+}
+
+.spacer {
+  flex: 1;
+}
+
+.block-list {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.block-card {
+  padding: 8px 16px 16px;
+  border-radius: 8px;
+  background-color: var(--sys-surface);
+  color: var(--sys-on-surface);
+
+  &:focus-visible {
+    outline: 2px solid var(--sys-primary);
+  }
+
+  &.cdk-drag-preview {
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  }
+
+  &.cdk-drag-placeholder {
+    opacity: 0.4;
+  }
+
+  @media (max-width: 759px) {
+    padding: 4px 12px 12px;
+  }
+}
+
+.block-header {
+  display: flex;
+  align-items: center;
+
+  h3 {
+    flex: 1;
+    min-width: 0;
+    margin: 0 8px;
+    font-size: 1rem;
+  }
+
+  mat-icon {
+    flex-shrink: 0;
+  }
+}
+
+.drag-handle {
+  margin-right: 8px;
+  color: var(--sys-on-surface-variant);
+  cursor: grab;
+}
+
+.type-icon {
+  color: var(--sys-primary);
+}
+
+.block-fields {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.field {
+  width: 100%;
+}
+
+.image-preview {
+  max-width: 240px;
+}
+
+.chosen-list {
+  align-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--sys-outline-variant);
+  }
+}
+
+.chooser {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.chosen {
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  &.missing {
+    color: var(--sys-on-surface-variant);
+    font-style: italic;
+  }
+}
+
+.no-blocks {
+  margin: 0;
+  padding: 24px;
+  color: var(--sys-on-surface-variant);
+  text-align: center;
+}
+
+.editor-footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.menu-hint {
+  display: block;
+  color: var(--sys-on-surface-variant);
+  font-size: 0.75rem;
+}

@@ -2034,6 +2034,35 @@ describe('ProjectStateService', () => {
       frameId: 'F1',
     };
 
+    it('mirrors the home page from projectMeta$ and writes changes', async () => {
+      const homePage = {
+        blocks: [
+          {
+            id: 'a',
+            type: 'text' as const,
+            width: 'full' as const,
+            markdown: 'Hi',
+          },
+        ],
+      };
+      await service.loadProject('testuser', 'test-project');
+      mockSyncProvider._projectMetaSubject.next({
+        name: 'Test Project',
+        description: '',
+        homePage,
+        updatedAt: new Date().toISOString(),
+      });
+      await new Promise<void>(resolve => queueMicrotask(() => resolve()));
+      expect(service.homePage()).toEqual(homePage);
+
+      service.setHomePage(undefined);
+      expect(service.homePage()).toBeUndefined();
+      // The key must be present so providers know to delete it.
+      const last = vi.mocked(mockSyncProvider.updateProjectMeta).mock
+        .lastCall?.[0];
+      expect(last && 'homePage' in last).toBe(true);
+    });
+
     it('mirrors coverSource from projectMeta$', async () => {
       await service.loadProject('testuser', 'test-project');
       mockSyncProvider._projectMetaSubject.next({

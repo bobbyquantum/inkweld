@@ -1,4 +1,3 @@
-import { signal } from '@angular/core';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
@@ -32,8 +31,7 @@ describe('MediaSelectorDialogComponent', () => {
   let dialogRef: MockedObject<MatDialogRef<MediaSelectorDialogComponent>>;
   let localStorageService: MockedObject<LocalStorageService>;
   let mediaSyncService: MockedObject<MediaSyncService>;
-
-  const serverMode = signal(true);
+  let isServerMode: ReturnType<typeof vi.fn<() => boolean>>;
 
   const mockMediaItems: MediaInfo[] = [
     {
@@ -67,6 +65,7 @@ describe('MediaSelectorDialogComponent', () => {
   };
 
   beforeEach(async () => {
+    isServerMode = vi.fn(() => true);
     dialogRef = {
       close: vi.fn(),
     } as unknown as MockedObject<MatDialogRef<MediaSelectorDialogComponent>>;
@@ -105,7 +104,7 @@ describe('MediaSelectorDialogComponent', () => {
         { provide: MediaSyncService, useValue: mediaSyncService },
         {
           provide: StorageContextService,
-          useValue: { isServerMode: serverMode },
+          useValue: { isServerMode },
         },
       ],
     }).compileComponents();
@@ -120,6 +119,16 @@ describe('MediaSelectorDialogComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('does not ask a server for media in a profile without one', async () => {
+    isServerMode.mockReturnValue(false);
+    fixture.detectChanges();
+    await flushPromises();
+    await flushPromises();
+
+    expect(component.mediaItems()).toHaveLength(2);
+    expect(mediaSyncService.checkSyncStatus).not.toHaveBeenCalled();
   });
 
   it('should use custom title from data', () => {
@@ -142,7 +151,7 @@ describe('MediaSelectorDialogComponent', () => {
         { provide: MediaSyncService, useValue: mediaSyncService },
         {
           provide: StorageContextService,
-          useValue: { isServerMode: serverMode },
+          useValue: { isServerMode },
         },
       ],
     }).compileComponents();
@@ -189,7 +198,7 @@ describe('MediaSelectorDialogComponent', () => {
         { provide: MediaSyncService, useValue: mediaSyncService },
         {
           provide: StorageContextService,
-          useValue: { isServerMode: serverMode },
+          useValue: { isServerMode },
         },
       ],
     }).compileComponents();
@@ -343,7 +352,7 @@ describe('MediaSelectorDialogComponent', () => {
           { provide: MediaSyncService, useValue: mediaSyncService },
           {
             provide: StorageContextService,
-            useValue: { isServerMode: serverMode },
+            useValue: { isServerMode },
           },
         ],
       }).compileComponents();
@@ -566,17 +575,6 @@ describe('MediaSelectorDialogComponent', () => {
       // Flag should be cleared even on failure
       expect(component.isDownloading(item)).toBe(false);
     });
-  });
-
-  it('asks no server for media in a profile that has none', async () => {
-    mediaSyncService.checkSyncStatus.mockClear();
-    serverMode.set(false);
-    component.ngOnInit();
-    await flushPromises();
-    serverMode.set(true);
-
-    expect(component.mediaItems().length).toBeGreaterThan(0);
-    expect(mediaSyncService.checkSyncStatus).not.toHaveBeenCalled();
   });
 
   describe('checkServerMedia with server-only items', () => {

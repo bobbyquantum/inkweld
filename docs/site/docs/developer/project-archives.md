@@ -103,8 +103,12 @@ interface ArchiveProject {
   slug: string;
   /** Whether project has a cover image */
   hasCover?: boolean;
+  /** The project's own home page; absent when it uses the default one */
+  homePage?: HomePage;
 }
 ```
+
+`homePage` is `{ blocks: HomeBlock[] }`, defined in `frontend/src/app/models/home-page.ts`. Its blocks refer to elements by ID and to images as `media://<filename>`. Import keeps the blocks it understands and drops the rest.
 
 ### elements.json
 

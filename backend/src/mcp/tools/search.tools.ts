@@ -1610,12 +1610,14 @@ registerTool({
       metadataMap.forEach((value, key) => {
         metadata[key] = convertYjsValue(value);
       });
-      // Stored as a JSON string by the frontend
-      if (typeof metadata.pinnedElementIds === 'string') {
+      // Stored as JSON strings by the frontend
+      for (const key of ['pinnedElementIds', 'homePage']) {
+        const stored = metadata[key];
+        if (typeof stored !== 'string') continue;
         try {
-          metadata.pinnedElementIds = JSON.parse(metadata.pinnedElementIds) as unknown;
+          metadata[key] = JSON.parse(stored) as unknown;
         } catch {
-          delete metadata.pinnedElementIds;
+          delete metadata[key];
         }
       }
     } catch (err) {

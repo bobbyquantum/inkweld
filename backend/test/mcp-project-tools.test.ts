@@ -252,6 +252,7 @@ describe('MCP tools reading the elements doc', () => {
       meta.set('name', 'Novel');
       meta.set('coverMediaId', 'cover-1');
       meta.set('pinnedElementIds', '["el-1","el-2"]');
+      meta.set('homePage', '{"blocks":[{"id":"a","type":"recent","width":"full"}]}');
     });
     const json = await rpc(grants, 'tools/call', {
       name: 'get_project_metadata',
@@ -262,6 +263,7 @@ describe('MCP tools reading the elements doc', () => {
     expect(data.name).toBe('Novel');
     expect(data.coverMediaId).toBe('cover-1');
     expect(data.pinnedElementIds).toEqual(['el-1', 'el-2']);
+    expect(data.homePage).toEqual({ blocks: [{ id: 'a', type: 'recent', width: 'full' }] });
   });
 
   it('get_project_metadata drops an unparseable pinnedElementIds value', async () => {

@@ -37,6 +37,16 @@
 
 import type * as YModule from 'yjs';
 import { decodeXmlEntities, skipTopLevelWhitespace } from './entities';
+import {
+  assertClosingTag,
+  isBlankLineBreak,
+  matchClosingTag,
+  matchOpeningTag,
+  parseAttributes,
+  skipComment,
+  skipXmlDeclaration,
+  textEnd,
+} from './scan';
 import { NODE_TAG_ALIASES, TAG_TO_MARK } from './tags';
 
 /**
@@ -79,20 +89,21 @@ interface ParseResult {
  * @param Y - Reference to the `yjs` module the caller is using.
  * @param xmlString - XML source. Empty / whitespace input returns `[]`.
  * @returns Top-level nodes in document order.
+ * @throws When the tags don't nest (a closing tag without its opening tag) or
+ *   a comment is never closed. A `<` that doesn't start a tag is text.
  */
 export function parseXmlToYjsNodes(Y: typeof YModule, xmlString: string): YxmlNode[] {
   if (!xmlString.trim()) return [];
 
   const intermediates: IntermediateChild[] = [];
-  let pos = 0;
+  let pos = skipXmlDeclaration(xmlString);
 
   while (pos < xmlString.length) {
     pos = skipTopLevelWhitespace(xmlString, pos);
     if (pos >= xmlString.length) break;
 
     const result = parseNode(Y, xmlString, pos, {});
-    if (!result || result.pos <= pos) break;
-    intermediates.push(...result.children);
+    for (const child of result.children) intermediates.push(child);
     pos = result.pos;
   }
 
@@ -155,43 +166,24 @@ function materialize(Y: typeof YModule, intermediates: IntermediateChild[]): Yxm
   return out;
 }
 
-function parseNode(
-  Y: typeof YModule,
-  xml: string,
-  pos: number,
-  marks: MarkMap
-): ParseResult | null {
-  if (pos >= xml.length) return null;
+/** Parse the node at `pos`. Always moves past it, so no input is dropped. */
+function parseNode(Y: typeof YModule, xml: string, pos: number, marks: MarkMap): ParseResult {
+  if (xml.startsWith('<!--', pos)) return { children: [], pos: skipComment(xml, pos) };
 
-  if (xml[pos] === '<') {
-    if (xml.startsWith('<!--', pos)) {
-      const endComment = xml.indexOf('-->', pos + 4);
-      if (endComment === -1) return null;
-      return { children: [], pos: endComment + 3 };
-    }
-    if (xml[pos + 1] === '/') {
-      // Closing tag — signal parent to stop.
-      return null;
-    }
-    return parseElement(Y, xml, pos, marks);
-  }
+  // parseChildren handles the closing tags of open elements.
+  const closing = matchClosingTag(xml, pos);
+  if (closing) throw new Error(`Unexpected closing tag </${closing.name}> at offset ${pos}`);
 
-  return parseText(xml, pos, marks);
+  return parseElement(Y, xml, pos, marks) ?? parseText(xml, pos, textEnd(xml, pos), marks);
 }
 
-function parseText(xml: string, pos: number, marks: MarkMap): ParseResult {
-  let end = xml.indexOf('<', pos);
-  if (end === -1) end = xml.length;
-
-  const rawText = xml.substring(pos, end);
-  const text = decodeXmlEntities(rawText);
+function parseText(xml: string, pos: number, end: number, marks: MarkMap): ParseResult {
+  const text = decodeXmlEntities(xml.slice(pos, end));
 
   // Insignificant whitespace between block elements (newline-bearing,
   // empty-after-trim) gets dropped to avoid free-floating Y.XmlText at
   // the fragment level.
-  if (!text.trim() && /\n/.test(text)) {
-    return { children: [], pos: end };
-  }
+  if (isBlankLineBreak(text)) return { children: [], pos: end };
 
   const hasMarks = Object.keys(marks).length > 0;
   const run: TextRun = {
@@ -203,23 +195,27 @@ function parseText(xml: string, pos: number, marks: MarkMap): ParseResult {
   return { children: [run], pos: end };
 }
 
-function parseElement(Y: typeof YModule, xml: string, pos: number, marks: MarkMap): ParseResult {
-  const tagMatch = execAt(/<([a-zA-Z_][a-zA-Z0-9_-]*)/y, xml, pos);
-  if (!tagMatch) {
-    return parseText(xml, pos, marks);
-  }
+/** Parse the element at `pos`, or return null when no opening tag starts there. */
+function parseElement(
+  Y: typeof YModule,
+  xml: string,
+  pos: number,
+  marks: MarkMap
+): ParseResult | null {
+  const tag = matchOpeningTag(xml, pos);
+  if (!tag) return null;
 
   // Preserve the original case of the tag name. y-prosemirror uses the
   // ProseMirror schema's node type names verbatim (e.g. `elementRef`,
   // `codeBlock`, `listItem`). Lowercasing here would turn those into
   // invalid PM node types, so we lower-case only for the case-insensitive
   // table lookups (mark tags + node aliases).
-  const rawTagName = tagMatch[1];
+  const rawTagName = tag.name;
   const lowerTagName = rawTagName.toLowerCase();
-  let cursor = pos + tagMatch[0].length;
 
-  const { attrs, cursor: afterAttrs } = parseAttributes(xml, cursor);
-  cursor = afterAttrs;
+  const { attrs, cursor, closed } = parseAttributes(xml, tag.end);
+  // Not a tag after all ("x <y and more"): keep what was read as text.
+  if (!closed) return parseText(xml, pos, cursor, marks);
 
   // 1. Generic mark via `<span data-mark="...">`.
   if (lowerTagName === 'span' && typeof attrs['data-mark'] === 'string') {
@@ -234,67 +230,6 @@ function parseElement(Y: typeof YModule, xml: string, pos: number, marks: MarkMa
 
   // 3. Structural element — preserve original casing.
   return parseRegularElement(Y, xml, cursor, rawTagName, lowerTagName, attrs, marks);
-}
-
-interface ParsedAttrs {
-  attrs: Record<string, string>;
-  cursor: number;
-}
-
-const ATTR_NAME_START = /[a-zA-Z_:]/;
-const ATTR_NAME_CHAR = /[a-zA-Z0-9_:.-]/;
-
-/**
- * Scans attributes by hand rather than with a backtracking regex. On a
- * malformed attribute the cursor skips the whole name it just read, and a
- * missing closing quote is remembered, so no stretch of input is rescanned.
- */
-function parseAttributes(xml: string, start: number): ParsedAttrs {
-  const attrs: Record<string, string> = {};
-  let cursor = start;
-  // Once a quote char has no closing match after some position, it has none
-  // after any later position either.
-  const unclosedFrom: Record<string, number> = {};
-
-  while (cursor < xml.length) {
-    while (cursor < xml.length && /\s/.test(xml[cursor])) cursor++;
-
-    if (xml[cursor] === '>' || (xml[cursor] === '/' && xml[cursor + 1] === '>')) {
-      break;
-    }
-
-    cursor = readAttribute(xml, cursor, attrs, unclosedFrom);
-  }
-
-  return { attrs, cursor };
-}
-
-/** Reads one `name="value"` at `cursor` into `attrs`; returns where to resume. */
-function readAttribute(
-  xml: string,
-  cursor: number,
-  attrs: Record<string, string>,
-  unclosedFrom: Record<string, number>
-): number {
-  if (cursor >= xml.length || !ATTR_NAME_START.test(xml[cursor])) return cursor + 1;
-
-  const nameStart = cursor;
-  while (cursor < xml.length && ATTR_NAME_CHAR.test(xml[cursor])) cursor++;
-  const name = xml.slice(nameStart, cursor);
-
-  const quote = xml[cursor + 1];
-  if (xml[cursor] !== '=' || (quote !== '"' && quote !== "'")) return cursor;
-
-  const valueStart = cursor + 2;
-  const known = unclosedFrom[quote];
-  const valueEnd = known !== undefined && known <= valueStart ? -1 : xml.indexOf(quote, valueStart);
-  if (valueEnd === -1) {
-    unclosedFrom[quote] = Math.min(known ?? valueStart, valueStart);
-    return valueStart;
-  }
-
-  attrs[name] = decodeXmlEntities(xml.slice(valueStart, valueEnd));
-  return valueEnd + 1;
 }
 
 function parseKnownMarkTag(
@@ -409,34 +344,18 @@ function parseChildren(
   marks: MarkMap
 ): ParsedChildren {
   const children: IntermediateChild[] = [];
-  // Closing-tag match is case-insensitive (`<Paragraph>…</paragraph>`
-  // and `<elementRef …/>` both work).
-  const closingTag = `</${rawTagName.toLowerCase()}>`;
   let cursor = start;
 
   while (cursor < xml.length) {
-    if (xml.slice(cursor, cursor + closingTag.length).toLowerCase() === closingTag) {
-      cursor += closingTag.length;
+    const closing = matchClosingTag(xml, cursor);
+    if (closing) {
+      assertClosingTag(closing.name, rawTagName, cursor);
+      cursor = closing.end;
       break;
     }
 
     const childResult = parseNode(Y, xml, cursor, marks);
-    if (!childResult) {
-      // We hit a closing tag that doesn't belong to us (mismatched
-      // nesting). Refuse to silently consume it — that turns malformed
-      // XML into a different document tree, which could be surfaced to
-      // an LLM as if it were the user's authored content. Surface the
-      // failure so callers can fall back to a recovery strategy.
-      const closeMatch = execAt(/<\/([a-zA-Z_][a-zA-Z0-9_-]*)>/y, xml, cursor);
-      if (closeMatch) {
-        throw new Error(
-          `Mismatched closing tag </${closeMatch[1]}> while inside <${rawTagName}> at offset ${cursor}`
-        );
-      }
-      break;
-    }
     for (const child of childResult.children) children.push(child);
-    if (childResult.pos <= cursor) break;
     cursor = childResult.pos;
   }
 
@@ -465,13 +384,3 @@ export function parseAttrValue(value: string): unknown {
   }
   return value;
 }
-
-/**
- * Runs a sticky regex at `pos` without copying the rest of the input.
- * `xml.substring(pos)` on every node made parsing quadratic in input size.
- */
-function execAt(re: RegExp, input: string, pos: number): RegExpExecArray | null {
-  re.lastIndex = pos;
-  return re.exec(input);
-}
-

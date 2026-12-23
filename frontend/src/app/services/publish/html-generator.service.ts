@@ -274,7 +274,9 @@ export class HtmlGeneratorService {
       this.resetRenderState();
       this.typography = typographyLanguageFor(plan);
 
-      // Load cover if enabled
+      // Load cover if enabled. The service is shared by every project, so an
+      // earlier export's cover must not carry over.
+      this.coverImageData = null;
       if (plan.options.includeCover) {
         await this.loadCoverImage();
       }

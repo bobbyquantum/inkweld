@@ -1,90 +1,159 @@
 <div class="home-tab-content" data-testid="home-tab-content">
-  <!-- Cover, title and description are one card with one click target: the
-       cover used to float outside the details card, which cost a whole cover's
-       height before the lists below could start. -->
-  <div
-    class="project-header"
-    data-testid="project-cover-edit"
-    [class.clickable]="projectState.canWrite()"
-    (click)="projectState.canWrite() && projectState.showEditProjectDialog()"
-    (keydown.enter)="
-      projectState.canWrite() && projectState.showEditProjectDialog()
-    "
-    [attr.tabindex]="projectState.canWrite() ? 0 : null"
-    [attr.role]="projectState.canWrite() ? 'button' : null"
-    [attr.aria-label]="
-      projectState.canWrite()
-        ? ('project.homeTab.editDetails' | transloco)
-        : null
-    ">
-    <div class="project-header-cover">
-      <app-project-cover
-        [project]="projectState.project()!"
-        [coverMediaId]="projectState.coverMediaId()"
-        variant="list"></app-project-cover>
-    </div>
+  @if (draft.blocks()) {
+    <app-home-page-editor [(preview)]="preview" />
+  }
+  @if (!draft.blocks() || preview()) {
+    <div class="home-blocks" [attr.inert]="draft.blocks() ? '' : null">
+      @for (view of blocks(); track view.block.id) {
+        @let block = view.block;
+        <section
+          class="home-block"
+          [class.half]="block.width === 'half'"
+          [attr.data-testid]="'home-block-' + block.type">
+          @if (block.type === 'header') {
+            <!-- Cover, title and description are one card with one click target: the
+                 cover used to float outside the details card, which cost a whole cover's
+                 height before the lists below could start. -->
+            <div
+              class="project-header"
+              data-testid="project-cover-edit"
+              [class.clickable]="projectState.canWrite()"
+              (click)="
+                projectState.canWrite() && projectState.showEditProjectDialog()
+              "
+              (keydown.enter)="
+                projectState.canWrite() && projectState.showEditProjectDialog()
+              "
+              [attr.tabindex]="projectState.canWrite() ? 0 : null"
+              [attr.role]="projectState.canWrite() ? 'button' : null"
+              [attr.aria-label]="
+                projectState.canWrite()
+                  ? ('project.homeTab.editDetails' | transloco)
+                  : null
+              ">
+              <div class="project-header-cover">
+                <app-project-cover
+                  [project]="projectState.project()!"
+                  [coverMediaId]="projectState.coverMediaId()"
+                  variant="list"></app-project-cover>
+              </div>
 
-    <div class="project-header-text">
-      <h2 class="project-header-title">{{ projectState.project()?.title }}</h2>
-      @if (projectState.project()?.description) {
-        <p class="project-header-description">
-          {{ projectState.project()?.description }}
-        </p>
+              <div class="project-header-text">
+                <h2 class="project-header-title">
+                  {{ projectState.project()?.title }}
+                </h2>
+                @if (projectState.project()?.description) {
+                  <p class="project-header-description">
+                    {{ projectState.project()?.description }}
+                  </p>
+                }
+              </div>
+
+              @if (projectState.canWrite()) {
+                <mat-icon class="project-header-edit" aria-hidden="true"
+                  >edit</mat-icon
+                >
+              }
+            </div>
+          } @else {
+            <div
+              class="home-column"
+              [attr.data-testid]="
+                block.type === 'pinned' ? 'home-pinned-section' : null
+              ">
+              @let title = view.title ?? (view.titleKey ?? '' | transloco);
+              @if (title) {
+                <div class="home-column-header">
+                  <h3>
+                    @if (view.element; as element) {
+                      <button
+                        type="button"
+                        class="heading-link"
+                        data-testid="home-block-open"
+                        (click)="openElement(element)">
+                        {{ title }}
+                      </button>
+                    } @else {
+                      {{ title }}
+                    }
+                  </h3>
+                </div>
+              }
+              @switch (block.type) {
+                @case ('pinned') {
+                  <div class="recent-files-list" data-testid="home-pinned-list">
+                    @for (element of pinnedElements(); track element.id) {
+                      <button
+                        type="button"
+                        class="recent-file-item"
+                        [attr.data-testid]="'home-pinned-' + element.name"
+                        (click)="onPinnedElementClick(element)">
+                        <mat-icon>push_pin</mat-icon>
+                        <span class="recent-file-name">{{ element.name }}</span>
+                      </button>
+                    }
+                  </div>
+                }
+                @case ('recent') {
+                  @if (recentFiles().length > 0) {
+                    <div class="recent-files-list">
+                      @for (document of recentFiles(); track document.id) {
+                        <button
+                          type="button"
+                          class="recent-file-item"
+                          (click)="onRecentDocumentClick(document.id)">
+                          <mat-icon>{{
+                            document.type === 'IMAGE' ? 'image' : 'description'
+                          }}</mat-icon>
+                          <span class="recent-file-name">{{
+                            document.name
+                          }}</span>
+                        </button>
+                      }
+                    </div>
+                  } @else {
+                    <p class="no-recent-files">
+                      <mat-icon>info</mat-icon>
+                      {{ 'project.homeTab.noRecent' | transloco }}
+                    </p>
+                  }
+                }
+                @case ('text') {
+                  <app-home-rich-text [html]="view.html ?? ''" />
+                }
+                @case ('image') {
+                  <app-home-image-block [block]="block" />
+                }
+                @case ('document') {
+                  <!-- Deferred: rendering a document brings in the publishing
+                       code, which most home pages don't need. -->
+                  @defer (on immediate) {
+                    @if (view.element; as element) {
+                      <app-home-document-block
+                        [element]="element"
+                        [excerpt]="block.excerpt ?? false" />
+                    }
+                  }
+                }
+                @default {
+                  <app-home-element-list [elements]="view.elements ?? []" />
+                }
+              }
+            </div>
+          }
+        </section>
       }
     </div>
-
-    @if (projectState.canWrite()) {
-      <mat-icon class="project-header-edit" aria-hidden="true">edit</mat-icon>
-    }
-  </div>
-
-  <div class="columns-container">
-    <!-- Nothing pinned means no section at all, matching the sidebar's own
-         pinned section. An empty one cost a phone screen a whole card to say
-         nothing, and its "right-click to pin" hint was untrue on touch. -->
-    @if (pinnedElements().length > 0) {
-      <div class="home-column" data-testid="home-pinned-section">
-        <div class="home-column-header">
-          <h3>{{ 'project.homeTab.pinned' | transloco }}</h3>
-        </div>
-        <div class="recent-files-list" data-testid="home-pinned-list">
-          @for (element of pinnedElements(); track element.id) {
-            <button
-              type="button"
-              class="recent-file-item"
-              [attr.data-testid]="'home-pinned-' + element.name"
-              (click)="onPinnedElementClick(element)">
-              <mat-icon>push_pin</mat-icon>
-              <span class="recent-file-name">{{ element.name }}</span>
-            </button>
-          }
-        </div>
-      </div>
-    }
-    <div class="home-column">
-      <div class="home-column-header">
-        <h3>{{ 'project.homeTab.recentElements' | transloco }}</h3>
-      </div>
-      @if (recentFiles().length > 0) {
-        <div class="recent-files-list">
-          @for (document of recentFiles(); track document.id) {
-            <button
-              type="button"
-              class="recent-file-item"
-              (click)="onRecentDocumentClick(document.id)">
-              <mat-icon>{{
-                document.type === 'IMAGE' ? 'image' : 'description'
-              }}</mat-icon>
-              <span class="recent-file-name">{{ document.name }}</span>
-            </button>
-          }
-        </div>
-      } @else {
-        <p class="no-recent-files">
-          <mat-icon>info</mat-icon>
-          {{ 'project.homeTab.noRecent' | transloco }}
-        </p>
-      }
-    </div>
-  </div>
+  }
+  @if (canCustomize()) {
+    <button
+      mat-button
+      type="button"
+      class="customize-button"
+      data-testid="customize-home-button"
+      (click)="customize()">
+      <mat-icon>dashboard_customize</mat-icon>
+      {{ 'project.homeTab.customize' | transloco }}
+    </button>
+  }
 </div>

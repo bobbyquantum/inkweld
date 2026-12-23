@@ -408,3 +408,58 @@ test('public project shows media thumbnails, scrolls, and has no publishing', as
   elements.destroy();
   prose.destroy();
 });
+
+test("public project shows the owner's own home page", async ({ page }) => {
+  const elements = elementsDoc();
+  const meta = elements.getMap('projectMeta');
+  meta.set('name', 'Public story');
+  meta.set(
+    'homePage',
+    JSON.stringify({
+      blocks: [
+        { id: 'a', type: 'text', width: 'full', markdown: 'Come **aboard**' },
+        { id: 'b', type: 'document', width: 'full', elementId: 'chapter' },
+        {
+          id: 'c',
+          type: 'image',
+          width: 'half',
+          image: 'media://img-map.png',
+          alt: 'Map of the coast',
+        },
+        { id: 'd', type: 'links', width: 'half', elementIds: ['chapter'] },
+      ],
+    })
+  );
+  const prose = proseDoc(['It was low water.']);
+  const { requests } = await servePublicProject(page, {
+    elements,
+    prose,
+    media: [{ filename: 'img-map.png', contentType: 'image/png', body: PNG }],
+  });
+
+  await page.goto('/public/reader/story');
+  await expect(page.getByTestId('home-block-text')).toContainText(
+    'Come aboard'
+  );
+  await expect(page.getByTestId('home-block-document')).toContainText(
+    'It was low water.'
+  );
+  const image = page.getByTestId('home-image');
+  await expect(image).toHaveAttribute('alt', 'Map of the coast');
+  await expect
+    .poll(() => image.evaluate(img => (img as HTMLImageElement).naturalWidth))
+    .toBe(1);
+  // The project details block was left out, and only writers can change that
+  await expect(page.getByTestId('project-cover-edit')).toHaveCount(0);
+  await expect(page.getByTestId('customize-home-button')).toHaveCount(0);
+
+  await page.getByTestId('home-link-Public chapter').click();
+  await expect(page).toHaveURL(/\/public\/reader\/story\/document\/chapter$/);
+  await expect(page.getByTestId('document-editor')).toContainText(
+    'It was low water.'
+  );
+  expect(requests.every(request => request.method === 'GET')).toBe(true);
+
+  elements.destroy();
+  prose.destroy();
+});
