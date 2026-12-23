@@ -65,6 +65,10 @@ describe('PresenceIndicatorComponent', () => {
     expect(component['overflowTooltip']()).toContain('User5');
   });
 
+  it('names the status in the tooltip', () => {
+    expect(component['tooltipFor'](session('s1', 'Ana'))).toBe('Ana (active)');
+  });
+
   it('should not show presence indicator when no active users', () => {
     fixture.detectChanges();
     expect(

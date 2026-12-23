@@ -715,6 +715,64 @@ describe('UnifiedSnapshotService', () => {
       expect(wbYdoc.getMap('worldbuilding').get('name')).toBe('Gandalf');
     });
 
+    it('should leave the identity alone for snapshots without one', async () => {
+      elementsSignal.set([
+        createElement('wb-old', 'Character', ElementType.Worldbuilding),
+      ]);
+      const wbYdoc = new Y.Doc();
+      wbYdoc.getMap('identity').set('image', 'media://now.png');
+      worldbuildingService.getYDoc.mockReturnValue(wbYdoc);
+      const wbSnap: StoredSnapshot = {
+        ...mockStoredSnapshot,
+        id: 'testuser/test-project:wb-old:snap-6',
+        documentId: 'wb-old',
+        xmlContent: '',
+        worldbuildingData: { name: 'Gandalf' },
+      };
+      localSnapshots.getSnapshotById.mockResolvedValue(wbSnap);
+
+      await service.restoreFromSnapshot('wb-old', wbSnap.id);
+
+      expect(wbYdoc.getMap('identity').get('image')).toBe('media://now.png');
+    });
+
+    it('should bring back the identity as it was captured', async () => {
+      elementsSignal.set([
+        createElement('wb-id', 'Character', ElementType.Worldbuilding),
+      ]);
+      const wbYdoc = new Y.Doc();
+      const identity = wbYdoc.getMap<unknown>('identity');
+      worldbuildingService.getYDoc.mockReturnValue(wbYdoc);
+      identity.set('description', 'A grey wizard');
+      const menu = { type: 'color', mode: 'auto', value: '#123456' };
+      identity.set(
+        'appearance',
+        new Y.Map([['menu', new Y.Map(Object.entries(menu))]])
+      );
+      const { worldbuildingData } = await service[
+        'extractWorldbuildingContent'
+      ]('wb-id', 'wb-id');
+
+      identity.set('description', 'A white wizard');
+      identity.set('image', 'media://later.png');
+      identity.delete('appearance');
+      service['applyWorldbuildingSnapshot'](
+        wbYdoc,
+        structuredClone(worldbuildingData!)
+      );
+
+      expect(identity.toJSON()).toEqual({
+        description: 'A grey wizard',
+        appearance: { menu },
+      });
+      // Nested, so that saving one region later leaves the other alone.
+      const appearance = identity.get('appearance') as Y.Map<unknown>;
+      expect(appearance.get('menu')).toBeInstanceOf(Y.Map);
+      expect(wbYdoc.getMap('worldbuilding').has('__elementIdentity')).toBe(
+        false
+      );
+    });
+
     it('should successfully restore worldbuilding data from snapshot', async () => {
       const wbElement = createElement(
         'wb-ok',
@@ -794,6 +852,26 @@ describe('UnifiedSnapshotService', () => {
 
       await expect(service.deleteSnapshot('snap-123')).rejects.toThrow(
         'No active project'
+      );
+    });
+
+    it("deletes a named project's snapshot after the user left it", async () => {
+      projectSignal.set(undefined);
+      localSnapshots.getSnapshotById.mockResolvedValue({
+        ...mockStoredSnapshot,
+        synced: true,
+        serverId: 'server-123',
+      });
+
+      await service.deleteSnapshot(mockStoredSnapshot.id, {
+        username: 'testuser',
+        slug: 'left-project',
+      });
+
+      expect(snapshotsApi.deleteProjectSnapshot).toHaveBeenCalledWith(
+        'testuser',
+        'left-project',
+        'server-123'
       );
     });
 

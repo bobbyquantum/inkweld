@@ -10,6 +10,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslocoModule } from '@jsverse/transloco';
+import { base64ToBlob } from '@utils/base64-utils';
 import { ImageCropperComponent } from 'ngx-image-cropper';
 
 import { BaseImageDialogComponent } from '../base-image-dialog';
@@ -23,6 +24,13 @@ export interface InsertImageDialogData {
 export interface InsertImageDialogResult {
   mediaId: string;
   imageBlob: Blob;
+  /** Name of the picked file, with the extension of what `imageBlob` holds */
+  filename?: string;
+  /**
+   * The image is already in the media library under `mediaId`, picked and left
+   * uncropped. Saving it again would only replace the library item.
+   */
+  reused?: boolean;
 }
 
 @Component({
@@ -82,12 +90,31 @@ export class InsertImageDialogComponent
   }
 
   applyCroppedImage(): void {
-    if (this.croppedBlob()) {
-      const mediaId = `img-${crypto.randomUUID()}`;
-      this.dialogRef.close({
-        mediaId,
-        imageBlob: this.croppedBlob()!,
-      });
-    }
+    const cropped = this.croppedBlob();
+    if (!cropped) return;
+
+    const libraryMediaId = this.uncroppedLibraryMediaId();
+    const original = this.imageBase64();
+    const result: InsertImageDialogResult =
+      libraryMediaId && original
+        ? {
+            mediaId: libraryMediaId,
+            imageBlob: base64ToBlob(original),
+            filename: this.pendingFileName() || undefined,
+            reused: true,
+          }
+        : {
+            mediaId: `img-${crypto.randomUUID()}`,
+            imageBlob: cropped,
+            filename: this.croppedFilename(cropped),
+          };
+    this.dialogRef.close(result);
+  }
+
+  /** The picked file's name; the cropper may have changed the format. */
+  private croppedFilename(blob: Blob): string | undefined {
+    const name = this.pendingFileName().replace(/\.[^.]+$/, '');
+    if (!name) return undefined;
+    return `${name}.${blob.type === 'image/jpeg' ? 'jpg' : 'png'}`;
   }
 }

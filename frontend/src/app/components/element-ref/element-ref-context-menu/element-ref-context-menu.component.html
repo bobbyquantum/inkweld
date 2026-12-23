@@ -10,12 +10,13 @@
     class="context-menu"
     [style.left.px]="menuPosition().x"
     [style.top.px]="menuPosition().y"
-    role="menu"
+    [attr.role]="isEditing() ? 'dialog' : 'menu'"
     [attr.aria-label]="'editor.elementRef.contextMenu.ariaLabel' | transloco"
     data-testid="element-ref-context-menu">
     @if (!isEditing()) {
       <!-- Normal menu mode -->
       <button
+        role="menuitem"
         class="menu-item"
         (click)="navigateToElement()"
         data-testid="context-menu-navigate">
@@ -27,6 +28,7 @@
 
       @if (!readOnly) {
         <button
+          role="menuitem"
           class="menu-item"
           (click)="startEditing()"
           data-testid="context-menu-edit">
@@ -39,6 +41,7 @@
         <mat-divider></mat-divider>
 
         <button
+          role="menuitem"
           class="menu-item danger"
           (click)="deleteReference()"
           data-testid="context-menu-delete">

@@ -1,19 +1,21 @@
 <div class="find-replace-container" data-testid="find-bar">
   <!-- Find row -->
   <div class="find-bar">
-    <button
-      mat-icon-button
-      appTooltipAriaLabel
-      (click)="findService.toggleReplaceMode()"
-      [class.active]="findService.isReplaceMode()"
-      [matTooltip]="'editor.find.toggleReplace' | transloco"
-      data-testid="find-toggle-replace"
-      type="button"
-      class="toggle-replace-btn">
-      <mat-icon>{{
-        findService.isReplaceMode() ? 'expand_less' : 'expand_more'
-      }}</mat-icon>
-    </button>
+    @if (findService.canReplace()) {
+      <button
+        mat-icon-button
+        appTooltipAriaLabel
+        (click)="findService.toggleReplaceMode()"
+        [class.active]="findService.isReplaceMode()"
+        [matTooltip]="'editor.find.toggleReplace' | transloco"
+        data-testid="find-toggle-replace"
+        type="button"
+        class="toggle-replace-btn">
+        <mat-icon>{{
+          findService.isReplaceMode() ? 'expand_less' : 'expand_more'
+        }}</mat-icon>
+      </button>
+    }
 
     <div class="find-input-container">
       <input
@@ -31,7 +33,8 @@
         spellcheck="false" />
       <output class="match-counter" data-testid="find-match-counter">
         @if (findService.matchCount() > 0) {
-          {{ findService.currentMatchNumber() }} of
+          {{ findService.currentMatchNumber() }}
+          {{ 'editor.find.of' | transloco }}
           {{ findService.matchCount() }}
         } @else if (findService.query().length > 0) {
           {{ 'editor.find.noResults' | transloco }}
@@ -86,7 +89,7 @@
   </div>
 
   <!-- Replace row (shown when replace mode is active) -->
-  @if (findService.isReplaceMode()) {
+  @if (findService.canReplace() && findService.isReplaceMode()) {
     <div class="replace-bar" data-testid="replace-bar">
       <div class="replace-spacer"></div>
       <div class="replace-input-container">

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { Schema } from 'prosemirror-model';
-import { EditorState } from 'prosemirror-state';
+import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -36,7 +36,7 @@ const testSchema = new Schema({
       group: 'inline',
     },
   },
-  marks: {},
+  marks: { strong: { toDOM: () => ['strong', 0] } },
 });
 
 describe('FindPlugin', () => {
@@ -60,6 +60,15 @@ describe('FindPlugin', () => {
         },
       ],
     });
+  };
+
+  /** "The ferry", with only "ry" in bold. */
+  const createFormattedEditor = () => {
+    const view = createEditorWithText('The ferry');
+    view.dispatch(
+      view.state.tr.addMark(8, 10, testSchema.marks['strong'].create())
+    );
+    return view;
   };
 
   const createEditorWithText = (text: string) => {
@@ -141,13 +150,60 @@ describe('FindPlugin', () => {
       }
     );
 
-    it('should find overlapping matches', () => {
+    it('finds matches one after the other, not overlapping', () => {
       const view = createEditorWithText('aaa');
       dispatchSearch(view, 'aa');
+      expect(getFindState(view)?.matches.length).toBe(1);
+    });
 
-      const state = getFindState(view);
-      // Should find 'aa' at positions 0 and 1
-      expect(state?.matches.length).toBe(2);
+    it('finds a word that is partly formatted', () => {
+      const view = createFormattedEditor();
+      dispatchSearch(view, 'ferry');
+      expect(getFindState(view)?.matches).toMatchObject([{ from: 5, to: 10 }]);
+    });
+
+    it('starts from the cursor', () => {
+      const view = createEditorWithText('ada and ada');
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 5))
+      );
+      dispatchSearch(view, 'ada');
+      expect(getFindState(view)?.currentMatchIndex).toBe(1);
+    });
+  });
+
+  describe('replacing', () => {
+    it('keeps the formatting of the replaced text', () => {
+      const view = createFormattedEditor();
+      dispatchSearch(view, 'ry');
+      dispatchReplace(view, 'net');
+      expect(view.state.doc.toString()).toBe(
+        'doc(paragraph("The fer", strong("net")))'
+      );
+    });
+
+    it('moves past a replacement that contains the query', () => {
+      const view = createEditorWithText('Ada, Ada');
+      dispatchSearch(view, 'Ada');
+      dispatchReplace(view, 'Adam');
+      dispatchReplace(view, 'Adam');
+      expect(view.state.doc.textContent).toBe('Adam, Adam');
+    });
+
+    it('replaces repeats inside a word once each', () => {
+      const view = createEditorWithText('hahaha');
+      dispatchSearch(view, 'haha');
+      dispatchReplaceAll(view, 'ho');
+      expect(view.state.doc.textContent).toBe('hoha');
+    });
+
+    it('changes nothing in a read-only document', () => {
+      const view = createEditorWithText('one two');
+      view.setProps({ editable: () => false });
+      dispatchSearch(view, 'one');
+      dispatchReplace(view, 'x');
+      dispatchReplaceAll(view, 'x');
+      expect(view.state.doc.textContent).toBe('one two');
     });
   });
 

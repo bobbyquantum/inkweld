@@ -31,7 +31,6 @@ import { SystemConfigService } from '@services/core/system-config.service';
 import { toggleMark } from 'prosemirror-commands';
 import { redo, undo } from 'prosemirror-history';
 import { type MarkType, type NodeType } from 'prosemirror-model';
-import { wrapInList } from 'prosemirror-schema-list';
 import { type EditorState, type Transaction } from 'prosemirror-state';
 import {
   addColumnAfter,
@@ -47,8 +46,16 @@ import {
   toggleHeaderColumn,
   toggleHeaderRow,
 } from 'prosemirror-tables';
-import { type EditorView } from 'prosemirror-view';
 import { type Subscription } from 'rxjs';
+
+import {
+  clearFormatting,
+  insertHorizontalRule,
+  selectFirstCell,
+  setTextStyle,
+  toggleBlockquote,
+  toggleList,
+} from '../editor-shortcuts/editor-commands';
 
 type Command = (
   state: EditorState,
@@ -662,33 +669,7 @@ export class EditorToolbarComponent implements AfterViewInit, OnDestroy {
 
   /** Set heading level (1-6) or paragraph (0) */
   setHeading(level: HeadingLevel | 0): void {
-    if (this.disabled) return;
-
-    const view = this.editor?.view;
-    if (!view) return;
-
-    const { state, dispatch } = view;
-    const { schema, selection } = state;
-    const { $from, $to } = selection;
-
-    if (level === 0) {
-      // Convert to paragraph
-      const paragraphType = schema.nodes['paragraph'];
-      if (paragraphType) {
-        const tr = state.tr.setBlockType($from.pos, $to.pos, paragraphType);
-        dispatch(tr);
-      }
-    } else {
-      // Convert to heading
-      const headingType = schema.nodes['heading'];
-      if (headingType) {
-        const tr = state.tr.setBlockType($from.pos, $to.pos, headingType, {
-          level,
-        });
-        dispatch(tr);
-      }
-    }
-    this.refocusEditor();
+    this.execCommand(setTextStyle(level));
   }
 
   /** Get label for heading button */
@@ -727,128 +708,33 @@ export class EditorToolbarComponent implements AfterViewInit, OnDestroy {
 
   /** Toggle bullet list */
   toggleBulletList(): void {
-    if (this.disabled) return;
-
-    const view = this.editor?.view;
-    if (!view) return;
-
-    const { state, dispatch } = view;
-    const { schema } = state;
-    const listType = schema.nodes['bullet_list'];
-    const itemType = schema.nodes['list_item'];
-
-    if (listType && itemType) {
-      if (this.isBulletList()) {
-        this.liftFromList(view);
-      } else {
-        wrapInList(listType)(state, dispatch);
-      }
-    }
-    this.refocusEditor();
+    this.toggleListType('bullet_list');
   }
 
   /** Toggle ordered list */
   toggleOrderedList(): void {
-    if (this.disabled) return;
-
-    const view = this.editor?.view;
-    if (!view) return;
-
-    const { state, dispatch } = view;
-    const { schema } = state;
-    const listType = schema.nodes['ordered_list'];
-    const itemType = schema.nodes['list_item'];
-
-    if (listType && itemType) {
-      if (this.isOrderedList()) {
-        this.liftFromList(view);
-      } else {
-        wrapInList(listType)(state, dispatch);
-      }
-    }
-    this.refocusEditor();
+    this.toggleListType('ordered_list');
   }
 
-  /**
-   * Lifts content out of a list.
-   */
-  private liftFromList(view: EditorView): void {
-    const { state, dispatch } = view;
-    const { selection } = state;
-    const { $from } = selection;
-
-    // Find the list item and lift its content
-    for (let depth = $from.depth; depth > 0; depth--) {
-      const node = $from.node(depth);
-      if (
-        node.type.name === 'list_item' ||
-        node.type.name === 'bullet_list' ||
-        node.type.name === 'ordered_list'
-      ) {
-        // Use lift to move content out of the list
-        const range = $from.blockRange(
-          state.selection.$to,
-          node => node.type.name === 'list_item'
-        );
-        if (range) {
-          const tr = state.tr.lift(range, 0);
-          dispatch(tr);
-          return;
-        }
-      }
+  private toggleListType(name: 'bullet_list' | 'ordered_list'): void {
+    const nodes = this.editor?.view?.state.schema.nodes;
+    const listType = nodes?.[name];
+    const itemType = nodes?.['list_item'];
+    if (listType && itemType) {
+      this.execCommand(toggleList(listType, itemType));
     }
   }
 
   /** Toggle blockquote */
   toggleBlockquote(): void {
-    if (this.disabled) return;
-
-    const view = this.editor?.view;
-    if (!view) return;
-
-    const { state, dispatch } = view;
-    const { schema, selection } = state;
-    const { $from, $to } = selection;
-    const blockquoteType = schema.nodes['blockquote'];
-
-    if (!blockquoteType) return;
-
-    if (this.isBlockquote()) {
-      // Lift out of blockquote
-      const range = $from.blockRange($to);
-      if (range) {
-        const tr = state.tr.lift(range, 0);
-        dispatch(tr);
-      }
-    } else {
-      // Wrap in blockquote
-      const range = $from.blockRange($to);
-      if (range) {
-        const tr = state.tr.wrap(range, [{ type: blockquoteType }]);
-        dispatch(tr);
-      }
-    }
-    this.refocusEditor();
+    this.execCommand(toggleBlockquote);
   }
 
   // ========== Insert Commands ==========
 
   /** Insert horizontal rule */
   insertHorizontalRule(): void {
-    if (this.disabled) return;
-
-    const view = this.editor?.view;
-    if (!view) return;
-
-    const { state, dispatch } = view;
-    const { schema } = state;
-    const hrType = schema.nodes['horizontal_rule'];
-
-    if (hrType) {
-      const tr = state.tr.replaceSelectionWith(hrType.create());
-      dispatch(tr);
-    }
-    this.refocusEditor();
+    this.execCommand(insertHorizontalRule);
   }
 
   // ========== Table Commands ==========
@@ -908,6 +794,7 @@ export class EditorToolbarComponent implements AfterViewInit, OnDestroy {
     if (doc.lastChild?.type === tableType) {
       tr.insert(doc.content.size, paragraphType.create());
     }
+    selectFirstCell(tr, table);
 
     dispatch(tr.scrollIntoView());
     this.refocusEditor();
@@ -970,26 +857,7 @@ export class EditorToolbarComponent implements AfterViewInit, OnDestroy {
 
   /** Clear formatting from selection */
   clearFormatting(): void {
-    if (this.disabled) return;
-
-    const view = this.editor?.view;
-    if (!view) return;
-
-    const { state, dispatch } = view;
-    const { from, to } = state.selection;
-
-    if (from === to) {
-      // No selection - clear stored marks
-      dispatch(state.tr.setStoredMarks([]));
-    } else {
-      // Clear all marks in selection
-      let tr = state.tr;
-      Object.values(state.schema.marks).forEach(markType => {
-        tr = tr.removeMark(from, to, markType);
-      });
-      dispatch(tr);
-    }
-    this.refocusEditor();
+    this.execCommand(clearFormatting);
   }
 
   // ========== History Commands ==========

@@ -86,7 +86,8 @@
   @if (isLoading()) {
     <mat-progress-bar
       mode="indeterminate"
-      class="loading-bar"></mat-progress-bar>
+      class="loading-bar"
+      [attr.aria-label]="'loading' | transloco"></mat-progress-bar>
   }
 
   <input
@@ -106,7 +107,7 @@
       {{ 'back' | transloco }}
     </button>
     <button
-      mat-raised-button
+      mat-flat-button
       color="primary"
       (click)="applyCroppedImage()"
       [disabled]="!croppedBlob()"

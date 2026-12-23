@@ -48,13 +48,48 @@ export interface FindPluginMeta {
   caseSensitive?: boolean;
   /** Replacement text (for 'replace' and 'replaceAll' actions) */
   replacement?: string;
+  /** Position to pick the current match from (for 'search' and 'replace') */
+  startFrom?: number;
 }
 
 /** Plugin key for accessing find state from editor state */
 export const findPluginKey = new PluginKey<FindPluginState>('find');
 
+/** Stands in for an inline leaf node (image, break, reference) in the text. */
+const LEAF_PLACEHOLDER = '\uFFFC';
+
+/** Lower-case `text` without changing its length, so offsets still line up. */
+function foldCase(text: string): string {
+  const lower = text.toLowerCase();
+  if (lower.length === text.length) return lower;
+  // A few characters (e.g. İ) lower-case to more than one: leave those alone.
+  return text
+    .split('')
+    .map(char => {
+      const folded = char.toLowerCase();
+      return folded.length === 1 ? folded : char;
+    })
+    .join('');
+}
+
 /**
- * Find all matches of the query in the document
+ * The text of a textblock with one character per document position, so an
+ * offset into it is an offset into the node's content.
+ */
+function textblockText(node: ProseMirrorNode): string {
+  let text = '';
+  node.forEach(child => {
+    text += child.isText
+      ? (child.text ?? '')
+      : LEAF_PLACEHOLDER.repeat(child.nodeSize);
+  });
+  return text;
+}
+
+/**
+ * Find all matches of the query in the document. Each textblock is searched
+ * as a whole, so a word is found even when part of it is formatted. Matches
+ * don't overlap: Replace All has to be able to replace every one of them.
  */
 function findMatches(
   doc: ProseMirrorNode,
@@ -62,31 +97,40 @@ function findMatches(
   caseSensitive: boolean
 ): Array<{ from: number; to: number }> {
   const matches: Array<{ from: number; to: number }> = [];
+  if (!query) return matches;
 
-  if (!query || query.length === 0) {
-    return matches;
-  }
-
-  const searchQuery = caseSensitive ? query : query.toLowerCase();
+  const searchQuery = caseSensitive ? query : foldCase(query);
 
   doc.descendants((node: ProseMirrorNode, pos: number) => {
-    if (node.isText && node.text) {
-      const nodeText = node.text;
-      const text = caseSensitive ? nodeText : nodeText.toLowerCase();
-      let index = 0;
-      let foundIndex: number;
-
-      while ((foundIndex = text.indexOf(searchQuery, index)) !== -1) {
-        const from = pos + foundIndex;
-        const to = from + query.length;
-        matches.push({ from, to });
-        index = foundIndex + 1; // Move past this match to find overlapping matches
-      }
+    if (!node.isTextblock) return true;
+    const nodeText = textblockText(node);
+    const text = caseSensitive ? nodeText : foldCase(nodeText);
+    const contentStart = pos + 1;
+    let index = text.indexOf(searchQuery);
+    while (index !== -1) {
+      const from = contentStart + index;
+      matches.push({ from, to: from + query.length });
+      index = text.indexOf(searchQuery, index + query.length);
     }
-    return true; // Continue descending
+    return false;
   });
 
   return matches;
+}
+
+/**
+ * Index of the first match at or after `pos`, wrapping to the first match in
+ * the document; -1 when there are none.
+ */
+function firstMatchFrom(
+  matches: Array<{ from: number; to: number }>,
+  pos: number
+): number {
+  if (matches.length === 0) return -1;
+  return Math.max(
+    matches.findIndex(match => match.from >= pos),
+    0
+  );
 }
 
 /**
@@ -136,7 +180,7 @@ function applyFindAction(
     case 'search': {
       const query = meta.query ?? '';
       const matches = findMatches(doc, query, state.caseSensitive);
-      const currentMatchIndex = matches.length > 0 ? 0 : -1;
+      const currentMatchIndex = firstMatchFrom(matches, meta.startFrom ?? 0);
       const decorations = createDecorations(doc, matches, currentMatchIndex);
 
       return {
@@ -205,17 +249,9 @@ function applyFindAction(
       // We need to re-search the (now modified) doc to find remaining matches.
       const matches = findMatches(doc, state.query, state.caseSensitive);
 
-      // For 'replace', try to stay at the same index (which now points to next match)
-      // For 'replaceAll', there should be no matches left
-      let currentMatchIndex = -1;
-      if (matches.length > 0) {
-        if (state.currentMatchIndex < matches.length) {
-          currentMatchIndex = state.currentMatchIndex;
-        } else {
-          // Wrap around to beginning if we were at the end
-          currentMatchIndex = 0;
-        }
-      }
+      // Carry on after the replaced text, so a replacement that contains the
+      // query (Ada -> Adam) isn't matched again straight away.
+      const currentMatchIndex = firstMatchFrom(matches, meta.startFrom ?? 0);
 
       const decorations = createDecorations(doc, matches, currentMatchIndex);
 
@@ -319,12 +355,14 @@ export function createFindPlugin(): Plugin<FindPluginState> {
  */
 
 /**
- * Dispatch a search action to the find plugin
+ * Dispatch a search action to the find plugin. The current match is the first
+ * one from the cursor on, wrapping round to the top of the document.
  */
 export function dispatchSearch(view: EditorView, query: string): void {
   const tr = view.state.tr.setMeta(findPluginKey, {
     action: 'search',
     query,
+    startFrom: view.state.selection.from,
   } satisfies FindPluginMeta);
   view.dispatch(tr);
 
@@ -422,21 +460,33 @@ function scrollToMatch(
     return;
   }
 
-  // Also use native scrollIntoView on the DOM element for better container scrolling
-  // Use setTimeout to ensure decorations are rendered first
+  // Then centre it. Use setTimeout to ensure decorations are rendered first.
   setTimeout(() => {
     if (!view.dom) {
       return;
     }
     const matchElement = view.dom.querySelector('.find-match-current');
-    if (matchElement && typeof matchElement.scrollIntoView === 'function') {
-      matchElement.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-        inline: 'nearest',
-      });
-    }
+    if (matchElement) centerInEditor(view, matchElement);
   }, 0);
+}
+
+/**
+ * Centre an element in the editor's own scroll container. Not
+ * `scrollIntoView`: that also scrolls the clipped ancestors, which pushed the
+ * breadcrumbs above the editor out of sight.
+ */
+function centerInEditor(view: EditorView, element: Element): void {
+  const container = view.dom.closest('.NgxEditor__Content');
+  if (!container || typeof container.scrollBy !== 'function') return;
+  const rect = element.getBoundingClientRect();
+  const containerRect = container.getBoundingClientRect();
+  container.scrollBy({
+    top:
+      rect.top +
+      rect.height / 2 -
+      (containerRect.top + container.clientHeight / 2),
+    behavior: 'smooth',
+  });
 }
 
 /**
@@ -444,6 +494,24 @@ function scrollToMatch(
  */
 export function getFindState(view: EditorView): FindPluginState | undefined {
   return findPluginKey.getState(view.state);
+}
+
+/**
+ * Replace one match, keeping the marks its text starts with: formatting, but
+ * also links and comments, which would otherwise lose the word.
+ */
+function replaceMatch(
+  tr: Transaction,
+  match: { from: number; to: number },
+  replacement: string
+): Transaction {
+  if (!replacement) return tr.delete(match.from, match.to);
+  const marks = tr.doc.nodeAt(match.from)?.marks;
+  return tr.replaceWith(
+    match.from,
+    match.to,
+    tr.doc.type.schema.text(replacement, marks)
+  );
 }
 
 /**
@@ -455,28 +523,28 @@ export function dispatchReplace(
   replacement: string
 ): boolean {
   const state = findPluginKey.getState(view.state);
-  if (!state || state.matches.length === 0 || state.currentMatchIndex < 0) {
+  if (
+    !view.editable ||
+    !state ||
+    state.matches.length === 0 ||
+    state.currentMatchIndex < 0
+  ) {
     return false;
   }
 
   const match = state.matches[state.currentMatchIndex];
-
-  // Create a transaction that replaces the text
-  const tr = view.state.tr.replaceWith(
-    match.from,
-    match.to,
-    replacement ? view.state.schema.text(replacement) : []
-  );
+  const tr = replaceMatch(view.state.tr, match, replacement);
 
   // Mark this transaction with metadata so the plugin knows a replace happened
   tr.setMeta(findPluginKey, {
     action: 'replace',
     replacement,
+    startFrom: match.from + replacement.length,
   } satisfies FindPluginMeta);
 
   view.dispatch(tr);
 
-  // After replacement, the plugin will automatically re-search due to docChanged.
+  // The plugin has re-searched the changed document.
   // Scroll to the new current match if there is one.
   setTimeout(() => {
     // Check if view is still valid (not destroyed)
@@ -505,7 +573,7 @@ export function dispatchReplaceAll(
   replacement: string
 ): number {
   const state = findPluginKey.getState(view.state);
-  if (!state || state.matches.length === 0) {
+  if (!view.editable || !state || state.matches.length === 0) {
     return 0;
   }
 
@@ -520,11 +588,7 @@ export function dispatchReplaceAll(
   const sortedMatches = [...matches].sort((a, b) => b.from - a.from);
 
   for (const match of sortedMatches) {
-    tr = tr.replaceWith(
-      match.from,
-      match.to,
-      replacement ? view.state.schema.text(replacement) : []
-    );
+    tr = replaceMatch(tr, match, replacement);
   }
 
   // Mark this transaction with metadata

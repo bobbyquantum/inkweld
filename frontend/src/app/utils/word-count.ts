@@ -1,4 +1,5 @@
 import { extendedSchema } from '@components/element-ref/extended-schema';
+import { ELEMENT_REF_NODE_NAME } from '@inkweld/prosemirror/schema';
 import { type Node as ProseMirrorNode } from 'prosemirror-model';
 import * as Y from 'yjs';
 
@@ -6,8 +7,9 @@ import * as Y from 'yjs';
  * Word counting for prose documents, shared by the editor's status bar and
  * snapshots so the two always agree: whitespace-separated words of the
  * document's text, with a space between blocks (so the last word of one
- * paragraph never runs into the first word of the next) and nothing for
- * leaf nodes such as images or hard breaks.
+ * paragraph never runs into the first word of the next). A line break counts
+ * as a space, a reference to an element as the text it shows, and other leaf
+ * nodes, such as images, as nothing.
  */
 
 /** Count whitespace-separated words in plain text. */
@@ -17,7 +19,20 @@ export function countWords(text: string): number {
 
 /** Count the words in a ProseMirror document, as the editor shows them. */
 export function countDocumentWords(doc: ProseMirrorNode): number {
-  return countWords(doc.textBetween(0, doc.content.size, ' '));
+  return countWords(
+    doc.textBetween(0, doc.content.size, ' ', leaf =>
+      leafText(leaf.type.name, leaf.attrs['displayText'])
+    )
+  );
+}
+
+/** The text an inline leaf node reads as. */
+function leafText(name: string, displayText: unknown): string {
+  if (name === 'hard_break') return ' ';
+  if (name === ELEMENT_REF_NODE_NAME && typeof displayText === 'string') {
+    return displayText;
+  }
+  return '';
 }
 
 /**
@@ -39,7 +54,9 @@ function fragmentText(node: Y.XmlFragment | Y.XmlElement): string {
         if (typeof op.insert === 'string') text += op.insert;
       }
     } else if (child instanceof Y.XmlElement) {
-      const inner = fragmentText(child);
+      const inner =
+        fragmentText(child) ||
+        leafText(child.nodeName, child.getAttribute('displayText'));
       text += isBlockNode(child.nodeName) ? ` ${inner} ` : inner;
     }
   }

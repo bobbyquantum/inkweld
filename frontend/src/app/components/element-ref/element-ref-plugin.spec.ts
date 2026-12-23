@@ -931,9 +931,25 @@ describe('Plugin Props Handlers', () => {
       expect(action.type).toBe('activate');
       expect(action.triggerPos).toBe(7);
       expect(callbacks.onOpen).toHaveBeenCalledWith(
-        { x: 50, y: 24 }, // bottom + 4
+        { x: 50, y: 24, lineTop: 10 }, // bottom + 4
         ''
       );
+    });
+
+    it('leaves the @ of an email address alone', () => {
+      const { state, plugin } = createStateWithPlugin('mail me');
+      const view = { state, dispatch: vi.fn() } as unknown as EditorView;
+
+      plugin.props.handleTextInput!.call(
+        plugin,
+        view,
+        8,
+        8,
+        '@',
+        () => view.state.tr
+      );
+
+      expect(view.dispatch).not.toHaveBeenCalled();
     });
 
     it('should not re-trigger when @ is typed while already active', () => {

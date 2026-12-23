@@ -321,13 +321,17 @@ describe('SnapshotsDialogComponent', () => {
     expect(component.loading()).toBe(false);
   });
 
-  it('should show preview coming soon message', () => {
-    component.previewSnapshot(mockSnapshots[0]);
+  it('should name the snapshot when asking to delete it', async () => {
+    dialogMock.open.mockReturnValue({
+      afterClosed: () => of(false),
+    } as unknown as MatDialogRef<unknown>);
 
-    expect(snackBarMock.open).toHaveBeenCalledWith(
-      'Preview feature coming soon',
-      'OK',
-      { duration: 3000 }
-    );
+    await component.deleteSnapshot(mockSnapshots[0]);
+
+    const { data } = dialogMock.open.mock.calls[0][1] as {
+      data: { title: string; message: string };
+    };
+    expect(data.title).toBe('Delete Snapshot');
+    expect(data.message).toContain(`"${mockSnapshots[0].name}"`);
   });
 });
