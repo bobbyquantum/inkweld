@@ -36,7 +36,7 @@
   min-width: 0;
   margin: 0;
   padding: 0;
-  overflow: hidden;
+  overflow: clip;
   border: 1px solid var(--sys-outline-variant);
   border-radius: 8px;
   background: var(--sys-surface-container-lowest);
@@ -113,7 +113,7 @@
   padding: 0 12px;
   overflow: hidden;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--color) 24%, transparent);
+  background: color-mix(in srgb, var(--item-color) 24%, transparent);
   font-size: 11px;
   line-height: 20px;
   text-align: center;
@@ -153,10 +153,10 @@
     border-radius: 4px;
     background: color-mix(
       in srgb,
-      var(--color) 36%,
+      var(--item-color) 36%,
       var(--sys-surface-container-lowest)
     );
-    border-left: 3px solid var(--color);
+    border-left: 3px solid var(--item-color);
   }
 
   // A moment is a dot centred on its date.
@@ -166,7 +166,7 @@
     margin-left: -5px;
     border: 0;
     border-radius: 50%;
-    background: var(--color);
+    background: var(--item-color);
   }
 
   &.inside .label {

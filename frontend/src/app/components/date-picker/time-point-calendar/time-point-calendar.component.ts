@@ -238,8 +238,13 @@ export class TimePointCalendarComponent {
   /** Jump to a typed year. */
   protected jumpTo(event: Event): void {
     event.preventDefault();
-    const raw = (event.target as HTMLInputElement).value.trim();
-    if (!INT_RE.test(raw) || BigInt(raw) < this.minValue([])) return;
+    const input = event.target as HTMLInputElement;
+    const raw = input.value.trim();
+    if (!INT_RE.test(raw) || BigInt(raw) < this.minValue([])) {
+      // The browser says what is wrong, such as a year before the first.
+      input.reportValidity();
+      return;
+    }
     this.choose(BigInt(raw).toString());
   }
 

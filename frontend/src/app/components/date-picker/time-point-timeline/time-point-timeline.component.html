@@ -79,7 +79,7 @@
     @for (era of eras(); track era.id) {
       <div
         class="era"
-        [style.--color]="era.color"
+        [style.--item-color]="era.color"
         [style.left.px]="era.left"
         [style.width.px]="era.width"
         [style.top.px]="era.top">
@@ -98,7 +98,7 @@
         class="event"
         [class.moment]="item.length === 0"
         [class.inside]="item.labelInside"
-        [style.--color]="item.color"
+        [style.--item-color]="item.color"
         [style.--length.px]="item.length"
         [style.left.px]="item.left"
         [style.top.px]="item.top"

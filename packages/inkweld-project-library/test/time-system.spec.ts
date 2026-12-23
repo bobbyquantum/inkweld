@@ -30,7 +30,7 @@ import {
 describe('time-system', () => {
   describe('built-in systems', () => {
     it('exposes the expected built-ins', () => {
-      const ids = TIME_SYSTEM_TEMPLATES.map(s => s.id);
+      const ids = TIME_SYSTEM_TEMPLATES.map((s) => s.id);
       expect(ids).toContain('gregorian');
       expect(ids).toContain('iso-year');
       expect(ids).toContain('relative-years');
@@ -51,20 +51,20 @@ describe('time-system', () => {
       'passes validation: %s',
       (system: TimeSystem) => {
         expect(() => assertValidTimeSystem(system)).not.toThrow();
-      }
+      },
     );
   });
 
   describe('assertValidTimeSystem', () => {
     it('requires an id', () => {
       expect(() =>
-        assertValidTimeSystem({ ...GREGORIAN_SYSTEM, id: '' })
+        assertValidTimeSystem({ ...GREGORIAN_SYSTEM, id: '' }),
       ).toThrow(/id/);
     });
 
     it('requires a name', () => {
       expect(() =>
-        assertValidTimeSystem({ ...GREGORIAN_SYSTEM, name: '' })
+        assertValidTimeSystem({ ...GREGORIAN_SYSTEM, name: '' }),
       ).toThrow(/name/);
     });
 
@@ -74,7 +74,7 @@ describe('time-system', () => {
           ...GREGORIAN_SYSTEM,
           unitLabels: [],
           subdivisions: [],
-        })
+        }),
       ).toThrow(/unitLabels/);
     });
 
@@ -84,7 +84,7 @@ describe('time-system', () => {
           ...GREGORIAN_SYSTEM,
           unitLabels: ['Year', 'Month', 'Day'],
           subdivisions: [12],
-        })
+        }),
       ).toThrow(/subdivisions length/);
     });
 
@@ -93,13 +93,13 @@ describe('time-system', () => {
         assertValidTimeSystem({
           ...GREGORIAN_SYSTEM,
           subdivisions: [12, 0],
-        })
+        }),
       ).toThrow(/positive integers/);
       expect(() =>
         assertValidTimeSystem({
           ...GREGORIAN_SYSTEM,
           subdivisions: [12, -1],
-        })
+        }),
       ).toThrow(/positive integers/);
     });
 
@@ -108,7 +108,7 @@ describe('time-system', () => {
         assertValidTimeSystem({
           ...GREGORIAN_SYSTEM,
           unitAliases: [undefined, { '1': 'Jan' }],
-        })
+        }),
       ).toThrow(/unitAliases length/);
     });
   });
@@ -173,7 +173,7 @@ describe('time-system', () => {
         units: ['-1', '1', '1'],
       };
       expect(() => timePointToAbsolute(tp, GREGORIAN_SYSTEM)).toThrow(
-        /does not match TimeSystem/
+        /does not match TimeSystem/,
       );
     });
 
@@ -211,19 +211,19 @@ describe('time-system', () => {
     it('repairs overflowed bounded units by canonicalizing their tick value', () => {
       const repaired = normalizeTimePoint(
         { systemId: 'gregorian', units: ['2020', '1', '0'] },
-        GREGORIAN_SYSTEM
+        GREGORIAN_SYSTEM,
       );
 
       expect(repaired?.units).toEqual(['2019', '12', '30']);
       expect(repaired && isValidTimePointFor(repaired, GREGORIAN_SYSTEM)).toBe(
-        true
+        true,
       );
     });
 
     it('returns null when normalization cannot produce a valid point', () => {
       const repaired = normalizeTimePoint(
         { systemId: 'gregorian', units: ['0', '1', '0'] },
-        GREGORIAN_SYSTEM
+        GREGORIAN_SYSTEM,
       );
 
       expect(repaired).toBeNull();
@@ -259,7 +259,7 @@ describe('time-system', () => {
     it('throws when points are from a different system', () => {
       const other: TimePoint = { systemId: 'other', units: ['1', '1', '1'] };
       expect(() =>
-        compareTimePoints(earlier, other, GREGORIAN_SYSTEM)
+        compareTimePoints(earlier, other, GREGORIAN_SYSTEM),
       ).toThrow();
     });
   });
@@ -290,7 +290,7 @@ describe('time-system', () => {
         label: "New Year's",
       };
       expect(formatTimePoint(tp, GREGORIAN_SYSTEM)).toBe(
-        "1999-Jan-3 — New Year's"
+        "1999-Jan-3 — New Year's",
       );
     });
 
@@ -494,19 +494,19 @@ describe('time-system', () => {
         unitAliases: [{ '10': 'Ten', '2': 'Two', '1': 'One' }],
       };
       const opts = unitDropdownOptions(sys, 0);
-      expect(opts.map(o => o.value)).toEqual(['1', '2', '10']);
-      expect(opts.map(o => o.label)).toEqual(['One', 'Two', 'Ten']);
+      expect(opts.map((o) => o.value)).toEqual(['1', '2', '10']);
+      expect(opts.map((o) => o.label)).toEqual(['One', 'Two', 'Ten']);
     });
 
     it('assertValidTimeSystem rejects mismatched per-unit array lengths', () => {
       expect(() =>
-        assertValidTimeSystem({ ...base, unitAllowZero: [true, false] })
+        assertValidTimeSystem({ ...base, unitAllowZero: [true, false] }),
       ).toThrow(/unitAllowZero length/);
       expect(() =>
         assertValidTimeSystem({
           ...base,
           unitInputMode: ['numeric', 'dropdown'],
-        })
+        }),
       ).toThrow(/unitInputMode length/);
     });
   });
@@ -527,7 +527,7 @@ describe('time-system', () => {
 
     it('falls back to uniform subdivision when no override', () => {
       expect(effectiveSubdivision(systemWithOverrides, 2, '1')).toBe(
-        GREGORIAN_SYSTEM.subdivisions[1]
+        GREGORIAN_SYSTEM.subdivisions[1],
       );
     });
 
@@ -569,7 +569,10 @@ describe('time-system', () => {
       parseSeparator: '-',
       unitSubdivisionOverrides: [undefined, { '10': 40, '2': 30 }, undefined],
     };
-    const at = (units: string[]): TimePoint => ({ systemId: longMonth.id, units });
+    const at = (units: string[]): TimePoint => ({
+      systemId: longMonth.id,
+      units,
+    });
     const tick = (units: string[]) => timePointToAbsolute(at(units), longMonth);
 
     // Year 3 has a 13th month; days 0-based; day 5 has 30 hours; the regular day 24.
@@ -582,11 +585,20 @@ describe('time-system', () => {
       format: '{u0}/{u1}/{u2} {u3}',
       parseSeparator: '/',
       unitAllowZero: [true, false, true, false],
-      unitSubdivisionOverrides: [{ '3': 4, '-2': 1 }, { '2': 8, '4': 2 }, { '5': 7, '0': 1 }, undefined],
+      unitSubdivisionOverrides: [
+        { '3': 4, '-2': 1 },
+        { '2': 8, '4': 2 },
+        { '5': 7, '0': 1 },
+        undefined,
+      ],
     };
 
     /** Every valid point of `system` from `fromYear` to `toYear`, in date order. */
-    function enumerate(system: TimeSystem, fromYear: number, toYear: number): string[][] {
+    function enumerate(
+      system: TimeSystem,
+      fromYear: number,
+      toYear: number,
+    ): string[][] {
       const out: string[][] = [];
       const walk = (prefix: string[]) => {
         const i = prefix.length;
@@ -595,8 +607,10 @@ describe('time-system', () => {
           return;
         }
         const min = unitMinValue(system, i);
-        const max = i === 0 ? toYear : unitMaxValueFor(system, i, prefix[i - 1])!;
-        for (let v = i === 0 ? fromYear : min; v <= max; v++) walk([...prefix, String(v)]);
+        const max =
+          i === 0 ? toYear : unitMaxValueFor(system, i, prefix[i - 1])!;
+        for (let v = i === 0 ? fromYear : min; v <= max; v++)
+          walk([...prefix, String(v)]);
       };
       walk([]);
       return out;
@@ -613,7 +627,10 @@ describe('time-system', () => {
     it('matches override keys by number', () => {
       expect(isValidTimePointFor(at(['1', '02', '31']), longMonth)).toBe(false);
       expect(effectiveSubdivision(longMonth, 2, '010')).toBe(40);
-      const padded: TimeSystem = { ...longMonth, unitSubdivisionOverrides: [undefined, { '010': 40 }, undefined] };
+      const padded: TimeSystem = {
+        ...longMonth,
+        unitSubdivisionOverrides: [undefined, { '010': 40 }, undefined],
+      };
       expect(unitMaxValueFor(padded, 2, '10')).toBe(40);
       expect(checkTimeSystem(padded)).toEqual([]);
     });
@@ -628,28 +645,49 @@ describe('time-system', () => {
       expect(unitLengthInTicks(unchecked, 0)).toBe(12n * 36n);
       expect(effectiveSubdivision(longMonth, 2, 'ten')).toBe(36);
       expect(unitMaxValue(longMonth, 5)).toBeNull();
-      expect(unitMaxValueFor({ ...longMonth, subdivisions: [12, 0] }, 2, '1')).toBeNull();
+      expect(
+        unitMaxValueFor({ ...longMonth, subdivisions: [12, 0] }, 2, '1'),
+      ).toBeNull();
     });
 
     it('lays out overrides in value order whatever order the keys are in', () => {
       const system: TimeSystem = {
         ...longMonth,
-        unitSubdivisionOverrides: [undefined, { '7': 30, '3': 40, '11': 20, '5': 36 }, undefined],
+        unitSubdivisionOverrides: [
+          undefined,
+          { '7': 30, '3': 40, '11': 20, '5': 36 },
+          undefined,
+        ],
       };
       const points = enumerate(system, 1, 2);
-      const ticks = points.map(units => timePointToAbsolute({ systemId: system.id, units }, system));
-      for (let k = 1; k < ticks.length; k++) expect(ticks[k] - ticks[k - 1]).toBe(1n);
+      const ticks = points.map((units) =>
+        timePointToAbsolute({ systemId: system.id, units }, system),
+      );
+      for (let k = 1; k < ticks.length; k++)
+        expect(ticks[k] - ticks[k - 1]).toBe(1n);
       expect(unitLengthInTicks(system, 0)).toBe(12n * 36n + 4n - 6n - 16n);
     });
 
     it('reports the largest value under any parent as unitMaxValue', () => {
       expect(unitMaxValue(longMonth, 2)).toBe(40);
-      expect(unitMaxValue({ ...longMonth, unitSubdivisionOverrides: [undefined, { '2': 28 }, undefined] }, 2)).toBe(36);
+      expect(
+        unitMaxValue(
+          {
+            ...longMonth,
+            unitSubdivisionOverrides: [undefined, { '2': 28 }, undefined],
+          },
+          2,
+        ),
+      ).toBe(36);
       // Every season is overridden, so the regular 90 never occurs.
       const seasons: TimeSystem = {
         ...longMonth,
         subdivisions: [4, 90],
-        unitSubdivisionOverrides: [undefined, { '1': 80, '2': 85, '3': 85, '4': 80 }, undefined],
+        unitSubdivisionOverrides: [
+          undefined,
+          { '1': 80, '2': 85, '3': 85, '4': 80 },
+          undefined,
+        ],
       };
       expect(unitMaxValue(seasons, 2)).toBe(85);
       expect(unitMaxValue(irregular, 1)).toBe(4);
@@ -669,7 +707,9 @@ describe('time-system', () => {
       expect(formatTimePoint(at(['5', '10', '40']), longMonth)).toBe('5-10-40');
       const parsed = parseTimePoint('5-10-40', longMonth);
       expect(parsed && isValidTimePointFor(parsed, longMonth)).toBe(true);
-      expect(() => formatTimePoint(at(['5', '2', '31']), longMonth)).toThrow(/does not match/);
+      expect(() => formatTimePoint(at(['5', '2', '31']), longMonth)).toThrow(
+        /does not match/,
+      );
     });
 
     it('orders dates by the real month lengths', () => {
@@ -678,14 +718,27 @@ describe('time-system', () => {
       expect(tick(['1', '3', '1']) - tick(['1', '2', '30'])).toBe(1n);
       // 12 × 36, less 6 days in month 2, plus 4 in month 10.
       expect(tick(['2', '1', '1']) - tick(['1', '1', '1'])).toBe(430n);
-      expect(compareTimePoints(at(['1', '10', '40']), at(['1', '11', '1']), longMonth)).toBe(-1);
+      expect(
+        compareTimePoints(
+          at(['1', '10', '40']),
+          at(['1', '11', '1']),
+          longMonth,
+        ),
+      ).toBe(-1);
     });
 
     it('gives consecutive ticks to consecutive dates, at every level', () => {
       for (const system of [longMonth, irregular]) {
-        const points = enumerate(system, unitMinValue(system, 0), unitMinValue(system, 0) + 4);
-        const ticks = points.map(units => timePointToAbsolute({ systemId: system.id, units }, system));
-        for (let k = 1; k < ticks.length; k++) expect(ticks[k] - ticks[k - 1]).toBe(1n);
+        const points = enumerate(
+          system,
+          unitMinValue(system, 0),
+          unitMinValue(system, 0) + 4,
+        );
+        const ticks = points.map((units) =>
+          timePointToAbsolute({ systemId: system.id, units }, system),
+        );
+        for (let k = 1; k < ticks.length; k++)
+          expect(ticks[k] - ticks[k - 1]).toBe(1n);
         for (const [k, units] of points.entries()) {
           expect(absoluteToTimePoint(ticks[k], system).units).toEqual(units);
         }
@@ -693,16 +746,30 @@ describe('time-system', () => {
     });
 
     it('converts ticks back to valid dates', () => {
-      expect(absoluteToTimePoint(tick(['1', '10', '40']) + 1n, longMonth).units).toEqual(['1', '11', '1']);
-      expect(absoluteToTimePoint(tick(['1', '2', '30']) + 1n, longMonth).units).toEqual(['1', '3', '1']);
-      expect(absoluteToTimePoint(tick(['1', '1', '1']) - 1n, longMonth).units).toEqual(['0', '12', '36']);
+      expect(
+        absoluteToTimePoint(tick(['1', '10', '40']) + 1n, longMonth).units,
+      ).toEqual(['1', '11', '1']);
+      expect(
+        absoluteToTimePoint(tick(['1', '2', '30']) + 1n, longMonth).units,
+      ).toEqual(['1', '3', '1']);
+      expect(
+        absoluteToTimePoint(tick(['1', '1', '1']) - 1n, longMonth).units,
+      ).toEqual(['0', '12', '36']);
     });
 
     it('rolls overflowed dates over by the real lengths', () => {
-      expect(normalizeTimePoint(at(['1', '10', '41']), longMonth)?.units).toEqual(['1', '11', '1']);
-      expect(normalizeTimePoint(at(['1', '2', '31']), longMonth)?.units).toEqual(['1', '3', '1']);
-      expect(normalizeTimePoint(at(['1', '13', '1']), longMonth)?.units).toEqual(['2', '1', '1']);
-      expect(normalizeTimePoint(at(['1', '10', '40']), longMonth)?.units).toEqual(['1', '10', '40']);
+      expect(
+        normalizeTimePoint(at(['1', '10', '41']), longMonth)?.units,
+      ).toEqual(['1', '11', '1']);
+      expect(
+        normalizeTimePoint(at(['1', '2', '31']), longMonth)?.units,
+      ).toEqual(['1', '3', '1']);
+      expect(
+        normalizeTimePoint(at(['1', '13', '1']), longMonth)?.units,
+      ).toEqual(['2', '1', '1']);
+      expect(
+        normalizeTimePoint(at(['1', '10', '40']), longMonth)?.units,
+      ).toEqual(['1', '10', '40']);
     });
 
     it('counts top-level overrides at any magnitude', () => {
@@ -711,11 +778,25 @@ describe('time-system', () => {
         ...longMonth,
         unitSubdivisionOverrides: [{ [bigYear]: 13 }, undefined, undefined],
       };
-      const start = (y: string) => timePointToAbsolute({ systemId: system.id, units: [y, '1', '1'] }, system);
+      const start = (y: string) =>
+        timePointToAbsolute(
+          { systemId: system.id, units: [y, '1', '1'] },
+          system,
+        );
       const next = (BigInt(bigYear) + 1n).toString();
       expect(start(next) - start(bigYear)).toBe(13n * 36n);
-      expect(isValidTimePointFor({ systemId: system.id, units: [bigYear, '13', '36'] }, system)).toBe(true);
-      expect(isValidTimePointFor({ systemId: system.id, units: [next, '13', '1'] }, system)).toBe(false);
+      expect(
+        isValidTimePointFor(
+          { systemId: system.id, units: [bigYear, '13', '36'] },
+          system,
+        ),
+      ).toBe(true);
+      expect(
+        isValidTimePointFor(
+          { systemId: system.id, units: [next, '13', '1'] },
+          system,
+        ),
+      ).toBe(false);
     });
 
     it('reports unit lengths and start ticks', () => {
@@ -725,22 +806,29 @@ describe('time-system', () => {
       expect(unitLengthInTicks(longMonth, 2)).toBe(1n);
       // Month 2 holds days 0 to 7: day 0 has 1 hour, day 5 has 7, the other six 4.
       expect(unitLengthInTicks(irregular, 1, '2')).toBe(1n + 7n + 6n * 4n);
-      expect(unitStartTick(longMonth, ['1', '11'])).toBe(tick(['1', '11', '1']));
+      expect(unitStartTick(longMonth, ['1', '11'])).toBe(
+        tick(['1', '11', '1']),
+      );
       expect(unitStartTick(longMonth, ['2'])).toBe(tick(['2', '1', '1']));
       expect(unitStartTick(longMonth, ['1', '13'])).toBe(tick(['2', '1', '1']));
       expect(() => unitStartTick(longMonth, ['x'])).toThrow(/integers/);
-      expect(() => unitStartTick(longMonth, ['1', '1', '1', '1'])).toThrow(/longer/);
+      expect(() => unitStartTick(longMonth, ['1', '1', '1', '1'])).toThrow(
+        /longer/,
+      );
       expect(() => unitLengthInTicks(longMonth, 3)).toThrow(/no unit 3/);
     });
 
     it('converts every template exactly as Σ units × uniform weights', () => {
       for (const system of TIME_SYSTEM_TEMPLATES) {
         const weights = system.unitLabels.map((_, i) =>
-          system.subdivisions.slice(i).reduce((w, s) => w * BigInt(s), 1n)
+          system.subdivisions.slice(i).reduce((w, s) => w * BigInt(s), 1n),
         );
         for (let t = -500n; t < 20000n; t += 13n) {
           const point = absoluteToTimePoint(t, system);
-          const plain = point.units.reduce((sum, u, i) => sum + BigInt(u) * weights[i], 0n);
+          const plain = point.units.reduce(
+            (sum, u, i) => sum + BigInt(u) * weights[i],
+            0n,
+          );
           expect(plain).toBe(t);
           if (isValidTimePointFor(point, system)) {
             expect(timePointToAbsolute(point, system)).toBe(t);
@@ -765,7 +853,8 @@ describe('checkTimeSystem', () => {
     parseSeparator: '-',
   };
   /** The warning codes for `system`, in order. */
-  const codes = (system: TimeSystem) => checkTimeSystem(system).map(w => w.code);
+  const codes = (system: TimeSystem) =>
+    checkTimeSystem(system).map((w) => w.code);
 
   it('has nothing to say about the templates', () => {
     for (const template of TIME_SYSTEM_TEMPLATES) {
@@ -796,16 +885,20 @@ describe('checkTimeSystem', () => {
         unitLabels: ['Turn'],
         subdivisions: [],
         format: 'Now',
-      })[0].message
+      })[0].message,
     ).toContain('Use {u0}.');
   });
 
   it('warns about overrides for values a unit never takes', () => {
     const warnings = checkTimeSystem({
       ...months,
-      unitSubdivisionOverrides: [{ '0': 6, '-3': 4 }, { '13': 20, '2': 28 }, undefined],
+      unitSubdivisionOverrides: [
+        { '0': 6, '-3': 4 },
+        { '13': 20, '2': 28 },
+        undefined,
+      ],
     });
-    expect(warnings.map(w => [w.code, w.unit])).toEqual([
+    expect(warnings.map((w) => [w.code, w.unit])).toEqual([
       ['override-value-out-of-range', 0],
       ['override-value-out-of-range', 0],
       ['override-value-out-of-range', 1],
@@ -820,14 +913,14 @@ describe('checkTimeSystem', () => {
         ...months,
         unitAllowZero: [false, true, false],
         unitSubdivisionOverrides: [undefined, { '0': 20, '11': 20 }, undefined],
-      })
+      }),
     ).toEqual([]);
     expect(
       codes({
         ...months,
         unitAllowZero: [false, true, false],
         unitSubdivisionOverrides: [undefined, { '12': 20 }, undefined],
-      })
+      }),
     ).toEqual(['override-value-out-of-range']);
   });
 
@@ -837,9 +930,12 @@ describe('checkTimeSystem', () => {
       unitSubdivisionOverrides: [undefined, { '10': 40, '2': 28 }, undefined],
     };
     expect(checkTimeSystem(system)).toEqual([]);
-    expect(isValidTimePointFor({ systemId: 'months', units: ['1', '10', '40'] }, system)).toBe(
-      true
-    );
+    expect(
+      isValidTimePointFor(
+        { systemId: 'months', units: ['1', '10', '40'] },
+        system,
+      ),
+    ).toBe(true);
   });
 
   it('counts the values a longer parent override makes possible', () => {
@@ -848,7 +944,7 @@ describe('checkTimeSystem', () => {
       codes({
         ...months,
         unitSubdivisionOverrides: [{ '5': 13 }, { '13': 20 }, undefined],
-      })
+      }),
     ).toEqual([]);
     // Day 31 only exists because month 1 has 31 days.
     const hours: TimeSystem = {
@@ -858,13 +954,24 @@ describe('checkTimeSystem', () => {
       format: '{u0}-{u1}-{u2} {u3}h',
     };
     expect(
-      codes({ ...hours, unitSubdivisionOverrides: [undefined, { '1': 31 }, { '31': 20 }, undefined] })
+      codes({
+        ...hours,
+        unitSubdivisionOverrides: [
+          undefined,
+          { '1': 31 },
+          { '31': 20 },
+          undefined,
+        ],
+      }),
     ).toEqual([]);
     const [warning] = checkTimeSystem({
       ...hours,
       unitSubdivisionOverrides: [undefined, undefined, { '31': 20 }, undefined],
     });
-    expect(warning).toMatchObject({ code: 'override-value-out-of-range', unit: 2 });
+    expect(warning).toMatchObject({
+      code: 'override-value-out-of-range',
+      unit: 2,
+    });
     expect(warning.message).toContain('Day values run from 1 to 30');
   });
 
@@ -873,10 +980,16 @@ describe('checkTimeSystem', () => {
       ...months,
       unitSubdivisionOverrides: [undefined, undefined, { '1': 5 }],
     });
-    expect(warning).toMatchObject({ code: 'override-on-smallest-unit', unit: 2 });
+    expect(warning).toMatchObject({
+      code: 'override-on-smallest-unit',
+      unit: 2,
+    });
     expect(warning.message).toContain('Day is the smallest unit');
     expect(
-      codes({ ...months, unitSubdivisionOverrides: [undefined, undefined, {}] })
+      codes({
+        ...months,
+        unitSubdivisionOverrides: [undefined, undefined, {}],
+      }),
     ).toEqual([]);
   });
 });
@@ -887,5 +1000,27 @@ describe('timePointToInput', () => {
       const point = parseTimePoint(text, GREGORIAN_SYSTEM);
       expect(point && timePointToInput(point, GREGORIAN_SYSTEM)).toBe(text);
     }
+  });
+
+  it('drops leading zeros, so a month is found by name', () => {
+    const point = parseTimePoint('0998-03-12', GREGORIAN_SYSTEM);
+    expect(point?.units).toEqual(['998', '3', '12']);
+    const padded = { systemId: 'gregorian', units: ['0998', '03', '12'] };
+    expect(formatTimePoint(padded, GREGORIAN_SYSTEM)).toBe('998-Mar-12');
+    expect(timePointToInput(padded, GREGORIAN_SYSTEM)).toBe('998-3-12');
+  });
+
+  it('writes dates that read back when the separator is a digit', () => {
+    const system: TimeSystem = { ...GREGORIAN_SYSTEM, parseSeparator: '0' };
+    const point = { systemId: 'gregorian', units: ['1010', '10', '20'] };
+    const text = timePointToInput(point, system);
+    expect(text).toBe('1010-10-20');
+    expect(parseTimePoint(text, system)).toEqual(point);
+    // What was typed with the calendar's own separator still reads.
+    expect(parseTimePoint('199803012', system)?.units).toEqual([
+      '1998',
+      '3',
+      '12',
+    ]);
   });
 });

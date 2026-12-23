@@ -69,6 +69,7 @@ export interface TimeSystem {
   format: string;
   /**
    * Separator used by {@link parseTimePoint} to split simple string input.
+   * One with a digit in it is passed over for `-`.
    * Example: `-`.
    */
   parseSeparator: string;
@@ -162,7 +163,7 @@ export function assertValidTimeSystem(system: TimeSystem): void {
   }
   if (system.subdivisions.length !== system.unitLabels.length - 1) {
     throw new Error(
-      'TimeSystem.subdivisions length must equal unitLabels.length - 1'
+      'TimeSystem.subdivisions length must equal unitLabels.length - 1',
     );
   }
   for (const s of system.subdivisions) {
@@ -176,14 +177,14 @@ export function assertValidTimeSystem(system: TimeSystem): void {
   assertPerUnitArrayLength(
     system,
     'unitSubdivisionOverrides',
-    system.unitSubdivisionOverrides
+    system.unitSubdivisionOverrides,
   );
   assertSubdivisionOverrideValues(system.unitSubdivisionOverrides);
 }
 
 function assertSubdivisionOverrideValues(
   overrides:
-    readonly (Readonly<Record<string, number>> | undefined)[] | undefined
+    readonly (Readonly<Record<string, number>> | undefined)[] | undefined,
 ): void {
   if (!overrides) return;
   for (const entry of overrides) {
@@ -191,7 +192,7 @@ function assertSubdivisionOverrideValues(
     for (const v of Object.values(entry)) {
       if (!Number.isInteger(v) || v <= 0) {
         throw new Error(
-          'TimeSystem.unitSubdivisionOverrides values must be positive integers'
+          'TimeSystem.unitSubdivisionOverrides values must be positive integers',
         );
       }
     }
@@ -210,12 +211,12 @@ function assertPerUnitArrayLength(
     | 'unitAllowZero'
     | 'unitInputMode'
     | 'unitSubdivisionOverrides',
-  value: readonly unknown[] | undefined
+  value: readonly unknown[] | undefined,
 ): void {
   if (value === undefined) return;
   if (value.length !== system.unitLabels.length) {
     throw new Error(
-      `TimeSystem.${fieldName} length must equal unitLabels.length`
+      `TimeSystem.${fieldName} length must equal unitLabels.length`,
     );
   }
 }
@@ -229,7 +230,7 @@ const INTEGER_RE = /^-?\d+$/;
  */
 export function isValidTimePointFor(
   point: TimePoint,
-  system: TimeSystem
+  system: TimeSystem,
 ): boolean {
   if (point.systemId !== system.id) return false;
   if (point.units.length !== system.unitLabels.length) return false;
@@ -286,7 +287,7 @@ function parseUnitValue(raw: string): bigint | null {
  */
 function overrideCount(
   overrides: Readonly<Record<string, number>> | undefined,
-  value: bigint
+  value: bigint,
 ): number | undefined {
   if (!overrides) return undefined;
   for (const [key, count] of Object.entries(overrides)) {
@@ -304,7 +305,7 @@ function reachableOverrides(
   system: TimeSystem,
   i: number,
   min: bigint,
-  max: bigint | null
+  max: bigint | null,
 ): Map<bigint, number> {
   const out = new Map<bigint, number>();
   const overrides = system.unitSubdivisionOverrides?.[i];
@@ -339,7 +340,9 @@ function unitShapes(system: TimeSystem): UnitShape[] {
     shapes.push({ min, max, counts });
     const largest = largestCount(system.subdivisions[i], counts, min, max);
     max =
-      largest === null ? null : BigInt(unitMinValue(system, i + 1) + largest - 1);
+      largest === null
+        ? null
+        : BigInt(unitMinValue(system, i + 1) + largest - 1);
   }
   return shapes;
 }
@@ -353,7 +356,7 @@ function largestCount(
   regular: number | undefined,
   counts: ReadonlyMap<bigint, number>,
   min: bigint,
-  max: bigint | null
+  max: bigint | null,
 ): number | null {
   if (regular === undefined || !Number.isInteger(regular) || regular <= 0) {
     return null;
@@ -412,7 +415,10 @@ function valueAtOffset(level: LevelLayout, ticks: bigint): bigint {
  * down, i.e. how far the first smallest unit sits into a unit of level
  * `i - 1`. `out[n]` is 0.
  */
-function minimumOffsets(system: TimeSystem, layout: readonly LevelLayout[]): bigint[] {
+function minimumOffsets(
+  system: TimeSystem,
+  layout: readonly LevelLayout[],
+): bigint[] {
   const n = layout.length;
   const out = new Array<bigint>(n + 1).fill(0n);
   for (let i = n - 1; i >= 0; i--) {
@@ -422,7 +428,10 @@ function minimumOffsets(system: TimeSystem, layout: readonly LevelLayout[]): big
 }
 
 /** Sum of the offsets of `units`, which need not be in range. */
-function ticksOf(layout: readonly LevelLayout[], units: readonly string[]): bigint {
+function ticksOf(
+  layout: readonly LevelLayout[],
+  units: readonly string[],
+): bigint {
   let total = 0n;
   for (let i = 0; i < units.length; i++) {
     total += offsetOf(layout[i], BigInt(units[i]));
@@ -443,13 +452,13 @@ function compareBigInt(a: bigint, b: bigint): number {
 export function unitLengthInTicks(
   system: TimeSystem,
   i: number,
-  value?: string
+  value?: string,
 ): bigint {
   const level = calendarLayout(system)[i];
   if (!level) throw new Error(`TimeSystem has no unit ${i}`);
   const wanted = value === undefined ? null : parseUnitValue(value);
   return (
-    level.irregular.find(irregular => irregular.value === wanted)?.length ??
+    level.irregular.find((irregular) => irregular.value === wanted)?.length ??
     level.regular
   );
 }
@@ -467,16 +476,18 @@ export function unitLengthInTicks(
  */
 export function unitStartTick(
   system: TimeSystem,
-  prefix: readonly string[]
+  prefix: readonly string[],
 ): bigint {
   if (prefix.length > system.unitLabels.length) {
     throw new Error('unitStartTick: prefix is longer than the units');
   }
-  if (!prefix.every(value => INTEGER_RE.test(value))) {
+  if (!prefix.every((value) => INTEGER_RE.test(value))) {
     throw new Error('unitStartTick: values must be integers');
   }
   const layout = calendarLayout(system);
-  return ticksOf(layout, prefix) + minimumOffsets(system, layout)[prefix.length];
+  return (
+    ticksOf(layout, prefix) + minimumOffsets(system, layout)[prefix.length]
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -494,7 +505,7 @@ export function unitStartTick(
  */
 export function timePointToAbsolute(
   point: TimePoint,
-  system: TimeSystem
+  system: TimeSystem,
 ): bigint {
   if (!isValidTimePointFor(point, system)) {
     throw new Error('TimePoint does not match TimeSystem');
@@ -514,7 +525,7 @@ export function timePointToAbsolute(
  */
 export function absoluteToTimePoint(
   tick: bigint,
-  system: TimeSystem
+  system: TimeSystem,
 ): TimePoint {
   const layout = calendarLayout(system);
   const minimums = minimumOffsets(system, layout);
@@ -536,11 +547,11 @@ export function absoluteToTimePoint(
  */
 export function normalizeTimePoint(
   point: TimePoint,
-  system: TimeSystem
+  system: TimeSystem,
 ): TimePoint | null {
   if (point.systemId !== system.id) return null;
   if (point.units.length !== system.unitLabels.length) return null;
-  if (!point.units.every(unit => INTEGER_RE.test(unit))) return null;
+  if (!point.units.every((unit) => INTEGER_RE.test(unit))) return null;
   if (isValidTimePointFor(point, system)) return point;
 
   const tick = ticksOf(calendarLayout(system), point.units);
@@ -563,7 +574,7 @@ function floorDiv(value: bigint, divisor: bigint): bigint {
 export function compareTimePoints(
   a: TimePoint,
   b: TimePoint,
-  system: TimeSystem
+  system: TimeSystem,
 ): -1 | 0 | 1 {
   if (a.systemId !== system.id || b.systemId !== system.id) {
     throw new Error('compareTimePoints: points must share the given system');
@@ -608,7 +619,7 @@ export function unitMaxValue(system: TimeSystem, i: number): number | null {
 export function unitMaxValueFor(
   system: TimeSystem,
   i: number,
-  parentValue: string
+  parentValue: string,
 ): number | null {
   if (i <= 0) return null;
   const sub = effectiveSubdivision(system, i, parentValue);
@@ -628,7 +639,7 @@ export function unitMaxValueFor(
 export function effectiveSubdivision(
   system: TimeSystem,
   i: number,
-  parentValue: string
+  parentValue: string,
 ): number | null {
   if (i <= 0) return null;
   const parent = parseUnitValue(parentValue);
@@ -646,7 +657,7 @@ export function effectiveSubdivision(
  */
 export function unitInputModeFor(
   system: TimeSystem,
-  i: number
+  i: number,
 ): 'numeric' | 'dropdown' {
   const requested = system.unitInputMode?.[i] ?? 'numeric';
   if (requested !== 'dropdown') return 'numeric';
@@ -674,7 +685,7 @@ export function unitInputModeFor(
 export function unitDropdownOptions(
   system: TimeSystem,
   i: number,
-  parentValue?: string
+  parentValue?: string,
 ): readonly { readonly value: string; readonly label: string }[] {
   const aliases = system.unitAliases?.[i];
   const max =
@@ -690,7 +701,7 @@ export function unitDropdownOptions(
         if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
         return a.localeCompare(b);
       })
-      .map(value => ({ value, label: aliases[value] ?? value }));
+      .map((value) => ({ value, label: aliases[value] ?? value }));
   }
   const min = unitMinValue(system, i);
   const out: { value: string; label: string }[] = [];
@@ -707,6 +718,11 @@ export function unitDropdownOptions(
 
 const TOKEN_RE = /\{([ua])(\d+)\}/g;
 
+/** `05` as `5`: the form unit values are named and compared in. */
+function plainInteger(value: string): string {
+  return BigInt(value).toString();
+}
+
 /** Render a {@link TimePoint} using its system's format template. */
 export function formatTimePoint(point: TimePoint, system: TimeSystem): string {
   if (!isValidTimePointFor(point, system)) {
@@ -717,13 +733,13 @@ export function formatTimePoint(point: TimePoint, system: TimeSystem): string {
     (_m, kind: string, idx: string) => {
       const i = Number(idx);
       if (i < 0 || i >= point.units.length) return '';
-      const value = point.units[i];
+      const value = plainInteger(point.units[i]);
       if (kind === 'a') {
         const alias = system.unitAliases?.[i]?.[value];
         return alias ?? value;
       }
       return value;
-    }
+    },
   );
   const label = point.label ? ` — ${point.label}` : '';
   const prefix = point.circa ? '~' : '';
@@ -741,7 +757,7 @@ export function formatTimePoint(point: TimePoint, system: TimeSystem): string {
  */
 export function parseTimePoint(
   input: string,
-  system: TimeSystem
+  system: TimeSystem,
 ): TimePoint | null {
   const trimmed = input.trim();
   if (trimmed.length === 0) return null;
@@ -751,25 +767,47 @@ export function parseTimePoint(
     circa = true;
     rest = rest.slice(1).trim();
   }
-  const rawParts = rest.split(system.parseSeparator).map(p => p.trim());
+  const separator = inputSeparator(system);
+  const units =
+    parseUnits(rest, separator, system) ??
+    // Text from before a digit separator was passed over.
+    (separator === system.parseSeparator
+      ? null
+      : parseUnits(rest, system.parseSeparator, system));
+  if (!units) return null;
+  return {
+    systemId: system.id,
+    units,
+    ...(circa ? { circa: true } : {}),
+  };
+}
+
+/**
+ * What goes between the units of a date in text. A digit can't: with `0`,
+ * `10` and `5` would run together as `1005`, so such a calendar uses `-`.
+ */
+function inputSeparator(system: TimeSystem): string {
+  return /\d/.test(system.parseSeparator) ? '-' : system.parseSeparator;
+}
+
+/** The unit values in `text`, or null unless there is a number for each unit. */
+function parseUnits(
+  text: string,
+  separator: string,
+  system: TimeSystem,
+): string[] | null {
+  const rawParts = text.split(separator).map((p) => p.trim());
   // When the separator is '-' (or '+'), a leading negative/positive sign on
   // the first unit produces a spurious empty string at rawParts[0].
   // Merge it back: e.g. ['', '100', '5', '15'] → ['-100', '5', '15'].
   const parts =
     rawParts[0] === '' && rawParts.length > 1
-      ? [system.parseSeparator + rawParts[1], ...rawParts.slice(2)]
+      ? [separator + rawParts[1], ...rawParts.slice(2)]
       : rawParts;
   if (parts.length !== system.unitLabels.length) return null;
-  for (const p of parts) {
-    if (!/^[+-]?\d+$/.test(p)) return null;
-  }
-  // Normalize leading '+' so points pass isValidTimePointFor (which uses /^-?\d+$/).
-  const normalized = parts.map(p => (p.startsWith('+') ? p.slice(1) : p));
-  return {
-    systemId: system.id,
-    units: normalized,
-    ...(circa ? { circa: true } : {}),
-  };
+  if (!parts.every((p) => /^[+-]?\d+$/.test(p))) return null;
+  // Without a '+' or leading zeros, so `1998-03-12` finds March by name.
+  return parts.map((p) => plainInteger(p.replace(/^\+/, '')));
 }
 
 /**
@@ -778,7 +816,10 @@ export function parseTimePoint(
  * store; {@link formatTimePoint} is the one to show.
  */
 export function timePointToInput(point: TimePoint, system: TimeSystem): string {
-  return (point.circa ? '~' : '') + point.units.join(system.parseSeparator);
+  return (
+    (point.circa ? '~' : '') +
+    point.units.map(plainInteger).join(inputSeparator(system))
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -858,10 +899,10 @@ function overrideWarnings(system: TimeSystem): TimeSystemWarning[] {
     }
     const min = unitMinValue(system, unit);
     const max = unitMaxValue(system, unit);
-    return Object.keys(entry).flatMap(key =>
+    return Object.keys(entry).flatMap((key) =>
       overrideKeyInRange(key, min, max)
         ? []
-        : [overrideOutOfRange(system, unit, key, min, max)]
+        : [overrideOutOfRange(system, unit, key, min, max)],
     );
   });
 }
@@ -870,7 +911,7 @@ function overrideWarnings(system: TimeSystem): TimeSystemWarning[] {
 function overrideKeyInRange(
   key: string,
   min: number,
-  max: number | null
+  max: number | null,
 ): boolean {
   const value = parseUnitValue(key);
   if (value === null || value < BigInt(min)) return false;
@@ -883,7 +924,7 @@ function overrideOutOfRange(
   unit: number,
   key: string,
   min: number,
-  max: number | null
+  max: number | null,
 ): TimeSystemWarning {
   const label = system.unitLabels[unit];
   const range = max === null ? `start at ${min}` : `run from ${min} to ${max}`;
@@ -1033,11 +1074,11 @@ export const TIME_SYSTEM_TEMPLATES: readonly TimeSystem[] = Object.freeze([
 ]);
 
 export function isTemplateSystemId(id: string): boolean {
-  return TIME_SYSTEM_TEMPLATES.some(s => s.id === id);
+  return TIME_SYSTEM_TEMPLATES.some((s) => s.id === id);
 }
 
 export function findTemplateSystem(id: string): TimeSystem | undefined {
-  return TIME_SYSTEM_TEMPLATES.find(s => s.id === id);
+  return TIME_SYSTEM_TEMPLATES.find((s) => s.id === id);
 }
 
 /** Default minimum-value TimePoint for a system (respects unitAllowZero). */

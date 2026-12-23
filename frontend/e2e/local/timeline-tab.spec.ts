@@ -207,6 +207,25 @@ test.describe('Timeline Tab', () => {
       }).toPass({ timeout: 5000 });
     });
 
+    await test.step('focusing an event cannot scroll it off the ruler', async () => {
+      const scrolled = await page
+        .getByTestId('timeline-lanes')
+        .evaluate(lanes => {
+          lanes.scrollLeft = 50;
+          return lanes.scrollLeft;
+        });
+      expect(scrolled).toBe(0);
+    });
+
+    await test.step('a colour that is not one still shows', async () => {
+      const track = page.getByTestId('timeline-track');
+      await track.evaluate(el =>
+        el.style.setProperty('--item-color', 'purplish')
+      );
+      const dot = track.locator('.dot');
+      await expect(dot).toHaveCSS('background-color', 'rgb(128, 128, 128)');
+    });
+
     await test.step('a click on the background puts the keys to work', async () => {
       await page.getByTestId('timeline-canvas').click({
         position: { x: 400, y: 200 },

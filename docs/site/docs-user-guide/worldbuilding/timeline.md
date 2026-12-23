@@ -69,6 +69,8 @@ In the editor you set:
 | **Display format**  | How dates are written. `{u0}` is the first unit, `{u1}` the second, and `{a0}` uses the first unit's override name. For example `C{u0} M{u1} N{u2}`       |
 | **Parse separator** | The character between units when a date is written in an element's date field                                                                             |
 
+The separator can't be a digit, because the units would run together: a calendar with one uses `-` instead.
+
 A unit can also have **Overrides**, which name a particular value or give it more or fewer sub-units than usual. That is how you make month 2 _February_ with 28 days. **Input** chooses whether people type the unit as a number or pick it from a dropdown.
 
 Check the **Preview**, then click **Create system**. You can edit or remove installed systems from the same settings page.

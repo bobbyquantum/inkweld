@@ -25,3 +25,11 @@
   --timeline-color-7: #9887ef;
   --timeline-color-8: #eb6263;
 }
+
+// Older timelines took any text as a colour. Registered as a colour, a value
+// that isn't one falls back to this grey instead of drawing nothing.
+@property --item-color {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #808080;
+}

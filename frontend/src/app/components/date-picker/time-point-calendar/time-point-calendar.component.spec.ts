@@ -5,7 +5,7 @@ import {
   type TimeSystem,
   unitStartTick,
 } from '@models/time-system';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
 import { TimePointCalendarComponent } from './time-point-calendar.component';
@@ -128,7 +128,9 @@ describe('TimePointCalendarComponent', () => {
     };
     await type('');
     expect(el('jump')).not.toBeNull();
+    const report = vi.spyOn(HTMLInputElement.prototype, 'reportValidity');
     await type('-350');
+    expect(report).toHaveBeenCalled();
     expect(el('jump')).not.toBeNull();
     await type('350');
     expect(el('crumb-0')!.textContent.trim()).toBe('350');

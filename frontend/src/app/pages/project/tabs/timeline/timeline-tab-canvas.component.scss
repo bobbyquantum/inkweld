@@ -22,7 +22,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
   user-select: none;
 
   &.dragging,
@@ -77,7 +77,7 @@
   position: relative;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow: clip;
   cursor: grab;
   touch-action: none;
 }
@@ -297,7 +297,9 @@
   position: relative;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  // Not hidden, which the browser would still scroll sideways to bring a
+  // focused event into view, out of line with the ruler.
+  overflow: clip;
   cursor: grab;
   touch-action: pan-y;
 }
