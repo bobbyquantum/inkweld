@@ -105,8 +105,13 @@ export function writeRows<T>(
  * Adding or moving one element shifts the `order` of all those after it, and
  * writing them all would bring the conflicts back. So a row that differs only
  * in `order` is left alone, and a row that is written gets an `order` between
- * its neighbours'. The stored values can then repeat, but never decrease, so
- * a build that sorts by them still gets the right sequence.
+ * its neighbours'. The values one write stores can then repeat, but never
+ * decrease, so a build that sorts by them still gets the right sequence. Two
+ * merged writes can leave values that do decrease, until the next write.
+ *
+ * Swapping two neighbours rewrites one of them, not always the one the user
+ * dragged: an edit another device makes to that one at the same moment
+ * conflicts with the move.
  */
 export function writeElementRows<T extends OrderedRow>(
   array: RowArray<T>,

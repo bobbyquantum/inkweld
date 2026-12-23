@@ -61,4 +61,19 @@ describe('trash model', () => {
       'older',
     ]);
   });
+
+  it('lists an element once, or once per type when its copies disagree', () => {
+    const [live] = newer.elements;
+    const doc = new Y.Doc();
+    doc.getArray('elements').insert(0, [live]);
+    doc.getMap(TRASH_MAP_KEY).set(newer.id, {
+      ...newer,
+      elements: [live, { ...live, type: ElementType.Worldbuilding }],
+    });
+
+    expect(elementsIncludingTrash(doc).map(e => e.type)).toEqual([
+      ElementType.Item,
+      ElementType.Worldbuilding,
+    ]);
+  });
 });

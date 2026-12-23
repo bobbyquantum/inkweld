@@ -81,8 +81,9 @@ offline, merge into two copies of everything.
 - Readers keep the first row of each id, on every client and on the server, so
   everyone sees the same one. The next write of the list deletes the rest,
   which is also how projects duplicated by older builds heal.
-- The array's sequence is the tree order. The stored `order` can repeat (but
-  not decrease): rows whose `order` alone changed are not rewritten.
+- The array's sequence is the tree order. The stored `order` can repeat, and
+  after a merge even decrease: rows whose `order` alone changed are not
+  rewritten.
   `readElementRows` fills in the index.
 - No sync protocol bump: older builds read what this writes. One that is still
   open replaces the whole list with each edit, so an edit made at the same

@@ -314,8 +314,13 @@ devices, both keep their change.
 
 When two people change the _same_ element at the same moment, both rows
 survive the merge. Every client and the server then show the first one, and
-the next change to the list deletes the other. Projects that an earlier
+the next change to the list deletes the other. Moving an element past its
+neighbour can count as a change to either of the two. Projects that an earlier
 version left with every element twice are repaired the same way.
+
+Versions up to 1.0.0-beta.11 replace the whole list instead. While someone
+still uses one, its copy can hide a change made elsewhere at the same moment,
+and that version can itself show duplicates.
 
 ### The Trash
 

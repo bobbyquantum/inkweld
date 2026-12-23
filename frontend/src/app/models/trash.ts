@@ -62,9 +62,11 @@ export function elementsIncludingTrash(doc: Y.Doc): Element[] {
   const trashed = readTrashEntries(
     doc.getMap<unknown>(TRASH_MAP_KEY).values()
   ).flatMap(entry => entry.elements);
-  // An element can be in both, when a stale write put it back in the tree.
-  return uniqueRows([
-    ...doc.getArray<Element>('elements').toArray(),
-    ...trashed,
-  ]);
+  // An element can be listed twice, when a stale write put it back in the tree.
+  // The type says which stored document it has, so copies that disagree on it
+  // are both kept.
+  return uniqueRows(
+    [...doc.getArray<Element>('elements').toArray(), ...trashed],
+    element => `${element.type}:${element.id}`
+  );
 }
