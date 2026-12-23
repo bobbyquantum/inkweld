@@ -77,6 +77,8 @@ Each row in the Tags tab shows the tag, how many elements use it, and its descri
 
 Changes apply to all elements using this tag.
 
+To see which elements use a tag, click the element count on its row. [Project Search](./project-search) opens with that tag as a filter.
+
 ### Deleting a Tag
 
 1. Click the **delete** (trash) button on the tag's row
@@ -121,7 +123,7 @@ Click the **×** on a tag chip to remove it from that element. The tag still exi
 
 ## Tag Color Palette
 
-Inkweld provides 16 preset colors. The exact shades are chosen for readability with white text. Pick colors that help you visually distinguish categories at a glance.
+Inkweld provides 16 preset colors. The tag's text switches between black and white so it stays readable on the color you choose. Pick colors that help you visually distinguish categories at a glance.
 
 ## Tag Usage Ideas
 

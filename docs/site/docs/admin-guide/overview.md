@@ -102,7 +102,11 @@ System-wide switches, using the labels shown in the admin page:
 - **Passkey Authentication**, **Password Login** and **Email-based Account
   Recovery** — which sign-in and recovery methods are offered. Some changes ask
   you to type a confirmation phrase, and you cannot turn off both passkeys and
-  password login. See [Passkeys](./passkeys.md).
+  password login. See [Passkeys](./passkeys.md). GitHub has
+  [its own page](#github), and OpenID Connect is set up
+  [outside the admin panel](#openid-connect).
+- **Allow Sign-in from the Inkweld App** — lets people use this server from the
+  official app at inkweld.app. See [Sign-in from the Official App](./official-app.md).
 - **MCP Access** — whether external tools can connect to projects over the
   Model Context Protocol. The AI kill switch overrides it.
 - **Require Email Address** — registration asks for an email address (needed for
@@ -156,7 +160,7 @@ Inkweld sends these emails, and only when email is enabled:
 | Account awaiting approval                                 | Registration while **Require User Approval** is on |
 | Account approved                                          | An admin approves a pending user                   |
 | Registration update (rejected)                            | An admin rejects a pending user                    |
-| Password reset request, and password changed confirmation | Password login with email recovery on              |
+| Password reset request, and password changed confirmation | **Password Login** is on                           |
 | Add a new passkey                                         | Passkey recovery link (valid 15 minutes)           |
 
 ### GitHub
@@ -164,6 +168,13 @@ Inkweld sends these emails, and only when email is enabled:
 Let users sign in with their GitHub account. The page walks through creating a
 GitHub OAuth app and pasting its credentials. See
 [GitHub OAuth](./github-oauth.md).
+
+### OpenID Connect
+
+Inkweld can sign users in through one OpenID Connect provider, such as Keycloak.
+It has no admin page yet: set it up with the `OIDC_*` environment variables or
+the [admin API](#admin-api). `OIDC_ONLY` makes it the only way to sign in. See
+[OpenID Connect (OIDC)](../configuration.md#openid-connect-oidc).
 
 ### System Health
 
@@ -180,7 +191,7 @@ These sections are hidden while the AI kill switch is on.
 - **AI Text** — the models and prompts used for AI linting and for turning
   worldbuilding data into image prompts
 
-- **Image Audits** — a log of every AI image generation: who made it, the
+- **Image Audits** — a log of AI images generated in the app: who made it, the
   profile and prompt used, credits consumed, and whether it succeeded or was
   moderated. Search by prompt text or filter by status. See
   [AI Image Generation](./ai-image-generation.md#image-audits).

@@ -27,7 +27,7 @@ Most jobs run in parallel on Ubuntu runners. Use `bun install --frozen-lockfile`
 | **OpenAPI Spec + Client Freshness**                 | Regenerates `backend/openapi.json` and the Angular client (`frontend/src/api-client/**`) and fails if the committed files differ. Fix with `cd backend && bun run generate:openapi && bun run generate:angular-client` (needs a Java runtime). |
 | **Lint**                                            | `bun run format:check` (`bun fmt --check` on frontend, backend and docs sources), then `bun run lint` (ESLint rules; ESLint does not check formatting).                                                                                        |
 | **Type Check**                                      | `bun run typecheck`: `bun check` over every TypeScript project (frontend app, specs, e2e and Storybook, backend, shared packages). It is the only check on specs, e2e and the backend.                                                         |
-| **Unit Tests (Shared Packages)**                    | Coverage runs for `packages/inkweld-prosemirror`, `inkweld-presence`, `inkweld-async`, `inkweld-canvas`, `inkweld-project-library` and `inkweld-visual-novel`.                                                                                 |
+| **Unit Tests (Shared Packages)**                    | Coverage runs for `packages/inkweld-prosemirror`, `inkweld-presence`, `inkweld-async`, `inkweld-canvas`, `inkweld-project-library` and `inkweld-visual-novel`, plus `bun run test:scripts`.                                                    |
 | **Unit Tests (Frontend) - Shard 1/1**               | Vitest. One shard; raise `shardTotal` in `ci.yml` to split it across runners.                                                                                                                                                                  |
 | **Unit Tests (Frontend) - Coverage**                | Merges the shards' coverage reports (runs even if a shard failed, unless the run was cancelled).                                                                                                                                               |
 | **Story Tests (Frontend)**                          | Every Storybook story as a Vitest browser test (`npm run test:stories`).                                                                                                                                                                       |
@@ -189,30 +189,30 @@ with the newer schema.
   binary with `NODE_ENV=production`. The server reads `NODE_ENV` again when it
   starts, so the container's value is the one that applies
 - Angular production build served via the `bun-app.ts` static handler
-- LevelDB + SQLite dependencies pre-installed
+- LevelDB support embedded in the binary, and the `drizzle/` migrations next to it
 - Non-root user with `/data` as the writable volume
 
 ## Sample runtime configuration
 
 `SESSION_SECRET`, `ALLOWED_ORIGINS` and `WEBAUTHN_RP_ID` are the settings a
-production container needs; it refuses to start without `SESSION_SECRET` (32+
-characters) or `WEBAUTHN_RP_ID`. See [Configuration](/docs/configuration) for
+production container needs. Without a secret the image generates one in `/data`,
+and without an RP ID it uses the first `ALLOWED_ORIGINS` host name. See [Configuration](/docs/configuration) for
 the full list.
 
 ```bash
  docker run -p 8333:8333 -v inkweld_data:/data \
    -e NODE_ENV=production \
    -e SESSION_SECRET=${SESSION_SECRET} \
-   -e ALLOWED_ORIGINS=https://app.inkweld.org \
-   -e WEBAUTHN_RP_ID=app.inkweld.org \
+   -e ALLOWED_ORIGINS=https://inkweld.example.com \
+   -e WEBAUTHN_RP_ID=inkweld.example.com \
    ghcr.io/bobbyquantum/inkweld:latest
 ```
 
 ## Build optimizations
 
-- Docker layer caching via the `actions/cache` integration
+- Docker layer caching in the GitHub Actions cache (BuildKit's `type=gha`)
 - No Bun dependency cache, on purpose: a cold install is faster than restoring one (see [Dependency installs](#dependency-installs))
-- Frontend build artifacts cached between stages to avoid duplicate work
+- The frontend is built once and shared with both architectures' image builds
 
 ## Dependency installs
 
@@ -246,7 +246,7 @@ If a dependency cache ever comes back, key it on the lockfile hash alone, with n
 4. CI runs linting, type checking, unit tests and the e2e suites
 5. Review + merge to `main`
 6. The Docker jobs publish the `:dev` image and preview.inkweld.app is redeployed
-7. When preview looks right, promote to inkweld.app by fast-forwarding `production`
+7. The change reaches inkweld.app with the next release, or earlier if someone [promotes the commit by hand](#promoting-a-release)
 
 ## Releasing
 
@@ -358,43 +358,6 @@ fixing. `release-please-config.json` sets `"versioning": "prerelease"`,
 during the beta is the next beta (`1.0.0-beta.1` → `1.0.0-beta.2`), whatever
 the commit types, and its GitHub release is marked as a pre-release.
 
-#### First beta (v1.0.0-beta.1)
-
-v1.0.0-beta.1 is released by hand with the curated notes in `CHANGELOG.md`:
-
-1. **Squash-merge** the PR that sets the version to `1.0.0-beta.1` (a rebase
-   merge would put its individual commits on `main`, and a `fix:` among them
-   would open a beta.2 release PR). Release Please runs on that merge but
-   finds no releasable commits (`bootstrap-sha` in
-   `release-please-config.json` points at the commit before it), so it does
-   not open a release PR yet.
-2. If it was not filled in before merging, replace the `YYYY-MM-DD`
-   placeholder in the `## [1.0.0-beta.1]` heading of `CHANGELOG.md` with the
-   release date (a `docs:` PR, which Release Please ignores).
-3. Tag the squash commit of that PR (not whatever `main` points at later)
-   and push the tag. This runs the release workflow and publishes the Docker
-   image:
-
-   ```bash
-   git fetch origin
-   SHA=$(gh pr view <PR number> --json mergeCommit -q .mergeCommit.oid)
-   git tag -a v1.0.0-beta.1 "$SHA" -m "v1.0.0-beta.1"
-   git push origin v1.0.0-beta.1
-   ```
-
-4. Create the GitHub pre-release from the existing tag, with the body of the
-   `## [1.0.0-beta.1]` CHANGELOG entry as its notes:
-
-   ```bash
-   gh release create v1.0.0-beta.1 --verify-tag --prerelease \
-     --title "v1.0.0-beta.1" --notes-file <notes.md>
-   ```
-
-Release Please finds the previous release by its GitHub release, so it needs
-the v1.0.0-beta.1 release to exist. If it opens a release PR before then
-(because a `feat:` or `fix:` PR was merged first), close that PR; it is
-recreated correctly on the next push to `main`.
-
 #### Releasing 1.0.0
 
 When the beta is done, merge a PR that sets `"prerelease": false` in
@@ -408,13 +371,14 @@ entries stay below it). From then on, versions bump normally (`fix` →
 `"prerelease": true` again and add a `Release-As: 1.1.0-beta.1` footer to the
 commit that starts it.
 
-### Releases after the first beta
+### Making a release
 
 1. Merge PRs to `main` as usual. Release Please keeps the release PR up to
    date with the next version and the generated changelog entry.
 2. Review the release PR and edit its CHANGELOG entry if needed.
 3. Merge it. Release Please tags `vX.Y.Z`, creates the GitHub release, and the
-   release workflow publishes the Docker image.
+   release workflow publishes the Docker image. The release is then deployed to
+   inkweld.app.
 
 The release PR is opened with `GITHUB_TOKEN`, so pull-request workflows (CI,
 PR title validation) do not run on it. It only changes version strings and
@@ -436,8 +400,8 @@ hand:
 
 The hosted Cloudflare builds write their environment file with
 `frontend/scripts/write-hosted-environment.mjs`, which reads the version from
-the root `package.json`; the PR preview reads `frontend/package.json`. The in-app changelog (About → Changelog) reads
-`CHANGELOG.md`, so its `## [X.Y.Z]` headings must keep the format Release
+the root `package.json`; the PR preview reads `frontend/package.json`. The in-app changelog
+(About → Changelog) reads `CHANGELOG.md`, so its `## [X.Y.Z]` headings must keep the format Release
 Please writes.
 
 The OpenAPI `info.version` is the API contract version, not the app version,
@@ -445,15 +409,10 @@ and is not tied to releases.
 
 ### Deploying inkweld.app
 
-Publishing a release does not deploy the hosted instance. inkweld.app is
-deployed from the `production` branch: once the release commit has been
-checked on preview, fast-forward `production` to it (see
-[Promoting a release](#promoting-a-release)):
-
-```bash
-git fetch origin
-git push origin vX.Y.Z^{commit}:production
-```
+A release made by merging the Release Please PR is deployed to inkweld.app as
+well, by fast-forwarding the `production` branch to the release tag. A release
+published any other way (a pushed tag, or `release.yml` run by hand) is not:
+promote it yourself, as [Promoting a release](#promoting-a-release) describes.
 
 ### Repository settings
 
@@ -476,6 +435,6 @@ create and approve pull requests** to open its release PR.
 
 - Inspect the failing job logs in GitHub Actions
 - A job that dies early with no log at all (the log API answers 404) may have run out of disk. Read the error from the job's annotations with `gh api repos/<owner>/<repo>/check-runs/<job id>/annotations`; a full disk shows as `System.IO.IOException: No space left on device` for the runner's own `_diag/Worker_*.log`. A standard runner only guarantees 14 GB of free disk, so keep what a job writes well under that (see [Dependency installs](#dependency-installs)).
-- Ensure `npm test` (frontend), `bun test` (backend), `bun run lint`, `bun run typecheck` and `docker build` pass locally
+- Run `bun run verify` from the repo root locally, and `docker build .` if a Docker job failed
 - Verify that secrets (GHCR token, etc.) exist in repository settings
 - Re-run failed jobs from the Actions UI once the issue is fixed

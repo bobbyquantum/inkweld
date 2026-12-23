@@ -14,7 +14,7 @@ label/icon, `update-field` for field config, `add-tab`, etc.) and live-saves via
 the `schemaChange` output.
 
 - **Schema Details** is the top tab/section in edit mode (schema name, icon,
-  description); tabs follow, then the fixed Identity/Relationships/Media/Styling
+  description, name generator); tabs follow, then the fixed Identity/Relationships/Media/Styling
   sections. Two responsive layouts: sidenav (wide) and accordion (narrow).
 - Tab and schema icon pickers come from `getAvailableIcons()` in
   `worldbuilding-editor.component.ts` — it must keep covering every built-in

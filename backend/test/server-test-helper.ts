@@ -106,7 +106,8 @@ export async function startTestServer(): Promise<{ port: number; baseUrl: string
 
   testServer = serve({
     hostname: TEST_HOST,
-    // The system picks a free port; a random one is sometimes still in use.
+    // The system picks a free port: test files run in parallel, and a random
+    // one could already belong to another file's server.
     port: 0,
     fetch: app.fetch,
     // Required for the Yjs WebSocket route to upgrade connections in tests

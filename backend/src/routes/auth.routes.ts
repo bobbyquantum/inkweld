@@ -134,6 +134,29 @@ async function checkPolicyAcceptance(
   };
 }
 
+/** Create the account. The first one on a server is approved and made an admin. */
+async function createAccount(
+  db: DatabaseInstance,
+  account: Parameters<typeof userService.create>[1],
+  options: { isFirstUser: boolean; autoApprove: boolean }
+): Promise<User> {
+  const newUser = await userService.create(db, account, { autoApprove: options.autoApprove });
+  if (!options.isFirstUser) return newUser;
+
+  await userService.setUserAdmin(db, newUser.id, true);
+  // Refetch to get updated isAdmin status
+  return (await userService.findById(db, newUser.id)) ?? newUser;
+}
+
+/** The refusal for a create that lost a race for its username or email, or null. */
+function registrationConflict(error: unknown): { error: string; code?: string } | null {
+  if (isUsernameConflict(error)) return USERNAME_TAKEN;
+  if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
+    return { error: 'Registration failed. Please try a different username or email.' };
+  }
+  return null;
+}
+
 authRoutes.openapi(registerRoute, async (c) => {
   const db = c.get('db');
   if (await configService.getBoolean(db, 'OIDC_ONLY')) {
@@ -177,10 +200,11 @@ authRoutes.openapi(registerRoute, async (c) => {
   // This enables testing on ephemeral hosts without pre-configured admin credentials
   const userCount = await userService.countUsers(db);
   const isFirstUser = userCount === 0;
+  const autoApprove = isFirstUser || !userApprovalRequired;
 
   // Create user with auto-approve based on config (or if first user)
   try {
-    const newUser = await userService.create(
+    const userToReturn = await createAccount(
       db,
       {
         username,
@@ -189,19 +213,11 @@ authRoutes.openapi(registerRoute, async (c) => {
         name: name || username,
         policyAcceptedVersion,
       },
-      { autoApprove: isFirstUser || !userApprovalRequired }
+      { isFirstUser, autoApprove }
     );
 
-    // First user automatically becomes admin
-    let userToReturn = newUser;
-    if (isFirstUser) {
-      await userService.setUserAdmin(db, newUser.id, true);
-      // Refetch to get updated isAdmin status
-      userToReturn = (await userService.findById(db, newUser.id)) ?? newUser;
-    }
-
     // Auto-login if approval not required OR if this is the first user (first user bypasses approval)
-    if (isFirstUser || !userApprovalRequired) {
+    if (autoApprove) {
       const token = await authService.createSession(c, userToReturn);
 
       // Send welcome email (best-effort — awaited so it completes on Workers)
@@ -284,15 +300,8 @@ authRoutes.openapi(registerRoute, async (c) => {
       200
     );
   } catch (error) {
-    if (isUsernameConflict(error)) {
-      return c.json(USERNAME_TAKEN, 400);
-    }
-    if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
-      return c.json(
-        { error: 'Registration failed. Please try a different username or email.' },
-        400
-      );
-    }
+    const conflict = registrationConflict(error);
+    if (conflict) return c.json(conflict, 400);
     throw error;
   }
 });

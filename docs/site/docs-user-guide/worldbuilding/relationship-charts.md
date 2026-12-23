@@ -13,8 +13,8 @@ Relationship charts let you visualize the connections between your story element
 
 ## Creating a Chart
 
-1. Right-click in the **project tree** sidebar (or use the **+** button)
-2. Choose **New Element**, then pick **Relationship Chart** in the **Create New** dialog
+1. Right-click in the **project tree** sidebar and choose **New Element** (or click **Create** below the tree)
+2. Pick **Relationship Chart** in the **Create New** dialog
 3. Give it a name (e.g., "Character Web", "Family Tree", "Faction Map") and click **Create Relationship Chart**
 
 The new chart appears in the project tree alongside your documents and elements.
@@ -30,17 +30,17 @@ Charts support two population modes, configurable in the sidebar:
 
 ### All Mode
 
-Shows **every element** in your project that has at least one relationship. This is great for getting an overview of your entire story world.
+Shows **every element** and document in your project. Untick **Show isolated elements** to leave out the ones with no relationships. This is great for getting an overview of your entire story world. Folders, canvases, timelines and other charts never appear.
 
 ### Curated Mode
 
-Lets you hand-pick which elements appear on the chart. Use this to build focused visualizations like:
+Lets you hand-pick which elements appear on the chart. New charts start in this mode, and show every element until you pick the first one. Use this to build focused visualizations like:
 
 - **Family trees** — select only characters related by familial bonds
 - **Faction maps** — select faction members and their allegiances
 - **Location networks** — map out spatial relationships between places
 
-To add elements in curated mode, click the **Add** button (➕) in the Elements section of the sidebar and select the elements you want to include.
+To add elements in curated mode, click the **Add elements** button (➕) in the Elements section of the sidebar and select the elements you want to include.
 
 ## The Sidebar
 
@@ -73,28 +73,28 @@ When in curated mode, this section lists the elements currently on the chart. Yo
 
 In **All** mode the sidebar also offers:
 
-- **Show isolated elements** — a checkbox that includes elements with no relationships (hidden by default)
-- **Schemas** — one chip per template (Character, Location, …). Click chips to show only those kinds of element; click the filter-off button to **Show all schemas** again
+- **Show isolated elements** — a checkbox for elements with no relationships. It is ticked each time you switch to **All**; untick it to hide them
+- **Schemas** — one chip per template (Character, Location, …). Click chips to show only those kinds of element (documents stay on the chart); click the filter-off button to **Show all schemas** again
 
 ### Focus and filters
 
 **Focus** narrows a busy chart to one element's neighbourhood:
 
-1. **Click a node** on the graph. The chart now shows only that element and the elements connected to it, and the sidebar's **Focus** section reads _Showing 1 hop from …_.
-2. Use the **Depth** slider (1 to 5) to widen or narrow the view: depth 2 includes the neighbours of neighbours, and so on.
+1. **Click a node** on the graph. The chart now shows only that element and the elements within three links of it, and the sidebar's **Focus** section reads _Showing 3 hops from …_.
+2. Use the **Depth** slider (1 to 5) to widen or narrow the view: depth 1 shows direct connections only, depth 2 adds the neighbours of neighbours, and so on.
 3. To leave focus mode, click the focused node again or click the **Clear focus** (✕) button in the Focus section.
 
 ### Display
 
-The **Display** section has a single labels button that cycles through **Labels: Auto**, **Labels: On** and **Labels: Off** each time you click it. Auto shows labels only when there's room.
+The **Display** section has a single labels button that cycles through **Labels: Auto**, **Labels: On** and **Labels: Off** each time you click it. Auto hides element names on charts with more than 50 elements. Relationship names are hidden on charts with more than 30 relationships, whichever you choose.
 
 ### Relationship Types
 
-Filter which relationship types appear on the chart. Click a type chip to toggle it:
+Filter which relationship types appear on the chart. The list holds the types in use between the elements on the chart, and starts unfiltered. The first chip you click shows only that type; click others to add or remove them:
 
 - **Highlighted** chips are active — those relationship types are shown
 - **Muted** chips are filtered out
-- Click the **clear filter** button to show all types again
+- Click the **Show all types** button to clear the filter
 
 <ThemedImage
   src="/img/features/relationship-chart-sidebar"
@@ -116,7 +116,7 @@ Each node represents an element:
 - **Color** indicates the element type. Characters, Locations, Documents, Factions, Events and Notes each have their own colour; every other type is shown in grey
 - **Size** reflects the number of connections
 - **Images** appear on nodes whose element has an identity image (set in the worldbuilding editor)
-- **Drag** any node to reposition it
+- **Drag** any node to reposition it. Positions are kept in your browser only, and changing the layout resets them
 
 All Characters share one colour, all Locations another, and so on, which makes clusters of related element types easy to spot. Elements of types without their own colour appear grey.
 
@@ -128,7 +128,9 @@ Lines between nodes represent relationships:
 
 - **Color** matches the relationship type
 - **Labels** show the relationship name
-- **Hover** over an edge to see full details in a tooltip
+- **Arrows** point from the source element to the target
+
+Hover over a node to highlight it and its direct connections and dim everything else.
 
 ### Collapsed Sidebar
 
@@ -145,6 +147,8 @@ Export your chart as an image for use outside Inkweld:
 
 1. Click the **download** button (in the sidebar header or collapsed strip)
 2. Choose **Export as PNG** for a standard image or **Export as PNG (High-res)** for a larger, sharper version
+
+The image shows the whole graph on a white background, whatever part of it you have zoomed in to.
 
 ## When to Use Charts
 

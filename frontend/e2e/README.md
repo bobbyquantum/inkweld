@@ -28,7 +28,7 @@ Tests that run against the **real backend** with an in-memory database.
 
 - **Real Backend**: Uses actual Bun server with SQLite in-memory
 - **Full Integration**: Tests complete frontend-backend communication
-- **Migration Tests**: Test offline → server workflows
+- **Migration Tests**: Test Browser profile → server workflows
 - **Own Servers**: The config starts both the backend and the frontend on free
   ports (`PLAYWRIGHT_BACKEND_PORT` / `PLAYWRIGHT_FRONTEND_PORT` pin them)
 - **Parallel Execution**: Config is `fullyParallel`; specs must not share
@@ -48,8 +48,9 @@ Tests that generate **promotional screenshots** for documentation.
 
 - **Mock API**: Uses mock API handlers (no real backend)
 - **Multiple Themes**: Captures light and dark mode variants
-- **Multiple Viewports**: Desktop (1280x720) and mobile (375x667)
-- **Output**: Screenshots saved to `docs/site/static/img/generated/`
+- **Multiple Viewports**: Desktop (1280 to 1440 px wide) and mobile (mostly 375x667)
+- **Output**: Screenshots saved to `docs/site/static/img/generated/` and
+  `docs/site/static/img/features/` (`getScreenshotsDir()`), both gitignored
 
 ```bash
 npm run e2e:screenshots   # Generate all screenshots
@@ -69,7 +70,10 @@ npm run e2e:mcp           # Run MCP tests
 
 ### 5. Docker/Cloudflare Tests
 
-Tests against containerized or deployed environments.
+The online specs (`e2e/online/`) run against containerized, Workers or deployed
+environments. A few specs run only where they can: `service-worker-offline.spec.ts`
+needs the Docker suite's production build, and specs that start their own backend
+need the online suite.
 
 ```bash
 npm run e2e:docker        # Run against Docker container
@@ -80,10 +84,10 @@ npm run e2e:cloudflare    # Run against deployed Cloudflare
 ## Running All Tests
 
 ```bash
-# Run both local and online tests (recommended for CI)
+# Run both local and online tests
 npm run e2e
 
-# CI mode (minimal output)
+# The same, with the reporters set to list and html
 npm run e2e:ci
 ```
 
@@ -103,6 +107,8 @@ e2e/
 ├── docker/                # Global setup/teardown for the Docker suite
 ├── screenshots/           # Screenshot generation tests
 │   ├── fixtures.ts        # Screenshot test fixtures
+│   ├── screenshot-helpers.ts # Output folder and element captures
+│   ├── theme-helpers.ts
 │   ├── mock-api/          # Mock API handlers
 │   └── *-screenshots.spec.ts
 ├── mcp/                   # MCP protocol tests (fixtures.ts, mcp-setup.ts, mcp-*.spec.ts)
@@ -129,6 +135,13 @@ e2e/
 | `adminPage`             | Server mode with admin user (pre-seeded e2e-admin)                 |
 | `offlinePage`           | Offline/local mode (for migration tests)                           |
 | `serverUnavailablePage` | Server mode with API requests blocked (for offline fallback tests) |
+
+### MCP Fixtures (`e2e/mcp/fixtures.ts`)
+
+| Fixture      | Description                                             |
+| ------------ | ------------------------------------------------------- |
+| `mcpContext` | A user, a project and OAuth access to it for tool calls |
+| `apiRequest` | API request context for calling the backend directly    |
 
 ### Screenshot Fixtures (`e2e/screenshots/fixtures.ts`)
 
@@ -158,16 +171,19 @@ test.describe('My Feature', () => {
 ### Online Test Example
 
 ```typescript
-import { expect, test } from './fixtures';
+import {
+  createProjectWithTwoSteps,
+  expect,
+  generateUniqueSlug,
+  test,
+} from './fixtures';
 
 test.describe('My Feature', () => {
   test('works with real backend', async ({ authenticatedPage: page }) => {
     // Uses real backend API
-    await page.goto('/create-project');
-    await page.getByTestId('project-title-input').fill('Test');
-    await page.getByTestId('project-slug-input').fill('test');
-    await page.getByTestId('create-project-button').click();
-    await expect(page).toHaveURL(/test/);
+    const slug = generateUniqueSlug();
+    await createProjectWithTwoSteps(page, 'Test', slug);
+    await expect(page).toHaveURL(new RegExp(slug));
   });
 });
 ```
@@ -177,24 +193,19 @@ test.describe('My Feature', () => {
 ```typescript
 import { join } from 'path';
 import { test } from './fixtures';
+import { ensureDirectory, getScreenshotsDir } from './screenshot-helpers';
 
-const SCREENSHOTS_DIR = join(
-  process.cwd(),
-  '..',
-  'docs',
-  'site',
-  'static',
-  'img',
-  'generated'
-);
+const screenshotsDir = getScreenshotsDir(); // docs/site/static/img/features
 
 test.describe('My Feature Screenshots', () => {
+  test.beforeAll(() => ensureDirectory(screenshotsDir));
+
   test('capture feature - desktop light', async ({ offlinePage: page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/my-feature');
-    await page.waitForSelector('.feature-content', { state: 'visible' });
+    await page.getByTestId('feature-content').waitFor();
     await page.screenshot({
-      path: join(SCREENSHOTS_DIR, 'feature-desktop-light.png'),
+      path: join(screenshotsDir, 'feature-desktop-light.png'),
       fullPage: true,
     });
   });
@@ -203,7 +214,8 @@ test.describe('My Feature Screenshots', () => {
 
 ## Common Helpers
 
-Available from `e2e/common/test-helpers.ts`:
+Some of the helpers in `e2e/common/test-helpers.ts`, which the local and online
+`fixtures.ts` re-export:
 
 ```typescript
 import {
@@ -262,7 +274,7 @@ suite runs serially with one worker.
 
 ### Cloudflare Deployed (Remote Testing)
 
-Tests against actually deployed Cloudflare services (Pages + Workers).
+Tests against actually deployed Cloudflare services (frontend + Workers backend).
 Useful for smoke testing after deployments.
 
 ```bash
@@ -287,6 +299,8 @@ For CI, use `npm run e2e:ci`, which adds the `list` and `html` reporters.
 3. **Migration/mode-switching**: Add to `e2e/online/`
 4. **Screenshots for docs**: Add to `e2e/screenshots/`
 5. **MCP protocol features**: Add to `e2e/mcp/`
+
+Then add the spec to the [coverage matrix](./COVERAGE.md).
 
 ## Additional Resources
 

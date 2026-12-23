@@ -18,7 +18,7 @@ The Timeline element gives your story a plottable chronology. Drop events onto n
 
 ## Creating a Timeline
 
-1. Right‑click in the **Project Tree** sidebar (or click the **+** button) and choose **New Element**
+1. Right‑click in the **Project Tree** sidebar and choose **New Element** (or click **Create** below the tree)
 2. Pick **Timeline** in the **Create New** dialog
 3. Give it a name (e.g., "Main Timeline", "Villain Arc", "Age of Empires") and click **Create Timeline**
 
@@ -43,7 +43,7 @@ The top and bottom timeline bands stay pinned while you scroll vertically throug
 
 ## Time Systems
 
-A **time system** defines the calendar your timeline uses. Inkweld ships with a Gregorian system, and your project can install additional systems — including fantasy calendars with any number of subdivisions (e.g., _cycles / moons / nights_, _ages / seasons / days_).
+A **time system** defines the calendar your timeline uses. Your project needs at least one before you can set up a timeline. You can install a ready-made system, such as Gregorian, or design your own — including fantasy calendars with any number of subdivisions (e.g., _cycles / moons / nights_, _ages / seasons / days_).
 
 ### Picking a system
 
@@ -55,7 +55,23 @@ Once you click **Use this system**, that timeline keeps its calendar for good: e
 
 ### Installing or designing a system
 
-Open **Project Settings → Time Systems** on your project to install or design systems. A designed system lets you name its units, set subdivision sizes (e.g., 13 moons of 28 nights), and define a display format like `C{u0} M{u1} N{u2}`.
+Open **Project Settings → Time Systems**.
+
+- **Install template** adds a ready-made system: Gregorian (simplified), Relative Years, ISO Year, Fantasy: Seasons (4 × 90), Fantasy: 13 Moons × 28 Days, Sci-Fi: Stardate, or Sci-Fi: Mission Day.
+- **Design custom system** opens an editor for your own. Pick a chip under **Start from a template** if you want a base to change.
+
+In the editor you set:
+
+| Setting             | What it does                                                                                                                                              |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **System name**     | The name shown when you pick a system for a timeline                                                                                                      |
+| **Units**           | The parts of a date, largest first (say, cycle, moon, night). Click a unit to set its name, how many fit in the unit above it, and whether it can be zero |
+| **Display format**  | How dates are written. `{u0}` is the first unit, `{u1}` the second, and `{a0}` uses the first unit's override name. For example `C{u0} M{u1} N{u2}`       |
+| **Parse separator** | The character between units when a date is read from an element's date field                                                                              |
+
+A unit can also have **Overrides**, which name a particular value or give it more or fewer sub-units than usual. That is how you make month 2 _February_ with 28 days. **Input** chooses whether people type the unit as a number or pick it from a dropdown.
+
+Check the **Preview**, then click **Create system**. You can edit or remove installed systems from the same settings page.
 
 The Worldbuilding demo project ships with the _Moonveil Reckoning_ fantasy calendar as an example.
 
@@ -68,6 +84,8 @@ Tracks are horizontal lanes that group related events — one track for main‑s
 | **Add a track**    | Click **Add track** at the bottom of the left column; you'll be prompted for a name |
 | **Rename a track** | Click the track's label in the left column; the prompt pre‑fills the current name   |
 
+A new timeline starts with one track. Tracks can't be deleted or reordered, and Inkweld picks each track's colour, which new events on it take.
+
 Tracks span the full width of the timeline and are visually separated by horizontal dividers. The left‑column surface is slightly elevated so labels stay legible against ticks and events.
 
 ## Events
@@ -77,30 +95,25 @@ Events are the beats of your story. Each event belongs to a track and has a star
 ### Adding an event
 
 1. Click **Add event** in the toolbar
-2. Fill in the title, pick the track, and enter a start date in the active time system's format
+2. Fill in the title, pick the track, and enter a start date. There is one box per unit of the time system, and a date picker for the Gregorian system
 3. Optionally switch on **Ranged event** and enter an end date
 4. Click **Save**
 
-The pill appears on the chosen track at the right horizontal position. A single‑instant event renders at a minimum width; ranged events grow with their duration.
+The event appears on the chosen track at the right horizontal position. A single‑instant event is drawn as a diamond with its title above; a ranged event is a bar as long as its duration.
 
 ### Editing or moving an event
 
-- **Click** an event pill to re‑open the editor dialog — useful for renaming, changing track, or adjusting the description
-- **Drag** the body to move the event along its track
+- **Click** an event to re‑open the editor dialog, where you can rename it, change its track or description, or **Delete** it. Click **Save** to keep your changes
+- **Drag** the body to move the event in time (use the dialog to change its track)
 - **Drag an edge handle** to resize a ranged event
 
-Edits persist as you go — there's no explicit save step.
+Drags are saved as soon as you let go.
 
 ## Linking Events to Elements
 
-Each event can be **linked to a worldbuilding element** — a character, location, or any other element in your project. When linked:
+Events made by [auto-build](#auto-building-from-elements) are linked to the element they came from. Running auto-build again uses the link to update the event when the element's date or name has changed.
 
-- The event pill shows the element's association visually
-- The connection appears in the element's context, tying your chronology to your worldbuilding
-
-To link an event, open the event editor dialog and select an element from the linked-element picker. This is especially powerful for character arcs: link each beat of a character's journey to their element, and the timeline becomes a living part of their profile.
-
-The demo project's _Moonveil Chronicle_ timeline links events to characters like Elara and locations like Cloudspire Academy — open it to see linked events in action.
+The link works in that direction only. You can't add one to an event yourself, the timeline doesn't show it, and it isn't listed in the element's **Relationships** section.
 
 ## Auto-Building from Elements
 
@@ -117,7 +130,7 @@ A date only appears in the list if it is written in the format of the timeline's
 
 ### Running it again
 
-Run auto-build again after you change a date or add more elements. Dates that are already on the timeline are marked **Already on timeline**, and the dialog starts with them unticked.
+Run auto-build again after you change a date or add more elements. Dates that are already on the timeline have a tick icon (hover over it to see **Already on timeline**), and the dialog starts with them unticked.
 
 :::warning[Untick means remove]
 After you click the **Add N events** button, the auto-built events on the timeline are exactly the ones that were ticked. An auto-built event whose row was left unticked is **removed**, so when you run auto-build again, tick the existing rows too (or use **Select all**) to keep them. Ticked existing events are updated to the element's current date and name and keep their track. Events you added by hand are never affected.
@@ -127,12 +140,12 @@ After you click the **Add N events** button, the auto-built events on the timeli
 
 Eras are coloured bands spanning a range of time across all tracks. Use them to mark off big chunks of history ("The First Age", "Pre‑war era", "Dreamtime") so a reader can see context at a glance.
 
-| Action            | How                                                                                    |
-| ----------------- | -------------------------------------------------------------------------------------- |
-| **Add an era**    | Click **Add era**; pick a start, end, name, and colour (optionally a background image) |
-| **Move an era**   | Drag the era body left or right                                                        |
-| **Resize an era** | Drag either edge handle                                                                |
-| **Edit / delete** | Click the era body to re‑open the dialog                                               |
+| Action            | How                                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| **Add an era**    | Click **Add era**; enter a name, start, end and colour (optionally a background image). The colour is a CSS value such as `#8b5cf6` |
+| **Move an era**   | Drag the era body left or right                                                                                                     |
+| **Resize an era** | Drag either edge handle                                                                                                             |
+| **Edit / delete** | Click the era to re‑open the dialog; it has **Save** and **Delete** buttons                                                         |
 
 ### Era background images
 
@@ -142,18 +155,18 @@ Era labels appear in the top band, so you can always see which era contains the 
 
 ## Navigation
 
-| Control              | Description                                            |
-| -------------------- | ------------------------------------------------------ |
-| **Zoom in**          | Tighten the visible tick span                          |
-| **Zoom out**         | Widen the visible tick span                            |
-| **Fit contents**     | Frame all events and eras in view                      |
-| **Wheel / trackpad** | Scroll to pan horizontally, pinch or hold Ctrl to zoom |
-| **Drag the axis**    | Click‑drag empty space on the dateline to pan          |
+| Control              | Description                                                |
+| -------------------- | ---------------------------------------------------------- |
+| **Zoom in**          | Tighten the visible tick span                              |
+| **Zoom out**         | Widen the visible tick span                                |
+| **Fit contents**     | Frame all events and eras in view                          |
+| **Wheel / trackpad** | Scroll or pinch to zoom around the pointer                 |
+| **Drag empty space** | Click‑drag the dateline or an empty part of a track to pan |
 
 ## Tips
 
 - **Start with one or two tracks** and add more as your chronology grows more complex
-- **Use eras for context**, not as a substitute for events — a "War" era might contain many individual event pills
-- **Colour‑code tracks** by meaning (protagonists, antagonists, world events) so the timeline reads at a glance
+- **Use eras for context**, not as a substitute for events — a "War" era might contain many individual events
+- **Give each track one theme** (protagonists, antagonists, world events) so the timeline reads at a glance
 - **Choose your time system carefully** — it is locked per timeline once you commit. If you need a second calendar (say, a fantasy calendar alongside the Gregorian one), make a second timeline
-- **Refresh anytime** — your timeline is saved automatically and comes back exactly as you left it
+- **Refresh anytime** — your timeline is saved automatically

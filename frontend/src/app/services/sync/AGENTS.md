@@ -43,7 +43,7 @@ the view it could render). So no build syncs with another sync protocol:
   `VersionCompatibilityService` then re-checks `/health` and looks for an app
   update. This is what covers the window before `/health` has answered.
 - **Cloud Sync**: no server, so the folder carries `/sync-protocol.json`
-  (`cloud-sync/cloud-sync-protocol.ts`), checked before every full pass and at
+  (`cloud-sync/cloud-sync-protocol.ts`; no file means protocol 1), checked before every full pass and at
   most once a minute before a project sync. A build older than the marker
   stops with status `outdated` (only "Sync now" checks again); a newer one
   raises it. Builds from before the marker ignore it, so a protocol bump must
@@ -62,10 +62,10 @@ prevents it.
 together.
 
 The project Trash (`trash` map of the elements doc) was added **without** a
-bump, on purpose: older builds see a trashed element as deleted, so until they
-update they may drop links to it (a relationship field edited there, pins on a
-canvas open there). Nothing they could do loses the element or its documents,
-and a bump would have stopped every older build from syncing at all. See
+bump, on purpose: older builds see a trashed element as deleted and may drop
+links to it (a relationship field edited there, pins on a canvas open there),
+but nothing they could do loses the element or its documents. Those builds
+speak protocol 1, so the bump to 2 has since stopped them from syncing. See
 "The Trash" in `docs/site/docs/developer/architecture.md`.
 
 The project home page (`homePage` in the `projectMeta` map, one JSON string,

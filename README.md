@@ -40,15 +40,14 @@
 docker run -d \
   --name inkweld \
   -p 8333:8333 \
-  -e HOST=0.0.0.0 \
   -e SESSION_SECRET=$(openssl rand -hex 32) \
-  -e WEBAUTHN_RP_ID=your-domain.com \
-  -e ALLOWED_ORIGINS=https://your-domain.com \
+  -e WEBAUTHN_RP_ID=localhost \
+  -e ALLOWED_ORIGINS=http://localhost:8333 \
   -v inkweld_data:/data \
   ghcr.io/bobbyquantum/inkweld:latest
 ```
 
-Then open `http://localhost:8333` in your browser.
+Then open `http://localhost:8333` in your browser and register; the first account becomes the administrator. To use Inkweld on a real domain, set `WEBAUTHN_RP_ID` to its hostname and `ALLOWED_ORIGINS` to its full URL before anyone signs up.
 
 🏠 **Home Assistant:** install Inkweld as an app from [bobbyquantum/addon-inkweld](https://github.com/bobbyquantum/addon-inkweld); it opens in the Home Assistant sidebar through ingress ([how it behaves](docs/site/docs/installation/home-assistant.md)).
 
@@ -62,7 +61,7 @@ Then open `http://localhost:8333` in your browser.
 
 **Build your world as you write.** Create characters, locations, factions — whatever your story needs. Link them together with relationships, and reference them directly in your prose with @mentions.
 
-**Own your data.** Many hosting options are supported.  Native sync server binaries (thanks to Bun), self contained Docker images, and support for Cloudflare free tier deployment.
+**Own your data.** Host it the way you like: a self-contained Docker image, a native binary you build with Bun, or Cloudflare's free tier.
 
 **Export when you're ready.** PDF, EPUB, Markdown, HTML. Configurable publish plans let you publish multiple asset variants from a single project.
 
@@ -105,17 +104,17 @@ Then open `http://localhost:8333` in your browser.
 
 Everything below ships in 1.0. New features are driven by what people using Inkweld ask for: suggest one in [Discussions](https://github.com/bobbyquantum/inkweld/discussions).
 
-- **Projects:** home screen with covers, search, sorting and pinning; drag-and-drop project tree with unlimited folder nesting; project templates for worldbuilding, tabletop RPGs and scripts, with an illustrated tabletop RPG demo; rename; archives (`.inkweld.zip`) to back up, restore or duplicate a project.
-- **Writing:** rich-text editor with tables, images, links and keyboard shortcuts; scenes and notes with synopsis, status and word targets; corkboard and outline views of a folder; conversation scenes written as speech bubbles, with a script view; find and replace; zen mode; snapshots (named and automatic); threaded comments; writing statistics.
-- **Search and navigation:** quick open (Ctrl/Cmd+P), find in document (Ctrl/Cmd+F), project-wide full-text search (Ctrl/Cmd+Shift+F) with tag, type, relationship and template filters; breadcrumbs; pinned items; recent files; a project home page you can lay out yourself; mobile-friendly layout.
+- **Projects:** home screen with covers, search, sorting and pinning; drag-and-drop project tree with unlimited folder nesting, and a Trash to restore deleted items from; project templates for novels, worldbuilding, tabletop RPGs and scripts, with an illustrated tabletop RPG demo; rename; archives (`.inkweld.zip`) to back up, restore or duplicate a project.
+- **Writing:** rich-text editor with tables, images, links and keyboard shortcuts; scenes and notes with synopsis, status and word targets; corkboard and outline views of a folder; conversation scenes written as speech bubbles, with a script view; find and replace; your choice of font, size, spacing and width; zen mode with typewriter and focus modes; snapshots (named and automatic); threaded comments; writing statistics.
+- **Search and navigation:** quick open (Ctrl/Cmd+P), a command palette, find in document (Ctrl/Cmd+F), project-wide full-text search (Ctrl/Cmd+Shift+F) with tag, type, relationship and template filters; breadcrumbs; pinned items; recent files; a project home page you can lay out yourself; mobile-friendly layout.
 - **Worldbuilding:** templates for characters, places, factions and more, edited in a live template editor, with per-element customisation; relationships with backlinks; @mentions in prose; tags; custom calendars; random name, place and prompt generators.
 - **Media library:** images stored on the device and synced to the server; paste or drop images into documents; project and element covers; filtering, search and tags.
-- **Collaboration:** real-time co-editing with presence and cursors; sharing with viewer and editor roles; offline-first with sync on reconnect; move a project from a Browser profile to a server later; activity feed.
-- **Relationship charts:** graph and hierarchy layouts, filtered by relationship and element type, exported as PNG or SVG.
+- **Collaboration:** real-time co-editing with presence and cursors; sharing with viewer, editor and admin roles; a public link to a live, read-only view of a project; offline-first with sync on reconnect; move a project from a Browser profile to a server later; activity feed.
+- **Relationship charts:** graph and hierarchy layouts, filtered by relationship and element type, exported as PNG.
 - **Canvas and maps:** layered freeform canvas with drawing tools, shapes, text, images and gradient fills; pan, zoom and touch support; size and crop frames exported as PNG/SVG or used as the project cover; interactive maps with background images, pins and regions linked to elements.
 - **Timelines:** custom time systems, eras, events, and timelines built automatically from element dates.
 - **Publishing:** publish plans for EPUB, PDF (Typst), Markdown, HTML and a multi-page website, with typography presets, per-section style overrides, two-column layouts, full-page covers and sourcebook-style worldbuilding entries.
-- **Accounts and security:** passkeys by default, with optional magic-link recovery, passwords (with email reset) and GitHub sign-in; user approval; CSRF protection and a Content-Security-Policy.
+- **Accounts and security:** passkeys by default, with optional magic-link recovery, passwords (with email reset), GitHub and OpenID Connect sign-in; user approval; CSRF protection and a Content-Security-Policy.
 - **Administration:** admin dashboard for users, settings, AI providers and announcements; custom branding and legal pages; per-user storage quotas; production logging.
 - **Self-hosting:** Docker image and Compose, native Bun server, or Cloudflare Workers; [Home Assistant app](https://github.com/bobbyquantum/addon-inkweld); installable web app (PWA) on desktop and mobile, with an in-app install prompt.
 - **Optional AI features** (off by default: an admin enables them and each user opts in with Allow AI; see [AI stance](#data-security--ai-stance)): image generation (OpenAI, OpenRouter, Fal.ai, Stable Diffusion) with model profiles, worldbuilding context and reference images; prompt optimisation; grammar and style suggestions; an MCP server for AI assistants; WebMCP tools for AI agents built into the browser.
@@ -146,7 +145,7 @@ Inkweld has two parts that can run together or separately, plus an optional Clou
 ### Requirements
 
 - [Bun 1.5+](https://bun.sh/)
-- [Node.js 22+](https://nodejs.org/)
+- [Node.js](https://nodejs.org/) 22.22.3+, 24.15+ or 26+
 
 ### Setup
 
@@ -177,7 +176,7 @@ Frontend runs on `:4200`, backend on `:8333`.
 
 Inkweld is self-hosted — the content on your server doesn't leave your server and any browsers you connect with.  
 
-The exception to this are if you use external AI services.  There's an **AI Kill Switch** that disables all AI features, and AI is disabled by default. Each user also has a **No AI / Allow AI** choice, No AI until they change it, which keeps every AI feature off for them even when the server allows AI.   
+The exception is if you use external AI services.  There's an **AI Kill Switch** that disables all AI features, and AI is disabled by default. Each user also has a **No AI / Allow AI** choice, No AI until they change it, which keeps every AI feature off for them even when the server allows AI.   
 
 If you choose to enable AI features, you can configure both self hosted services and external services, and uses include image generation based on content, and grammar suggestions.  
 
@@ -187,7 +186,7 @@ You should be aware when using external AI services that content could be used t
 
 ## AI Usage Disclosure
 
-**Disclosure:** GitHub Copilot and Claude Code is used in development (a lot). The desktop background image in the main app is currently AI-generated.  Some of the examples in the docs use generative AI for images and text. 
+**Disclosure:** GitHub Copilot and Claude Code are used in development (a lot). The desktop background image in the main app is currently AI-generated.  Some of the examples in the docs use generative AI for images and text. 
 
 The main logo is not AI, this was hand-drawn in Inkscape as SVG.
 

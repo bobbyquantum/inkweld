@@ -78,11 +78,12 @@ test.describe('Project Tests', () => {
 
 - Use `.spec.ts` suffix
 - Name after the feature: `registration.spec.ts`, `projects.spec.ts`
-- Group by feature area in folders: `auth/`, `projects/`
+- Specs sit flat in their suite's folder; a folder groups several specs of one
+  area (`online/auth/`)
 
 ### Test Descriptions
 
-- Start with "should" for behavior tests
+- Say what should happen; many specs start with "should"
 - Be specific about expected outcome
 - Include relevant context
 
@@ -118,12 +119,15 @@ await page.locator('.register-btn').click();
 
 ### Fallback to Role-Based Selectors
 
+Only for elements a test ID can't be added to; matching on visible text breaks
+when the wording or language changes.
+
 ```typescript
-// ✅ Good - Accessible
+// ⚠️ Acceptable - Accessible
 await page.getByRole('button', { name: 'Submit' }).click();
 await page.getByLabel('Email').fill('test@example.com');
 
-// ⚠️ Only when necessary
+// ❌ Bad - Text and structure
 await page.locator('button:has-text("Submit")').click();
 ```
 
@@ -146,19 +150,20 @@ await page.locator('button:has-text("Submit")').click();
 
 ```typescript
 import {
-  generateUniqueUsername,
+  createProjectWithTwoSteps,
   generateUniqueSlug,
-} from '../common/test-helpers';
+  test,
+} from './fixtures';
 
 // ✅ Good - Prevents conflicts
-test('should create project', async ({ page }) => {
+test('should create project', async ({ authenticatedPage: page }) => {
   const projectSlug = generateUniqueSlug('my-project');
-  await createProjectViaUI(page, 'My Project', projectSlug);
+  await createProjectWithTwoSteps(page, 'My Project', projectSlug);
 });
 
 // ❌ Bad - Can cause flaky tests
-test('should create project', async ({ page }) => {
-  await createProjectViaUI(page, 'My Project', 'my-project');
+test('should create project', async ({ authenticatedPage: page }) => {
+  await createProjectWithTwoSteps(page, 'My Project', 'my-project');
 });
 ```
 
@@ -259,27 +264,31 @@ await page.waitForTimeout(5000);
 
 ### Handle Race Conditions
 
-```typescript
-// ✅ Good - Wait for button to be ready
-await page.getByTestId('submit-button').waitFor({ state: 'visible' });
-await page.getByTestId('submit-button').click();
+`click()` and `fill()` already wait for the element to be visible, enabled and
+still, so no wait is needed before them. Wait for what they caused instead.
 
-// ❌ Bad - Might click before ready
-await page.getByTestId('submit-button').click();
+```typescript
+// ✅ Good - Wait for the result before going on
+await page.getByTestId('save-button').click();
+await expect(page.getByTestId('save-status')).toHaveText('Saved');
+await page.reload();
+
+// ❌ Bad - Reloads before the save has finished
+await page.getByTestId('save-button').click();
+await page.reload();
 ```
 
-### Use Promise.all for Parallel Operations
+### Start Waiting for an Event Before Causing It
 
 ```typescript
-// ✅ Good - Parallel execution
-await Promise.all([
-  page.waitForNavigation(),
-  page.getByTestId('submit-button').click(),
-]);
+// ✅ Good - Already listening when the click triggers the event
+const downloadPromise = page.waitForEvent('download');
+await page.getByTestId('export-button').click();
+const download = await downloadPromise;
 
-// ⚠️ Slower - Sequential execution
-await page.getByTestId('submit-button').click();
-await page.waitForNavigation();
+// ❌ Bad - The event may have fired before the wait starts
+await page.getByTestId('export-button').click();
+await page.waitForEvent('download');
 ```
 
 ---
@@ -289,17 +298,16 @@ await page.waitForNavigation();
 ### Clean State Between Tests
 
 ```typescript
-test.describe('User Tests', () => {
-  test.beforeEach(async ({ page }) => {
-    // Clear storage before each test
-    await page.evaluate(() => {
-      localStorage.clear();
-      sessionStorage.clear();
-    });
-    await page.context().clearCookies();
-  });
+// ✅ Every test already gets a new browser context: empty localStorage,
+// sessionStorage, IndexedDB and cookies. Nothing to clear.
+test('starts clean', async ({ localPage: page }) => {
+  // ...
 });
 ```
+
+The online suite's server is shared, though: use unique usernames and slugs, and
+never change an instance-wide setting (start a backend of your own with
+`common/isolated-backend.ts`).
 
 ### Don't Depend on Test Order
 
@@ -364,8 +372,13 @@ test.describe.serial('Sequential Tests', () => {
 ### Use Selective Test Execution
 
 ```bash
+# Without --config these use the online suite (see "Switching Test Environments")
+
 # Run specific file
 npx playwright test registration.spec.ts
+
+# Run a local spec
+npx playwright test --config=playwright.local.config.ts trash.spec.ts
 
 # Run tests matching pattern
 npx playwright test -g "username"
@@ -396,11 +409,13 @@ npx playwright test --ui
 
 ### Enable Trace
 
-```typescript
-// In playwright.config.ts
-use: {
-  trace: 'on',  // or 'retain-on-failure'
-}
+The local, online, Docker and Wrangler configs already keep the trace of a test's
+first failed attempt (`retain-on-first-failure`) in `test-results/`. To trace
+passing tests too:
+
+```bash
+npx playwright test --trace on
+npx playwright show-trace test-results/<test>/trace.zip
 ```
 
 ### Add Debug Points
@@ -447,11 +462,12 @@ When running tests through the Playwright VS Code extension or IDE integration, 
 The Inkweld project provides multiple Playwright configurations:
 
 - **`playwright.online.config.ts`** - Default: starts its own Bun backend (in-memory database) and frontend on free ports
-- **`playwright.local.config.ts`** - Tests with local/mock functionality
+- **`playwright.local.config.ts`** - Browser-profile tests with no backend; an API request fails the test (except with the `localContext` fixture)
 - **`playwright.docker.config.ts`** - Tests in Docker environment
 - **`playwright.wrangler.config.ts`** - Tests with Cloudflare Workers
 - **`playwright.screenshots.config.ts`** - Configuration for screenshot capture
 - **`playwright.mcp.config.ts`** - MCP protocol tests
+- **`playwright.cloudflare.config.ts`** - Tests a deployed instance (not selectable with `TEST_ENV`; use `npm run e2e:cloudflare`)
 
 #### Method 1: Using Environment Variables
 
@@ -526,7 +542,7 @@ npx playwright test
 | Config        | Use Case                   | Notes                                             |
 | ------------- | -------------------------- | ------------------------------------------------- |
 | `online`      | Full integration tests     | Starts its own backend and frontend on free ports |
-| `local`       | Local/mock API scenarios   | Tests local functionality                         |
+| `local`       | Browser profiles, offline  | No backend; an API request fails the test (not with `localContext`)|
 | `docker`      | Docker containerized tests | Used in CI/CD pipeline                            |
 | `wrangler`    | Cloudflare Workers         | Tests against D1/Durable Objects                  |
 | `screenshots` | Documentation screenshots  | Generates screenshots for docs site               |
@@ -589,21 +605,21 @@ await expect(page.getByTestId('content')).toBeVisible();
 
 ### Clean Up Resources
 
+Users and projects made in a test need no cleanup: the online backend's
+database is in memory. Do stop anything the spec itself started, in a hook
+(hooks can't be declared inside a test).
+
 #### ✅ Good - Proper cleanup
 
 ```typescript
-test('file upload', async ({ page }) => {
-  const [fileChooser] = await Promise.all([
-    page.waitForEvent('filechooser'),
-    page.getByTestId('upload-button').click(),
-  ]);
+let backend: IsolatedBackend;
 
-  await fileChooser.setFiles('test-file.pdf');
+test.beforeAll(async () => {
+  backend = await startIsolatedBackend({ PASSWORD_LOGIN_ENABLED: 'false' });
+});
 
-  // Clean up after test
-  test.afterEach(async () => {
-    await deleteUploadedFile(page);
-  });
+test.afterAll(async () => {
+  await backend?.stop();
 });
 ```
 
@@ -614,22 +630,28 @@ test('file upload', async ({ page }) => {
 ### Use Appropriate Viewport
 
 ```typescript
-import { devices } from '@playwright/test';
+// For a whole file or describe block
+test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
 
-test.use({
-  ...devices['iPhone 12'],
-});
+// Within a test
+await page.setViewportSize({ width: 375, height: 667 });
 ```
+
+Don't spread `devices['iPhone …']`: it selects WebKit, and only Chromium is
+installed.
 
 ### Use Touch Actions
 
 ```typescript
-// ✅ Good for mobile
+// ✅ Good for mobile (needs hasTouch: true)
 await page.getByTestId('button').tap();
 
 // ❌ Bad - Uses mouse events
 await page.getByTestId('button').click();
 ```
+
+Playwright can only tap. For swipes and long-press drags, send raw touch points as
+`Finger` in `local/project-tree-touch.spec.ts` does.
 
 ### Test Orientation Changes
 

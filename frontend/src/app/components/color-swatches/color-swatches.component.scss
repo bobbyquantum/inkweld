@@ -20,6 +20,10 @@
     transform 0.1s;
   padding: 0;
   outline: none;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 }
 
 .swatch:focus-visible,
@@ -30,6 +34,10 @@
 
 .swatch:hover {
   transform: scale(1.1);
+
+  @media (prefers-reduced-motion: reduce) {
+    transform: none;
+  }
 }
 .swatch.selected {
   border-color: var(--sys-primary);

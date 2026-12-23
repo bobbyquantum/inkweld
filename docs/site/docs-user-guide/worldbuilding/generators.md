@@ -11,7 +11,7 @@ A generator produces text on demand — a character name, a tavern, a "what if" 
 
 ## What you start with
 
-Projects created from either worldbuilding template ship with five generators, ready to roll:
+Projects created from a **Novel**, **Worldbuilding** or **Tabletop RPG** template (empty or demo) come with five generators, ready to roll:
 
 | Generator          | Rolls                                     | Bound to           |
 | ------------------ | ----------------------------------------- | ------------------ |
@@ -21,7 +21,7 @@ Projects created from either worldbuilding template ship with five generators, r
 | Wilds & landmarks  | Mountains, marshes and other named places | Geographic Feature |
 | Story prompts      | A premise, a turn and a complication      | —                  |
 
-The four bound ones give you a dice beside the name field as soon as you create an element of that type, and beside the matching text field in the editor. Story prompts is unbound — roll it from any dice button's generator picker.
+The four bound ones give you a dice beside the name field as soon as you create an element of that type, and beside the matching text field in the editor. Story prompts is unbound. To roll it, use the dice beside the name field when you create something whose type has no name generator, such as a document, and pick it from the list.
 
 They are ordinary generators, not fixed content: edit their word lists, rebind them, or delete the ones you do not want.
 
@@ -89,14 +89,18 @@ The editor flags problems as you type and blocks saving until they are fixed:
 - a rule with no entries
 - two rules with the same name
 - a rule that can only ever refer back to itself, so it would never finish expanding
+- a rule name that doesn't start with a letter, or uses anything but letters, digits and underscores
+- an empty template
+
+A generator also needs a name before you can save it.
 
 Unknown modifiers are only a warning — they are ignored when rolling.
 
 ## Rolling from a generator
 
-Anywhere a dice button appears, clicking it opens a menu of suggestions. Pick one to fill the field, or press the refresh icon to roll a fresh set. Nothing is written until you choose a suggestion, so you can browse freely.
+Anywhere a dice button appears, clicking it opens a menu of up to eight suggestions. Pick one to fill the field, or press the refresh icon to roll a fresh set. Nothing is written until you choose a suggestion, so you can browse freely.
 
-If the field is not bound to a particular generator, the menu lists every generator in the project and rolls whichever one you hover.
+In the **Create New** dialog, if the type has no name generator, the menu lists every generator in the project and rolls whichever one you open.
 
 ## Binding a generator to a template
 

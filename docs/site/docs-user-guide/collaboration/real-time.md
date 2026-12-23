@@ -25,7 +25,7 @@ When other collaborators have the project open, a presence indicator appears at 
 - **Avatar circles** show each person's profile picture, or a generated icon if they have not uploaded one
 - **Status badges** on each avatar show what they are doing: a pencil (✎) while they are **editing**, and an ellipsis (…) when they are **idle**. Hover over an avatar to see their username and status
 - **Overflow chip** (**+2**, for example) groups extra people when there are more avatars than fit; hover it to see their names
-- **Label** such as "3 users online" counts everyone currently in the project
+- **Label** such as "3 users online" counts the other people in the project. You are not included
 
 The indicator is hidden when you are the only one there.
 
@@ -44,7 +44,7 @@ The sync indicator shows the state of your connection to the server. When the si
 | Status                    | Icon        | Meaning                                                                                                       |
 | ------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------- |
 | **Connected**             | Cloud, tick | Full real-time sync active; hover to see "Project is synced with server"                                      |
-| **Offline**               | Cloud, off  | No connection (or still connecting). Changes are saved locally and Inkweld keeps retrying                     |
+| **Offline**               | Cloud, off  | No connection (or still connecting). Changes are saved on your device and Inkweld keeps retrying              |
 | **Connection Failed**     | Error       | The server could not be reached; the tooltip includes the last error                                          |
 | **Saved in this browser** | Folder      | You are using a Browser profile, so there is no server to connect to; this is normal (the strip stays hidden) |
 

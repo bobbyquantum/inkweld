@@ -42,7 +42,7 @@ graph TB
 ### Technology Stack
 
 - **Framework**: Angular with standalone components
-- **State Management**: Service-based with RxJS
+- **State Management**: Services holding Angular signals, with RxJS for HTTP and event streams
 - **Offline Storage**: IndexedDB via y-indexeddb
 - **Real-Time**: Yjs + y-websocket provider
 - **Editor**: ProseMirror with y-prosemirror binding
@@ -81,14 +81,16 @@ export class MyComponent {
 
 ### Public live project sharing
 
-Owners can enable **Public project sharing** in project Settings and copy an
-absolute `/public/:username/:slug` URL. Projects are private by default. Sharing
+Owners can turn on **Public access** under **Public project link** in the
+Collaboration section of project Settings and copy an absolute
+`/public/:username/:slug` URL. Projects are private by default. Sharing
 publishes the whole current project, not selected elements; visitors need
 neither an account nor an app profile.
 
 Public routes reuse `ProjectComponent`, its child routes and normal renderers:
 formatted documents and conversations, worldbuilding, canvases, timelines,
-relationship charts and media (published files included, to download).
+relationship charts and media, plus published files to download (only those the
+owner shared with **Anyone**).
 Editing, uploads, publishing, administrative actions and user presence are
 disabled, and neither Project Settings nor the publishing pages are offered
 (`publicProjectTabRoutes` sends their URLs to the project home). Read-only
@@ -104,7 +106,8 @@ default. While one is off, `requireProjectReadAuth` answers public reads of
 the comments toolbar, panel, highlights and popover or the Activity tab
 (`ProjectStateService.showComments` / `showActivity`). A shared activity feed
 leaves out comment events unless comments are shown too, because they carry a
-preview of the comment.
+preview of the comment, and always leaves out published files and collaborator
+changes.
 
 A reader downloads the whole document, comment marks included, so a mark holds
 no author name or message text: only the thread's id, message count, resolved
@@ -139,7 +142,8 @@ three sources:
 1. ngx-editor's base nodes and marks (`@bobbyquantum/ngx-editor/schema`)
 2. `prosemirror-tables`' `tableNodes()` output
 3. Inkweld's own extensions from `@inkweld/prosemirror/schema` — the
-   `elementRef` node plus the `comment`, `autoReview`, and secure `link` marks
+   `elementRef` node, the conversation nodes (`speech`, `parenthetical`,
+   `dialogue`), the story nodes (`choice`, `passage`, `story_step`), and the `comment`, `autoReview` and secure `link` marks
 
 `new Schema(...)` is constructed **in the frontend**, never inside the shared
 package. The shared package returns specs only; building the `Schema` there
@@ -248,6 +252,7 @@ Entry points per runtime are `bun-app.ts` / `bun-runner.ts`, `node-app.ts` / `no
 | AI image generation providers             | `services/image-providers/` (OpenAI, fal.ai, OpenRouter, Stable Diffusion, Workers AI), `image-generation.service.ts`, `image-profile.service.ts`, `image-audit.service.ts` |
 | Linting and auto-review                   | `services/openai-lint.service.ts`, `services/auto-review.service.ts`, `auto-review-rejection.service.ts`                                                                    |
 | Passkeys and recovery                     | `services/passkey.service.ts`, `passkey-recovery.service.ts`                                                                                                                |
+| GitHub and OpenID Connect sign-in         | `routes/github-auth.routes.ts`, `routes/oidc-auth.routes.ts`, `services/oidc-auth.service.ts`                                                                               |
 | Home Assistant ingress                    | `utils/ingress.ts`, `services/ingress-auth.service.ts`                                                                                                                      |
 | MCP and its OAuth server                  | `mcp/`, `services/mcp-oauth.service.ts`; guide: [MCP & OAuth](./mcp-oauth.md)                                                                                               |
 | Runtime configuration, email, appearance  | `services/config.service.ts`, `email.service.ts`, `appearance.service.ts`                                                                                                   |
@@ -326,15 +331,12 @@ transaction, and two people trashing different elements write different keys.
   build wrote back into `elements` is hidden from the Trash page, and a
   restore puts what the entry held under elements already back in the tree
   inside them.
-- **Known limitation (sync protocol deliberately not bumped):** an older
-  build treats a trashed element like a deleted one, so until it updates it
-  may drop links to it: editing a relationship field that links to it
-  removes that link, and a canvas it has open unlinks pins pointing at it.
-  The element, its documents and everything else in it are untouched, and
-  it does the same for a real delete. Bumping `PROTOCOL_VERSION` /
-  `CLIENT_PROTOCOL_VERSION` would cut every older build off from syncing
-  until it updates, which we judged worse than losing such links during the
-  short window before the update dialog brings everyone onto the new build.
+- Such a build may also drop links to a trashed element, as it does after a
+  real delete: editing a relationship field that links to it removes that
+  link, and a canvas it has open unlinks pins pointing at it. The Trash did
+  not bump the sync protocol for this, but builds that old speak protocol 1,
+  so since the bump to 2 for visual novels they no longer sync. Only a tab
+  left open on one, sharing this browser's IndexedDB, can still do it.
 - A restore whose parent is gone (deleted for good, or itself in the Trash)
   goes to the end of the project root.
 - Archives (`.inkweld.zip`) leave the Trash out, with the relationships and
@@ -380,9 +382,11 @@ Benefits:
 
 ### Server Real-Time Layer
 
-Clients connect to `/api/v1/ws/yjs?documentId=<username>:<slug>:<elements|elementId>`. The first message is the user's JWT (keeping tokens out of URLs and logs); the server answers `authenticated` or `access-denied:<reason>` and only then starts the Yjs sync protocol. Viewers receive updates but cannot send them. Prose documents each get a connection, while the project's _elements_ document also carries presence (who is online and where) multiplexed by `@inkweld/presence`.
+Clients connect to `/api/v1/ws/yjs?documentId=<username>:<slug>:<elements|elementId>`. The first message is the user's JWT (keeping tokens out of URLs and logs); the server answers `authenticated` or `access-denied:<reason>`. Sync starts only once access is granted, but on Bun and Node the server's first binary sync frame goes out just before `authenticated`, so a client must handle binary frames from the start. Viewers receive updates but cannot send them. Prose documents each get a connection, while the project's _elements_ document also carries presence (who is online and where) multiplexed by `@inkweld/presence`.
 
 Both runtimes read the document id with one parser, `utils/yjs-document-id.ts`, before anything else: three non-empty parts and at most one trailing `/` (the backend form; see the trailing-slash note in `AGENTS.md`). The first two parts always name the project, so the access check, the stored documents and the Durable Object all agree. Any other id is refused before authentication: the Bun route closes the socket with `access-denied:invalid-document` (code 4400), the Worker and the Durable Object answer 400. Both runtimes also check every sync and awareness message before applying it (`utils/yjs-message-limits.ts`): one that does not decode, or that holds a JSON value nested more than 256 levels deep, is dropped. The server publishes no awareness state of its own; a socket's awareness states are removed when it closes.
+
+The socket URL also carries the client's sync protocol and app version. Before any token or document work, both runtimes refuse a client whose protocol differs from `PROTOCOL_VERSION`, or whose version is below `MIN_CLIENT_VERSION` (`config/protocol.ts`, checked by `utils/sync-client-gate.ts`), with `access-denied:version-mismatch` (code 4426), because an old build that can't read newer content would delete it for everyone. The version check compares `MAJOR.MINOR.PATCH` only, so it can't tell betas of one version apart, and it skips clients that send no version. To lock out older betas, raise `PROTOCOL_VERSION`.
 
 - **Bun / Node** - `services/yjs.service.ts` keeps `WSSharedDoc` instances in memory, persists every update to the project's LevelDB, compacts a document after 50 incremental updates (`LEVELDB_COMPACT_THRESHOLD`), and evicts idle documents. `services/presence.service.ts` holds the in-process presence registry. Every socket handler in `routes/yjs.routes.ts` catches its own errors, so a problem with one socket's input only affects that socket, and binary frames whose message type cannot be read are dropped. `bun-runner.ts` and `node-runner.ts` log any promise rejection nothing handled (`utils/unhandled-rejection.ts`) and keep running.
 - **Cloudflare Workers** - `durable-objects/yjs-project.do.ts` is one Durable Object per `username:slug` that manages all of the project's documents (rather than one object per document, which is far cheaper). It uses WebSocket hibernation, keeps connection state in socket attachments, enforces the auth deadline with an alarm, persists update frames in batches (`yjs-do-write-batch.ts`: the first update after a pause at once, then the rest merged into one row a second) and a compacted snapshot through `yjs-do-storage.ts`, and owns its own presence registry. `durable-objects/ws-rate-limiter.ts` throttles reconnect storms per document, and `utils/ws-guards.ts` holds the guards for its asynchronous auth step.
@@ -419,7 +423,7 @@ never a missed edit. The priority (currently open) document is always synced.
 
 ### Drizzle ORM Schema
 
-The relational database holds accounts and metadata. **Elements, prose, worldbuilding data and element schemas live in Yjs documents**, not in tables. The tables below are the core ones; others cover OAuth/MCP clients and sessions, comments, snapshots, published files, announcements, activity, image profiles and audits, and runtime config (`backend/src/db/schema/`).
+The relational database holds accounts and metadata. **Elements, prose, worldbuilding data and element schemas live in Yjs documents**, not in tables. The tables below are the core ones; others cover sign-in transactions and recovery tokens, OAuth/MCP clients and sessions, comments, project slug aliases and tombstones, announcements, activity, writing sessions, image profiles and audits, rate limits, and runtime config (`backend/src/db/schema/`).
 
 ```mermaid
 %%{init: {'theme':'neutral'}}%%
@@ -531,6 +535,7 @@ sequenceDiagram
 - **Enrolment tokens** - a newly registered user awaiting approval gets a 15-minute token that can only enrol a passkey.
 - **MCP** uses separate OAuth 2.1 access tokens scoped to per-project grants; see [MCP & OAuth](./mcp-oauth.md).
 - **Optional GitHub OAuth** sign-in.
+- **Optional OpenID Connect** sign-in (`OIDC_ENABLED`, `services/oidc-auth.service.ts`). `OIDC_ONLY` turns every other sign-in method off.
 
 ### Passwordless-First
 
@@ -726,14 +731,14 @@ npm run e2e       # Playwright e2e tests
 ```
 
 - **Unit tests** with Vitest and `vitest-mock-extended` (`*.spec.ts` next to the code)
-- **E2E tests** in four groups: `e2e/local` (offline, no backend), `e2e/online` (real Bun backend), `e2e/mcp` and `e2e/screenshots`; each has its own `fixtures.ts`. A Wrangler-runtime variant of the online suite runs in CI
-- **Mock API** handlers in `e2e/mock-api/`
+- **E2E tests** in four groups: `e2e/local` (offline, no backend), `e2e/online` (real Bun backend), `e2e/mcp` and `e2e/screenshots`; each has its own `fixtures.ts`. Wrangler and Docker variants of the online suite run in CI
+- **Mock API** handlers in `e2e/screenshots/mock-api/`
 - **Screenshot tests** generate the documentation images
 
 ### Backend Tests
 
 ```bash
-bun test
+bun run test   # bun test --parallel
 ```
 
 - **Unit tests** for services and utilities (`*.spec.ts` in `src/`, plus `backend/test/`)
@@ -786,11 +791,11 @@ Output: `frontend/src/api-client/`
 
 GitHub Actions workflow:
 
-1. **Lint** all code
-2. **Test** frontend and backend
-3. **Build** Docker image
-4. **Publish** to GHCR (on main branch)
-5. **Deploy** to Cloudflare: preview from `main`, production (inkweld.app)
+1. **Check** the code: lint, formatting, type check, and that the OpenAPI spec and client are up to date
+2. **Test** packages, frontend and backend, then the e2e suites
+3. **Build** the Docker images and publish them to GHCR as `:dev` (on main);
+   release tags are published by a separate workflow
+4. **Deploy** to Cloudflare: preview from `main`, production (inkweld.app)
    from the `production` branch — see [CI/CD](../admin-guide/ci-cd.md)
 
 ## Performance Considerations
@@ -909,6 +914,9 @@ interface ElementTypeSchema {
   defaultValues?: Record<string, unknown>;
   defaultAppearance?: ElementAppearance; // menu/content backgrounds
   defaultImage?: string; // media:// reference or URL
+  nameGeneratorId?: string; // project generator that rolls names
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 interface TabSchema {
@@ -930,13 +938,20 @@ interface FieldSchema {
     | 'select'
     | 'multiselect'
     | 'array'
-    | 'checkbox';
+    | 'checkbox'
+    | 'relationship';
   placeholder?: string;
   description?: string;
   defaultValue?: unknown;
   options?: string[] | { value: string; label: string }[];
   validation?: FieldValidation;
   layout?: { span?: number; order?: number };
+  generatorId?: string; // text fields: project generator offered beside the field
+  // Relationship fields only
+  targetSchemaId?: string; // schema the linked element must have; unset = any
+  multiple?: boolean;
+  inverseLabel?: string; // label for the backlink direction
+  relationshipTypeId?: string; // the auto-managed relationship type
 }
 ```
 

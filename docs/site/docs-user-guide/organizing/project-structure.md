@@ -63,8 +63,8 @@ Right-click any tab to access the context menu:
 - **Open in New Window** — Open a document in its own browser window, so you can keep it beside another one. Both views stay in sync. Your browser may ask you to allow pop-ups. Only document tabs have this option
 - **Close** — Close this tab
 - **Close to the Right** — Close all tabs to the right of this one
-- **Close Others** — Close all other tabs except this one
-- **Close All** — Close all open tabs
+- **Close Others** — Close all other tabs except this one and Home
+- **Close All** — Close every tab except Home
 - **Pin / Unpin** — Pin the element shown in this tab (project owner only; see [Pinning](#pinning))
 
 ### Right Side of the Tab Bar
@@ -86,6 +86,7 @@ The left sidebar shows all elements in your project as a collapsible tree.
 | ---------------------- | ----------------------------------------------------------------------------------------------- |
 | **Folder**             | Container for organizing other elements. Opens as a corkboard, outline, grid or list            |
 | **Scene**              | Manuscript prose with a synopsis, status, word target and story date                            |
+| **Conversation**       | A scene written as dialogue, line by line for each speaker                                      |
 | **Note**               | Prose that isn't part of the manuscript: research, planning, front matter                       |
 | **Worldbuilding**      | Structured entries using templates (characters, locations, items, etc.)                         |
 | **Relationship Chart** | An interactive graph of how your elements connect                                               |
@@ -95,7 +96,7 @@ The left sidebar shows all elements in your project as a collapsible tree.
 | **Cover**              | A canvas that designs your project cover                                                        |
 | **Timeline**           | A chronological view with tracks, events and eras                                               |
 
-Scenes and notes both use the same editor; the difference is how they are treated on the corkboard and when publishing. See [Scenes, Corkboard & Outline](./scenes-corkboard-outline). For the visual types, see [Canvas](../worldbuilding/canvas), [Interactive Maps](../worldbuilding/interactive-maps), [Relationship Charts](../worldbuilding/relationship-charts) and [Timeline](../worldbuilding/timeline).
+Scenes, conversations and notes use the same editor; the difference is how they are treated on the corkboard and when publishing. See [Scenes, Corkboard & Outline](./scenes-corkboard-outline). For the visual types, see [Canvas](../worldbuilding/canvas), [Interactive Maps](../worldbuilding/interactive-maps), [Relationship Charts](../worldbuilding/relationship-charts) and [Timeline](../worldbuilding/timeline).
 
 :::tip[Worldbuilding Elements]
 All worldbuilding entries—characters, locations, items, and more—are built from customizable **templates**. You can modify existing templates or create entirely new ones with custom fields and icons. See [Worldbuilding Elements](../worldbuilding/elements) for details.
@@ -116,8 +117,11 @@ Right-click an element in the tree for:
 - **Open Document** (documents and other items) or **Open Folder** (folders)
 - **New Element** (folders only, with write access) — create something inside the folder
 - **Convert to Scene** / **Convert to Note** (prose documents, with write access)
-- **Rename** and **Delete** (with write access)
+- **Write as Conversation** / **Write as Prose** (prose documents, with write access)
+- **Rename** and **Move to Trash** (with write access). See [Deleting Documents](./documents#deleting-documents)
 - **Pin** / **Unpin** (project owner only)
+
+Right-click the empty space below the tree for **New Element** (at the top level of the project) and **Search in Project**.
 
 ### Pinning
 
@@ -149,6 +153,7 @@ At the bottom of the navigator, you'll find quick access to:
 - **Media Library** — Manage project images and files
 - **Publishing** — Your publish plans and exports
 - **Activity** — Recent changes in the project (only when connected to an Inkweld server)
+- **Trash** — Restore deleted items or remove them for good (with write access). See [The Trash](./documents#the-trash)
 - **Project Settings** — Configure project options, tags, templates, and export or import the project
 - **Exit Project** — Return to the bookshelf
 
@@ -159,11 +164,13 @@ The user menu appears in the top-right corner of the interface. Click your avata
 - **Messages** — View system announcements (Server profile)
 - **Admin** — Access the admin dashboard (if you're an administrator)
 - **Theme** — Switch between light, dark and follow-system
-- **Settings** — Configure application preferences (connection, display options)
-- **About**
+- **Settings** — Your account, appearance and other preferences. See [User Settings](../settings/user-settings)
+- **About Inkweld** — Version, changelog and licenses
+- **Keyboard shortcuts** — List every shortcut
+- **Take a tour** — A short introduction to the page you are on
 - **Log out** — Sign out of your account (Server profile)
 
-If you use Browser or Cloud Sync, the menu also lets you switch or manage profiles and move up to a server; see [Local-First Design](./local-first-design).
+The menu header shows the profile you are using, with a button to switch or manage profiles. With a Browser or Cloud Sync profile you can also move up from here; see [Profiles](../getting-started/client-mode#profiles-switching-adding-and-upgrading).
 
 ## Mobile Layout
 
@@ -171,5 +178,5 @@ On mobile devices, the interface adapts for touch:
 
 - **Hamburger menu** opens the project navigator as a slide-out panel
 - The navigator includes all navigation options in one place
-- Swipe or tap the backdrop to close the panel
+- Tap outside the panel to close it
 - The content area takes the full screen width

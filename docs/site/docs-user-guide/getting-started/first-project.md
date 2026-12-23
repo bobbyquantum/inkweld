@@ -9,7 +9,7 @@ import ThemedImage from '@site/src/components/ThemedImage';
 
 # Creating Your First Project
 
-Ready to start writing? Creating a project in Inkweld is a two-step process: choose a template, then enter your project details.
+Ready to start writing? Creating a project takes two choices: what kind of project it is, then its details.
 
 ## Step 1: Start a New Project
 
@@ -46,7 +46,9 @@ The first step asks **What are you making?** Pick a kind of project. It decides 
 Most kinds then ask what to **Start with**:
 
 - **Start empty** sets up the structure (element types, folders, publishing plans) with no content of your own.
-- **Explore a demo** is the same project filled in, so you can see how it all fits together and change it. The Novel demo is _The Night Ferry_, a short three-chapter story with linked characters and places. The Tabletop RPG demo is _The Drowned Lantern_, a complete illustrated adventure with a cover and both guides ready to publish.
+- **Explore a demo** is a project of that kind already filled in, so you can see how it all fits together and change it. The Novel demo is _The Night Ferry_, a short three-chapter story with linked characters and places. The Tabletop RPG demo is _The Drowned Lantern_, a complete illustrated adventure with a cover and both guides ready to publish.
+
+**Script** and **Visual Novel** have no empty version: they always start as a short film and a short playable story that you can take apart, then replace with your own. **Blank Project** has nothing to choose.
 
 :::tip[Try the Demo]
 If you're new to Inkweld, start with a demo of the kind of project you want to make. You can delete the project at any time.
@@ -63,15 +65,15 @@ Now enter the basic information for your project:
   alt="Project details form"
 />
 
-| Field                   | Description                                                                          | Example                     |
-| ----------------------- | ------------------------------------------------------------------------------------ | --------------------------- |
-| **Project Title**       | Display name for your project                                                        | "The Dragon's Legacy"       |
-| **URL Name**            | Used in the project link: lowercase letters, numbers and hyphens (filled in for you) | `the-dragons-legacy`        |
-| **Project Description** | Short summary or tagline                                                             | "An epic fantasy adventure" |
+| Field                   | Description                                                                                     | Example                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------- | --------------------------- |
+| **Project Title**       | Display name for your project                                                                   | "The Dragon's Legacy"       |
+| **URL Name**            | Used in the project link: at least 3 lowercase letters, numbers and hyphens (filled in for you) | `the-dragons-legacy`        |
+| **Project Description** | Short summary or tagline                                                                        | "An epic fantasy adventure" |
 
 The **URL Name** is generated from your title as you type, and you can edit it. A **Project URL** preview underneath shows the finished link, for example `inkweld.example.com/username/the-dragons-legacy`.
 
-Click **Create Project** when you're ready. **Back** returns you to the template choice.
+Click **Create Project** when you're ready. **Back** returns you to the kind of project.
 
 ## You're In!
 
@@ -79,8 +81,12 @@ After creation, you're taken directly into your new project:
 
 - **Novel (Empty)**: a Manuscript folder with a first chapter, a Planning folder with a synopsis and outline, and folders for characters, locations and research
 - **Novel (Demo)**: _The Night Ferry_, three short chapters with a synopsis, an outline, and linked characters and places to explore
-- **Worldbuilding (Empty)** and **Empty Project**: a clean workspace with a README, ready for your content
+- **Worldbuilding (Empty)** and **Blank Project**: a clean workspace with a README, ready for your content
 - **Worldbuilding (Demo)**: example characters, locations and relationships you can explore and modify
+- **Tabletop RPG (Empty)**: folders for the adventure, party, NPCs, locations, factions, bestiary, quests and session notes, plus a player guide
+- **Tabletop RPG (Demo)**: _The Drowned Lantern_, the full adventure with its cover and guides
+- **Script**: a short film written as conversations, with its cast, sets and props
+- **Visual Novel**: a short story in three chapters with choices and six endings, ready to play
 
 ## What's Next?
 

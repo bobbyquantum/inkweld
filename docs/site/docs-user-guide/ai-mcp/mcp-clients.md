@@ -26,14 +26,17 @@ What each level lets the connected tool do:
 
 | Capability                                                                          | View only | View and edit / Full access |
 | ----------------------------------------------------------------------------------- | :-------: | :-------------------------: |
-| Read project details, the element tree, and document text                           |    Yes    |             Yes             |
+| Read project details, the element tree, and document text, whole or by section      |    Yes    |             Yes             |
 | Search elements and worldbuilding data, and read relationships                      |    Yes    |             Yes             |
 | Read the worldbuilding templates (schemas) the project uses                         |    Yes    |             Yes             |
 | Read the media library, image profiles and publish plans                            |    Yes    |             Yes             |
 | Read canvases (drawings, maps, mood boards), and see them as images                 |    Yes    |             Yes             |
+| Read comments, tags, time systems and random generators, and roll a generator       |    Yes    |             Yes             |
 | Create, rename, move, reorder, sort, tag and delete elements, and take snapshots    |    No     |             Yes             |
 | Replace the whole element tree in one step                                          |    No     |             Yes             |
-| Edit document text                                                                  |    No     |             Yes             |
+| Edit document text, whole or one section                                            |    No     |             Yes             |
+| Reply to and resolve comments                                                       |    No     |             Yes             |
+| Create, edit and delete worldbuilding templates, tags, time systems and generators  |    No     |             Yes             |
 | Edit worldbuilding fields and relationships, and apply images to worldbuilding data |    No     |             Yes             |
 | Edit canvases, upload images, and save canvas images to the media library           |    No     |             Yes             |
 
@@ -55,14 +58,16 @@ Most tools accept a URL pointing at the Inkweld MCP endpoint. You can find your 
 https://<your-server>/api/v1/ai/mcp
 ```
 
-Replace `<your-server>` with your deployment host (e.g. `api.inkweld.app` or `api.preview.inkweld.app` for a preview instance).
+Replace `<your-server>` with your server's address. On setups where the API has its own address (for example `api.example.com`), use that one rather than the app's. The examples below use `inkweld.example.com`: put your own address in its place.
+
+The **MCP** section of Project Settings is shown only to the project's owner, and only if you have chosen [Allow AI](./ai-preference.md).
 
 ## Hermes
 
 [Hermes](https://github.com/NousResearch/hermes-agent) (v0.20.0, v2026.8.3) connects via its `mcp` command with an OAuth flow:
 
 ```bash
-hermes mcp add inkweld --url https://api.inkweld.app/api/v1/ai/mcp --auth oauth
+hermes mcp add inkweld --url https://inkweld.example.com/api/v1/ai/mcp --auth oauth
 ```
 
 ## Claude Code
@@ -74,7 +79,7 @@ Add a Streamable HTTP server to `~/.claude.json` under `mcpServers`:
   "mcpServers": {
     "inkweld": {
       "type": "http",
-      "url": "https://api.inkweld.app/api/v1/ai/mcp"
+      "url": "https://inkweld.example.com/api/v1/ai/mcp"
     }
   }
 }
@@ -85,7 +90,7 @@ Add a Streamable HTTP server to `~/.claude.json` under `mcpServers`:
 Claude Desktop connects to remote MCP servers through **Settings → Connectors → Add connector**. Choose the **Remote MCP server** option and enter the Inkweld MCP endpoint URL:
 
 ```text
-https://api.inkweld.app/api/v1/ai/mcp
+https://inkweld.example.com/api/v1/ai/mcp
 ```
 
 On first use, Claude Desktop opens your browser to sign in with OAuth and pick which projects to share.
@@ -95,7 +100,7 @@ On first use, Claude Desktop opens your browser to sign in with OAuth and pick w
 In Cursor, open **Settings → MCP → Add new MCP server** and choose **HTTP**:
 
 - **Name**: `inkweld`
-- **URL**: `https://api.inkweld.app/api/v1/ai/mcp`
+- **URL**: `https://inkweld.example.com/api/v1/ai/mcp`
 - **Type**: `http` (Streamable HTTP)
 
 ## Windsurf
@@ -107,7 +112,7 @@ Windsurf stores MCP server configuration in `~/.codeium/windsurf/mcp_config.json
   "mcpServers": {
     "inkweld": {
       "type": "http",
-      "serverUrl": "https://api.inkweld.app/api/v1/ai/mcp"
+      "serverUrl": "https://inkweld.example.com/api/v1/ai/mcp"
     }
   }
 }
@@ -122,7 +127,7 @@ Add a server to `.vscode/mcp.json`:
   "servers": {
     "inkweld": {
       "type": "http",
-      "url": "https://api.inkweld.app/api/v1/ai/mcp"
+      "url": "https://inkweld.example.com/api/v1/ai/mcp"
     }
   }
 }
@@ -136,7 +141,7 @@ Add the server to your Continue `mcpServers` configuration (e.g. `config.yaml` i
 mcpServers:
   - name: inkweld
     type: streamable-http
-    url: https://api.inkweld.app/api/v1/ai/mcp
+    url: https://inkweld.example.com/api/v1/ai/mcp
 ```
 
 ## Generic Streamable HTTP client

@@ -27,7 +27,7 @@ Relationships define meaningful connections between your story elements—family
 3. Click **"Add Relationship"** at the top of the section
 4. Select a relationship type (e.g., "Parent of", "Sibling", "Located in")
 5. Search and select the target element
-6. Optionally add a note
+6. Optionally add a note (it is saved with the relationship, but the app doesn't show it afterwards)
 7. Click **Add Relationship**
 
 The dialog walks you through three steps: **1. Select Relationship Type**, **2. Select Target Element**, and **3. Add Note (Optional)**. Under the type you pick, it shows how the target will see the link (for example _Target will see this as: Child of_).
@@ -68,9 +68,9 @@ When you create a relationship, it appears on **both** elements:
 
 ## Relationship Types
 
-All relationship types are defined per-project in Project Settings. Demo templates may include pre-configured types to help you get started.
+All relationship types are defined per-project in Project Settings. Projects made from the **Novel**, **Worldbuilding** and **Tabletop RPG** templates start with more than 50 types. The **Script** demo has a few, and an **Empty Project** has none.
 
-Two types are created automatically the first time you use them: **Pinned on canvas** (shown on the other element as **Has pin**) when you link a canvas pin to an element, and **Mapped area on canvas** (shown as **Has mapped area**) when you link a shape as a region. They appear alongside your own types and show which [maps](./interactive-maps) an element is placed on.
+Two types are created automatically the first time you use them: **Pinned on canvas** (shown on the other element as **Has pin**) when you link a canvas pin to an element, and **Mapped area on canvas** (shown as **Has mapped area**) when you link a shape as a region. They appear alongside your own types and show which [maps](./interactive-maps) an element is placed on. In the same way, marking a document as a scene creates the **POV character** and **Set in** types.
 
 ### Template-managed relationship types
 
@@ -84,7 +84,7 @@ When a template has a **Relationship** field (for example a **Mother** field on 
 ### Creating a Relationship Type
 
 1. Go to **Project Settings** → **Relationships**
-2. Click **"New Type"**
+2. Click **New Type** (the search box beside it filters the list)
 3. Use the full editor to configure the type (see below)
 4. Click **Create** to save the type
 
@@ -101,18 +101,18 @@ Click the **Edit** (pencil) button on any type to open the full editor with all 
 
 The editor lets you configure every aspect of a relationship type:
 
-| Field                              | Description                                                                                                                            |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| **Name**                           | Primary (outgoing) label, read as "source _name_ target", e.g. "Parent of", "Mentor of", "Located in"                                  |
-| **Inverse label**                  | Backlink label shown on the target element, e.g. "Child of", "Student of"                                                              |
-| **Show inverse**                   | Toggle whether backlinks appear on the target element                                                                                  |
-| **Category**                       | Organises types for sorting — Family, Social, Professional, Location, Timeline, Ownership, Reference, or Other                         |
-| **Icon**                           | Choose from a grid of Material icons (same picker as Tags)                                                                             |
-| **Color**                          | Choose from 16 preset colors (same palette as Tags)                                                                                    |
-| **Source — allowed element types** | Which element schemas can use this relationship as the source. Toggle "Any element type" for no restriction, or select specific types. |
-| **Source — max relationships**     | Optional cap on how many of this type a source element can have                                                                        |
-| **Target — allowed element types** | Which element schemas can be the target. Same options as source.                                                                       |
-| **Target — max relationships**     | Optional cap on the target side. Once a target has that many, it is no longer offered for this type.                                   |
+| Field                              | Description                                                                                                                                                                                                    |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Name** (forward label)           | Primary (outgoing) label, read as "source _name_ target", e.g. "Parent of", "Mentor of", "Located in"                                                                                                          |
+| **Inverse label**                  | Backlink label shown on the target element, e.g. "Child of", "Student of"                                                                                                                                      |
+| **Show inverse label**             | Toggle whether backlinks appear on the target element                                                                                                                                                          |
+| **Category**                       | Organises types for sorting: Family, Social, Professional, Location, Timeline, Ownership, Political, Structure, Conflict, Religious, Biological, Scholarly, Magical, Economic, Transport, References, or Other |
+| **Icon**                           | Choose from a grid of Material icons                                                                                                                                                                           |
+| **Color**                          | Choose from 16 preset colors (same palette as Tags)                                                                                                                                                            |
+| **Source — allowed element types** | Which element schemas can use this relationship as the source. Toggle "Any element type" for no restriction, or select specific types.                                                                         |
+| **Source — max relationships**     | Optional cap on how many of this type a source element can have. Adding one more replaces the oldest.                                                                                                          |
+| **Target — allowed element types** | Which element schemas can be the target. Same options as source.                                                                                                                                               |
+| **Target — max relationships**     | Optional cap on the target side. Once a target has that many, it is no longer offered for this type.                                                                                                           |
 
 ### Duplicating a Relationship Type
 
@@ -120,7 +120,7 @@ Click the **Duplicate** button on any type. The full editor opens pre-filled wit
 
 ### Deleting a Relationship Type
 
-Click the **Delete** button on the type and confirm. Deleting a type does not remove existing relationships that use it — those remain but will no longer be grouped under a named type.
+Click the **Delete** button on the type and confirm. Deleting a type does not remove existing relationships that use it, but they disappear from the Relationships section of both elements, because there is no type to list them under.
 
 ### Common Patterns
 

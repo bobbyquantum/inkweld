@@ -1,8 +1,9 @@
 # Canvas services: agent notes
 
 **Canvas contents** live in their own `canvases` shared type (element id →
-`{ layers, objects: Map<id, json>, order: Array<id>, frames }` — `frames` is a
-JSON array of canvas-size/crop frames, written only when present) rather than
+`{ layers, objects: Map<id, json>, order: Array<id>, frames, background,
+inkColor }` — `frames` is a JSON array of canvas-size/crop frames; it and the
+page colours `background` / `inkColor` are written only when set) rather than
 as a JSON blob on the owning element. Each object is its own entry, so two
 people drawing at once keep both sets of strokes and a stroke costs a small
 delta instead of a rewrite of the whole element array.

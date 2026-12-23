@@ -24,7 +24,7 @@ The editor occupies the center of your project workspace:
 - **Writing Area**: Where you type your content
 - **Status Bar**: Word count, reading time, tags, sync status, Zen mode and Snapshots along the bottom (see [The Status Bar](#the-status-bar))
 - **Comments panel**: Opens on the right when you click the Comments button. See [Comments](../collaboration/comments)
-- **Auto-Review panel**: Also opens on the right, when your server has AI enabled. See [AI Review](./ai-review)
+- **Auto-Review panel**: Also opens on the right, when your server has AI enabled and you have chosen **Allow AI**. See [AI Review](./ai-review)
 
 Worldbuilding elements (characters, locations and so on) have their own editor with a side panel for relationships and backlinks. See [Worldbuilding](../worldbuilding/elements).
 
@@ -108,12 +108,44 @@ Select some text and a small menu appears next to it with **Bold**, **Italic**, 
 
 At the right-hand end of the toolbar:
 
-| Button      | Effect                                                                                                           |
-| ----------- | ---------------------------------------------------------------------------------------------------------------- |
-| Comments    | Show the comments panel (`Ctrl/Cmd + Alt + M` adds a comment). See [Comments](../collaboration/comments)         |
-| Auto-Review | Open the AI review panel. Only shown when your server has AI text features enabled. See [AI Review](./ai-review) |
+| Button      | Effect                                                                                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Comments    | Show the comments panel (`Ctrl/Cmd + Alt + M` adds a comment). See [Comments](../collaboration/comments)                                          |
+| Auto-Review | Open the AI review panel. Only shown when your server has AI text features enabled and you have chosen **Allow AI**. See [AI Review](./ai-review) |
 
 Tags and Snapshots are in the status bar below the writing area, not the toolbar.
+
+If you have read-only access to the project, the toolbar shows only these document tools.
+
+## Images
+
+Click **Insert image** to upload a JPEG or PNG, pick an image from your [media library](../media/library) or, if AI is available, generate one. An uploaded image can be cropped before you click **Insert**. You can also paste or drop an image straight into the text. Images added any of these ways are kept in the media library.
+
+To resize an image, click it and drag one of the corner handles.
+
+## Conversations
+
+A document can be written as a **conversation**: a list of spoken lines, each with a speaker, instead of ordinary paragraphs. It suits dialogue-heavy scenes, scripts and chat logs. Conversations are also the chapters of a [visual novel](./visual-novels).
+
+To start one, create a new element and choose **Conversation**. To switch an existing document, right-click it in the project tree and choose **Write as Conversation**. **Write as Prose** switches it back.
+
+A bar at the bottom of the document has:
+
+- **A button for each speaker**: Click one to add a line for them
+- **Someone new**: Pick a worldbuilding element, such as a character, or type any name
+- **Description**: Add a paragraph that nobody says, such as an action
+- **Scene break**: Add a break between scenes
+- **Chat / Script**: Show the lines as chat bubbles or laid out like a screenplay. The words do not change
+
+While you write:
+
+- **Enter** at the end of a line starts the next speaker's line
+- **Tab** changes who is talking
+- Typing a name and a colon at the start of a line, such as `Mara: `, gives the line to that person. The name must start with a capital letter
+- Click a speaker's picture to change who says the line, mark it **Off-screen** or **Voice-over**, turn it into a description, or delete it
+- Drag the handle beside a line to move it, or press `Alt + ↑` / `Alt + ↓`
+
+All the keys are listed in [Keyboard Shortcuts](./keyboard-shortcuts#conversations).
 
 ## The Status Bar
 
@@ -153,10 +185,12 @@ There is no Markdown shortcut for a horizontal rule; use the toolbar button or `
 
 Wrap text with these characters and the formatting is applied when you type the closing one:
 
-| Type       | Result   |
-| ---------- | -------- |
-| `**text**` | **Bold** |
-| `*text*`   | _Italic_ |
+| Type                     | Result   |
+| ------------------------ | -------- |
+| `**text**` or `__text__` | **Bold** |
+| `*text*` or `_text_`     | _Italic_ |
+
+The opening characters must come at the start of a line or after a space.
 
 ### Typographic Replacements
 
@@ -183,7 +217,7 @@ With the setting on, the editor also tidies punctuation as you type:
 
 ## Undo and Redo
 
-The editor maintains full edit history:
+You can undo everything you have typed since you opened the document. To go back further, restore a [snapshot](./snapshots).
 
 - **Undo**: `Ctrl/Cmd + Z` — Reverse the last action
 - **Redo**: `Ctrl + Y` on Windows/Linux, `Cmd + Shift + Z` on macOS — Restore undone action
@@ -265,7 +299,7 @@ The status bar at the bottom of the editor shows the current word count and an e
 
 ## AI Review
 
-If your server administrator has enabled AI, an **Auto-Review** button appears at the right-hand end of the toolbar. It checks the document for grammar, spelling and style suggestions you can accept or reject. See [AI Review](./ai-review).
+If your server administrator has enabled AI and you have chosen **Allow AI** in Settings, an **Auto-Review** button appears at the right-hand end of the toolbar. It checks the document for grammar, spelling and style suggestions you can accept or reject. See [AI Review](./ai-review).
 
 ## Mobile View
 
@@ -276,4 +310,4 @@ On mobile devices, the editor adapts to your screen:
   alt="Inkweld editor on mobile device"
 />
 
-The toolbar shows essential actions, and you can swipe to access the project tree.
+Buttons that do not fit in the toolbar move into the **More formatting options** menu. Tap the menu button (☰) at the top left to open the project tree.

@@ -40,7 +40,7 @@
     border-radius: 50%;
     min-width: unset;
     overflow: hidden; /* Ensure icon button stays within circle */
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease;
 
     /* The avatar is a child component, so it cannot read a class from here —
        it tracks the button's own size instead, keeping the 6px ring. */

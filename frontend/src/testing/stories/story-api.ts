@@ -129,7 +129,10 @@ export function mockApiFetch(tables: readonly StoryRoutes[]): () => void {
   const realFetch = globalThis.fetch;
   const storyFetch: typeof fetch = (input, init) => {
     const request = input instanceof Request ? input : null;
-    const url = new URL(request?.url ?? String(input), document.baseURI);
+    const url = new URL(
+      input instanceof Request ? input.url : input,
+      document.baseURI
+    );
     if (!isServerRequest(url)) return realFetch(input, init);
     const answer = answerStoryRequest(tables, {
       method: (init?.method ?? request?.method ?? 'GET').toUpperCase(),

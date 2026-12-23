@@ -6,12 +6,12 @@
 
 **Collaborative creative writing platform** with monorepo structure:
 
-| Layer     | Tech                                                         | Runtime   | Port |
-| --------- | ------------------------------------------------------------ | --------- | ---- |
-| Frontend  | Angular (standalone)                                         | Node.js   | 4200 |
-| Backend   | Hono + Drizzle ORM                                           | Bun       | 8333 |
-| Real-time | Yjs + ProseMirror                                            | WebSocket | —    |
-| Storage   | SQLite/D1 + per-project LevelDB (Durable Objects on Workers) | —         | —    |
+| Layer     | Tech                                                         | Runtime                             | Port |
+| --------- | ------------------------------------------------------------ | ----------------------------------- | ---- |
+| Frontend  | Angular (standalone)                                         | Browser                             | 4200 |
+| Backend   | Hono + Drizzle ORM                                           | Bun (also Node, Cloudflare Workers) | 8333 |
+| Real-time | Yjs + ProseMirror                                            | WebSocket                           | —    |
+| Storage   | SQLite/D1 + per-project LevelDB (Durable Objects on Workers) | —                                   | —    |
 
 ## Mandatory Verification
 
@@ -21,7 +21,7 @@
 bun run verify
 ```
 
-This runs type checking, lint, the unit tests (packages, frontend, backend) and
+This runs type checking, the format check, lint, the unit tests (packages, scripts, frontend, backend) and
 a docs build without screenshots. The task is complete only when the last line
 reads `--- verify (fast) passed in <N>s ---` (exit code 0). Use
 `bun run verify:e2e` or `bun run verify:full` when the change needs e2e tests or
@@ -30,10 +30,11 @@ the docs screenshots. Do not skip.
 ## Critical Rules
 
 1. **Never disable lint rules** without explicit user approval
-2. **Never edit** `frontend/src/api-client/` — it's auto-generated
+2. **Never edit** `frontend/src/api-client/` — it's generated (regenerate it as below)
 3. **Never create** summary files (SUMMARY.md, FIXES.md, etc.)
 4. **Frontend tests**: Use `npm test` (NOT `bun test` — incompatible)
 5. **Backend commands**: Always use `bun` (NOT `npm` or `node`)
+6. **Installs**: `bun install` from the repo root only, never `npm install`
 
 ## Angular Patterns (Frontend)
 
@@ -59,12 +60,13 @@ import { MyComponent } from '@components/my-component';
 
 ```bash
 cd backend
-bun run generate:openapi && bun run generate:angular-client
+bun run generate:openapi && bun run generate:angular-client  # needs a Java runtime
 ```
 
 ### E2E Tests
 
 - Use `data-testid` selectors (never text/class-based)
+- Fixtures: `frontend/e2e/{local,online,mcp,screenshots}/fixtures.ts`
 - Helpers in `frontend/e2e/common/test-helpers.ts`
 - See `frontend/e2e/BEST_PRACTICES.md`
 

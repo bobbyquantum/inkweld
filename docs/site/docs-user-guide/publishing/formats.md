@@ -60,7 +60,7 @@ When generation finishes, a dialog offers to download the file and, if you are c
 
 Each export includes:
 
-- **Cover image** — Your project cover (if enabled; EPUB, PDF and Website — single-file HTML shows it on its Title Page when the plan includes **Frontmatter > Title Page**; Markdown has no cover)
+- **Cover image** — Your project cover (if enabled). EPUB and Website always show it; PDF and single-file HTML need a Title Page or the edge-to-edge option; Markdown has no cover. See [Cover images](./customization#cover-images)
 - **Table of contents** — Generated from your content items (if the plan has a Table of contents item and it is not hidden)
 - **Document content** — The documents you added to the plan
 - **Metadata** — Title, author, language, description
@@ -81,11 +81,11 @@ Column alignment is kept in EPUB, HTML, Website and Markdown; PDF ignores cell a
 
 Exports are generated entirely in your browser:
 
-- When you are connected to a server, the finished file is also uploaded there (private until you share it)
-- Works offline (if content is cached)
+- If you own the project and are connected to a server, the finished file is also uploaded there (private until you share it)
+- Works offline in every format, if the content is already on this device
 - Fast processing
 - Privacy preserved
 
 ## Stored Exports
 
-After generation, the file is stored in your Media Library under the "Published" category. You can re-download it later without regenerating.
+After generation, the file is stored in your Media Library under the "Published" category. You can download it again later from there, or from **Previous versions** in the plan's Publish section, without regenerating.
