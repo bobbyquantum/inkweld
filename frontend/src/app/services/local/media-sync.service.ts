@@ -218,6 +218,32 @@ export class MediaSyncService {
     return lastDot > 0 ? filename.substring(0, lastDot) : filename;
   }
 
+  /** One media file's sync state, from the copies that exist. */
+  private syncItem(
+    mediaId: string,
+    local: MediaInfo | undefined,
+    server: ServerMediaItem | undefined
+  ): MediaSyncItem {
+    let status: MediaSyncStatus;
+    if (!server) {
+      status = 'local-only';
+    } else if (local?.size === server.size) {
+      status = 'synced';
+    } else {
+      // Missing here, or the server file has been updated (size changed)
+      status = 'server-only';
+    }
+    return {
+      mediaId,
+      filename: server?.filename,
+      size: server?.size ?? local?.size ?? 0,
+      mimeType: server?.mimeType ?? local?.mimeType,
+      status,
+      local,
+      server,
+    };
+  }
+
   /**
    * Check the sync status between local and server
    */
@@ -259,35 +285,14 @@ export class MediaSyncService {
       let needsUpload = 0;
 
       for (const mediaId of allMediaIds) {
-        const local = localMap.get(mediaId);
-        const server = serverMap.get(mediaId);
-
-        let status: MediaSyncStatus;
-        if (local && server) {
-          // Check if server file has been updated (size changed)
-          if (local.size === server.size) {
-            status = 'synced';
-          } else {
-            status = 'server-only';
-            needsDownload++;
-          }
-        } else if (local) {
-          status = 'local-only';
-          needsUpload++;
-        } else {
-          status = 'server-only';
-          needsDownload++;
-        }
-
-        items.push({
+        const item = this.syncItem(
           mediaId,
-          filename: server?.filename,
-          size: server?.size ?? local?.size ?? 0,
-          mimeType: server?.mimeType ?? local?.mimeType,
-          status,
-          local,
-          server,
-        });
+          localMap.get(mediaId),
+          serverMap.get(mediaId)
+        );
+        if (item.status === 'server-only') needsDownload++;
+        if (item.status === 'local-only') needsUpload++;
+        items.push(item);
       }
 
       const newState: MediaSyncState = {

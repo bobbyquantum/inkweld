@@ -684,8 +684,17 @@ body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
   }
 }
 
+// Stands in for a spinning icon when the user asks for less motion: it still
+// shows that work is going on, without moving.
+@keyframes reduced-motion-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
 // Users who ask for less motion get instant state changes. Animations are
-// left alone so indeterminate spinners keep spinning.
+// left alone so indeterminate progress still shows; a component that moves
+// something replaces its own animation.
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

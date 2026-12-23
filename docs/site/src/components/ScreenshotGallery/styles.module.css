@@ -127,6 +127,16 @@
   border-color: var(--ifm-color-primary);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+
+  .card:hover {
+    transform: none;
+  }
+}
+
 .thumb {
   position: relative;
   width: 100%;

@@ -41,6 +41,16 @@
   box-shadow: 0 15px 40px rgba(0, 0, 0, 0.12);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .featureCard {
+    transition: none;
+  }
+
+  .featureCard:hover {
+    transform: none;
+  }
+}
+
 .featureIcon {
   font-size: 3rem;
   margin-bottom: 1rem;

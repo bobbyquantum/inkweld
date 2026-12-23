@@ -956,6 +956,26 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
     this.serverValidationErrors.set({ general: [error] });
   }
 
+  /** Show a refusal that names no fields; null when the body holds no reason. */
+  private refusalError(errorBody: Record<string, unknown>): Error | null {
+    // An account has this name, compared ignoring case: flag the field.
+    if (errorBody['code'] === 'USERNAME_TAKEN') {
+      this.usernameRefusal.set(UsernameAvailabilityReason.Taken);
+      this.usernameTaken.set(true);
+      this.usernameAvailability.set('unavailable');
+      return new Error(
+        this.transloco.translate('auth.registration.usernameTaken')
+      );
+    }
+    // Simple error message: { error: string }
+    const message = errorBody['error'];
+    if (typeof message === 'string') {
+      this.serverValidationErrors.set({ general: [message] });
+      return new Error(message);
+    }
+    return null;
+  }
+
   private handleRegistrationError(error: unknown): Error {
     if (error instanceof HttpErrorResponse) {
       // Handle validation errors from the server
@@ -974,22 +994,10 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
             return new Error('Please fix the validation errors');
           }
         }
-        const errorBody = error.error as Record<string, unknown>;
-        // An account has this name, compared ignoring case: flag the field.
-        if (errorBody['code'] === 'USERNAME_TAKEN') {
-          this.usernameRefusal.set(UsernameAvailabilityReason.Taken);
-          this.usernameTaken.set(true);
-          this.usernameAvailability.set('unavailable');
-          return new Error(
-            this.transloco.translate('auth.registration.usernameTaken')
-          );
-        }
-        // Simple error message: { error: string }
-        if ('error' in errorBody && typeof errorBody['error'] === 'string') {
-          const message = errorBody['error'];
-          this.serverValidationErrors.set({ general: [message] });
-          return new Error(message);
-        }
+        const refusal = this.refusalError(
+          error.error as Record<string, unknown>
+        );
+        if (refusal) return refusal;
       }
       return new Error(`Registration failed: ${error.message}`);
     }

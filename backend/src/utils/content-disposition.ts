@@ -31,7 +31,7 @@ export function sanitizeFilename(filename: string): string {
 function encodeExtValue(value: string): string {
   return encodeURIComponent(value.toWellFormed()).replaceAll(
     /['()*]/g,
-    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+    (ch) => `%${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase()}`
   );
 }
 
