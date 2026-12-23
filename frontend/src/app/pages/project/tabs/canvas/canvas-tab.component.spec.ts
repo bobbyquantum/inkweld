@@ -3423,6 +3423,14 @@ describe('CanvasTabComponent', () => {
       );
     });
 
+    it('does not offer the tour to readers', () => {
+      mockProjectState.canWrite.set(false);
+      mockTutorialService.maybeAutoStart.mockClear();
+      component.ngAfterViewInit();
+      expect(mockTutorialService.maybeAutoStart).not.toHaveBeenCalled();
+      mockProjectState.canWrite.set(true);
+    });
+
     it('replays the tour from the sidebar help button', () => {
       component['onStartTour']();
       expect(mockTutorialService.start).toHaveBeenCalledWith('canvas');

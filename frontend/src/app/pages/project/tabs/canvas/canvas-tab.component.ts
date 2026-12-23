@@ -755,10 +755,13 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   ngAfterViewInit(): void {
     // First visit: offer the canvas tour (desktop only; replayable from the
-    // sidebar's help button on any device).
-    this.tutorialService.maybeAutoStart('canvas', {
-      isMobile: this.isMobile(),
-    });
+    // sidebar's help button on any device). It shows how to draw, so readers
+    // are not asked.
+    if (this.projectState.canWrite()) {
+      this.tutorialService.maybeAutoStart('canvas', {
+        isMobile: this.isMobile(),
+      });
+    }
 
     const toolbar = this.toolbarEl()?.nativeElement;
     if (!toolbar) return;
