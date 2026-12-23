@@ -363,7 +363,8 @@ app.get('/api', (c) => {
   return c.json({
     message: 'Inkweld API - Hono version (Bun)',
     version: config.version,
-    endpoints: API_ENDPOINTS,
+    // Node.js has no WebSocket route, so only this app lists one.
+    endpoints: { ...API_ENDPOINTS, websocket: '/api/v1/ws/yjs' },
   });
 });
 

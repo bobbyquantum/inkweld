@@ -218,6 +218,31 @@ describe('YjsService element CRUD activity events', () => {
     );
   });
 
+  it('reports an element put back below a root that never left', async () => {
+    const { ydoc, ws } = await setupDocAndWatch();
+    const folder = { ...elem('f', 'Characters', 'FOLDER'), level: 0, parentId: null };
+    const child = { ...elem('c', 'Ada'), level: 1, parentId: 'f' };
+    ydoc.getMap('trash').set('f', {
+      id: 'f',
+      trashedAt: '2026-01-01T00:00:00.000Z',
+      parentId: null,
+      previousSiblingId: null,
+      siblingIndex: 0,
+      elements: [folder, child],
+    });
+    await setElements(ydoc, [folder], ws);
+    recordSpy.mockClear();
+
+    ydoc.getMap('trash').delete('f');
+    await setElements(ydoc, [folder, child], ws);
+
+    expect(recordSpy).toHaveBeenCalledTimes(1);
+    expect(recordSpy).toHaveBeenCalledWith(
+      fakeDb,
+      expect.objectContaining({ eventType: 'element_created', entityId: 'c' })
+    );
+  });
+
   it('emits no events when the array content is unchanged', async () => {
     const { ydoc, ws } = await setupDocAndWatch();
     await setElements(ydoc, [elem('e1', 'Scene One')], ws);

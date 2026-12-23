@@ -37,6 +37,20 @@ export function isUnlistedSizeAllowed(size: string): boolean {
   return width * height <= MAX_UNLISTED_PIXELS;
 }
 
+/** The size providers fall back to when a request names none. */
+const PROVIDER_DEFAULT_SIZE = '1024x1024';
+
+/**
+ * The size for a request that names none. A profile with a size list but no
+ * default must not reach a provider's own default when the list leaves it out.
+ */
+function unspecifiedSize(profile: ImageModelProfile): ImageSize | undefined {
+  if (profile.defaultSize) return profile.defaultSize as ImageSize;
+  const listed = profile.supportedSizes;
+  if (!listed?.length || listed.includes(PROVIDER_DEFAULT_SIZE)) return undefined;
+  return listed[0] as ImageSize;
+}
+
 /** What a caller may choose about a generation. */
 export interface ImageRequestSettings {
   profileId: string;
@@ -68,10 +82,7 @@ export async function resolveProfileSettings(
   if (!profile.enabled) return { error: 'Image profile is disabled' };
 
   const profileConfig = profile.modelConfig;
-  let size: ImageSize | undefined = body.size;
-  if (!size && profile.defaultSize) {
-    size = profile.defaultSize as ImageSize;
-  }
+  const size = body.size || unspecifiedSize(profile);
 
   if (size && profile.supportedSizes && !profile.supportedSizes.includes(size)) {
     return {

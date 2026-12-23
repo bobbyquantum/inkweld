@@ -735,7 +735,7 @@ export class AutoReviewService {
  * The model names the category freely, so match on what the name contains.
  */
 function severityOf(category: string): LintSuggestion['severity'] {
-  if (/spell|typo|grammar|punctuation/i.test(category)) return 'error';
+  if (/spell|typo(?!graph(?:y|ic)\b)|gramma|punctuation/i.test(category)) return 'error';
   if (/agreement|tense|consisten|repeat|repetit/i.test(category)) return 'warning';
   return 'suggestion';
 }

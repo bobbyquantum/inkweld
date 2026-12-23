@@ -55,7 +55,10 @@ function createdOrRenamed(prev: ElementsSnapshot, next: ElementsSnapshot): Eleme
       continue;
     }
     const root = prev.trashRoots.get(id);
-    if (isBelowRoot(id, root, next)) continue;
+    // A root that was never in the Trash itself gets no event of its own, so an
+    // element put back below it does.
+    const rootIsBack = root !== undefined && !prev.elements.has(root);
+    if (rootIsBack && isBelowRoot(id, root, next)) continue;
     const metadata = { elementType: element.type, ...(root ? { restored: true } : {}) };
     events.push({ eventType: 'element_created', ...entity, metadata });
   }

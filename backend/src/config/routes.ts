@@ -117,7 +117,7 @@ export function registerRateLimits(app: {
   }
 }
 
-/** Where the main parts of the API live, as listed at `GET /api`. */
+/** Where the main parts of the API live, as listed at `GET /api` in every runtime. */
 export const API_ENDPOINTS = {
   openapi: '/api/openapi.json',
   health: '/api/v1/health',
@@ -135,7 +135,6 @@ export const API_ENDPOINTS = {
   collaboration: '/api/v1/collaboration',
   aiImage: '/api/v1/ai/image',
   mcp: '/api/v1/ai/mcp',
-  websocket: '/api/v1/ws/yjs',
 } as const;
 
 /** Largest request body the sign-in and OAuth endpoints read. */

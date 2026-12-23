@@ -63,9 +63,11 @@ describe('MCP apply_image generation rules', () => {
   let generate: ReturnType<typeof spyOn<typeof imageGenerationService, 'generate'>>;
   let audit: ReturnType<typeof spyOn<typeof imageAuditService, 'create'>>;
   let supportedSizes: string[] | null;
+  let defaultSize: string | null;
 
   beforeEach(() => {
     supportedSizes = ['1024x1024'];
+    defaultSize = '1024x1024';
     generate = spyOn(imageGenerationService, 'generate').mockResolvedValue({
       created: 0,
       data: [{ b64Json: PNG, index: 0 }],
@@ -86,7 +88,7 @@ describe('MCP apply_image generation rules', () => {
           provider: 'openai',
           modelId: 'gpt-image',
           supportedSizes,
-          defaultSize: '1024x1024',
+          defaultSize,
           modelConfig: { quality: 'standard' },
           usesAspectRatioOnly: false,
           creditCost: 3,
@@ -125,6 +127,17 @@ describe('MCP apply_image generation rules', () => {
     supportedSizes = ['1024x1024', '1248x832'];
     await generateImage('projectCover');
     expect(generate.mock.calls[1][1]).toMatchObject({ size: '1248x832' });
+  });
+
+  it('keeps to the size list of a profile with no default size', async () => {
+    defaultSize = null;
+    supportedSizes = ['1536x1024', '1024x1536'];
+    await generateImage('projectCover');
+    expect(generate.mock.calls[0][1]).toMatchObject({ size: '1536x1024' });
+
+    supportedSizes = ['1536x1024', '1024x1024'];
+    await generateImage('none');
+    expect(generate.mock.calls[1][1].size).toBeUndefined();
   });
 
   it('stops at the hourly cap without generating', async () => {
