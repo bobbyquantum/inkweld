@@ -127,6 +127,22 @@ function speechToParagraph(
 const PASSAGE_HEADING_LEVEL = 3;
 
 /** Blocks as the exporters know them, for the children of any node. */
+/** What a block other than a choice becomes: nothing or one node. */
+function flattenBlock(
+  node: unknown,
+  resolveName?: SpeakerNameResolver
+): unknown[] {
+  const type = isNode(node) ? node.type : undefined;
+  if (type === STORY_STEP_NODE_NAME) return [];
+  if (type !== PASSAGE_NODE_NAME) {
+    return [flattenConversation(node, resolveName)];
+  }
+  const content = (node as JsonNode).content ?? [];
+  if (content.length === 0) return [];
+  const attrs = { level: PASSAGE_HEADING_LEVEL };
+  return [{ type: 'heading', attrs, content }];
+}
+
 function flattenBlocks(
   nodes: unknown[],
   resolveName?: SpeakerNameResolver
@@ -135,20 +151,13 @@ function flattenBlocks(
   /** Items of the list that the choice before this one is in. */
   let menu: JsonNode[] | null = null;
   for (const node of nodes) {
-    const type = isNode(node) ? node.type : undefined;
-    if (type !== CHOICE_NODE_NAME) menu = null;
-    if (type === STORY_STEP_NODE_NAME) continue;
-    if (type !== CHOICE_NODE_NAME && type !== PASSAGE_NODE_NAME) {
-      out.push(flattenConversation(node, resolveName));
+    if (!isNode(node) || node.type !== CHOICE_NODE_NAME) {
+      menu = null;
+      out.push(...flattenBlock(node, resolveName));
       continue;
     }
-    const content = (node as JsonNode).content ?? [];
+    const content = node.content ?? [];
     if (content.length === 0) continue;
-    if (type === PASSAGE_NODE_NAME) {
-      const attrs = { level: PASSAGE_HEADING_LEVEL };
-      out.push({ type: 'heading', attrs, content });
-      continue;
-    }
     if (!menu) {
       menu = [];
       out.push({ type: 'bullet_list', content: menu });

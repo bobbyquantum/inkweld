@@ -88,13 +88,12 @@
         }}</span>
       </label>
     </div>
-    <div
+    <section
       class="look__preview"
-      role="region"
       [attr.aria-label]="'visualNovel.look.preview' | transloco">
       @if (story(); as story) {
         <app-novel-player [story]="story" [pictures]="store.pictureUrls()" />
       }
-    </div>
+    </section>
   </div>
 }

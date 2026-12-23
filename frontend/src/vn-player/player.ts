@@ -40,7 +40,7 @@ const AUTOPLAY_BASE_MS = 1200;
 const AUTOPLAY_WORD_MS = 260;
 
 /** What the stage gives the whole page to. */
-const CARDS = ['chapter', 'picture', 'end', 'stuck'];
+const CARDS = new Set(['chapter', 'picture', 'end', 'stuck']);
 
 export interface PlayerHandle {
   /** Start again from a place in the story. */
@@ -363,9 +363,9 @@ class Player implements PlayerHandle {
     if (options.length === 0 || this.typewriter.running) return false;
     const root = this.root.getRootNode() as Document | ShadowRoot;
     const current = options.indexOf(root.activeElement as HTMLElement);
-    const next =
-      current === -1 ? (by === 1 ? 0 : options.length - 1) : current + by;
-    options[(next + options.length) % options.length].focus();
+    // With none focused, down goes to the first and up to the last.
+    const from = current === -1 && by === -1 ? 0 : current;
+    options[(from + by + options.length) % options.length].focus();
     return true;
   }
 
@@ -445,7 +445,7 @@ class Player implements PlayerHandle {
   private drawStage(frame: Frame): HTMLElement | null {
     const { moment, menu } = frame;
     this.scroll = null;
-    const isCard = CARDS.includes(moment?.type ?? 'menu');
+    const isCard = CARDS.has(moment?.type ?? 'menu');
     this.root.dataset['view'] = isCard ? 'card' : 'line';
     this.drawActors(frame);
     if (moment?.type === 'chapter') {

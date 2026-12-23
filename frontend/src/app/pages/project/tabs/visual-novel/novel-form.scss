@@ -8,6 +8,7 @@
 
 .novel-intro,
 .novel-hint {
+  display: block;
   margin: 0;
   color: var(--sys-on-surface-variant);
   font-size: 13px;
@@ -20,6 +21,7 @@
 }
 
 .novel-empty {
+  display: block;
   max-width: 46ch;
   margin: 64px auto;
   padding: 0 24px;

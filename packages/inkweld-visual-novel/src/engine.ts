@@ -11,7 +11,6 @@ import {
   applyEffect,
   evaluate,
   type Expression,
-  isTruthy,
   parseCondition,
   parseEffects,
   type StoryScope,
@@ -164,9 +163,11 @@ export class StoryEngine {
 
   /** The backdrop last set above a step, for starting in mid-chapter. */
   private backgroundBefore(step: number): string {
-    const above = this.chapter?.steps.slice(0, step) ?? [];
-    const last = above.filter((s) => s.type === 'background').at(-1);
-    return last?.type === 'background' ? last.src : '';
+    let src = '';
+    for (const above of this.chapter?.steps.slice(0, step) ?? []) {
+      if (above.type === 'background') src = above.src;
+    }
+    return src;
   }
 
   setVariable(name: string, value: StoryValue): void {
@@ -230,7 +231,7 @@ export class StoryEngine {
       expression = parsed.ok ? parsed.value : null;
       this.conditions.set(when, expression);
     }
-    return !expression || isTruthy(evaluate(expression, this.scope));
+    return !expression || Boolean(evaluate(expression, this.scope));
   }
 
   private get chapter(): StoryChapter | undefined {
@@ -328,7 +329,8 @@ export class StoryEngine {
       case 'below':
         return null;
       case 'passage':
-        return this.followToPassage(target, from);
+        this.followToPassage(target, from);
+        return null;
       case 'chapter': {
         const index = this.story.chapters.findIndex((c) => c.id === target.chapter);
         return index === -1 ? null : this.enterChapter(index);
@@ -347,19 +349,18 @@ export class StoryEngine {
   private followToPassage(
     target: { id: string; chapter?: string },
     from: Frame | null,
-  ): StoryMoment | null {
+  ): void {
     const index = target.chapter
       ? this.story.chapters.findIndex((c) => c.id === target.chapter)
       : this.current.chapter;
     const exists = this.story.chapters[index]?.passages.some((p) => p.id === target.id);
-    if (!exists) return null;
+    if (!exists) return;
     if (index === this.current.chapter) {
       this.current.stack = this.framesInto(target.id, from);
     } else {
       this.moveToChapter(index);
     }
     this.goToPassage(target.id);
-    return null;
   }
 
   /**

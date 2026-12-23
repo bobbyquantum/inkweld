@@ -293,8 +293,7 @@ export class PassageView extends StoryBlockView {
     const { incoming, passages } = storyOutline(this.view.state.doc);
     const ways = incoming.get(id) ?? 0;
     const twice = passages.filter(passage => passage.id === id).length > 1;
-    const key =
-      ways === 0 ? 'noWaysHere' : ways === 1 ? 'oneWayHere' : 'waysHere';
+    const key = ['noWaysHere', 'oneWayHere'][ways] ?? 'waysHere';
     return [
       {
         kind: 'ways',
@@ -359,26 +358,29 @@ export class StoryStepView extends StoryBlockView {
     return this.node.attrs as StoryStepNodeAttrs;
   }
 
+  /** "Only if" or "Otherwise, if" with its condition, or what it lacks. */
+  private describeBranch(
+    key: 'ifStep' | 'elseifStep',
+    when: string | null
+  ): Pick<ChipOptions, 'text' | 'problem'> {
+    const condition = when ? this.host.describeCondition(when) : null;
+    return {
+      text: this.host.label(key, { condition: condition?.text ?? '…' }),
+      problem: condition
+        ? condition.problem
+        : this.host.label('needsCondition'),
+    };
+  }
+
   protected describe(): ChipOptions[] {
     const { kind, when, effects, target, label, src } = this.attrs;
     const host = this.host;
     const base = { kind, icon: STEP_ICONS[kind] };
     switch (kind) {
       case 'if':
-      case 'elseif': {
-        const condition = when ? host.describeCondition(when) : null;
-        return [
-          {
-            ...base,
-            text: host.label(kind === 'if' ? 'ifStep' : 'elseifStep', {
-              condition: condition?.text ?? '…',
-            }),
-            problem: condition
-              ? condition.problem
-              : host.label('needsCondition'),
-          },
-        ];
-      }
+        return [{ ...base, ...this.describeBranch('ifStep', when) }];
+      case 'elseif':
+        return [{ ...base, ...this.describeBranch('elseifStep', when) }];
       case 'else':
         return [{ ...base, text: host.label('elseStep') }];
       case 'endif':

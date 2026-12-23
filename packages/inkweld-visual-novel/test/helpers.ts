@@ -51,8 +51,8 @@ export function variable(
   initial: NovelVariable['initial'],
   extra: Partial<NovelVariable> = {},
 ): NovelVariable {
-  const type =
-    typeof initial === 'number' ? 'number' : typeof initial === 'boolean' ? 'flag' : 'text';
+  const types = { number: 'number', boolean: 'flag', string: 'text' } as const;
+  const type = types[typeof initial as keyof typeof types];
   return { name, type, initial, label: '', shown: false, ask: false, ...extra };
 }
 

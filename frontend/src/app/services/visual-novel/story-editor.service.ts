@@ -159,9 +159,9 @@ export class StoryEditorService {
   }
 
   /** A picture used by a story, as a URL to show it with. */
-  async imageUrl(reference: string): Promise<string | null> {
+  imageUrl(reference: string): Promise<string | null> {
     const project = this.projectState.project();
-    if (!project) return null;
+    if (!project) return Promise.resolve(null);
     const { username, slug } = project;
     // The document editor writes `media:<id>`, everything else `media://`.
     const mediaId = extractMediaId(reference);

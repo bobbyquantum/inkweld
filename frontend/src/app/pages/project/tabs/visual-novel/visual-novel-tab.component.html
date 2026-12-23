@@ -124,9 +124,9 @@
     role="tabpanel"
     [attr.aria-labelledby]="'novel-tab-' + store.view()">
     @if (!store.built()) {
-      <p class="novel-empty" role="status">
+      <output class="novel-empty">
         {{ 'visualNovel.loading' | transloco }}
-      </p>
+      </output>
     } @else {
       @switch (store.view()) {
         @case ('map') {

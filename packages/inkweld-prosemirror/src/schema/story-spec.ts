@@ -93,8 +93,8 @@ function readStrings(dom: HTMLElement, names: readonly string[]): Record<string,
 function writeStrings(node: Node, names: readonly string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const name of names) {
-    const value: unknown = node.attrs[name];
-    if (value !== null && value !== undefined && value !== '') out[`data-${name}`] = String(value);
+    const value = node.attrs[name] as string | null | undefined;
+    if (value) out[`data-${name}`] = value;
   }
   return out;
 }

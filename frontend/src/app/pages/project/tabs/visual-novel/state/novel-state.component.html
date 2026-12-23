@@ -167,9 +167,9 @@
       </button>
     </form>
     @if (newName() && isTaken()) {
-      <p class="novel-hint" role="status">
+      <output class="novel-hint">
         {{ 'visualNovel.state.taken' | transloco }}
-      </p>
+      </output>
     }
   }
 </div>

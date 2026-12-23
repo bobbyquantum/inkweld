@@ -119,7 +119,11 @@ export function newPassageId(
       .slice(0, MAX_ID_LENGTH)
       .replace(/-$/, '') || 'passage';
   let id = base;
-  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  let n = 2;
+  while (taken.has(id)) {
+    id = `${base}-${n}`;
+    n++;
+  }
   return id;
 }
 

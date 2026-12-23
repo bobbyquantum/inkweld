@@ -267,7 +267,7 @@ export function describeNovel(input: DescribeNovelInput): NovelView {
     })),
     issues: checkNovel(compiled, graph).map((issue) => ({
       ...issue,
-      message: `${ISSUE_TEXT[issue.code]}${issue.detail ? `: ${issue.detail}` : ''}`,
+      message: [ISSUE_TEXT[issue.code], issue.detail].filter(Boolean).join(': '),
     })),
   };
 }

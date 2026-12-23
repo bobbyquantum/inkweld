@@ -17,6 +17,9 @@ import { projects, users } from '../src/db/schema/index';
 import { SYNC_PROTOCOL_PARAM } from '../src/utils/sync-client-gate';
 import { TEST_PASSWORDS } from './test-credentials';
 
+/** What an up-to-date app puts in the socket URL. */
+const CURRENT_CLIENT = { [SYNC_PROTOCOL_PARAM]: String(PROTOCOL_VERSION) };
+
 export interface CollectedSocket {
   ws: WebSocket;
   /** Text frames in arrival order (`authenticated`, `access-denied:*`, …). */
@@ -34,7 +37,7 @@ export interface CollectedSocket {
 export function connectYjsSocket(
   baseUrl: string,
   documentId: string,
-  query: Record<string, string> = { [SYNC_PROTOCOL_PARAM]: String(PROTOCOL_VERSION) }
+  query: Record<string, string> = CURRENT_CLIENT
 ): Promise<CollectedSocket> {
   const extra = Object.entries(query)
     .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}&`)

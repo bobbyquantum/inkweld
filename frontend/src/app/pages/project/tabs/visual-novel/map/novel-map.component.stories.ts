@@ -22,7 +22,7 @@ type Story = StoryObj<NovelMapComponent>;
 export const Demo: Story = {
   decorators: novelView(),
   play: async ({ canvas }) => {
-    await expect((await canvas.findAllByTestId('novel-lane')).length).toBe(3);
+    await expect(await canvas.findAllByTestId('novel-lane')).toHaveLength(3);
   },
 };
 

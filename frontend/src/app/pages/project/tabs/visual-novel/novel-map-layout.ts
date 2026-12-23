@@ -86,10 +86,11 @@ function depthsOf(ids: string[], links: StoryLink[]): Map<string, number> {
     if (depths.has(root)) continue;
     depths.set(root, 0);
     const queue = [root];
-    for (let i = 0; i < queue.length; i++) {
-      const depth = depths.get(queue[i])! + 1;
+    // The queue grows while it is read.
+    for (const id of queue) {
+      const depth = depths.get(id)! + 1;
       for (const { from, to } of links) {
-        if (from !== queue[i] || !here.has(to) || depths.has(to)) continue;
+        if (from !== id || !here.has(to) || depths.has(to)) continue;
         depths.set(to, depth);
         queue.push(to);
       }
@@ -111,7 +112,11 @@ function columnsOf(
   links: StoryLink[]
 ): string[][] {
   const columns: string[][] = [];
-  for (const id of ids) (columns[depths.get(id)!] ??= []).push(id);
+  for (const id of ids) {
+    const depth = depths.get(id)!;
+    columns[depth] ??= [];
+    columns[depth].push(id);
+  }
   for (let depth = 1; depth < columns.length; depth++) {
     const before = columns[depth - 1];
     const place = new Map(

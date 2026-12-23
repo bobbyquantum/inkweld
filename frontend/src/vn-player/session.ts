@@ -232,7 +232,7 @@ export function revisionOf(story: Story): string {
   const text = JSON.stringify(story.chapters);
   let hash = 5381;
   for (let i = 0; i < text.length; i++) {
-    hash = (hash * 33 + text.charCodeAt(i)) % 4_294_967_291;
+    hash = (hash * 33 + (text.codePointAt(i) ?? 0)) % 4_294_967_291;
   }
   return hash.toString(36);
 }

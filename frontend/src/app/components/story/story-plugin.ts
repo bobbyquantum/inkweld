@@ -58,6 +58,18 @@ const storyPluginKey = new PluginKey<StoryPluginState>('story');
 /** Deepest indentation drawn for nested conditions. */
 const MAX_DEPTH = 4;
 
+/** Classes for a choice that begins or ends its menu. */
+function menuEdges(doc: PMNode, index: number): string[] {
+  const classes: string[] = [];
+  if (index === 0 || !isChoice(doc.child(index - 1))) {
+    classes.push('story-choice--first');
+  }
+  if (!isChoice(doc.maybeChild(index + 1))) {
+    classes.push('story-choice--last');
+  }
+  return classes;
+}
+
 /**
  * Indent what stands between `if` and `endif`, mark the first and last
  * choice of a menu, and prompt in empty choices and passages.
@@ -75,16 +87,8 @@ export function storyDecorations(
     const branch = kind === 'elseif' || kind === 'else';
     const indent = Math.min(MAX_DEPTH, branch ? Math.max(0, depth - 1) : depth);
     const attrs: Record<string, string> = {};
-    const classes: string[] = [];
+    const classes = isChoice(node) ? menuEdges(doc, index) : [];
     if (indent > 0) classes.push('story-indent', `story-indent--${indent}`);
-    if (isChoice(node)) {
-      if (index === 0 || !isChoice(doc.child(index - 1))) {
-        classes.push('story-choice--first');
-      }
-      if (!isChoice(doc.maybeChild(index + 1))) {
-        classes.push('story-choice--last');
-      }
-    }
     if ((isChoice(node) || isPassage(node)) && node.content.size === 0) {
       classes.push('is-empty');
       attrs['data-placeholder'] = label(

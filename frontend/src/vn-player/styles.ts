@@ -1,5 +1,5 @@
 /** The player's style sheet. Everything is inside `.vn`. */
-export const PLAYER_STYLES = /* css */ `
+export const PLAYER_STYLES = /* css */ String.raw`
 .vn {
   --vn-paper: #12100f;
   --vn-ink: #f3ece2;
@@ -111,7 +111,7 @@ export const PLAYER_STYLES = /* css */ `
 .vn-box.is-narration .vn-words em, .vn-entry.is-narration .vn-words em { font-style: normal; }
 .vn-box.is-heading .vn-words, .vn-entry.is-heading .vn-words { font-size: 1.5em; font-weight: 600; line-height: 1.25; }
 .vn-next { align-self: flex-end; margin-top: auto; min-height: 40px; padding: 8px 4px 0 16px; border: 0; background: none; color: var(--vn-quiet); font-size: 0.8em; }
-.vn-next::after { display: inline-block; margin-left: 0.5em; content: "\\25B8"; color: var(--vn-accent-ink); animation: vn-nudge 1.6s ease-in-out infinite; }
+.vn-next::after { display: inline-block; margin-left: 0.5em; content: "\25B8"; color: var(--vn-accent-ink); animation: vn-nudge 1.6s ease-in-out infinite; }
 .vn-next:hover { color: var(--vn-ink); }
 .vn.is-typing .vn-next { opacity: 0.35; }
 .vn-page > .vn-next { margin: 0 auto; align-self: center; padding: 24px; }

@@ -63,7 +63,7 @@ interface Token {
 
 const NAME_START = /[\p{L}_]/u;
 const NAME_PART = /[\p{L}\p{N}_]/u;
-const DIGIT = /[0-9]/;
+const DIGIT = /\d/;
 const SYMBOLS = ['&&', '||', '==', '!=', '>=', '<=', '+=', '-='] as const;
 const SINGLE_SYMBOLS = new Set('><+-*/=!(),;');
 
@@ -116,7 +116,7 @@ const CURLY_QUOTES: Record<string, { curly: RegExp; straight: string }> = {
 /** Whether a character ends the text that starts at `from`. */
 function closingQuote(source: string, from: number): (char: string) => boolean {
   const quotes = CURLY_QUOTES[source[from]];
-  if (quotes && quotes.curly.test(source.slice(from + 1))) return (char) => quotes.curly.test(char);
+  if (quotes?.curly.test(source.slice(from + 1))) return (char) => quotes.curly.test(char);
   return (char) => char === (quotes?.straight ?? source[from]);
 }
 
@@ -133,6 +133,20 @@ function readText(source: string, from: number): { text: string; end: number } {
   return { text, end: at + 1 };
 }
 
+/** Where the number at `from` ends, with its decimals if it has any. */
+function endOfNumber(source: string, from: number): number {
+  const end = readWhile(source, from, DIGIT);
+  const hasDecimals = source[end] === '.' && DIGIT.test(source[end + 1] ?? '');
+  return hasDecimals ? readWhile(source, end + 1, DIGIT) : end;
+}
+
+function readSymbol(source: string, at: number, char: string): string {
+  const pair = SYMBOLS.find((s) => source.startsWith(s, at));
+  if (pair) return pair;
+  if (SINGLE_SYMBOLS.has(char)) return char;
+  throw new ExpressionError('unexpected', at, char);
+}
+
 function tokenize(source: string): Token[] {
   const tokens: Token[] = [];
   let at = 0;
@@ -144,10 +158,7 @@ function tokenize(source: string): Token[] {
     } else if (/\s/.test(char)) {
       at++;
     } else if (DIGIT.test(char)) {
-      let end = readWhile(source, at, DIGIT);
-      if (source[end] === '.' && DIGIT.test(source[end + 1] ?? '')) {
-        end = readWhile(source, end + 1, DIGIT);
-      }
+      const end = endOfNumber(source, at);
       tokens.push({ kind: 'number', text: source.slice(at, end), at });
       at = end;
     } else if (char === '"' || char === "'" || char in CURLY_QUOTES) {
@@ -159,9 +170,7 @@ function tokenize(source: string): Token[] {
       tokens.push({ kind: 'name', text: source.slice(at, end), at });
       at = end;
     } else {
-      const pair = SYMBOLS.find((s) => source.startsWith(s, at));
-      const symbol = pair ?? (SINGLE_SYMBOLS.has(char) ? char : null);
-      if (!symbol) throw new ExpressionError('unexpected', at, char);
+      const symbol = readSymbol(source, at, char);
       tokens.push({ kind: 'symbol', text: symbol, at });
       at += symbol.length;
     }
@@ -357,10 +366,6 @@ function toNumber(value: StoryValue): number {
   return Number.isNaN(number) ? 0 : number;
 }
 
-export function isTruthy(value: StoryValue): boolean {
-  return Boolean(value);
-}
-
 function sameValue(a: StoryValue, b: StoryValue): boolean {
   if (typeof a === typeof b) return a === b;
   if (typeof a === 'string' || typeof b === 'string') return String(a) === String(b);
@@ -401,9 +406,9 @@ function binary(op: BinaryOperator, left: StoryValue, right: StoryValue): StoryV
     case '/':
       return divide(left, right);
     case 'and':
-      return isTruthy(left) && isTruthy(right);
+      return Boolean(left) && Boolean(right);
     case 'or':
-      return isTruthy(left) || isTruthy(right);
+      return Boolean(left) || Boolean(right);
   }
 }
 
@@ -429,7 +434,7 @@ export function evaluate(expression: Expression, scope: StoryScope): StoryValue 
       );
     case 'unary': {
       const value = evaluate(expression.arg, scope);
-      return expression.op === 'not' ? !isTruthy(value) : -toNumber(value);
+      return expression.op === 'not' ? !value : -toNumber(value);
     }
     case 'binary':
       return binary(
@@ -474,7 +479,7 @@ export function variablesIn(expression: Expression | null): string[] {
 
 /** `value` as it is written in the language. */
 export function formatValue(value: StoryValue): string {
-  return typeof value === 'string'
-    ? `"${value.replaceAll('\\', '\\\\').replaceAll('"', String.raw`\"`)}"`
-    : String(value);
+  if (typeof value !== 'string') return String(value);
+  const escaped = value.replaceAll('\\', String.raw`\\`).replaceAll('"', String.raw`\"`);
+  return `"${escaped}"`;
 }

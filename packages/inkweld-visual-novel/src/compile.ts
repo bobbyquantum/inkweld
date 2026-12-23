@@ -135,10 +135,10 @@ function collectRuns(node: DocNode, runs: TextRun[]): void {
 export function textOf(node: DocNode | undefined): StoryText {
   const runs: TextRun[] = [];
   if (node) collectRuns(node, runs);
-  if (runs.length > 0) {
-    runs[0].text = runs[0].text.trimStart();
-    runs[runs.length - 1].text = runs[runs.length - 1].text.trimEnd();
-  }
+  const [first] = runs;
+  const last = runs.at(-1);
+  if (first) first.text = first.text.trimStart();
+  if (last) last.text = last.text.trimEnd();
   return runs.filter((run) => run.text);
 }
 
@@ -399,7 +399,7 @@ class ChapterCompiler {
 
   private nextBranch(when: string | null): void {
     const current = this.open.at(-1);
-    if (!current || current.test === null) {
+    if (current?.test == null) {
       this.report('strayStep', 'warning', {
         detail: when === null ? 'else' : 'elseif',
       });
@@ -529,6 +529,12 @@ function capitalized(name: string): string {
   return name.replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase());
 }
 
+/** Who a cast key (`id:<element>` or `name:<name>`) stands for. */
+function speakerOfKey(key: string): { id: string; name: string } {
+  if (key.startsWith('id:')) return { id: key.slice('id:'.length), name: '' };
+  return { id: '', name: capitalized(key.slice('name:'.length)) };
+}
+
 /** Compile a novel. Always returns something playable, however broken. */
 export function compileNovel(input: CompileInput): CompiledNovel {
   const { config } = input;
@@ -571,11 +577,7 @@ export function compileNovel(input: CompileInput): CompiledNovel {
   // The protagonist may never speak except through choices.
   const { protagonist } = config;
   if (protagonist && !speakers.has(protagonist)) {
-    const id = protagonist.startsWith('id:') ? protagonist.slice(3) : '';
-    speakers.set(protagonist, {
-      id,
-      name: id ? '' : capitalized(protagonist.slice('name:'.length)),
-    });
+    speakers.set(protagonist, speakerOfKey(protagonist));
   }
 
   const entries = new Map(config.cast.map((entry) => [entry.key, entry]));
