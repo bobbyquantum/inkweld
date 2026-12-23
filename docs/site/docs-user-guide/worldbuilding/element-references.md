@@ -53,10 +53,10 @@ When you hover over an element reference, a tooltip shows key information about 
 
 ### Triggering the Popup
 
-Type `@` anywhere in the text of a prose document, scene or note. The popup appears immediately with suggestions.
+Type `@` anywhere in the text of a prose document, scene or note, or in a worldbuilding element's [prose tab](./elements#prose-and-canvas-tabs). The popup appears immediately with suggestions.
 
 :::note
-The `@` popup only works in the rich‑text editor used for documents, scenes and notes. It is not available in worldbuilding fields. To connect worldbuilding elements to each other, use [relationships](./relationships.md) instead.
+The `@` popup only works in the rich‑text editor used for documents, scenes, notes and prose tabs. It is not available in worldbuilding fields. To connect worldbuilding elements to each other, use [relationships](./relationships.md) instead.
 :::
 
 ### Searching
@@ -159,7 +159,7 @@ You can delete a reference with **Backspace** or **Delete** like any other text,
 
 ### In the Relationships Section
 
-Every `@` mention is also a backlink. Open the referenced worldbuilding element and select **Relationships** in its section list: the **References** group lists each document that mentions the element, with a count. Click a document to open it.
+Every `@` mention is also a backlink. Open the referenced worldbuilding element and select **Relationships** in its section list: the **References** group lists each document that mentions the element, with a count. Click a document to open it. A mention in a prose tab is listed under the element that has the tab.
 
 :::note
 The **References** group needs the **Referenced in** relationship type, which every project template except **Empty Project** includes. In an empty project, mentions still work as links but aren't listed.

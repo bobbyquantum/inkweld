@@ -165,6 +165,7 @@ Good to know:
 - Removing a tab, or switching what it holds, hides what was written or drawn there. It isn't deleted: it comes back if the same tab does, for example when you restore a template snapshot.
 - Prose tabs are included in [project search](../organizing/project-search) and in the element's [snapshots](../writing/snapshots). Canvas tabs aren't part of an element's snapshots.
 - [Publishing](../publishing/publish-plans) an element includes its prose tabs as text and its canvas tabs as pictures.
+- Zen Mode and AI review aren't available in prose tabs.
 - On narrow screens, one prose or canvas tab is open at a time.
 
 ### The Template Editor
