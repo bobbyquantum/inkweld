@@ -493,7 +493,9 @@ describe.each(RUNTIMES)('worldbuilding tabs on %s', (_runtime, start) => {
       expect(resolved.result?.structuredContent).toMatchObject(expected);
 
       const xml = proseOf(await doc('elara'), LORE);
-      expect(xml).toContain('For the storm.');
+      expect(xml).toContain('messageCount="2"');
+      // Public readers receive marks, so they hold no message text.
+      expect(xml).not.toContain('For the storm.');
       expect(xml).toContain('resolved="true"');
     });
   });
