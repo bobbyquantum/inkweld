@@ -41,6 +41,8 @@ function parseCspMode(value: string | undefined): CspMode {
   return value === 'report-only' || value === 'off' ? value : 'enforce';
 }
 
+import { settleToggle } from '@utils/settle-toggle';
+
 @Component({
   selector: 'app-admin-settings',
   imports: [
@@ -62,6 +64,7 @@ function parseCspMode(value: string | undefined): CspMode {
   styleUrl: './settings.component.scss',
 })
 export class AdminSettingsComponent implements OnInit {
+  protected readonly settleToggle = settleToggle;
   private readonly configService = inject(AdminConfigService);
   private readonly systemConfigService = inject(SystemConfigService);
   private readonly snackBar = inject(MatSnackBar);
@@ -291,10 +294,18 @@ export class AdminSettingsComponent implements OnInit {
         enabled ? 'true' : 'false'
       );
       this.userApprovalRequired.set(enabled);
-      this.snackBar.open('Setting saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.settingSaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
       // Revert toggle on failure
       this.userApprovalRequired.set(!enabled);
     } finally {
@@ -312,10 +323,18 @@ export class AdminSettingsComponent implements OnInit {
       );
       this.requireEmailEnabled.set(enabled);
       this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open('Setting saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.settingSaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
       this.requireEmailEnabled.set(!enabled);
     } finally {
       this.isSaving.set(false);
@@ -330,10 +349,18 @@ export class AdminSettingsComponent implements OnInit {
       await this.configService.setConfig('PASSWORD_MIN_LENGTH', String(num));
       this.passwordMinLength.set(num);
       this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open('Setting saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.settingSaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -360,10 +387,18 @@ export class AdminSettingsComponent implements OnInit {
       await this.configService.setConfig(key, enabled ? 'true' : 'false');
       signalMap[key].set(enabled);
       this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open('Setting saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.settingSaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
       signalMap[key].set(!enabled);
     } finally {
       this.isSaving.set(false);
@@ -376,10 +411,18 @@ export class AdminSettingsComponent implements OnInit {
     try {
       await this.configService.setConfig('SITE_URL', value.trim());
       this.siteUrl.set(value.trim());
-      this.snackBar.open('Setting saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.settingSaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -585,12 +628,18 @@ export class AdminSettingsComponent implements OnInit {
       this.systemConfigService.refreshSystemFeatures();
 
       const message = enabled
-        ? 'AI features disabled'
-        : 'AI features enabled (warning: data may be sent to third parties)';
-      this.snackBar.open(message, 'Close', { duration: 3000 });
+        ? this.transloco.translate('admin.settings.aiTurnedOff')
+        : this.transloco.translate('admin.settings.aiTurnedOn');
+      this.snackBar.open(message, this.transloco.translate('close'), {
+        duration: 3000,
+      });
     } catch (err) {
       console.error('Failed to save AI kill switch setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -603,9 +652,8 @@ export class AdminSettingsComponent implements OnInit {
     // the app, so this guard avoids a hard-to-recover support situation.
     if (!enabled && !this.passwordLoginEnabled()) {
       this.snackBar.open(
-        'Cannot disable passkeys while password login is also disabled — ' +
-          'enable password login first or no one will be able to sign in.',
-        'Close',
+        this.transloco.translate('admin.settings.passkeysNeeded'),
+        this.transloco.translate('close'),
         { duration: 5000 }
       );
       return;
@@ -622,14 +670,18 @@ export class AdminSettingsComponent implements OnInit {
       this.systemConfigService.refreshSystemFeatures();
       this.snackBar.open(
         enabled
-          ? 'Passkey authentication enabled'
-          : 'Passkey authentication disabled',
-        'Close',
+          ? this.transloco.translate('admin.settings.passkeysTurnedOn')
+          : this.transloco.translate('admin.settings.passkeysTurnedOff'),
+        this.transloco.translate('close'),
         { duration: 2000 }
       );
     } catch (err) {
       console.error('Failed to save passkeys setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
       this.passkeysEnabled.set(!enabled);
     } finally {
       this.isSaving.set(false);
@@ -646,9 +698,8 @@ export class AdminSettingsComponent implements OnInit {
     // Symmetric guard to togglePasskeys — never allow both to be off.
     if (!enabled && !this.passkeysEnabled()) {
       this.snackBar.open(
-        'Cannot disable password login while passkeys are also disabled — ' +
-          'enable passkeys first or no one will be able to sign in.',
-        'Close',
+        this.transloco.translate('admin.settings.passwordLoginNeeded'),
+        this.transloco.translate('close'),
         { duration: 5000 }
       );
       return;
@@ -656,19 +707,18 @@ export class AdminSettingsComponent implements OnInit {
 
     if (!enabled) {
       const data: ConfirmationDialogData = {
-        title: 'Disable Password Login?',
-        message:
-          'Disabling password login will switch this server to ' +
-          'passkey-only authentication. Existing users WITHOUT a registered ' +
-          'passkey will be locked out and must use the "Lost your passkey?" ' +
-          'recovery flow (which requires email to be configured) to enrol one.',
+        title: this.transloco.translate('admin.settings.passwordLoginOffTitle'),
+        message: this.transloco.translate(
+          'admin.settings.passwordLoginOffMessage'
+        ),
         details: [
-          'New registrations will require enrolling a passkey.',
-          'The /login endpoint will return 403 for password attempts.',
-          'Password reset emails will be disabled.',
+          this.transloco.translate('admin.settings.passwordLoginOffDetail1'),
+          this.transloco.translate('admin.settings.passwordLoginOffDetail2'),
+          this.transloco.translate('admin.settings.passwordLoginOffDetail3'),
         ],
-        cancelText: 'Cancel',
-        confirmText: 'Disable Password Login',
+        confirmText: this.transloco.translate(
+          'admin.settings.passwordLoginOffConfirm'
+        ),
         requireConfirmationText: 'disable password login',
       };
       const dialogRef = this.dialog.open<
@@ -696,13 +746,19 @@ export class AdminSettingsComponent implements OnInit {
       this.passwordLoginEnabled.set(enabled);
       this.systemConfigService.refreshSystemFeatures();
       this.snackBar.open(
-        enabled ? 'Password login enabled' : 'Password login disabled',
-        'Close',
+        enabled
+          ? this.transloco.translate('admin.settings.passwordLoginTurnedOn')
+          : this.transloco.translate('admin.settings.passwordLoginTurnedOff'),
+        this.transloco.translate('close'),
         { duration: 2500 }
       );
     } catch (err) {
       console.error('Failed to save password login setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
       this.passwordLoginEnabled.set(!enabled);
     } finally {
       this.isSaving.set(false);
@@ -722,18 +778,17 @@ export class AdminSettingsComponent implements OnInit {
     // mirroring the symmetric guard on togglePasswordLogin.
     if (!enabled && !this.passwordLoginEnabled()) {
       const data: ConfirmationDialogData = {
-        title: 'Disable Email Recovery?',
-        message:
-          'Password login is currently disabled, which means email-based ' +
-          'magic-link recovery is the only way for users to regain access ' +
-          'if they lose their passkey. Disabling it now will permanently ' +
-          'lock out anyone who loses their device.',
+        title: this.transloco.translate('admin.settings.emailRecoveryOffTitle'),
+        message: this.transloco.translate(
+          'admin.settings.emailRecoveryOffMessage'
+        ),
         details: [
-          'No fallback recovery path will exist.',
-          'Affected users would need an admin to manually intervene.',
+          this.transloco.translate('admin.settings.emailRecoveryOffDetail1'),
+          this.transloco.translate('admin.settings.emailRecoveryOffDetail2'),
         ],
-        cancelText: 'Cancel',
-        confirmText: 'Disable Email Recovery',
+        confirmText: this.transloco.translate(
+          'admin.settings.emailRecoveryOffConfirm'
+        ),
         requireConfirmationText: 'disable email recovery',
       };
       const dialogRef = this.dialog.open<
@@ -761,13 +816,19 @@ export class AdminSettingsComponent implements OnInit {
       this.emailRecoveryEnabled.set(enabled);
       this.systemConfigService.refreshSystemFeatures();
       this.snackBar.open(
-        enabled ? 'Email recovery enabled' : 'Email recovery disabled',
-        'Close',
+        enabled
+          ? this.transloco.translate('admin.settings.emailRecoveryTurnedOn')
+          : this.transloco.translate('admin.settings.emailRecoveryTurnedOff'),
+        this.transloco.translate('close'),
         { duration: 2500 }
       );
     } catch (err) {
       console.error('Failed to save email recovery setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.settings.saveFailed'),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
       this.emailRecoveryEnabled.set(!enabled);
     } finally {
       this.isSaving.set(false);
@@ -784,10 +845,7 @@ export class AdminSettingsComponent implements OnInit {
    * for confirmation: the server then trusts code it doesn't serve, and has
    * to keep up with the hosted app's releases.
    */
-  async toggleInkweldAppClient(
-    enabled: boolean,
-    toggle?: { checked: boolean }
-  ): Promise<void> {
+  async toggleInkweldAppClient(enabled: boolean): Promise<void> {
     if (enabled) {
       const t = (key: string) =>
         this.transloco.translate(`admin.settings.${key}`);
@@ -799,7 +857,6 @@ export class AdminSettingsComponent implements OnInit {
           t('inkweldAppClientConfirmUpdates'),
           t('inkweldAppClientConfirmPasskeys'),
         ],
-        cancelText: this.transloco.translate('cancel'),
         confirmText: t('inkweldAppClientConfirm'),
       };
       const dialogRef = this.dialog.open<
@@ -808,12 +865,7 @@ export class AdminSettingsComponent implements OnInit {
         boolean
       >(ConfirmationDialogComponent, { width: '500px', data });
       const confirmed = await firstValueFrom(dialogRef.afterClosed());
-      if (!confirmed) {
-        // The slide toggle already moved and its binding hasn't changed, so
-        // move it back directly
-        if (toggle) toggle.checked = false;
-        return;
-      }
+      if (!confirmed) return;
     }
 
     this.isSaving.set(true);

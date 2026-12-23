@@ -37,6 +37,9 @@ const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
  * Admin appearance settings: the login and home background images, their
  * treatment, and whether users may personalise their own.
  */
+
+import { settleToggle } from '@utils/settle-toggle';
+
 @Component({
   selector: 'app-admin-appearance',
   imports: [
@@ -57,6 +60,7 @@ const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
   styleUrl: './appearance.component.scss',
 })
 export class AdminAppearanceComponent implements OnInit {
+  protected readonly settleToggle = settleToggle;
   private readonly configService = inject(AdminConfigService);
   private readonly appearanceService = inject(AdminAppearanceService);
   private readonly backgroundService = inject(BackgroundService);

@@ -56,15 +56,16 @@ export class AnnouncementCardComponent {
     }
   }
 
+  /** Translation key of the announcement's kind */
   get typeLabel(): string {
     switch (this.announcement.type) {
       case 'maintenance':
-        return 'Maintenance';
+        return 'home.announcements.type.maintenance';
       case 'update':
-        return 'Update';
+        return 'home.announcements.type.update';
       case 'announcement':
       default:
-        return 'Announcement';
+        return 'home.announcements.type.announcement';
     }
   }
 

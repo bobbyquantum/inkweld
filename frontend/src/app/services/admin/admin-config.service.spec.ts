@@ -73,7 +73,7 @@ describe('AdminConfigService', () => {
       });
     });
 
-    it('should return null on error', async () => {
+    it('should return null for a key the server does not know', async () => {
       const promise = service.getConfig('INVALID_KEY');
 
       const req = httpMock.expectOne(
@@ -83,6 +83,16 @@ describe('AdminConfigService', () => {
 
       const result = await promise;
       expect(result).toBeNull();
+    });
+
+    it('should reject when the server fails', async () => {
+      const promise = service.getConfig('SITE_URL');
+
+      httpMock
+        .expectOne(`${basePath}/api/v1/admin/config/SITE_URL`)
+        .flush('Boom', { status: 500, statusText: 'Server Error' });
+
+      await expect(promise).rejects.toMatchObject({ status: 500 });
     });
   });
 

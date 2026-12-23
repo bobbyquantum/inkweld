@@ -67,6 +67,7 @@ export class AdminImageAuditsComponent implements OnInit {
   private readonly transloco = inject(TranslocoService);
 
   readonly isLoading = signal(false);
+  readonly loadFailed = signal(false);
   readonly audits = signal<ImageGenerationAudit[]>([]);
   readonly stats = signal<ImageAuditStats | null>(null);
   readonly total = signal(0);
@@ -103,6 +104,7 @@ export class AdminImageAuditsComponent implements OnInit {
 
   async loadAudits(): Promise<void> {
     this.isLoading.set(true);
+    this.loadFailed.set(false);
     try {
       const result = await firstValueFrom(
         this.auditService.adminListImageAudits(
@@ -120,11 +122,7 @@ export class AdminImageAuditsComponent implements OnInit {
       this.total.set(result.total);
     } catch (err) {
       console.error('Failed to load audits:', err);
-      this.snackBar.open(
-        this.transloco.translate('admin.imageAudits.loadFailed'),
-        this.transloco.translate('dismiss'),
-        { duration: 3000 }
-      );
+      this.loadFailed.set(true);
     } finally {
       this.isLoading.set(false);
     }

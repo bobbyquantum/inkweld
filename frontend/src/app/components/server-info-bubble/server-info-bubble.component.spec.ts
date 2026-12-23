@@ -182,8 +182,8 @@ describe('ServerInfoBubbleComponent', () => {
       expect(component.getStatusIcon()).toBe('folder');
     });
 
-    it('should show "Local" as short display name', () => {
-      expect(component.getShortDisplayName()).toBe('Local');
+    it('should show "Browser" as short display name', () => {
+      expect(component.getShortDisplayName()).toBe('Browser');
     });
   });
 

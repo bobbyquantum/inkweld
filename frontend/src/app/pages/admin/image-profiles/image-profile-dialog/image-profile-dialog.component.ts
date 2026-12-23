@@ -5,7 +5,13 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { applyEach, form, FormField, required } from '@angular/forms/signals';
+import {
+  applyEach,
+  form,
+  FormField,
+  required,
+  validate,
+} from '@angular/forms/signals';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -22,7 +28,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
   type AdminImageModelProfile,
   type AdminListImageProviders200ResponseInner,
@@ -66,6 +72,21 @@ interface ImageProfileFormValue {
   modelConfigJson: string;
 }
 
+/** The options as an object, undefined when blank, null when not valid. */
+function parseModelConfig(
+  json: string
+): Record<string, unknown> | undefined | null {
+  if (!json.trim()) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown> | null)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 @Component({
   selector: 'app-image-profile-dialog',
   imports: [
@@ -94,6 +115,7 @@ export class ImageProfileDialogComponent {
   );
   private readonly aiImageService = inject(AIImageGenerationService);
   private readonly aiProvidersService = inject(AIProvidersService);
+  private readonly transloco = inject(TranslocoService);
   readonly data = inject<ImageProfileDialogData>(MAT_DIALOG_DATA);
 
   readonly model = signal<ImageProfileFormValue>({
@@ -119,12 +141,28 @@ export class ImageProfileDialogComponent {
   });
 
   readonly form = form(this.model, schemaPath => {
-    required(schemaPath.name, { message: 'Name is required' });
-    required(schemaPath.provider, { message: 'Provider is required' });
-    required(schemaPath.modelId, { message: 'Model ID is required' });
-    applyEach(schemaPath.supportedSizes, item => {
-      required(item, { message: 'Size is required' });
+    required(schemaPath.name, {
+      message: () => this.message('admin.imageProfile.nameRequired'),
     });
+    required(schemaPath.provider, {
+      message: () => this.message('admin.imageProfile.providerRequired'),
+    });
+    required(schemaPath.modelId, {
+      message: () => this.message('admin.imageProfile.modelIdRequired'),
+    });
+    applyEach(schemaPath.supportedSizes, item => {
+      required(item, {
+        message: () => this.message('admin.imageProfile.sizeRequired'),
+      });
+    });
+    validate(schemaPath.modelConfigJson, ({ value }) =>
+      parseModelConfig(value()) === null
+        ? {
+            kind: 'json',
+            message: this.message('admin.imageProfile.modelConfigInvalid'),
+          }
+        : undefined
+    );
   });
 
   readonly showModelConfig = signal(false);
@@ -267,6 +305,11 @@ export class ImageProfileDialogComponent {
     ) {
       this.showModelConfig.set(true);
     }
+  }
+
+  /** The current language's text for a validation message. */
+  private message(key: string): string {
+    return this.transloco.translate(key);
   }
 
   get isEditMode(): boolean {
@@ -578,22 +621,12 @@ export class ImageProfileDialogComponent {
       // Mark all fields touched so validation errors are visible when the
       // user tries to save an invalid form (e.g. OpenAI model not selected).
       this.form().markAsTouched();
+      // The JSON field may be folded away, which would hide its error
+      if (this.form.modelConfigJson().invalid()) this.showModelConfig.set(true);
       return;
     }
 
     const values = this.model();
-
-    let modelConfig: Record<string, unknown> | undefined;
-    if (values.modelConfigJson?.trim()) {
-      try {
-        modelConfig = JSON.parse(values.modelConfigJson) as Record<
-          string,
-          unknown
-        >;
-      } catch {
-        // Invalid JSON, ignore
-      }
-    }
 
     const result: CreateImageModelProfileRequest = {
       name: values.name.trim(),
@@ -608,7 +641,7 @@ export class ImageProfileDialogComponent {
         values.supportedSizes.length > 0 ? values.supportedSizes : undefined,
       defaultSize: values.defaultSize || undefined,
       sortOrder: values.sortOrder,
-      modelConfig: modelConfig,
+      modelConfig: parseModelConfig(values.modelConfigJson) ?? undefined,
     };
 
     this.dialogRef.close(result);

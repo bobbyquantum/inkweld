@@ -3,12 +3,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  type ElementRef,
   inject,
   type OnDestroy,
   type OnInit,
   signal,
-  ViewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -69,13 +67,12 @@ export class AdminUsersComponent implements OnInit, OnDestroy {
   private readonly dialog = inject(MatDialog);
   private readonly transloco = inject(TranslocoService);
 
-  @ViewChild('userListContainer')
-  userListContainer?: ElementRef<HTMLDivElement>;
-
   readonly currentUser = this.userService.currentUser;
   readonly users = this.adminService.users;
   readonly pendingUsers = this.adminService.pendingUsers;
   readonly totalUsers = this.adminService.totalUsers;
+  /** Everyone, not only the people the current search matches */
+  readonly allUsersCount = signal(0);
   readonly hasMoreUsers = this.adminService.hasMoreUsers;
   readonly isLoading = this.adminService.isLoading;
   readonly isLoadingMore = this.adminService.isLoadingMore;
@@ -126,12 +123,14 @@ export class AdminUsersComponent implements OnInit, OnDestroy {
   }
 
   async loadUsers(): Promise<void> {
+    const search = this.searchQuery() || undefined;
     try {
       await this.adminService.loadAllUsers({
-        search: this.searchQuery() || undefined,
+        search,
         limit: PAGE_SIZE,
         offset: 0,
       });
+      if (!search) this.allUsersCount.set(this.totalUsers());
     } catch (err) {
       console.error('Failed to load users:', err);
     }
@@ -148,18 +147,6 @@ export class AdminUsersComponent implements OnInit, OnDestroy {
       });
     } catch (err) {
       console.error('Failed to load more users:', err);
-    }
-  }
-
-  onScroll(event: Event): void {
-    const element = event.target as HTMLElement;
-    const threshold = 100; // pixels from bottom
-    const atBottom =
-      element.scrollHeight - element.scrollTop - element.clientHeight <
-      threshold;
-
-    if (atBottom && this.hasMoreUsers() && !this.isLoadingMore()) {
-      void this.loadMoreUsers();
     }
   }
 
@@ -339,7 +326,12 @@ export class AdminUsersComponent implements OnInit, OnDestroy {
         title: user.isAdmin
           ? this.transloco.translate('admin.users.removeAdminTitle')
           : this.transloco.translate('admin.users.grantAdminTitle'),
-        message: `Are you sure you want to ${user.isAdmin ? 'remove admin privileges from' : 'grant admin privileges to'} ${user.username}?`,
+        message: this.transloco.translate(
+          user.isAdmin
+            ? 'admin.users.removeAdminMessage'
+            : 'admin.users.grantAdminMessage',
+          { name: user.username }
+        ),
         confirmText: user.isAdmin
           ? this.transloco.translate('admin.users.removeAdmin')
           : this.transloco.translate('admin.users.grantAdmin'),
@@ -353,9 +345,12 @@ export class AdminUsersComponent implements OnInit, OnDestroy {
     try {
       await this.adminService.setUserAdmin(user.id, !user.isAdmin);
       this.snackBar.open(
-        user.isAdmin
-          ? `Admin privileges removed from ${user.username}`
-          : `Admin privileges granted to ${user.username}`,
+        this.transloco.translate(
+          user.isAdmin
+            ? 'admin.users.adminRemoved'
+            : 'admin.users.adminGranted',
+          { name: user.username }
+        ),
         this.transloco.translate('close'),
         { duration: 3000 }
       );
