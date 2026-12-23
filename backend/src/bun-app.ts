@@ -47,7 +47,7 @@ import { configService } from './services/config.service';
 import { getIngressPath, isIngressRequest } from './utils/ingress';
 
 // Import common route registration + specialized routes
-import { registerCommonRoutes } from './config/routes';
+import { API_ENDPOINTS, registerCommonRoutes } from './config/routes';
 import yjsRoutes from './routes/yjs.routes';
 import { isCrossOriginPath, registerOpenOriginRoutes } from './middleware/open-origin';
 
@@ -363,22 +363,8 @@ app.get('/api', (c) => {
   return c.json({
     message: 'Inkweld API - Hono version (Bun)',
     version: config.version,
-    endpoints: {
-      auth: '/api/v1/auth',
-      users: '/api/v1/users',
-      projects: '/api/v1/projects',
-      documents: '/api/v1/projects/:username/:slug/docs',
-      elements: '/api/v1/projects/:username/:slug/elements',
-      epub: '/api/v1/projects/:username/:slug/epub',
-      images: '/api/v1/images',
-      snapshots: '/api/v1/snapshots',
-      health: '/api/v1/health',
-      config: '/api/v1/config',
-      lint: '/api/v1/lint',
-      aiImage: '/api/v1/image',
-      mcp: '/api/v1/mcp',
-      websocket: '/api/v1/ws',
-    },
+    // Node.js has no WebSocket route, so only this app lists one.
+    endpoints: { ...API_ENDPOINTS, websocket: '/api/v1/ws/yjs' },
   });
 });
 

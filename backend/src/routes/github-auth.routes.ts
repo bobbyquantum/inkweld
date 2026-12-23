@@ -22,11 +22,16 @@ const githubAuthRoutes = new Hono<AppContext>();
  * instance or Workers isolate receives it.
  */
 
+/** The app explains why sign-in failed on `/oauth/callback`. */
+function failedSignInUrl(baseUrl: string, error: string): string {
+  const query = new URLSearchParams({ error, provider: 'github' });
+  return `${baseUrl}/oauth/callback?${query.toString()}`;
+}
+
 /**
  * Where to send the browser when the callback cannot sign the user in. A new
  * GitHub identity whose verified email another account uses gets its own
- * error code, which the app explains on `/oauth/callback`; GitHub is not
- * attached to that account. Any other failure is the generic one.
+ * error code; GitHub is not attached to that account. Any other failure is the generic one.
  */
 function failedCallbackRedirect(
   baseUrl: string,
@@ -35,10 +40,10 @@ function failedCallbackRedirect(
 ): string {
   if (error instanceof GithubEmailInUseError) {
     log.info(`GitHub user ${login} has an email address another account uses`);
-    return `${baseUrl}/oauth/callback?error=email_in_use&provider=github`;
+    return failedSignInUrl(baseUrl, 'email_in_use');
   }
   log.error('GitHub OAuth user creation failed:', error);
-  return `${baseUrl}/?error=github_auth_failed`;
+  return failedSignInUrl(baseUrl, 'github_auth_failed');
 }
 
 /**
@@ -65,6 +70,15 @@ githubAuthRoutes.get(
     const githubEnabled = await configService.getBoolean(db, 'GITHUB_ENABLED');
     if (!githubEnabled) {
       return c.json({ error: 'GitHub OAuth is not enabled' }, 403);
+    }
+
+    // GitHub sends the user back with an error and no code when they cancel.
+    // The middleware reads "no code" as a new sign-in and would send them
+    // straight back to GitHub.
+    const githubError = c.req.query('error');
+    if (githubError) {
+      const known = githubError === 'access_denied' ? 'access_denied' : 'github_auth_failed';
+      return c.redirect(failedSignInUrl(await getBaseUrl(db), known));
     }
 
     // Read credentials from DB config (falls back to env vars automatically)
@@ -104,7 +118,7 @@ githubAuthRoutes.get(
 
     if (!githubUser?.id) {
       log.error('GitHub OAuth callback: no user data received');
-      return c.redirect(`${baseUrl}/?error=github_auth_failed`);
+      return c.redirect(failedSignInUrl(baseUrl, 'github_auth_failed'));
     }
 
     log.info(`GitHub OAuth callback for user: ${githubUser.login} (ID: ${githubUser.id})`);
@@ -142,7 +156,7 @@ githubAuthRoutes.get(
       if (!userService.canLogin(updatedUser)) {
         if (!updatedUser.enabled) {
           log.warn(`GitHub user ${githubUser.login} account is disabled`);
-          return c.redirect(`${baseUrl}/?error=account_disabled`);
+          return c.redirect(failedSignInUrl(baseUrl, 'account_disabled'));
         }
         if (updatedUser.rejectedAt !== null) {
           log.info(`GitHub user ${githubUser.login} was rejected`);

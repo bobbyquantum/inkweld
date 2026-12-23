@@ -18,14 +18,15 @@ import { projectService } from '../../services/project.service';
 import { getStorageService } from '../../services/storage.service';
 import { quotaService } from '../../services/quota.service';
 import { QuotaExceededError } from '../../errors';
+import {
+  imageGenerationLimit,
+  recordGenerationAudit,
+  resolveProfileSettings,
+} from '../../utils/image-request';
 import { isProjectMediaName } from '../../utils/storage-segment';
 import { storedProjectFileSize } from '../../utils/quota-context';
 import { updateWorldbuilding, updateProjectMetaCoverMediaId } from './yjs-runtime';
-import type {
-  ImageProviderType,
-  ImageSize,
-  ResolvedImageRequest,
-} from '../../types/image-generation';
+import type { ImageSize, ResolvedImageRequest } from '../../types/image-generation';
 import type { DatabaseInstance } from '../../types/context';
 import { logger } from '../../services/logger.service';
 import { OPEN_WORLD_WRITE_TOOL, READ_ONLY_TOOL } from '../tool-annotations';
@@ -249,7 +250,28 @@ async function chargeImageWrite(
 
 type AcquireResult = { image: AcquiredImage } | { error: McpToolResult };
 
+/** Landscape size a generated project cover asks for where the profile has it. */
+const COVER_SIZE: ImageSize = '1248x832';
+
+/**
+ * The profile's settings for a generation. A cover asks for a landscape
+ * image, but a profile that doesn't offer that size still makes one in its
+ * default size rather than refusing.
+ */
+async function resolveGenerateSettings(
+  db: DatabaseInstance,
+  profileId: string,
+  target: string
+): ReturnType<typeof resolveProfileSettings> {
+  if (target === 'projectCover') {
+    const cover = await resolveProfileSettings(db, { profileId, size: COVER_SIZE });
+    if (!('error' in cover)) return cover;
+  }
+  return resolveProfileSettings(db, { profileId });
+}
+
 async function acquireFromGenerate(
+  ctx: McpContext,
   args: Record<string, unknown>,
   db: unknown,
   target: string
@@ -289,31 +311,52 @@ async function acquireFromGenerate(
     };
   }
 
-  const profile = await resolveImageProfile(db as DatabaseInstance, profileId);
-  if (!profile) {
+  const settings = await resolveGenerateSettings(db as DatabaseInstance, profileId, target);
+  if ('error' in settings) {
     return {
       error: {
-        content: [{ type: 'text', text: 'Error: No enabled image profile found.' }],
+        content: [{ type: 'text', text: `Error: ${settings.error}` }],
+        isError: true,
+      },
+    };
+  }
+  const { profile, provider, model, size, quality, style, profileConfig } = settings;
+
+  // The hourly cap the app's own generations count against. On Workers the
+  // counter lives in the database.
+  const retryAfter = await imageGenerationLimit.take(
+    ctx.userId,
+    ctx.env?.DB ? (db as DatabaseInstance) : undefined
+  );
+  if (retryAfter !== null) {
+    return {
+      error: {
+        content: [
+          {
+            type: 'text',
+            text: `Error: too many images generated in the last hour. Try again in ${Math.ceil(retryAfter / 60)} minutes.`,
+          },
+        ],
         isError: true,
       },
     };
   }
 
-  // defaultSize is text() in schema → string | null; cast needed to narrow to ImageSize union
-  const size: ImageSize =
-    target === 'projectCover' ? '1248x832' : ((profile.defaultSize || '1024x1024') as ImageSize);
-
   const request: ResolvedImageRequest = {
     prompt,
     profileId: profile.id,
-    provider: profile.provider as ImageProviderType,
-    model: profile.modelId,
+    provider,
+    model,
     size,
+    quality,
+    style,
     n: 1,
-    options: profile.modelConfig || undefined,
+    options: profileConfig || undefined,
+    usesAspectRatioOnly: profile.usesAspectRatioOnly,
   };
 
   const genResult = await imageGenerationService.generate(db as DatabaseInstance, request);
+  await recordGenerationAudit(db as DatabaseInstance, ctx.userId, profile, prompt, genResult, []);
 
   if (!genResult.data || genResult.data.length === 0) {
     return {
@@ -592,20 +635,6 @@ async function saveAndReturnImage(
       ...generationMeta,
     },
   };
-}
-
-async function resolveImageProfile(
-  db: DatabaseInstance,
-  profileId: string
-): Promise<Awaited<ReturnType<typeof imageProfileService.getFirstEnabled>>> {
-  const selectedProfile = await imageProfileService.getById(db, profileId);
-  if (!selectedProfile) {
-    throw new Error(`Image profile not found: ${profileId}`);
-  }
-  if (!selectedProfile.enabled) {
-    throw new Error(`Image profile is disabled: ${profileId}`);
-  }
-  return selectedProfile;
 }
 
 // ============================================
@@ -1071,7 +1100,7 @@ registerTool({
       // Step 1: Acquire image buffer
       let acquireResult: AcquireResult;
       if (source === 'generate') {
-        acquireResult = await acquireFromGenerate(args, db, target);
+        acquireResult = await acquireFromGenerate(ctx, args, db, target);
       } else if (source === 'upload') {
         acquireResult = acquireFromUpload(args);
       } else {
