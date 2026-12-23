@@ -1208,17 +1208,17 @@ export class WorldbuildingEditorComponent implements OnDestroy {
 
     const summary = summariseLocalAdditions(state.schema, state.sharedSchema);
     const localOnly = [...summary.localOnlyTabs, ...summary.localOnlyFields];
-    const message = localOnly.length
-      ? this.transloco.translate(
-          state.isCustom
-            ? 'worldbuilding.schemaSource.syncConfirmWithLocal'
-            : 'worldbuilding.schemaSource.syncConfirmWithRemoved',
-          { items: localOnly.join(', ') }
-        )
-      : this.transloco.translate('worldbuilding.schemaSource.syncConfirm');
+    let messageKey = 'worldbuilding.schemaSource.syncConfirm';
+    if (localOnly.length > 0) {
+      messageKey = state.isCustom
+        ? 'worldbuilding.schemaSource.syncConfirmWithLocal'
+        : 'worldbuilding.schemaSource.syncConfirmWithRemoved';
+    }
     const confirmed = await this.dialogGateway.openConfirmationDialog({
       title: this.transloco.translate('worldbuilding.schemaSource.syncTitle'),
-      message,
+      message: this.transloco.translate(messageKey, {
+        items: localOnly.join(', '),
+      }),
       confirmText: this.transloco.translate(
         'worldbuilding.schemaSource.syncAction'
       ),
