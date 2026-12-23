@@ -260,12 +260,14 @@ main[tabindex='-1']:focus {
   --app-height: 100vh;
   --app-height-offset-48: calc(100vh - 48px);
   --app-height-offset-50: calc(100vh - 50px);
+  --app-height-offset-82: calc(100vh - 82px);
   --app-height-offset-130: calc(100vh - 130px);
 
   @supports (height: 100dvh) {
     --app-height: 100dvh;
     --app-height-offset-48: calc(100dvh - 48px);
     --app-height-offset-50: calc(100dvh - 50px);
+    --app-height-offset-82: calc(100dvh - 82px);
     --app-height-offset-130: calc(100dvh - 130px);
   }
 
