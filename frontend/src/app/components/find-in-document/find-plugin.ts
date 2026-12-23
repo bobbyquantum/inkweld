@@ -131,7 +131,8 @@ function findMatches(
       inBlock.push({ from, to: from + query.length });
       index = text.indexOf(searchQuery, index + query.length);
     }
-    matches.push(...inBlock.sort((a, b) => a.from - b.from));
+    inBlock.sort((a, b) => a.from - b.from);
+    matches.push(...inBlock);
     return false;
   });
 

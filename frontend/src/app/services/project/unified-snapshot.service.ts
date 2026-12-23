@@ -607,56 +607,45 @@ export class UnifiedSnapshotService {
       await this.localSnapshots.deleteSnapshotById(snapshotId);
     }
 
-    // Delete from server if synced and online
-    if (
-      localSnapshot?.synced &&
-      localSnapshot.serverId &&
-      !this.syncFactory.isLocalMode()
-    ) {
-      try {
-        await firstValueFrom(
-          this.snapshotsApi.deleteProjectSnapshot(
-            project.username,
-            project.slug,
-            localSnapshot.serverId
-          )
-        );
-      } catch (err) {
-        // One that is gone from the server already is as good as deleted
-        const gone = err instanceof HttpErrorResponse && err.status === 404;
-        if (requireServer && !gone) throw err;
-        this.logger.warn(
-          'UnifiedSnapshot',
-          `Failed to delete snapshot from server: ${localSnapshot.serverId}`,
-          err
-        );
-      }
+    // Without a local record, the ID is the server's own
+    const serverId = localSnapshot
+      ? localSnapshot.synced && localSnapshot.serverId
+      : snapshotId;
+    if (serverId && !this.syncFactory.isLocalMode()) {
+      await this.deleteServerSnapshot(project, serverId, requireServer);
     }
     if (requireServer) {
       await this.localSnapshots.deleteSnapshotById(snapshotId);
     }
 
-    // If it was only a server snapshot (snapshotId is the server ID)
-    if (!localSnapshot && !this.syncFactory.isLocalMode()) {
-      try {
-        await firstValueFrom(
-          this.snapshotsApi.deleteProjectSnapshot(
-            project.username,
-            project.slug,
-            snapshotId
-          )
-        );
-      } catch (err) {
-        this.logger.warn(
-          'UnifiedSnapshot',
-          `Failed to delete server snapshot: ${snapshotId}`,
-          err
-        );
-      }
-    }
-
     await this.updatePendingCount();
     this.logger.info('UnifiedSnapshot', `Deleted snapshot ${snapshotId}`);
+  }
+
+  /** Delete the server's copy. A failure is only logged, unless `required`. */
+  private async deleteServerSnapshot(
+    project: Pick<Project, 'username' | 'slug'>,
+    serverId: string,
+    required: boolean
+  ): Promise<void> {
+    try {
+      await firstValueFrom(
+        this.snapshotsApi.deleteProjectSnapshot(
+          project.username,
+          project.slug,
+          serverId
+        )
+      );
+    } catch (err) {
+      // One that is gone from the server already is as good as deleted
+      const gone = err instanceof HttpErrorResponse && err.status === 404;
+      if (required && !gone) throw err;
+      this.logger.warn(
+        'UnifiedSnapshot',
+        `Failed to delete snapshot from server: ${serverId}`,
+        err
+      );
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
