@@ -10,7 +10,7 @@ sidebar_position: 2
 Inkweld uses a ProseMirror-based editor with a focused set of keyboard shortcuts for common formatting tasks, plus a few shortcuts that work anywhere in the app.
 
 :::tip[Shortcut sheet]
-Press `Ctrl/Cmd + /` (works anywhere, even while typing) or `?` (only when you aren't typing in a text field or the editor, and no dialog or tour card is open) to open the keyboard shortcut sheet. It lists the app-wide shortcuts and the editor's formatting, block, insert and undo/redo shortcuts with the keys for your platform, grouped by area, and you can filter it. The list editing, table and element reference keys below are only on this page. The sheet is also in the account menu under **Keyboard shortcuts**, and in the command palette.
+Press `Ctrl/Cmd + /` (works anywhere, even while typing) or `?` (only when you aren't typing in a text field or the editor, and no dialog or tour card is open) to open the keyboard shortcut sheet. It lists the app-wide shortcuts and the editor's formatting, block, insert and undo/redo shortcuts with the keys for your platform, grouped by area, and you can filter it. The list editing, table, conversation and element reference keys below are only on this page. The sheet is also in the account menu under **Keyboard shortcuts**, and in the command palette.
 :::
 
 ## Text Formatting
@@ -72,6 +72,22 @@ When the cursor is inside a table cell:
 `Tab` in the last cell does not add a row — use _Insert row below_ from the
 toolbar's table menu.
 
+## Conversations
+
+In a document [written as a conversation](./editor#conversations):
+
+| Action                                                  | Windows/Linux              | macOS                        |
+| ------------------------------------------------------- | -------------------------- | ---------------------------- |
+| Start the next speaker's line (at the end of a line)    | `Enter`                    | `Enter`                      |
+| Turn an empty line into a description                   | `Enter`                    | `Enter`                      |
+| Change who is talking                                   | `Tab` or `Shift + Tab`     | `Tab` or `Shift + Tab`       |
+| Turn a description into a spoken line (needs a speaker) | `Tab`                      | `Tab`                        |
+| Turn a line into a description (at its start)           | `Backspace`                | `Backspace`                  |
+| Move the line up or down                                | `Alt + ↑` or `Alt + ↓`     | `Option + ↑` or `Option + ↓` |
+| Give a line to someone                                  | Type `Name: ` at its start | Type `Name: ` at its start   |
+
+`Tab` and `Shift + Tab` on a line go through the speakers already in the conversation, so they do nothing until there are two. `Tab` on a description works once the conversation has a speaker; until then, start the line with `Name: `. Typing a name works for one to four words that each start with a capital letter, a digit or `#` (or a letter from a script without capitals). For any other name, such as `mara`, use the speaker picker. `Backspace` at the start of a line moves into its note if it has one, and deletes the line if it is empty.
+
 ## Comments
 
 | Action                       | Windows/Linux    | macOS              |
@@ -119,4 +135,4 @@ These actions have no keyboard shortcut of their own. Zen mode, snapshots and cr
 - Text alignment (left, center, right, justify)
 - Tags and snapshots (in the status bar)
 - Zen mode (in the status bar)
-- Auto-Review (when your server has AI enabled)
+- Auto-Review (when your server has AI enabled and you have chosen **Allow AI**)

@@ -115,24 +115,37 @@ Then: Authorization: Bearer eyJ...`}</code>
           <Heading as="h2">WebSocket Connection</Heading>
           <p>Real-time collaboration uses WebSocket connections:</p>
           <pre>
-            <code>{`wss://your-server/api/v1/ws/yjs?documentId=<username>:<slug>:<elementId>
+            <code>{`wss://your-server/api/v1/ws/yjs?documentId=<username>:<slug>:<elementId>&syncProtocol=1
 
-The client authenticates with its token after connecting.
-Yjs CRDT updates exchanged in binary format.`}</code>
+The first message is the client's token, sent as text. The server replies
+"authenticated", and Yjs CRDT updates are exchanged in binary format. Handle
+binary frames from the start: the first may arrive before "authenticated".`}</code>
           </pre>
         </section>
 
         <section className="margin-vert--lg">
           <Heading as="h2">Rate Limiting</Heading>
-          <p>
-            The API implements rate limiting to prevent abuse. Default limits:
-          </p>
+          <p>Sign-in and account endpoints are rate limited per IP address:</p>
           <ul>
-            <li>100 requests per minute per IP address</li>
-            <li>1000 requests per hour per authenticated user</li>
+            <li>Password sign-in and password reset: 5 per minute</li>
+            <li>
+              Registration, forgotten-password and passkey recovery requests: 3
+              per minute
+            </li>
+            <li>Passkey sign-in and passkey registration: 10 per minute</li>
+            <li>OpenID Connect sign-in: 20 per minute</li>
+            <li>
+              MCP OAuth: 10 client registrations per hour, 60 token requests per
+              minute
+            </li>
           </ul>
           <p>
-            Rate limit configuration can be adjusted via environment variables.
+            AI requests and collaborator invitations are limited per account and
+            hour. Other REST endpoints are not limited. The limits are fixed;{' '}
+            <code>INKWELD_DISABLE_RATE_LIMIT=true</code> turns them off, except
+            on Cloudflare Workers, which ignore it. A server on Cloudflare also
+            briefly refuses a WebSocket when the same document is opened many
+            times within a few seconds.
           </p>
         </section>
 

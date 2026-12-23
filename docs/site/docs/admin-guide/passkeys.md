@@ -14,7 +14,7 @@ Inkweld supports **passkeys** — the W3C WebAuthn standard — allowing users t
 
 - **Discoverable credentials (usernameless):** Users don't need to type a username. The browser presents any passkey registered for your site and the user confirms with biometrics or a PIN.
 - **Device-synced or single-device:** Passkeys backed by a password manager (e.g., iCloud Keychain, Google Password Manager, 1Password) sync across devices. Hardware-key passkeys are tied to one device.
-- **Alongside existing auth:** Passkeys are additive. Users who registered with a password or GitHub OAuth can also add one or more passkeys; passkey-only accounts are supported.
+- **Alongside existing auth:** Passkeys are additive. Users who registered with a password, GitHub or [OpenID Connect](../configuration.md#openid-connect-oidc) can also add one or more passkeys; passkey-only accounts are supported.
 
 ---
 
@@ -50,7 +50,7 @@ If you change `WEBAUTHN_RP_ID` after users have registered passkeys, **all exist
 :::
 
 :::note[When it is unset in production]
-The Bun server **refuses to start** with `NODE_ENV=production` and no `WEBAUTHN_RP_ID`, because the value is baked into every registered passkey. On Cloudflare Workers the check is skipped (secrets only exist per request), and when the value is missing or still `localhost`, Inkweld falls back to the hostname of the first entry in `ALLOWED_ORIGINS`. Treat that as a safety net, not a configuration: set `WEBAUTHN_RP_ID` explicitly so the ID can never change by accident when you reorder your origins.
+The Bun server **refuses to start** with `NODE_ENV=production` and no `WEBAUTHN_RP_ID`, because the value is baked into every registered passkey. The Docker image and Cloudflare Workers start without it: the image logs a warning, and both use the hostname of the first entry in `ALLOWED_ORIGINS` when the value is missing or still `localhost`. Treat that as a safety net, not a configuration: set `WEBAUTHN_RP_ID` explicitly so the ID can never change by accident when you reorder your origins.
 
 :::
 
@@ -71,6 +71,8 @@ WEBAUTHN_RP_NAME="Acme Writing Platform"
 **Admin → Settings → Passkey Authentication** (`PASSKEYS_ENABLED`, default on) is the master switch. While it is off, every passkey endpoint returns 403 and the passkey buttons disappear from the login dialog and account settings. Passkeys that users already registered are kept and work again when you switch it back on.
 
 The settings page will not let you turn off Passkey Authentication while **Password Login** is also off, because nobody could sign in. Enable password login first.
+
+Passkeys are also refused while `OIDC_ONLY` is on, whatever this setting says. See [OpenID Connect (OIDC)](../configuration.md#openid-connect-oidc).
 
 ---
 
@@ -109,11 +111,11 @@ WEBAUTHN_RP_NAME="Acme Writing Platform"
 
 ## User Guide: Managing Passkeys
 
-Users can manage their passkeys from **Account Settings → Passkeys** (navigate to `/settings`).
+Users manage their passkeys in the **Passkeys** section of **Settings → Account**, or at `/settings`.
 
 ### Registering a passkey
 
-1. Go to **Account Settings** (`/settings`).
+1. Open **Settings → Account** (or go to `/settings`).
 2. Scroll to the **Passkeys** section.
 3. Click **Add passkey**.
 4. Follow your browser or device prompt (fingerprint, face, PIN, or security key).
@@ -121,23 +123,23 @@ Users can manage their passkeys from **Account Settings → Passkeys** (navigate
 
 ### Signing in with a passkey
 
-1. Click **Log in** on any page.
+1. Click **Login** on the home page.
 2. In the login dialog, click **Sign in with passkey** (the fingerprint button).
 3. Your browser shows a prompt — select a passkey and confirm with biometrics or PIN.
 4. You are logged in without entering a username or password.
 
 ### Renaming a passkey
 
-1. In **Account Settings → Passkeys**, click the **edit** (pencil) icon next to a passkey.
+1. In the **Passkeys** section, click the **edit** (pencil) icon next to a passkey.
 2. Enter a new name (e.g., "Work MacBook", "iPhone") and click **Save**.
 
 ### Deleting a passkey
 
-1. In **Account Settings → Passkeys**, click the **delete** (trash) icon next to a passkey.
+1. In the **Passkeys** section, click the **delete** (trash) icon next to a passkey.
 2. Confirm the deletion.
 
 :::warning[Keep a fallback sign-in method]
-If you delete all your passkeys and have no password set, you may be unable to sign in. Keep at least one passkey or ensure you have a password or GitHub OAuth linked.
+If you delete all your passkeys and have no password set, you may be unable to sign in. Keep at least one passkey or make sure you can sign in with a password, GitHub or OpenID Connect.
 
 :::
 
@@ -159,13 +161,13 @@ Older browsers will not show the passkey button in the login dialog.
 
 ## Database Schema
 
-Passkeys are stored in two tables:
+Passkeys are stored in three tables:
 
-| Table                   | Purpose                                                                                        |
-| ----------------------- | ---------------------------------------------------------------------------------------------- |
-| `userPasskeys`          | Registered credential IDs, public keys, counters, device metadata                              |
-| `webauthnChallenges`    | Single-use challenges (5-minute expiry). Cleaned up automatically.                             |
-| `passkeyRecoveryTokens` | Hashed magic-link tokens used by the passwordless recovery flow. Single-use, 15-minute expiry. |
+| Table                     | Purpose                                                                                        |
+| ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `user_passkeys`           | Registered credential IDs, public keys, counters, device metadata                              |
+| `webauthn_challenges`     | Single-use challenges (5-minute expiry). Cleaned up automatically.                             |
+| `passkey_recovery_tokens` | Hashed magic-link tokens used by the passwordless recovery flow. Single-use, 15-minute expiry. |
 
 The tables are created by the schema migrations in `backend/drizzle/`.
 
@@ -173,7 +175,7 @@ The tables are created by the schema migrations in `backend/drizzle/`.
 
 ## Passwordless Mode
 
-Inkweld can be configured for **passwordless-only** authentication — disabling username/password sign-in entirely so passkeys are the only way to access an account. This is the default for new deployments (per [NIST SP 800-63B Rev. 4](https://pages.nist.gov/800-63-4/) recommendations on phishing-resistant authenticators).
+Inkweld can be configured for **passwordless-only** authentication — disabling username/password sign-in entirely, so people sign in with a passkey (or with GitHub or OpenID Connect, if you enabled them). This is the default for new deployments (per [NIST SP 800-63B Rev. 4](https://pages.nist.gov/800-63-4/) recommendations on phishing-resistant authenticators).
 
 ### Enabling passwordless mode
 

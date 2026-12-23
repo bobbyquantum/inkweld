@@ -19,7 +19,7 @@ instead.
 
 This covers Android phones and tablets, Windows, macOS, Linux and ChromeOS.
 
-- Click **Install** on the card (or in Settings), then confirm.
+- Click **Install** on the card (or **Install Inkweld** in Settings), then confirm.
 - Or use the browser itself: the install icon at the right of the address
   bar, or the menu (⋮) → **Install Inkweld** (on Android: **Add to Home
   screen** → **Install**).

@@ -11,7 +11,7 @@ import ThemedImage from '@site/src/components/ThemedImage';
 
 Inkweld's worldbuilding system is built around **elements**—structured entries that you create to represent anything in your story world. Characters, locations, factions, items, creatures, magic systems—they're all elements, and you define their structure using **templates**.
 
-Projects created from a **Novel** or **Worldbuilding** project template (empty or demo) start with a set of built-in templates covering 29 common element types. See [Element Types](./element-types) for the full list — clone and customize them, or design your own from scratch. A project created from the **Empty Project** template has no worldbuilding templates at all, so you'll need to create your own (see [Creating a Template](#creating-a-template)) before you can add worldbuilding elements.
+Projects created from a **Novel** or **Worldbuilding** project template (empty or demo) start with a set of built-in templates covering 29 common element types. See [Element Types](./element-types) for the full list — clone and customize them, or design your own from scratch. The **Tabletop RPG** templates have the same 29 plus seven for running a game, and the **Script** demo has three for casts, sets and props. A project created from the **Empty Project** template has no worldbuilding templates at all, so you'll need to create your own (see [Creating a Template](#creating-a-template)) before you can add worldbuilding elements.
 
 ## What Are Elements?
 
@@ -40,7 +40,7 @@ When you create an element, it takes its **own copy** of the template's structur
 
 ### Creating an Element
 
-1. **Right-click** on a folder in your project tree
+1. **Right-click** a folder in your project tree, or the empty space below it
 2. Select **New Element**
 3. In the **Create New** dialog, pick the type you want under **Worldbuilding Elements** (use the search box to filter, e.g. "character")
 4. Enter the element's name
@@ -77,7 +77,7 @@ If you want to start from an existing template (like the built-in Character or L
 1. Go to **Project Settings** → **Templates**
 2. Find the template you want to base yours on
 3. Click the **Clone** button (copy icon) on that template's row
-4. A copy is created that you can rename and customize
+4. Enter a name for the copy and confirm. The copy joins the list, ready to customize
 
 <ThemedImage
   src="/img/features/templates-clone-menu"
@@ -123,7 +123,7 @@ These are the types offered in the **Field Type** list of the field settings dia
 | **Text**         | Names, titles, brief info           | "Elena Blackwood"          |
 | **Text Area**    | Longer plain-text descriptions      | Backstory summary          |
 | **Number**       | Numeric values                      | "Level: 5"                 |
-| **Date**         | Timeline entries                    | "Founded: 1242"            |
+| **Date**         | Timeline entries, typed as text     | "Founded: 1242-3-1"        |
 | **Select**       | Pick one option from a list         | "Faction Type: Guild"      |
 | **Multi Select** | Pick several options                | "Abilities: Flight, Magic" |
 | **Checkbox**     | Yes/No values                       | "Active: ✓"                |
@@ -166,19 +166,20 @@ In each tab you can:
 
 - **Add fields** with the "Add field" button
 - **Edit a field** in a settings dialog — click the field's edit control (⚙) to
-  change its label, key, type, placeholder, options, required state, column span,
-  and more
+  change its label, key, type, placeholder, description, options, required state,
+  column span, and more. Text and Text Area fields can also have a
+  [random generator](./generators)
 - **Remove or reorder fields** with the controls on each field
 - **Rename the tab** and **pick its icon** from a picker dialog at the top of the
   tab
 - **Add or remove tabs** from the navigation
 
-Column span controls how wide a field is across the tab's 12-column grid — pick
-a span in the field settings dialog, and the preview reflects it.
+**Column Span** controls how wide a field is across the tab's 12-column grid —
+pick it in the field settings dialog, and the preview reflects it.
 
-Under **Template Details** you set the template's name, icon, and description. Under
-**Styling** you can set a default appearance (backgrounds) and default image that
-new elements of this type get.
+Under **Template Details** you set the template's name, icon, and description, and
+optionally a **Name generator** (see [Random Generators](./generators)). Under
+**Styling** you can set the default backgrounds that new elements of this type get.
 
 Changes save automatically as you edit — there's no separate Save step. You can
 also create and restore **template snapshots** from the snapshot button to
@@ -298,8 +299,11 @@ Track objects and artifacts:
 Template changes reach **new** elements straight away. Existing elements keep
 their own copy and show an update badge on their schema chip until you choose
 **Update from shared schema** — see [Per-Element Schemas](#per-element-schemas).
-Removing a field never deletes the values already stored in an element; the
-field simply stops being shown once the element is updated.
+Removing a field doesn't delete the values already stored in an element; the
+field simply stops being shown once the element is updated. **Relationship**
+fields are the exception: removing one from a template, or removing a tab that
+contains one, also deletes every link made with that field, in every element. Inkweld tells you
+how many links will go and asks you to confirm first.
 :::
 
 ### Cloning Templates
@@ -308,7 +312,7 @@ To create a variation of an existing template:
 
 1. Find the template in the **Templates** section of Project Settings
 2. Click its **Clone** button (copy icon)
-3. A copy is created with "(Copy)" appended to the name
+3. Enter a name (the box suggests the original's name with "(Copy)" added) and confirm
 4. Edit the cloned template to customize it
 
 ### Deleting Templates
@@ -320,7 +324,8 @@ To create a variation of an existing template:
 Deleting a template **does not** delete elements that use it. Each element keeps
 its own copy of the schema and carries on working, labelled **Custom schema
 (template removed)**, but can no longer be updated from or reverted to the
-template.
+template. Links made with the template's **Relationship** fields are deleted. The
+confirmation shows how many elements use the template and how many links will go.
 
 Elements created before per-element schemas were introduced only get their copy
 the first time they are opened. Open any such element before deleting its
@@ -357,7 +362,7 @@ When you open an element, the worldbuilding editor provides a structured workspa
 
 ### Desktop Layout (Sidenav)
 
-On screens wider than 760px, the editor uses a **sidenav layout** with a navigation rail on the left and a content area on the right.
+On screens at least 760px wide, the editor uses a **sidenav layout** with a navigation rail on the left and a content area on the right.
 
 <ThemedImage
   src="/img/features/worldbuilding-editor-overview"
@@ -368,7 +373,7 @@ On screens wider than 760px, the editor uses a **sidenav layout** with a navigat
 | ----------------------- | -------------------------------------------------------- |
 | **Sidenav** (left)      | Navigation rail with section links and element thumbnail |
 | **Content** (right)     | The active section's fields and panels                   |
-| **Status bar** (bottom) | Tags, document snapshots, and sync status                |
+| **Status bar** (bottom) | Tags, snapshots, the schema chip, and sync status        |
 
 The sidenav shows:
 
@@ -376,7 +381,7 @@ The sidenav shows:
 - **Identity** — name, description, and image
 - **Schema tabs** — one entry per tab defined in the template (e.g., Basic Info, Appearance)
 - **Relationships** — connections and backlinks
-- **Media** — images and files tagged to this element
+- **Media** — images tagged to this element
 - **Styling** — custom backgrounds for the editor (only shown if you can edit the project)
 
 ### Identity Panel
@@ -385,7 +390,7 @@ The Identity section holds the element's core identity:
 
 - **Name** — displayed at the top (read-only; use the rename button to change it)
 - **Image** — upload, crop, or generate an AI image for the element
-- **Description** — a free-text summary of the element
+- **Description** — a short summary of the element, also shown when you hover over a reference to it
 - **Tags** — visual labels for organizing and filtering
 
 <ThemedImage
@@ -399,7 +404,7 @@ The **Styling** section (the last entry in the navigation, visible if you can ed
 
 For each region you can:
 
-- **Enable** the custom background with the toggle.
+- Switch on **Custom** to give it its own background.
 - Choose a **type**: solid colour, gradient, or an image from your media library.
 - Choose a **theme mode**:
   - **Auto** — a single value that the editor adjusts for the active light/dark theme (images are automatically brightened or darkened so overlaid text stays readable).
@@ -443,7 +448,7 @@ See [Relationships](./relationships) for details on creating and managing connec
 
 ### Media Panel
 
-The Media panel lists all media items tagged to this element. Add images from your media library or remove tags you no longer need.
+The Media panel shows the images tagged to this element. Click **Tag Media** (**Tag More** once there are some) to add images from your media library, or the × on an image to remove its tag. The image itself stays in the library.
 
 <ThemedImage
   src="/img/features/worldbuilding-editor-media"

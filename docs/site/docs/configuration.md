@@ -70,6 +70,26 @@ Secrets are set via Wrangler:
 wrangler secret put SESSION_SECRET --env production
 ```
 
+:::warning[Only some variables work on Workers]
+A Worker reads just these from `[vars]` and secrets: `NODE_ENV`,
+`ALLOWED_ORIGINS`, `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_NAME`, `BASE_URL`,
+`FRONTEND_URL`, `APP_NAME`, `SESSION_SECRET` and `DATABASE_KEY`. Every other
+variable on this page is ignored there and the default applies.
+
+Change the settings that have a page in the admin panel (user approval, sign-in
+methods, GitHub, email, AI and so on) there instead, and OIDC through the
+[admin API](#openid-connect-oidc). Set **Admin → Settings → Site URL** too:
+email links and the return from GitHub or OIDC sign-in depend on it.
+`APP_MODE`, `DEFAULT_SERVER_NAME`, `LOG_LEVEL` and `MCP_MAX_DYNAMIC_CLIENTS`
+can't be changed on Workers.
+
+Take care with settings you use to tighten security, because an ignored one
+leaves the looser default in place. Setting `OIDC_ONLY=true`,
+`PASSKEYS_ENABLED=false`, `MCP_ENABLED=false` or the `PASSWORD_*` rules in
+`[vars]` does nothing: set `OIDC_ONLY` through the admin API and the others in
+**Admin → Settings**, then check that they took effect.
+:::
+
 ---
 
 ## Essential Configuration
@@ -105,14 +125,18 @@ If a server has been running without a `SESSION_SECRET` of its own, setting
 one signs everyone out once. Settings it stored encrypted, such as API keys
 and OAuth client secrets, move to the new key automatically the first time
 they are read.
+
+This does not cover a key the Docker image generated. To take that one over, set
+`DATABASE_KEY` to the contents of `/data/.inkweld-key`; with a different key, the
+stored settings can't be read.
 :::
 
 :::danger[Critical Security Setting]
 
 - Use a strong, random value (at least 32 characters)
 - Never commit this to version control
-- Changing this invalidates all existing sessions
-- If used for database encryption, changing it makes existing encrypted data unreadable
+- Changing this signs everyone out
+- Unless `DATABASE_KEY` is set, it also encrypts stored settings, so changing it makes saved API keys and OAuth secrets unreadable
   :::
 
 Generate a secure secret:
@@ -195,7 +219,7 @@ NODE_ENV=production
 
 ### LOG_LEVEL
 
-**Default:** `debug` (development) / `info` (production) | `debug` | `info` | `warn` | `error` | `none`
+**Default:** `debug` when `NODE_ENV` is `development` or `test`, otherwise `info` | `debug` | `info` | `warn` | `error` | `none`
 
 Controls the verbosity of server logs.
 
@@ -322,7 +346,7 @@ Enable passwordless sign-in via device biometrics or security keys.
 
 **Required for production** | String | Default: `localhost`
 
-The WebAuthn Relying Party ID — the effective domain of your deployment (no protocol or port). Must match the domain users access Inkweld from.
+The WebAuthn Relying Party ID — the effective domain of your deployment (no protocol or port). Must match the domain users access Inkweld from. With `NODE_ENV=production`, the Bun and Node servers refuse to start without it. The Docker image and Cloudflare Workers fall back to the host name of the first `ALLOWED_ORIGINS` entry, but set it yourself before anyone registers a passkey.
 
 ```bash
 WEBAUTHN_RP_ID=inkweld.yourcompany.com
@@ -582,6 +606,8 @@ account on the instance becomes admin.
 
 Bootstrap your instance with an initial admin user. Both variables must be set;
 the account is created on startup by the Bun server if it does not exist yet.
+If it exists and its password is still `DEFAULT_ADMIN_PASSWORD`, its admin
+rights are restored on startup. Both are skipped while `OIDC_ONLY` is on.
 Cloudflare Workers deployments don't seed an admin — the first user to register
 becomes administrator.
 
@@ -670,7 +696,7 @@ links when `SITE_URL` is unset.
 
 ### BASE_URL
 
-**Default:** Derived from the request | URL
+**Default:** The address the client requested (discovery metadata) or `https://localhost:8333` (token issuer) | URL
 
 Public URL of the API, used in the MCP OAuth discovery metadata
 (`/.well-known/oauth-*`) that MCP clients read. Set it when the server sits
@@ -908,22 +934,24 @@ All AI features are **off** until the AI kill switch is turned off. See the
 **Default:** `true` | Boolean
 
 Master switch. While `true`, the app hides every AI feature and the server
-refuses every AI request with `403`, whatever provider keys are set. Set it to `false` to allow them. When set in the
-environment, the admin UI shows it as locked. See the
-[AI Kill Switch guide](./admin-guide/ai-kill-switch) for exactly what is
-enforced on the server.
+refuses every AI request with `403`, whatever provider keys are set. Set it to
+`false` to allow them. When it is set in the environment, the admin UI shows it
+as locked. Each user also has to choose **Allow AI** before the app shows them
+any AI feature. See the [AI Kill Switch guide](./admin-guide/ai-kill-switch) for
+exactly what is enforced on the server.
 
 ### OPENAI_API_KEY
 
 **Optional** | String
 
 OpenAI API key, shared by image generation and AI review. Setting it also turns
-the OpenAI image provider, AI image generation and AI review on by default —
-once the kill switch is off.
+on AI image generation with the OpenAI provider, once the kill switch is off.
+AI review has its own switch, `AI_TEXT_ENABLED`, which is off by default.
 
 ```bash
 AI_KILL_SWITCH=false
 OPENAI_API_KEY=sk-...
+AI_TEXT_ENABLED=true   # AI review and image prompt optimisation
 ```
 
 `OPENAI_API_BASE` points the OpenAI provider at an OpenAI-compatible endpoint
@@ -978,9 +1006,10 @@ NODE_ENV = "production"
 BASE_URL = "https://api.inkweld.yourcompany.com"
 ALLOWED_ORIGINS = "https://inkweld.yourcompany.com"
 WEBAUTHN_RP_ID = "inkweld.yourcompany.com"
-USER_APPROVAL_REQUIRED = "true"
-GITHUB_ENABLED = "false"
 ```
+
+User approval, GitHub sign-in and the other settings are changed in the admin
+panel on Workers ([why](#cloudflare-workers)).
 
 The D1 database, R2 bucket and Durable Object are bindings in the same file,
 not variables. See [Cloudflare Workers](./installation/cloudflare).
@@ -995,106 +1024,105 @@ wrangler secret put SESSION_SECRET --env production
 
 ## Environment Variable Reference
 
-| Variable                                                            | Default                           | Description                                                                                                                                                 |
-| ------------------------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SESSION_SECRET`                                                    | Required outside development      | Signs session tokens and encrypts stored secrets (32+ chars)                                                                                                |
-| `DATABASE_KEY`                                                      | -                                 | Overrides `SESSION_SECRET` for signing and encryption                                                                                                       |
-| `ALLOWED_ORIGINS`                                                   | `http://localhost:4200`           | Comma-separated origins allowed by CORS and passkeys                                                                                                        |
-| `PORT`                                                              | `8333`                            | HTTP server port                                                                                                                                            |
-| `NODE_ENV`                                                          | `development`                     | Environment mode                                                                                                                                            |
-| `TRUST_PROXY`                                                       | `false`                           | Trust the right-most `X-Forwarded-For` entry for client IPs                                                                                                 |
-| `TLS_ENABLED`                                                       | `false`                           | Serve HTTPS from the Bun server                                                                                                                             |
-| `TLS_CERT_PATH`                                                     | `./certs/cert.pem`                | TLS certificate (Bun only)                                                                                                                                  |
-| `TLS_KEY_PATH`                                                      | `./certs/key.pem`                 | TLS private key (Bun only)                                                                                                                                  |
-| `INKWELD_VERSION`                                                   | The release version               | Overrides the reported server version. Leave unset; the built-in value is updated with each release                                                         |
-| `LOG_LEVEL`                                                         | `debug`/`info`                    | Log verbosity (`debug`, `info`, `warn`, `error`, `none`)                                                                                                    |
-| `DB_PATH`                                                           | `<DATA_PATH>/inkweld.db`          | SQLite file path (Bun only)                                                                                                                                 |
-| `DATA_PATH`                                                         | `./data`                          | Data storage directory (Bun only)                                                                                                                           |
-| `SERVE_FRONTEND`                                                    | `true`                            | Serve the frontend from the backend                                                                                                                         |
-| `FRONTEND_DIST`                                                     | -                                 | Serve the frontend from this directory instead of embedded assets                                                                                           |
-| `APP_MODE`                                                          | `BOTH`                            | Which profiles can be added: `ONLINE` (server only), `LOCAL` (Browser/Cloud Sync only), or `BOTH`                                                           |
-| `DEFAULT_SERVER_NAME`                                               | -                                 | Server URL suggested on the setup screen                                                                                                                    |
-| `SITE_URL`                                                          | -                                 | Public URL used in email links                                                                                                                              |
-| `BASE_URL`                                                          | Derived from request              | Public API URL for MCP OAuth metadata                                                                                                                       |
-| `USER_APPROVAL_REQUIRED`                                            | `true`                            | Require admin approval for new users                                                                                                                        |
-| `REQUIRE_EMAIL`                                                     | `false`                           | Require an email address at registration                                                                                                                    |
-| `PASSWORD_MIN_LENGTH`                                               | `8`                               | Minimum password length                                                                                                                                     |
-| `PASSWORD_REQUIRE_UPPERCASE / _LOWERCASE / _NUMBER / _SYMBOL`       | `true`                            | Password character rules                                                                                                                                    |
-| `PASSKEYS_ENABLED`                                                  | `true`                            | Master switch for passkey (WebAuthn) support                                                                                                                |
-| `PASSWORD_LOGIN_ENABLED`                                            | `false`                           | Allow username/password sign-in (passwordless-first by default)                                                                                             |
-| `EMAIL_RECOVERY_ENABLED`                                            | `false`                           | Allow email-based account recovery / magic-link flow                                                                                                        |
-| `ALLOW_INKWELD_APP_CLIENT`                                          | `false`                           | Let the official app at inkweld.app (in a browser or PWA) sign in, including with passkeys. See [Sign-in from the Official App](./admin-guide/official-app) |
-| `WEBAUTHN_RP_ID`                                                    | `localhost`                       | WebAuthn Relying Party ID (domain only). **Set before going live** — changing it invalidates every passkey.                                                 |
-| `WEBAUTHN_RP_NAME`                                                  | `Inkweld`                         | Name shown in passkey prompts                                                                                                                               |
-| `GITHUB_ENABLED`                                                    | `false`                           | Enable GitHub OAuth                                                                                                                                         |
-| `GITHUB_CLIENT_ID`                                                  | -                                 | GitHub OAuth client ID                                                                                                                                      |
-| `GITHUB_CLIENT_SECRET`                                              | -                                 | GitHub OAuth client secret                                                                                                                                  |
-| `GITHUB_CALLBACK_URL`                                               | Derived from request              | GitHub OAuth callback URL (`/api/v1/auth/github`)                                                                                                           |
-| `OIDC_ENABLED`                                                      | `false`                           | Enable OpenID Connect sign-in                                                                                                                               |
-| `OIDC_ONLY`                                                         | `false`                           | Require OIDC and disable all other sign-in methods                                                                                                          |
-| `OIDC_ISSUER_URL`                                                   | -                                 | OIDC issuer URL used for discovery                                                                                                                          |
-| `OIDC_CLIENT_ID`                                                    | -                                 | OIDC client ID                                                                                                                                              |
-| `OIDC_CLIENT_SECRET`                                                | -                                 | OIDC client secret                                                                                                                                          |
-| `OIDC_CALLBACK_URL`                                                 | -                                 | Registered OIDC callback URL (`/api/v1/auth/oidc`)                                                                                                          |
-| `INGRESS_ENABLED`                                                   | `false`                           | Trust Home Assistant ingress headers                                                                                                                        |
-| `INGRESS_TRUSTED_PROXY`                                             | -                                 | IP of the Home Assistant ingress proxy                                                                                                                      |
-| `INGRESS_ADMINS`                                                    | -                                 | HA usernames that are Inkweld admins                                                                                                                        |
-| `DEFAULT_ADMIN_USERNAME`                                            | -                                 | Initial admin username (Bun only; needs the password too)                                                                                                   |
-| `DEFAULT_ADMIN_PASSWORD`                                            | -                                 | Initial admin password                                                                                                                                      |
-| `EMAIL_ENABLED`                                                     | `false`                           | Master switch for email delivery                                                                                                                            |
-| `EMAIL_HOST`                                                        | -                                 | SMTP host                                                                                                                                                   |
-| `EMAIL_PORT`                                                        | `587`                             | SMTP port                                                                                                                                                   |
-| `EMAIL_ENCRYPTION`                                                  | `starttls`                        | SMTP encryption: `starttls`, `tls`, or `none`                                                                                                               |
-| `EMAIL_USERNAME`                                                    | -                                 | SMTP username                                                                                                                                               |
-| `EMAIL_PASSWORD`                                                    | -                                 | SMTP password                                                                                                                                               |
-| `EMAIL_FROM`                                                        | -                                 | Envelope From address                                                                                                                                       |
-| `EMAIL_FROM_NAME`                                                   | `Inkweld`                         | Display name shown to email recipients                                                                                                                      |
-| `SYNC_QUOTA_ENABLED`                                                | `false`                           | Enforce per-user sync capacity                                                                                                                              |
-| `SYNC_QUOTA_DEFAULT_BYTES`                                          | `104857600`                       | Default per-user allowance in bytes                                                                                                                         |
-| `PRIVACY_POLICY_CONTENT`                                            | -                                 | Privacy policy text (Markdown) served at `/privacy`                                                                                                         |
-| `PRIVACY_POLICY_URL`                                                | -                                 | Where `/privacy` redirects when no text is set                                                                                                              |
-| `TERMS_OF_SERVICE_CONTENT`                                          | -                                 | Terms of service text (Markdown) served at `/terms`                                                                                                         |
-| `TERMS_OF_SERVICE_URL`                                              | -                                 | Where `/terms` redirects when no text is set                                                                                                                |
-| `REQUIRE_POLICY_ACCEPTANCE`                                         | `false`                           | Require users to accept the privacy policy / terms                                                                                                          |
-| `CUSTOM_HEAD_HTML`                                                  | -                                 | Raw HTML injected into `<head>` (not sanitized)                                                                                                             |
-| `CUSTOM_BODY_HTML`                                                  | -                                 | Raw HTML injected at the end of `<body>` (not sanitized)                                                                                                    |
-| `CONTENT_SECURITY_POLICY_MODE`                                      | `enforce`                         | `enforce`, `report-only` or `off`                                                                                                                           |
-| `CONTENT_SECURITY_POLICY_TRUSTED_SOURCES`                           | -                                 | Extra origins allowed by the CSP                                                                                                                            |
-| `LOGIN_BACKGROUND_URL / HOME_BACKGROUND_URL`                        | -                                 | External background images                                                                                                                                  |
-| `BACKGROUND_OVERLAY_OPACITY`                                        | -                                 | Background scrim opacity (`0`–`0.95`)                                                                                                                       |
-| `BACKGROUND_BLUR`                                                   | `0`                               | Background blur in pixels (`0`–`40`)                                                                                                                        |
-| `USER_BACKGROUND_ENABLED`                                           | `true`                            | Let users pick a background preset                                                                                                                          |
-| `USER_BACKGROUND_UPLOAD_ENABLED`                                    | `false`                           | Let users upload a background image                                                                                                                         |
-| `MCP_ENABLED`                                                       | `true`                            | Allow MCP clients (still off while the AI kill switch is on)                                                                                                |
-| `MCP_MAX_DYNAMIC_CLIENTS`                                           | `500`                             | Cap on dynamically registered MCP OAuth clients                                                                                                             |
-| `AI_KILL_SWITCH`                                                    | `true`                            | Disable all AI features when `true`                                                                                                                         |
-| `OPENAI_API_KEY`                                                    | -                                 | OpenAI API key                                                                                                                                              |
-| `OPENAI_API_BASE`                                                   | `https://api.openai.com/v1`       | OpenAI-compatible endpoint                                                                                                                                  |
-| `OPENROUTER_API_KEY`                                                | -                                 | OpenRouter API key                                                                                                                                          |
-| `ANTHROPIC_API_KEY`                                                 | -                                 | Anthropic API key (AI review)                                                                                                                               |
-| `FALAI_API_KEY`                                                     | -                                 | Fal.ai API key                                                                                                                                              |
-| `SD_API_ENDPOINT`                                                   | -                                 | Stable Diffusion WebUI endpoint URL                                                                                                                         |
-| `SD_API_KEY`                                                        | -                                 | Stable Diffusion API key, if required                                                                                                                       |
-| `WORKERSAI_ACCOUNT_ID`                                              | -                                 | Cloudflare account ID for Workers AI                                                                                                                        |
-| `WORKERSAI_API_TOKEN`                                               | -                                 | Cloudflare Workers AI API token                                                                                                                             |
-| `AI_IMAGE_ENABLED`                                                  | `true` if `OPENAI_API_KEY` is set | Enable AI image generation                                                                                                                                  |
-| `AI_IMAGE_DEFAULT_PROVIDER`                                         | `openai`                          | `openai`, `openrouter`, `stable-diffusion`, `falai` or `workersai`                                                                                          |
-| `AI_IMAGE_OPENAI_ENABLED`                                           | `true` if `OPENAI_API_KEY` is set | Enable the OpenAI image provider                                                                                                                            |
-| `AI_IMAGE_OPENROUTER_ENABLED`                                       | `false`                           | Enable the OpenRouter image provider                                                                                                                        |
-| `AI_IMAGE_FALAI_ENABLED`                                            | `false`                           | Enable the Fal.ai image provider                                                                                                                            |
-| `AI_IMAGE_SD_ENABLED`                                               | `false`                           | Enable the Stable Diffusion image provider                                                                                                                  |
-| `AI_IMAGE_WORKERSAI_ENABLED`                                        | `false`                           | Enable the Cloudflare Workers AI image provider                                                                                                             |
-| `AI_IMAGE_*_MODELS`                                                 | -                                 | JSON array of models offered per provider (empty = built-in list)                                                                                           |
-| `AI_IMAGE_CUSTOM_SIZES`                                             | -                                 | JSON array of custom image size profiles                                                                                                                    |
-| `AI_LINT_ENABLED`                                                   | `true` if `OPENAI_API_KEY` is set | Enable AI review of documents                                                                                                                               |
-| `AI_TEXT_ENABLED`                                                   | `false`                           | Enable text AI features (AI review, prompt optimisation)                                                                                                    |
-| `AI_TEXT_DEFAULT_PROVIDER`                                          | -                                 | `openai`, `openrouter` or `anthropic`                                                                                                                       |
-| `AI_TEXT_LINT_MODEL`                                                | -                                 | Model used for AI review                                                                                                                                    |
-| `AI_TEXT_LINT_PROMPT`                                               | -                                 | Custom system prompt for AI review                                                                                                                          |
-| `AI_TEXT_IMAGE_PROMPT_MODEL`                                        | -                                 | Model used to optimise image prompts                                                                                                                        |
-| `AI_TEXT_IMAGE_PROMPT_TEMPLATE`                                     | -                                 | Custom system prompt for image prompt optimisation                                                                                                          |
-| `AI_TEXT_OPENAI_ENABLED / _OPENROUTER_ENABLED / _ANTHROPIC_ENABLED` | `false`                           | Enable each text provider                                                                                                                                   |
-| `AI_TEXT_*_MODELS`                                                  | -                                 | JSON array of text models offered per provider                                                                                                              |
+| Variable                                                            | Default                             | Description                                                                                                                                                 |
+| ------------------------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SESSION_SECRET`                                                    | Required outside development        | Signs session tokens and encrypts stored secrets (32+ chars)                                                                                                |
+| `DATABASE_KEY`                                                      | -                                   | Overrides `SESSION_SECRET` for signing and encryption                                                                                                       |
+| `ALLOWED_ORIGINS`                                                   | `http://localhost:4200`             | Comma-separated origins allowed by CORS and passkeys                                                                                                        |
+| `PORT`                                                              | `8333`                              | HTTP server port                                                                                                                                            |
+| `NODE_ENV`                                                          | `development`                       | Environment mode                                                                                                                                            |
+| `TRUST_PROXY`                                                       | `false`                             | Trust the right-most `X-Forwarded-For` entry for client IPs                                                                                                 |
+| `TLS_ENABLED`                                                       | `false`                             | Serve HTTPS from the Bun server                                                                                                                             |
+| `TLS_CERT_PATH`                                                     | `./certs/cert.pem`                  | TLS certificate (Bun only)                                                                                                                                  |
+| `TLS_KEY_PATH`                                                      | `./certs/key.pem`                   | TLS private key (Bun only)                                                                                                                                  |
+| `INKWELD_VERSION`                                                   | The release version                 | Overrides the reported server version. Leave unset; the built-in value is updated with each release                                                         |
+| `LOG_LEVEL`                                                         | `debug`/`info`                      | Log verbosity (`debug`, `info`, `warn`, `error`, `none`)                                                                                                    |
+| `DB_PATH`                                                           | `<DATA_PATH>/inkweld.db`            | SQLite file path (Bun only)                                                                                                                                 |
+| `DATA_PATH`                                                         | `./data`                            | Data storage directory (Bun only)                                                                                                                           |
+| `SERVE_FRONTEND`                                                    | `true`                              | Serve the frontend from the backend                                                                                                                         |
+| `FRONTEND_DIST`                                                     | -                                   | Serve the frontend from this directory instead of embedded assets                                                                                           |
+| `APP_MODE`                                                          | `BOTH`                              | Which profiles can be added: `ONLINE` (server only), `LOCAL` (Browser/Cloud Sync only), or `BOTH`                                                           |
+| `DEFAULT_SERVER_NAME`                                               | -                                   | Server URL suggested on the setup screen                                                                                                                    |
+| `SITE_URL`                                                          | -                                   | Public URL used in email links                                                                                                                              |
+| `BASE_URL`                                                          | Derived from request                | Public API URL for MCP OAuth metadata                                                                                                                       |
+| `USER_APPROVAL_REQUIRED`                                            | `true`                              | Require admin approval for new users                                                                                                                        |
+| `REQUIRE_EMAIL`                                                     | `false`                             | Require an email address at registration                                                                                                                    |
+| `PASSWORD_MIN_LENGTH`                                               | `8`                                 | Minimum password length                                                                                                                                     |
+| `PASSWORD_REQUIRE_UPPERCASE / _LOWERCASE / _NUMBER / _SYMBOL`       | `true`                              | Password character rules                                                                                                                                    |
+| `PASSKEYS_ENABLED`                                                  | `true`                              | Master switch for passkey (WebAuthn) support                                                                                                                |
+| `PASSWORD_LOGIN_ENABLED`                                            | `false`                             | Allow username/password sign-in (passwordless-first by default)                                                                                             |
+| `EMAIL_RECOVERY_ENABLED`                                            | `false`                             | Allow email-based account recovery / magic-link flow                                                                                                        |
+| `ALLOW_INKWELD_APP_CLIENT`                                          | `false`                             | Let the official app at inkweld.app (in a browser or PWA) sign in, including with passkeys. See [Sign-in from the Official App](./admin-guide/official-app) |
+| `WEBAUTHN_RP_ID`                                                    | `localhost`                         | WebAuthn Relying Party ID (domain only). **Set before going live** — changing it invalidates every passkey.                                                 |
+| `WEBAUTHN_RP_NAME`                                                  | `Inkweld`                           | Name shown in passkey prompts                                                                                                                               |
+| `GITHUB_ENABLED`                                                    | `false`                             | Enable GitHub OAuth                                                                                                                                         |
+| `GITHUB_CLIENT_ID`                                                  | -                                   | GitHub OAuth client ID                                                                                                                                      |
+| `GITHUB_CLIENT_SECRET`                                              | -                                   | GitHub OAuth client secret                                                                                                                                  |
+| `GITHUB_CALLBACK_URL`                                               | Derived from request                | GitHub OAuth callback URL (`/api/v1/auth/github`)                                                                                                           |
+| `OIDC_ENABLED`                                                      | `false`                             | Enable OpenID Connect sign-in                                                                                                                               |
+| `OIDC_ONLY`                                                         | `false`                             | Require OIDC and disable all other sign-in methods                                                                                                          |
+| `OIDC_ISSUER_URL`                                                   | -                                   | OIDC issuer URL used for discovery                                                                                                                          |
+| `OIDC_CLIENT_ID`                                                    | -                                   | OIDC client ID                                                                                                                                              |
+| `OIDC_CLIENT_SECRET`                                                | -                                   | OIDC client secret                                                                                                                                          |
+| `OIDC_CALLBACK_URL`                                                 | -                                   | Registered OIDC callback URL (`/api/v1/auth/oidc`)                                                                                                          |
+| `INGRESS_ENABLED`                                                   | `false`                             | Trust Home Assistant ingress headers                                                                                                                        |
+| `INGRESS_TRUSTED_PROXY`                                             | -                                   | IP of the Home Assistant ingress proxy                                                                                                                      |
+| `INGRESS_ADMINS`                                                    | -                                   | HA usernames that are Inkweld admins                                                                                                                        |
+| `DEFAULT_ADMIN_USERNAME`                                            | -                                   | Initial admin username (Bun only; needs the password too)                                                                                                   |
+| `DEFAULT_ADMIN_PASSWORD`                                            | -                                   | Initial admin password                                                                                                                                      |
+| `EMAIL_ENABLED`                                                     | `false`                             | Master switch for email delivery                                                                                                                            |
+| `EMAIL_HOST`                                                        | -                                   | SMTP host                                                                                                                                                   |
+| `EMAIL_PORT`                                                        | `587`                               | SMTP port                                                                                                                                                   |
+| `EMAIL_ENCRYPTION`                                                  | `starttls`                          | SMTP encryption: `starttls`, `tls`, or `none`                                                                                                               |
+| `EMAIL_USERNAME`                                                    | -                                   | SMTP username                                                                                                                                               |
+| `EMAIL_PASSWORD`                                                    | -                                   | SMTP password                                                                                                                                               |
+| `EMAIL_FROM`                                                        | -                                   | Envelope From address                                                                                                                                       |
+| `EMAIL_FROM_NAME`                                                   | `Inkweld`                           | Display name shown to email recipients                                                                                                                      |
+| `SYNC_QUOTA_ENABLED`                                                | `false`                             | Enforce per-user sync capacity                                                                                                                              |
+| `SYNC_QUOTA_DEFAULT_BYTES`                                          | `104857600`                         | Default per-user allowance in bytes                                                                                                                         |
+| `PRIVACY_POLICY_CONTENT`                                            | -                                   | Privacy policy text (Markdown) served at `/privacy`                                                                                                         |
+| `PRIVACY_POLICY_URL`                                                | -                                   | Where `/privacy` redirects when no text is set                                                                                                              |
+| `TERMS_OF_SERVICE_CONTENT`                                          | -                                   | Terms of service text (Markdown) served at `/terms`                                                                                                         |
+| `TERMS_OF_SERVICE_URL`                                              | -                                   | Where `/terms` redirects when no text is set                                                                                                                |
+| `REQUIRE_POLICY_ACCEPTANCE`                                         | `false`                             | Require users to accept the privacy policy / terms                                                                                                          |
+| `CUSTOM_HEAD_HTML`                                                  | -                                   | Raw HTML injected into `<head>` (not sanitized)                                                                                                             |
+| `CUSTOM_BODY_HTML`                                                  | -                                   | Raw HTML injected at the end of `<body>` (not sanitized)                                                                                                    |
+| `CONTENT_SECURITY_POLICY_MODE`                                      | `enforce`                           | `enforce`, `report-only` or `off`                                                                                                                           |
+| `CONTENT_SECURITY_POLICY_TRUSTED_SOURCES`                           | -                                   | Extra origins allowed by the CSP                                                                                                                            |
+| `LOGIN_BACKGROUND_URL / HOME_BACKGROUND_URL`                        | -                                   | External background images                                                                                                                                  |
+| `BACKGROUND_OVERLAY_OPACITY`                                        | -                                   | Background scrim opacity (`0`–`0.95`)                                                                                                                       |
+| `BACKGROUND_BLUR`                                                   | `0`                                 | Background blur in pixels (`0`–`40`)                                                                                                                        |
+| `USER_BACKGROUND_ENABLED`                                           | `true`                              | Let users pick a background preset                                                                                                                          |
+| `USER_BACKGROUND_UPLOAD_ENABLED`                                    | `false`                             | Let users upload a background image                                                                                                                         |
+| `MCP_ENABLED`                                                       | `true`                              | Allow MCP clients (still off while the AI kill switch is on)                                                                                                |
+| `MCP_MAX_DYNAMIC_CLIENTS`                                           | `500`                               | Cap on dynamically registered MCP OAuth clients                                                                                                             |
+| `AI_KILL_SWITCH`                                                    | `true`                              | Disable all AI features when `true`                                                                                                                         |
+| `OPENAI_API_KEY`                                                    | -                                   | OpenAI API key                                                                                                                                              |
+| `OPENAI_API_BASE`                                                   | `https://api.openai.com/v1`         | OpenAI-compatible endpoint                                                                                                                                  |
+| `OPENROUTER_API_KEY`                                                | -                                   | OpenRouter API key                                                                                                                                          |
+| `ANTHROPIC_API_KEY`                                                 | -                                   | Anthropic API key (AI review)                                                                                                                               |
+| `FALAI_API_KEY`                                                     | -                                   | Fal.ai API key                                                                                                                                              |
+| `SD_API_ENDPOINT`                                                   | -                                   | Stable Diffusion WebUI endpoint URL                                                                                                                         |
+| `SD_API_KEY`                                                        | -                                   | Stable Diffusion API key, if required                                                                                                                       |
+| `WORKERSAI_ACCOUNT_ID`                                              | -                                   | Cloudflare account ID for Workers AI                                                                                                                        |
+| `WORKERSAI_API_TOKEN`                                               | -                                   | Cloudflare Workers AI API token                                                                                                                             |
+| `AI_IMAGE_ENABLED`                                                  | `true` if `OPENAI_API_KEY` is set   | Enable AI image generation                                                                                                                                  |
+| `AI_IMAGE_DEFAULT_PROVIDER`                                         | `openai`                            | `openai`, `openrouter`, `stable-diffusion`, `falai` or `workersai`                                                                                          |
+| `AI_IMAGE_OPENAI_ENABLED`                                           | `true` if `OPENAI_API_KEY` is set   | Enable the OpenAI image provider                                                                                                                            |
+| `AI_IMAGE_OPENROUTER_ENABLED`                                       | `true` if its key is set            | Enable the OpenRouter image provider                                                                                                                        |
+| `AI_IMAGE_FALAI_ENABLED`                                            | `true` if its key is set            | Enable the Fal.ai image provider                                                                                                                            |
+| `AI_IMAGE_SD_ENABLED`                                               | `true` if the endpoint is set       | Enable the Stable Diffusion image provider                                                                                                                  |
+| `AI_IMAGE_WORKERSAI_ENABLED`                                        | `true` if both values above are set | Enable the Cloudflare Workers AI image provider                                                                                                             |
+| `AI_IMAGE_*_MODELS`                                                 | -                                   | JSON array of models offered per provider (empty = built-in list)                                                                                           |
+| `AI_IMAGE_CUSTOM_SIZES`                                             | -                                   | JSON array of custom image size profiles                                                                                                                    |
+| `AI_TEXT_ENABLED`                                                   | `false`                             | Enable text AI features (AI review, prompt optimisation)                                                                                                    |
+| `AI_TEXT_DEFAULT_PROVIDER`                                          | `openai`                            | `openai`, `openrouter` or `anthropic`                                                                                                                       |
+| `AI_TEXT_LINT_MODEL`                                                | -                                   | Model used for AI review                                                                                                                                    |
+| `AI_TEXT_LINT_PROMPT`                                               | -                                   | Custom system prompt for AI review                                                                                                                          |
+| `AI_TEXT_IMAGE_PROMPT_MODEL`                                        | -                                   | Model used to optimise image prompts                                                                                                                        |
+| `AI_TEXT_IMAGE_PROMPT_TEMPLATE`                                     | -                                   | Custom system prompt for image prompt optimisation                                                                                                          |
+| `AI_TEXT_OPENAI_ENABLED / _OPENROUTER_ENABLED / _ANTHROPIC_ENABLED` | `false`                             | Enable each text provider                                                                                                                                   |
+| `AI_TEXT_*_MODELS`                                                  | -                                   | JSON array of text models offered per provider                                                                                                              |
 
 ---
 

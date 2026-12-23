@@ -43,7 +43,7 @@ References stay visible inline in the source document, and referenced worldbuild
 
 ### Navigate Your World
 
-Click any element reference to jump directly to that element's page. Build a web of interconnected worldbuilding.
+Click any element reference and choose **Go to element** to open that element. Build a web of interconnected worldbuilding.
 
 ### Maintain Consistency
 
@@ -108,7 +108,7 @@ An element you gave a custom icon shows that icon instead.
 References appear as:
 
 - Distinctly styled (usually colored/highlighted)
-- Clickable links
+- Clickable: a click opens a small menu
 - Show element name by default
 
 <ThemedImage
@@ -122,16 +122,16 @@ References appear as:
 
 By default, the element's name is shown. To use custom text:
 
-1. **Right-click** the element reference
+1. **Click** or **right-click** the element reference (long-press on a touch screen)
 2. Select **Edit display text**
 3. Enter your preferred text
 4. Click **Save** or press Enter
 
-Click **Reset to original** in the same box to go back to the element's name.
+**Reset to original** in the same box fills in the element's name again; click **Save** to apply it. Renaming an element doesn't change references already in your text.
 
 Example: Change `@Elena Blackwood` to display as just `Elena` or `the sorceress`.
 
-The right‑click menu has three actions:
+The menu has three actions. If you only have view access, you see just **Go to element**.
 
 | Action                | What it does                            |
 | --------------------- | --------------------------------------- |
@@ -148,20 +148,22 @@ The right‑click menu has three actions:
 
 To remove an element reference:
 
-1. Place your cursor at the reference
-2. Use **Backspace** or **Delete**
-3. The reference is removed like any text
+1. **Click** or **right-click** the element reference
+2. Select **Delete reference**
 
-Or:
+This also removes the document from the element's **References** group, unless the document still mentions the element somewhere else.
 
-1. Select the reference
-2. Press **Delete** or type replacement text
+You can delete a reference with **Backspace** or **Delete** like any other text, but the backlink then stays on the element. Use **Delete reference** if you want both gone.
 
 ## Viewing References
 
 ### In the Relationships Section
 
 Every `@` mention is also a backlink. Open the referenced worldbuilding element and select **Relationships** in its section list: the **References** group lists each document that mentions the element, with a count. Click a document to open it.
+
+:::note
+The **References** group needs the **Referenced in** relationship type, which every project template except **Empty Project** includes. In an empty project, mentions still work as links but aren't listed.
+:::
 
 <ThemedImage
   src="/img/features/element-ref-backlinks-worldbuilding"
@@ -170,18 +172,16 @@ Every `@` mention is also a backlink. Open the referenced worldbuilding element 
 
 ### Reference Counts
 
-See how many times an element is referenced:
-
-- On element cards in worldbuilding views
-- In the Relationships section
+The number beside the **References** group shows how many mentions are recorded.
 
 ### Tooltip Preview
 
 Hover over a reference to see:
 
-- Element type and name
-- Brief description or summary
-- Quick facts from the profile
+- The element's image (or icon), name and type
+- The text it is shown as, if you changed it
+- For a worldbuilding element, the **Description** from its Identity section
+- For a document, its opening lines and word count
 
 <ThemedImage
   src="/img/features/element-ref-character-tooltip"

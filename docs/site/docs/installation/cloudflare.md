@@ -101,7 +101,7 @@ Continue with this? (Y/n): y
 ```
 
 :::info[Worker Name Uniqueness]
-Worker names must be globally unique across all Cloudflare accounts. The wizard suggests names based on your account to avoid conflicts.
+A Worker name only has to be unique within your Cloudflare account, whatever the wizard's message says. Your workers.dev subdomain is what makes the URL unique.
 :::
 
 ### Step 2: Import Existing Configuration
@@ -226,7 +226,7 @@ Your Workers AI API Token (leave empty to skip): <token with Workers AI → Read
 ✅ Workers AI configured!
 ```
 
-It stores `WORKERSAI_ACCOUNT_ID` and `WORKERSAI_API_TOKEN` as secrets on each environment. Enable the feature afterwards under **Admin → AI Image Generation**. You can also set the secrets later with `bun run wrangler secret put WORKERSAI_ACCOUNT_ID --env <environment>`.
+It stores `WORKERSAI_ACCOUNT_ID` and `WORKERSAI_API_TOKEN` as secrets on each environment. The Worker does not read those secrets at the moment ([only some variables work on Workers](../configuration.md#cloudflare-workers)), so you can skip this step: enter the account ID and token under **Admin → AI Providers** after deploying, then turn image generation on under **Admin → AI Images**.
 
 The wizard ends with a summary of the next commands: deploy with `npm run cloudflare:preview:deploy` / `npm run cloudflare:prod:deploy`, and stream logs with `npm run cloudflare:preview:logs` / `npm run cloudflare:prod:logs`.
 
@@ -254,7 +254,7 @@ Inkweld provides **one shared preview environment** and **one production environ
 
 The shared **preview** environment is what `cloudflare:preview:deploy` deploys to. It always points at your custom (or workers.dev) domain, so it can only show one branch at a time. This is the environment used for testing feature branches before merging and, via the `deploy-cloudflare.yml` workflow, the latest `main`.
 
-The hosted preview and production builds set `autoConfigure: false` in their generated environment file (`environment.preview.ts` / `environment.cloudflare.ts`, via the workflow's `auto-configure` input): the hosted server URL is still baked in (and pre-fills the server step), but first run shows the setup screen so visitors choose **Browser**, **Cloud Sync**, or **Server** mode instead of being auto-connected. Set `auto-configure: true` in the calling workflow (or the flag to `true`) for a hosted-only deployment that skips the setup screen and auto-connects. Auto-connecting is only a first-run convenience: to stop people adding Browser or Cloud Sync profiles at all, set [`APP_MODE=ONLINE`](../configuration.md#app_mode) on the backend.
+The hosted preview and production builds set `autoConfigure: false` in their generated environment file (`environment.preview.ts` / `environment.cloudflare.ts`, via the workflow's `auto-configure` input): the hosted server URL is still baked in (and pre-fills the server step), but first run shows the setup screen so visitors choose **Browser**, **Cloud Sync**, or **Server** mode instead of being auto-connected. Set `auto-configure: true` in the calling workflow (or the flag to `true`) for a hosted-only deployment that skips the setup screen and auto-connects. Auto-connecting is only a first-run convenience: to stop people adding Browser or Cloud Sync profiles at all, the backend needs [`APP_MODE=ONLINE`](../configuration.md#app_mode), which only the Docker, Bun and Node servers support; a Worker always allows every kind of profile.
 
 If the backend is private and the public app should not offer it at all, set `advertise-server: false` in the calling workflow (production does this). The frontend is then built with no server URL and `frontendOnly: true`, so the setup screen's server field starts empty and visitors enter their own server's address. The backend is still deployed; it just isn't suggested.
 
@@ -272,6 +272,10 @@ For a typical workflow:
 - Use **per-PR previews** to review many PRs in parallel without stepping on each other
 - Use **production** environment for your live application from `main`
   :::
+
+### After the first deploy
+
+Register the first account, which becomes the administrator, and then set **Admin → Settings → Site URL** to your frontend's URL. Everything else that other deployments set through environment variables (user approval, sign-in methods, email, AI) is changed in the admin panel on Workers.
 
 ## Per-PR Previews
 
@@ -359,7 +363,7 @@ WEBAUTHN_RP_ID = "yoursite.com"            # domain only: no protocol, no port
 ALLOWED_ORIGINS = "https://yoursite.com"   # full origin(s) users visit
 ```
 
-Use the domain users actually open in the browser (a custom domain, or `<project>.pages.dev` if you have none).
+Use the domain users actually open in the browser (a custom domain, or `<project>.pages.dev` if you have none). Replace the placeholder `BASE_URL` (the Worker's public URL, needed for MCP clients) and `FRONTEND_URL` as well.
 
 :::danger[WEBAUTHN_RP_ID cannot be changed later]
 Passkeys are bound to this value. Changing it after any user has registered a passkey invalidates every credential. Decide the final domain before inviting users.
@@ -403,13 +407,14 @@ Configure the following on each GitHub **environment** (**Settings → Environme
 
 These hold non-secret configuration. Using a variable (not a secret) means you can read and tweak the value in the GitHub UI without a round-trip through a secret manager.
 
-| Variable                | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BACKEND_WRANGLER_TOML` | The full contents of `backend/wrangler.toml` for your deployment — D1 IDs, R2 bucket names, custom domains, `ALLOWED_ORIGINS`, etc. Leave `SESSION_SECRET` out of the `[vars]` block: it is a Worker secret, set from the `SESSION_SECRET` GitHub secret at deploy time or once with `wrangler secret put` (see below). Add `[env.<name>.secrets] required = ["SESSION_SECRET"]` so a deploy stops with an error while the Worker has no such secret. Include an `[env.<name>.observability] enabled = true` block (`preview` or `production`) so Workers Logs stay on across redeploys, and set `WEBAUTHN_RP_ID` to the frontend host (`inkweld.app` for production) — without it, every `wrangler deploy` resets observability to off. |
-| `BASE_URL`              | Public backend URL, e.g. `https://api.preview.inkweld.app`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `FRONTEND_URL`          | Public frontend URL, e.g. `https://preview.inkweld.app`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `APP_NAME`              | Display name shown in the UI, e.g. `Inkweld`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `DROPBOX_APP_KEY`       | (Optional) Public OAuth app key of your Dropbox app, enabling the **Cloud Sync** setup option. Register a "Scoped access" app with **App folder** access at the Dropbox App Console and add `https://<your-frontend-host>/cloud-sync/callback/dropbox` as a redirect URI. Leave unset to hide Cloud Sync.                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Variable                 | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BACKEND_WRANGLER_TOML`  | The full contents of `backend/wrangler.toml` for your deployment — D1 IDs, R2 bucket names, custom domains, `ALLOWED_ORIGINS`, etc. Leave `SESSION_SECRET` out of the `[vars]` block: it is a Worker secret, set from the `SESSION_SECRET` GitHub secret at deploy time or once with `wrangler secret put` (see below). Add `[env.<name>.secrets] required = ["SESSION_SECRET"]` so a deploy stops with an error while the Worker has no such secret. Include an `[env.<name>.observability] enabled = true` block (`preview` or `production`) so Workers Logs stay on across redeploys, and set `WEBAUTHN_RP_ID` to the frontend host (`inkweld.app` for production) — without it, every `wrangler deploy` resets observability to off. |
+| `BASE_URL`               | Public backend URL, e.g. `https://api.preview.inkweld.app`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `FRONTEND_URL`           | Public frontend URL, e.g. `https://preview.inkweld.app`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `APP_NAME`               | Name shown on shared file pages and sent to OpenRouter, e.g. `Inkweld`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `DROPBOX_APP_KEY`        | (Optional) Public OAuth app key of your Dropbox app, enabling the **Cloud Sync** setup option. Register a "Scoped access" app with **App folder** access at the Dropbox App Console and add `https://<your-frontend-host>/cloud-sync/callback/dropbox` as a redirect URI. Leave unset to hide Dropbox.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `GOOGLE_DRIVE_CLIENT_ID` | (Optional) Public OAuth client ID from your own Google Cloud project, enabling Google Drive for **Cloud Sync**. See [Cloud Sync](../developer/cloud-sync.md). Leave unset to hide Google Drive. Nextcloud needs no key and is always offered.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 ### Required GitHub _secrets_ (hidden)
 
@@ -418,8 +423,8 @@ These hold non-secret configuration. Using a variable (not a secret) means you c
 | `CLOUDFLARE_API_TOKEN`  | Wrangler API token with Workers/Pages/D1/R2 permissions                                                                                                                                                                                                                                                                    |
 | `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account ID                                                                                                                                                                                                                                                                                                 |
 | `SESSION_SECRET`        | The real session-signing key (32+ characters). **Optional** when `SESSION_SECRET` is already set as a Cloudflare Worker secret (via `wrangler secret put`) — in that case it persists across deploys and no GitHub secret is needed. When provided, CI sets it as the Worker secret with `wrangler deploy --secrets-file`. |
-| `PREVIEW_API_URL`       | Frontend environment file: API base URL. Production uses `PRODUCTION_API_URL` (e.g. `https://api.inkweld.app`)                                                                                                                                                                                                             |
-| `PREVIEW_WSS_URL`       | Frontend environment file: WebSocket URL for Yjs sync. Production uses `PRODUCTION_WSS_URL` (e.g. `wss://api.inkweld.app`)                                                                                                                                                                                                 |
+| `PREVIEW_API_URL`       | Frontend environment file: API base URL. Production uses `PRODUCTION_API_URL` (e.g. `https://api.example.com`)                                                                                                                                                                                                             |
+| `PREVIEW_WSS_URL`       | Frontend environment file: WebSocket URL for Yjs sync. Production uses `PRODUCTION_WSS_URL` (e.g. `wss://api.example.com`)                                                                                                                                                                                                 |
 
 ### How the deploy works
 
@@ -457,12 +462,12 @@ The setup wizard prompts for custom domains for both preview and production envi
 
 ```
 Configure custom domains for preview? (Y/n): y
-Preview backend API domain (e.g., api.preview.yoursite.com): api.preview.inkweld.app
-Preview frontend domain (e.g., preview.yoursite.com): preview.inkweld.app
+Preview backend API domain (e.g., api.preview.yoursite.com): api.preview.example.com
+Preview frontend domain (e.g., preview.yoursite.com): preview.example.com
 
 Configure custom domains for production? (Y/n): y
-Production backend API domain (e.g., api.yoursite.com): api.inkweld.app
-Production frontend domain (e.g., yoursite.com): inkweld.app
+Production backend API domain (e.g., api.yoursite.com): api.example.com
+Production frontend domain (e.g., yoursite.com): example.com
 ```
 
 The wizard will:
@@ -534,13 +539,13 @@ npm run cloudflare:prod:deploy
 
 Cloudflare's free tier is generous for development and small teams:
 
-| Service             | Free Tier Limit               | Notes                   |
-| ------------------- | ----------------------------- | ----------------------- |
-| **Workers**         | 100K requests/day             | 10ms CPU per request    |
-| **D1 Database**     | 5M reads/day, 100K writes/day | 5GB storage             |
-| **Durable Objects** | 100K requests/day             | 13K GB-seconds/day      |
-| **R2 Storage**      | 10GB storage                  | Requires payment method |
-| **Pages**           | Unlimited sites               | 500 builds/month        |
+| Service             | Free Tier Limit                     | Notes                   |
+| ------------------- | ----------------------------------- | ----------------------- |
+| **Workers**         | 100K requests/day                   | 10ms CPU per request    |
+| **D1 Database**     | 5M rows read, 100K rows written/day | 5GB storage             |
+| **Durable Objects** | 100K requests/day                   | 13K GB-seconds/day      |
+| **R2 Storage**      | 10GB storage                        | Requires payment method |
+| **Pages**           | Unlimited sites                     | 500 builds/month        |
 
 :::info[Understanding GB-seconds]
 Durable Objects are billed by memory × time. 13,000 GB-seconds translates to roughly **21 hours** of continuous real-time collaboration per day.
@@ -552,9 +557,10 @@ For production use, consider the Workers Paid plan at **$5/month**:
 
 - 10 million requests/month (included)
 - 30 seconds CPU time per request
-- Higher D1 limits (25M reads, 50M writes/month)
-- 400K GB-seconds Durable Objects/month
-- Priority support
+- Higher D1 limits (25 billion rows read, 50 million rows written/month)
+- 1 million Durable Objects requests and 400K GB-seconds/month
+
+Check [Cloudflare's pricing page](https://developers.cloudflare.com/workers/platform/pricing/) for current numbers; usage above the included amounts is billed.
 
 ## Monitoring
 
@@ -578,7 +584,15 @@ In the Cloudflare dashboard:
 
 ### "Worker name already exists"
 
-Worker names are globally unique. Choose a different name with your account prefix.
+Your account already has a Worker with that name. Choose a different one, or reuse the existing Worker's name to deploy over it.
+
+### A setting in `[vars]` has no effect
+
+A Worker reads only a few variables; the rest are set in the admin panel. See [Only some variables work on Workers](../configuration.md#cloudflare-workers).
+
+### Links in emails, or sign-in with GitHub, lead to `localhost:4200`
+
+Set **Admin → Settings → Site URL** to your frontend's URL.
 
 ### Database connection errors
 
@@ -602,10 +616,10 @@ Ensure `migrations_dir = "drizzle"` is set in all D1 database sections of your `
 
 ### MCP/AI assistant connections blocked
 
-If AI assistants like Claude cannot connect to your MCP endpoint, check your Cloudflare **Security > Bots** settings:
+If AI assistants like Claude cannot connect to your MCP endpoint, check your Cloudflare bot settings:
 
-1. Go to **Security** → **Bots** in the Cloudflare dashboard
-2. Look for the **Block AI Scrapers and Crawlers** setting
+1. Go to **Security** → **Settings** in the Cloudflare dashboard (**Security** → **Bots** in the older layout)
+2. Look for the **Block AI bots** setting
 3. If enabled, this blocks bots categorized as "AI training crawlers" — which may include legitimate AI assistants using MCP
 
 **Solution**: Either disable this setting, or add a **WAF exception** for the `/api/v1/ai/mcp` path:

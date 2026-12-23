@@ -7,15 +7,15 @@ sidebar_position: 1
 
 # User Settings
 
-User settings control your Inkweld experience across all projects. Click your avatar in the top navigation and choose **Settings**. It has six sections: **Account**, **General**, **Appearance**, **Authorized Apps**, **Project Tree** and **Project**.
+User settings control your Inkweld experience across all projects. Click your avatar in the top navigation and choose **Settings**. It has six sections: **Account**, **General**, **Appearance**, **Authorized Apps** (only with an Inkweld Server profile), **Project Tree** and **Project**.
 
 ## Account
 
-The **Account** tab holds your display name, email address and sign-in methods, plus the public profile controls below.
+The **Account** tab holds your display name, email address and sign-in methods, plus the public profile controls below. Click **Save** after changing your name, email address, bio or profile visibility.
 
 ### Public profile
 
-Every user has a profile page at `/<username>` showing their avatar, display name, a short **bio**, a [writing activity grid](../collaboration/activity-and-stats.md#profile-activity-grid) and a list of their projects. You decide who gets to see it.
+Every user has a profile page at `/<username>` showing their avatar, display name, a short **bio** (up to 500 characters), a [writing activity grid](../collaboration/activity-and-stats.md#profile-activity-grid) and a list of their projects. You decide who gets to see it.
 
 **Who can see your profile** has three levels:
 
@@ -25,7 +25,7 @@ Every user has a profile page at `/<username>` showing their avatar, display nam
 | **Members only**      | Only people signed in to the same Inkweld server                                                  |
 | **Private** (default) | Only you, plus server administrators for moderation. Everyone else sees "This profile is private" |
 
-Below that, **What is shown on your profile** lets you set a separate level for each section:
+Below that, unless your profile is private, **What is shown on your profile** lets you set a separate level for each section:
 
 - **Writing activity** — the day-by-day grid, streaks and yearly totals
 - **Projects** — titles and descriptions of the projects you own (private by default, since project names can give away unpublished work)
@@ -51,7 +51,7 @@ The same meter appears in the bookshelf's top bar when your server enforces a li
 
 ### Sign-in methods
 
-Under **Authentication** the Account tab lists how you can sign in — passkeys, password and GitHub, depending on what your server allows. Passkeys can be added, renamed and removed here. See [Creating Your Account](../getting-started/account-setup#managing-passkeys).
+Under **Authentication** the Account tab shows how you sign in: **Passkey** or **Password**, and **GitHub** if your account uses it. If your server allows passkeys, you can add, rename and remove them here. See [Creating Your Account](../getting-started/account-setup#managing-passkeys).
 
 ### Delete account
 
@@ -76,13 +76,17 @@ To replay a tour, open your avatar menu and choose **Take a tour** (on the books
 
 ### AI
 
-**No AI** (the default) hides every AI feature; **Allow AI** turns on the AI features your server offers and lets an AI assistant built into your browser use Inkweld through WebMCP. The choice is saved in this browser for every profile. See [No AI or Allow AI](../ai-mcp/ai-preference.md).
+**No AI** (the default) hides every AI feature; **Allow AI** turns on the AI features your server offers and lets an AI assistant built into your browser use Inkweld through WebMCP. On a server account the choice applies on every device you sign in on; with a Browser or Cloud Sync profile it is saved in this browser. See [No AI or Allow AI](../ai-mcp/ai-preference.md).
 
 ### Writing
 
 **Convert Markdown as I type** is off by default. When it is on, typing `# `, `> `, `- ` or `1. ` at the start of a line turns it into a heading, quote or list, and **bold** or _italic_ is formatted as you close it. It also turns straight quotes into curly ones. If a conversion isn't what you wanted, press **Backspace** straight away to undo it. The setting applies to documents you open after changing it.
 
 It is off by default because prose often starts a line with `#` or `-`.
+
+### Install app
+
+Installs Inkweld as an app on this device. The section appears when your browser can install it, or when it is already installed. See [Installing the App](../getting-started/install-app.md).
 
 ## Appearance
 

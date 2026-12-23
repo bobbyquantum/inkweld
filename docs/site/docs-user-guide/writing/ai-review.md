@@ -11,13 +11,18 @@ sidebar_position: 5
 
 ## When It Is Available
 
-Auto-Review is optional and is **only shown when your server administrator has turned AI on**. If you do not see the **Auto-Review** button at the right-hand end of the editor toolbar, your server does not offer it. In that case ask your administrator. For them to enable it:
+Auto-Review is optional. The **Auto-Review** button appears at the right-hand end of the editor toolbar only when both of these are true:
+
+- You have chosen **Allow AI** in **Settings → General**. The default is **No AI**, which hides every AI feature. See [No AI or Allow AI](../ai-mcp/ai-preference)
+- Your server administrator has turned AI on
+
+If you have allowed AI and still do not see the button, ask your administrator. For them to enable it:
 
 - The **AI Kill Switch** must be off
 - **AI Text Generation** must be enabled
 - A text provider must be configured with an API key on the AI Providers page
 
-Auto-Review is not available without a server, so it does not appear with a Browser profile.
+Auto-Review is not available without a server, so it does not appear with a Browser or Cloud Sync profile.
 
 :::caution[Your text is sent to an AI provider]
 When you run a review, the text of the document is sent to the AI provider your administrator has configured (for example OpenAI, OpenRouter, Anthropic or a compatible service). Do not run a review on writing you are not comfortable sharing with that provider. Ask your administrator which provider is used and how it handles data.
@@ -38,17 +43,21 @@ If the review finds nothing, the panel says **No suggestions**, with a **Run Aga
 
 ## Working Through Suggestions
 
-Suggested problems are underlined in the document and listed in the panel beside the text they refer to. Each one is marked as an **Error**, **Warning** or **Suggestion**, with a category such as grammar or spelling.
+Suggested problems are underlined in the document and listed in the panel beside the text they refer to. Each one has a category such as grammar or spelling.
 
-Click a suggestion, or click the highlighted text in the document, to open it. You will see an explanation and, usually, the original wording next to the proposed replacement.
+Click a suggestion in the panel to open it. You will see an explanation and, usually, the original wording next to the proposed replacement. You can also click the highlighted text in the document, which opens a small box with the explanation, the replacement, and **Accept** and **Reject** buttons.
 
 | Button     | What it does                                                                        |
 | ---------- | ----------------------------------------------------------------------------------- |
 | **Accept** | Replaces the text with the suggestion                                               |
 | **Reject** | Leaves your text as it is and tells Auto-Review not to suggest the same thing again |
-| **Undo**   | Appears once a suggestion is resolved, to take back an Accept or Reject             |
+| **Undo**   | Appears once a suggestion is resolved. Puts the original text and suggestion back   |
 
-Resolved suggestions stay in the panel, labelled **Accepted** or **Rejected**, so you can see what you have done.
+Suggestions you resolve in the panel stay there, labelled **Accepted** or **Rejected**, so you can see what you have done.
+
+:::note
+Use **Undo** in the panel to take back an Accept; the editor's own undo does not cover it. If you have changed that text since, the panel says it can't be undone: edit the text yourself or restore a [snapshot](./snapshots). To let rejected suggestions appear again in later reviews, use [Reset](#rejected-suggestions-are-remembered).
+:::
 
 ## Panel Buttons
 
@@ -67,3 +76,4 @@ When you reject a suggestion, Inkweld remembers it for that document and tells t
 - Treat suggestions as a second pair of eyes, not a rule book. Fiction often breaks grammar deliberately, in dialogue especially. Reject freely
 - Take a [snapshot](./snapshots) before accepting many suggestions in a row, so you can go back
 - Reviews can be slow on long documents. Review a chapter at a time
+- You can run up to 60 reviews an hour

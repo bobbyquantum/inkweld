@@ -66,11 +66,19 @@ Which fields appear depends on the provider:
 | **Model ID**                           | Stable Diffusion                       | Typed in by hand: the model identifier from your Stable Diffusion API.                                                                             |
 | **Enabled**                            | All                                    | Whether users can pick the profile. Same switch as on the profile card.                                                                            |
 | **Supports Image Input**               | All except OpenAI and OpenRouter       | Lets users attach reference images. OpenAI and OpenRouter set this automatically.                                                                  |
-| **Custom Resolutions**                 | All except OpenRouter                  | Lets users enter any width and height instead of picking a listed size.                                                                            |
+| **Custom Resolutions**                 | All except OpenRouter                  | Stored with the profile, but has no effect yet: users still pick a listed size.                                                                    |
 | **Aspect Ratio Only**                  | All except OpenRouter                  | For models that accept an aspect ratio (such as 16:9) rather than pixel dimensions; the size list then shows ratios.                               |
 | **Supported Sizes** / **Default Size** | All except OpenRouter                  | Sizes users can choose, as `1024x1024`, and the one pre-selected. OpenRouter models use fixed aspect ratios, configured automatically.             |
 | **Sort Order**                         | All                                    | Lower numbers appear first in the user's profile list.                                                                                             |
 | **Advanced: Model Config JSON**        | All                                    | Provider-specific options as a JSON object, for example `{"quality": "hd", "style": "vivid"}`.                                                     |
+
+The server enforces a profile's sizes, for the app and for direct API calls. A profile with no size list accepts only its default size, `auto`, an aspect ratio, or up to 4 megapixels (2048×2048). In the admin API, leave `supportedSizes` out when you create the profile (or set it to `null` in an update) for that: an empty array counts as a list with nothing in it, so any size a request sends is refused, and so is the profile's default. A `quality` set in **Model Config JSON** can't be changed by the person generating.
+
+Each account can send 60 generation requests an hour through the app or the image API. Requests that fail count too. How the hour is measured depends on the server, see [rate limits](../developer/api.md#rate-limiting).
+
+### Custom Image Sizes
+
+The **Custom Image Sizes** card on **Admin → AI Images** adds your own entries to the sizes people see when they generate an image with a profile that uses pixel sizes. They don't extend a profile's own list: if the profile has **Supported Sizes**, add the size there too (for example `1600x2560`), or the server refuses it. Give each one a name, and a width and height from 256 to 4096 pixels, click **Add Custom Size**, then **Save Custom Sizes**.
 
 ### Provider Setup
 
@@ -86,7 +94,7 @@ On **Admin → AI Providers**, expand a provider card and add your API key to en
 
 ## Environment Variables
 
-Providers can be configured via environment variables. A key or setting saved in the admin panel takes precedence.
+Providers can be configured via environment variables, except on Cloudflare Workers, which don't read them. A key or setting saved in the admin panel takes precedence.
 
 ```bash
 AI_IMAGE_ENABLED=true
@@ -115,6 +123,8 @@ WORKERSAI_ACCOUNT_ID=your-cloudflare-account-id
 WORKERSAI_API_TOKEN=your-workers-ai-api-token
 ```
 
+A provider is on as soon as its key (or endpoint) is set, so the `AI_IMAGE_*_ENABLED` variables are mainly for turning one off. `AI_IMAGE_ENABLED` is on by default only when `OPENAI_API_KEY` is set.
+
 These keys are shared with the AI text features (linting, Auto-Review, prompt optimization), which read `OPENAI_API_KEY`, `OPENROUTER_API_KEY` and `ANTHROPIC_API_KEY` from the same place. The environment does not create image profiles; add those in the admin panel.
 
 :::note
@@ -123,11 +133,11 @@ Image generation is also gated by the [AI Kill Switch](./ai-kill-switch), which 
 
 ## Image audits
 
-**Admin → Image Audits** (hidden while the AI kill switch is on) lists every image generation that completed or was moderated, newest first. Each record keeps:
+**Admin → Image Audits** (hidden while the AI kill switch is on) lists every image generation that completed or was moderated, newest first, including images an MCP client generates with `apply_image`. Each record keeps:
 
 - the date and the user who made the request,
 - the profile used and the prompt text,
-- the credits charged (the profile's credit cost),
+- the credits charged (the profile's credit cost, times the number of images returned, and at least one),
 - the status: **success**, or **moderated** when the provider returned a text refusal instead of an image,
 - links to the generated image where one was stored, plus the reference images and any moderation message in the underlying record.
 

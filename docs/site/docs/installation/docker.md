@@ -51,7 +51,7 @@ Select **Docker** and the wizard will:
 - ✅ Write a `.env` file in the current directory
 - ✅ Build the image from the cloned source as `inkweld:local` (it does not pull the published image)
 - ✅ Create the `inkweld_data` volume
-- ✅ Start a container named `inkweld-backend`
+- ✅ Start a container named `inkweld-backend` (use that name in the `docker` commands below)
 - ✅ Display access instructions
 
 :::note
@@ -65,7 +65,7 @@ To run the published image instead, follow the manual steps below.
 The repository includes `deploy.sh` (Linux and macOS) and `deploy.ps1` (Windows PowerShell). Both pull the published image from GitHub Container Registry, so they need no build tools.
 
 ```bash
-export GITHUB_REPOSITORY_OWNER=your-github-username
+export GITHUB_REPOSITORY_OWNER=bobbyquantum   # or your fork's owner
 export SESSION_SECRET="$(openssl rand -hex 32)"
 export WEBAUTHN_RP_ID=your-domain.com
 export ALLOWED_ORIGINS=https://your-domain.com
@@ -73,7 +73,7 @@ export ALLOWED_ORIGINS=https://your-domain.com
 ./deploy.sh
 
 # Or pin a version and port
-IMAGE_TAG=v1.0.0 PORT=8080 ./deploy.sh
+IMAGE_TAG=1.0.0-beta.11 PORT=8080 ./deploy.sh
 ```
 
 On Windows PowerShell:
@@ -83,10 +83,10 @@ $env:SESSION_SECRET = "<output of openssl rand -hex 32>"
 $env:WEBAUTHN_RP_ID = "your-domain.com"
 $env:ALLOWED_ORIGINS = "https://your-domain.com"
 
-.\deploy.ps1 -GitHubRepositoryOwner your-github-username -ImageTag v1.0.0 -Port 8080
+.\deploy.ps1 -GitHubRepositoryOwner bobbyquantum -ImageTag 1.0.0-beta.11 -Port 8080
 ```
 
-`GITHUB_REPOSITORY_OWNER` is required. `IMAGE_TAG` defaults to `latest`; pin a specific tag in production so you control when upgrades happen. Set `WEBAUTHN_RP_ID` before anyone registers a passkey, because it cannot be changed afterwards.
+`GITHUB_REPOSITORY_OWNER` is required and names the account whose image is pulled. `IMAGE_TAG` defaults to `latest`; image tags have no leading `v` (the release `v1.0.0-beta.11` is the image `1.0.0-beta.11`). Pin a specific tag in production so you control when upgrades happen. Set `WEBAUTHN_RP_ID` before anyone registers a passkey, because it cannot be changed afterwards.
 
 ## Manual Setup
 
@@ -116,14 +116,14 @@ USER_APPROVAL_REQUIRED=true
 GITHUB_ENABLED=false
 ```
 
-Generate a secret with `openssl rand -hex 32`. When you change the host port, change the left-hand side of `-p` (for example `-p 9000:8333`); the container always listens on 8333 inside.
+Generate a secret with `openssl rand -hex 32`. When you change the host port, change the left-hand side of `-p` (for example `-p 9000:8333`) and leave `PORT` out of the `.env` file: the image's health check expects the server on 8333 inside the container.
 
 :::warning[Keep SESSION_SECRET Safe]
 The `SESSION_SECRET` signs session tokens and encrypts secrets stored in the database, such as API keys saved in Admin → Settings. If you change it, everyone is signed out and those stored secrets become unreadable. Use a strong, random value and keep it secure.
+:::
 
 :::tip[Pin an image tag in production]
-`:latest` only moves when a release is published and `:dev` follows `main`. For production, pin a specific release tag so an upgrade happens only when you choose.
-:::
+`:latest` only moves when a release is published (during the 1.0 beta it follows the betas, like `:beta`) and `:dev` follows `main`. For production, pin a specific release tag so an upgrade happens only when you choose.
 :::
 
 ### Step 2: Run the Container
@@ -357,7 +357,6 @@ Common issues:
 - **Port already in use**: Change the port mapping (e.g., `-p 9000:8333`)
 - **`could not be written`** (from the image's start-up script): `/data` is not writable, so no key could be generated. Mount a writable volume at `/data`, or set `SESSION_SECRET`.
 - **`must be at least 32 characters`**, **`is set to the built-in development key`** or **`is set to a sample value from the Inkweld documentation`**: Add `-e SESSION_SECRET=<output of openssl rand -hex 32>` and keep the value. If you also set `DATABASE_KEY`, it is the one used, so the same applies to it. If the server ran without a secret of its own before, setting one signs everyone out once; settings stored encrypted move to the new key automatically
-- **`WEBAUTHN_RP_ID must be set in production`**: Add `-e WEBAUTHN_RP_ID=<your hostname>` (or `localhost` for a local trial)
 - **Passkey sign-in fails with `ALLOWED_ORIGINS contains "*"`**: List the URLs users open Inkweld from in `ALLOWED_ORIGINS` instead of `*`
 
 ### WebSocket connection fails
@@ -366,16 +365,10 @@ Ensure your reverse proxy is configured to handle WebSocket upgrades (see exampl
 
 ### Permission denied on data volume
 
-If running on Linux with specific user requirements:
+The server runs as the unprivileged user `inkweld` (uid 1000) inside the container. A named volume such as `inkweld_data` gets the right owner by itself. If you mount a directory from the host instead, make it writable for that uid:
 
 ```bash
-docker run -d \
-  --name inkweld \
-  -p 8333:8333 \
-  -v inkweld_data:/data \
-  --user $(id -u):$(id -g) \
-  --env-file .env \
-  ghcr.io/bobbyquantum/inkweld:latest
+sudo chown -R 1000:1000 /path/to/inkweld-data
 ```
 
 ---

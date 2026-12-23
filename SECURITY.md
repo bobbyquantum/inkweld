@@ -16,7 +16,7 @@ Helpful things to include:
   collaborator invite? a crafted project archive?)
 - Steps or a proof of concept
 - Affected version, or commit, and how Inkweld was deployed (Docker, native
-  binary, Cloudflare Workers, desktop app)
+  binary, Cloudflare Workers, Home Assistant app)
 
 Inkweld is maintained by a small team. We aim to acknowledge a report within
 7 days and to agree a disclosure date with you once a fix is ready. We will
@@ -34,8 +34,8 @@ upgrade (see the [installation docs](docs/site/docs/installation/)).
 ## Scope
 
 In scope: the web app, the backend API and WebSocket sync, the MCP server and
-its OAuth flow, the Docker image, the native binaries and the desktop
-wrapper in this repository.
+its OAuth flow, the Docker image and the native binary built from this
+repository.
 
 These are intended behaviour, not vulnerabilities:
 

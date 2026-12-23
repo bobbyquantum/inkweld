@@ -7,7 +7,7 @@ description: Choose whether Inkweld shows any AI features, and let an AI assista
 
 # No AI or Allow AI
 
-AI in Inkweld is off until you turn it on. Every browser you use Inkweld in has its own **No AI / Allow AI** choice, and it starts on **No AI**.
+AI in Inkweld is off until you turn it on. The **No AI / Allow AI** choice is yours alone, and it starts on **No AI**.
 
 ## Where to choose
 
@@ -16,11 +16,14 @@ AI in Inkweld is off until you turn it on. Every browser you use Inkweld in has 
 
 The **?** next to the choice explains what Allow AI turns on and tells you whether your browser offers WebMCP.
 
-The choice is saved in this browser and applies to every profile in it (Browser, Cloud Sync and Inkweld Server). It is not saved to your account, so a different browser or device starts on No AI again.
+Where the choice is kept depends on your profile:
+
+- **Inkweld Server**: on your account, so it applies on every device you sign in on. If you change it while offline, it is saved to your account when you reconnect.
+- **Browser and Cloud Sync**: in this browser, for all the profiles in it, so a different browser or device starts on No AI again. The next server account that signs in here takes over a choice you made this way.
 
 ## What each option does
 
-**No AI** (the default) hides every AI feature, even on a server where the administrator has turned AI on. Inkweld sends nothing to an AI provider and offers nothing to a browser assistant.
+**No AI** (the default) hides every AI feature, even on a server where the administrator has turned AI on. Inkweld sends nothing to an AI provider for you and offers nothing to a browser assistant. It does not disconnect AI apps you have already authorized over MCP: remove those in **Settings → Authorized Apps**.
 
 **Allow AI** turns on the AI features available to you:
 
@@ -31,7 +34,7 @@ Allow AI never overrides the administrator: when a server has AI turned off for 
 
 ## WebMCP: AI assistants in your browser
 
-[WebMCP](https://webmachinelearning.github.io/webmcp/) is a new browser feature that lets a web page offer tools to an AI assistant built into the browser, or added by an extension. With **Allow AI** on, Inkweld offers tools for what you can do in the app yourself: open and create projects, read and edit documents, fill in worldbuilding, add relationships and tags, take and restore snapshots, and publish.
+[WebMCP](https://webmachinelearning.github.io/webmcp/) is a new browser feature that lets a web page offer tools to an AI assistant built into the browser, or added by an extension. With **Allow AI** on, Inkweld offers tools for what you can do in the app yourself: open and create projects, read and edit documents, fill in worldbuilding, add relationships and tags, draw on canvases, search, take and restore snapshots, and publish.
 
 - The assistant works in the open Inkweld tab, with your own access. It can change only projects you can edit.
 - It works with every kind of profile, including Browser and Cloud Sync, because nothing goes through an Inkweld server.

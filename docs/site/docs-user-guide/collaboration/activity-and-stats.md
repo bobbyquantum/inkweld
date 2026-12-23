@@ -12,9 +12,9 @@ import ThemedImage from '@site/src/components/ThemedImage';
 Inkweld keeps a running log of meaningful actions inside each project, and aggregates your daily word counts so you can see how your writing has progressed over time.
 
 :::info[Online-only feature]
-Activity and writing statistics are recorded server-side and require a hosted Inkweld instance. They are **not available with a Browser profile** — the profile-page widget and activity grid and the project Activity tab are hidden when no server is configured.
+Activity and writing statistics are recorded server-side and require a hosted Inkweld instance. They are **not available with a Browser or Cloud Sync profile**: the profile-page widget and activity grid and the project Activity tab are hidden when there is no server.
 
-The writing-statistics widget and the project Activity tab are only shown to signed-in users. The profile activity grid follows the owner's [profile visibility](../settings/user-settings.md#public-profile): when set to public it is visible to anyone, including visitors who are not signed in.
+The writing-statistics widget is only shown to you. The project Activity tab is for people with access to the project, unless the owner has turned on a [public link](./sharing#public-project-link) with **Show activity**. The profile activity grid follows two settings of its owner: [profile visibility](../settings/user-settings.md#public-profile) and the separate level for writing activity below it. Only when both are public can anyone see it, including visitors who are not signed in.
 :::
 
 ## Writing Statistics Widget
@@ -24,6 +24,7 @@ A summary card appears on your own profile page (visit `/<your-username>`, e.g. 
 - **Words** — net positive words written across every project you contribute to
 - **Active days** — the number of distinct days that recorded any writing
 - **Projects** — how many projects you actively contributed to in the window
+- **Best day** — your highest daily word count
 - **Recent activity** — the most recent events from any of your projects, each linking to the relevant project
 
 <ThemedImage src="/img/generated/writing-stats-widget" alt="Writing-stats widget" />
@@ -64,27 +65,29 @@ The summary reloads together with the feed when you press the refresh button, an
 
 The feed records:
 
-| Event                     | Description                                                   |
-| ------------------------- | ------------------------------------------------------------- |
-| Document edit             | Any net-positive edit to a document                           |
-| Snapshot created          | A versioned snapshot was saved                                |
-| Comment thread            | A new [comment](./comments) thread was opened                 |
-| Comment reply             | A reply was added to an existing thread                       |
-| File published            | A document was exported / published                           |
-| Element created           | A new worldbuilding element was added                         |
-| Element renamed           | An existing element was renamed                               |
-| Element deleted           | An element was removed                                        |
-| Items reorganized         | "reorganized items": elements were moved, reordered or sorted |
-| Tags updated              | "updated tags on" an element                                  |
-| Worldbuilding updated     | "updated worldbuilding on" an element                         |
-| Relationship created      | "created a relationship involving" an element                 |
-| Relationship deleted      | "deleted a relationship involving" an element                 |
-| Collaborator invited      | An invitation was sent                                        |
-| Collaborator joined       | An invitation was accepted                                    |
-| Collaborator role changed | A collaborator's permissions changed                          |
-| Collaborator removed      | A collaborator was removed from the project                   |
+| Event                     | Description                                                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Document edit             | An edit to a document. Edits by the same person to the same document within a few minutes are combined into one entry |
+| Snapshot created          | A snapshot was saved                                                                                                  |
+| Comment thread            | A new [comment](./comments) thread was opened                                                                         |
+| Comment reply             | A reply was added to an existing thread                                                                               |
+| File published            | A document was exported / published                                                                                   |
+| Element created           | An item was added to the project: a document, folder, worldbuilding element or canvas, for example                    |
+| Element renamed           | An item was renamed                                                                                                   |
+| Element moved to Trash    | An item was moved to the project's [Trash](../organizing/documents#the-trash)                                         |
+| Element restored          | An item was put back from the Trash                                                                                   |
+| Element deleted           | A connected AI tool deleted an item, which skips the Trash                                                            |
+| Items reorganized         | "reorganized items": elements were moved, reordered or sorted                                                         |
+| Tags updated              | "updated tags on" an element                                                                                          |
+| Worldbuilding updated     | "updated worldbuilding on" an element                                                                                 |
+| Relationship created      | "created a relationship involving" an element                                                                         |
+| Relationship deleted      | "deleted a relationship involving" an element                                                                         |
+| Collaborator invited      | An invitation was sent                                                                                                |
+| Collaborator joined       | An invitation was accepted                                                                                            |
+| Collaborator role changed | A collaborator's permissions changed                                                                                  |
+| Collaborator removed      | A collaborator was removed from the project                                                                           |
 
-The last five events (items reorganized, tags updated, worldbuilding updated, relationship created and relationship deleted) are currently recorded when changes are made through a connected AI tool over [MCP](../ai-mcp/mcp-clients). Edits you make by hand in the app do not add them to the feed.
+Five of these (items reorganized, tags updated, worldbuilding updated, relationship created and relationship deleted) are recorded only when the change is made through a connected AI tool over [MCP](../ai-mcp/mcp-clients). Edits you make by hand in the app do not add them to the feed.
 
 Each entry shows the actor, the affected entity, and a human-readable timestamp (with the exact time in a tooltip). Older entries can be loaded on demand via the **Load more** button at the bottom of the feed.
 
@@ -98,7 +101,7 @@ If the activity API is briefly unreachable an inline error message and a **Retry
 
 ## Privacy
 
-- Activity events are scoped to the project. Only people who can already access the project (the owner and approved collaborators) can see its activity feed.
+- Activity events are scoped to the project. Only people who can already access the project (the owner and collaborators who have joined) can see its activity feed, unless the owner turns on **Show activity** for the project's [public link](./sharing#public-project-link).
 - The cross-project profile widget only ever shows your own projects and projects you collaborate on.
 - Events include your displayed username at the time of the action; renaming your account does not rewrite history.
 - There is currently no way to delete individual activity events. Deleting a project removes its activity log entirely.

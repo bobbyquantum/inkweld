@@ -7,7 +7,7 @@ sidebar_position: 4
 
 # Snapshots & Version History
 
-Snapshots let you save point-in-time copies of your documents and worldbuilding elements. If you make changes you want to undo, or just want a safety net before a big rewrite, snapshots have you covered.
+Snapshots let you save point-in-time copies of your documents and worldbuilding elements. Canvases, timelines and relationship charts do not have snapshots. If you make changes you want to undo, or just want a safety net before a big rewrite, snapshots have you covered.
 
 ## What Is a Snapshot?
 
@@ -44,7 +44,7 @@ Good times to create a snapshot:
 2. Find the snapshot you want to restore
 3. Click the **three-dot menu** (⋮) on the snapshot
 4. Select **Restore**
-5. Confirm the restore in the dialog
+5. Click **Restore Snapshot** to confirm
 
 :::caution
 Restoring a snapshot replaces the current content of your document. Consider creating a new snapshot of the current state before restoring an older one, so you don't lose your latest work.
@@ -60,7 +60,7 @@ Restoring a snapshot replaces the current content of your document. Consider cre
 Deleted snapshots cannot be recovered.
 
 :::note
-The three-dot menu also has a **Preview HTML** item. It is not available yet: choosing it only shows a "Preview feature coming soon" message. To see an older version, restore it (after taking a snapshot of your current text, as above).
+There is no preview of a snapshot. To see an older version, restore it (after taking a snapshot of your current text, as above).
 :::
 
 ## Auto-Snapshots
@@ -77,7 +77,7 @@ Auto-snapshots are triggered in two situations:
 Additional details:
 
 - Auto-snapshots are named **"Auto-save — name — date"** so you can tell them apart from manual snapshots
-- A maximum of **10 auto-snapshots** are kept per document — older ones are pruned automatically
+- Your browser keeps the latest **10 auto-snapshots** per document and removes older ones. With a server, the older ones that were already uploaded stay on the server and in the list until you delete them
 - To prevent excessive snapshots, each document is auto-snapshotted at most **once every 5 minutes**
 
 ### Enabling or Disabling Auto-Snapshots
@@ -94,7 +94,7 @@ Auto-snapshots are **enabled by default**. To toggle them:
 | ---------- | ------------------------- | ------------------------------------------ |
 | Created by | You, on demand            | Automatically on tab close or project exit |
 | Naming     | Custom name & description | Auto-generated name with timestamp         |
-| Pruning    | Never auto-deleted        | Oldest pruned beyond 10 per document       |
+| Pruning    | Never auto-deleted        | Your browser keeps the latest 10           |
 | Best for   | Intentional milestones    | Safety net against accidental loss         |
 
 Both types are stored the same way and can be restored identically.

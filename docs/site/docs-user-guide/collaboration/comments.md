@@ -24,16 +24,17 @@ Clicking a highlight opens a popover showing the thread: who started it, when, a
 - **Reply** — type in the reply box and press the send button.
 - **Resolve** — mark the discussion as finished. The highlight fades but stays in place, so the context is not lost.
 - **Unresolve** — reopen a resolved thread.
-- **Delete** — remove the thread and its highlight.
+- **Delete a message** — press the bin icon on a message, then press it again to confirm. Deleting the only message removes the whole thread.
+- **Delete thread** — remove the thread and its highlight.
 - **Close** — dismiss the popover. The comment is not changed.
 
 ## The Comments Panel
 
 Click the **Comments** button in the editor toolbar to open a panel beside the document. It lists every thread in the document, lined up with the passage it belongs to, and scrolls with the text.
 
-- Click a thread to expand it and read the replies.
+- Click a thread to expand it, read the replies and add your own.
 - Resolved threads are marked with a tick.
-- An expanded thread has **Resolve** (or **Unresolve**) and **Delete thread** buttons.
+- An expanded thread has **Resolve** (or **Unresolve**) and **Delete thread** buttons, and you can delete single messages as in the popover.
 - Hovering over a thread highlights its passage in the document.
 
 ## Who Can Do What
@@ -44,11 +45,18 @@ On a server project:
 | ------------------- | ----------------------------------------------- |
 | Read comments       | Anyone with access to the project               |
 | Add, reply, resolve | The owner and collaborators with write access   |
+| Delete a message    | The person who wrote it, or the project owner   |
 | Delete a thread     | The person who started it, or the project owner |
+
+If the project has a [public link](./sharing#public-project-link), its readers see comments only when the owner has turned on **Show comments**, and can never add any. While it is off, readers don't receive who wrote a comment or what it says. One exception: comments made in a Browser profile keep their text in the document itself, so if you moved the project to a server later, delete the sensitive ones before you share it.
+
+The [activity feed](./activity-and-stats#project-activity-tab) keeps a short preview of a comment even after you delete it, and shows it to readers when both **Show comments** and **Show activity** are on.
+
+A connected AI tool can also read, reply to and resolve comments. See [MCP clients](../ai-mcp/mcp-clients).
 
 Comments are stored on the server and appear for every collaborator. New threads and replies show up in the project's [activity feed](./activity-and-stats#project-activity-tab).
 
-In **Browser** and **Cloud Sync** modes, which have no Inkweld server, comments are stored inside the document itself, and a resolved comment cannot be reopened.
+In **Browser** and **Cloud Sync** modes, which have no Inkweld server, comments are stored inside the document itself.
 
 Comments are never included in published output (EPUB, PDF, HTML or Markdown).
 
@@ -58,4 +66,4 @@ Deleting your account also deletes every comment you wrote, including comments o
 
 ## Comments and Editing
 
-The highlight is tied to the text, not to a position: it moves as you write above it and stretches or shrinks as you edit inside it. If you delete the whole passage, the comment disappears with it. Undo (`Ctrl/Cmd + Z`) brings the passage and its comment back.
+The highlight is tied to the text, not to a position: it moves as you write above it and stretches or shrinks as you edit inside it. If you delete the whole passage, the highlight goes with it, but the conversation stays in the comment panel, marked **The commented text was removed**. Undo (`Ctrl/Cmd + Z`) brings the passage and its highlight back.

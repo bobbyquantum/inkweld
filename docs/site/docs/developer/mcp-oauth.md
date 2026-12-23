@@ -81,6 +81,8 @@ statelessly.
 
 #### Write Operations
 
+`update_worldbuilding`, `create_relationship` and `delete_relationship` need `write:worldbuilding`; the other tools in this table need `write:elements`.
+
 | Tool                      | Description                                                         |
 | ------------------------- | ------------------------------------------------------------------- |
 | `create_element`          | Create new story elements                                           |
@@ -222,11 +224,11 @@ A template is installed under its own id, as in the app, so timelines can refer 
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `apply_image` | Unified image tool: generate (AI), upload (base64), or reference existing media — and optionally assign to project cover or element image |
 
-Call `list_image_profiles` first and pass `profileId` when using `source: "generate"`.
+`apply_image` needs `write:worldbuilding`, whichever target it assigns the image to. Call `list_image_profiles` first and pass `profileId` when using `source: "generate"`. Images generated this way are recorded under **Admin → Image Audits**.
 
 #### Discovering Projects
 
-Every other tool takes a `project` argument in `username/slug` form, so start with project discovery. Some MCP clients (for example Claude's connector) only surface tools, not resources, which is why discovery and schema access are available as tools too.
+Every tool except `list_projects` and `list_image_profiles` takes a `project` argument in `username/slug` form, so start with project discovery. Some MCP clients (for example Claude's connector) only surface tools, not resources, which is why discovery and schema access are available as tools too.
 
 | Tool                  | Arguments            | Required permission | Returns                                                                                                                                             |
 | --------------------- | -------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -294,8 +296,8 @@ Call `list_projects` first, then use tools like `search_elements`, `create_eleme
 ### Supported Standards
 
 - **OAuth 2.1** with mandatory PKCE (S256)
-- **Dynamic Client Registration** (RFC 7591) — no pre-registration needed. Redirect URIs must be `https:`, `http:` on a loopback host (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) or a native-app scheme such as `claude://`, with no fragment (`utils/oauth-redirect-uri.ts`). Script and content schemes (`javascript:`, `data:`, `file:`, …) are refused at registration and again at `/oauth/authorize`, and the consent page refuses to navigate to one (`isSafeNavigationUrl`). The client's `client_uri`, `logo_uri`, `policy_uri` and `tos_uri` must be `http(s)`
-- **Token Rotation** — refresh tokens are rotated on each use with a grace period
+- **Dynamic Client Registration** (RFC 7591) — no pre-registration needed. Redirect URIs must be `https:`, `http:` on a loopback host (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) or a native-app scheme such as `claude://`, with no fragment (`utils/oauth-redirect-uri.ts`). Script and content schemes (`javascript:`, `data:`, `file:`, …) are refused at registration and again at `/oauth/authorize`, and the consent page refuses to navigate to one (`isSafeNavigationUrl`). The client's `client_uri`, `logo_uri`, `policy_uri` and `tos_uri` must be `http(s)`. An IP address can register 10 clients an hour, and a server keeps at most 500 (`MCP_MAX_DYNAMIC_CLIENTS`): at the cap it removes clients more than a day old that were never used, and answers `503` if none can go
+- **Token Rotation** — each refresh returns a new refresh token, valid for another 30 days. The one before it still works for 1 minute, for a client that retries; using it after that revokes the session
 - **JWT Access Tokens** — HS256 signed, contain session and user info
 
 ### Scopes
@@ -320,7 +322,7 @@ During the consent flow, users select which projects to share and choose an acce
 | ---------- | --------------------------------------------------------------------------------- |
 | **Viewer** | `read:project`, `read:elements`, `read:worldbuilding`, `read:schemas`             |
 | **Editor** | All viewer permissions + `write:elements`, `write:worldbuilding`, `write:schemas` |
-| **Admin**  | All permissions                                                                   |
+| **Admin**  | Same as Editor                                                                    |
 
 Users may instead choose **"Access all my projects"** plus a **default access level**. In that mode the session (`mcp_oauth_sessions.access_all_projects` / `default_role`) expands to every project the user owns (current and future) at the default role, instead of an explicit `project_collaborators` row per project. Explicit per-project grants are still honoured as overrides where present. This choice is carried from the consent page through the authorization code (`mcp_oauth_codes`) to the session.
 
@@ -355,13 +357,13 @@ Every MCP request, token refresh and authorization code exchange also checks the
 
 ### Required Environment Variables
 
-| Variable          | Purpose                                                                                                                                                                                                                                                                           |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_KEY`    | JWT signing secret (min 32 chars). Falls back to `SESSION_SECRET` when unset (and, for signing, when shorter than 32 characters), so most deployments only set `SESSION_SECRET`. Resolved by `signingSecret()` in `config/signing-secret.ts`                                      |
-| `BASE_URL`        | Public server URL, used as the OAuth issuer and in discovery metadata. Optional: the discovery endpoints fall back to the request's own origin, but set it explicitly behind a reverse proxy or on Cloudflare Workers, where the origin the server sees may not be the public one |
-| `ALLOWED_ORIGINS` | Comma-separated frontend URLs (the first is used for the consent page redirect)                                                                                                                                                                                                   |
+| Variable          | Purpose                                                                                                                                                                                                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_KEY`    | JWT signing secret (min 32 chars). Falls back to `SESSION_SECRET` when unset (and, for signing, when shorter than 32 characters), so most deployments only set `SESSION_SECRET`. Resolved by `signingSecret()` in `config/signing-secret.ts`                                          |
+| `BASE_URL`        | Public server URL, used as the OAuth issuer and in discovery metadata. Set it on any public server. Without it the discovery endpoints use the request's own origin, but the token issuer and the metadata URL in the `WWW-Authenticate` header fall back to `https://localhost:8333` |
+| `ALLOWED_ORIGINS` | Comma-separated frontend URLs (the first is used for the consent page redirect)                                                                                                                                                                                                       |
 
-See the [Configuration reference](../configuration.md) for details. `MCP_ENABLED` turns MCP off entirely.
+See the [Configuration reference](../configuration.md) for details. `MCP_ENABLED=false`, or **Admin → Settings → MCP Access**, turns MCP off entirely. It is also off while the [AI kill switch](../admin-guide/ai-kill-switch.md) is on, which is the default: the endpoint then answers `403`.
 
 ### Token Lifetimes
 

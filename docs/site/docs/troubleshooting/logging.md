@@ -26,6 +26,8 @@ LOG_LEVEL=debug   # Verbose, e.g. when reproducing a problem
 LOG_LEVEL=info    # Production default
 ```
 
+A deployed Cloudflare Worker ignores `LOG_LEVEL` and logs at `info`, unless `NODE_ENV` was `development` or `test` in the shell that ran `wrangler deploy`, because Wrangler builds that value in. `wrangler dev` logs at `debug`, unless the shell sets `NODE_ENV` to something else, such as `production`.
+
 ## Log Output Formats
 
 The format depends on `NODE_ENV`, not on `LOG_LEVEL`.
@@ -42,7 +44,7 @@ Human-readable, colored output, used **only** when `NODE_ENV` is `development` o
 
 ### Production Mode
 
-Used for any other `NODE_ENV` (including unset, and Cloudflare Workers unless you set `NODE_ENV` to `development`). Each line is structured JSON for log aggregators, at `info` unless `LOG_LEVEL` says otherwise:
+Used for any other `NODE_ENV` (including unset), and by a normally deployed Cloudflare Worker. Each line is structured JSON for log aggregators, at `info` unless `LOG_LEVEL` says otherwise:
 
 ```json
 {
@@ -111,8 +113,9 @@ wrangler tail --env production --status error
 Logs are written to stdout/stderr. Redirect as needed:
 
 ```bash
-# Log to file
-bun run dev > inkweld.log 2>&1
+# Log to file (from backend/, after `bun run build`). This runs in production
+# mode, so set SESSION_SECRET and WEBAUTHN_RP_ID first or the server won't start
+bun run start > inkweld.log 2>&1
 
 # Use a process manager like PM2
 pm2 start "bun run start" --name inkweld
