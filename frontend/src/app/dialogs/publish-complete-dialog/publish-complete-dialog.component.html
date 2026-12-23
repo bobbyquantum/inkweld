@@ -1,7 +1,7 @@
 <h2 mat-dialog-title data-testid="publish-complete-dialog-title">
   @if (existing) {
     {{ 'publish.complete.existingTitle' | transloco }}
-  } @else if (deviceOnly() && isOwner() && !quotaRefused()) {
+  } @else if (deviceOnly() && isOwner()) {
     <mat-icon class="warning-icon">warning</mat-icon>
     {{ 'publish.complete.savedLocallyTitle' | transloco }}
   } @else {
