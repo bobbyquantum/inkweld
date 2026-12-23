@@ -16,6 +16,7 @@ describe('TagEditDialogComponent', () => {
 
   const mockDialogData: TagEditDialogData = {
     isNew: true,
+    otherNames: ['Protagonist'],
   };
 
   beforeEach(async () => {
@@ -145,5 +146,17 @@ describe('TagEditDialogComponent', () => {
         })
       );
     });
+  });
+
+  it('refuses a name another tag has', async () => {
+    component.name.set(' protagonist');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="tag-name-taken"]')
+    ).toBeTruthy();
+    component.onSave();
+    expect(dialogRef.close).not.toHaveBeenCalled();
   });
 });

@@ -144,6 +144,14 @@ export class RelationshipFieldService {
     return removed;
   }
 
+  /** How many links in the project a field holds; 0 for any other field. */
+  countLinks(field: FieldSchema): number {
+    if (!this.isRelationshipField(field) || !field.relationshipTypeId) return 0;
+    return this.relationshipService
+      .getAllRelationships()
+      .filter(r => r.relationshipTypeId === field.relationshipTypeId).length;
+  }
+
   /**
    * Removes every auto-managed relationship type owned by a schema, along
    * with all of their relationship instances. Used when a template is

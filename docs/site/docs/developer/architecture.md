@@ -888,7 +888,7 @@ preview of the schema (`previewSchema` + `editMode` inputs) and the owning
 own schema state, autosaving via the `schemaChange` output.
 
 The editor has two responsive layouts — a sidenav with sections on wide screens
-and a stacked accordion on narrow ones. In edit mode **Schema Details** is the
+and a stacked accordion on narrow ones. In edit mode **Template Details** is the
 top tab/section (name, icon, description), followed by the schema's tabs and the
 fixed Identity, Relationships, Media and Styling sections. Within the preview
 you can:
@@ -898,7 +898,7 @@ you can:
 - rename a tab and pick its icon from a curated Material-icon picker that covers
   every built-in element-type icon (so existing schemas' icons are always
   available),
-- edit the schema name/icon/description under Schema Details,
+- edit the schema name/icon/description under Template Details,
 - set the default appearance/image that new elements of this type get under
   Styling.
 

@@ -18,6 +18,7 @@
 
 .preview-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   padding: 12px;
@@ -30,8 +31,8 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  flex-shrink: 0;
   min-width: 120px;
+  max-width: min(180px, 100%);
 }
 
 .preview-chip {
@@ -41,6 +42,14 @@
   padding: 6px 12px;
   border-radius: 16px;
   font-weight: 500;
+  max-width: 100%;
+  box-sizing: border-box;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   white-space: nowrap;
 }
 
@@ -48,6 +57,7 @@
   font-size: 18px;
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
 }
 
 .preview-inverse {
@@ -60,9 +70,9 @@
 
 .color-grid {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  grid-template-columns: repeat(auto-fill, 24px);
   gap: 4px;
-  flex: 1;
+  flex: 0 1 220px; // eight colours a row
 }
 
 .color-button {
@@ -92,6 +102,11 @@
     }
   }
 
+  &:focus-visible {
+    outline: 2px dashed var(--sys-primary);
+    outline-offset: 2px;
+  }
+
   &.selected {
     border-color: var(--sys-on-surface);
     box-shadow: 0 0 0 2px var(--sys-surface);
@@ -114,6 +129,10 @@
 
   mat-form-field {
     width: 100%;
+  }
+
+  @media (max-width: 599px) {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -144,7 +163,7 @@
 
 .icon-grid {
   display: grid;
-  grid-template-columns: repeat(10, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
   gap: 4px;
 }
 
@@ -217,4 +236,11 @@
 
 .max-count-field {
   width: 220px;
+  max-width: 100%;
+}
+
+.type-missing {
+  margin: 0 0 12px;
+  color: var(--sys-error);
+  font-size: 0.875rem;
 }

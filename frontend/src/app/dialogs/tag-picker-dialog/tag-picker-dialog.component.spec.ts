@@ -426,6 +426,7 @@ describe('TagPickerDialogComponent', () => {
       setup();
       const item = component.availableItems().find(i => i.name === 'Chapter 1');
       expect(item?.typeLabel).toBe('document');
+      expect(item?.icon).toBe('description');
     });
   });
 });

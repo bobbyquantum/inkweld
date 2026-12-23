@@ -106,7 +106,7 @@ In the **Create New** dialog, if the type has no name generator, the menu lists 
 
 Generators are most useful attached to the worldbuilding templates that need them.
 
-**For element names** — open the template in the **Templates** settings section, and under **Schema Details** pick a **Name generator**. A dice button then appears beside the name field whenever you create an element of that type, and it skips names already used in the project.
+**For element names** — open the template in the **Templates** settings section, and under **Template Details** pick a **Name generator**. A dice button then appears beside the name field whenever you create an element of that type, and it skips names already used in the project.
 
 **For a field** — edit any text or multi-line text field in the template and choose a **Generator**. That field gets its own dice button in the element editor.
 

@@ -28,6 +28,8 @@ import { TranslocoModule } from '@jsverse/transloco';
 import { type RelationshipTypeDefinition } from '@models/element-ref.model';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship';
+import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
+import { elementIcon } from '@utils/element-icon';
 
 import { type Element, ElementType } from '../../../api-client';
 
@@ -96,6 +98,7 @@ export class AddRelationshipDialogComponent implements OnInit {
   private readonly data = inject<AddRelationshipDialogData>(MAT_DIALOG_DATA);
   private readonly projectState = inject(ProjectStateService);
   private readonly relationshipService = inject(RelationshipService);
+  private readonly worldbuildingService = inject(WorldbuildingService);
 
   readonly model = signal<AddRelationshipFormValue>({
     elementSearch: '',
@@ -208,16 +211,10 @@ export class AddRelationshipDialogComponent implements OnInit {
    * Get icon for an element
    */
   getElementIcon(element: Element): string {
-    switch (element.type) {
-      case ElementType.Folder:
-        return 'folder';
-      case ElementType.Item:
-        return 'description';
-      case ElementType.Worldbuilding:
-        return 'auto_awesome';
-      default:
-        return 'link';
-    }
+    const schema = element.schemaId
+      ? this.worldbuildingService.getSchema(element.schemaId)
+      : null;
+    return elementIcon(element, schema?.icon);
   }
 
   /**

@@ -198,4 +198,16 @@ describe('SceneDetailsDialogComponent', () => {
     component.onCancel();
     expect(dialogRef.close).toHaveBeenCalledWith();
   });
+
+  it('says why a word target cannot be saved', async () => {
+    await setup();
+    const message = () =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="scene-details-word-target-invalid"]'
+      );
+    expect(message()).toBeNull();
+    component.wordTarget.set('-5');
+    await fixture.whenStable();
+    expect(message()?.textContent).toContain('whole number');
+  });
 });

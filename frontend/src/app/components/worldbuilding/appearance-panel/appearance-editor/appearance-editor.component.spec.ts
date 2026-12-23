@@ -1,5 +1,6 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ElementAppearance } from '@models/element-appearance';
 import { vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
@@ -78,8 +79,46 @@ describe('AppearanceEditorComponent', () => {
     const emit = vi.fn();
     component.valueChange.subscribe(emit);
     component['setType']('menu', 'gradient');
-    expect(emit).toHaveBeenCalledWith({
-      menu: { type: 'gradient', mode: 'auto' },
+    const [{ menu }] = emit.mock.lastCall as [ElementAppearance];
+    expect(menu).toMatchObject({ type: 'gradient', mode: 'auto' });
+    expect(menu?.value).toMatch(/^linear-gradient\(/);
+  });
+
+  describe('recalling a background', () => {
+    const color = { type: 'color', mode: 'auto', value: '#123456' };
+
+    /** Feed every edit back in, as the panels around the editor do. */
+    beforeEach(() => {
+      component.valueChange.subscribe(value =>
+        fixture.componentRef.setInput('value', value)
+      );
+      fixture.componentRef.setInput('subject', 'one');
+      fixture.componentRef.setInput('value', { menu: color });
+    });
+
+    it('brings a type back when it is chosen again', () => {
+      component['setType']('menu', 'image');
+      expect(component.value().menu).toEqual({ type: 'image', mode: 'auto' });
+
+      const deletes = vi.fn();
+      component.deletes.subscribe(deletes);
+      component['setType']('menu', 'color');
+      expect(component.value().menu).toEqual(color);
+      expect(deletes).not.toHaveBeenCalled();
+    });
+
+    it('brings the background back when it is switched on again', () => {
+      component['setEnabled']('menu', false);
+      expect(component.value().menu).toBeUndefined();
+      component['setEnabled']('menu', true);
+      expect(component.value().menu).toEqual(color);
+    });
+
+    it("does not carry one element's background to another", () => {
+      component['setEnabled']('menu', false);
+      fixture.componentRef.setInput('subject', 'two');
+      component['setEnabled']('menu', true);
+      expect(component.value().menu).toEqual({ type: 'color', mode: 'auto' });
     });
   });
 
@@ -102,7 +141,7 @@ describe('AppearanceEditorComponent', () => {
     });
   });
 
-  it('should keep the value when the type is re-set to what it already was', () => {
+  it('should leave the setting alone when the type is re-set to what it was', () => {
     fixture.componentRef.setInput('value', {
       menu: { type: 'color', mode: 'auto', value: '#123456' },
     });
@@ -110,12 +149,10 @@ describe('AppearanceEditorComponent', () => {
     const emit = vi.fn();
     component.valueChange.subscribe(emit);
     component['setType']('menu', 'color');
-    expect(emit).toHaveBeenCalledWith({
-      menu: { type: 'color', mode: 'auto', value: '#123456' },
-    });
+    expect(emit).not.toHaveBeenCalled();
   });
 
-  it('should keep the value when a different field is patched', () => {
+  it('should start both themes from the shared value in manual mode', () => {
     fixture.componentRef.setInput('value', {
       menu: { type: 'color', mode: 'auto', value: '#123456' },
     });
@@ -124,7 +161,13 @@ describe('AppearanceEditorComponent', () => {
     component.valueChange.subscribe(emit);
     component['setMode']('menu', 'manual');
     expect(emit).toHaveBeenCalledWith({
-      menu: { type: 'color', mode: 'manual', value: '#123456' },
+      menu: {
+        type: 'color',
+        mode: 'manual',
+        value: '#123456',
+        light: '#123456',
+        dark: '#123456',
+      },
     });
   });
 

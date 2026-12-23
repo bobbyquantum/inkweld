@@ -84,7 +84,7 @@ export class TemplatesTabComponent {
   readonly searchQuery = signal('');
 
   readonly filteredTemplates = computed(() => {
-    const query = this.searchQuery().toLowerCase();
+    const query = this.searchQuery().trim().toLowerCase();
     const templates = this.templates();
     if (!query) return templates;
     return templates.filter(
@@ -146,7 +146,7 @@ export class TemplatesTabComponent {
       this.templates.set(templates);
     } catch (err) {
       console.error('[TemplatesTab] Error loading templates:', err);
-      this.error.set('Failed to load templates');
+      this.error.set(this.transloco.translate('templates.tab.loadFailed'));
     } finally {
       this.isLoading.set(false);
     }
@@ -179,7 +179,7 @@ export class TemplatesTabComponent {
     const timestamp = Date.now();
     const newSchema: ElementTypeSchema = {
       id: `custom-${timestamp}`,
-      name: 'New Template',
+      name: this.transloco.translate('templates.tab.newTemplateName'),
       icon: 'article',
       description: '',
       version: 1,
@@ -187,7 +187,13 @@ export class TemplatesTabComponent {
       // Starts with no fields: every element already has a name and the
       // Identity panel's description, and a template field keyed `description`
       // would shadow that identity field for MCP writes.
-      tabs: [{ key: 'general', label: 'General', fields: [] }],
+      tabs: [
+        {
+          key: 'general',
+          label: this.transloco.translate('templates.tab.generalTab'),
+          fields: [],
+        },
+      ],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -207,8 +213,8 @@ export class TemplatesTabComponent {
 
     // Ask user for the new template name
     const newName = await this.dialogGateway.openRenameDialog({
-      title: 'Clone Template',
-      currentName: `${template.label} (Copy)`,
+      title: this.transloco.translate('templates.tab.cloneTitle'),
+      currentName: `${template.label} ${this.transloco.translate('templates.tab.copySuffix')}`,
     });
 
     if (!newName) {
@@ -219,7 +225,9 @@ export class TemplatesTabComponent {
       const cloned = this.worldbuildingService.cloneTemplate(
         template.id,
         newName,
-        `Clone of ${template.label}`
+        this.transloco.translate('templates.tab.cloneDescription', {
+          name: template.label,
+        })
       );
 
       // cloneTemplate regenerates every relationship field's backing-type id;
@@ -255,6 +263,34 @@ export class TemplatesTabComponent {
     }
   }
 
+  /** What else deleting a template touches, for the confirmation. */
+  private deleteConsequences(schemaId: string): string[] {
+    const elements = this.projectState
+      .elements()
+      .filter(element => element.schemaId === schemaId).length;
+    const links = (this.worldbuildingService.getSchema(schemaId)?.tabs ?? [])
+      .flatMap(tab => tab.fields ?? [])
+      .reduce(
+        (total, field) =>
+          total + this.relationshipFieldService.countLinks(field),
+        0
+      );
+    const details: string[] = [];
+    if (elements > 0) {
+      details.push(
+        this.transloco.translate('templates.tab.deleteElements', {
+          count: elements,
+        })
+      );
+    }
+    if (links > 0) {
+      details.push(
+        this.transloco.translate('templates.tab.deleteLinks', { count: links })
+      );
+    }
+    return details;
+  }
+
   /**
    * Delete a custom template
    */
@@ -267,10 +303,13 @@ export class TemplatesTabComponent {
 
     // Confirm deletion
     const confirmed = await this.dialogGateway.openConfirmationDialog({
-      title: 'Delete Template',
-      message: `Are you sure you want to delete the template "${template.label}"?`,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
+      title: this.transloco.translate('templates.tab.deleteTitle'),
+      message: this.transloco.translate('templates.tab.deleteMessage', {
+        name: template.label,
+      }),
+      details: this.deleteConsequences(template.id),
+      confirmText: this.transloco.translate('delete'),
+      cancelText: this.transloco.translate('cancel'),
     });
 
     if (!confirmed) {
@@ -302,10 +341,8 @@ export class TemplatesTabComponent {
       this.loadTemplates();
     } catch (err) {
       console.error('[TemplatesTab] Error deleting template:', err);
-      const errorMessage =
-        err instanceof Error ? err.message : 'Failed to delete template';
       this.snackBar.open(
-        errorMessage,
+        this.transloco.translate('templates.tab.deleteFailed'),
         this.transloco.translate('snackbar.close'),
         { duration: 5000 }
       );

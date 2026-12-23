@@ -12,17 +12,17 @@
 
 .tag-chip {
   --mat-chip-selected-trailing-icon-color: var(--chip-color, #666);
-  --mat-chip-label-text-color: #fff;
+  --mat-chip-label-text-color: var(--chip-text-color, #fff);
   background-color: var(--chip-color, #666) !important;
 }
 
 .tag-chip mat-icon {
-  color: #fff !important;
+  color: var(--chip-text-color, #fff) !important;
 }
 
 .tag-description {
   font-size: 0.85em;
-  color: var(--sys-outline);
+  color: var(--sys-on-surface-variant);
   margin-left: 8px;
 }
 

@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { type Generator } from '@models/generator';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { GeneratorLibraryService } from '@services/generator/generator-library.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -40,7 +41,7 @@ interface EditorApi {
   onRuleEntriesChange: (id: number, text: string) => void;
   onReroll: () => void;
   onSave: () => void;
-  onCancel: () => void;
+  onCancel: () => Promise<void>;
   entryCount: (rule: { entriesText: string }) => number;
 }
 
@@ -60,9 +61,16 @@ async function createComponent(
     removeGenerator: vi.fn(),
   };
 
+  const dialogsMock = {
+    openConfirmationDialog: vi.fn().mockResolvedValue(false),
+  };
+
   await TestBed.configureTestingModule({
     imports: [translocoTestProvider(), GeneratorEditPageComponent],
-    providers: [{ provide: GeneratorLibraryService, useValue: libraryMock }],
+    providers: [
+      { provide: GeneratorLibraryService, useValue: libraryMock },
+      { provide: DialogGatewayService, useValue: dialogsMock },
+    ],
   }).compileComponents();
 
   const fixture: ComponentFixture<GeneratorEditPageComponent> =
@@ -73,6 +81,7 @@ async function createComponent(
   return {
     fixture,
     libraryMock,
+    dialogsMock,
     api: fixture.componentInstance as unknown as EditorApi,
   };
 }
@@ -305,9 +314,35 @@ describe('GeneratorEditPageComponent', () => {
     const done = vi.fn();
     fixture.componentInstance.done.subscribe(done);
 
-    api.onCancel();
+    await api.onCancel();
 
     expect(done).toHaveBeenCalled();
     expect(libraryMock.addGenerator).not.toHaveBeenCalled();
+  });
+
+  it('asks before cancelling away unsaved changes', async () => {
+    const { fixture, api, dialogsMock } = await createComponent('gen-1', [
+      makeGenerator(),
+    ]);
+    const done = vi.fn();
+    fixture.componentInstance.done.subscribe(done);
+    api.name.set('Renamed');
+
+    await api.onCancel();
+    expect(done).not.toHaveBeenCalled();
+
+    dialogsMock.openConfirmationDialog.mockResolvedValue(true);
+    await api.onCancel();
+    expect(done).toHaveBeenCalled();
+  });
+
+  it('does not open a new generator with errors already showing', async () => {
+    const { fixture, api } = await createComponent(null);
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('.issue')).toBeNull();
+
+    api.name.set('Places');
+    fixture.detectChanges();
+    expect(host.querySelector('.issue')).not.toBeNull();
   });
 });

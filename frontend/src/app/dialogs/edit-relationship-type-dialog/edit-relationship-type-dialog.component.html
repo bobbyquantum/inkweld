@@ -180,6 +180,12 @@
       </div>
     }
 
+    @if (sourceTypeMissing()) {
+      <p class="type-missing" role="alert" data-testid="source-type-missing">
+        {{ 'relationships.editDialog.pickType' | transloco }}
+      </p>
+    }
+
     <mat-form-field appearance="outline" class="max-count-field">
       <mat-label>{{
         'relationships.editDialog.maxRelationships' | transloco
@@ -193,9 +199,12 @@
         type="number"
         min="1"
         [value]="maxCountDisplay(sourceMaxCount())"
-        (change)="onSourceMaxCountChange($any($event.target).value)"
+        (change)="onSourceMaxCountChange($any($event.target))"
         data-testid="source-max-count-input"
         [placeholder]="'relationships.editDialog.unlimited' | transloco" />
+      <mat-hint>{{
+        'relationships.editDialog.maxRelationshipsHint' | transloco
+      }}</mat-hint>
     </mat-form-field>
   </div>
 
@@ -229,6 +238,12 @@
       </div>
     }
 
+    @if (targetTypeMissing()) {
+      <p class="type-missing" role="alert" data-testid="target-type-missing">
+        {{ 'relationships.editDialog.pickType' | transloco }}
+      </p>
+    }
+
     <mat-form-field appearance="outline" class="max-count-field">
       <mat-label>{{
         'relationships.editDialog.maxRelationships' | transloco
@@ -242,9 +257,12 @@
         type="number"
         min="1"
         [value]="maxCountDisplay(targetMaxCount())"
-        (change)="onTargetMaxCountChange($any($event.target).value)"
+        (change)="onTargetMaxCountChange($any($event.target))"
         data-testid="target-max-count-input"
         [placeholder]="'relationships.editDialog.unlimited' | transloco" />
+      <mat-hint>{{
+        'relationships.editDialog.maxRelationshipsHint' | transloco
+      }}</mat-hint>
     </mat-form-field>
   </div>
 </mat-dialog-content>
