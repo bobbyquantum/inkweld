@@ -418,8 +418,7 @@
               data-testid="connection-error"
               >{{ connectionError() }}</mat-hint
             >
-          }
-          @if (connectionSuccess()) {
+          } @else if (connectionSuccess()) {
             <mat-hint class="success-hint">
               <mat-icon>check_circle</mat-icon>
               {{ 'dialogs.profileManager.connectionVerified' | transloco }}
@@ -520,10 +519,11 @@
               data-testid="local-profile-error"
               >{{ localError() }}</mat-hint
             >
+          } @else {
+            <mat-hint>{{
+              'dialogs.profileManager.usernameHint' | transloco
+            }}</mat-hint>
           }
-          <mat-hint>{{
-            'dialogs.profileManager.usernameHint' | transloco
-          }}</mat-hint>
         </mat-form-field>
 
         <mat-form-field appearance="outline" class="full-width">

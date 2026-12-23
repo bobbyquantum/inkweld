@@ -636,11 +636,12 @@ body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
 /* Material spaces a title with an inline-block strut. It sat a word space in
    front of a title that starts on its own line in the template, which put that
    title 6px right of the content, and did nothing for flex titles, which then
-   touched the top of the dialog. */
-.cdk-overlay-container .mat-mdc-dialog-title {
+   touched the top of the dialog. The padding is set on the container so that a
+   dialog can still choose its own. */
+.cdk-overlay-container {
   --mat-dialog-headline-padding: 22px 24px 13px;
 
-  &::before {
+  .mat-mdc-dialog-title::before {
     display: none;
   }
 }

@@ -16,7 +16,11 @@ import { translocoTestProvider } from '../../testing/transloco-test-provider';
 import { AuthTokenService } from '../services/auth/auth-token.service';
 import { PublicProjectContextService } from '../services/core/public-project-context.service';
 import { StorageContextService } from '../services/core/storage-context.service';
-import { AuthInterceptor, SKIP_AUTH_TOKEN } from './auth.interceptor';
+import {
+  AuthInterceptor,
+  REQUEST_AUTH_TOKEN,
+  SKIP_AUTH_TOKEN,
+} from './auth.interceptor';
 
 /** A document served from `base`, like one with a `<base href>` */
 function documentAt(base: string): Document {
@@ -428,6 +432,35 @@ describe('AuthInterceptor', () => {
 
       expect(authTokenService.getToken()).toBe('session-token');
       expect(router.navigate).not.toHaveBeenCalled();
+    });
+
+    it('keeps the session when the request carried another token', async () => {
+      router.url = '/projects';
+      signInTo('https://api.example.com');
+      const { sent, result } = send(
+        new HttpRequest('GET', 'https://api.example.com/api/v1/users/x', {
+          context: new HttpContext().set(REQUEST_AUTH_TOKEN, 'sign-up-token'),
+        }),
+        throwError(() => new HttpErrorResponse({ status: 401 }))
+      );
+      await new Promise<void>(resolve => {
+        result.subscribe({ error: () => resolve() });
+      });
+
+      expect(sent.headers.get('Authorization')).toBe('Bearer sign-up-token');
+      expect(authTokenService.getToken()).toBe('session-token');
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
+
+    it('sends a token given with a request to no other server', () => {
+      signInTo('https://api.example.com');
+      const { sent } = send(
+        new HttpRequest('GET', 'https://other.example.com/api/v1/users/x', {
+          context: new HttpContext().set(REQUEST_AUTH_TOKEN, 'sign-up-token'),
+        })
+      );
+
+      expect(sent.headers.get('Authorization')).toBeNull();
     });
 
     it('does nothing for a Browser profile', async () => {

@@ -8,7 +8,7 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { TranslocoModule } from '@jsverse/transloco';
 import {
   type CloudCallbackResult,
   CloudSyncConnectService,
@@ -26,6 +26,13 @@ const KNOWN_PROVIDERS: readonly CloudProvider[] = [
   'google-drive',
   'onedrive',
 ];
+
+/**
+ * What went wrong: text from the provider, or a message of ours by key. The
+ * template translates it, as the translations may still be loading.
+ */
+type CallbackFailure =
+  { text: string } | { key: string; params: Record<string, string> };
 
 /**
  * Landing page for the provider OAuth redirect:
@@ -57,11 +64,10 @@ export class CloudSyncCallbackComponent implements OnInit {
   private readonly engine = inject(CloudSyncEngineService);
   private readonly unifiedUserService = inject(UnifiedUserService);
   private readonly logger = inject(LoggerService);
-  private readonly transloco = inject(TranslocoService);
 
   // Signals because the async continuation is the only writer and zoneless
   // change detection would otherwise never re-render.
-  readonly errorMessage = signal('');
+  readonly failure = signal<CallbackFailure | null>(null);
   /** Empty when the address names no provider this app knows. */
   readonly providerName = signal('');
 
@@ -73,9 +79,7 @@ export class CloudSyncCallbackComponent implements OnInit {
     const providerParam = this.route.snapshot.paramMap.get('provider');
     const provider = KNOWN_PROVIDERS.find(p => p === providerParam);
     if (!provider) {
-      this.errorMessage.set(
-        this.transloco.translate('app.cloudSyncCallback.unknownProvider')
-      );
+      this.fail('unknownProvider');
       return;
     }
     this.providerName.set(getCloudProviderDisplayName(provider));
@@ -92,21 +96,21 @@ export class CloudSyncCallbackComponent implements OnInit {
     const query = this.route.snapshot.queryParamMap;
     const error = query.get('error');
     if (error) {
-      this.errorMessage.set(
-        error === 'access_denied'
-          ? this.message('cancelled')
-          : (query.get('error_description') ??
-              this.message('providerError', { error }))
-      );
+      const description = query.get('error_description');
+      if (error === 'access_denied') {
+        this.fail('cancelled');
+      } else if (description) {
+        this.failure.set({ text: description });
+      } else {
+        this.fail('providerError', { error });
+      }
       return;
     }
 
     const code = query.get('code');
     const state = query.get('state');
     if (!code || !state) {
-      this.errorMessage.set(
-        this.transloco.translate('app.cloudSyncCallback.incomplete')
-      );
+      this.fail('incomplete');
       return;
     }
 
@@ -115,10 +119,10 @@ export class CloudSyncCallbackComponent implements OnInit {
     );
   }
 
-  private message(key: string, params: Record<string, string> = {}): string {
-    return this.transloco.translate(`app.cloudSyncCallback.${key}`, {
-      provider: this.providerName(),
-      ...params,
+  private fail(key: string, params: Record<string, string> = {}): void {
+    this.failure.set({
+      key: `app.cloudSyncCallback.${key}`,
+      params: { provider: this.providerName(), ...params },
     });
   }
 
@@ -145,9 +149,11 @@ export class CloudSyncCallbackComponent implements OnInit {
           JSON.stringify((err as { body: unknown }).body)
         );
       }
-      this.errorMessage.set(
-        err instanceof Error ? err.message : this.message('failed')
-      );
+      if (err instanceof Error) {
+        this.failure.set({ text: err.message });
+      } else {
+        this.fail('failed');
+      }
     }
   }
 }

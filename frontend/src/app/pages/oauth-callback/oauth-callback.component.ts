@@ -8,10 +8,11 @@ import {
 } from '@angular/core';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { TranslocoModule } from '@jsverse/transloco';
 import { AuthTokenService } from '@services/auth/auth-token.service';
 import { SetupService } from '@services/core/setup.service';
 import { UserService } from '@services/user/user.service';
+import { takeReturnUrl } from '@utils/return-url';
 import { firstValueFrom } from 'rxjs';
 
 /**
@@ -39,13 +40,13 @@ export class OAuthCallbackComponent implements OnInit {
   private readonly authTokenService = inject(AuthTokenService);
   private readonly setupService = inject(SetupService);
   private readonly userService = inject(UserService);
-  private readonly transloco = inject(TranslocoService);
 
   // Signal required: the exchange-failure path assigns this from an async
   // continuation (catch after `await`) with no other state writes in the
   // flow, so a plain property would never re-render in zoneless mode and the
   // user would stare at the spinner forever.
-  readonly errorMessage = signal('');
+  // A translation key, not text: the translations may still be loading.
+  readonly errorKey = signal('');
 
   ngOnInit(): void {
     void this.handleCallback();
@@ -57,14 +58,12 @@ export class OAuthCallbackComponent implements OnInit {
     const provider = this.route.snapshot.queryParamMap.get('provider');
 
     if (error) {
-      this.errorMessage.set(this.getErrorMessage(error));
+      this.errorKey.set(ERROR_MESSAGE_KEYS.get(error) ?? 'errors.unknown');
       return;
     }
 
     if (!code) {
-      this.errorMessage.set(
-        this.transloco.translate('auth.oauthCallback.incomplete')
-      );
+      this.errorKey.set('auth.oauthCallback.incomplete');
       return;
     }
 
@@ -87,18 +86,15 @@ export class OAuthCallbackComponent implements OnInit {
       // Load the user profile using the new token
       await this.userService.loadCurrentUser();
 
-      // Navigate to home (replaceUrl prevents back-nav to callback)
-      await this.router.navigate(['/'], { replaceUrl: true });
+      // Back to the page that asked for a sign-in, or home (replaceUrl
+      // prevents back-nav to callback)
+      await this.router.navigateByUrl(takeReturnUrl() ?? '/', {
+        replaceUrl: true,
+      });
     } catch {
       // Clear any partially stored token on failure
       this.authTokenService.clearToken();
-      this.errorMessage.set(this.transloco.translate('errors.unknown'));
+      this.errorKey.set('errors.unknown');
     }
-  }
-
-  private getErrorMessage(error: string): string {
-    return this.transloco.translate(
-      ERROR_MESSAGE_KEYS.get(error) ?? 'errors.unknown'
-    );
   }
 }

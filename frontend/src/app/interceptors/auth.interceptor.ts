@@ -8,6 +8,7 @@ import {
 } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Router } from '@angular/router';
+import { saveReturnUrl } from '@utils/return-url';
 import { type Observable, throwError } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
@@ -21,6 +22,15 @@ import { StorageContextService } from '../services/core/storage-context.service'
  * check made on behalf of a server the user is only about to sign in to.
  */
 export const SKIP_AUTH_TOKEN = new HttpContextToken<boolean>(() => false);
+
+/**
+ * A token to send to the active profile's server in place of the stored
+ * session, for a request made for one particular account. Every tab shares the
+ * stored session, so by now it can belong to somebody else.
+ */
+export const REQUEST_AUTH_TOKEN = new HttpContextToken<string | null>(
+  () => null
+);
 
 /**
  * AuthInterceptor handles authentication concerns:
@@ -64,7 +74,10 @@ export class AuthInterceptor implements HttpInterceptor {
     // The session this request carries: the profile it was sent for and the
     // token it was sent with (none when signed out)
     const configId = this.storageContext.getActiveConfig()?.id;
-    const token = forActiveServer ? this.authTokenService.getToken() : null;
+    const token = forActiveServer
+      ? (request.context.get(REQUEST_AUTH_TOKEN) ??
+        this.authTokenService.getToken())
+      : null;
     const outgoing = token
       ? request.clone({ setHeaders: { Authorization: `Bearer ${token}` } })
       : request;
@@ -120,7 +133,7 @@ export class AuthInterceptor implements HttpInterceptor {
     if (this.router.url !== '/') {
       // An expired session: signing in again returns to the page it was on
       if (wasSignedIn) {
-        sessionStorage.setItem('oauth_return_url', this.router.url);
+        saveReturnUrl(this.router.url);
       }
       // Navigate to home page (which shows login dialog for unauthenticated users)
       this.router.navigate(['/']).catch(navError => {

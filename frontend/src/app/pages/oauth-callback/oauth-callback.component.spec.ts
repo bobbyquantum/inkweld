@@ -2,9 +2,11 @@ import { HttpClient } from '@angular/common/http';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter, Router } from '@angular/router';
+import { TranslocoService } from '@jsverse/transloco';
 import { AuthTokenService } from '@services/auth/auth-token.service';
 import { SetupService } from '@services/core/setup.service';
 import { UserService } from '@services/user/user.service';
+import { saveReturnUrl, takeReturnUrl } from '@utils/return-url';
 import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
@@ -16,9 +18,8 @@ async function flushPromises(): Promise<void> {
 }
 
 describe('OAuthCallbackComponent', () => {
-  let component: OAuthCallbackComponent;
   let fixture: ComponentFixture<OAuthCallbackComponent>;
-  let mockRouter: { navigate: ReturnType<typeof vi.fn> };
+  let mockRouter: { navigateByUrl: ReturnType<typeof vi.fn> };
   let mockHttp: { post: ReturnType<typeof vi.fn> };
   let mockAuthTokenService: {
     setToken: ReturnType<typeof vi.fn>;
@@ -28,9 +29,15 @@ describe('OAuthCallbackComponent', () => {
   let mockUserService: { loadCurrentUser: ReturnType<typeof vi.fn> };
   let queryParams: Map<string, string>;
 
+  function errorText(): string | undefined {
+    fixture.detectChanges();
+    return (fixture.nativeElement as HTMLElement)
+      .querySelector('[data-testid="oauth-callback-error"]')
+      ?.textContent?.trim();
+  }
+
   function createComponent(): void {
     fixture = TestBed.createComponent(OAuthCallbackComponent);
-    component = fixture.componentInstance;
     fixture.detectChanges();
   }
 
@@ -73,8 +80,8 @@ describe('OAuthCallbackComponent', () => {
       ],
     }).compileComponents();
     mockRouter = {
-      navigate: vi
-        .spyOn(TestBed.inject(Router), 'navigate')
+      navigateByUrl: vi
+        .spyOn(TestBed.inject(Router), 'navigateByUrl')
         .mockResolvedValue(true),
     };
   });
@@ -93,9 +100,22 @@ describe('OAuthCallbackComponent', () => {
         'jwt-token-123'
       );
       expect(mockUserService.loadCurrentUser).toHaveBeenCalled();
-      expect(mockRouter.navigate).toHaveBeenCalledWith(['/'], {
+      expect(mockRouter.navigateByUrl).toHaveBeenCalledWith('/', {
         replaceUrl: true,
       });
+    });
+
+    it('returns to the page that asked for the sign-in, once', async () => {
+      saveReturnUrl('/ana/novel?tab=1');
+      queryParams.set('code', 'one-time-code-123');
+      createComponent();
+      await flushPromises();
+
+      expect(mockRouter.navigateByUrl).toHaveBeenCalledWith(
+        '/ana/novel?tab=1',
+        { replaceUrl: true }
+      );
+      expect(takeReturnUrl()).toBeNull();
     });
 
     it('should use window.location.origin when no server URL configured', async () => {
@@ -134,9 +154,7 @@ describe('OAuthCallbackComponent', () => {
       queryParams.set('error', errorCode);
       createComponent();
 
-      expect(component.errorMessage()).toBe(
-        'Something went wrong. Please try again.'
-      );
+      expect(errorText()).toBe('Something went wrong. Please try again.');
     });
 
     it.each([
@@ -146,7 +164,7 @@ describe('OAuthCallbackComponent', () => {
       queryParams.set('error', errorCode);
       createComponent();
 
-      expect(component.errorMessage()).toContain(text);
+      expect(errorText()).toContain(text);
     });
 
     it('explains that another account uses the email address when the email is in use', () => {
@@ -157,7 +175,7 @@ describe('OAuthCallbackComponent', () => {
 
       const message =
         "This email address is already used by another Inkweld account, so GitHub sign-in can't continue. If that account is yours, sign in to it the way you usually do. If you don't recognize it, contact the administrator of this server.";
-      expect(component.errorMessage()).toBe(message);
+      expect(errorText()).toBe(message);
       const el = fixture.nativeElement as HTMLElement;
       expect(el.querySelector('.error h2')?.textContent?.trim()).toBe(
         'Sign-in failed'
@@ -167,10 +185,21 @@ describe('OAuthCallbackComponent', () => {
       expect(mockAuthTokenService.setToken).not.toHaveBeenCalled();
     });
 
+    it('shows the error in translations that load after it', () => {
+      createComponent();
+      const transloco = TestBed.inject(TranslocoService);
+      transloco.setTranslation(
+        { 'auth.oauthCallback.incomplete': 'Loaded later' },
+        'en'
+      );
+
+      expect(errorText()).toBe('Loaded later');
+    });
+
     it('should show error when no code or error param present', () => {
       createComponent();
 
-      expect(component.errorMessage()).toBe(
+      expect(errorText()).toBe(
         'The sign-in response was incomplete. Please try again.'
       );
     });
@@ -184,13 +213,11 @@ describe('OAuthCallbackComponent', () => {
       await flushPromises();
 
       expect(mockAuthTokenService.clearToken).toHaveBeenCalled();
-      expect(component.errorMessage()).toBe(
-        'Something went wrong. Please try again.'
-      );
+      expect(errorText()).toBe('Something went wrong. Please try again.');
     });
 
     it('renders the error UI when code exchange fails (zoneless regression)', async () => {
-      // Zoneless regression: the failure path assigned errorMessage (a plain
+      // Zoneless regression: the failure path assigned the error (a plain
       // property) from an async continuation with no other state writes, so
       // the template never re-rendered and the spinner stayed up forever.
       // Rely on Angular's scheduler (no manual detectChanges after the async
@@ -219,9 +246,7 @@ describe('OAuthCallbackComponent', () => {
       await flushPromises();
 
       expect(mockAuthTokenService.clearToken).toHaveBeenCalled();
-      expect(component.errorMessage()).toBe(
-        'Something went wrong. Please try again.'
-      );
+      expect(errorText()).toBe('Something went wrong. Please try again.');
     });
   });
 
@@ -232,7 +257,7 @@ describe('OAuthCallbackComponent', () => {
       mockHttp.post.mockReturnValue(new Subject());
       createComponent();
 
-      expect(component.errorMessage()).toBe('');
+      expect(errorText()).toBeUndefined();
       const spinner = fixture.nativeElement.querySelector('mat-spinner');
       expect(spinner).toBeTruthy();
     });

@@ -23,6 +23,7 @@ import { PasskeyError, PasskeyService } from '@services/auth/passkey.service';
 import { ErrorTranslationService } from '@services/core/error-translation.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { UserService, UserServiceError } from '@services/user/user.service';
+import { takeReturnUrl } from '@utils/return-url';
 
 interface LoginFormValue {
   username: string;
@@ -173,9 +174,8 @@ export class LoginDialogComponent {
       this.dialogRef.close(true); // Close with success result
 
       // Check for OAuth return URL (set by authGuard when redirecting from protected routes)
-      const oauthReturnUrl = sessionStorage.getItem('oauth_return_url');
+      const oauthReturnUrl = takeReturnUrl();
       if (oauthReturnUrl) {
-        sessionStorage.removeItem('oauth_return_url');
         // Use navigateByUrl to preserve the full URL with query params
         void this.router.navigateByUrl(oauthReturnUrl);
       } else {
@@ -246,9 +246,8 @@ export class LoginDialogComponent {
       );
       this.dialogRef.close(true);
 
-      const oauthReturnUrl = sessionStorage.getItem('oauth_return_url');
+      const oauthReturnUrl = takeReturnUrl();
       if (oauthReturnUrl) {
-        sessionStorage.removeItem('oauth_return_url');
         void this.router.navigateByUrl(oauthReturnUrl);
       } else {
         void this.router.navigate(['/']);

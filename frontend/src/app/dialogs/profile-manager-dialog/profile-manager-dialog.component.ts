@@ -620,9 +620,13 @@ export class ProfileManagerDialogComponent {
       const features = await this.setupService.fetchServerFeatures(url);
       // The user may have cancelled or picked another server meanwhile
       if (this.pendingServerUrl !== url) return;
-      if (!features && !(await this.isServerReachable(url))) {
-        if (this.pendingServerUrl === url) this.returnToServerForm();
-        return;
+      if (!features) {
+        const reachable = await this.isServerReachable(url);
+        if (this.pendingServerUrl !== url) return;
+        if (!reachable) {
+          this.returnToServerForm();
+          return;
+        }
       }
       this.targetFeatures.set(features);
       if (!this.canRegisterOnTarget()) this.authMode.set('login');
@@ -649,6 +653,7 @@ export class ProfileManagerDialogComponent {
   private returnToServerForm(): void {
     this.resetMigrationForm();
     this.currentView.set('add');
+    this.connectionSuccess.set(false);
     this.connectionError.set(
       this.transloco.translate('dialogs.profileManager.serverUnreachable')
     );

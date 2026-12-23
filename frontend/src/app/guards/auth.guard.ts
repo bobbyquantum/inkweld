@@ -6,6 +6,7 @@ import {
   type RouterStateSnapshot,
 } from '@angular/router';
 import { isLocalOrCloudMode } from '@services/core/storage-context.service';
+import { saveReturnUrl } from '@utils/return-url';
 
 import { SetupService } from '../services/core/setup.service';
 import { UnifiedUserService } from '../services/user/unified-user.service';
@@ -22,7 +23,7 @@ export const authGuard: CanActivateFn = async (
   const redirectToHome = () => {
     // Store the intended URL so we can redirect back after login
     if (state.url && state.url !== '/') {
-      sessionStorage.setItem('oauth_return_url', state.url);
+      saveReturnUrl(state.url);
     }
     return router.createUrlTree(['/']);
   };

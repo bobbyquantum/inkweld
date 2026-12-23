@@ -23,6 +23,7 @@ import {
 } from '@services/core/storage-context.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
+import { saveReturnUrl } from '@utils/return-url';
 
 type PageState = 'loading' | 'deleted' | 'local' | 'sign-in' | 'signed-in';
 
@@ -82,7 +83,7 @@ export class DeleteAccountPageComponent implements OnInit {
   /** Go to the sign-in screen, coming back here once signed in. */
   signIn(): void {
     // The login dialog returns to this URL after a successful sign-in.
-    sessionStorage.setItem('oauth_return_url', '/delete-account');
+    saveReturnUrl('/delete-account');
     void this.router.navigate(['/']);
   }
 }

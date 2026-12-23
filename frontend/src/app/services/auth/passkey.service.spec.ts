@@ -19,6 +19,7 @@ import {
 } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { REQUEST_AUTH_TOKEN } from '../../interceptors/auth.interceptor';
 import { StorageContextService } from '../core/storage-context.service';
 import { AuthTokenService } from './auth-token.service';
 import {
@@ -196,6 +197,26 @@ describe('PasskeyService', () => {
         optionsJSON: fakeRegistrationOptions,
       });
       expect(passkeyApi.finishPasskeyRegistration).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['the given token', { token: 'sign-up-token' }, 'sign-up-token'],
+      ['the stored session by default', undefined, null],
+    ])('sends both requests with %s', async (_, options, expected) => {
+      passkeyApi.startPasskeyRegistration.mockReturnValue(
+        obs(fakeRegistrationOptions)
+      );
+      passkeyApi.finishPasskeyRegistration.mockReturnValue(
+        obs({ verified: true, passkey: { id: 'pk-1' } })
+      );
+
+      await service.register('My Key', options);
+
+      const sentWith = [
+        passkeyApi.startPasskeyRegistration.mock.calls[0][2],
+        passkeyApi.finishPasskeyRegistration.mock.calls[0][3],
+      ].map(sent => sent?.context?.get(REQUEST_AUTH_TOKEN));
+      expect(sentWith).toEqual([expected, expected]);
     });
 
     it('throws UNSUPPORTED when browser does not support passkeys', async () => {

@@ -17,7 +17,8 @@ import { Router } from '@angular/router';
 import { UserSettingsDialogComponent } from '@dialogs/user-settings-dialog/user-settings-dialog.component';
 import { AuthenticationService, type User } from '@inkweld/index';
 import { UsersService } from '@inkweld/index';
-import { firstValueFrom, of, Subject, throwError } from 'rxjs';
+import { saveReturnUrl, takeReturnUrl } from '@utils/return-url';
+import { defer, firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { type Mock, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -51,7 +52,7 @@ describe('UserService', () => {
     ingressLogin: Mock;
   };
   let dialogMock: { open: Mock };
-  let routerMock: { navigate: Mock };
+  let routerMock: { navigate: Mock; navigateByUrl: Mock };
   let storageContextMock: {
     getActiveConfig: Mock;
     updateConfigUserProfile: Mock;
@@ -79,7 +80,10 @@ describe('UserService', () => {
       ingressLogin: vi.fn(),
     };
     dialogMock = { open: vi.fn() };
-    routerMock = { navigate: vi.fn() };
+    routerMock = {
+      navigate: vi.fn(),
+      navigateByUrl: vi.fn().mockResolvedValue(true),
+    };
     storageContextMock = {
       getActiveConfig: vi
         .fn()
@@ -454,6 +458,7 @@ describe('UserService', () => {
       });
 
       it('moves a different HA user to their own profile', async () => {
+        saveReturnUrl('/ana/novel');
         userServiceMock.getCurrentUser.mockReturnValue(of(anonymousUser));
         storageContextMock.addServerConfig.mockReturnValue({
           id: 'other-user-config',
@@ -482,9 +487,25 @@ describe('UserService', () => {
         );
         expect(setToken).toHaveBeenCalledWith('ingress-token');
         expect(assign).toHaveBeenCalled();
+        // That page was the other user's
+        expect(takeReturnUrl()).toBeNull();
+      });
+
+      it('goes back to the page the session expired on', async () => {
+        saveReturnUrl('/ana/novel');
+        userServiceMock.getCurrentUser.mockReturnValue(of(anonymousUser));
+        const navigateByUrl = vi
+          .spyOn(TestBed.inject(Router), 'navigateByUrl')
+          .mockResolvedValue(true);
+
+        await service.loadCurrentUser();
+
+        expect(navigateByUrl).toHaveBeenCalledWith('/ana/novel');
+        expect(takeReturnUrl()).toBeNull();
       });
 
       it('replaces an expired session', async () => {
+        const navigateByUrl = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
         userServiceMock.getCurrentUser.mockReturnValue(
           throwError(
             () =>
@@ -500,6 +521,8 @@ describe('UserService', () => {
 
         expect(service.isAuthenticated()).toBe(true);
         expect(service.error()).toBeUndefined();
+        // Nothing to go back to, so the page stays where it is
+        expect(navigateByUrl).not.toHaveBeenCalled();
         // The profile keeps its user, so another HA user gets their own.
         expect(
           storageContextMock.clearConfigUserProfile
@@ -693,10 +716,18 @@ describe('UserService', () => {
   });
 
   describe('getUserAvatar', () => {
+    // A request goes out each time somebody subscribes, not on each call
+    let requests = 0;
     const missing = () =>
-      throwError(() => new HttpErrorResponse({ status: 404 }));
+      defer(() => {
+        requests++;
+        return throwError(() => new HttpErrorResponse({ status: 404 }));
+      });
 
-    beforeEach(() => userServiceMock.getUserAvatar.mockReset());
+    beforeEach(() => {
+      requests = 0;
+      userServiceMock.getUserAvatar.mockReset();
+    });
     afterEach(() => vi.useRealTimers());
 
     const ask = (name: string) =>
@@ -719,11 +750,11 @@ describe('UserService', () => {
       userServiceMock.getUserAvatar.mockImplementation(missing);
       await ask('ana');
       await ask('ana');
-      expect(userServiceMock.getUserAvatar).toHaveBeenCalledTimes(1);
+      expect(requests).toBe(1);
 
       vi.setSystemTime(Date.now() + 6 * 60_000);
       await ask('ana');
-      expect(userServiceMock.getUserAvatar).toHaveBeenCalledTimes(2);
+      expect(requests).toBe(2);
     });
 
     it('forgets a missing picture asked for while the upload was under way', async () => {
@@ -738,7 +769,7 @@ describe('UserService', () => {
       await upload;
 
       await ask('ana');
-      expect(userServiceMock.getUserAvatar).toHaveBeenCalledTimes(2);
+      expect(requests).toBe(2);
     });
 
     it('asks again after a failure that says nothing about the picture', async () => {

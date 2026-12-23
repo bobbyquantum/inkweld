@@ -1,4 +1,4 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, InjectionToken } from '@angular/core';
 import {
   type Passkey,
@@ -26,6 +26,8 @@ import {
 } from '@simplewebauthn/browser';
 import { appUrl } from '@utils/app-base';
 import { firstValueFrom } from 'rxjs';
+
+import { REQUEST_AUTH_TOKEN } from '../../interceptors/auth.interceptor';
 
 // Injection tokens for @simplewebauthn/browser functions.
 // Providing these in tests avoids vi.mock() cross-file contamination
@@ -110,9 +112,14 @@ export class PasskeyService {
   }
 
   /**
-   * Register a new passkey for the currently authenticated user.
+   * Register a new passkey for the currently authenticated user, or for the
+   * account `token` belongs to: a sign-up passes the token it was given, as
+   * another tab may have signed in as somebody else since.
    */
-  async register(name?: string): Promise<void> {
+  async register(
+    name?: string,
+    { token }: { token?: string } = {}
+  ): Promise<void> {
     if (!this.isSupported()) {
       throw new PasskeyError(
         'UNSUPPORTED',
@@ -120,10 +127,12 @@ export class PasskeyService {
       );
     }
 
+    const context = new HttpContext().set(REQUEST_AUTH_TOKEN, token ?? null);
+
     let options: PublicKeyCredentialCreationOptionsJSON;
     try {
       const startResp = await firstValueFrom(
-        this.api.startPasskeyRegistration()
+        this.api.startPasskeyRegistration('body', false, { context })
       );
       options = startResp as unknown as PublicKeyCredentialCreationOptionsJSON;
     } catch (err) {
@@ -139,10 +148,15 @@ export class PasskeyService {
 
     try {
       await firstValueFrom(
-        this.api.finishPasskeyRegistration({
-          response: attestation as unknown as Record<string, unknown>,
-          name,
-        })
+        this.api.finishPasskeyRegistration(
+          {
+            response: attestation as unknown as Record<string, unknown>,
+            name,
+          },
+          'body',
+          false,
+          { context }
+        )
       );
     } catch (err) {
       throw this.toPasskeyError(err, 'Failed to verify passkey registration.');

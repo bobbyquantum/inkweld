@@ -2,7 +2,7 @@
   id="main-content"
   class="callback-container"
   data-testid="cloud-sync-callback">
-  @if (errorMessage()) {
+  @if (failure(); as failure) {
     <div class="error">
       <h2>
         {{
@@ -15,7 +15,13 @@
                 }
         }}
       </h2>
-      <p data-testid="cloud-sync-callback-error">{{ errorMessage() }}</p>
+      <p data-testid="cloud-sync-callback-error">
+        @if ('text' in failure) {
+          {{ failure.text }}
+        } @else {
+          {{ failure.key | transloco: failure.params }}
+        }
+      </p>
       <a
         mat-stroked-button
         routerLink="/setup"

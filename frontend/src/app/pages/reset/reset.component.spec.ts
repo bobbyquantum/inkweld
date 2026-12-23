@@ -84,6 +84,21 @@ describe('ResetComponent', () => {
     expect(button.textContent).toContain('Proceed and Clear Data');
   });
 
+  it('lets the user leave without clearing anything', () => {
+    const link = (
+      fixture.nativeElement as HTMLElement
+    ).querySelector<HTMLAnchorElement>('[data-testid="reset-cancel-link"]')!;
+    const clear = vi.spyOn(component, 'clearAllData');
+    const leave = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+
+    expect(link.getAttribute('href')).toBe('/');
+    link.click();
+
+    expect(leave).toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    expect(indexedDB.deleteDatabase).not.toHaveBeenCalled();
+  });
+
   describe('clearAllData', () => {
     it('should set isClearing to true while clearing', async () => {
       expect(component.isClearing()).toBe(false);

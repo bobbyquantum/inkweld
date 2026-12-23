@@ -15,6 +15,7 @@ import {
   UsersService,
 } from '@inkweld/index';
 import { appUrl, isHomeAssistantIngress } from '@utils/app-base';
+import { takeReturnUrl } from '@utils/return-url';
 import {
   catchError,
   firstValueFrom,
@@ -416,13 +417,18 @@ export class UserService {
         this.authenticationService.ingressLogin()
       );
       if (this.switchToIngressProfile(response.user)) {
-        // The token belongs to the new profile; the reload picks it up.
+        // The token belongs to the new profile; the reload picks it up. The
+        // page to return to was somebody else's.
+        takeReturnUrl();
         this.authTokenService.setToken(response.token);
         globalThis.location.assign(appUrl('/'));
         return true;
       }
       this.authTokenService.setToken(response.token);
       await this.setCurrentUser(response.user);
+      // The expired session sent the user home: go back to where they were
+      const returnUrl = takeReturnUrl();
+      if (returnUrl) void this.router.navigateByUrl(returnUrl);
       return true;
     } catch (err) {
       this.logger.warn(
@@ -583,8 +589,9 @@ export class UserService {
         complete: forget,
         error: (error: unknown) => {
           if (error instanceof HttpErrorResponse && error.status === 404) {
+            // shareReplay asks again after an error, so keep the answer
             this.avatarRequests.set(username, {
-              blob,
+              blob: throwError(() => error),
               until: Date.now() + MISSING_AVATAR_MS,
             });
           } else {
