@@ -190,6 +190,9 @@ export const CanvasTab: Story = {
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByTestId('nav-chart'));
     await expect(await canvas.findByTestId('canvas-tab-editor')).toBeVisible();
+    await expect(await canvas.findByTestId('canvas-sidebar')).toHaveTextContent(
+      'Chart'
+    );
   },
 };
 

@@ -277,6 +277,8 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
    * read once: recreate the component to show another canvas.
    */
   readonly embeddedCanvasId = input<string>();
+  /** Name and icon of the tab that holds an embedded canvas. */
+  readonly embeddedTab = input<{ label: string; icon?: string }>();
 
   /** Id the canvas is stored under. */
   protected readonly canvasId = signal<string>('');
@@ -286,8 +288,21 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   );
   protected readonly elementName = signal<string>('Canvas');
 
-  /** Sidebar header icon — the element's own icon (e.g. 'map') if set. */
-  protected readonly elementIcon = computed(() => {
+  /** Sidebar title: the tab's name, or the element's without a tab. */
+  protected readonly canvasTitle = computed(
+    () => this.embeddedTab()?.label || this.elementName()
+  );
+
+  /** Exported files say which of the element's canvases they show. */
+  private readonly exportName = computed(() => {
+    const tab = this.embeddedTab()?.label;
+    return tab ? `${this.elementName()} - ${tab}` : this.elementName();
+  });
+
+  /** Sidebar icon: the tab's, or the element's own (e.g. 'map') if set. */
+  protected readonly canvasIcon = computed(() => {
+    const tab = this.embeddedTab();
+    if (tab) return tab.icon || 'dashboard';
     const id = this.elementId();
     const element = this.projectState.elements().find(e => e.id === id);
     return element?.metadata?.['icon'] || 'dashboard';
@@ -1892,7 +1907,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   // ─────────────────────────────────────────────────────────────────────────
 
   protected exportAsPng(): void {
-    this.reportExport(this.canvasExport.exportAsPng(this.elementName()));
+    this.reportExport(this.canvasExport.exportAsPng(this.exportName()));
   }
 
   /** Surface a failed raster export (oversized or unrenderable region). */
@@ -1906,11 +1921,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   protected exportAsHighResPng(): void {
-    this.reportExport(this.canvasExport.exportAsHighResPng(this.elementName()));
+    this.reportExport(this.canvasExport.exportAsHighResPng(this.exportName()));
   }
 
   protected exportAsSvg(): void {
-    this.canvasExport.exportAsSvg(this.elementName());
+    this.canvasExport.exportAsSvg(this.exportName());
   }
 
   // ─────────────────────────────────────────────────────────────────────────

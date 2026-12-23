@@ -1058,6 +1058,10 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     );
   }
 
+  protected getTab(key: string): TabSchema | undefined {
+    return this.getTabs().find(t => t.key === key);
+  }
+
   /** Get the display label for a section */
   getSectionLabel(section: string): string {
     if (section === 'identity') return 'Identity & Details';
@@ -1066,8 +1070,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     if (section === 'schema-details') {
       return this.transloco.translate('templates.editor.schemaDetails');
     }
-    const tab = this.getTabs().find(t => t.key === section);
-    return tab?.label || section;
+    return this.getTab(section)?.label || section;
   }
 
   /** Get icon for a tab schema */

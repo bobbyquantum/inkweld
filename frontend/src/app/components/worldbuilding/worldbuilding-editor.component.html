@@ -860,6 +860,7 @@
     @defer (on immediate) {
       <app-canvas-tab
         [embeddedCanvasId]="open.contentId"
+        [embeddedTab]="getTab(open.tabKey)"
         data-testid="canvas-tab-editor"></app-canvas-tab>
     } @placeholder {
       <ng-container [ngTemplateOutlet]="contentTabLoading"></ng-container>

@@ -3297,12 +3297,12 @@ describe('CanvasTabComponent', () => {
     });
 
     it('shows the element icon in the sidebar header when set', () => {
-      expect(component['elementIcon']()).toBe('dashboard');
+      expect(component['canvasIcon']()).toBe('dashboard');
       mockProjectState.elements.set([
         { ...testElements[0], metadata: { icon: 'map' } },
       ]);
       fixture.detectChanges();
-      expect(component['elementIcon']()).toBe('map');
+      expect(component['canvasIcon']()).toBe('map');
       mockProjectState.elements.set(testElements);
     });
   });
@@ -3449,6 +3449,21 @@ describe('CanvasTabComponent', () => {
     it('belongs to the element that has the tab', () => {
       expect(component['elementId']()).toBe('test-canvas');
       expect(component['elementName']()).toBe('Test Canvas');
+    });
+
+    it("goes by the tab's name and icon", () => {
+      fixture.componentRef.setInput('embeddedTab', {
+        label: 'Family tree',
+        icon: 'account_tree',
+      });
+      const exportAsPng = vi
+        .spyOn(component['canvasExport'], 'exportAsPng')
+        .mockReturnValue(true);
+      component['exportAsPng']();
+
+      expect(component['canvasTitle']()).toBe('Family tree');
+      expect(component['canvasIcon']()).toBe('account_tree');
+      expect(exportAsPng).toHaveBeenCalledWith('Test Canvas - Family tree');
     });
 
     it('fills its container and leaves the breadcrumbs to the page', () => {
