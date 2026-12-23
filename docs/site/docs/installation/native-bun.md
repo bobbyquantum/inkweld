@@ -316,7 +316,8 @@ Rebuild from source and deploy the new binary **together with the new `drizzle/`
 
 ```bash
 cd inkweld
-git pull origin main
+git fetch --tags
+git checkout v1.0.0-beta.11   # the release you want to run
 bun install
 (cd frontend && bun run build)
 (cd backend && bun run build:binary:full)
@@ -394,7 +395,7 @@ Check the error message:
 
 Common issues:
 
-- Missing `SESSION_SECRET` or (with `NODE_ENV=production`) `WEBAUTHN_RP_ID`; the error message names the missing variable
+- Missing or too short `SESSION_SECRET` (32+ characters), or with `NODE_ENV=production` a missing `WEBAUTHN_RP_ID`; the error message names the variable
 - Started without a `.env` from an interactive terminal, which launches the setup wizard
 - `Migrations folder not found`: run from a directory that contains `drizzle/`, or set `DRIZZLE_MIGRATIONS_DIR`
 - Port already in use (change `PORT`)

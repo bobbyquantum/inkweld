@@ -3,8 +3,8 @@
 ## Prerequisites
 
 - Nothing needs to be running: each Playwright config starts the servers it
-  needs (the frontend for local tests; backend and frontend for online and MCP
-  tests) on free ports. The screenshots config uses `http://localhost:4200`.
+  needs (the frontend for local tests; backend and frontend for online tests;
+  backend and MCP Inspector for MCP tests) on free ports. The MCP Inspector's proxy always uses port 6277, so that one must be free. The screenshots config uses `http://localhost:4200`.
 - Run `bun install` (from the repo root) to ensure all dependencies are installed
 - Run `npx playwright install chromium` to install the browser
 
@@ -43,7 +43,7 @@ npm run e2e:local:ui        # Run with UI
 npm run e2e:local:debug     # Debug mode
 ```
 
-#### Online Tests (requires backend)
+#### Online Tests (starts its own backend)
 
 ```bash
 npm run e2e:online          # Run all online tests
@@ -55,6 +55,14 @@ npm run e2e:online:debug    # Debug mode
 
 ```bash
 npm run e2e:screenshots     # Generate all screenshots
+```
+
+#### MCP Tests (starts its own backend and the MCP Inspector)
+
+```bash
+npm run e2e:mcp             # Run all MCP tests
+npm run e2e:mcp:ui          # Run with UI
+npm run e2e:mcp:debug       # Debug mode
 ```
 
 ### Run Specific Test Files
@@ -103,7 +111,7 @@ npm run e2e:online:debug
 ### Run Specific Test by Name
 
 ```bash
-npx playwright test --config=playwright.local.config.ts -g "should navigate to about page"
+npx playwright test --config=playwright.local.config.ts -g "swipes and drags leave folders"
 ```
 
 ### Generate Test Report
@@ -139,7 +147,7 @@ This will:
 - Run local tests first, then online tests
 - Retry a failed test once (`retries` is 1 under `CI`, 0 otherwise)
 - Keep traces and screenshots of failures
-- Add the `list` and `html` reporters
+- Set the reporters to `list` and `html`
 
 ## Debugging Failed Tests
 
@@ -152,14 +160,16 @@ npx playwright show-report
 ### View Traces
 
 ```bash
-npx playwright show-trace trace.zip
+npx playwright show-trace test-results/<test>/trace.zip
 ```
 
 ### Run Failed Tests Only
 
 ```bash
-npx playwright test --last-failed
+npx playwright test --config=playwright.local.config.ts --last-failed
 ```
+
+Pass the config of the suite that failed; without one, the online config is used.
 
 ## Common Issues
 
@@ -178,14 +188,17 @@ so a stray backend on the dev port 8333 does not interfere.
 
 ### Tests Timing Out
 
-**Solution**: Increase timeout in individual tests
+**Solution**: Give a test that needs the time three times the limit
 
 ```typescript
 test('slow test', async ({ page }) => {
-  test.setTimeout(60000); // 60 seconds
+  test.slow();
   // ... test code
 });
 ```
+
+The limit is 60 s per test in the local suite, 30 s in the online one, 90 s for
+MCP and 120 s for screenshots.
 
 ## Environment Variables
 
@@ -193,7 +206,10 @@ test('slow test', async ({ page }) => {
 | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
 | `TEST_ENV`                                             | Select the config used by plain `playwright test`: `online` (default), `local`, `docker`, `wrangler`, `screenshots`, `mcp` |
 | `PLAYWRIGHT_FRONTEND_PORT` / `PLAYWRIGHT_BACKEND_PORT` | Pin the ports the configs would otherwise pick                                                                             |
-| `API_BASE_URL`                                         | Backend URL used by the wrangler, docker and MCP setups                                                                    |
+| `PLAYWRIGHT_DOCKER_PORT`                               | Pin the port of the Docker suite's container                                                                               |
+| `PLAYWRIGHT_MCP_INSPECTOR_UI_PORT`                     | Pin the port of the MCP Inspector                                                                                          |
+| `E2E_MODE`                                             | `prod` serves the built app from `dist/browser` instead of `ng serve` (used by `npm run e2e:prod`)                         |
+| `API_BASE_URL`                                         | Backend URL the setups and fixtures use; each config sets it except the Cloudflare one, where you must set it to the deployed backend                                    |
 | `CLOUDFLARE_FRONTEND_URL`                              | Frontend URL for Cloudflare deployed tests                                                                                 |
 | `CI`                                                   | Set for CI mode (retries, no server reuse)                                                                                 |
 

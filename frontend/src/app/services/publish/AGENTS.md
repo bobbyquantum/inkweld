@@ -72,4 +72,6 @@ Download button is a relative link to `GET /api/v1/share/:token`.
   worker's `navigationUrls`, so the page is reachable when the SPA shares its
   origin.
 - "Anyone with link" sends `X-Robots-Tag: noindex, nofollow`. "Anyone" allows
-  indexing. Both open with the link; nothing lists public files yet.
+  indexing. Both open with the link. On a public project,
+  `GET /api/v1/projects/:username/:slug/published` also lists the "Anyone"
+  files (only those) to readers, but no page in the app shows that list yet.

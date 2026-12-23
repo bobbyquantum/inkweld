@@ -17,9 +17,10 @@ This user guide covers everything you need to know to use Inkweld effectively:
 ### Getting Started
 
 - [**Choosing Your Mode**](./getting-started/client-mode) - Browser, Cloud Sync with your own storage, or an Inkweld Server
+- [**Installing the App**](./getting-started/install-app) - Put Inkweld on your phone, tablet or computer
 - [**Cloud Sync with Nextcloud**](./getting-started/nextcloud-sync) - Mirror projects to your own Nextcloud
 - [**Creating Your Account**](./getting-started/account-setup) - Sign up with a passkey and log in
-- [**Dashboard Overview**](./getting-started/dashboard) - Navigate your project library
+- [**The Bookshelf**](./getting-started/dashboard) - Navigate your project library
 - [**Creating Your First Project**](./getting-started/first-project) - Set up a new writing project
 
 ### Writing & Editing
@@ -28,6 +29,7 @@ This user guide covers everything you need to know to use Inkweld effectively:
 - [**Keyboard Shortcuts**](./writing/keyboard-shortcuts) - Speed up your workflow
 - [**Formatting Text**](./writing/formatting) - Apply styles and structure to your prose
 - [**Snapshots**](./writing/snapshots) - Save and restore named versions of a document
+- [**AI Review**](./writing/ai-review) - Check grammar, spelling and style with AI (when enabled)
 
 ### Organizing Your Work
 
@@ -79,6 +81,7 @@ This user guide covers everything you need to know to use Inkweld effectively:
 
 ### AI & MCP Integrations
 
+- [**No AI or Allow AI**](./ai-mcp/ai-preference) - Choose whether Inkweld shows any AI features
 - [**MCP Clients**](./ai-mcp/mcp-clients) - Connect Claude and other AI assistants to your projects
 
 ---
@@ -103,7 +106,7 @@ Ready to dive in? Here's the fastest path to writing:
 
 1. **Create an account** or log in at your Inkweld instance (or choose a Browser profile)
 2. **Click + Create** in the top bar, then **New Project**
-3. **Pick a template**, enter a title and create your project
+3. **Pick a kind of project**, enter a title and create your project
 4. **Add a document** from the project tree and start writing
 
 That's it! Inkweld saves automatically on your device, and when you are connected to a server your work syncs across all your devices.

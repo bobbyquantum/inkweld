@@ -1,4 +1,5 @@
 # Pull Request
+<!-- The PR title becomes the squash commit and the changelog line: use a Conventional Commit title, with a scope from .github/commit-scopes.json if any -->
 
 ## Description
 <!-- Provide a clear and concise description of the changes made in this pull request -->
@@ -17,6 +18,7 @@
 <!-- Mark which parts of the codebase are affected - Remove unused options -->
 - [ ] Frontend (Angular)
 - [ ] Backend (Hono)
+- [ ] Shared packages (packages/)
 - [ ] Database
 - [ ] API
 - [ ] Infrastructure/DevOps
@@ -28,7 +30,8 @@
 ## Testing (Remove unused options)
 <!-- Describe how these changes were tested -->
 - [ ] Unit tests added/updated
-- [ ] Integration tests added/updated
+- [ ] E2E tests added/updated
+- [ ] `bun run verify` passes
 - [ ] Manual testing performed
 
 ## Related Issues

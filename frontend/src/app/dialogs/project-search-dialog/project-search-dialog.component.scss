@@ -132,7 +132,10 @@
   color: var(--sys-on-surface-variant);
   font-size: 12px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
   white-space: nowrap;
   font-family: inherit;
 

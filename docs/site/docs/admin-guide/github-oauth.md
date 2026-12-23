@@ -6,7 +6,7 @@ sidebar_position: 5
 
 # GitHub OAuth
 
-Allow users to sign in to your Inkweld instance using their GitHub account. This is optional, and works alongside the other sign-in methods you have enabled (passkeys, and password login if you turned it on).
+Allow users to sign in to your Inkweld instance using their GitHub account. This is optional, and works alongside the other sign-in methods you have enabled (passkeys, and password login or [OpenID Connect](../configuration.md#openid-connect-oidc) if you turned them on). `OIDC_ONLY` turns GitHub sign-in off and hides its button.
 
 ## Overview
 
@@ -45,7 +45,7 @@ GITHUB_CLIENT_SECRET=your_client_secret
 GITHUB_CALLBACK_URL=https://your-instance.com/api/v1/auth/github
 ```
 
-These can be placed in your `.env` file or set via Docker/Cloudflare Workers configuration.
+These can be placed in your `.env` file or set in the Docker configuration. On Cloudflare Workers, use the [admin panel](#cloudflare-workers).
 
 :::tip
 Settings configured in the Admin Panel take priority over environment variables. You can use env vars for initial setup and then manage them from the admin panel.
@@ -86,13 +86,13 @@ The OAuth flow:
 
 ### User Approval
 
-If **Require User Approval** is enabled in Settings, new GitHub users will need admin approval before they can access the app. They will be redirected to the approval-pending page after their first sign-in.
+If **Require User Approval** is enabled in Settings, new GitHub users will need admin approval before they can access the app. They will be redirected to the approval-pending page after their first sign-in. The first account on a new server is the exception: if it is created through GitHub, it is approved and made an administrator.
 
 ### Account Linking
 
 - Users are matched by their **GitHub numeric ID**, not their username or email address
 - If a GitHub user changes their username, they will still be linked to the same Inkweld account
-- GitHub users can later set a password in Account Settings to also use password-based login
+- GitHub users can add a passkey in **Settings → Account**. When password login and email are both enabled, they can also set a password with **Forgot password?** in the login dialog, if their account has an email address
 - An existing Inkweld account is never linked to GitHub automatically. When a new GitHub user's verified email address is already used by another Inkweld account, sign-in stops and no second account with that address is created. Addresses that differ only in letter case count as the same address. The app tells the person that the address is already in use: if that account is theirs, they sign in to it the way they usually do, and if they don't recognize it, they contact you (see [Troubleshooting](#troubleshooting)).
 - Accounts that were already linked to a GitHub account keep signing in with GitHub as before
 - Only an email address GitHub has verified is stored. When a linked user's verified address on GitHub changes, Inkweld stores the new one, unless another Inkweld account already uses it.
@@ -135,7 +135,7 @@ If user approval is required, an admin needs to approve the user in **Admin → 
 
 The email address GitHub has verified for this user is already used by an Inkweld account that isn't linked to their GitHub account (see [Account Linking](#account-linking)). To find that account, search for the address in **Admin → Users**. The list includes pending, rejected and disabled accounts, which keep their address too.
 
-- **The account is theirs.** They sign in to it the way they usually do: with a passkey or password, through single sign-on, or with the GitHub account it is linked to. If they can't, they can get back in by email: with **Forgot password?** on the sign-in page when password sign-in is on, or through account recovery when **Email-based Account Recovery** is on (see [Passkeys](./passkeys.md#enabling-passwordless-mode)).
+- **The account is theirs.** They sign in to it the way they usually do: with a passkey or password, through single sign-on, or with the GitHub account it is linked to. If they can't, they can get back in by email: with **Forgot password?** in the login dialog when password sign-in and email are on, or through account recovery when **Email-based Account Recovery** is on (see [Passkeys](./passkeys.md#enabling-passwordless-mode)).
 - **They don't recognize the account.** It may still belong to someone else who typed this address by mistake, so check first: look at its projects and when it was last used, and contact its owner if you can. Only delete an account that is unused or abandoned. Delete it in **Admin → Users** (this also deletes its projects); their next GitHub sign-in then creates a new account. Don't send them through email recovery for an account they don't recognize: recovery adds a way to sign in to it and keeps the ones it already has.
 
 ## Docker Configuration
@@ -154,16 +154,7 @@ services:
 
 ## Cloudflare Workers
 
-Set secrets via Wrangler:
-
-```bash
-wrangler secret put GITHUB_CLIENT_SECRET --env production
-```
-
-Add variables to `wrangler.toml`:
-
-```toml
-[env.production.vars]
-GITHUB_ENABLED = "true"
-GITHUB_CLIENT_ID = "your_client_id"
-```
+A Worker does not read the `GITHUB_*` variables from `wrangler.toml` or from
+secrets. Turn GitHub sign-in on under **Admin → GitHub** instead, and set
+**Admin → Settings → Site URL** to your frontend's URL, which is where people
+return after signing in.

@@ -17,10 +17,10 @@ own.
 Backgrounds are configured per surface, because the two have different
 audiences:
 
-| Surface   | Pages                                                                             | Who can change it                 |
-| --------- | --------------------------------------------------------------------------------- | --------------------------------- |
-| **Login** | Welcome/sign-in, first-run setup, approval-pending, password and passkey recovery | Admins only                       |
-| **Home**  | Home screen, create-project, user profiles                                        | Admins, and users if you allow it |
+| Surface   | Pages                                                                               | Who can change it                 |
+| --------- | ----------------------------------------------------------------------------------- | --------------------------------- |
+| **Login** | Every page while signed out: the welcome page, sign-in, setup, account recovery     | Admins only                       |
+| **Home**  | The bookshelf, new project page, profiles and other full-page views while signed in | Admins, and users if you allow it |
 
 Nobody is signed in when the login pages render, so a user preference can never
 apply there — the login background is always the one you set.
@@ -38,7 +38,8 @@ Each surface resolves its image in this order:
 1. **An uploaded image** — click _Upload image_. The file is resized to fit
    within 2560×1440, re-encoded to WebP and stripped of metadata, which usually
    turns a multi-megabyte photo into a few hundred kilobytes. Accepted formats
-   are PNG, JPEG, WebP, GIF and AVIF, up to 12 MB. SVG is rejected.
+   are PNG, JPEG, WebP, GIF and AVIF, up to 12 MB and 40 megapixels. SVG is
+   rejected.
 2. **An external image URL** — used only when no image has been uploaded. Must
    be an absolute `https` URL — plain `http` would be blocked as mixed content.
 3. **The bundled default** — what ships with Inkweld.
@@ -91,7 +92,7 @@ image and the page content:
 Two switches, at the bottom of the page:
 
 **Let users choose their own background** (default: on) adds a background picker
-to each user's account settings, offering the bundled image plus a handful of
+to each user's **Settings → Appearance**, offering the bundled image plus a handful of
 built-in presets. The presets are CSS gradients rather than image files, so they
 cost no storage, need no network request and work offline.
 

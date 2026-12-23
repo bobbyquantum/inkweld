@@ -483,9 +483,19 @@ app-activity-grid {
   flex-direction: column;
   box-sizing: border-box;
 
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+
   &:hover {
     transform: translateY(-4px);
     background-color: rgba(60, 60, 60, 0.5);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &:hover {
+      transform: none;
+    }
   }
 
   .project-title {

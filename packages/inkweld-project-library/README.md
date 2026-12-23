@@ -1,8 +1,8 @@
 # @inkweld/project-library
 
-The project-level libraries the Inkweld frontend and backend share (imported
-through the `@inkweld/project-library` tsconfig path alias). Both live in the
-project elements Yjs document, next to schemas and tags.
+The project-level data the Inkweld frontend and backend share (imported
+through the `@inkweld/project-library` tsconfig path alias). All of it lives in
+the project elements Yjs document, next to schemas and tags.
 
 - **Time systems** (`time-system.ts`): calendars for timelines and date
   fields (`TimeSystem`, `TimePoint`), their validation, ordering, formatting

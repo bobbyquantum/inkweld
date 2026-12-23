@@ -11,7 +11,6 @@ Every Inkweld project can be packaged into a single **project archive** — a `.
 
 :::tip[Back up before upgrading]
 Inkweld is pre-1.0. Export an archive before upgrading your server or clearing browser data, and keep the file somewhere outside the device you write on.
-
 :::
 
 ## What's in an archive
@@ -30,7 +29,7 @@ Inkweld is pre-1.0. Export an archive before upgrading your server or clearing b
 | Media                | Cover and inline images from the media library                              |
 | Snapshots            | Named document versions and their history                                   |
 
-Not included: collaborators and sharing permissions, comments, and per-user settings. Those belong to the server account rather than the project.
+Not included: items in the project's [Trash](./documents#the-trash), collaborators and sharing permissions, comments, and per-user settings. Restore anything you want to keep from the Trash before you export.
 
 ## Exporting a project
 

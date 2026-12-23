@@ -144,7 +144,7 @@ const config: Config = {
       theme: { light: 'default', dark: 'forest' },
     },
     // Inkweld social card
-    image: 'img/editor-desktop.png',
+    image: 'img/generated/editor-desktop-dark.png',
     colorMode: {
       defaultMode: 'dark',
       disableSwitch: false,

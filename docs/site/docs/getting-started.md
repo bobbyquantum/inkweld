@@ -37,7 +37,7 @@ Key backend settings (see `.env.example` at project root):
 - `SESSION_SECRET` (32+ characters; required outside development), `ALLOWED_ORIGINS` (every URL you open the app from, default `http://localhost:4200`; add `http://localhost:8333` if you open the app from the backend port)
 - `SERVE_FRONTEND`, `FRONTEND_DIST`
 - `PASSKEYS_ENABLED`, `PASSWORD_LOGIN_ENABLED`, `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_NAME`
-- Optional GitHub OAuth flags
+- Optional GitHub and OpenID Connect sign-in settings
 
 Every variable is documented in the [Configuration reference](./configuration.md).
 
@@ -80,7 +80,7 @@ That launches the Bun backend on port `8333` and the Angular dev server on port 
  # Backend only
  cd backend
  bun run lint
- bun test
+ bun run test
 
  # Frontend only
  cd ../frontend
@@ -132,7 +132,7 @@ docker run -p 8333:8333 -v inkweld_data:/data \
 
 Key runtime notes:
 
-- The image runs with `NODE_ENV=production`, so `SESSION_SECRET` (32+ characters) and `WEBAUTHN_RP_ID` are required or the container exits at startup. Keep the secret: a new one signs everyone out.
+- The image runs with `NODE_ENV=production`, so set `SESSION_SECRET` (32+ characters) and `WEBAUTHN_RP_ID`. Without a secret the image generates one and keeps it in `/data/.inkweld-key`; without an RP ID it uses the host name of the first `ALLOWED_ORIGINS` entry. Keep the secret: a new one signs everyone out and makes stored API keys and OAuth secrets unreadable. To move off the generated key, set `DATABASE_KEY` to the contents of `/data/.inkweld-key`.
 - Mount `/data` to persist SQLite database and Yjs documents between restarts.
 - Set `SERVE_FRONTEND=false` to run in API-only mode (if hosting frontend separately).
 - Drizzle migrations run automatically on container start.
@@ -143,7 +143,7 @@ For compose-based deployments:
  docker compose -f compose.yaml up -d --build
 ```
 
-See [Deployment → Docker](./installation/docker) for production-focused guidance.
+See [Docker Deployment](./installation/docker) for production-focused guidance.
 
 ## Cloudflare Worker / Durable Objects
 
@@ -174,7 +174,7 @@ All user management, system stats, and configuration are handled through the web
 - Approve or reject pending registrations
 - View system health statistics (user counts, project counts, uptime)
 - Configure settings, announcements, and AI features
-- Manage email settings
+- Manage email, GitHub sign-in and appearance settings
 
 ## Deployment wizard
 
@@ -184,7 +184,7 @@ To set up a new deployment interactively, run the deployment wizard from the pro
 bun run deploy
 ```
 
-It supports Docker, Docker Compose, and Cloudflare Workers deployment methods.
+It builds and starts a Docker container for you. For Docker Compose and Cloudflare Workers it prints the steps to follow.
 
 ## Verify the Docker image locally
 
@@ -198,7 +198,7 @@ docker run --rm -p 8333:8333 \
 curl http://localhost:8333/api/v1/health
 ```
 
-For multi-platform testing, use BuildKit: `docker buildx build --platform linux/amd64,linux/arm64 --load -t inkweld:dev .`
+The server is compiled ahead of time for the machine it is built on, so build each architecture on its own hardware, as CI does.
 
 ## Next steps
 

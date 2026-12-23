@@ -34,6 +34,8 @@ Start typing to search across all documents and worldbuilding elements in your p
 - **Case insensitive** — "INTRO" matches "Introduction"
 - **Match highlighting** — Matching characters are highlighted in results
 
+Folders are not listed; open them from the project tree.
+
 <ThemedImage
   src="/img/features/quick-open-search"
   alt="Quick Open with search query filtering results"

@@ -9,7 +9,7 @@ sidebar_position: 2
 # Cloud Sync with Nextcloud
 
 Cloud Sync can mirror your projects to a folder in your own Nextcloud instead of
-Dropbox. Inkweld talks to Nextcloud over WebDAV directly from your browser, so
+Dropbox or Google Drive. Inkweld talks to Nextcloud over WebDAV directly from your browser, so
 there is still no Inkweld server and no Inkweld account. Everything lands in an
 `Inkweld` folder in your Nextcloud files.
 
@@ -87,6 +87,7 @@ Inkweld checks the details, then:
 - **First device:** the `Inkweld` folder is empty, so Inkweld asks for a display
   name and username.
 - **Another device:** the folder already has your profile and project list.
+  Choose **continue as** that author, or add a new profile with its own projects.
   Projects appear as cards; open one to pull it onto that device.
 
 The app password is stored only in that browser. The user menu shows sync
@@ -108,7 +109,7 @@ design, which is another reason to use one instead of your real password.
 
 ## What Inkweld can see
 
-Unlike Dropbox's app folder, a Nextcloud app password grants the same file
+Unlike Dropbox and Google Drive, where Inkweld only gets its own folder, a Nextcloud app password grants the same file
 access as your account. Inkweld only ever reads and writes inside the `Inkweld`
 folder, but the credential itself is not restricted to it. Keep the app
 password dedicated to Inkweld so it can be revoked on its own.

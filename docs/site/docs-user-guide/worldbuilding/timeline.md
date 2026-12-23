@@ -18,7 +18,7 @@ The Timeline element gives your story a plottable chronology. Drop events onto n
 
 ## Creating a Timeline
 
-1. Right‑click in the **Project Tree** sidebar (or click the **+** button) and choose **New Element**
+1. Right‑click in the **Project Tree** sidebar and choose **New Element** (or click **Create** below the tree)
 2. Pick **Timeline** in the **Create New** dialog
 3. Give it a name (e.g., "Main Timeline", "Villain Arc", "Age of Empires") and click **Create Timeline**
 
@@ -55,7 +55,23 @@ Once you click **Use this calendar**, that timeline keeps it for good: every eve
 
 ### Designing a calendar
 
-Open **Project Settings → Time Systems** to install or design calendars. A designed one lets you name its units, set subdivision sizes (e.g., 13 moons of 28 nights), and define a display format like `C{u0} M{u1} N{u2}`.
+Open **Project Settings → Time Systems**.
+
+- **Install template** adds a ready-made system: Gregorian (simplified), Relative Years, ISO Year, Fantasy: Seasons (4 × 90), Fantasy: 13 Moons × 28 Days, Sci-Fi: Stardate, or Sci-Fi: Mission Day.
+- **Design custom system** opens an editor for your own. Pick a chip under **Start from a template** if you want a base to change.
+
+In the editor you set:
+
+| Setting             | What it does                                                                                                                                              |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **System name**     | The name shown when you pick a system for a timeline                                                                                                      |
+| **Units**           | The parts of a date, largest first (say, cycle, moon, night). Click a unit to set its name, how many fit in the unit above it, and whether it can be zero |
+| **Display format**  | How dates are written. `{u0}` is the first unit, `{u1}` the second, and `{a0}` uses the first unit's override name. For example `C{u0} M{u1} N{u2}`       |
+| **Parse separator** | The character between units when a date is written in an element's date field                                                                             |
+
+A unit can also have **Overrides**, which name a particular value or give it more or fewer sub-units than usual. That is how you make month 2 _February_ with 28 days. **Input** chooses whether people type the unit as a number or pick it from a dropdown.
+
+Check the **Preview**, then click **Create system**. You can edit or remove installed systems from the same settings page.
 
 The Worldbuilding demo project ships with the _Moonveil Reckoning_ fantasy calendar as an example.
 
@@ -101,7 +117,7 @@ Everything is saved as you go. **Undo** and **Redo** in the toolbar step through
 
 ## Linking Events to Elements
 
-An event can be **about** an element of your project, such as a character or a location. Click **Link an element** in the event editor and choose one. The event's details then have a button that opens the element.
+An event can be **about** an element of your project, such as a character or a location. Click **Link an element** in the event editor and choose one. The event's details then have a button that opens the element. The link isn't listed in the element's **Relationships** section.
 
 The demo project's _Moonveil Chronicle_ timeline links events to characters like Elara. Open it to see linked events in action.
 
@@ -160,7 +176,7 @@ Click the timeline or press <kbd>Tab</kbd> to reach it.
 | <kbd>←</kbd> <kbd>→</kbd>        | Move along the timeline, or go to the previous or next event |
 | <kbd>+</kbd> <kbd>-</kbd>        | Zoom in and out                                              |
 | <kbd>0</kbd>                     | Show everything                                              |
-| <kbd>Enter</kbd>                 | Show the details of the event                                |
+| <kbd>Enter</kbd>                 | Show the details of the event, or show everything            |
 | <kbd>Delete</kbd>                | Delete the event                                             |
 | <kbd>Ctrl/⌘</kbd> + <kbd>Z</kbd> | Undo. Add <kbd>Shift</kbd> to redo                           |
 

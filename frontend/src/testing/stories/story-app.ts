@@ -193,7 +193,7 @@ function createStorageContext(
 async function sweepStaleData(): Promise<void> {
   if (sweptStaleData) return;
   sweptStaleData = true;
-  const pattern = new RegExp(`${STORY_PROFILE}(\\d+)-\\d+:`);
+  const pattern = new RegExp(String.raw`${STORY_PROFILE}(\d+)-\d+:`);
   for (const { name } of await indexedDB.databases()) {
     const createdAt = Number(name?.match(pattern)?.[1] ?? Number.NaN);
     if (name && Date.now() - createdAt > STALE_AFTER_MS) {
