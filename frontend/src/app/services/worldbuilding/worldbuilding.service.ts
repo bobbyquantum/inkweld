@@ -312,28 +312,7 @@ export class WorldbuildingService {
       ? null
       : new IndexeddbPersistence(dbKey, ydoc);
 
-    // Wait for IndexedDB sync with timeout
-    const syncPromise = indexeddbProvider?.whenSynced ?? Promise.resolve();
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(
-        () => reject(new Error('IndexedDB sync timeout')),
-        INDEXEDDB_SYNC_TIMEOUT
-      )
-    );
-
-    try {
-      await Promise.race([syncPromise, timeoutPromise]);
-      this.logger.debug(
-        'WorldbuildingService',
-        `IndexedDB synced for ${elementId}`
-      );
-    } catch {
-      this.logger.debug(
-        'WorldbuildingService',
-        `IndexedDB timeout for ${elementId}`
-      );
-      // Continue anyway - the document may be empty/new
-    }
+    await this.waitForLocalData(elementId, indexeddbProvider);
 
     // Setup WebSocket provider if not in offline mode
     const wsUrl = this.setupService.getWebSocketUrl();
@@ -363,16 +342,7 @@ export class WorldbuildingService {
     // Wait for WebSocket sync to complete before returning, so callers
     // don't read an empty dataMap and overwrite server data with defaults.
     if (provider && publicView) {
-      try {
-        await waitForWebSocketSync(provider);
-        if (generation !== this.publicGeneration) {
-          throw new Error('Public project connection was closed');
-        }
-      } catch (error) {
-        provider.destroy();
-        ydoc.destroy();
-        throw error;
-      }
+      await this.waitForPublicSync(provider, ydoc, generation);
     } else if (provider && !provider.synced) {
       await this.waitForFirstSync(provider);
     }
@@ -407,6 +377,55 @@ export class WorldbuildingService {
       this.retryFirstConnect(connectionKey, connection, connect);
 
     return dataMap;
+  }
+
+  /** Resolves once the element's stored copy has loaded, or after a while. */
+  private async waitForLocalData(
+    elementId: string,
+    indexeddbProvider: IndexeddbPersistence | null
+  ): Promise<void> {
+    const syncPromise = indexeddbProvider?.whenSynced ?? Promise.resolve();
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(
+        () => reject(new Error('IndexedDB sync timeout')),
+        INDEXEDDB_SYNC_TIMEOUT
+      )
+    );
+
+    try {
+      await Promise.race([syncPromise, timeoutPromise]);
+      this.logger.debug(
+        'WorldbuildingService',
+        `IndexedDB synced for ${elementId}`
+      );
+    } catch {
+      this.logger.debug(
+        'WorldbuildingService',
+        `IndexedDB timeout for ${elementId}`
+      );
+      // Continue anyway - the document may be empty/new
+    }
+  }
+
+  /**
+   * Resolves once a public project's socket has synced. When it can't, or the
+   * project was closed meanwhile, closes the socket and document and rejects.
+   */
+  private async waitForPublicSync(
+    provider: WebsocketProvider,
+    ydoc: Y.Doc,
+    generation: number
+  ): Promise<void> {
+    try {
+      await waitForWebSocketSync(provider);
+      if (generation !== this.publicGeneration) {
+        throw new Error('Public project connection was closed');
+      }
+    } catch (error) {
+      provider.destroy();
+      ydoc.destroy();
+      throw error;
+    }
   }
 
   /** Resolves once a socket has synced, or after a while if it doesn't. */
@@ -471,7 +490,6 @@ export class WorldbuildingService {
    * server can't be reached or refuses. `wsUrl` is that of the profile the
    * document was opened in, so a retry never connects it to another's server.
    */
-
   private async tryCreateWebSocketProvider(
     wsUrl: string | null,
     elementId: string,
