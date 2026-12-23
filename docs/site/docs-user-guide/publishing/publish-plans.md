@@ -60,9 +60,9 @@ The **Add** menu can also insert:
 | **Separator**         | Page Break, Scene Break, Chapter Break                 |
 | **Table of contents** | A contents page                                        |
 
-Frontmatter and the table of contents go in at the start of the list, after any frontmatter already there. Backmatter and separators go in at the end. Drag any of them to where you want it.
+Frontmatter and the table of contents go in at the start of the list, after any frontmatter already there. Backmatter and separators go in at the end, and content you add later goes in ahead of the closing backmatter. Drag any of them to where you want it.
 
-The Title Page and Copyright page are built from the plan's metadata. **About Author** prints only the author's name, in EPUB, HTML and Website exports. There is nowhere yet to type the text of the other frontmatter and backmatter items, so they come out as blank or placeholder pages in EPUB and empty or missing in the other formats. Leave them out of a book you plan to publish for now, and write those pages as ordinary documents in the project instead. PDF and Markdown leave out all backmatter.
+The Title Page and Copyright page are built from the plan's metadata. For the others, click **Edit title and text** on the item's row and type the page there, leaving a blank line between paragraphs. An item with no text is left out of the export, and the completion dialog tells you so. There are two exceptions: an empty **About Author** prints the author's name, and a **Custom** page with only a title is kept, so it can work as a divider.
 
 A Scene Break prints `* * *` between scenes, a Chapter Break draws a divider line (in PDF it starts a new page), and a Page Break starts a new page (an EPUB starts a new page at every chapter anyway, so page breaks do nothing there). A Website export ignores separators and the table of contents item: every chapter is its own page and the navigation is always there.
 
@@ -113,11 +113,11 @@ The generated file is also saved to your Media Library under "Published."
 
 ### Previous versions
 
-The **Publish** section lists earlier files made from the plan under **Previous versions**, with their date and size. Each row has a **Download** button and a **Delete** button. Delete removes that file from the project; it cannot be undone.
+The **Publish** section lists earlier files made from the plan under **Previous versions**, with their date and size. Each row has **Download**, **Share and link** and **Delete** buttons. Delete asks you to confirm, then removes that file from the project and takes its share link down; it cannot be undone. The plan and your documents are kept.
 
 ## Sharing a Published File
 
-When you're connected to a server and you own the project, the completion dialog also lets you share the file with people who don't have an account. The sharing settings are only in this dialog, so to share an older export, generate it again. Choose who can open it under **Who can access**:
+When you're connected to a server and you own the project, the completion dialog also lets you share the file with people who don't have an account. To share an older export, or change how it is shared, click **Share and link** on its row under **Previous versions**. Choose who can open it under **Who can access**:
 
 | Setting              | Who can open it              | Search engines        |
 | -------------------- | ---------------------------- | --------------------- |

@@ -60,6 +60,7 @@ describe('CanvasExportService', () => {
     framesLayer: null;
     konvaLayers: Map<string, MockLayer>;
     annotationsLayer: MockLayer | null;
+    resolveImageSrc?: ReturnType<typeof vi.fn>;
   };
 
   interface MockLayer {
@@ -341,6 +342,88 @@ describe('CanvasExportService', () => {
     expect(clickSpy).toHaveBeenCalled();
   });
 
+  it('exports exactly the canvas size when one is set', () => {
+    canvasService.activeConfig.mockReturnValue({
+      elementId: 'e1',
+      layers: [],
+      objects: [{ id: 'far', layerId: 'L1', type: 'shape', x: 5000, y: 0 }],
+      frames: [frame],
+    });
+    renderer.konvaLayers.set(
+      'L1',
+      makeLayer({ x: 5000, y: 0, width: 10, height: 10 })
+    );
+    vi.spyOn(document, 'createElement').mockReturnValueOnce({
+      click: vi.fn(),
+    } as unknown as HTMLAnchorElement);
+
+    service.exportAsPng('mycanvas');
+
+    expect(renderer.stage!.size).toHaveBeenCalledWith({
+      width: 400,
+      height: 640,
+    });
+    expect(renderer.stage!.position).toHaveBeenCalledWith({
+      x: -100,
+      y: -200,
+    });
+  });
+
+  it('puts the images themselves into an SVG export', async () => {
+    const image = {
+      layerId: 'L1',
+      type: 'image',
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      visible: true,
+    };
+    canvasService.activeConfig.mockReturnValue({
+      elementId: 'e1',
+      layers: [{ id: 'L1', name: 'L1', visible: true, opacity: 1, order: 0 }],
+      objects: [
+        { ...image, id: 'i1', src: 'media:map' },
+        { ...image, id: 'i2', src: 'media:gone' },
+      ],
+      frames: [frame],
+    });
+    renderer.resolveImageSrc = vi.fn((src: string) =>
+      Promise.resolve(src === 'media:map' ? 'blob:map' : '')
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          blob: () => Promise.resolve(new Blob(['png'], { type: 'image/png' })),
+        })
+      )
+    );
+    let file: Blob | undefined;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => {
+      file = blob as Blob;
+      return 'blob:x';
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue();
+
+    try {
+      await service.exportAsSvg('mycanvas');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const svg = await file!.text();
+    expect(svg).toContain('viewBox="100 200 400 640"');
+    expect(svg.match(/href="data:[^"]*base64,/g)).toHaveLength(1);
+    expect(svg).toContain('fill="#ccc"');
+    expect(svg).not.toContain('media:');
+  });
+
   it('exports a frame region exactly', () => {
     const clickSpy = vi.fn();
     vi.spyOn(document, 'createElement').mockReturnValueOnce({
@@ -423,9 +506,9 @@ describe('CanvasExportService', () => {
     expect(service.exportFrameAsPng(frame)).toBe(false);
   });
 
-  it('does nothing for SVG when no active config', () => {
+  it('does nothing for SVG when no active config', async () => {
     const createElement = vi.spyOn(document, 'createElement');
-    service.exportAsSvg('x');
+    await service.exportAsSvg('x');
     expect(createElement).not.toHaveBeenCalled();
     createElement.mockRestore();
   });

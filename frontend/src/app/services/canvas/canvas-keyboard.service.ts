@@ -7,6 +7,11 @@ import type { CanvasTool } from '@models/canvas.model';
  * lifetime; the component owns side-effects on its own state.
  */
 export interface CanvasKeyboardHandlers {
+  /**
+   * Whether shortcuts apply right now: the canvas can be edited and no dialog
+   * covers it. Asked on every key, since both change while the tab is open.
+   */
+  isEnabled(): boolean;
   onCopy(): void;
   onCut(): void;
   /** Paste from the keyboard (no context-menu position available). */
@@ -27,6 +32,10 @@ export interface CanvasKeyboardHandlers {
   /** Space held: pan the canvas without leaving the current tool. */
   onSpacePanChange(active: boolean): void;
 }
+
+/** Controls that Space activates. */
+const INTERACTIVE_SELECTOR =
+  'button, a, summary, [role="button"], [role="tab"], [role="treeitem"], [role="menuitem"], [role="option"]';
 
 /**
  * Document-level keyboard shortcut dispatcher for the canvas tab.
@@ -52,9 +61,13 @@ export class CanvasKeyboardService {
     g: 'polygon',
   };
 
+  /** The canvas tab's element; keys pressed inside it are always the canvas's. */
+  private host: HTMLElement | null = null;
+
   /** Attach the listeners. Subsequent calls are no-ops. */
-  attach(handlers: CanvasKeyboardHandlers): void {
+  attach(handlers: CanvasKeyboardHandlers, host?: HTMLElement): void {
     if (this.attached) return;
+    this.host = host ?? null;
     // A fast navigation can destroy the tab before its deferred init runs;
     // attaching then would leak document listeners with nothing to detach them.
     if (this.destroyRef.destroyed) return;
@@ -83,8 +96,10 @@ export class CanvasKeyboardService {
   /** Exposed for unit tests. */
   dispatch(e: KeyboardEvent, h: CanvasKeyboardHandlers): void {
     if (this.isTypingTarget(e.target)) return;
+    if (!h.isEnabled() || this.isInOverlay(e.target)) return;
 
     const key = e.key.toLowerCase();
+    if (this.belongsToFocusedControl(key, e.target)) return;
     if (this.handleHistoryShortcuts(e, key, h)) return;
     if (this.handleClipboardShortcuts(e, key, h)) return;
     if (this.handleSpacePan(e, key, h)) return;
@@ -176,6 +191,37 @@ export class CanvasKeyboardService {
       );
     }
     return false;
+  }
+
+  /** Keys pressed in an open menu or popover are that overlay's own. */
+  private isInOverlay(target: EventTarget | null): boolean {
+    return (
+      target instanceof Element && !!target.closest('.cdk-overlay-container')
+    );
+  }
+
+  /**
+   * Whether a key acts on the focused control rather than on the canvas.
+   *
+   * The canvas itself never takes focus, so focus often rests elsewhere: on
+   * the toolbar button that was just clicked, or on the project tree. Tool
+   * keys still work from there, but Space must press a button that was reached
+   * with the keyboard or lies outside the canvas tab, and Delete outside the
+   * tab must not remove an object the user isn't looking at.
+   */
+  private belongsToFocusedControl(
+    key: string,
+    target: EventTarget | null
+  ): boolean {
+    if (!(target instanceof HTMLElement) || target === document.body) {
+      return false;
+    }
+    const outside = !!this.host && !this.host.contains(target);
+    if (key === ' ' || key === 'spacebar') {
+      if (!target.closest(INTERACTIVE_SELECTOR)) return false;
+      return outside || !!target.closest('.cdk-keyboard-focused');
+    }
+    return outside && (key === 'delete' || key === 'backspace');
   }
 
   private handleClipboardShortcuts(

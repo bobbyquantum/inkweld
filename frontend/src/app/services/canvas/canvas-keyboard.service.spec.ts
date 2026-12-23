@@ -5,7 +5,7 @@ import {
   inject,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
@@ -26,6 +26,7 @@ class HostComponent {
 
 function createHandlers(): CanvasKeyboardHandlers {
   return {
+    isEnabled: vi.fn(() => true),
     onCopy: vi.fn(),
     onCut: vi.fn(),
     onPaste: vi.fn(),
@@ -95,6 +96,71 @@ describe('CanvasKeyboardService', () => {
       target.setAttribute('contenteditable', 'true');
       svc.dispatch(makeEvent('d', { ctrl: true, target }), handlers);
       expect(handlers.onDuplicate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when shortcuts apply', () => {
+    let host: HTMLElement;
+
+    beforeEach(() => {
+      host = document.createElement('div');
+      document.body.append(host);
+      svc.attach(handlers, host);
+    });
+
+    afterEach(() => host.remove());
+
+    function press(target: Element, key: string): KeyboardEvent {
+      const ev = new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        cancelable: true,
+      });
+      target.dispatchEvent(ev);
+      return ev;
+    }
+
+    function button(parent: Element): HTMLButtonElement {
+      const el = document.createElement('button');
+      parent.append(el);
+      return el;
+    }
+
+    it('ignores every key while the canvas is not enabled', () => {
+      vi.mocked(handlers.isEnabled).mockReturnValue(false);
+      press(document.body, 'Delete');
+      press(document.body, 'v');
+      expect(handlers.onDelete).not.toHaveBeenCalled();
+      expect(handlers.onToolChange).not.toHaveBeenCalled();
+    });
+
+    it('ignores keys pressed in a menu or other overlay', () => {
+      const overlay = document.createElement('div');
+      overlay.className = 'cdk-overlay-container';
+      document.body.append(overlay);
+      press(button(overlay), 'Delete');
+      overlay.remove();
+      expect(handlers.onDelete).not.toHaveBeenCalled();
+    });
+
+    it('does not delete objects when focus is elsewhere on the page', () => {
+      const outside = button(document.body);
+      press(outside, 'Delete');
+      outside.remove();
+      expect(handlers.onDelete).not.toHaveBeenCalled();
+    });
+
+    it('deletes from within the canvas tab', () => {
+      press(button(host), 'Delete');
+      expect(handlers.onDelete).toHaveBeenCalled();
+    });
+
+    it('leaves Space to a button reached by keyboard', () => {
+      const focused = button(host);
+      focused.classList.add('cdk-keyboard-focused');
+      const ev = press(focused, ' ');
+      expect(ev.defaultPrevented).toBe(false);
+      expect(handlers.onSpacePanChange).not.toHaveBeenCalled();
     });
   });
 

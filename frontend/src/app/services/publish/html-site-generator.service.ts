@@ -29,7 +29,11 @@ import {
 } from './html-generator.service';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
 import { countHtmlWords } from './publish-word-count';
-import { typographyLanguageFor } from './typography';
+import {
+  typesetElements,
+  typesetPlan,
+  typographyLanguageFor,
+} from './typography';
 
 export enum HtmlSitePhase {
   Idle = 'idle',
@@ -187,7 +191,8 @@ export class HtmlSiteGeneratorService {
     });
   }
 
-  async generateSite(plan: PublishPlan): Promise<HtmlSiteResult> {
+  async generateSite(sourcePlan: PublishPlan): Promise<HtmlSiteResult> {
+    const plan = typesetPlan(sourcePlan);
     const startTime = Date.now();
     const result: HtmlSiteResult = { success: false, warnings: [] };
     this.cancelRequested = false;
@@ -205,7 +210,10 @@ export class HtmlSiteGeneratorService {
       // raise warnings (e.g. empty back matter) that must not be discarded.
       this.html.resetRenderState();
       this.html.typography = typographyLanguageFor(plan);
-      const elements = this.projectStateService.elements();
+      const elements = typesetElements(
+        this.projectStateService.elements(),
+        this.html.typography
+      );
       const pages = this.collectPages(plan, elements, result);
       const pageByElement = new Map<string, SitePage>();
       for (const page of pages) {
@@ -382,7 +390,7 @@ export class HtmlSiteGeneratorService {
           this.collectWorldbuildingPage(item, elements, add);
           break;
         case PublishPlanItemType.Backmatter:
-          this.collectBackmatterPage(item, plan.metadata, add);
+          this.collectMatterPage(item, plan.metadata, 'backmatter', add);
           break;
         default:
           break;
@@ -392,21 +400,20 @@ export class HtmlSiteGeneratorService {
     return pages;
   }
 
-  private collectBackmatterPage(
-    item: BackmatterItem,
+  private collectMatterPage(
+    item: FrontmatterItem | BackmatterItem,
     metadata: PublishMetadata,
+    kind: 'frontmatter' | 'backmatter',
     add: (page: Omit<SitePage, 'slug'>) => void
   ): void {
-    // Peek at the content now so empty items (e.g. a glossary with nothing
-    // to show) don't become blank pages. Warnings raised here are drained
-    // with the rest after the render pass.
-    const { title, body } = this.html.backmatterContent(item, metadata);
-    if (!body) return;
+    // Rendered now so an empty item doesn't become a blank page. Warnings
+    // raised here are drained with the rest after the render pass.
+    const matter = this.html.renderMatter(item, metadata);
+    if (!matter) return;
     add({
-      title,
-      kind: 'backmatter',
-      render: () =>
-        Promise.resolve(this.html.processBackmatter(item, metadata)),
+      title: matter.title,
+      kind,
+      render: () => Promise.resolve(matter.html),
     });
   }
 
@@ -519,7 +526,6 @@ export class HtmlSiteGeneratorService {
     metadata: PublishMetadata,
     add: (page: Omit<SitePage, 'slug'>) => void
   ): void {
-    const esc = (s: string): string => this.html.escapeHtml(s);
     switch (item.contentType) {
       case FrontmatterType.TitlePage:
         // Rendered as the index.html hero instead.
@@ -532,28 +538,8 @@ export class HtmlSiteGeneratorService {
             Promise.resolve(this.html.generateCopyrightPage(metadata)),
         });
         return;
-      case FrontmatterType.Dedication:
-        add({
-          title: 'Dedication',
-          kind: 'frontmatter',
-          render: () =>
-            Promise.resolve(
-              `<section class="dedication"><p>${esc(item.customContent || '')}</p></section>`
-            ),
-        });
-        return;
-      case FrontmatterType.Custom:
-        add({
-          title: item.customTitle || 'Front Matter',
-          kind: 'frontmatter',
-          render: () =>
-            Promise.resolve(
-              `<section class="custom"><h2>${esc(item.customTitle || '')}</h2><p>${esc(item.customContent || '')}</p></section>`
-            ),
-        });
-        return;
       default:
-        return;
+        this.collectMatterPage(item, metadata, 'frontmatter', add);
     }
   }
 

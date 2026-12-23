@@ -1,5 +1,7 @@
 <h2 mat-dialog-title data-testid="publish-complete-dialog-title">
-  @if (isOnline && uploadError() && !quotaRefused()) {
+  @if (existing) {
+    {{ 'publish.complete.existingTitle' | transloco }}
+  } @else if (deviceOnly() && isOwner() && !quotaRefused()) {
     <mat-icon class="warning-icon">warning</mat-icon>
     {{ 'publish.complete.savedLocallyTitle' | transloco }}
   } @else {
@@ -23,18 +25,39 @@
     </div>
   </div>
 
-  @if (isOnline && quotaRefused()) {
+  @if (warnings.length > 0) {
+    <div class="publish-warnings" data-testid="publish-warnings">
+      <p>
+        <mat-icon>info</mat-icon>
+        {{ 'publish.complete.warningsTitle' | transloco }}
+      </p>
+      <ul>
+        @for (warning of warnings; track warning) {
+          <li>{{ warning }}</li>
+        }
+      </ul>
+    </div>
+  }
+
+  @if (deviceOnly() && !isOwner()) {
+    <div class="local-notice" data-testid="publish-owner-only">
+      <mat-icon>devices</mat-icon>
+      <span>{{ 'publish.complete.ownerOnly' | transloco }}</span>
+    </div>
+  } @else if (deviceOnly() && quotaRefused()) {
     <p class="quota-refused" data-testid="publish-quota-refused">
       <mat-icon>cloud_off</mat-icon>
       {{ 'publish.complete.quotaRefused' | transloco }}
     </p>
-  } @else if (isOnline && uploadError()) {
+  } @else if (deviceOnly()) {
     <div class="upload-failed" data-testid="publish-upload-failed">
       <p>
         <mat-icon>cloud_off</mat-icon>
-        {{
-          'publish.complete.uploadFailed' | transloco: { reason: uploadError() }
-        }}
+        @if (uploadError(); as reason) {
+          {{ 'publish.complete.uploadFailed' | transloco: { reason: reason } }}
+        } @else {
+          {{ 'publish.complete.notUploaded' | transloco }}
+        }
       </p>
       <button
         mat-stroked-button
@@ -56,12 +79,9 @@
           (selectionChange)="onPermissionChange($event.value)"
           [disabled]="updating()">
           @for (option of shareOptions; track option.value) {
-            <mat-option
-              [value]="option.value"
-              [disabled]="option.disabled"
-              [matTooltip]="option.tooltip || ''">
+            <mat-option [value]="option.value" [disabled]="option.disabled">
               <mat-icon>{{ option.icon }}</mat-icon>
-              {{ option.label }}
+              {{ option.labelKey | transloco }}
               @if (option.disabled) {
                 <span class="coming-soon">{{
                   'publish.complete.comingSoon' | transloco
@@ -100,6 +120,11 @@
 </mat-dialog-content>
 
 <mat-dialog-actions align="end">
+  @if (canShare) {
+    <button mat-button (click)="close()" data-testid="close-button">
+      {{ 'close' | transloco }}
+    </button>
+  }
   <button mat-button (click)="download()" data-testid="download-button">
     <mat-icon>download</mat-icon>
     {{ 'publish.complete.download' | transloco }}

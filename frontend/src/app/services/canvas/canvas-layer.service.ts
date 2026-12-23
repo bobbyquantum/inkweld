@@ -1,23 +1,16 @@
 import { inject, Injectable } from '@angular/core';
-import { MatDialog } from '@angular/material/dialog';
-import {
-  ConfirmationDialogComponent,
-  type ConfirmationDialogData,
-} from '@dialogs/confirmation-dialog/confirmation-dialog.component';
-import {
-  RenameDialogComponent,
-  type RenameDialogData,
-} from '@dialogs/rename-dialog/rename-dialog.component';
+import { TranslocoService } from '@jsverse/transloco';
 import type { CanvasObject } from '@models/canvas.model';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { nanoid } from 'nanoid';
-import { firstValueFrom, type Observable } from 'rxjs';
 
 import { CanvasService } from './canvas.service';
 
 @Injectable()
 export class CanvasLayerService {
   private readonly canvasService = inject(CanvasService);
-  private readonly dialog = inject(MatDialog);
+  private readonly dialogs = inject(DialogGatewayService);
+  private readonly transloco = inject(TranslocoService);
 
   addLayer(): string | null {
     const layerId = this.canvasService.addLayer();
@@ -45,20 +38,11 @@ export class CanvasLayerService {
     const layer = config?.layers.find(l => l.id === layerId);
     if (!layer) return;
 
-    const data: RenameDialogData = {
+    const newName = await this.dialogs.openRenameDialog({
       currentName: layer.name,
-      title: 'Rename Layer',
-    };
-    const newName = await firstValueFrom(
-      this.dialog
-        .open(RenameDialogComponent, {
-          data,
-          width: '400px',
-          disableClose: true,
-        })
-        .afterClosed() as Observable<string | undefined>
-    );
-    if (newName && typeof newName === 'string' && newName.trim()) {
+      title: this.transloco.translate('canvas.layerMenu.renameTitle'),
+    });
+    if (newName?.trim()) {
       this.canvasService.updateLayer(layerId, { name: newName.trim() });
     }
     return newName ?? undefined;
@@ -94,17 +78,12 @@ export class CanvasLayerService {
   }
 
   async deleteLayer(layerId: string): Promise<boolean> {
-    const data: ConfirmationDialogData = {
-      title: 'Delete Layer',
-      message: 'Delete this layer and all its objects? This cannot be undone.',
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
-    };
-    const confirmed = await firstValueFrom(
-      this.dialog
-        .open(ConfirmationDialogComponent, { data, disableClose: true })
-        .afterClosed() as Observable<boolean | undefined>
-    );
+    const confirmed = await this.dialogs.openConfirmationDialog({
+      title: this.transloco.translate('canvas.layerMenu.deleteTitle'),
+      message: this.transloco.translate('canvas.layerMenu.deleteMessage'),
+      confirmText: this.transloco.translate('delete'),
+      cancelText: this.transloco.translate('cancel'),
+    });
     if (confirmed) {
       // Pins survive layer deletion; relationship cleanup for the layer's
       // linked artwork happens inside CanvasService.removeLayer.

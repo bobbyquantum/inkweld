@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
+  BackmatterType,
   ChapterHeadingStyle,
   ChapterNumbering,
   type FrontmatterItem,
@@ -1197,6 +1198,68 @@ describe('PdfGeneratorService', () => {
 
       for (const text of expected) expect(markup).toContain(text);
     });
+  });
+
+  it('fails instead of publishing blank pages when no font arrives', async () => {
+    const fetchFont = (): Promise<Response> =>
+      service['fetchFont']('https://cdn.example/font.ttf');
+    const respond = (response: Response): void => {
+      vi.mocked(fetch).mockResolvedValueOnce(response);
+    };
+
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect((await (await fetchFont()).arrayBuffer()).byteLength).toBe(0);
+    respond(
+      new Response('<html>', { headers: { 'content-type': 'text/html' } })
+    );
+    expect((await (await fetchFont()).arrayBuffer()).byteLength).toBe(0);
+    const blank = await service.generatePdf(mockPlan);
+    expect(blank.success).toBe(false);
+    expect(blank.error).toContain('No fonts could be loaded');
+
+    respond(new Response(new Uint8Array([1])));
+    await fetchFont();
+    expect((await service.generatePdf(mockPlan)).success).toBe(true);
+  });
+
+  it('prints typed front and back matter and leaves empty pages out', async () => {
+    const result = await service.generatePdf({
+      ...mockPlan,
+      items: [
+        {
+          id: 'fm-1',
+          type: PublishPlanItemType.Frontmatter,
+          contentType: FrontmatterType.Epigraph,
+          customContent: 'All happy families',
+        },
+        ...mockPlan.items,
+        {
+          id: 'bm-1',
+          type: PublishPlanItemType.Backmatter,
+          contentType: BackmatterType.Acknowledgments,
+          customContent: 'Thanks, Ann.',
+        },
+        {
+          id: 'bm-2',
+          type: PublishPlanItemType.Backmatter,
+          contentType: BackmatterType.Glossary,
+        },
+      ],
+    });
+
+    const markup = (loggerMock.debug.mock.calls as unknown[][])
+      .map(args => args[1])
+      .find(
+        (msg): msg is string =>
+          typeof msg === 'string' && msg.startsWith('Compiling Typst markup:')
+      );
+    expect(markup).toContain('All happy families');
+    expect(markup).toContain('Acknowledgments');
+    expect(markup).toContain('Thanks, Ann.');
+    expect(markup).not.toContain('Glossary');
+    expect(result.warnings).toContain(
+      '“Glossary” has no text, so it was left out'
+    );
   });
 
   describe('cover image with blob', () => {

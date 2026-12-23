@@ -251,6 +251,8 @@ test.describe('Local Publishing Workflow', () => {
         const countBefore = await page
           .getByTestId('remove-item-button')
           .count();
+        // The row's actions take clicks only while it is hovered or focused.
+        await page.getByTestId('content-item-0').hover();
         await page.getByTestId('remove-item-button').first().click();
         await expect(page.getByTestId('remove-item-button')).toHaveCount(
           countBefore - 1

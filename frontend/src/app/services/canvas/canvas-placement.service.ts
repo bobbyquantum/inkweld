@@ -11,6 +11,7 @@ import {
   type CanvasTextDialogData,
   type CanvasTextDialogResult,
 } from '@dialogs/canvas-text-dialog/canvas-text-dialog.component';
+import { TranslocoService } from '@jsverse/transloco';
 import type {
   CanvasImage,
   CanvasPin,
@@ -71,6 +72,7 @@ export class CanvasPlacementService {
   private readonly localStorageService = inject(LocalStorageService);
   private readonly projectState = inject(ProjectStateService);
   private readonly relationshipService = inject(RelationshipService);
+  private readonly transloco = inject(TranslocoService);
 
   /** Open the pin dialog and create a new pin at the current pointer position. */
   placePin(handlers: PlacementHandlers): void {
@@ -78,8 +80,8 @@ export class CanvasPlacementService {
     if (!pos) return;
 
     const data: CanvasPinDialogData = {
-      title: 'Place Pin',
-      label: 'New Pin',
+      title: this.transloco.translate('canvas.pinDialog.placePin'),
+      label: this.transloco.translate('canvas.pinDialog.newPin'),
       color: '#E53935',
     };
     const dialogRef = this.dialog.open(CanvasPinDialogComponent, {
@@ -123,8 +125,8 @@ export class CanvasPlacementService {
     if (!pos) return;
 
     const data: CanvasTextDialogData = {
-      title: 'Add Text',
-      text: 'Text',
+      title: this.transloco.translate('canvas.textDialog.addTitle'),
+      text: this.transloco.translate('canvas.textDialog.textLabel'),
       // Text takes the drawing colour, not the shape fill — the fill defaults
       // to white, which put invisible labels on the canvas.
       color: settings.stroke,
@@ -208,10 +210,10 @@ export class CanvasPlacementService {
   /** Open a dialog to edit an existing text node's content and color. */
   openTextEditDialog(obj: CanvasText, textNode: Konva.Text): void {
     const data: CanvasTextDialogData = {
-      title: 'Edit Text',
+      title: this.transloco.translate('canvas.textDialog.editTitle'),
       text: obj.text,
       color: obj.fill,
-      confirmLabel: 'Save',
+      confirmLabel: this.transloco.translate('save'),
       fontFamily: obj.fontFamily,
       fontStyle: obj.fontStyle,
       fontSize: obj.fontSize,
@@ -248,10 +250,10 @@ export class CanvasPlacementService {
       : undefined;
 
     const data: CanvasPinDialogData = {
-      title: 'Edit Pin',
+      title: this.transloco.translate('canvas.pinDialog.editTitle'),
       label: obj.label,
       color: obj.color,
-      confirmLabel: 'Save',
+      confirmLabel: this.transloco.translate('save'),
       linkedElementId: obj.linkedElementId,
       linkedElementName: linkedElement?.name,
     };
@@ -312,17 +314,20 @@ export class CanvasPlacementService {
 
     const projectKey = `${project.username}/${project.slug}`;
 
-    await this.localStorageService.saveMedia(
-      projectKey,
-      result.mediaId,
-      result.imageBlob
-    );
+    if (!result.reused) {
+      await this.localStorageService.saveMedia(
+        projectKey,
+        result.mediaId,
+        result.imageBlob,
+        result.filename
+      );
 
-    this.localStorageService.preCacheMediaUrl(
-      projectKey,
-      result.mediaId,
-      result.imageBlob
-    );
+      this.localStorageService.preCacheMediaUrl(
+        projectKey,
+        result.mediaId,
+        result.imageBlob
+      );
+    }
 
     const blobUrl = URL.createObjectURL(result.imageBlob);
     return new Promise<CanvasImage | null>(resolve => {
@@ -360,7 +365,7 @@ export class CanvasPlacementService {
           src: createMediaUrl(result.mediaId),
           width: img.naturalWidth,
           height: img.naturalHeight,
-          name: result.mediaId,
+          name: result.filename?.replace(/\.[^.]+$/, '') || undefined,
           isBackground: options?.background || undefined,
         };
         this.canvasService.addObject(imageObj);

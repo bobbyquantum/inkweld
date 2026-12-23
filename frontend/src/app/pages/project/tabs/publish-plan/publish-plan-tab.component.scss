@@ -24,7 +24,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    color: var(--sys-outline);
+    color: var(--sys-on-surface-variant);
 
     mat-icon {
       font-size: 48px;
@@ -273,7 +273,7 @@ mat-expansion-panel {
     .item-count {
       margin-left: auto;
       font-size: 0.85em;
-      color: var(--sys-outline);
+      color: var(--sys-on-surface-variant);
       font-weight: normal;
       background: var(--sys-surface-container-high);
       padding: 2px 8px;
@@ -374,7 +374,7 @@ mat-expansion-panel {
   justify-content: center;
   padding: 48px 24px;
   text-align: center;
-  color: var(--sys-outline);
+  color: var(--sys-on-surface-variant);
   border: 2px dashed var(--sys-outline-variant);
   border-radius: 8px;
 
@@ -458,7 +458,7 @@ mat-expansion-panel {
 
   .drag-handle {
     cursor: grab;
-    color: var(--sys-outline);
+    color: var(--sys-on-surface-variant);
 
     &:active {
       cursor: grabbing;
@@ -472,7 +472,7 @@ mat-expansion-panel {
   }
 
   .item-icon {
-    color: var(--sys-outline);
+    color: var(--sys-on-surface-variant);
   }
 
   // Long labels wrap onto a second line (then ellipsize); the full text is
@@ -572,13 +572,56 @@ mat-expansion-panel {
       padding: 4px;
     }
 
+    // Transparent buttons would still take clicks: on a touch screen, a tap
+    // on the row's blank edge deleted the item.
+    pointer-events: none;
     opacity: 0;
     transition: opacity 0.2s ease;
   }
 
   &:hover .item-actions,
   &:focus-within .item-actions {
+    pointer-events: auto;
     opacity: 1;
+  }
+
+  .item-editor {
+    flex: 0 0 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 8px 0 4px;
+
+    mat-form-field {
+      width: 100%;
+    }
+  }
+
+  // Nothing to hover with: the actions follow the name, on a line of their own
+  // where the row is too narrow for both.
+  @media (hover: none) {
+    .item-footer,
+    .item-editor {
+      order: 1;
+    }
+
+    .item-actions {
+      position: static;
+      flex-shrink: 0;
+      margin: -8px 0 -8px auto;
+      padding: 0;
+      background: transparent;
+      border: 0;
+      pointer-events: auto;
+      opacity: 1;
+      --mat-icon-button-state-layer-size: 40px;
+
+      button {
+        width: 40px;
+        height: 40px;
+        padding: 8px;
+      }
+    }
   }
 }
 
@@ -681,7 +724,7 @@ mat-expansion-panel {
 
   .generate-hint {
     margin: 12px 0 0;
-    color: var(--sys-outline);
+    color: var(--sys-on-surface-variant);
     font-size: 0.9em;
   }
 }
@@ -729,7 +772,7 @@ mat-expansion-panel {
 
   .published-meta {
     font-size: 0.85em;
-    color: var(--sys-outline);
+    color: var(--sys-on-surface-variant);
   }
 
   .published-actions {
@@ -742,7 +785,7 @@ mat-expansion-panel {
 .published-empty {
   text-align: center;
   padding: 24px 16px;
-  color: var(--sys-outline);
+  color: var(--sys-on-surface-variant);
 
   p {
     margin: 0;

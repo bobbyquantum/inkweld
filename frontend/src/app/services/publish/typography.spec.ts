@@ -1,10 +1,18 @@
-import { PublishFormat, type PublishPlan } from '@models/publish-plan';
+import {
+  BackmatterType,
+  createDefaultPublishPlan,
+  PublishFormat,
+  type PublishPlan,
+  PublishPlanItemType,
+} from '@models/publish-plan';
 import { describe, expect, it } from 'vitest';
 
 import {
   smartenDocument,
   smartenSegments,
   smartenText,
+  typesetElements,
+  typesetPlan,
   typographyLanguageFor,
 } from './typography';
 
@@ -171,5 +179,40 @@ describe('typographyLanguageFor', () => {
 
   it('falls back to English without a language', () => {
     expect(typographyLanguageFor(plan(PublishFormat.EPUB, {}, ''))).toBe('en');
+  });
+});
+
+describe('typesetPlan', () => {
+  const plan: PublishPlan = {
+    ...createDefaultPublishPlan('The "Demo"', "Sam O'Neil"),
+    items: [
+      {
+        id: 'bm',
+        type: PublishPlanItemType.Backmatter,
+        contentType: BackmatterType.Acknowledgments,
+        customTitle: "Writer's thanks",
+        customContent: '"Thanks"',
+      },
+    ],
+  };
+
+  it('curls quotes in titles and typed pages like in the text', () => {
+    const typeset = typesetPlan(plan);
+    expect(typeset.metadata.title).toBe('The “Demo”');
+    expect(typeset.metadata.author).toBe('Sam O’Neil');
+    expect(typeset.items[0]).toMatchObject({
+      customTitle: 'Writer’s thanks',
+      customContent: '“Thanks”',
+    });
+    expect(typesetElements([{ name: "Sam's" }], 'en')[0].name).toBe('Sam’s');
+  });
+
+  it('leaves them alone when typographic quotes are off', () => {
+    const straight = {
+      ...plan,
+      options: { ...plan.options, typographicQuotes: false },
+    };
+    expect(typesetPlan(straight)).toBe(straight);
+    expect(typesetElements([{ name: "Sam's" }], null)[0].name).toBe("Sam's");
   });
 });

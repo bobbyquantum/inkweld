@@ -37,6 +37,7 @@ import {
   type TableOfContentsItem,
   type WorldbuildingItem,
 } from '../../../../models/publish-plan';
+import { type PublishedFile } from '../../../../models/published-file';
 import { DialogGatewayService } from '../../../../services/core/dialog-gateway.service';
 import { ProjectStateService } from '../../../../services/project/project-state.service';
 import { PublishService } from '../../../../services/publish/publish.service';
@@ -74,6 +75,7 @@ describe('PublishPlanTabComponent', () => {
     getPublishPlan: ReturnType<typeof vi.fn>;
     updatePublishPlan: ReturnType<typeof vi.fn>;
     setDocumentRole: ReturnType<typeof vi.fn>;
+    isLoading: ReturnType<typeof signal<boolean>>;
     coverMediaId: ReturnType<typeof signal<string | null>>;
   };
   let mockPublishService: {
@@ -87,6 +89,7 @@ describe('PublishPlanTabComponent', () => {
     loadFiles: ReturnType<typeof vi.fn>;
     downloadFile: ReturnType<typeof vi.fn>;
     deleteFile: ReturnType<typeof vi.fn>;
+    getShareUrl: ReturnType<typeof vi.fn>;
   };
   let testPlan: PublishPlan;
   let wordCounts: ReturnType<
@@ -104,6 +107,7 @@ describe('PublishPlanTabComponent', () => {
   };
   let mockDialogGateway: {
     openElementPickerDialog: ReturnType<typeof vi.fn>;
+    openConfirmationDialog: ReturnType<typeof vi.fn>;
   };
 
   const emptyItemStats: PlanItemStats = {
@@ -154,6 +158,7 @@ describe('PublishPlanTabComponent', () => {
     };
     mockDialogGateway = {
       openElementPickerDialog: vi.fn().mockResolvedValue(undefined),
+      openConfirmationDialog: vi.fn().mockResolvedValue(true),
     };
 
     mockProjectState = {
@@ -169,6 +174,7 @@ describe('PublishPlanTabComponent', () => {
         currentPlan.set(plan);
       }),
       setDocumentRole: vi.fn(),
+      isLoading: signal(false),
       coverMediaId: signal(null),
     };
 
@@ -188,6 +194,7 @@ describe('PublishPlanTabComponent', () => {
       loadFiles: vi.fn().mockResolvedValue([]),
       downloadFile: vi.fn().mockResolvedValue(undefined),
       deleteFile: vi.fn().mockResolvedValue(undefined),
+      getShareUrl: vi.fn().mockReturnValue(null),
     };
 
     await TestBed.configureTestingModule({
@@ -272,6 +279,18 @@ describe('PublishPlanTabComponent', () => {
 
       expect(mockProjectState.updatePublishPlan).not.toHaveBeenCalled();
     });
+  });
+
+  it('does not save a blank plan name, and puts the old one back', () => {
+    const field = (
+      fixture.nativeElement as HTMLElement
+    ).querySelector<HTMLInputElement>('[data-testid="plan-name-field"]')!;
+    field.value = '  ';
+    field.dispatchEvent(new Event('input'));
+    field.dispatchEvent(new Event('blur'));
+
+    expect(mockProjectState.updatePublishPlan).not.toHaveBeenCalled();
+    expect(field.value).toBe('Default Export');
   });
 
   describe('updateStyles', () => {
@@ -519,6 +538,56 @@ describe('PublishPlanTabComponent', () => {
       const lastItem = plan?.items[plan.items.length - 1];
       expect(lastItem?.type).toBe(PublishPlanItemType.Backmatter);
     });
+
+    it('opens the title and text fields of the new page and saves them', () => {
+      component.addBackmatter(BackmatterType.Acknowledgments);
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      const type = (testId: string, value: string): void => {
+        const field = root.querySelector<HTMLInputElement>(
+          `[data-testid="${testId}"]`
+        )!;
+        field.value = value;
+        field.dispatchEvent(new Event('input'));
+      };
+      type('item-title-input', 'Thanks');
+      type('item-text-input', 'To everyone.');
+      fixture.detectChanges();
+
+      expect(currentPlan()?.items.at(-1)).toMatchObject({
+        customTitle: 'Thanks',
+        customContent: 'To everyone.',
+      });
+      component.toggleItemEditor(currentPlan()!.items.at(-1)!.id);
+      fixture.detectChanges();
+      expect(root.querySelector('[data-testid="item-no-text"]')).toBeNull();
+    });
+
+    it('marks a page without text, which publishing leaves out', () => {
+      component.addBackmatter(BackmatterType.Glossary);
+      component.toggleItemEditor(currentPlan()!.items.at(-1)!.id);
+      fixture.detectChanges();
+
+      const marker = (
+        fixture.nativeElement as HTMLElement
+      ).querySelector<HTMLElement>('[data-testid="item-no-text"]')!;
+      expect(marker.textContent).toContain('No text, so left out');
+      marker.click();
+      fixture.detectChanges();
+      expect(
+        fixture.nativeElement.querySelector('[data-testid="item-editor"]')
+      ).toBeTruthy();
+    });
+
+    it('has no text fields for pages built from the metadata', () => {
+      component.addFrontmatter(FrontmatterType.TitlePage);
+      fixture.detectChanges();
+
+      expect(component['editingItemId']()).toBeNull();
+      expect(
+        fixture.nativeElement.querySelector('[data-testid="edit-item-button"]')
+      ).toBeNull();
+    });
   });
 
   describe('addSeparator', () => {
@@ -530,6 +599,22 @@ describe('PublishPlanTabComponent', () => {
       expect(plan?.items).toHaveLength(initialLength + 1);
       const lastItem = plan?.items[plan.items.length - 1];
       expect(lastItem?.type).toBe(PublishPlanItemType.Separator);
+    });
+
+    it('keeps the back matter that closes the plan last', () => {
+      component.addBackmatter(BackmatterType.Acknowledgments);
+      component.addSeparator(SeparatorStyle.PageBreak);
+      component.addElement('elem-1');
+
+      expect(
+        currentPlan()
+          ?.items.slice(-3)
+          .map(i => i.type)
+      ).toEqual([
+        PublishPlanItemType.Separator,
+        PublishPlanItemType.Element,
+        PublishPlanItemType.Backmatter,
+      ]);
     });
   });
 
@@ -801,7 +886,7 @@ describe('PublishPlanTabComponent', () => {
         type: PublishPlanItemType.Backmatter,
         contentType: BackmatterType.AboutAuthor,
       };
-      expect(component.getItemLabel(item)).toBe('About Author');
+      expect(component.getItemLabel(item)).toBe('About the Author');
     });
 
     it('should return formatted label for separator', () => {
@@ -1019,6 +1104,11 @@ describe('PublishPlanTabComponent', () => {
   });
 
   describe('published files', () => {
+    const publishedFile = {
+      id: 'f1',
+      filename: 'test.epub',
+    } as PublishedFile;
+
     it('should filter published files by planId', () => {
       const planId = testPlan.id;
       mockPublishedFilesService.files$.next([
@@ -1119,11 +1209,48 @@ describe('PublishPlanTabComponent', () => {
         slug: 'proj',
         coverImage: null,
       });
-      await component.deletePublishedFile('f1');
+      await component.deletePublishedFile(publishedFile);
       expect(mockPublishedFilesService.deleteFile).toHaveBeenCalledWith(
         'user/proj',
         'f1'
       );
+    });
+
+    it('keeps the file when the deletion is not confirmed', async () => {
+      mockProjectState.project.set({ username: 'user', slug: 'proj' });
+      mockDialogGateway.openConfirmationDialog.mockResolvedValue(false);
+
+      await component.deletePublishedFile(publishedFile);
+
+      expect(mockPublishedFilesService.deleteFile).not.toHaveBeenCalled();
+    });
+
+    it('says the share link stops working when deleting a shared file', async () => {
+      mockProjectState.project.set({ username: 'user', slug: 'proj' });
+      mockPublishedFilesService.getShareUrl.mockReturnValue('https://x/s/1');
+
+      await component.deletePublishedFile(publishedFile);
+
+      expect(mockDialogGateway.openConfirmationDialog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining('share link will stop working'),
+        })
+      );
+    });
+
+    it('opens the sharing options of an earlier version', () => {
+      mockProjectState.project.set({ username: 'user', slug: 'proj' });
+      const open = vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue({
+        afterClosed: () => of(undefined),
+      } as MatDialogRef<unknown>);
+
+      component.openPublishedFile(publishedFile);
+
+      expect(open.mock.calls[0][1]?.data).toEqual({
+        file: publishedFile,
+        existing: true,
+        projectKey: 'user/proj',
+      });
     });
 
     it('should show snackbar on delete failure', async () => {
@@ -1136,7 +1263,7 @@ describe('PublishPlanTabComponent', () => {
       mockPublishedFilesService.deleteFile.mockRejectedValue(
         new Error('Permission denied')
       );
-      await component.deletePublishedFile('f1');
+      await component.deletePublishedFile(publishedFile);
       expect(mockSnackBar.open).toHaveBeenCalledWith(
         'Permission denied',
         'Dismiss',
@@ -1152,7 +1279,7 @@ describe('PublishPlanTabComponent', () => {
         coverImage: null,
       });
       mockPublishedFilesService.deleteFile.mockRejectedValue(null);
-      await component.deletePublishedFile('f1');
+      await component.deletePublishedFile(publishedFile);
       expect(mockSnackBar.open).toHaveBeenCalledWith(
         'Delete failed',
         'Dismiss',
@@ -1311,7 +1438,7 @@ describe('PublishPlanTabComponent', () => {
       const mockFile = { id: 'file-1', name: 'test.docx' } as never;
       const mockBlob = new Blob(['test']);
 
-      component['showPublishDialog'](mockFile, mockBlob);
+      component['showPublishDialog']({ file: mockFile, blob: mockBlob });
       afterClosed$.next(undefined);
       afterClosed$.complete();
 
@@ -1756,11 +1883,12 @@ describe('PublishPlanTabComponent', () => {
 });
 
 describe('PublishPlanTabComponent - no plan', () => {
-  it('should handle missing plan gracefully', async () => {
+  it('says so when the project has no such plan', async () => {
     const mockProjectState = {
       canWrite: signal(true),
       elements: signal([]),
-      project: signal({ title: 'Test', coverImage: null }),
+      project: signal({ username: 'user', slug: 'proj' }),
+      isLoading: signal(true),
       getPublishPlan: vi.fn().mockReturnValue(null),
       updatePublishPlan: vi.fn(),
     };
@@ -1793,5 +1921,16 @@ describe('PublishPlanTabComponent - no plan', () => {
         '[data-testid="publish-plan-container"]'
       )
     ).toBeNull();
+    const notFound = (): HTMLElement | null =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="plan-not-found"]'
+      );
+    expect(notFound()).toBeNull();
+
+    mockProjectState.isLoading.set(false);
+    fixture.detectChanges();
+    expect(notFound()?.querySelector('a')?.getAttribute('href')).toBe(
+      '/user/proj/publish-plans'
+    );
   });
 });
