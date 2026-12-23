@@ -22,9 +22,10 @@ provider-neutral so OneDrive and S3-compatible stores can be added as adapters.
   as cards and are pulled in full only when activated.
 - Each connected account gets its own storage context, prefixed
   `cloud-<provider>-<accountHash>:`, so two accounts on one browser never mix.
-- Provider OAuth uses PKCE in the browser. There is no client secret anywhere in
-  the frontend. Dropbox uses "App folder" access, so Inkweld can only see its
-  own folder.
+- Dropbox OAuth uses PKCE in the browser; Google uses the token flow (see
+  [Sign-in without a refresh token](#sign-in-without-a-refresh-token)). There
+  is no client secret anywhere in the frontend. Dropbox uses "App folder"
+  access, so Inkweld can only see its own folder.
 - Nextcloud has no usable OAuth for public clients (its OAuth2 server needs a
   client secret, and neither it nor Login Flow v2 sends CORS headers), so the
   user supplies a server address and a per-app password instead. Credentials
@@ -97,9 +98,11 @@ user-menu switcher and the Profile settings tab are thin views over it.
   IndexedDB clone: same version, stores, indexes and keys), the author keeps
   the same username so project paths match (the welcome screen shows it
   read-only; the copied projects are owned by it, and a different username
-  would leave them under another author and keep the Browser profile), the
-  Browser profile is removed, and the app reloads into the new profile. A
-  Browser placeholder name (`Local User`) is replaced by the account's name. Activations travel with the data, so the engine's first full pass
+  would leave them under another author), every copied project is activated in
+  the new profile (`activateProjectsInContext`), the setup page removes the
+  Browser profile if both have the same username, and the app reloads into the
+  new profile. A Browser placeholder name (`Local User`) is replaced by the
+  account's name. Because the copies are activated, the engine's first full pass
   pushes every project to the cloud folder. The pending upgrade is remembered
   in sessionStorage across the OAuth redirect. The welcome screen honours it
   only on a visit that names it (`?upgradeFrom=`) or returns from a provider
@@ -158,7 +161,12 @@ Everything lives inside the provider app folder:
 Yjs files contain `Y.encodeStateAsUpdate(doc)`. Merging is `Y.applyUpdate`, so
 two devices that edited the same document before either synced converge
 without a conflict dialog. Canvas, timeline and relationship-chart data live
-inside the elements doc, so those three files cover a whole project.
+inside the elements doc, so these files cover a whole project.
+
+Usernames, slugs and ids become path segments through `safePathSegment`
+(`cloud-sync-layout.ts`), which throws on an empty segment, `.`, `..`, or one
+containing `/`, `\` or NUL, so a crafted id can't reach outside its project
+folder.
 
 ### The sync protocol marker
 
@@ -179,12 +187,13 @@ under new paths.
 
 ### The manifest
 
-`manifest.json` is the one file every device reads first and writes last. It
-carries the author profiles that sync through this account (`profiles`, with
-the legacy single `profile` still pointing at the first one), the project list
-with covers, and deletion tombstones. One account can hold several authors;
-each owns the projects under its username, and a device only follows the
-projects of the author it is signed in as. Entries merge by key with
+`manifest.json` is read before any project and written last in every full pass.
+It carries the provider account that owns the folder (`owner`), the author
+profiles that sync through this account (`profiles`), the project list with
+covers, deletion tombstones, and a `revision` counter bumped on every write.
+One account can hold several authors; each owns the projects under its
+username, and a device only follows the projects of the author it is signed in
+as. Entries merge by key with
 last-writer-wins on `updatedAt`; a tombstone beats any edit made before the
 deletion. Writes use the provider's version tag for optimistic concurrency and
 re-merge on conflict.
@@ -210,20 +219,21 @@ vector, and a Yjs snapshot, which also covers deletions.
 seconds after the last local edit, window focus, coming back online, a
 one-minute timer while visible, and "Sync now" in the user menu. A full pass
 also adopts projects created elsewhere (as deactivated cards, downloading only
-the cover) and applies deletions both ways.
+the cover) and applies deletions both ways. Only activated projects are mirrored
+in full.
 
 ## Nextcloud adapter
 
 `NextcloudRemoteStore` (`services/cloud-sync/nextcloud/`) maps the store
 contract onto plain WebDAV against `remote.php/dav/files/<loginName>/Inkweld/`:
 
-| Operation | WebDAV                                                                                                                                |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `list`    | `PROPFIND` `Depth: 1`, walked folder by folder when recursive                                                                         |
-| `stat`    | `PROPFIND` `Depth: 0`                                                                                                                 |
-| `get`     | `GET`; version is the `ETag`                                                                                                          |
-| `put`     | `PUT`, with `If-Match` when `ifVersion` is given (412 = conflict); on 409 the parent folders are `MKCOL`ed and the write retried once |
-| `delete`  | `DELETE`; 404 is success                                                                                                              |
+| Operation | WebDAV                                                                                                                                       |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list`    | `PROPFIND` `Depth: 1`, walked folder by folder when recursive                                                                                |
+| `stat`    | `PROPFIND` `Depth: 0`                                                                                                                        |
+| `get`     | `GET`; version is the `ETag`                                                                                                                 |
+| `put`     | `PUT`, with `If-Match` when `ifVersion` is given (412 = conflict); on 404 or 409 the parent folders are `MKCOL`ed and the write retried once |
+| `delete`  | `DELETE`; 404 is success                                                                                                                     |
 
 Nextcloud disables `Depth: infinity` by default, which is why recursive
 listing walks. The layout is shallow (five levels at most) so this costs a
@@ -360,7 +370,8 @@ origin and must be registered with the provider exactly.
 1. Add the id to `CloudProvider` in `storage-context.service.ts`.
 2. Implement `RemoteStore` (`list`, `stat`, `get`, `put`, `delete`) for the
    provider's API, mapping its errors to `RemoteFileNotFoundError`,
-   `RemoteAuthError` and `RemoteConflictError`.
+   `RemoteAuthError`, `RemoteConflictError` and `RemoteRateLimitError`, and
+   return it from `CloudSyncConnectService.createStore`.
 3. Add the OAuth pieces to `CloudSyncConnectService` (the authorize URL in
    `beginAuthorization`, `exchangeCode`, `describeAccount`, token refresh) and
    list the provider in
@@ -370,4 +381,5 @@ origin and must be registered with the provider exactly.
    `KEYLESS_CLOUD_PROVIDERS`.
 4. Add a `cloudSync.<provider>.appKey` field to the environment files (OAuth
    providers only).
-5. Add a card to `PROVIDER_OPTIONS` in the setup page.
+5. Add a card to `PROVIDER_OPTIONS` in the setup page and a name to
+   `getCloudProviderDisplayName`.

@@ -6,11 +6,11 @@ Shared, framework-free ProseMirror utilities used by both the Inkweld frontend (
 
 The frontend and backend both need to:
 
-- Understand the Inkweld ProseMirror **schema** (custom `element_ref` nodes, `comment`/`text_color`/`text_background_color` marks, etc.).
+- Understand the Inkweld ProseMirror **schema** (`elementRef` and conversation nodes, `comment` and `auto_review` marks, the ngx-editor base marks, etc.).
 - **Serialize** Yjs `XmlFragment` documents to the canonical XML string format Inkweld stores and exchanges.
 - **Parse** that XML string back into Yjs nodes (used by MCP write tools and migration scripts).
-- Convert ProseMirror documents to and from **Markdown** with full round-trip safety (lossy marks like `comment` and color are preserved as inline HTML spans).
-- Encode/decode the `inkweld://` URI scheme for `element_ref` deeplinks.
+- Convert ProseMirror documents to and from **Markdown** (marks Markdown can't express, like `comment` and color, are preserved as inline HTML spans). Conversation lines are the exception: a `<speech>` flattens to a `**Name:** …` paragraph and does not convert back.
+- Encode/decode the `inkweld://` URI scheme for `elementRef` deeplinks.
 
 Before this package, the schema lived in `frontend/src/app/components/{element-ref,comment-mark}/`, the XML parser was duplicated in `backend/src/mcp/tools/yjs-runtime.ts` and `backend/src/durable-objects/yjs-project.do.ts` (with subtle differences and a marks-propagation bug in the DO copy), and Markdown generation existed only in the frontend (`MarkdownGeneratorService`). MCP tools could only round-trip plain text, which silently destroyed structure.
 
@@ -19,25 +19,25 @@ Before this package, the schema lived in `frontend/src/app/components/{element-r
 ```text
 src/
 ├── schema/      Schema specs (nodes + marks) + createExtendedSchemaSpec({ baseNodes, baseMarks })
-├── xml/         Canonical Yjs <-> XML string conversion (parser, serializer, mark/node tag tables)
+├── xml/         Canonical Yjs <-> XML string conversion (parser, serializer, mark/node tag tables), document sections
 ├── markdown/    XML <-> Markdown conversion (lossy marks preserved as HTML spans)
-├── uri/         inkweld:// URI codec for element_ref nodes
-└── runtime/     Helpers for constructing minimal Yjs docs / fragments for MCP write paths
+├── uri/         inkweld:// URI codec for elementRef nodes
+└── runtime/     Placeholder; nothing here yet
 ```
 
 ## Consumption
 
 This package is **not published**. Both apps consume it via tsconfig `paths`:
 
-- Frontend: `frontend/tsconfig.json` maps `@inkweld/prosemirror/*` → `../packages/inkweld-prosemirror/src/*`.
+- Frontend: `frontend/tsconfig.json` maps `@inkweld/prosemirror/*` → `../packages/inkweld-prosemirror/src/*/index` (and the bare `@inkweld/prosemirror` to `src/index`).
 - Backend: `backend/tsconfig.json` does the same.
 
 There is **no separate `bun install` step** — the source is included directly in each app's TypeScript program. Bun's bundler and Wrangler's esbuild both honor tsconfig paths, so production builds work without any extra tooling.
 
 ## Peer dependencies
 
-- `yjs` — XML and runtime modules import `yjs` types/values; provided by both apps.
-- `prosemirror-model` — the schema module imports the `NodeSpec` / `MarkSpec` types; provided by both apps.
+- `yjs` — the XML modules import its types only; callers pass in their own `Y`.
+- `prosemirror-model` — the schema module imports its types only (`NodeSpec`, `MarkSpec`, …).
 
 Both are declared as (required) `peerDependencies` and again as `devDependencies`, never as regular dependencies: a second copy under this package's own `node_modules` would break class-identity checks in y-prosemirror, ngx-editor and `EditorView`.
 

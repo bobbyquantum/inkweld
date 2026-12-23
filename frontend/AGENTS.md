@@ -18,10 +18,11 @@ npm run storybook    # Component workbench (localhost:6006)
 ```
 
 Stories use `@storybook/angular-vite` (Storybook 11, Vite builder). `npm test`
-runs `ng test` first, then `vitest.storybook.config.ts` through addon-vitest,
-which renders each story in Chromium and runs its `play` functions. Locally, if the installed Chromium doesn't match the pinned Playwright, set
-`CHROMIUM_EXECUTABLE_PATH` to a compatible binary; CI installs Chromium with
-`playwright install`.
+runs `ng test` first (without coverage), then `vitest.storybook.config.ts`
+through addon-vitest, which renders each story in Chromium and runs its `play`
+functions. Arguments after `--` go to `ng test` only. Locally, if the installed
+Chromium doesn't match the pinned Playwright, set `CHROMIUM_EXECUTABLE_PATH` to
+a compatible binary; CI installs Chromium with `playwright install`.
 
 Every component gets a `*.stories.ts` next to it. Stories run the real services
 on demo projects or a mocked server; `src/testing/stories/AGENTS.md` has the
@@ -46,17 +47,20 @@ Never run `npm install` here; install from the repo root with `bun install`.
   same route (only the params or query params change) reuses the component
   in place, so read params from the observables or set
   `data: { reuseComponent: false }` to get a fresh component, as setup and
-  the project tabs do.
+  the project tabs do. The project route itself (`:username/:slug`, and its
+  `public/` twin) ignores that flag: it is reused within one project and
+  recreated for another.
 
 `src/app/` holds `components/` (shared UI), `pages/` (routed pages),
-`dialogs/`, `services/`, `guards/`, `interceptors/`, `models/`, `pipes/`,
-`config/`, `utils/` and `editor/` (a barrel of ProseMirror plugin factories so
+`dialogs/`, `services/`, `guards/`, `interceptors/`, `directives/`, `models/`,
+`pipes/`, `config/`, `utils/` and `editor/` (a barrel of ProseMirror plugin factories so
 `document.service.ts` doesn't import from `components/`).
 
 ## Unit tests (Vitest)
 
 - `*.spec.ts` next to the code. Coverage thresholds: 80% statements,
-  functions and lines; 60% branches.
+  functions and lines; 60% branches. `npm test` skips coverage; check with
+  `npm run test:coverage` (CI enforces them on the merged shards).
 - Use `vitest-mock-extended` for deep mocks. Never Jasmine.
 - Add `translocoTestProvider()` (`src/testing/transloco-test-provider.ts`) to
   `imports` in `TestBed.configureTestingModule()` for any component that
@@ -107,7 +111,11 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
 
 - Select with `data-testid`, never text or class.
 - Fixtures per suite: `e2e/{local,online,mcp,screenshots}/fixtures.ts`
-  (`authenticatedPage`, `anonymousPage`). Shared helpers: `e2e/common/`.
+  (local: `localPage`, `localPageWithProject`; online: `anonymousPage`,
+  `authenticatedPage`, `adminPage`; the rest are listed in `e2e/README.md`).
+  Shared helpers: `e2e/common/`.
+- The Docker, Wrangler and Cloudflare configs run the online specs
+  (`e2e/online/`) against other servers, so a new online spec runs there too.
 - Local-mode suites fail on any `/api/` request.
 - A spec that changes an instance-wide setting must start its own backend with
   `e2e/common/isolated-backend.ts` (online config, `E2E_BACKEND_RUNTIME=bun`),
@@ -115,8 +123,9 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   not enough: an account registered while `PASSWORD_LOGIN_ENABLED` is off has no
   password, and the spec that registered it fails much later.
 - A test can take twice as long in a full parallel run as it does alone, so one
-  that passes alone can still run past the 30 s default. Check a long test in a
-  full run, and give it `test.slow()` if it really needs the time.
+  that passes alone can still run past the timeout (30 s in the online suite,
+  60 s in the local one). Check a long test in a full run, and give it
+  `test.slow()` if it really needs the time.
 - The online backend opts into `PASSWORD_LOGIN_ENABLED=true` and
   `EMAIL_RECOVERY_ENABLED=true` (`playwright.online.config.ts`) because the
   fixtures use the password API.
@@ -124,8 +133,8 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   configs: a production build's worker downloads the whole app for every new
   context, which holds the page up for about 4 s. A spec about the worker sets
   `test.use({ serviceWorkers: 'allow' })`.
-- Every job traces the first attempt of each test and uploads
-  `test-results/`; open a trace with `npx playwright show-trace <trace.zip>`.
+- The local, online, Docker and Wrangler jobs keep the trace of a test's first
+  failed attempt and upload `test-results/`; open a trace with `npx playwright show-trace <trace.zip>`.
 - **Touch gestures**: Playwright's touchscreen only taps. Send swipes and
   long-press drags as raw touch points over CDP (`Finger` in
   `e2e/local/project-tree-touch.spec.ts`); Chromium holds back `touchmove`
@@ -274,16 +283,17 @@ mapped to keys in `services/core/error-translation.service.ts`; add new codes
 there and the key to the right JSON file. Unmapped errors fall back to
 `errors.unknown`. Sign-in callback codes are mapped separately (below).
 
-| Error class        | Code                  | Translation key / behaviour       |
-| ------------------ | --------------------- | --------------------------------- |
-| `PasskeyError`     | `CANCELLED`           | Silent                            |
-| `PasskeyError`     | `PENDING_APPROVAL`    | Redirect to `/approval-pending`   |
-| `PasskeyError`     | `VERIFICATION_FAILED` | `login.errors.verificationFailed` |
-| `PasskeyError`     | `NETWORK_ERROR`       | `login.errors.networkError`       |
-| `PasskeyError`     | `UNSUPPORTED`         | `login.errors.unsupported`        |
-| `PasskeyError`     | `ACCOUNT_DISABLED`    | `login.errors.accountDisabled`    |
-| `UserServiceError` | `LOGIN_FAILED`        | `login.errors.loginFailed`        |
-| `UserServiceError` | `ACCOUNT_PENDING`     | Redirect to `/approval-pending`   |
+| Error class        | Code                  | Translation key / behaviour         |
+| ------------------ | --------------------- | ----------------------------------- |
+| `PasskeyError`     | `CANCELLED`           | Silent                              |
+| `PasskeyError`     | `PENDING_APPROVAL`    | Redirect to `/approval-pending`     |
+| `PasskeyError`     | `VERIFICATION_FAILED` | `login.errors.verificationFailed`   |
+| `PasskeyError`     | `NETWORK_ERROR`       | `login.errors.networkError`         |
+| `PasskeyError`     | `UNSUPPORTED`         | `login.errors.unsupported`          |
+| `PasskeyError`     | `ACCOUNT_DISABLED`    | `login.errors.accountDisabled`      |
+| `UserServiceError` | `LOGIN_FAILED`        | `login.errors.loginFailed`          |
+| `UserServiceError` | `ACCOUNT_PENDING`     | Redirect to `/approval-pending`     |
+| Either             | `ACCOUNT_REJECTED`    | `/approval-pending?status=rejected` |
 
 **Sign-in callback codes**: OIDC sign-in failures and GitHub's `email_in_use`
 arrive on `/oauth/callback` as `?error=<code>` (GitHub's other failures still
@@ -296,21 +306,22 @@ maps the codes that have their own message (`email_in_use` →
 it; register the Angular locale data (`registerLocaleData`) and add
 `{ id, label }` to `availableLangs` in `app.config.ts`; make sure
 `transloco-loader.ts` loads its scope files; add its translations to
-`src/testing/transloco-test-provider.ts`. The language switcher in General
-Settings appears once there is more than one language.
+`src/testing/transloco-test-provider.ts`. There is no language switcher yet:
+the UI for one, calling `LocaleService.setLang()`, has to be added with the
+first translation.
 
 ## Feature notes next to the code
 
-| Area                                                                                                               | Notes                                             |
-| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| Area                                                                                                                                                | Notes                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
 | Profile-scoped storage, server profile ids, profile upgrades, project rename, APP_MODE, backgrounds, update dialog, commands and keyboard shortcuts | `src/app/services/core/AGENTS.md`                 |
-| Starting offline, bulk sync planner                                                                                | `src/app/services/sync/AGENTS.md`                 |
-| Canvas Yjs model                                                                                                   | `src/app/services/canvas/AGENTS.md`               |
-| Where the session token is sent, passkeys, policy acceptance                                                       | `src/app/services/auth/AGENTS.md`                 |
-| WebMCP tools                                                                                                       | `src/app/services/webmcp/AGENTS.md`               |
-| EPUB output, share links                                                                                           | `src/app/services/publish/AGENTS.md`              |
-| Per-element schema copies, identity images                                                                         | `src/app/services/worldbuilding/AGENTS.md`        |
-| Template (schema) editor                                                                                           | `src/app/components/worldbuilding/AGENTS.md`      |
-| Editor schema and tables                                                                                           | `src/app/components/element-ref/AGENTS.md`        |
-| Markdown input rules                                                                                               | `src/app/components/editor-input-rules/AGENTS.md` |
-| Conversations                                                                                                      | `src/app/components/conversation/AGENTS.md`       |
+| Starting offline, bulk sync planner                                                                                                                 | `src/app/services/sync/AGENTS.md`                 |
+| Canvas Yjs model                                                                                                                                    | `src/app/services/canvas/AGENTS.md`               |
+| Where the session token is sent, passkeys, policy acceptance                                                                                        | `src/app/services/auth/AGENTS.md`                 |
+| WebMCP tools                                                                                                                                        | `src/app/services/webmcp/AGENTS.md`               |
+| EPUB output, share links                                                                                                                            | `src/app/services/publish/AGENTS.md`              |
+| Per-element schema copies, identity images                                                                                                          | `src/app/services/worldbuilding/AGENTS.md`        |
+| Template (schema) editor                                                                                                                            | `src/app/components/worldbuilding/AGENTS.md`      |
+| Editor schema and tables                                                                                                                            | `src/app/components/element-ref/AGENTS.md`        |
+| Markdown input rules                                                                                                                                | `src/app/components/editor-input-rules/AGENTS.md` |
+| Conversations                                                                                                                                       | `src/app/components/conversation/AGENTS.md`       |

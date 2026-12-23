@@ -2,8 +2,9 @@
 
 Notes for `StorageContextService`, `AppModePolicyService`,
 `BackgroundService`, the update notices (`UpdateService`,
-`WhatsNewService`) and the command palette (`CommandRegistryService`). The rules in the root and `frontend/AGENTS.md` still
-apply.
+`WhatsNewService`), public project browsing (`PublicProjectContextService`)
+and the command palette (`CommandRegistryService`). The rules in the root and
+`frontend/AGENTS.md` still apply.
 
 ## Local document storage is profile-scoped
 
@@ -44,8 +45,8 @@ stays under `/public`; leaving uses a full reload to restore the saved
 profile. Never replay pending profile writes or run automatic content
 migrations in this context. The public route's children are
 `publicProjectTabRoutes` (`pages/project/project-tab.routes.ts`): the same
-pages without Project Settings or publishing, whose paths go to the project's
-home. Public media
+pages without Project Settings, publishing or the Trash, whose paths go to the
+project's home (`MEMBER_ONLY_PATHS`). Public media
 listings can come without types (R2 leaves them out), so `LocalStorageService`
 takes them from the file name (`mediaTypeFromFilename`).
 
@@ -182,10 +183,10 @@ mixins in `frontend/src/themes/_app-background.scss`:
   `document.documentElement`. The defaults in `theme.scss` are what renders
   before it runs, in LOCAL mode, and when the server is unreachable.
 - Precedence: **user preference → admin surface config → bundled default**.
-- Two surfaces: `login` (pre-auth) and `app`/`home` (post-auth). Both live on the
-  same `.content-container` element in `home.component.html`, so the component's
-  constructor `effect()` calls `setSurface()` as authentication resolves. A user
-  preference only ever affects the post-auth surface — nobody is signed in when
+- Two surfaces: `login` (pre-auth) and `app` (post-auth; `home` in the server
+  config). The surface follows authentication, not the route: an `effect()` in
+  `AppComponent`'s constructor calls `setSurface()` as authentication resolves,
+  so every signed-in page shares it. A user preference only ever affects the post-auth surface — nobody is signed in when
   the login page renders.
 - An unset login background **inherits the home one** (resolved server-side in
   `appearance.service.ts`), so one upload brands both.
@@ -201,7 +202,8 @@ mixins in `frontend/src/themes/_app-background.scss`:
   custom-property _values_ still inherit into it.
 - Uploaded images use a "single-slot" storage API (`saveSlotImage` /
   `getSlotImage` on the backend `StorageService`), namespaced `branding` (admin,
-  two slots) and `backgrounds` (one per user). On the filesystem the extension
+  two slots), `backgrounds` and `banners` (one of each per user; banners are
+  the public profile's, served by `profile.routes.ts`). On the filesystem the extension
   records the stored content type and reads probe for it, because `sharp` is
   unavailable on Workers and the upload is then stored untranscoded.
 - `GET /api/v1/appearance/config` and `/appearance/background/{surface}` are

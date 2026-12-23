@@ -12,7 +12,7 @@ server configuration is covered in the admin guide's [Passkeys](../admin-guide/p
 
 ## Architecture
 
-- Library: `@simplewebauthn/server` (backend) + `@simplewebauthn/browser` (frontend), both v13.3.0.
+- Library: `@simplewebauthn/server` (backend) + `@simplewebauthn/browser` (frontend), both v14.
 - Registration and authentication are **POST** endpoints (not GET).
 - Challenges are single-use, expire after 5 minutes, and are stored in the `webauthnChallenges` table.
 - Credentials are stored in the `userPasskeys` table; timestamps are in **seconds** (not milliseconds).
@@ -44,14 +44,15 @@ server configuration is covered in the admin guide's [Passkeys](../admin-guide/p
 1. Register: `POST /register/start` → browser prompt → `POST /register/finish` → row in `userPasskeys`.
 2. Sign in: `POST /login/start` → browser prompt → `POST /login/finish` → JWT in the response body.
 3. Management: `GET /` (list), `PATCH /:id` (rename), `DELETE /:id`.
-4. Recovery (passwordless mode, email enabled): `POST /api/v1/passkey-recovery/request` (anonymous, email) → an email with a `/recover-passkey/redeem?token=<raw>` link → `POST /start` + `POST /finish` enrol a **new** passkey. No session is issued and existing passkeys are untouched.
+4. Recovery (passwordless mode, email enabled): `POST /api/v1/auth/passkey-recovery/request` (anonymous, email) → an email with a `/recover-passkey/redeem?token=<raw>` link → `POST /start` + `POST /finish` enrol a **new** passkey. No session is issued and existing passkeys are untouched, but tokens the account was issued before then stop working (`userService.invalidateSessions`; the cut-off is in whole seconds, so a token issued earlier in the same second as the recovery stays valid).
 
 ## Environment variables
 
-- `WEBAUTHN_RP_ID` — domain only, no protocol or port (e.g. `inkweld.yourcompany.com`). Defaults to `localhost` in development. **It cannot be changed after users register passkeys.**
+- `WEBAUTHN_RP_ID` — domain only, no protocol or port (e.g. `inkweld.yourcompany.com`). Defaults to `localhost` in development; the Bun and Node servers refuse to start in production without it, except in the Docker image, which uses the host name of the first `ALLOWED_ORIGINS` entry. **It cannot be changed after users register passkeys.**
 - `WEBAUTHN_RP_NAME` — display name shown in browser prompts. Defaults to `Inkweld`.
-- `ALLOWED_ORIGINS` — also used as `expectedOrigin` in WebAuthn verification; it must include every origin users open the app from.
+- `ALLOWED_ORIGINS` — also used as `expectedOrigin` in WebAuthn verification; it must include every origin users open the app from. `*` is rejected outside development and tests.
 - `PASSKEYS_ENABLED` — master switch for the feature (default `true`).
+- `OIDC_ONLY` — sign-in through OpenID Connect only (default `false`). While it is on, every passkey endpoint returns 403 and recovery returns 404.
 - `PASSWORD_LOGIN_ENABLED` — allow username/password sign-in (default `false`, passwordless-first per NIST SP 800-63B Rev. 4). When `false`, `/login`, `/forgot-password` and `/reset-password` return 403/404, and the registration form omits password fields and enrols a passkey straight away.
 - `EMAIL_RECOVERY_ENABLED` — allow email-based account recovery (default `false`). In passwordless mode it powers the magic-link flow that enrols a new passkey from a verified email, keeping existing passkeys. In password mode it powers the classic forgot-password flow. Requires the SMTP / `EMAIL_*` settings.
 

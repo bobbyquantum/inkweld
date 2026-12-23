@@ -3,6 +3,7 @@
 ## When to Use
 
 This skill applies when:
+
 - Completing any code change task
 - The user asks to "fix", "implement", "add", "update", or "refactor" code
 - Before declaring any task as "done" or "complete"
@@ -13,64 +14,85 @@ This skill applies when:
 
 ### Run the Verify Script
 
-From the project root, run the full verification:
+From the repo root:
 
 ```bash
-cd /Users/bobby/Documents/inkweld && bun run verify
+bun run verify
 ```
 
-This script runs all required checks:
-1. **Typecheck** - `npm run typecheck` (frontend + backend TypeScript validation)
-2. **Backend verify** - `bun run lint && bun test`
-3. **Frontend verify** - `npm run lint && npm test && npm run e2e:ci`
-4. **Docs verify** - `bun run build` (ensures docs build successfully)
+This runs `scripts/verify.js` in its `fast` mode:
+
+1. **Static checks** (in parallel) - `npm run typecheck`, `format:check`, `lint:frontend`, `lint:backend`
+2. **Unit tests** (in parallel) - `npm run test:packages`, `test:scripts`, `test:frontend`, `test:backend`
+3. **Docs** - `npm run verify:docs:lite` (docs build without screenshots)
+
+It does not run e2e tests. Two larger modes do:
+
+```bash
+bun run verify:e2e   # fast + the local and online e2e suites
+bun run verify:full  # e2e + the docs build with generated screenshots
+```
+
+Use `verify:e2e` when the change affects behaviour the e2e tests cover, and
+`verify:full` when it affects the docs screenshots.
 
 ### If You Need to Run Checks Individually
 
 For targeted debugging when `bun run verify` fails:
 
 ```bash
-# Typecheck both projects
+# Typecheck and formatting, every project
 npm run typecheck
+npm run format:check      # bun run format fixes it
+
+# Shared packages and scripts
+npm run test:packages
+npm run test:scripts
 
 # Backend only
-cd backend && bun run lint && bun test
+(cd backend && bun run lint && bun run test)
 
-# Frontend only (lint + unit tests + e2e)
-cd frontend && npm run lint && npm test && npm run e2e:ci
+# Frontend only (lint + unit and story tests)
+(cd frontend && npm run lint && npm test)
 
-# Docs only
-cd docs/site && bun run build
+# E2E (local, then online)
+(cd frontend && npm run e2e:ci)
+
+# Docs only, without screenshots
+npm run verify:docs:lite
 ```
 
 ## Completion Criteria
 
-A task is ONLY complete when `bun run verify` passes with:
+A task is ONLY complete when `bun run verify` exits with code 0 and its last line reads:
+
 ```
-✅ Verify completed in X seconds
+--- verify (fast) passed in <N>s ---
 ```
 
 This means:
-- [ ] TypeScript compiles without errors (frontend + backend)
-- [ ] All lint rules pass (frontend + backend)
-- [ ] All unit tests pass (frontend + backend)
-- [ ] All e2e tests pass
-- [ ] Docs build successfully
+
+- [ ] TypeScript compiles without errors (packages, frontend, backend)
+- [ ] Formatting and all lint rules pass
+- [ ] All unit tests pass (packages, scripts, frontend, backend)
+- [ ] The docs build
+- [ ] E2E tests pass too, if the change needed `verify:e2e` or `verify:full`
 
 ## What To Do If Verification Fails
 
 1. **Type errors**: Fix the TypeScript errors in the code.
-2. **Lint failures**: Fix the code to satisfy the lint rule. NEVER disable lint rules without explicit user approval.
-3. **Unit test failures**: Fix the failing tests or the code causing them to fail.
-4. **E2E test failures**: Check Playwright trace files for debugging. Look at the error context file mentioned in output.
-5. **Docs build failures**: Fix any broken links or build issues in docs/site.
-6. **Flaky/unrelated failures**: If a test fails that is clearly unrelated to your changes (e.g., a timeout in a completely different area), note it to the user and suggest investigating separately.
+2. **Format failures**: Run `bun run format`.
+3. **Lint failures**: Fix the code to satisfy the lint rule. NEVER disable lint rules without explicit user approval.
+4. **Unit test failures**: Fix the failing tests or the code causing them to fail.
+5. **E2E test failures**: Open the trace from `frontend/test-results/` with `npx playwright show-trace <trace.zip>`. Look at the error context file mentioned in output.
+6. **Docs build failures**: Fix any broken links or build issues in docs/site.
+7. **Flaky/unrelated failures**: If a test fails that is clearly unrelated to your changes (e.g., a timeout in a completely different area), note it to the user and suggest investigating separately.
 
 ## Critical Reminders
 
-- **Always run from project root** - The verify script expects to be run from `/Users/bobby/Documents/inkweld`
+- **Always run from the repo root** - The script calls the root `package.json` scripts
 - **Frontend uses `npm test`** - Bun's test runner is incompatible with Angular tests
 - **Backend uses `bun test`** - It runs on Bun runtime
-- **E2E tests are included** - The verify script runs `e2e:ci`, not just unit tests
+- **`bun run verify` alone does not run e2e tests** - Use `verify:e2e` for those
 - **Never skip verification** - Even for "simple" changes
 - **Run verify after EVERY change** - Not just at the end of a session

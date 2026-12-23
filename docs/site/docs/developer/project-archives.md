@@ -43,11 +43,11 @@ project-slug_YYYY-MM-DD_HH-MM-SS.inkweld.zip
 ├── element-tags.json          # Element-tag assignments
 ├── media-tags.json            # Media-to-element assignments
 ├── publish-plans.json         # Export configurations
-├── snapshots.json             # Document version history (always written; may be empty)
+├── snapshots.json             # Document version history (only when there are snapshots)
 ├── media-index.json           # Media file manifest
 └── media/                     # Binary media files
-    ├── cover.jpg
-    └── img-*.{jpg,png,gif,webp}
+    ├── cover-<timestamp>.jpg
+    └── <mediaId>.{jpg,png,gif,webp,svg,pdf}
 ```
 
 ## File Specifications
@@ -62,7 +62,7 @@ interface ArchiveManifest {
   version: number;
   /** ISO timestamp when archive was created */
   exportedAt: string;
-  /** Inkweld version that created this archive */
+  /** Inkweld version that created this archive (reserved; the exporter does not write it) */
   appVersion?: string;
   /** Project title for display */
   projectTitle: string;
@@ -84,8 +84,7 @@ interface ArchiveManifest {
   "version": 1,
   "exportedAt": "2026-01-30T15:30:00.000Z",
   "projectTitle": "My Novel",
-  "originalSlug": "my-novel",
-  "appVersion": "0.2.0"
+  "originalSlug": "my-novel"
 }
 ```
 
@@ -116,7 +115,7 @@ Array of project elements (folders, documents, worldbuilding entries).
 
 ```typescript
 interface ArchiveElement {
-  /** Element ID (new IDs generated on import) */
+  /** Element ID (kept on import) */
   id: string;
   /** Display name */
   name: string;
@@ -175,12 +174,6 @@ interface ArchiveWorldbuildingData {
   schema?: ElementTypeSchema;
   /** Content hash of the shared schema this copy was last aligned to */
   schemaBaseHash?: string;
-}
-```
-
-```typescript
-interface ArchiveWorldbuildingData {
-  // ...fields above, plus:
   /** Per-element background appearance (menu / content regions) */
   appearance?: ElementAppearance;
 }
@@ -218,7 +211,7 @@ Assignments of media library items to worldbuilding elements (`MediaTag[]`: `id`
 
 ### snapshots.json
 
-Optional document version history.
+Optional document version history. The file is left out when the project has no snapshots.
 
 ```typescript
 interface ArchiveSnapshot {
@@ -247,7 +240,7 @@ Manifest of media files included in the archive.
 
 ```typescript
 interface ArchiveMediaFile {
-  /** Media identifier (e.g., 'cover', 'img-abc123') */
+  /** Media identifier (e.g., 'cover-1767225600000', 'img-abc123') */
   mediaId: string;
   /** MIME type */
   mimeType: string;
@@ -255,7 +248,7 @@ interface ArchiveMediaFile {
   size: number;
   /** Original filename */
   filename?: string;
-  /** Path within archive (e.g., 'media/cover.jpg') */
+  /** Path within archive: media/<mediaId> plus an extension for the MIME type */
   archivePath: string;
 }
 ```
@@ -272,7 +265,7 @@ The current archive format version is **1** (defined in `ARCHIVE_VERSION`).
 
 ### Optional Files and Compatibility
 
-`time-systems.json`, `generators.json`, `media-tags.json`, `relationship-types.json` and the other list files were added over time without a version bump: on import a missing file is read as an empty list, so older archives still import. The same holds for the `appearance`, `schema` and `schemaBaseHash` fields of a worldbuilding entry.
+`manifest.json`, `project.json`, `elements.json`, `documents.json` and `worldbuilding.json` are required: without one of them the import stops with `CorruptedArchive`. The other files, such as `time-systems.json`, `generators.json`, `media-tags.json` and `relationship-types.json`, are optional. Some were added later without a version bump, and a missing one is read as an empty list, so older archives still import. The same holds for the `appearance`, `schema` and `schemaBaseHash` fields of a worldbuilding entry.
 
 ### Version Checking on Import
 
@@ -296,9 +289,9 @@ When making a breaking change to the archive format:
 
 The export process (`project-export.service.ts`):
 
-1. **Sync Verification** (server mode): Ensures all documents are synced
-2. **Media Download**: Downloads cover and media from server
-3. **Data Collection**: Gathers elements, documents, worldbuilding data
+1. **Sync Verification** (server mode): Stops with `SyncRequired` if a document has unsynced changes
+2. **Cover Download** (server mode): Downloads the cover when this device doesn't have it. Other media is packaged from what is stored on the device
+3. **Data Collection**: Gathers elements, documents, worldbuilding data and snapshots (in server mode, merged with the server's)
 4. **Yjs Flattening**: Converts Yjs Y.Map/Y.Array to plain JSON
 5. **ZIP Creation**: Packages everything with DEFLATE compression (level 6)
 6. **Download**: Triggers browser download
@@ -318,26 +311,27 @@ The import process (`project-import.service.ts`):
 7. **Cover**: The newest `cover-<timestamp>` file (or a legacy `cover`)
    becomes the project cover the way choosing one in project settings does:
    uploaded in server mode, saved locally otherwise, and recorded as the
-   project's `coverMediaId`
+   project's `coverMediaId`. A cover that can't be set doesn't fail the import
+
+If a step fails after the project was created, the partly imported project is
+deleted.
 
 ### Error Handling
 
-The service throws `ProjectArchiveError` with specific types:
+The services throw `ProjectArchiveError` with one of these types:
 
-| Error Type            | Cause                                  |
-| --------------------- | -------------------------------------- |
-| `InvalidFormat`       | Not a valid ZIP file                   |
-| `CorruptedArchive`    | Missing or invalid required files      |
-| `UnsupportedVersion`  | Archive version too new                |
-| `VersionMismatch`     | Archive version is not the current one |
-| `SlugTaken`           | Project slug already exists            |
-| `ValidationFailed`    | Invalid data structure                 |
-| `StorageError`        | IndexedDB or file system error         |
-| `NetworkError`        | Server communication failed            |
-| `SyncRequired`        | Documents not synced before export     |
-| `MediaDownloadFailed` | Failed to download media               |
-| `MediaUploadFailed`   | Failed to upload cover                 |
-| `Cancelled`           | User cancelled operation               |
+| Error Type           | Cause                                                                           |
+| -------------------- | ------------------------------------------------------------------------------- |
+| `CorruptedArchive`   | Missing or invalid required files                                               |
+| `UnsupportedVersion` | Archive version too new                                                         |
+| `VersionMismatch`    | Archive version is not the current one                                          |
+| `ValidationFailed`   | Invalid data structure                                                          |
+| `StorageError`       | Any other failure, including a file that isn't a ZIP or a failed server request |
+| `SyncRequired`       | Documents not synced before export                                              |
+
+`ProjectArchiveErrorType` also defines `InvalidFormat`, `SlugTaken`,
+`NetworkError`, `MediaDownloadFailed`, `MediaUploadFailed` and `Cancelled`,
+which nothing throws at present.
 
 ## Related Files
 

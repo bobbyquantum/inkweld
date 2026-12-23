@@ -37,11 +37,11 @@ Projects shared with you by other users display a **group icon** badge, making i
 
 The top bar gives you quick access to:
 
-- **Search** — Find projects by title (on a phone, tap the search icon first)
+- **Search** — Find projects by title, description, URL name or owner (on a phone, tap the search icon first). Projects shared with you can't be found by description
 - **Sync All** — With a Server profile, brings every project you have downloaded to this device up to date with the server (see below)
 - **Sort** — Choose how projects are ordered (see below)
 - **+ Create** — Opens a menu with **New Project** and **Import Project**. See [Creating Your First Project](./first-project) and [Import & Export](../organizing/import-export)
-- **User menu** — Your avatar opens a menu with your profile, theme buttons, **Settings**, **About Inkweld**, **Take a tour**, and (with a Server profile) **Messages** and **Log out**
+- **User menu** — Your avatar opens a menu with your profile and a button to switch profiles, theme buttons, **Settings**, **About Inkweld**, **Keyboard shortcuts**, **Take a tour**, and (with a Server profile) **Messages** and **Log out**. Administrators also see **Admin**
 
 ### Sorting
 
@@ -63,7 +63,7 @@ Each project cover has a **⋮** menu (**Project options**):
 
 ### Sync All
 
-With a Server profile, **Sync All** updates every project you have downloaded to this device. It first asks the server which documents have changed, so projects with nothing new are quick. While it runs the button shows a progress percentage; click it to cancel. The button is greyed out when you are offline or have no downloaded projects, and it is not available with a Browser or Cloud Sync profile.
+With a Server profile, **Sync All** updates every project you have downloaded to this device. It first asks the server which documents have changed, so projects with nothing new are quick. While it runs the button shows a progress percentage; click it to cancel. It also refreshes the project list, so projects you created on another device appear. If you are offline or have no downloaded projects, a message says so. The button is not shown with a Browser or Cloud Sync profile.
 
 ### Pending Invitations
 
@@ -80,6 +80,8 @@ Announcements are notices from your server's administrators.
 
 **About Inkweld** in the user menu shows the version you are running and a **View Changelog** button listing what changed in recent releases, plus the open-source licenses Inkweld uses.
 
+When a new version is ready, Inkweld shows its version number and main changes and asks whether to **Update** now or **Later**.
+
 ### Mobile View
 
 On a phone or small tablet the bookshelf uses the same grid of covers with fewer columns, and the search field becomes an icon in the top bar. Pull down on the list to refresh it.
@@ -91,7 +93,9 @@ On a phone or small tablet the bookshelf uses the same grid of covers with fewer
 
 ## Opening a Project
 
-Click any project cover to open it. You'll be taken directly into the project's editor view where you can start writing.
+Click any project cover. It lifts to fill the screen, with the title, description and size of the project. Click **Begin** (or anywhere on the cover) to open the project, or the **✕** to put it back.
+
+If the project isn't on this device yet, the button reads **Download to this device** instead. Once it is open you land on the project's [Home tab](../organizing/project-structure#home-tab).
 
 ## What's Next?
 

@@ -204,9 +204,10 @@ format. EPUB, PDF and HTML follow your header row and column settings.
 
 1. Click the **Insert link** button in the toolbar (or press `Ctrl/Cmd + K`, or use the link button in the floating menu)
 2. A dialog opens. If you had text selected, enter just the **URL**. If nothing was selected, enter the **Link text** and the **URL**
-3. Click **Insert**
+3. Tick **Open in new tab** if you want the link to open in a separate tab
+4. Click **Insert**
 
-To change a link, put the cursor in it and open the dialog again; it becomes **Edit Link**, with an **Open in new tab** option and a **Remove link** button.
+To change a link, put the cursor in it and open the dialog again. It becomes **Edit Link**, with **Update** and **Remove link** buttons.
 
 ### Internal Element Links
 

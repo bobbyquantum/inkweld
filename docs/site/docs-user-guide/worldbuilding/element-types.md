@@ -13,6 +13,8 @@ Inkweld ships with **29 built-in element types** in the _Novel_ and _Worldbuildi
 There is no wrong answer — the types exist to give you a head start. If an entry doesn't fit any type, the generic **Item** type or a custom template of your own works fine.
 :::
 
+The _Tabletop RPG_ project templates include the same 29 types plus **Player Character**, **Monster**, **NPC**, **Faction**, **Quest**, **Magic Item**, and a second **Location** designed for dungeons and encounters. The _Script_ demo has its own set instead: **Cast Member**, **Set** and **Prop**. An _Empty Project_ has none.
+
 ## People & Groups
 
 | Type             | Icon              | Use for                                                                                                                                                                                                   |

@@ -11,9 +11,10 @@ An interactive map is a [Canvas](./canvas) with two ingredients: one or more **b
 
 ## Creating a Map
 
-1. Right-click in the **Project Tree** (or click **+**) and choose **New Element**
+1. Right-click in the **Project Tree** and choose **New Element** (or click **Create** below the tree)
 2. In the **Create New** dialog, under **Visualization**, choose **Map**
 3. Name it and click **Create Map**
+4. In the **Set up canvas** dialog, choose the page size and colours (**Infinite** suits most maps), then click **Create canvas**
 
 The new element opens with a map icon and a single layer called "Base map". It is a regular canvas — every drawing tool, layer, and frame feature is available.
 
@@ -40,7 +41,7 @@ Press `P` and click the map to drop a pin. The pin dialog asks for:
 
 A linked pin opens its element when double-clicked (double-tapped on touch). Behind the scenes the link is a **Pinned on canvas** relationship (shown on the element as **Has pin**), so the element's **Relationships** section shows which maps it appears on, and the link is cleaned up automatically if either side is deleted.
 
-Pins live on an overlay above every layer. Hiding or deleting a layer never hides its pins, and the eraser skips them. The sidebar's **Pins** section lists them all; right-click a pin for **Edit pin…**, **Open linked element**, or **Unlink element**.
+Pins live on an overlay above every layer. Hiding or deleting a layer never hides its pins, and the eraser skips them. The sidebar's **Pins** section lists them all; right-click a pin for **Edit pin…** or **Open linked element**. To remove a link, choose **Edit pin…** and remove it there.
 
 ## Linked Regions
 

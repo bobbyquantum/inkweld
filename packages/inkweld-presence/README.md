@@ -1,8 +1,8 @@
 # @inkweld/presence
 
 Shared presence protocol used by Inkweld's collaborative editor. Defines the
-binary wire format and types for project-scoped user presence (active/idle
-status, current location, selection ranges, ProseMirror cursor data).
+binary wire format and types for project-scoped user presence (active, editing
+or idle status, current location, selection ranges, ProseMirror cursor data).
 
 ## Why a separate package?
 
@@ -42,14 +42,16 @@ are encoded with lib0 — see individual message files for layout.
 
 Presence has no heartbeat _message_, but the client sends an app-level text
 keepalive on the elements socket (`PRESENCE_KEEPALIVE_PING`, every 30 seconds
-from `yjs-element-sync.provider.ts`; see `src/protocol/keepalive.ts`). The
-server answers with `PRESENCE_KEEPALIVE_PONG`: the Bun route replies in its
+from `yjs-element-sync.provider.ts`; see `src/protocol/keepalive.ts`). Every
+sync socket, documents and worldbuilding included, sends the same ping every 25
+seconds (`authenticated-websocket-provider.ts`). The server answers with `PRESENCE_KEEPALIVE_PONG`: the Bun route replies in its
 message handler, and the Cloudflare Durable Object registers the pair with
 `setWebSocketAutoResponse`, so the pong is sent without waking a hibernated
 object. The text frames never reach the Yjs decoder.
 
 ## Identifying a session
 
-Each connection picks a stable `sessionId` (UUID). Multiple devices/tabs from
+Each client picks a random `sessionId` (nanoid) and keeps it across reconnects
+of the page. Multiple devices/tabs from
 the same user will produce multiple sessions; consumers de-duplicate by
 `user.username` for avatar display while keeping per-session `selection` data.

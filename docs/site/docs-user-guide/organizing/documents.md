@@ -23,7 +23,7 @@ At the bottom of the project tree there is a **Create** button (you need write a
 />
 
 1. Click the **Create** button
-2. Pick a type. The chooser groups them as **Documents & Organization** (Folder, Scene, Note), **Visualization** (Relationship Chart, Canvas, Map, Cover, Timeline) and **Worldbuilding Elements** (Character, Location and any custom templates). Use the search box to filter the list
+2. Pick a type. The chooser groups them as **Documents & Organization** (Folder, Scene, Note, Conversation), **Visualization** (Relationship Chart, Canvas, Map, Cover, Timeline) and **Worldbuilding Elements** (Character, Location and any custom templates). Use the search box to filter the list
 3. Type a name in the name field at the bottom
 4. Click the button at the bottom right, which is labelled after your choice (for example **Create Scene**), or press Enter
 
@@ -50,6 +50,8 @@ To create something inside a specific folder:
 
 The new element is created inside that folder.
 
+To add something at the top level of the project, right-click the empty space below the tree and choose **New Element**.
+
 ## Document Types
 
 ### Scenes and Notes
@@ -59,11 +61,13 @@ Prose documents are created as one of two kinds:
 - **Scenes** — your manuscript, with a synopsis, draft status, word target and story date
 - **Notes** — research, planning, front matter and anything else that is not part of the book
 
-Both use the rich text editor. A scene also carries:
+A **Conversation** is a scene written as dialogue: each line belongs to a speaker, and you can view it as a chat or as a script. See [Conversations](../writing/editor#conversations). To switch an existing scene or note, right-click it in the project tree and choose **Write as Conversation** or **Write as Prose**.
+
+All of them use the rich text editor. A scene also carries:
 
 | Detail        | What it holds                                                     |
 | ------------- | ----------------------------------------------------------------- |
-| Status        | **Idea**, **Draft**, **Revised** or **Final**                     |
+| Status        | **No status**, **Idea**, **Draft**, **Revised** or **Final**      |
 | Synopsis      | A short summary, shown on the corkboard and in the outline        |
 | Word target   | How long the scene should be; the word count shows progress to it |
 | Story date    | When the scene happens, in any calendar installed in the project  |
@@ -109,11 +113,7 @@ Quick reference:
 
 ### Autosave
 
-Documents save automatically:
-
-- Every few seconds while typing
-- When you switch documents
-- When you leave the project
+Documents save to this device as you type, and sync from there if you use a Server or Cloud Sync profile. There is no save button.
 
 The small dot in the editor's status bar (bottom of the editor) shows whether the document is synced. If the connection drops, a bar appears at the bottom of the project tree.
 
@@ -158,16 +158,21 @@ Tick **Don't ask again — move items immediately** in the Move Item dialog, or 
 ### Delete a Document
 
 1. Right-click the document in the project tree
-2. Select **Delete**
-3. Confirm in the **Confirm Delete** dialog
+2. Select **Move to Trash**
+
+It moves to the project's Trash straight away. A message at the bottom of the screen offers **Undo** for a few seconds. Deleting a folder moves everything inside it too.
+
+### The Trash
+
+Click **Trash** at the bottom of the project navigator (you need write access to see it). It lists deleted items, newest first, with the date, who deleted each one, and how many items are inside. Items stay there until you act on them:
+
+- **Restore** puts the item back in the project. If the folder it was in is gone, it returns to the top level.
+- **Delete permanently** removes one item and everything inside it, along with its relationships and canvas links.
+- **Empty Trash** does the same for everything in the list.
 
 :::warning[Permanent Deletion]
-Deleted documents are **permanently removed**. There is no recycle bin. Consider these precautions:
-
-- **Copy anything you may want back** into another document first
-- **Move to an archive folder** instead of deleting
-- **Export your project** regularly as a backup
-  :::
+**Delete permanently** and **Empty Trash** cannot be undone, and items in the Trash are not included when you [export the project](./import-export).
+:::
 
 ## Document Snapshots
 

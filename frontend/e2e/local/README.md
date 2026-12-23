@@ -12,12 +12,15 @@ This folder contains end-to-end tests that run in **pure local mode**.
 ## Fixtures
 
 ### `localPage`
-A page configured for local mode with a test user profile. Network requests to the API are blocked and will fail the test.
+
+A page on the home screen with a Browser profile already set up. Network requests to the API are blocked and will fail the test.
 
 ### `localPageWithProject`
+
 A page in local mode with a test project already created. Useful for tests that need an existing project.
 
 ### `localContext`
+
 A browser context configured for local mode. Use this when you need multiple pages.
 
 ## Running Tests
@@ -52,7 +55,7 @@ test.describe('My Local Feature', () => {
 
 ## Important Notes
 
-1. **API Calls Fail Tests**: The fixtures automatically fail the test if any API request is made
+1. **API Calls Fail Tests**: The fixtures record API requests, abort them, and fail the test when it ends (not in `localContext`, which neither blocks nor checks requests)
 2. **WebSocket Blocked**: WebSocket connections to the server are also blocked
 3. **Use Helpers**: Common helpers are re-exported from `./fixtures`, e.g., `createLocalProject`
 4. **Verify Local Mode**: Tests should verify features work correctly without server connectivity

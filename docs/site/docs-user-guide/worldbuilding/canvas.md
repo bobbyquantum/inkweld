@@ -20,12 +20,13 @@ For canvases that are primarily maps — a background image with clickable pins 
 
 ## Creating a Canvas
 
-1. Right-click in the **Project Tree** sidebar (or click the **+** button)
+1. Right-click in the **Project Tree** sidebar and choose **New Element** (or click **Create** below the tree)
 2. Under **Visualization**, select **Canvas** — or **Map** for a canvas pre-configured for interactive maps
-3. Give it a name (e.g., "World Map", "Battle Plan", "City Layout")
-4. Set up the page: choose a **canvas size** (or keep it infinite), a **page colour** and a **default ink** colour. The colours start out matching your current theme — a dark page with light ink if you're in dark mode — and the **Light page** / **Dark page** buttons swap between the two.
+3. Give it a name (e.g., "World Map", "Battle Plan", "City Layout") and create it
+4. In the **Set up canvas** dialog, set up the page: choose a **canvas size** (or keep it infinite), a **page colour** and a **default ink** colour. The colours start out matching your current theme — a dark page with light ink if you're in dark mode — and the **Light page** / **Dark page** buttons swap between the two.
+5. Click **Create canvas**
 
-The canvas opens immediately in its own project tab. A Map is an ordinary canvas underneath: it starts with a "Base map" layer and a map icon, and you can use every canvas feature on it.
+The canvas opens in its own project tab. A Map is an ordinary canvas underneath: it starts with a "Base map" layer and a map icon, and you can use every canvas feature on it.
 
 ### Page Colour
 
@@ -38,7 +39,7 @@ Click the colour swatch in the **Frames** header to change the page colour or th
 | Area               | Purpose                                                                  |
 | ------------------ | ------------------------------------------------------------------------ |
 | **Sidebar** (left) | Four collapsible sections: **Layers**, **Objects**, **Pins**, **Frames** |
-| **Toolbar** (top)  | Tool selection, brush settings, view/edit mode, zoom controls            |
+| **Toolbar** (top)  | Tool selection, brush settings, zoom controls                            |
 | **Stage** (center) | The infinite drawing surface                                             |
 
 The **?** button in the sidebar header replays a short guided tour of the canvas and map features; on desktop it is also offered automatically the first time you open a canvas (it is not offered automatically on phones and other small screens, but you can still replay it with the button).
@@ -52,19 +53,19 @@ Each sidebar section has a chevron in its header — click the header to collaps
 
 ## Layers
 
-Layers let you organize objects independently, similar to illustration software. Objects on higher layers appear in front of objects on lower layers.
+Layers let you organize objects independently, similar to illustration software. The list runs from back to front: the layer at the **bottom** of the list is drawn in front of the ones above it, and a new layer is added at the bottom, in front of everything else.
 
 ### Managing Layers
 
-| Action                     | How                                                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Add a layer**            | Click the **+** button in the Layers header                                                            |
-| **Select a layer**         | Click its row in the layers list                                                                       |
-| **Rename a layer**         | Click **⋮** → **Rename**                                                                               |
-| **Duplicate a layer**      | Click **⋮** → **Duplicate**                                                                            |
-| **Reorder a layer**        | Click **⋮** → **Move up** / **Move down**                                                              |
-| **Add a background image** | Click **⋮** → **Add background image…** (see [Interactive Maps](./interactive-maps#background-images)) |
-| **Delete a layer**         | Click **⋮** → **Delete** (requires at least 2 layers)                                                  |
+| Action                     | How                                                                                                               |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **Add a layer**            | Click the **+** button in the Layers header                                                                       |
+| **Select a layer**         | Click its row in the layers list                                                                                  |
+| **Rename a layer**         | Click **⋮** → **Rename**                                                                                          |
+| **Duplicate a layer**      | Click **⋮** → **Duplicate**                                                                                       |
+| **Reorder a layer**        | Click **⋮** → **Move up** (towards the back) / **Move down** (towards the front)                                  |
+| **Add a background image** | Click **⋮** → **Add background image…** (see [Interactive Maps](./interactive-maps#background-images))            |
+| **Delete a layer**         | Click **⋮** → **Delete** (requires at least 2 layers). After you confirm, the layer's objects are deleted with it |
 
 ### Layer Visibility, Lock & Opacity
 
@@ -72,7 +73,7 @@ Each layer row has quick controls:
 
 - **Eye** (👁) — hide or show all objects on that layer
 - **Lock** (🔒) — prevent accidental edits to objects on that layer
-- **Opacity** — fade the whole layer, useful for blending one map style over another
+- **Opacity** — a slider on the selected layer's row that fades the whole layer, useful for blending one map style over another
 
 Objects on hidden layers are not exported. Pins are the exception: they live on their own overlay above every layer (see [Pins](#pins)), so hiding or deleting a layer never hides its pins.
 
@@ -80,7 +81,7 @@ Objects on hidden layers are not exported. Pins are the exception: they live on 
 
 <ThemedImage
   src="/img/features/canvas-tab-toolbar"
-  alt="The canvas toolbar showing navigation tools, creation tools, palette, mode toggle, and zoom controls"
+  alt="The canvas toolbar showing navigation tools, creation tools, palette, and zoom controls"
 />
 
 ### Navigation Tools
@@ -95,16 +96,16 @@ Objects on hidden layers are not exported. Pins are the exception: they live on 
 
 Creation tools are enabled when a layer is active. Objects are added to whichever layer is currently selected.
 
-| Tool              | Shortcut | Description                                                               |
-| ----------------- | -------- | ------------------------------------------------------------------------- |
-| **Pin**           | `P`      | Drop a location marker, optionally linked to an element                   |
-| **Image**         | —        | Open the media library to place an image                                  |
-| **Text**          | `T`      | Click on the canvas to add a text label                                   |
-| **Freehand Draw** | `D`      | Draw freely with the pointer                                              |
-| **Eraser**        | `E`      | Drag across strokes and objects to remove them (pins are never erased)    |
-| **Line**          | `L`      | Click and drag to draw a straight line                                    |
-| **Shape**         | `S`      | Draw a shape — click the arrow to pick Rectangle, Ellipse, Arrow, or Line |
-| **Region pen**    | `G`      | Click to place vertices one at a time; close the loop to make a polygon   |
+| Tool              | Shortcut | Description                                                                |
+| ----------------- | -------- | -------------------------------------------------------------------------- |
+| **Pin**           | `P`      | Drop a location marker, optionally linked to an element                    |
+| **Image**         | —        | Upload an image, or pick one from the media library, and place it          |
+| **Text**          | `T`      | Click on the canvas to add a text label                                    |
+| **Freehand Draw** | `D`      | Draw freely with the pointer                                               |
+| **Eraser**        | `E`      | Drag across strokes and objects to remove them (pins are never erased)     |
+| **Line**          | `L`      | Click and drag to draw a straight line                                     |
+| **Shape**         | `S`      | Draw a shape — click the button to pick Rectangle, Ellipse, Arrow, or Line |
+| **Region pen**    | `G`      | Click to place vertices one at a time; close the loop to make a polygon    |
 
 Drawing tools work on top of whatever is already on the canvas, so you can
 annotate directly over a placed map without selecting it by mistake.
@@ -133,7 +134,8 @@ The result is an ordinary polygon shape: it takes the current stroke and fill se
 ### Brush Settings
 
 Four toolbar controls set what the next stroke or shape will look like. Your
-choices are remembered between sessions.
+choices are remembered between sessions, except the stroke color, which starts at
+the canvas's default ink each time you open it.
 
 | Control           | Description                                                                     |
 | ----------------- | ------------------------------------------------------------------------------- |
@@ -142,7 +144,7 @@ choices are remembered between sessions.
 | **Stroke width**  | Six presets plus a slider — `[` and `]` step through the presets while you draw |
 | **Brush options** | Pressure, smoothing, opacity, and eraser size                                   |
 
-The colour choosers are the same ones used for worldbuilding appearance: pick from the swatches, or expand **Custom** for a full picker. The fill chooser also has a **Gradient** mode — choose linear or radial, set the angle, and add colour stops to fill shapes with a gradient. Gradients survive export to SVG.
+The colour choosers are the same ones used for worldbuilding appearance: pick from the swatches, or expand **Custom color** for a full picker. The fill chooser also has a **Gradient** mode — choose linear or radial, set the angle, and add colour stops to fill shapes with a gradient. Gradients survive export to SVG.
 
 With an object selected, picking a colour recolours it immediately — no dialog
 needed.
@@ -155,13 +157,13 @@ annotation over a map.
 
 ### Other Controls
 
-| Control           | Description                                            |
-| ----------------- | ------------------------------------------------------ |
-| **Palette**       | Edit the fill and stroke colors of the selected object |
-| **Undo / Redo**   | Step backwards and forwards through your edits         |
-| **Zoom In / Out** | Step the zoom level up or down                         |
-| **Fit All**       | Zoom to show all objects and frames on the canvas      |
-| **Zoom label**    | Shows the current zoom percentage                      |
+| Control           | Description                                                  |
+| ----------------- | ------------------------------------------------------------ |
+| **Palette**       | Edit the fill and stroke colors of the selected object       |
+| **Undo / Redo**   | Step backwards and forwards through your edits               |
+| **Zoom In / Out** | Step the zoom level up or down                               |
+| **Fit All**       | Zoom to show all objects and frames on the canvas            |
+| **Zoom label**    | Shows the current zoom percentage; click it to reset to 100% |
 
 On narrow windows the toolbar moves its least-used groups into a **More tools** menu rather than wrapping.
 
@@ -173,6 +175,8 @@ On narrow windows the toolbar moves its least-used groups into a **More tools** 
 | **Shift** + scroll                | Pan horizontally        |
 | **Ctrl**/**⌘** + scroll, or pinch | Zoom around the pointer |
 | Hold **Space** and drag           | Pan from any tool       |
+
+The keyboard works too: `Ctrl`/`⌘` + `+` and `-` zoom in and out, and `Ctrl`/`⌘` + `0` fits everything in view.
 
 On a tablet, pinch to zoom and drag with two fingers to pan. While a stylus is
 in use, resting your hand on the screen won't start a second stroke. On a phone
@@ -189,7 +193,7 @@ When a layer has no objects, a hint tells you how to add your first one.
 
 ## Working with Images
 
-The **Image** tool opens your project's media library so you can place reference art, maps, or textures directly on the canvas. Once placed, images can be moved, resized, and sent to different layers like any other object.
+The **Image** tool places reference art, maps, or textures directly on the canvas. Upload a file, select one from your project's media library, or generate one with AI if your server offers it. When the canvas has a size, a picture bigger than the page is scaled down to fit it. Once placed, images can be moved, resized, and sent to different layers like any other object.
 
 Common uses:
 
@@ -197,7 +201,7 @@ Common uses:
 - Place character portraits next to location sketches
 - Add reference images for architecture, terrain, or props
 
-Images placed on the canvas are references to your media library — they don't duplicate the file.
+Images on the canvas are references to your media library — they don't duplicate the file.
 
 ## Pins
 
@@ -205,34 +209,35 @@ The **Pin** tool (`P`) drops a location marker on the canvas. When you place one
 
 Pins are annotations rather than artwork: they sit on their own overlay above every layer, so they stay visible whatever layers you hide, and deleting a layer never deletes its pins. The **Pins** section of the sidebar lists every pin on the canvas; click one to select it on the stage.
 
-Pins linked to an element open it on double-click (double-tap on touch). Right-click a pin for **Edit pin…**, **Open linked element**, and **Unlink element**. If the linked element is later deleted, the pin stays but shows "Linked element no longer exists". See [Interactive Maps](./interactive-maps#location-pins) for the full workflow.
+Pins linked to an element open it on double-click (double-tap on touch). Right-click a pin for **Edit pin…** and **Open linked element**; to unlink it, choose **Edit pin…** and remove the link there. If the linked element is later deleted, the pin stays but loses its link. See [Interactive Maps](./interactive-maps#location-pins) for the full workflow.
 
 ## Frames
 
 Frames give an infinite canvas a page. The **Frames** section of the sidebar holds two kinds:
 
-- **Canvas size** — at most one per canvas; the page bounds. Whole-canvas exports use it when it exists.
+- **Canvas size** — at most one per canvas; the page bounds. Export this frame to get exactly the page (see [Exporting](#exporting)).
 - **Crop frames** — as many as you like; named rectangles for exporting the same canvas at different crops.
 
 Frames draw as a labelled outline on the stage. They don't dim or hide anything, and they're not exported themselves. The canvas size is also where the page colour is painted: inside it is the page, outside is the theme-coloured pasteboard. Without a canvas size, the whole infinite canvas is the page.
 
 ### Adding and Editing Frames
 
-| Action                | How                                                                                                            |
-| --------------------- | -------------------------------------------------------------------------------------------------------------- |
-| **Set canvas size**   | Click **+** in the Frames header → **Set canvas size**, then pick a preset                                     |
-| **Add a crop frame**  | Click **+** → **Add frame**, then pick a preset                                                                |
-| **Presets**           | **Cover** (book cover, 1000×1600), **HD** (1920×1080), **Square**, **A4**, or **Custom…** for exact dimensions |
-| **Move or resize**    | Select the frame in the list, then drag it or its handles on the stage                                         |
-| **Edit exact values** | Click **⋮** → **Edit frame…** to set name, width, height, and position                                         |
-| **Change kind**       | Click **⋮** → **Make canvas size** / **Make crop frame**                                                       |
-| **Show or hide**      | Click the eye on a frame row, or the eye in the Frames header to hide all                                      |
+| Action                | How                                                                                                                                    |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **Set canvas size**   | Click **+** in the Frames header → **Set canvas size**. This adds a 1920×1080 page; change its size with **⋮** → **Edit frame…**       |
+| **Add a crop frame**  | Click **+** in the Frames header, then pick a preset                                                                                   |
+| **Presets**           | **Cover** (book cover, 1000×1600), **HD** (1920×1080), **Square** (2048×2048), **A4** (1240×1754), or **Custom…** for exact dimensions |
+| **Move or resize**    | Select the frame in the list, then drag it or its handles on the stage                                                                 |
+| **Edit exact values** | Click **⋮** → **Edit frame…** to set name, width, height, and position                                                                 |
+| **Change kind**       | Click **⋮** → **Make canvas size** / **Make crop frame**                                                                               |
+| **Show or hide**      | Click the eye on a frame row, or the eye in the Frames header to hide all                                                              |
+| **Delete**            | Click **⋮** → **Delete**                                                                                                               |
 
 ### Frame as Project Cover
 
 A frame can drive the [project cover](../media/covers) in two ways:
 
-- **Use as live cover…** — links the frame to the project cover. From then on the cover image shown on the dashboard, in the sidebar and in EPUB/website exports is rendered from this frame, and it updates automatically a few seconds after you stop editing (and when the canvas is closed). The linked frame shows a book icon in the Frames list; hover it to see whether the cover is up to date, updating, or failed. Choose **Unlink live cover** to stop — the last rendered image stays as a normal cover.
+- **Use as live cover…** — links the frame to the project cover. From then on the cover image shown on the dashboard, in the sidebar and in EPUB/website exports is rendered from this frame, and it updates automatically about 15 seconds after you stop editing (and when the canvas is closed). The linked frame shows a book icon in the Frames list; hover it to see whether the cover is up to date, updating, or failed. Choose **Unlink live cover** to stop — the last rendered image stays as a normal cover.
 - **Set as project cover…** — a one-off render. The frame's contents replace the cover once and nothing stays linked.
 
 Frames using the **Cover** preset are already the right aspect ratio. If the project already has a cover you'll be asked to confirm the replacement.
@@ -247,20 +252,20 @@ Live covers render in the browser, so images placed from other websites (rather 
 
 Right-click anywhere on the canvas (or on a selected object) to open the context menu:
 
-| Action                                             | Description                                              |
-| -------------------------------------------------- | -------------------------------------------------------- |
-| **Cut** / **Copy** / **Paste**                     | Standard clipboard operations                            |
-| **Duplicate**                                      | Duplicate the selected object in place                   |
-| **Delete**                                         | Remove the selected object                               |
-| **Bring / Send** (front, back…)                    | Change the object's order within its layer               |
-| **Effects…**                                       | Shadow, blend mode and more (see [Effects](#effects))    |
-| **Send to Layer**                                  | Move the selected object to a different layer            |
-| **Set as background** / **Detach from background** | Toggle whether an image is a map backdrop (images only)  |
-| **Link to element…** / **Unlink element**          | Turn a shape into a clickable region, or remove the link |
-| **Edit pin…**                                      | Change a pin's label, colour, or linked element          |
-| **Open linked element**                            | Open the element a pin or region points at               |
+| Action                                             | Description                                                                 |
+| -------------------------------------------------- | --------------------------------------------------------------------------- |
+| **Cut** / **Copy** / **Paste**                     | Standard clipboard operations                                               |
+| **Duplicate**                                      | Make a copy of the selected object, slightly offset                         |
+| **Delete**                                         | Remove the selected object                                                  |
+| **Bring / Send** (front, back…)                    | Change the object's order within its layer                                  |
+| **Effects…**                                       | Shadow, blend mode and more (see [Effects](#effects))                       |
+| **Send to Layer**                                  | Move the selected object to a different layer (when there is more than one) |
+| **Set as background** / **Detach from background** | Toggle whether an image is a map backdrop (images only)                     |
+| **Link to element…** / **Unlink element**          | Turn a shape into a clickable region, or remove the link (shapes only)      |
+| **Edit pin…**                                      | Change a pin's label, colour, or linked element                             |
+| **Open linked element**                            | Open the element a pin or region points at                                  |
 
-Standard keyboard shortcuts also work: `Ctrl+C` / `Cmd+C` to copy, `Ctrl+X` / `Cmd+X` to cut, `Ctrl+V` / `Cmd+V` to paste, `Ctrl+D` / `Cmd+D` to duplicate, and `Delete` to remove.
+Standard keyboard shortcuts also work: `Ctrl+C` / `Cmd+C` to copy, `Ctrl+X` / `Cmd+X` to cut, `Ctrl+V` / `Cmd+V` to paste, `Ctrl+D` / `Cmd+D` to duplicate, and `Delete` or `Backspace` to remove. These commands and the context menu act on a single selected object. With several objects selected by **Rectangle Select**, you can move them together but not copy or delete them.
 
 ## Text
 
@@ -296,7 +301,7 @@ A change made by someone else clears your undo history for that canvas, because 
 
 Click the **download** button in the sidebar header (or the collapsed sidebar strip) and choose what to export:
 
-- **Whole canvas** — fitted around all visible content, or exactly the canvas-size frame when one exists:
+- **Whole canvas** — fitted around all visible content, with a small margin. It ignores the canvas size, so to export exactly the page, export the canvas-size frame from the list below instead:
   - **Export as PNG** — standard 2× resolution raster image
   - **Export as PNG (High-res)** — 3× resolution for print or high-DPI displays
   - **Export as SVG** — scalable vector format; ideal for further editing in tools like Inkscape or Illustrator (images from the media library are replaced with a placeholder, and text needs its font installed where you open the file)

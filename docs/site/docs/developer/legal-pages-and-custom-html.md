@@ -13,16 +13,16 @@ Inkweld sets only strictly-necessary cookies, so it ships **no consent banner** 
 - `PRIVACY_POLICY_CONTENT` / `TERMS_OF_SERVICE_CONTENT` (Markdown) or `PRIVACY_POLICY_URL` / `TERMS_OF_SERVICE_URL` (an external page; content wins when both are set).
 - They are served by the anonymous `/privacy` and `/terms` routes (`frontend/src/app/pages/legal/`), which render the Markdown through Angular's `[innerHTML]` sanitizer or redirect to an http(s) URL. The text comes from `GET /api/v1/config/legal/{privacy|terms}`.
 - `/config/features` carries `hasPrivacyPolicy`, `hasTerms`, `policyVersion`, `requirePolicyAcceptance`, and the URL fields only for externally hosted documents.
-- `LegalLinksComponent` links to `/privacy` and `/terms` on every page reachable before sign-in (landing page, login/register dialogs, passkey recovery, forgot/reset password, approval-pending, OAuth consent, about). It is not on `/setup`, which runs before any server is chosen.
+- `LegalLinksComponent` links to `/privacy` and `/terms` on every page reachable before sign-in (landing page, login/register dialogs, passkey recovery, forgot/reset password, approval-pending, OAuth consent, about) and on `/delete-account`. It is not on `/setup`, which runs before any server is chosen.
 
 ## Requiring acceptance
 
 With `REQUIRE_POLICY_ACCEPTANCE` on, registration needs an `acceptedPolicyVersion` equal to the current `policyVersion` (a checkbox in `RegistrationFormComponent`). `PolicyAcceptanceService` (started from `AppComponent`) shows a blocking dialog to signed-in users whose `users.policyAcceptedVersion` is stale, via `GET/POST /api/v1/users/me/policy-acceptance`. Declining signs out.
 
 - The service resolves `SystemConfigService` lazily, only once a server user is signed in. Creating it at startup would cache features from before first-run setup picks a server (setup navigates on without reloading).
-- `policyVersion` is a short SHA-256 of all four legal values (`legal.service.ts`), so **any** edit to the text or a URL makes everyone accept again. Editing a policy hosted elsewhere doesn't change the version; touch its URL (e.g. add `?v=2`) to re-prompt.
+- `policyVersion` is a short SHA-256 of the two documents as served (`legal.service.ts`), so **any** edit to the text, or to the URL of a document that has no text, makes everyone accept again. Editing a policy hosted elsewhere doesn't change the version; touch its URL (e.g. add `?v=2`) to re-prompt.
 - Acceptance is a UI gate only: the API, MCP and WebSockets keep working for an account that has not accepted.
-- `/privacy` and `/terms` are reserved usernames and must stay above the `:username` route. The gate never opens while one of them is the current route, and it waits for the first `NavigationEnd` (before it, `router.url` is `/`), so a policy opened in a new tab can be read.
+- `/privacy`, `/terms` and `/delete-account` are reserved usernames and must stay above the `:username` route. The gate never opens while one of them is the current route, and it waits for the first `NavigationEnd` (before it, `router.url` is `/`), so a policy opened in a new tab can be read.
 - E2E: `policy-acceptance.spec.ts` flips the instance-wide flag, so it starts its own backend with `e2e/common/isolated-backend.ts` (online config only, `E2E_BACKEND_RUNTIME=bun`). Use the same helper for any other spec that must change a global setting that would break parallel specs.
 
 ## Custom HTML injection
