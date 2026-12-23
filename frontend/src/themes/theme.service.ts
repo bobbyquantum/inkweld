@@ -29,17 +29,11 @@ export class ThemeService implements OnDestroy {
 
   constructor() {
     this.renderer = this.rendererFactory.createRenderer(null, null);
-    this.systemDarkMode.addEventListener(
-      'change',
-      this.systemThemeChanged.bind(this)
-    );
+    this.systemDarkMode.addEventListener('change', this.systemThemeChanged);
   }
 
   ngOnDestroy() {
-    this.systemDarkMode.removeEventListener(
-      'change',
-      this.systemThemeChanged.bind(this)
-    );
+    this.systemDarkMode.removeEventListener('change', this.systemThemeChanged);
   }
 
   initTheme() {
@@ -82,11 +76,12 @@ export class ThemeService implements OnDestroy {
     this.renderer.addClass(this.document.body, theme);
   }
 
-  private systemThemeChanged() {
+  /** An arrow property, so adding and removing pass the same function. */
+  private readonly systemThemeChanged = () => {
     if (this.colorTheme.value === 'system') {
       this.updateBodyClass();
     }
-  }
+  };
 
   private registerCustomIcons() {
     this.matIconRegistry.addSvgIconLiteral(

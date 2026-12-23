@@ -1106,6 +1106,40 @@ describe('HtmlGeneratorService', () => {
       expect(localStorageMock.getMedia).not.toHaveBeenCalled();
     });
 
+    it.each<{ name: string; options: Partial<PublishPlan['options']> }>([
+      { name: 'the project has no cover', options: { includeCover: true } },
+      { name: 'the cover is turned off', options: { includeCover: false } },
+    ])(
+      "does not reuse an earlier export's cover when $name",
+      async ({ options }) => {
+        const planWithCover = (
+          extra: Partial<PublishPlan['options']>
+        ): PublishPlan => ({
+          ...mockPlan,
+          options: {
+            ...mockPlan.options,
+            includeCover: true,
+            coverFullBleed: true,
+            ...extra,
+          },
+          styles: createDefaultPublishStyles(),
+        });
+        localStorageMock.getMedia.mockResolvedValue(
+          new Blob(['first cover'], { type: 'image/png' })
+        );
+        const first = await service.generateHtml(planWithCover({}));
+        expect(await first.file!.text()).toContain('class="cover-image-full"');
+
+        localStorageMock.getMedia.mockResolvedValue(null);
+        const second = await service.generateHtml(planWithCover(options));
+
+        expect(second.success).toBe(true);
+        expect(await second.file!.text()).not.toContain(
+          'class="cover-image-full"'
+        );
+      }
+    );
+
     it('should handle cover loading error gracefully', async () => {
       localStorageMock.getMedia.mockRejectedValue(new Error('Storage error'));
 

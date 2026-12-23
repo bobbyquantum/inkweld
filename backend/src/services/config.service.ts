@@ -334,7 +334,28 @@ class ConfigService {
   }
 
   /**
-   * Apply the database → environment → default precedence for one key.
+   * A stored row's plain value, or undefined when it cannot be decrypted. The
+   * ciphertext is never returned: callers would use it as the setting (sending
+   * it to a provider as an API key, say).
+   */
+  private readStored(key: ConfigKey, row: StoredRow, reads?: StoredRead[]): string | undefined {
+    if (!row.encrypted) return row.value;
+    try {
+      const { value, reencrypt } = this.decrypt(row.value);
+      if (reencrypt) reads?.push({ key, ciphertext: row.value, value });
+      return value;
+    } catch {
+      logger.warn(
+        'Config',
+        `Failed to decrypt config value for ${key}, using the environment or default`
+      );
+      return undefined;
+    }
+  }
+
+  /**
+   * Apply the database → environment → default precedence for one key. A
+   * stored value that cannot be decrypted counts as not set.
    * Encrypted values that decrypt() read with a published key are added to
    * `reads`, for the caller to store again under the active key.
    */
@@ -345,21 +366,8 @@ class ConfigService {
   ): ConfigValue {
     const keyConfig = CONFIG_KEYS[key];
 
-    if (dbValue) {
-      let value = dbValue.value;
-      if (dbValue.encrypted) {
-        try {
-          const decrypted = this.decrypt(value);
-          if (decrypted.reencrypt) {
-            reads?.push({ key, ciphertext: dbValue.value, value: decrypted.value });
-          }
-          value = decrypted.value;
-        } catch {
-          // If decryption fails, fall back to env/default
-          logger.warn('Config', `Failed to decrypt config value for ${key}, using default`);
-        }
-      }
-
+    const value = dbValue && this.readStored(key, dbValue, reads);
+    if (dbValue && value !== undefined) {
       return {
         key,
         value,

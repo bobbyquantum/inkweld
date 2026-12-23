@@ -317,9 +317,98 @@ describe('parseXmlToYjsNodes', () => {
     expect(p.nodeName).toBe('Paragraph');
   });
 
-  it('treats a stray "<" not followed by a valid tag as text', () => {
-    const fragment = parseAttached('<paragraph>3 < 5</paragraph>');
-    expect(fragment).toHaveLength(1);
+  it('gives text around a stray "<" the marks of its parent', () => {
+    const fragment = parseAttached(
+      '<paragraph><strong>I <3 you</strong></paragraph>',
+    );
+    const text = (fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText;
+    expect(text.toDelta()).toEqual([
+      { insert: 'I <3 you', attributes: { strong: {} } },
+    ]);
+  });
+});
+
+// Both parsers read content that people and LLMs wrote by hand, so neither may
+// stop at something odd and drop the blocks after it.
+describe.each([
+  {
+    parser: 'parseXmlToYjsNodes',
+    read: (xml: string): string[] => {
+      const fragment = new Y.Doc().getXmlFragment('test');
+      fragment.insert(0, parseXmlToYjsNodes(Y, xml));
+      return fragment
+        .toArray()
+        .map((block) =>
+          (block as Y.XmlElement)
+            .toArray()
+            .map((child) =>
+              ((child as Y.XmlText).toDelta() as { insert: string }[])
+                .map((run) => run.insert)
+                .join(''),
+            )
+            .join(''),
+        );
+    },
+  },
+  {
+    parser: 'parseXmlToAst',
+    read: (xml: string): string[] =>
+      parseXmlToAst(xml).map((block) =>
+        (block as AstElement).children
+          .map((child) => (child.type === 'text' ? child.text : ''))
+          .join(''),
+      ),
+  },
+])('$parser keeps everything around odd markup', ({ read }) => {
+  it.each([
+    ['a comparison', '3 < 5'],
+    ['a heart', 'I <3 you'],
+    ['a "<" at the end', 'less than <'],
+    ['several in a row', 'a << b <= c'],
+    ['a broken heart', 'gone </3'],
+    ['a letter after the "<"', 'if x <y then stop'],
+    ['a tag cut off inside its attributes', 'see <a href="x" and more'],
+    ['an unclosed quote', 'see <a href="x and more'],
+  ])('reads %s as text', (_label, text) => {
+    expect(
+      read(
+        `<paragraph>before</paragraph><paragraph>${text}</paragraph><paragraph>after</paragraph>`,
+      ),
+    ).toEqual(['before', text, 'after']);
+  });
+
+  it('accepts a space in a closing tag', () => {
+    expect(
+      read('<paragraph>a</paragraph ><paragraph>b</paragraph>'),
+    ).toEqual(['a', 'b']);
+  });
+
+  it('skips a leading XML declaration', () => {
+    expect(
+      read(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<paragraph>a</paragraph>',
+      ),
+    ).toEqual(['a']);
+  });
+
+  it.each([
+    [
+      'a closing tag that nothing opened',
+      '<paragraph>a</paragraph></section><paragraph>b</paragraph>',
+      /Unexpected closing tag <\/section>/,
+    ],
+    [
+      'a closing tag of another element',
+      '<paragraph><strong>a</paragraph>',
+      /Mismatched closing tag <\/paragraph> while inside <strong>/,
+    ],
+    [
+      'a comment that is never closed',
+      '<paragraph>a</paragraph><!-- note <paragraph>b</paragraph>',
+      /Comment is never closed/,
+    ],
+  ])('refuses %s', (_label, xml, message) => {
+    expect(() => read(xml)).toThrow(message);
   });
 });
 
@@ -608,6 +697,16 @@ describe('parser performance', () => {
   ])('parses %s in linear time', (_label, junk) => {
     const xml = `<paragraph ${junk} id="p1">x</paragraph>`;
     const started = performance.now();
+    parseXmlToYjsNodes(Y, xml);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  it.each([
+    ['a tag that never ends', `<b ${'c="<b" '.repeat(40000)}`],
+    ['many stray "<"', '< '.repeat(200000)],
+  ])('reads %s as text in linear time', (_label, xml) => {
+    const started = performance.now();
+    expect(parseXmlToAst(xml)).toEqual([{ type: 'text', text: xml }]);
     parseXmlToYjsNodes(Y, xml);
     expect(performance.now() - started).toBeLessThan(1500);
   });

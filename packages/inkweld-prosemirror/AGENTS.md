@@ -12,6 +12,10 @@ the backend/MCP.
 - `src/xml/tags.ts`: every block node (tables included) must be in
   `BLOCK_NODE_NAMES`, or empty nodes serialize as self-closing tags and drop
   content (an empty table cell drops a column).
+- `src/xml/scan.ts` decides what is markup and what is text, for both the Yjs
+  and the AST parser. Content comes from LLMs that don't escape `3 < 5`, and a
+  whole-document write replaces everything, so a parser may read odd input as
+  text or throw, but never stop and drop the rest.
 - Conversation nodes (`src/schema/conversation-spec.ts`) share the prose
   schema and stay one level deep; see
   `frontend/src/app/components/conversation/AGENTS.md`.

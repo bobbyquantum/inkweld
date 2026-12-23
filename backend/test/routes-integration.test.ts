@@ -363,6 +363,25 @@ describe('Admin Config Routes', () => {
     expect(data).toHaveProperty('source');
   });
 
+  it.each([
+    ['the full list', '/api/v1/admin/config', true],
+    ['a category', '/api/v1/admin/config/category/github', true],
+    ['a single value', '/api/v1/admin/config/GITHUB_CLIENT_SECRET', false],
+  ])('should hide a secret set by an environment variable in %s', async (_label, path, keyed) => {
+    const previous = process.env['GITHUB_CLIENT_SECRET'];
+    process.env['GITHUB_CLIENT_SECRET'] = 'env-client-secret';
+    try {
+      const { json } = await adminClient.request(path);
+      const data = await json();
+      const secret = keyed ? data.GITHUB_CLIENT_SECRET : data;
+      expect(secret.source).toBe('environment');
+      expect(secret.value).toBe('********');
+    } finally {
+      if (previous === undefined) delete process.env['GITHUB_CLIENT_SECRET'];
+      else process.env['GITHUB_CLIENT_SECRET'] = previous;
+    }
+  });
+
   it('should return 400 for invalid config key', async () => {
     const { response } = await adminClient.request('/api/v1/admin/config/invalid_key_xyz');
     expect(response.status).toBe(400);
