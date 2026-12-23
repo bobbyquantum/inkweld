@@ -1,10 +1,11 @@
 /**
  * @vitest-environment jsdom
  */
+import { extendedSchema } from '@components/element-ref/extended-schema';
 import { Schema } from 'prosemirror-model';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   createFindPlugin,
@@ -204,6 +205,59 @@ describe('FindPlugin', () => {
       dispatchReplace(view, 'x');
       dispatchReplaceAll(view, 'x');
       expect(view.state.doc.textContent).toBe('one two');
+    });
+  });
+
+  it('folds letters outside the basic plane beside one that grows', () => {
+    const [capital, small] = [0x10400, 0x10428].map(c =>
+      String.fromCodePoint(c)
+    );
+    editorView = createEditorWithText(`İ${capital}`);
+    dispatchSearch(editorView, small);
+    expect(getFindState(editorView)!.matches).toEqual([{ from: 2, to: 4 }]);
+  });
+
+  describe('element mentions', () => {
+    beforeEach(() => {
+      const schema = extendedSchema;
+      const mention = schema.node('elementRef', {
+        elementId: 'e1',
+        elementType: 'WORLDBUILDING',
+        displayText: 'Saltmere',
+      });
+      container = document.createElement('div');
+      editorView = new EditorView(container, {
+        state: EditorState.create({
+          doc: schema.node('doc', null, [
+            schema.node('paragraph', null, [
+              mention,
+              schema.text(' is Saltmere.'),
+            ]),
+          ]),
+          plugins: [createFindPlugin()],
+        }),
+      });
+      dispatchSearch(editorView, 'saltmere');
+    });
+
+    it('finds them by the name they show', () => {
+      expect(getFindState(editorView)!.matches).toEqual([
+        { from: 1, to: 2, mention: true },
+        { from: 6, to: 14 },
+      ]);
+    });
+
+    it('steps over them when replacing', () => {
+      expect(dispatchReplace(editorView, 'Oxford')).toBe(false);
+      expect(getFindState(editorView)!.currentMatchIndex).toBe(1);
+      expect(dispatchReplace(editorView, 'Oxford')).toBe(true);
+      expect(editorView.state.doc.textContent).toContain('is Oxford.');
+      expect(getFindState(editorView)!.matches).toHaveLength(1);
+    });
+
+    it('leaves them out of Replace All', () => {
+      expect(dispatchReplaceAll(editorView, 'Oxford')).toBe(1);
+      expect(dispatchReplaceAll(editorView, 'Oxford')).toBe(0);
     });
   });
 

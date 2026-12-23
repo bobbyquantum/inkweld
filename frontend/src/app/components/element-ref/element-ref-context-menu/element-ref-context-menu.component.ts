@@ -10,14 +10,17 @@
 
 import { CommonModule } from '@angular/common';
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
+  type ElementRef,
   EventEmitter,
   HostListener,
   Input,
   Output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDividerModule } from '@angular/material/divider';
@@ -126,6 +129,41 @@ export class ElementRefContextMenuComponent {
 
     return { x, y };
   });
+
+  private readonly menu = viewChild<ElementRef<HTMLElement>>('menu');
+
+  constructor() {
+    // The arrow keys work from the first item on, as in any menu
+    afterRenderEffect(() => {
+      if (this.data() && !this.isEditing()) {
+        this.menuItems()[0]?.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  private menuItems(): HTMLElement[] {
+    const menu = this.menu()?.nativeElement;
+    return Array.from(
+      menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []
+    );
+  }
+
+  /** Move between the items with the arrow keys, Home and End */
+  onMenuKeydown(event: KeyboardEvent): void {
+    const items = this.menuItems();
+    if (items.length === 0) return;
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const targets: Record<string, number> = {
+      ArrowDown: (current + 1) % items.length,
+      ArrowUp: (Math.max(current, 0) - 1 + items.length) % items.length,
+      Home: 0,
+      End: items.length - 1,
+    };
+    const target = targets[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    items[target].focus();
+  }
 
   /** Close the menu */
   close(): void {

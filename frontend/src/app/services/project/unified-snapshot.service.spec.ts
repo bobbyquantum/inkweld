@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
@@ -900,6 +901,37 @@ describe('UnifiedSnapshotService', () => {
         'test-project',
         'server-123'
       );
+    });
+
+    describe('when the server copy has to go too', () => {
+      const project = { username: 'testuser', slug: 'test-project' };
+      beforeEach(() => {
+        localSnapshots.getSnapshotById.mockResolvedValue({
+          ...mockStoredSnapshot,
+          synced: true,
+          serverId: 'server-123',
+        });
+      });
+
+      it('keeps the local record when the server refuses', async () => {
+        snapshotsApi.deleteProjectSnapshot.mockReturnValue(
+          throwError(() => new Error('unreachable'))
+        );
+        await expect(
+          service.deleteSnapshot(mockStoredSnapshot.id, project, true)
+        ).rejects.toThrow('unreachable');
+        expect(localSnapshots.deleteSnapshotById).not.toHaveBeenCalled();
+      });
+
+      it('drops it when the server has none any more', async () => {
+        snapshotsApi.deleteProjectSnapshot.mockReturnValue(
+          throwError(() => new HttpErrorResponse({ status: 404 }))
+        );
+        await service.deleteSnapshot(mockStoredSnapshot.id, project, true);
+        expect(localSnapshots.deleteSnapshotById).toHaveBeenCalledWith(
+          mockStoredSnapshot.id
+        );
+      });
     });
 
     it('should not delete from server if offline', async () => {

@@ -363,6 +363,19 @@ describe('CanvasPlacementService', () => {
       );
     });
 
+    it('does not store an image from the library again', async () => {
+      dialogGateway.openInsertImageDialog.mockResolvedValue({
+        mediaId: 'library-1',
+        imageBlob: new Blob(['x'], { type: 'image/png' }),
+        reused: true,
+      });
+      void service.addImage(handlers);
+      await vi.waitFor(() =>
+        expect(localStorage.preCacheMediaUrl).toHaveBeenCalled()
+      );
+      expect(localStorage.saveMedia).not.toHaveBeenCalled();
+    });
+
     it('scales an image down to fit the canvas-size frame', async () => {
       canvasService.activeConfig.mockReturnValue({
         frames: [

@@ -70,6 +70,11 @@ export class FindInDocumentService {
     }
   }
 
+  /** Offer replacing or not, after the editor became editable or read-only. */
+  refreshEditable(): void {
+    this.canReplace.set(!!this.currentEditor?.view?.editable);
+  }
+
   /**
    * Open the find bar and focus the search input.
    */
@@ -143,9 +148,9 @@ export class FindInDocumentService {
 
     if (result) {
       this.logger.debug('FindInDocumentService', 'Replaced current match');
-      // Update match info after replacement
-      setTimeout(() => this.updateMatchInfo(), 0);
     }
+    // A mention is stepped over, which moves the current match as well
+    setTimeout(() => this.updateMatchInfo(), 0);
 
     return result;
   }

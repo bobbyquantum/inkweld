@@ -31,6 +31,9 @@ const MAX_AUTO_SNAPSHOTS_PER_DOC = 10;
  */
 export const AUTO_SNAPSHOT_NAME_PREFIX = 'Auto-save —';
 
+/** How every auto-snapshot's description starts. */
+const AUTO_SNAPSHOT_DESCRIPTION_PREFIX = 'Automatic snapshot';
+
 /**
  * Settings key for enabling/disabling auto-snapshots.
  */
@@ -363,8 +366,12 @@ export class AutoSnapshotService implements OnDestroy {
         await this.localSnapshots.getSnapshotsForExport(projectKey);
 
       // Filter to auto-snapshots only
-      const autoSnapshots = allSnapshots.filter(s =>
-        s.name.startsWith(AUTO_SNAPSHOT_NAME_PREFIX)
+      // The server's copy goes too, so one that somebody described is kept
+      const autoSnapshots = allSnapshots.filter(
+        s =>
+          AutoSnapshotService.isAutoSnapshot(s) &&
+          (!s.description ||
+            s.description.startsWith(AUTO_SNAPSHOT_DESCRIPTION_PREFIX))
       );
 
       // Group by documentId
@@ -390,8 +397,9 @@ export class AutoSnapshotService implements OnDestroy {
           const toDelete = snapshots.slice(MAX_AUTO_SNAPSHOTS_PER_DOC);
           await forEachSequential(toDelete, async snap => {
             try {
-              // Drops the server's copy as well, or they would pile up there
-              await this.snapshotService.deleteSnapshot(snap.id, project);
+              // Drops the server's copy as well, or they would pile up there.
+              // When that fails, the local record stays for the next run.
+              await this.snapshotService.deleteSnapshot(snap.id, project, true);
               pruned++;
             } catch (err) {
               this.logger.warn(

@@ -468,6 +468,54 @@ describe('ElementRefPlugin', () => {
       expect(pluginState!.triggerPos).toBe(7);
     });
 
+    describe('when a collaborator types before the trigger', () => {
+      /** An empty search right after the `@` that starts the paragraph. */
+      const activated = () => {
+        const state = EditorState.create({
+          schema: testSchema,
+          doc: testSchema.node('doc', null, [
+            testSchema.node('paragraph', null, [testSchema.text('@')]),
+          ]),
+          plugins: [createElementRefPlugin(callbacks)],
+        });
+        return state.apply(
+          state.tr
+            .setSelection(TextSelection.create(state.doc, 2))
+            .setMeta(elementRefPluginKey, {
+              type: 'activate',
+              triggerPos: 1,
+              popupPosition: { x: 100, y: 200 },
+            })
+        );
+      };
+
+      it('should follow the trigger through an insertion', () => {
+        const state = activated();
+        const next = state.apply(state.tr.insertText('@Z', 1));
+        expect(elementRefPluginKey.getState(next)!.triggerPos).toBe(3);
+      });
+
+      it('should find the trigger when the whole document is replaced', () => {
+        const state = activated();
+        const tr = state.tr.replaceWith(
+          0,
+          state.doc.content.size,
+          testSchema.node('paragraph', null, [testSchema.text('@Z@')])
+        );
+        tr.setSelection(TextSelection.create(tr.doc, 4));
+        const next = elementRefPluginKey.getState(state.apply(tr))!;
+        expect(next.active).toBe(true);
+        expect(next.triggerPos).toBe(3);
+      });
+
+      it('should close when the trigger is deleted', () => {
+        const state = activated();
+        const next = state.apply(state.tr.delete(1, 2));
+        expect(elementRefPluginKey.getState(next)!.active).toBe(false);
+        expect(callbacks.onClose).toHaveBeenCalled();
+      });
+    });
+
     it('should deactivate when newline is typed in query', () => {
       const plugin = createElementRefPlugin(callbacks);
       let state = EditorState.create({

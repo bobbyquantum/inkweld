@@ -501,6 +501,32 @@ describe('ElementRefContextMenuComponent', () => {
       expect(menu.getAttribute('role')).toBe('menu');
     });
 
+    it('should focus the first item and move with the arrow keys', () => {
+      document.body.appendChild(fixture.nativeElement);
+      component.contextData = { ...mockContextData };
+      fixture.detectChanges();
+      TestBed.tick();
+      const focused = () => document.activeElement?.getAttribute('data-testid');
+      const press = (key: string) =>
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true })
+        );
+
+      expect(focused()).toBe('context-menu-navigate');
+      press('ArrowDown');
+      expect(focused()).toBe('context-menu-edit');
+      press('End');
+      expect(focused()).toBe('context-menu-delete');
+      press('ArrowDown');
+      expect(focused()).toBe('context-menu-navigate');
+      press('ArrowUp');
+      expect(focused()).toBe('context-menu-delete');
+      press('Home');
+      expect(focused()).toBe('context-menu-navigate');
+      press('a');
+      expect(focused()).toBe('context-menu-navigate');
+    });
+
     it('should have aria-label on menu', () => {
       const menu = fixture.nativeElement.querySelector(
         '[data-testid="element-ref-context-menu"]'

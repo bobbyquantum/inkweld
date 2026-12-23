@@ -143,7 +143,7 @@ export function createElementRefPlugin(
       apply(
         tr: Transaction,
         state: ElementRefPluginState,
-        _oldState: EditorState,
+        oldState: EditorState,
         newState: EditorState
       ): ElementRefPluginState {
         // Check for plugin actions in transaction meta
@@ -164,7 +164,17 @@ export function createElementRefPlugin(
 
         // Check if cursor moved away from trigger position
         if (tr.docChanged || tr.selectionSet) {
-          return handleSelectionChange(state, newState, callbacks, decorations);
+          const triggerPos = trackTrigger(state, tr, oldState, newState);
+          if (triggerPos === null) {
+            callbacks.onClose();
+            return createInactiveState();
+          }
+          return handleSelectionChange(
+            { ...state, triggerPos },
+            newState,
+            callbacks,
+            decorations
+          );
         }
 
         return {
@@ -509,6 +519,33 @@ function applyAction(
     case 'insert':
       return createInactiveState();
   }
+}
+
+/**
+ * Where the trigger's `@` is after a transaction; null when it is gone.
+ *
+ * A collaborator's edit arrives as a replacement of the whole document, which
+ * no position maps through. The cursor is put back beside the text it was in,
+ * so the trigger is as far before it as it was.
+ */
+function trackTrigger(
+  state: ElementRefPluginState,
+  tr: Transaction,
+  oldState: EditorState,
+  newState: EditorState
+): number | null {
+  const { triggerPos } = state;
+  if (triggerPos === null || !tr.docChanged) return triggerPos;
+  const { deletedAfter, pos } = tr.mapping.mapResult(triggerPos);
+  if (!deletedAfter) return pos;
+
+  const isTrigger = (at: number) =>
+    at >= 0 &&
+    at < newState.doc.content.size &&
+    newState.doc.textBetween(at, at + 1) === '@';
+  const byCursor =
+    newState.selection.from - (oldState.selection.from - triggerPos);
+  return [byCursor, triggerPos].find(isTrigger) ?? null;
 }
 
 /**

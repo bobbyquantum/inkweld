@@ -13,6 +13,17 @@ import {
 } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 
+import { replaceText } from '../../utils/replace-text';
+import { ELEMENT_REF_NODE_NAME } from '../element-ref/element-ref-schema';
+
+/** A place in the document that matches the search. */
+export interface FindMatch {
+  from: number;
+  to: number;
+  /** An element mention whose name matches: found, but never replaced. */
+  mention?: boolean;
+}
+
 /**
  * State managed by the find plugin
  */
@@ -22,7 +33,7 @@ export interface FindPluginState {
   /** Whether search is case sensitive */
   caseSensitive: boolean;
   /** All match positions in the document */
-  matches: Array<{ from: number; to: number }>;
+  matches: FindMatch[];
   /** Index of the currently highlighted match (-1 if no matches) */
   currentMatchIndex: number;
   /** Decorations for highlighting matches */
@@ -63,13 +74,10 @@ function foldCase(text: string): string {
   const lower = text.toLowerCase();
   if (lower.length === text.length) return lower;
   // A few characters (e.g. İ) lower-case to more than one: leave those alone.
-  return text
-    .split('')
-    .map(char => {
-      const folded = char.toLowerCase();
-      return folded.length === 1 ? folded : char;
-    })
-    .join('');
+  return Array.from(text, char => {
+    const folded = char.toLowerCase();
+    return folded.length === char.length ? folded : char;
+  }).join('');
 }
 
 /**
@@ -90,28 +98,40 @@ function textblockText(node: ProseMirrorNode): string {
  * Find all matches of the query in the document. Each textblock is searched
  * as a whole, so a word is found even when part of it is formatted. Matches
  * don't overlap: Replace All has to be able to replace every one of them.
+ * A mention matches as a whole, as it does in the project search.
  */
 function findMatches(
   doc: ProseMirrorNode,
   query: string,
   caseSensitive: boolean
-): Array<{ from: number; to: number }> {
-  const matches: Array<{ from: number; to: number }> = [];
+): FindMatch[] {
+  const matches: FindMatch[] = [];
   if (!query) return matches;
 
-  const searchQuery = caseSensitive ? query : foldCase(query);
+  const fold = (text: string) => (caseSensitive ? text : foldCase(text));
+  const searchQuery = fold(query);
 
   doc.descendants((node: ProseMirrorNode, pos: number) => {
     if (!node.isTextblock) return true;
-    const nodeText = textblockText(node);
-    const text = caseSensitive ? nodeText : foldCase(nodeText);
+    const text = fold(textblockText(node));
     const contentStart = pos + 1;
+    const inBlock: FindMatch[] = [];
+    node.forEach((child, offset) => {
+      if (child.type.name !== ELEMENT_REF_NODE_NAME) return;
+      const label = child.attrs['displayText'] as unknown;
+      if (typeof label !== 'string' || !fold(label).includes(searchQuery)) {
+        return;
+      }
+      const from = contentStart + offset;
+      inBlock.push({ from, to: from + child.nodeSize, mention: true });
+    });
     let index = text.indexOf(searchQuery);
     while (index !== -1) {
       const from = contentStart + index;
-      matches.push({ from, to: from + query.length });
+      inBlock.push({ from, to: from + query.length });
       index = text.indexOf(searchQuery, index + query.length);
     }
+    matches.push(...inBlock.sort((a, b) => a.from - b.from));
     return false;
   });
 
@@ -122,10 +142,7 @@ function findMatches(
  * Index of the first match at or after `pos`, wrapping to the first match in
  * the document; -1 when there are none.
  */
-function firstMatchFrom(
-  matches: Array<{ from: number; to: number }>,
-  pos: number
-): number {
+function firstMatchFrom(matches: FindMatch[], pos: number): number {
   if (matches.length === 0) return -1;
   return Math.max(
     matches.findIndex(match => match.from >= pos),
@@ -138,7 +155,7 @@ function firstMatchFrom(
  */
 function createDecorations(
   doc: ProseMirrorNode,
-  matches: Array<{ from: number; to: number }>,
+  matches: FindMatch[],
   currentMatchIndex: number
 ): DecorationSet {
   if (matches.length === 0) {
@@ -497,26 +514,8 @@ export function getFindState(view: EditorView): FindPluginState | undefined {
 }
 
 /**
- * Replace one match, keeping the marks its text starts with: formatting, but
- * also links and comments, which would otherwise lose the word.
- */
-function replaceMatch(
-  tr: Transaction,
-  match: { from: number; to: number },
-  replacement: string
-): Transaction {
-  if (!replacement) return tr.delete(match.from, match.to);
-  const marks = tr.doc.nodeAt(match.from)?.marks;
-  return tr.replaceWith(
-    match.from,
-    match.to,
-    tr.doc.type.schema.text(replacement, marks)
-  );
-}
-
-/**
- * Replace the current match with the replacement text.
- * Returns true if a replacement was made, false otherwise.
+ * Replace the current match with the replacement text, or step over it when it
+ * is a mention. Returns true if a replacement was made, false otherwise.
  */
 export function dispatchReplace(
   view: EditorView,
@@ -533,7 +532,11 @@ export function dispatchReplace(
   }
 
   const match = state.matches[state.currentMatchIndex];
-  const tr = replaceMatch(view.state.tr, match, replacement);
+  if (match.mention) {
+    dispatchNextMatch(view);
+    return false;
+  }
+  const tr = replaceText(view.state.tr, match.from, match.to, replacement);
 
   // Mark this transaction with metadata so the plugin knows a replace happened
   tr.setMeta(findPluginKey, {
@@ -577,8 +580,9 @@ export function dispatchReplaceAll(
     return 0;
   }
 
-  const matches = state.matches;
+  const matches = state.matches.filter(match => !match.mention);
   const replaceCount = matches.length;
+  if (replaceCount === 0) return 0;
 
   // Create a transaction that replaces all matches.
   // We need to replace from the end to avoid position shifts affecting earlier replacements.
@@ -588,7 +592,7 @@ export function dispatchReplaceAll(
   const sortedMatches = [...matches].sort((a, b) => b.from - a.from);
 
   for (const match of sortedMatches) {
-    tr = replaceMatch(tr, match, replacement);
+    tr = replaceText(tr, match.from, match.to, replacement);
   }
 
   // Mark this transaction with metadata

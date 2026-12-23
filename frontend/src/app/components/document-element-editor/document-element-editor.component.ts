@@ -66,6 +66,7 @@ import { ZenModeService } from '@services/project/zen-mode.service';
 import { RelationshipService } from '@services/relationship';
 import { DocStatsService } from '@services/sync/doc-stats.service';
 import { TagService } from '@services/tag/tag.service';
+import { replaceTrimmedText } from '@utils/replace-text';
 import { countDocumentWords } from '@utils/word-count';
 import type { MarkType, ResolvedPos } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
@@ -677,6 +678,9 @@ export class DocumentElementEditorComponent
               }
               this.scheduleCommentRefresh();
             });
+            // A panel opened before that has missed the text arriving
+            this.refreshCommentPanel();
+            this.refreshAutoReviewPanel();
             // Zen mode is for writing: start right away
             if (this.zenMode && this.projectState.canWrite()) {
               this.editor.view.focus();
@@ -993,6 +997,7 @@ export class DocumentElementEditorComponent
       const { dispatch, state } = this.editor.view;
       const tr = state.tr.setMeta('UPDATE_EDITABLE', canWrite);
       dispatch(tr);
+      this.findService.refreshEditable();
       this.logger.debug(
         'DocumentEditor',
         `Editor set to ${canWrite ? 'editable' : 'read-only'} mode`
@@ -1188,19 +1193,8 @@ export class DocumentElementEditorComponent
         tr.insert(from, currentState.schema.text(result.linkText, [mark]));
       } else {
         // Editing the link around the cursor: change it in place
-        let end = to;
-        if (
-          result.linkText !== this.buildSelectedText(currentState, from, to)
-        ) {
-          const marks = currentState.doc.nodeAt(from)?.marks;
-          tr.replaceWith(
-            from,
-            to,
-            currentState.schema.text(result.linkText, marks)
-          );
-          end = from + result.linkText.length;
-        }
-        tr.addMark(from, end, mark);
+        replaceTrimmedText(tr, from, to, result.linkText);
+        tr.addMark(from, tr.mapping.map(to), mark);
       }
       view.dispatch(tr);
     } else {
@@ -1455,7 +1449,13 @@ export class DocumentElementEditorComponent
   // ─── Lint Panel ───────────────────────────────────────────────────────
 
   toggleAutoReviewPanel(): void {
-    if (!this.systemConfig.isAiAutoReviewEnabled()) return;
+    // An open panel can always be closed, also after AI was turned off
+    if (
+      !this.autoReviewPanelOpen() &&
+      !this.systemConfig.isAiAutoReviewEnabled()
+    ) {
+      return;
+    }
     this.autoReviewPanelOpen.set(!this.autoReviewPanelOpen());
     if (this.autoReviewPanelOpen() && this.editor?.view) {
       this.autoReviewApi.tickDocVersion();

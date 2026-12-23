@@ -305,11 +305,13 @@ describe('AutoSnapshotService', () => {
       // Oldest snapshots (snap-0, snap-1) should be deleted
       expect(snapshotService.deleteSnapshot).toHaveBeenCalledWith(
         'snap-0',
-        mockProject
+        mockProject,
+        true
       );
       expect(snapshotService.deleteSnapshot).toHaveBeenCalledWith(
         'snap-1',
-        mockProject
+        mockProject,
+        true
       );
     });
 
@@ -320,6 +322,13 @@ describe('AutoSnapshotService', () => {
           documentId: 'doc1',
           name: 'My manual save',
           createdAt: new Date(2020, 0, 1).toISOString(),
+        },
+        {
+          id: 'manual-2',
+          documentId: 'doc1',
+          name: `${AUTO_SNAPSHOT_NAME_PREFIX} the good ending`,
+          description: 'Named like an auto-save, but mine',
+          createdAt: new Date(2020, 0, 2).toISOString(),
         },
         ...Array.from({ length: 11 }, (_, i) => ({
           id: `auto-${i}`,
@@ -342,7 +351,8 @@ describe('AutoSnapshotService', () => {
       // Manual snapshot should NOT be deleted
       expect(snapshotService.deleteSnapshot).not.toHaveBeenCalledWith(
         'manual-1',
-        expect.anything()
+        expect.anything(),
+        true
       );
     });
   });

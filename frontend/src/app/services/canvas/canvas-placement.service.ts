@@ -312,11 +312,14 @@ export class CanvasPlacementService {
 
     const projectKey = `${project.username}/${project.slug}`;
 
-    await this.localStorageService.saveMedia(
-      projectKey,
-      result.mediaId,
-      result.imageBlob
-    );
+    // An image picked from the library is stored already, with its details
+    if (!result.reused) {
+      await this.localStorageService.saveMedia(
+        projectKey,
+        result.mediaId,
+        result.imageBlob
+      );
+    }
 
     this.localStorageService.preCacheMediaUrl(
       projectKey,

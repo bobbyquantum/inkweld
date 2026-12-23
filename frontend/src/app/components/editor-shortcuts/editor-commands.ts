@@ -155,8 +155,11 @@ export const clearFormatting: Command = (state, dispatch) => {
   if (formats.length === 0) return false;
   if (dispatch) {
     const { tr } = state;
-    if (empty) tr.setStoredMarks([]);
-    else for (const type of formats) tr.removeMark(from, to, type);
+    if (empty) {
+      tr.setStoredMarks(
+        typed.filter(mark => ANNOTATION_MARKS.has(mark.type.name))
+      );
+    } else for (const type of formats) tr.removeMark(from, to, type);
     dispatch(tr);
   }
   return true;

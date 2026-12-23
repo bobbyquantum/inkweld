@@ -17,6 +17,7 @@ import {
 import { type ResolvedTag } from '@models/tag.model';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SettingsService } from '@services/core/settings.service';
+import { SystemConfigService } from '@services/core/system-config.service';
 import { AutoReviewApiService } from '@services/lint/auto-review.service';
 import { CommentService } from '@services/project/comment.service';
 import { ConversationService } from '@services/project/conversation.service';
@@ -237,6 +238,20 @@ describe('DocumentElementEditorComponent', () => {
       expect(component.autoReviewPopoverAttrs()).toBeNull();
       expect(api.clickEvent()).toBeNull();
     });
+  });
+
+  it('closes the auto-review panel after AI was turned off, but not opens it', () => {
+    vi.spyOn(
+      TestBed.inject(SystemConfigService),
+      'isAiAutoReviewEnabled'
+    ).mockReturnValue(false);
+    component.autoReviewPanelOpen.set(true);
+
+    component.toggleAutoReviewPanel();
+    expect(component.autoReviewPanelOpen()).toBe(false);
+
+    component.toggleAutoReviewPanel();
+    expect(component.autoReviewPanelOpen()).toBe(false);
   });
 
   describe('status bar tag button', () => {

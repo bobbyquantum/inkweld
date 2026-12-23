@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 import {
@@ -584,12 +585,15 @@ export class UnifiedSnapshotService {
    * @param snapshotId Snapshot ID
    * @param project Project it belongs to; the open one unless the caller may
    *   still be running after the user left it
+   * @param requireServer Keep the local record and throw when the server's
+   *   copy can't be deleted, so the caller can try again later
    */
   async deleteSnapshot(
     snapshotId: string,
     project:
       | Pick<Project, 'username' | 'slug'>
-      | undefined = this.projectState.project()
+      | undefined = this.projectState.project(),
+    requireServer = false
   ): Promise<void> {
     if (!project) {
       throw new Error('No active project');
@@ -599,7 +603,9 @@ export class UnifiedSnapshotService {
     const localSnapshot = await this.localSnapshots.getSnapshotById(snapshotId);
 
     // Delete from local storage
-    await this.localSnapshots.deleteSnapshotById(snapshotId);
+    if (!requireServer) {
+      await this.localSnapshots.deleteSnapshotById(snapshotId);
+    }
 
     // Delete from server if synced and online
     if (
@@ -616,12 +622,18 @@ export class UnifiedSnapshotService {
           )
         );
       } catch (err) {
+        // One that is gone from the server already is as good as deleted
+        const gone = err instanceof HttpErrorResponse && err.status === 404;
+        if (requireServer && !gone) throw err;
         this.logger.warn(
           'UnifiedSnapshot',
           `Failed to delete snapshot from server: ${localSnapshot.serverId}`,
           err
         );
       }
+    }
+    if (requireServer) {
+      await this.localSnapshots.deleteSnapshotById(snapshotId);
     }
 
     // If it was only a server snapshot (snapshotId is the server ID)

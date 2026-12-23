@@ -320,7 +320,7 @@ export class AutoReviewPanelComponent {
       // Capture the position BEFORE accepting (the mark disappears after).
       const positions = this.suggestionPositions();
       const lastPos = positions[suggestion.id] ?? 0;
-      const captured = this.capture(suggestion.id);
+      const captured = this.capture(suggestion.id, suggestion.suggestion);
 
       await this.autoReviewApi.acceptSuggestion(
         username,
@@ -399,13 +399,7 @@ export class AutoReviewPanelComponent {
     if (!entry || !view) return;
 
     const { captured } = entry;
-    const tr =
-      captured &&
-      restoreSuggestion(
-        view.state,
-        captured,
-        entry.action === 'accepted' ? suggestion.suggestion : captured.original
-      );
+    const tr = captured && restoreSuggestion(view.state, captured);
     if (!tr) {
       this.showMessage('editor.autoReview.undoFailed');
       return;
@@ -417,9 +411,9 @@ export class AutoReviewPanelComponent {
     this.resolvedStore.set(store);
   }
 
-  private capture(suggestionId: string): CapturedSuggestion | null {
+  private capture(id: string, replacement?: string): CapturedSuggestion | null {
     const view = this.editorView();
-    return view ? captureSuggestion(view.state, suggestionId) : null;
+    return view ? captureSuggestion(view.state, id, replacement) : null;
   }
 
   async onClearAll(): Promise<void> {

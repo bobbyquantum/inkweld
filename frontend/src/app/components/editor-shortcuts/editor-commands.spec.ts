@@ -129,6 +129,16 @@ describe('editor commands', () => {
     ]);
     expect(run(doc, 3, clearFormatting).storedMarks).toEqual([]);
   });
+
+  it('keeps typing inside a comment after clearing at the cursor', () => {
+    const comment = schema.marks['comment'].create({ commentId: 'c1' });
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', null, [
+        schema.text('bold', [schema.marks['strong'].create(), comment]),
+      ]),
+    ]);
+    expect(run(doc, 3, clearFormatting).storedMarks).toEqual([comment]);
+  });
 });
 
 describe('createPasteColorPlugin', () => {
