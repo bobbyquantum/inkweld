@@ -57,7 +57,7 @@
                     },
                     {
                       "type": "text",
-                      "text": " holds the book itself, one document per chapter. Add chapters in the order they are read; drag them to reorder."
+                      "text": " holds the book itself. Write one document per chapter, or make a folder for each chapter and write its scenes as separate documents. Drag chapters and scenes to put them in reading order."
                     }
                   ]
                 }
