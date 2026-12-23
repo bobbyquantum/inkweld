@@ -343,6 +343,9 @@ describe('RelationshipFieldService', () => {
         },
       ]);
 
+      expect(service.countLinksForSchema(schemaId)).toBe(1);
+      expect(service.countLinksForSchema('other-schema')).toBe(0);
+
       service.removeTypesForSchema(schemaId);
 
       expect(relationshipService.removeRelationship).toHaveBeenCalledWith('r1');

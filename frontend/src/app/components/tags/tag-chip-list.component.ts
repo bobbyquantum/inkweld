@@ -1,4 +1,4 @@
-import { COMMA, ENTER } from '@angular/cdk/keycodes';
+import { ENTER } from '@angular/cdk/keycodes';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -92,8 +92,8 @@ export class TagChipListComponent {
   /** Current input value for autocomplete */
   tagInputValue = signal('');
 
-  /** Separator key codes for chip input */
-  readonly separatorKeyCodes = [ENTER, COMMA] as const;
+  /** Enter adds the typed tag; see {@link onKeydown} for the comma. */
+  readonly separatorKeyCodes = [ENTER] as const;
 
   /** Resolved tags for the current element */
   readonly resolvedTags = computed(() => {
@@ -143,13 +143,27 @@ export class TagChipListComponent {
   }
 
   /**
-   * Add a tag from manual input (Enter/comma)
+   * A comma adds what was typed, even with a suggestion highlighted: only
+   * Enter picks the suggestion.
    */
+  protected onKeydown(event: KeyboardEvent): void {
+    if (event.key !== ',' || event.isComposing) return;
+    event.preventDefault();
+    this.addTypedTag(this.tagInput()?.nativeElement.value ?? '');
+  }
+
+  /** Add a tag from manual input (Enter) */
   addTagFromInput(event: MatChipInputEvent): void {
-    const value = (event.value || '').trim();
-    if (!value) return;
     // Enter on a highlighted suggestion picks it, which adds that tag.
     if (this.autocomplete()?.activeOption) return;
+    if (!event.value?.trim()) return;
+    this.addTypedTag(event.value);
+    event.chipInput.clear();
+  }
+
+  private addTypedTag(typed: string): void {
+    const value = typed.trim();
+    if (!value) return;
 
     const existing = this.findTag(value);
     if (existing) {
@@ -159,7 +173,6 @@ export class TagChipListComponent {
       this.createAndAddTag(value);
     }
 
-    event.chipInput.clear();
     this.clearInput();
     this.emitChange();
   }

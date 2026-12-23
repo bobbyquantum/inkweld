@@ -418,7 +418,9 @@ export class MetaPanelComponent {
     return (
       !isIncoming ||
       (!this.getElement(rel.sourceElementId) &&
-        !this.projectState.trashedElementIds().has(rel.sourceElementId))
+        !this.projectState
+          .trashedElementIds()
+          .has(this.extractElementId(rel.sourceElementId)))
     );
   }
 

@@ -59,6 +59,7 @@ import {
   type ElementSchemaState,
   WorldbuildingService,
 } from '@services/worldbuilding/worldbuilding.service';
+import { confirmLoss } from '@utils/confirm-loss';
 import { schemaContentHash } from '@utils/schema-hash';
 
 import {
@@ -1106,6 +1107,8 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     await this.rebuildFormForSchema(result.schema);
     if (renamed && !this.isValueFilled(this.getValue(renamed.key))) {
       this.updateAt(renamed.key, renamed.value);
+      // Before the schema, so nobody sees the new key without its value
+      await this.flushPendingSave();
     }
     if (event.type === 'add-tab') {
       const added = result.schema.tabs.at(-1);
@@ -1340,37 +1343,43 @@ export class WorldbuildingEditorComponent implements OnDestroy {
 
   /** Ask before a template edit that deletes a field's links; true if none. */
   private confirmLinksLost(field: FieldSchema): Promise<boolean> {
-    const count = this.countLinksLost([field]);
-    if (count === 0) return Promise.resolve(true);
-    return this.dialogGateway.openConfirmationDialog({
-      title: this.transloco.translate(
-        'worldbuilding.schemaEdit.removeLinksTitle'
-      ),
-      message: this.transloco.translate(
-        'worldbuilding.schemaEdit.removeLinksConfirm',
-        { field: field.label }
-      ),
-      details: this.linksLostDetails(count),
-      confirmText: this.transloco.translate('delete'),
-      cancelText: this.transloco.translate('cancel'),
-    });
+    return confirmLoss(
+      () => this.countLinksLost([field]),
+      count =>
+        count === 0
+          ? Promise.resolve(true)
+          : this.dialogGateway.openConfirmationDialog({
+              title: this.transloco.translate(
+                'worldbuilding.schemaEdit.removeLinksTitle'
+              ),
+              message: this.transloco.translate(
+                'worldbuilding.schemaEdit.removeLinksConfirm',
+                { field: field.label }
+              ),
+              details: this.linksLostDetails(count),
+              confirmText: this.transloco.translate('delete'),
+              cancelText: this.transloco.translate('cancel'),
+            })
+    );
   }
 
   protected async onRemoveTab(tabKey: string): Promise<void> {
-    const confirmed = await this.dialogGateway.openConfirmationDialog({
-      title: this.transloco.translate(
-        'worldbuilding.schemaEdit.removeTabTitle'
-      ),
-      message: this.transloco.translate(
-        'worldbuilding.schemaEdit.removeTabConfirm',
-        { tab: this.getTabLabel(tabKey) }
-      ),
-      details: this.linksLostDetails(
-        this.countLinksLost(this.getFieldsForTab(tabKey))
-      ),
-      confirmText: this.transloco.translate('delete'),
-      cancelText: this.transloco.translate('cancel'),
-    });
+    const confirmed = await confirmLoss(
+      () => this.countLinksLost(this.getFieldsForTab(tabKey)),
+      count =>
+        this.dialogGateway.openConfirmationDialog({
+          title: this.transloco.translate(
+            'worldbuilding.schemaEdit.removeTabTitle'
+          ),
+          message: this.transloco.translate(
+            'worldbuilding.schemaEdit.removeTabConfirm',
+            { tab: this.getTabLabel(tabKey) }
+          ),
+          details: this.linksLostDetails(count),
+          confirmText: this.transloco.translate('delete'),
+          cancelText: this.transloco.translate('cancel'),
+        })
+    );
     if (confirmed) {
       this.emitSchemaEdit({ type: 'remove-tab', tabKey });
     }

@@ -266,5 +266,28 @@ describe('TagChipListComponent', () => {
       component.addTagFromInput(typed('com'));
       expect(mockTagService.createCustomTag).not.toHaveBeenCalled();
     });
+
+    it('adds the typed name on a comma, even with a suggestion highlighted', () => {
+      vi.spyOn(
+        component['autocomplete']()!,
+        'activeOption',
+        'get'
+      ).mockReturnValue({} as never);
+      const input = (
+        fixture.nativeElement as HTMLElement
+      ).querySelector<HTMLInputElement>('[data-testid="tag-chip-input"]')!;
+      input.value = 'com';
+      const comma = new KeyboardEvent('keydown', {
+        key: ',',
+        cancelable: true,
+      });
+      input.dispatchEvent(comma);
+
+      expect(mockTagService.createCustomTag).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'com' })
+      );
+      expect(input.value).toBe('');
+      expect(comma.defaultPrevented).toBe(true);
+    });
   });
 });

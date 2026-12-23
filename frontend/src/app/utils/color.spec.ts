@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { adjustGradient, adjustHex, contrastText, normalizeHex } from './color';
+import {
+  adjustGradient,
+  adjustHex,
+  contrastText,
+  cssColorToHex,
+  normalizeHex,
+} from './color';
 
 describe('color utils', () => {
   describe('normalizeHex', () => {
@@ -73,5 +79,35 @@ describe('contrastText', () => {
     ['not a colour', '#000000'],
   ])('reads on %s as %s', (background, text) => {
     expect(contrastText(background)).toBe(text);
+  });
+});
+
+describe('cssColorToHex', () => {
+  it('reads what the browser makes of a colour', () => {
+    // As a canvas does: it ignores a value it can't read
+    const known: Record<string, string> = {
+      '#000000': '#000000',
+      '#ffffff': '#ffffff',
+      black: '#000000',
+      'rgb(0 0 128 / 50%)': 'rgba(0, 0, 128, 0.5)',
+    };
+    let fill = '#000000';
+    const context = {
+      get fillStyle() {
+        return fill;
+      },
+      set fillStyle(value: string) {
+        fill = known[value] ?? fill;
+      },
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      context as never
+    );
+
+    expect(cssColorToHex('#ABC')).toBe('#aabbcc');
+    expect(cssColorToHex('black')).toBe('#000000');
+    expect(cssColorToHex('rgb(0 0 128 / 50%)')).toBe('#000080');
+    expect(cssColorToHex('not a colour')).toBeNull();
+    expect(contrastText('black')).toBe('#ffffff');
   });
 });

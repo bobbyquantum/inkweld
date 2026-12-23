@@ -22,6 +22,7 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipFieldService } from '@services/relationship/relationship-field.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
+import { confirmLoss } from '@utils/confirm-loss';
 
 /**
  * Injection token for reload delay after mutations.
@@ -264,17 +265,10 @@ export class TemplatesTabComponent {
   }
 
   /** What else deleting a template touches, for the confirmation. */
-  private deleteConsequences(schemaId: string): string[] {
+  private deleteConsequences(schemaId: string, links: number): string[] {
     const elements = this.projectState
       .elements()
       .filter(element => element.schemaId === schemaId).length;
-    const links = (this.worldbuildingService.getSchema(schemaId)?.tabs ?? [])
-      .flatMap(tab => tab.fields ?? [])
-      .reduce(
-        (total, field) =>
-          total + this.relationshipFieldService.countLinks(field),
-        0
-      );
     const details: string[] = [];
     if (elements > 0) {
       details.push(
@@ -301,16 +295,19 @@ export class TemplatesTabComponent {
       return;
     }
 
-    // Confirm deletion
-    const confirmed = await this.dialogGateway.openConfirmationDialog({
-      title: this.transloco.translate('templates.tab.deleteTitle'),
-      message: this.transloco.translate('templates.tab.deleteMessage', {
-        name: template.label,
-      }),
-      details: this.deleteConsequences(template.id),
-      confirmText: this.transloco.translate('delete'),
-      cancelText: this.transloco.translate('cancel'),
-    });
+    const confirmed = await confirmLoss(
+      () => this.relationshipFieldService.countLinksForSchema(template.id),
+      links =>
+        this.dialogGateway.openConfirmationDialog({
+          title: this.transloco.translate('templates.tab.deleteTitle'),
+          message: this.transloco.translate('templates.tab.deleteMessage', {
+            name: template.label,
+          }),
+          details: this.deleteConsequences(template.id, links),
+          confirmText: this.transloco.translate('delete'),
+          cancelText: this.transloco.translate('cancel'),
+        })
+    );
 
     if (!confirmed) {
       return;

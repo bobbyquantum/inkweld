@@ -302,8 +302,8 @@ their own copy and show an update badge on their schema chip until you choose
 Removing a field doesn't delete the values already stored in an element; the
 field simply stops being shown once the element is updated. **Relationship**
 fields are the exception: removing one from a template, or removing a tab that
-contains one, also deletes every link made with that field, in every element. Inkweld tells you
-how many links will go and asks you to confirm first.
+contains one, also deletes every link made with that field, in every element. If there are any,
+Inkweld tells you how many will go and asks you to confirm first.
 :::
 
 ### Cloning Templates

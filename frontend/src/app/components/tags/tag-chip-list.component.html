@@ -34,6 +34,7 @@
           [matAutocomplete]="auto"
           [matChipInputFor]="chipGrid"
           [matChipInputSeparatorKeyCodes]="separatorKeyCodes"
+          (keydown)="onKeydown($event)"
           (matChipInputTokenEnd)="addTagFromInput($event)"
           [value]="tagInputValue()"
           (input)="tagInputValue.set($any($event.target).value)"

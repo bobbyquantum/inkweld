@@ -424,6 +424,22 @@ describe('RelationshipChartService', () => {
       expect(docNode?.category).toBe('Document');
     });
 
+    it('leaves out links whose type was deleted', () => {
+      const elements = [makeElement({ id: 'a' }), makeElement({ id: 'b' })];
+      const relationships = [
+        makeRelationship({ sourceElementId: 'a', targetElementId: 'b' }),
+      ];
+      const result = service.buildGraph(elements, relationships, [], {
+        mode: 'all',
+        includedElementIds: [],
+        relationshipTypeIds: [],
+        schemaIds: [],
+        elementTypes: [],
+        showOrphans: false,
+      });
+      expect(result).toEqual({ nodes: [], edges: [] });
+    });
+
     it('should populate edge data from relationship types', () => {
       const elements = [
         makeElement({ id: 'a', name: 'Alice' }),

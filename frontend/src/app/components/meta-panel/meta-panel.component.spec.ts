@@ -797,6 +797,8 @@ describe('MetaPanelComponent', () => {
 
       projectStateMock.trashedElementIds.set(new Set(['author']));
       expect(component['canRemove'](backlink, true)).toBe(false);
+      const mention = { ...link, sourceElementId: 'user:novel:author' };
+      expect(component['canRemove'](mention, true)).toBe(false);
     });
   });
 });

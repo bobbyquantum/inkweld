@@ -32,7 +32,7 @@ describe('TemplatesTabComponent', () => {
     removeTypesForSchema: ReturnType<typeof vi.fn>;
     ensureTypeForField: ReturnType<typeof vi.fn>;
     isRelationshipField: ReturnType<typeof vi.fn>;
-    countLinks: ReturnType<typeof vi.fn>;
+    countLinksForSchema: ReturnType<typeof vi.fn>;
   };
 
   const mockProject: Project = {
@@ -100,7 +100,7 @@ describe('TemplatesTabComponent', () => {
     mockRelationshipFieldService = {
       removeTypesForSchema: vi.fn(),
       ensureTypeForField: vi.fn(),
-      countLinks: vi.fn().mockReturnValue(0),
+      countLinksForSchema: vi.fn().mockReturnValue(0),
       isRelationshipField: vi
         .fn()
         .mockImplementation(
@@ -358,10 +358,7 @@ describe('TemplatesTabComponent', () => {
         { id: 'a', schemaId: 'custom-1' },
         { id: 'b', schemaId: 'other' },
       ]);
-      mockWorldbuildingService.getSchema.mockReturnValue({
-        tabs: [{ key: 'general', fields: [{ key: 'mother' }] }],
-      });
-      mockRelationshipFieldService.countLinks.mockReturnValue(4);
+      mockRelationshipFieldService.countLinksForSchema.mockReturnValue(4);
       mockDialogGateway.openConfirmationDialog.mockResolvedValue(false);
 
       await component.deleteTemplate(mockCustomTemplate);
@@ -372,6 +369,23 @@ describe('TemplatesTabComponent', () => {
         expect.stringContaining('1'),
         expect.stringContaining('4'),
       ]);
+    });
+
+    it('asks again when links were added while the question was open', async () => {
+      mockProjectState.project.set(mockProject);
+      mockRelationshipFieldService.countLinksForSchema
+        .mockReturnValueOnce(4)
+        .mockReturnValue(5);
+      mockDialogGateway.openConfirmationDialog
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+
+      await component.deleteTemplate(mockCustomTemplate);
+
+      const [{ details }] = mockDialogGateway.openConfirmationDialog.mock
+        .lastCall as [{ details: string[] }];
+      expect(details.at(-1)).toContain('5');
+      expect(mockWorldbuildingService.deleteTemplate).not.toHaveBeenCalled();
     });
 
     it('should keep relationship data when template deletion fails', async () => {

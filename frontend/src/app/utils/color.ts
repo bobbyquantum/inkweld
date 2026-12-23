@@ -54,11 +54,36 @@ export function adjustGradient(input: string, amount: number): string {
 }
 
 /**
- * Black or white text for the given hex colour: whichever has the higher
+ * Any CSS colour (`black`, `rgb(…)`, `hsl(…)`) as `#rrggbb`, leaving out its
+ * transparency. Null when the browser doesn't know it.
+ */
+export function cssColorToHex(input: string): string | null {
+  const hex = normalizeHex(input);
+  if (hex) return hex;
+  const context = document.createElement('canvas').getContext('2d');
+  if (!context) return null;
+  // A value it can't read leaves the fill as it was, so try from two others
+  const read = (from: string) => {
+    context.fillStyle = from;
+    context.fillStyle = input;
+    return String(context.fillStyle);
+  };
+  const parsed = read('#000000');
+  if (parsed !== read('#ffffff')) return null;
+  const rgb = /^rgba?\((\d+), (\d+), (\d+)/.exec(parsed);
+  if (!rgb) return normalizeHex(parsed);
+  return `#${rgb
+    .slice(1)
+    .map(channel => Number(channel).toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
+/**
+ * Black or white text for the given CSS colour: whichever has the higher
  * WCAG contrast ratio, so it is at least 4.5 to 1 on any background.
  */
 export function contrastText(background: string): '#000000' | '#ffffff' {
-  const hex = normalizeHex(background ?? '');
+  const hex = cssColorToHex(background ?? '');
   if (!hex) return '#000000';
   const linear = (i: number) => {
     const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;

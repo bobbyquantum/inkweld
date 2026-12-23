@@ -88,6 +88,8 @@ describe('TagPickerDialogComponent', () => {
     { id: 'tag-2', name: 'Villain', icon: 'skull', color: '#000000' },
   ];
 
+  const schemas = signal<{ id: string; name: string }[]>([]);
+
   function setup(data: TagPickerDialogData = {}) {
     dialogRef = {
       close: vi.fn(),
@@ -114,6 +116,7 @@ describe('TagPickerDialogComponent', () => {
         {
           provide: WorldbuildingService,
           useValue: {
+            schemas,
             getSchemaById: (schemaId: string) => {
               const icons: Record<string, string> = {
                 'character-v1': 'person',
@@ -341,6 +344,7 @@ describe('TagPickerDialogComponent', () => {
           {
             provide: WorldbuildingService,
             useValue: {
+              schemas,
               getSchemaById: (schemaId: string) => {
                 const icons: Record<string, string> = {
                   'character-v1': 'person',
@@ -368,6 +372,23 @@ describe('TagPickerDialogComponent', () => {
       fixture.detectChanges();
       const item = c.availableItems().find(i => i.name === 'Fox');
       expect(item?.icon).toBe('pets');
+    });
+
+    it('follows a template renamed while the picker is open', () => {
+      setup();
+      const label = () =>
+        component
+          .availableItems()
+          .find(i => !i.isProjectTag && i.element?.schemaId === 'character-v1')
+          ?.typeLabel;
+      expect(label()).toBe('character');
+
+      vi.spyOn(
+        TestBed.inject(WorldbuildingService),
+        'getSchemaById'
+      ).mockReturnValue({ name: 'Hero' } as never);
+      schemas.set([{ id: 'character-v1', name: 'Hero' }]);
+      expect(label()).toBe('Hero');
     });
 
     it('should fall back to category for unknown schemas', () => {
@@ -409,6 +430,7 @@ describe('TagPickerDialogComponent', () => {
           {
             provide: WorldbuildingService,
             useValue: {
+              schemas,
               getSchemaById: () => null,
               getSchemaIcon: () => 'category',
             },

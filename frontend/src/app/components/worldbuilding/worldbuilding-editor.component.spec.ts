@@ -1855,7 +1855,14 @@ describe('WorldbuildingEditorComponent', () => {
       });
 
       expect(component.getValue('biography')).toBe('Born in the north');
-      await component['flushPendingSave']();
+      // Stored before the schema that names the new key
+      expect(
+        worldbuildingService.saveWorldbuildingData.mock.invocationCallOrder.at(
+          -1
+        )
+      ).toBeLessThan(
+        worldbuildingService.saveElementSchema.mock.invocationCallOrder[0]
+      );
       expect(
         worldbuildingService.saveWorldbuildingData
       ).toHaveBeenLastCalledWith(

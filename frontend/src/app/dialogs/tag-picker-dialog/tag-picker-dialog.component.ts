@@ -125,7 +125,9 @@ export class TagPickerDialogComponent {
       });
     }
 
-    // Elements
+    // Elements. Their icon and label come from their template, which a
+    // collaborator may change while the picker is open.
+    this.worldbuildingService.schemas();
     const excludeElementIds = new Set(this.data.excludeElementIds ?? []);
     const excludeTypes = new Set(this.data.excludeElementTypes ?? []);
     for (const el of this.projectState.elements()) {

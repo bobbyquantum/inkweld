@@ -373,8 +373,9 @@ export class RelationshipChartService {
     filters: ChartFilters
   ): ChartGraphData {
     const typeMap = new Map(types.map(t => [t.id, t]));
+    // Links whose type was deleted aren't shown, here or on the elements
     const filteredRelationships = this.filterRelationshipsByType(
-      relationships,
+      relationships.filter(r => typeMap.has(r.relationshipTypeId)),
       filters.relationshipTypeIds
     );
     const relatedIds = this.collectRelatedIds(filteredRelationships);
