@@ -626,6 +626,11 @@ describe('UnifiedSnapshotService', () => {
       const ydoc = new Y.Doc();
       const fragment = ydoc.getXmlFragment('prosemirror');
       prosemirrorToYXmlFragment(original, fragment);
+      const localThread = () =>
+        (
+          (fragment.get(4) as Y.XmlElement).get(0) as Y.XmlText
+        ).toDelta() as unknown;
+      const storedThread = localThread();
       documentService.getYDoc.mockResolvedValue(ydoc);
 
       await service.createSnapshot('doc-123', 'Before');
@@ -638,6 +643,7 @@ describe('UnifiedSnapshotService', () => {
       fragment.delete(0, fragment.length);
       await service.restoreFromSnapshot('doc-123', mockStoredSnapshot.id);
 
+      expect(localThread()).toEqual(storedThread);
       const restored = yXmlFragmentToProseMirrorRootNode(
         fragment,
         extendedSchema
