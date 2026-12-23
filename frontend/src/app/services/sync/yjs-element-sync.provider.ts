@@ -1460,18 +1460,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
         authError
       );
       // Continue offline - we already have IndexedDB data
-      const reason = initialConnectDenialReason(authError);
-      if (reason !== null && HARD_DENIAL_REASONS.has(reason)) {
-        this.terminalDenialReason = reason;
-        this.syncStateSubject.next(DocumentSyncState.Unavailable);
-        // Refused on a retry: the check made on opening had failed too
-        if (reason === 'forbidden' && this.accessUnverified) {
-          this.accessUnverified = false;
-          this.recheckAccessSubject.next();
-        }
-      } else {
-        this.syncStateSubject.next(DocumentSyncState.Local);
-      }
+      this.noteHandshakeFailure(initialConnectDenialReason(authError));
       return retryAfterInitialConnectFailure(authError);
     }
 
@@ -1501,6 +1490,21 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     this.setupNetworkHandlers();
     this.setupPresenceHandlers();
     return 'connected';
+  }
+
+  /** Show why a first handshake failed: refused for good, or just offline. */
+  private noteHandshakeFailure(reason: string | null): void {
+    if (reason === null || !HARD_DENIAL_REASONS.has(reason)) {
+      this.syncStateSubject.next(DocumentSyncState.Local);
+      return;
+    }
+    this.terminalDenialReason = reason;
+    this.syncStateSubject.next(DocumentSyncState.Unavailable);
+    // Refused on a retry: the check made on opening had failed too
+    if (reason === 'forbidden' && this.accessUnverified) {
+      this.accessUnverified = false;
+      this.recheckAccessSubject.next();
+    }
   }
 
   /**
