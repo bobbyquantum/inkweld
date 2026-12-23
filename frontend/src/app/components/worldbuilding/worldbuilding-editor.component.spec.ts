@@ -1804,6 +1804,23 @@ describe('WorldbuildingEditorComponent', () => {
       expect(component.sharedSchemaUpdated()).toBe(false);
     });
 
+    it('says what an update removes when the template dropped it', async () => {
+      const [dropped, ...tabs] = mockCharacterSchema.tabs;
+      component.schemaState.set({
+        schema: mockCharacterSchema,
+        baseHash: 'old',
+        sharedSchema: { ...mockCharacterSchema, tabs },
+        isCustom: false,
+        sharedUpdated: true,
+      });
+      await component.syncSchemaFromShared();
+
+      const args = dialogGatewayMock.openConfirmationDialog.mock.calls[0][0];
+      expect(args.message).toContain('no longer be shown');
+      expect(args.message).toContain(dropped.label);
+      expect(args.message).not.toContain('are kept');
+    });
+
     it('does not sync when the confirmation is declined', async () => {
       dialogGatewayMock.openConfirmationDialog.mockResolvedValueOnce(false);
       component.schemaState.set({

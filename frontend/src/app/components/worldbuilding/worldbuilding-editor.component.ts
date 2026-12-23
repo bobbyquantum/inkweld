@@ -1198,19 +1198,22 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   }
 
   /**
-   * Pull the current shared schema into this element's copy, keeping any
-   * local-only tabs and fields. Asks for confirmation first.
+   * Pull the current shared schema into this element's copy. A customised copy
+   * keeps its own tabs and fields; any other is replaced, and loses those that
+   * the template has dropped. Asks for confirmation first.
    */
   async syncSchemaFromShared(): Promise<void> {
     const state = this.schemaState();
     if (!state?.sharedSchema || !this.canEditElementSchema()) return;
 
     const summary = summariseLocalAdditions(state.schema, state.sharedSchema);
-    const kept = [...summary.localOnlyTabs, ...summary.localOnlyFields];
-    const message = kept.length
+    const localOnly = [...summary.localOnlyTabs, ...summary.localOnlyFields];
+    const message = localOnly.length
       ? this.transloco.translate(
-          'worldbuilding.schemaSource.syncConfirmWithLocal',
-          { items: kept.join(', ') }
+          state.isCustom
+            ? 'worldbuilding.schemaSource.syncConfirmWithLocal'
+            : 'worldbuilding.schemaSource.syncConfirmWithRemoved',
+          { items: localOnly.join(', ') }
         )
       : this.transloco.translate('worldbuilding.schemaSource.syncConfirm');
     const confirmed = await this.dialogGateway.openConfirmationDialog({

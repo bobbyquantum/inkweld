@@ -85,19 +85,16 @@ function unusedTabKey(key: string, tabs: TabSchema[]): string {
   return `${key}-${n}`;
 }
 
-/** Summary of how a merge would change an element schema, for confirmations. */
+/** What only the element's copy of a schema has, for confirmations. */
 export interface SchemaMergeSummary {
-  /** Tabs only in the element copy that will be kept */
   localOnlyTabs: string[];
-  /** Fields only in the element copy that will be kept (as "Tab · Field") */
+  /** As "Tab · Field" */
   localOnlyFields: string[];
-  /** Tabs in the element copy that the shared schema no longer has and that are unchanged locally, i.e. will be removed */
-  removedTabs: string[];
 }
 
 /**
- * Describe the local additions that {@link mergeElementSchema} would keep.
- * Used to explain the operation before it runs.
+ * Describe what the shared schema lacks. {@link mergeElementSchema} keeps it;
+ * replacing the copy with the shared schema removes it.
  */
 export function summariseLocalAdditions(
   local: ElementTypeSchema,
@@ -120,5 +117,5 @@ export function summariseLocalAdditions(
     }
   }
 
-  return { localOnlyTabs, localOnlyFields, removedTabs: [] };
+  return { localOnlyTabs, localOnlyFields };
 }
