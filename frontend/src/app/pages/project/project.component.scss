@@ -76,6 +76,7 @@
 
 // Drag handle between sidebar and content
 .sidebar-resize-gutter {
+  position: relative;
   width: 4px;
   flex-shrink: 0;
   cursor: col-resize;
@@ -83,12 +84,23 @@
   transition: background-color 0.2s ease;
 
   &:hover,
-  &:focus-visible {
+  &:has(:focus-visible) {
     background-color: var(--scrollbar-thumb-color);
   }
 
-  &:focus-visible {
+  &:has(:focus-visible) {
     outline: 2px solid var(--sys-primary);
+  }
+
+  // Focused with the keyboard only; the pointer drags the gutter itself
+  input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
   }
 }
 

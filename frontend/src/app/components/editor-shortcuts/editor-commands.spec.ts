@@ -114,6 +114,21 @@ describe('editor commands', () => {
       .marks;
     expect(marks.map(m => m.type.name)).toEqual(['comment']);
   });
+
+  it('has no formatting to clear in plain text', () => {
+    const doc = schema.node('doc', null, p('plain'));
+    const state = EditorState.create({ doc, selection: new AllSelection(doc) });
+    expect(clearFormatting(state)).toBe(false);
+  });
+
+  it('types plain text after clearing the formatting at the cursor', () => {
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', null, [
+        schema.text('bold', [schema.marks['strong'].create()]),
+      ]),
+    ]);
+    expect(run(doc, 3, clearFormatting).storedMarks).toEqual([]);
+  });
 });
 
 describe('createPasteColorPlugin', () => {

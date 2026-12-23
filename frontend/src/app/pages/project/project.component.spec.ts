@@ -781,14 +781,8 @@ describe('ProjectComponent', () => {
       component['isMobile'].set(false);
       component['sidebarWidth'].set(470);
 
-      const press = (key: string) =>
-        component['onSidebarResizeKeydown'](
-          new KeyboardEvent('keydown', { key })
-        );
-      press('ArrowRight');
-      expect(component['sidebarWidth']()).toBe(480);
-      press('ArrowLeft');
-      press('Tab');
+      // The arrow keys move the native range input
+      component['onSidebarWidthInput'](460);
       expect(component['sidebarWidth']()).toBe(460);
       expect(localStorage.getItem('sidebarWidth')).toBe('460');
       localStorage.removeItem('sidebarWidth');

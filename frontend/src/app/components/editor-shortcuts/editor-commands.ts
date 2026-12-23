@@ -141,19 +141,23 @@ export const nextCellOrNewRow: Command = (state, dispatch, view) => {
 
 /**
  * Remove all formatting from the selection. Comments and review suggestions
- * are marks too, but they aren't formatting and stay.
+ * are marks too, but they aren't formatting and stay. Does not apply where
+ * there is no formatting.
  */
 export const clearFormatting: Command = (state, dispatch) => {
-  const { from, to, empty } = state.selection;
-  if (!dispatch) return true;
-  const { tr } = state;
-  if (empty) {
-    tr.setStoredMarks([]);
-  } else {
-    for (const type of Object.values(state.schema.marks)) {
-      if (!ANNOTATION_MARKS.has(type.name)) tr.removeMark(from, to, type);
-    }
+  const { $from, from, to, empty } = state.selection;
+  const typed = state.storedMarks ?? $from.marks();
+  const formats = Object.values(state.schema.marks).filter(
+    type =>
+      !ANNOTATION_MARKS.has(type.name) &&
+      (empty ? type.isInSet(typed) : state.doc.rangeHasMark(from, to, type))
+  );
+  if (formats.length === 0) return false;
+  if (dispatch) {
+    const { tr } = state;
+    if (empty) tr.setStoredMarks([]);
+    else for (const type of formats) tr.removeMark(from, to, type);
+    dispatch(tr);
   }
-  dispatch(tr);
   return true;
 };

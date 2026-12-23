@@ -114,14 +114,13 @@
           </span>
           <span
             class="sync-status"
-            role="img"
             data-testid="document-sync-status"
-            [attr.aria-label]="syncTooltip()"
             [matTooltip]="syncTooltip()"
             (mouseenter)="onDocSyncHover()">
             <span
               class="sync-dot {{ syncState() }}"
               data-testid="document-sync-dot"></span>
+            <span class="cdk-visually-hidden">{{ syncTooltip() }}</span>
           </span>
           <span class="status-actions">
             <button

@@ -716,11 +716,8 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   /** Resize the sidebar with the arrow keys while its handle has focus. */
-  protected onSidebarResizeKeydown(event: KeyboardEvent): void {
-    const step = { ArrowLeft: -20, ArrowRight: 20 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    this.setSidebarWidth(this.sidebarWidth() + step);
+  protected onSidebarWidthInput(width: number): void {
+    this.setSidebarWidth(width);
     localStorage.setItem('sidebarWidth', String(this.sidebarWidth()));
   }
 

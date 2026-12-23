@@ -69,6 +69,8 @@
 // 12-column span picker with a draggable handle.
 .fc-span-picker {
   .span-grid {
+    min-width: 0;
+    margin: 0;
     position: relative;
     display: grid;
     grid-template-columns: repeat(12, 1fr);

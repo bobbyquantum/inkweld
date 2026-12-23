@@ -257,9 +257,10 @@ export class ActivityGridComponent {
     // Where the year doesn't fit (a phone), show the latest weeks, not January
     afterRenderEffect({
       write: () => {
-        const latest = this.cells()
-          .filter(cell => cell.day)
-          .at(-1);
+        let latest: GridCell | undefined;
+        for (const cell of this.cells()) {
+          if (cell.day) latest = cell;
+        }
         if (!latest) return;
         const host = this.scroller().nativeElement;
         const scale = host.scrollWidth / this.svgWidth();

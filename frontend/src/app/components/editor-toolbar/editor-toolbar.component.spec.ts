@@ -5,7 +5,12 @@ import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { extendedSchema } from '@components/element-ref/extended-schema';
 import { SettingsService } from '@services/core/settings.service';
 import { SystemConfigService } from '@services/core/system-config.service';
-import { EditorState, Selection, type Transaction } from 'prosemirror-state';
+import {
+  AllSelection,
+  EditorState,
+  Selection,
+  type Transaction,
+} from 'prosemirror-state';
 import { of, Subject } from 'rxjs';
 import {
   afterEach,
@@ -302,11 +307,12 @@ describe('EditorToolbarComponent', () => {
     });
 
     it('should clear formatting', () => {
-      vi.useFakeTimers();
+      const view = useRealDocument('bold');
+      const strong = view.state.schema.marks['strong'].create();
+      const tr = view.state.tr.addMark(1, 5, strong);
+      view.state = view.state.apply(tr.setSelection(new AllSelection(tr.doc)));
       component.clearFormatting();
-      vi.runAllTimers();
-      expect(mockEditorView.dispatch).toHaveBeenCalled();
-      expect(mockEditorView.focus).toHaveBeenCalled();
+      expect(view.state.doc.toString()).toBe('doc(paragraph("bold"))');
     });
   });
 

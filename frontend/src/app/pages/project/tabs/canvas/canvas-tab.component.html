@@ -127,24 +127,15 @@
               <mat-icon>add</mat-icon>
             </button>
           </div>
-          <div
+          <ul
             class="layers-list"
             [class.section-collapsed]="isSectionCollapsed('layers')"
-            role="listbox"
             [attr.aria-label]="'canvas.sidebar.layersAria' | transloco">
             @for (layer of sortedLayers(); track layer.id) {
-              <div
-                role="option"
+              <li
                 class="layer-item"
                 data-testid="layer-item"
-                [class.active]="layer.id === activeLayerId()"
-                tabindex="0"
-                [attr.aria-selected]="layer.id === activeLayerId()"
-                [attr.aria-current]="
-                  layer.id === activeLayerId() ? 'location' : null
-                "
-                (click)="onSelectLayer(layer.id)"
-                (keydown.enter)="onSelectLayer(layer.id)">
+                [class.active]="layer.id === activeLayerId()">
                 <div class="layer-item-row">
                   <button
                     mat-icon-button
@@ -176,17 +167,23 @@
                       layer.locked ? 'lock' : 'lock_open'
                     }}</mat-icon>
                   </button>
-                  <span class="layer-name" data-testid="layer-name">{{
-                    layer.name
-                  }}</span>
+                  <button
+                    type="button"
+                    class="layer-name"
+                    data-testid="layer-name"
+                    [attr.aria-current]="
+                      layer.id === activeLayerId() ? 'true' : null
+                    "
+                    (click)="onSelectLayer(layer.id)">
+                    {{ layer.name }}
+                  </button>
                   <button
                     mat-icon-button
                     class="layer-action"
                     data-testid="layer-menu-button"
                     [attr.aria-label]="'canvas.sidebar.moreOptions' | transloco"
                     [matMenuTriggerFor]="layerMenu"
-                    [matMenuTriggerData]="{ layerId: layer.id }"
-                    (click)="$event.stopPropagation()">
+                    [matMenuTriggerData]="{ layerId: layer.id }">
                     <mat-icon>more_vert</mat-icon>
                   </button>
                 </div>
@@ -204,15 +201,14 @@
                     max="1"
                     step="0.05"
                     [value]="layer.opacity"
-                    (click)="$event.stopPropagation()"
                     (keydown)="$event.stopPropagation()"
                     (input)="
                       onLayerOpacityChange(layer.id, $any($event.target).value)
                     " />
                 }
-              </div>
+              </li>
             }
-          </div>
+          </ul>
         </div>
 
         <!-- Objects section -->

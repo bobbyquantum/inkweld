@@ -214,9 +214,8 @@
         <span class="fc-options-label">{{
           'templates.editor.layoutSpanLabel' | transloco
         }}</span>
-        <div
+        <fieldset
           class="span-grid"
-          role="group"
           [attr.aria-label]="'templates.editor.layoutSpanLabel' | transloco"
           data-testid="fc-span">
           @for (cell of spanCells; track $index) {
@@ -244,7 +243,7 @@
             data-testid="fc-span-handle">
             <mat-icon aria-hidden="true">drag_indicator</mat-icon>
           </div>
-        </div>
+        </fieldset>
         <span class="fc-span-value" data-testid="fc-span-value"
           >{{ span() }} / 12</span
         >

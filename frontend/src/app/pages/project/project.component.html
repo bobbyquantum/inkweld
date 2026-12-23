@@ -504,16 +504,22 @@
               <div
                 class="sidebar-resize-gutter"
                 data-testid="sidebar-resize-gutter"
-                role="separator"
-                tabindex="0"
-                aria-orientation="vertical"
-                aria-valuemin="200"
-                aria-valuemax="480"
-                [attr.aria-valuenow]="sidebarWidth()"
-                [attr.aria-label]="'project.nav.resizeSidebar' | transloco"
-                (keydown)="onSidebarResizeKeydown($event)"
                 (mousedown)="onSidebarResizeStart($event)"
-                (touchstart)="onSidebarResizeStart($event)"></div>
+                (touchstart)="onSidebarResizeStart($event)">
+                <!-- The same width for the keyboard and screen readers -->
+                <input
+                  #sidebarWidthInput
+                  type="range"
+                  min="200"
+                  max="480"
+                  step="20"
+                  data-testid="sidebar-width-input"
+                  [value]="sidebarWidth()"
+                  [attr.aria-label]="'project.nav.resizeSidebar' | transloco"
+                  (input)="
+                    onSidebarWidthInput(sidebarWidthInput.valueAsNumber)
+                  " />
+              </div>
             }
           }
           <!-- Shared content area (single outlet; preserved across sidebar state changes) -->
@@ -547,7 +553,7 @@
 
 <!-- A link to an element that is no longer in the project -->
 <ng-template #missingElement>
-  <div class="missing-element" data-testid="missing-element" role="status">
+  <div class="missing-element" data-testid="missing-element" aria-live="polite">
     <mat-icon>search_off</mat-icon>
     <h2>{{ 'project.missingElement.title' | transloco }}</h2>
     <p>{{ 'project.missingElement.hint' | transloco }}</p>

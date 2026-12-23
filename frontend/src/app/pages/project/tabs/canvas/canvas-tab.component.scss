@@ -191,6 +191,7 @@
 }
 
 .layer-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   padding: 2px 4px 2px 4px;
@@ -227,12 +228,45 @@
 }
 
 .layer-name {
-  font-size: 13px;
+  align-self: stretch;
   flex: 1;
   min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+
+  // The whole row selects the layer
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  &:focus-visible {
+    outline: none;
+
+    &::after {
+      outline: 2px solid var(--sys-primary);
+      outline-offset: -2px;
+    }
+  }
+}
+
+// Above the row-wide click area of the layer's name
+.layer-visibility,
+.layer-lock,
+.layer-item .layer-action,
+.layer-opacity {
+  position: relative;
+  z-index: 1;
 }
 
 .section-chevron {
