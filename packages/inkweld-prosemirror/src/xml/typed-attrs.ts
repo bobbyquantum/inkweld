@@ -24,7 +24,14 @@ const boolean: Convert = (value) =>
 const text: Convert = (value) =>
   value !== null && typeof value === 'object' ? JSON.stringify(value) : value;
 
-const TABLE_CELL = { colspan: number, rowspan: number };
+/** Column widths: a list of numbers. Undefined, so the default applies, for others. */
+const widths: Convert = (value) =>
+  value === null ||
+  (Array.isArray(value) && value.every((item) => typeof item === 'number'))
+    ? value
+    : undefined;
+
+const TABLE_CELL = { colspan: number, rowspan: number, colwidth: widths };
 
 const NODE_ATTRS: Readonly<Record<string, Readonly<Record<string, Convert>>>> =
   {
@@ -48,6 +55,12 @@ const MARK_ATTRS: Readonly<Record<string, Readonly<Record<string, Convert>>>> =
       messages: text,
     },
   };
+
+/**
+ * What y-prosemirror adds to the name of a mark that can overlap itself, as
+ * comments can: `comment--Ab12Cd34`.
+ */
+const MARK_NAME_HASH = /--[a-zA-Z0-9+/=]{8}$/;
 
 function convert<T extends Attrs | null | undefined>(
   converters: Readonly<Record<string, Convert>> | undefined,
@@ -80,8 +93,9 @@ export function typedMarkAttrs<T extends Attrs | null | undefined>(
   markName: string,
   attrs: T,
 ) {
+  const name = markName.replace(MARK_NAME_HASH, '');
   return convert(
-    Object.hasOwn(MARK_ATTRS, markName) ? MARK_ATTRS[markName] : undefined,
+    Object.hasOwn(MARK_ATTRS, name) ? MARK_ATTRS[name] : undefined,
     attrs,
   );
 }

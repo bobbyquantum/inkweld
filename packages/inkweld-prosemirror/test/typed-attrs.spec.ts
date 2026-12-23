@@ -36,6 +36,14 @@ describe('typedNodeAttrs', () => {
     expect(typedNodeAttrs('ordered_list', { order: '' })).toEqual({});
   });
 
+  it('leaves out column widths that are not a list of numbers', () => {
+    expect(typedNodeAttrs('table_cell', { colwidth: [120, 80] })).toEqual({
+      colwidth: [120, 80],
+    });
+    expect(typedNodeAttrs('table_cell', { colwidth: '120' })).toEqual({});
+    expect(typedNodeAttrs('table_header', { colwidth: ['120'] })).toEqual({});
+  });
+
   it('leaves other nodes and attributes alone', () => {
     expect(typedNodeAttrs('elementRef', { elementId: '123' })).toEqual({
       elementId: '123',
@@ -63,6 +71,12 @@ describe('typedMarkAttrs', () => {
       createdAt: 1798039850950,
       resolved: false,
       localOnly: true,
+    });
+  });
+
+  it('reads a comment under the name that y-prosemirror stores it by', () => {
+    expect(typedMarkAttrs('comment--Ab1+/3d=', { resolved: 'false' })).toEqual({
+      resolved: false,
     });
   });
 
