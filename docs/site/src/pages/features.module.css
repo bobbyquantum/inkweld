@@ -80,16 +80,20 @@
     border-color 0.2s ease;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .card {
-    transition: none;
-  }
-}
-
 .card:hover {
   transform: translateY(-3px);
   border-color: var(--ifm-color-primary-lighter);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+
+  .card:hover {
+    transform: none;
+  }
 }
 
 .cardIcon {

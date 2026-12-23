@@ -246,6 +246,16 @@ describe('worldbuilding tools', () => {
     );
   });
 
+  it('rejects a wrong description even when the fields hold one', async () => {
+    const { error } = await callTool(tools, 'update_worldbuilding', {
+      elementId: 'elena',
+      fields: { description: 'From fields' },
+      description: 42,
+    });
+    expect(error).toContain('description');
+    expect(wb.saveIdentityData).not.toHaveBeenCalled();
+  });
+
   it('rejects unknown fields and wrong types', async () => {
     const unknown = await callTool(tools, 'update_worldbuilding', {
       elementId: 'elena',

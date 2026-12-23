@@ -393,6 +393,10 @@ mat-expansion-panel {
 
   &:hover {
     transform: scale(1.02);
+
+    @media (prefers-reduced-motion: reduce) {
+      transform: none;
+    }
   }
 
   &:focus {

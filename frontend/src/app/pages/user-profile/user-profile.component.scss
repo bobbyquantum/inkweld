@@ -492,6 +492,12 @@ app-activity-grid {
     background-color: rgba(60, 60, 60, 0.5);
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    &:hover {
+      transform: none;
+    }
+  }
+
   .project-title {
     font-size: 18px;
     font-weight: 500;

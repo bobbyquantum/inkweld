@@ -275,6 +275,7 @@ export function worldbuildingTools(
         const element = ctx.worldbuilding(args.string('elementId'));
         const { username, slug } = ctx.project();
         const fields = args.record('fields') ?? {};
+        const ownDescription = args.optionalString('description');
         const elementSchema = await worldbuilding.getSchemaForElement(
           element.id,
           username,
@@ -282,8 +283,7 @@ export function worldbuildingTools(
         );
         const changes = fieldChanges(element, elementSchema, fields);
         const { data, links } = changes;
-        const description =
-          changes.description ?? args.optionalString('description');
+        const description = changes.description ?? ownDescription;
         if (
           Object.keys(data).length === 0 &&
           links.size === 0 &&

@@ -121,6 +121,10 @@
 
   &:hover {
     transform: scale(1.15);
+
+    @media (prefers-reduced-motion: reduce) {
+      transform: none;
+    }
   }
 
   &.selected {

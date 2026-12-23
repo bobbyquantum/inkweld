@@ -56,6 +56,10 @@
   &:hover {
     transform: scale(1.1);
     z-index: 1;
+
+    @media (prefers-reduced-motion: reduce) {
+      transform: none;
+    }
   }
 
   &.overflow {
