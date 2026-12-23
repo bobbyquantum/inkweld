@@ -143,7 +143,10 @@
     }
 
     @if (type() === 'date' && timeSystemOptions().length > 0) {
-      <mat-form-field appearance="outline" class="full-width">
+      <mat-form-field
+        appearance="outline"
+        class="full-width"
+        subscriptSizing="dynamic">
         <mat-label>{{
           'templates.editor.dateCalendarLabel' | transloco
         }}</mat-label>
