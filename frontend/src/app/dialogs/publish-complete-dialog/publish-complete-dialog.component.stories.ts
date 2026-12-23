@@ -1,6 +1,7 @@
-import { inject } from '@angular/core';
+import { inject, signal } from '@angular/core';
 import { PublishFormat } from '@models/publish-plan';
 import { type PublishedFile, SharePermission } from '@models/published-file';
+import { ProjectStateService } from '@services/project/project-state.service';
 import { PublishedFilesService } from '@services/publish/published-files.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 
@@ -38,6 +39,18 @@ const epub: PublishedFile = {
   },
 };
 
+const projectKey = `${STORY_USER.username}/${STORY_PROJECT_SLUG}`;
+
+/** A file the server has not stored has the project key for its project. */
+const onThisDevice: Partial<PublishedFile> = { projectId: projectKey };
+
+/** Only the owner can store files on the server or share them. */
+function asOwner(): void {
+  Object.defineProperty(inject(ProjectStateService), 'isOwner', {
+    value: signal(true),
+  });
+}
+
 /** The dialog as the publish plan tab opens it. */
 function publishComplete(
   app: StoryAppOptions,
@@ -48,12 +61,18 @@ function publishComplete(
     {
       data: {
         file: { ...epub, ...file },
-        projectKey: `${STORY_USER.username}/${STORY_PROJECT_SLUG}`,
+        projectKey,
         blob: new Blob(['epub'], { type: epub.mimeType }),
       },
       width: '480px',
     },
-    app
+    {
+      ...app,
+      setup: () => {
+        asOwner();
+        return app.setup?.();
+      },
+    }
   );
 }
 
@@ -70,23 +89,29 @@ export const Shared: Story = publishComplete(
 );
 
 /** The upload failed: the file is only on this device, and can be retried. */
-export const UploadFailed: Story = publishComplete({
-  mode: 'server',
-  setup: () =>
-    inject(PublishedFilesService).lastUploadError.set(
-      '503 Service Unavailable'
-    ),
-});
+export const UploadFailed: Story = publishComplete(
+  {
+    mode: 'server',
+    setup: () =>
+      inject(PublishedFilesService).lastUploadError.set(
+        '503 Service Unavailable'
+      ),
+  },
+  onThisDevice
+);
 
 /** The server refused the file because the account's storage is full. */
-export const StorageFull: Story = publishComplete({
-  mode: 'server',
-  setup: () => {
-    const files = inject(PublishedFilesService);
-    files.lastUploadError.set('403 Storage quota exceeded');
-    files.lastUploadRefusedForQuota.set(true);
+export const StorageFull: Story = publishComplete(
+  {
+    mode: 'server',
+    setup: () => {
+      const files = inject(PublishedFilesService);
+      files.lastUploadError.set('403 Storage quota exceeded');
+      files.lastUploadRefusedForQuota.set(true);
+    },
   },
-});
+  onThisDevice
+);
 
 /** A long file name. */
 export const LongFilename: Story = publishComplete(
