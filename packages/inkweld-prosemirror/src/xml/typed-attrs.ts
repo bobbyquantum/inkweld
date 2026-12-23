@@ -12,6 +12,7 @@ type Convert = (value: unknown) => unknown;
 
 /** The number a text holds. Undefined, so the default applies, for others. */
 const number: Convert = (value) => {
+  if (value !== null && typeof value === 'object') return undefined;
   if (typeof value !== 'string') return value;
   const parsed = value.trim() === '' ? Number.NaN : Number(value);
   return Number.isFinite(parsed) ? parsed : undefined;
