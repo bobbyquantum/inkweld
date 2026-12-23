@@ -550,6 +550,21 @@ describe('CloudProjectMirrorService', () => {
       expect(summary).toMatchObject({ pushed: 0, pulled: 0 });
     });
 
+    it('stores and passes on text an older build only deleted', async () => {
+      seedElements([{ id: 'e1', type: ElementType.Item }]);
+      const old = new Y.Doc();
+      old.getText('t').insert(0, 'keep, remove');
+      store.seed(oldPath, Y.encodeStateAsUpdate(old));
+      await service.syncProject(store, username, slug);
+
+      old.getText('t').delete(4, 8);
+      store.seed(oldPath, Y.encodeStateAsUpdate(old));
+      const summary = await service.syncProject(store, username, slug);
+
+      expect(docs.doc(docId).getText('t').toJSON()).toBe('keep');
+      expect(summary).toMatchObject({ pulled: 1, pushed: 1 });
+    });
+
     it('reads it again when the local copy was lost before the move', async () => {
       seedElements([{ id: 'e1', type: ElementType.Item }]);
       const old = docWith('Written before');

@@ -426,9 +426,9 @@ export class CloudProjectMirrorService {
       return;
     }
     const file = await store.get(remote.path);
-    const before = stateVectorDigest(doc);
+    const before = yjsStateDigest(doc);
     Y.applyUpdate(doc, file.content, CLOUD_SYNC_ORIGIN);
-    if (stateVectorDigest(doc) !== before) {
+    if (yjsStateDigest(doc) !== before) {
       await acquired.flush();
       summary.pulled++;
     }
