@@ -52,6 +52,7 @@
   },
   "elementSelector": {
     "addElement": "Add Element",
+    "pickerTitle": "Add Worldbuilding Elements",
     "elements": "elements",
     "elementHeader": "Element",
     "referenceHeader": "Reference",
