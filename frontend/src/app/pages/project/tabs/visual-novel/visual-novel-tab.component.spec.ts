@@ -312,6 +312,17 @@ describe('VisualNovelTabComponent', () => {
       expect(all('novel-variable')).toHaveLength(2);
     });
 
+    it('makes a variable from a label written in the text', async () => {
+      documents['c2'] = [choice('I am {Reader’s name}').toJSON()];
+      await open();
+      await click('novel-issues-toggle');
+      await click('novel-define-variable');
+      expect(variables().at(-1)).toMatchObject({
+        name: 'readers_name',
+        label: 'Reader’s name',
+      });
+    });
+
     it('has no complaints about a story that is not begun', async () => {
       await open({ chapters: [] });
       expect(all('novel-issues-toggle')).toHaveLength(0);

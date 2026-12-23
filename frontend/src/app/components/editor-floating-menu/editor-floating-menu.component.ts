@@ -17,13 +17,24 @@ import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.direct
 import { TranslocoModule } from '@jsverse/transloco';
 import { toggleMark } from 'prosemirror-commands';
 import { type MarkType } from 'prosemirror-model';
-import { type EditorState, type Transaction } from 'prosemirror-state';
+import {
+  type EditorState,
+  NodeSelection,
+  type Selection,
+  type Transaction,
+} from 'prosemirror-state';
 import { type Subscription } from 'rxjs';
 
 type Command = (
   state: EditorState,
   dispatch?: (tr: Transaction) => void
 ) => boolean;
+
+/** Whether a whole block is selected that has no words to format. */
+function isBlockWithoutText(selection: Selection): boolean {
+  if (!(selection instanceof NodeSelection)) return false;
+  return selection.node.isBlock && selection.node.isLeaf;
+}
 
 /**
  * Custom Material floating menu for ngx-editor / ProseMirror.
@@ -143,7 +154,8 @@ export class EditorFloatingMenuComponent implements OnDestroy {
    */
   private updatePosition(): void {
     const view = this.editor?.view;
-    if (!view) {
+    // The timers above can end after the editor has closed.
+    if (!view || view.isDestroyed) {
       this.hide();
       return;
     }
@@ -154,7 +166,12 @@ export class EditorFloatingMenuComponent implements OnDestroy {
 
     // Don't show if no selection or still dragging. Read-only content can
     // be selected (to copy it), but nothing in the menu applies to it.
-    if (empty || this.isDragging || !view.editable) {
+    if (
+      empty ||
+      this.isDragging ||
+      !view.editable ||
+      isBlockWithoutText(selection)
+    ) {
       this.hide();
       return;
     }

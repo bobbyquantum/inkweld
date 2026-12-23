@@ -185,6 +185,7 @@ const ISSUE_TEXT: Record<StoryIssue['code'], string> = {
   unclosedIf: 'the if has no endif, so it ends with its section',
   strayStep: 'the step has no if before it',
   unknownStep: 'a story_step has a kind that does not exist, so it does nothing',
+  unfinishedStep: 'the step has no condition, change or target yet, so it does nothing',
   unreachablePassage: 'no choice or jump leads to the passage',
   unreachableChapter: 'nothing leads to the chapter',
 };

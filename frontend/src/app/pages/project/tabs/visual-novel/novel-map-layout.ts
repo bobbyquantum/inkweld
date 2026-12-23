@@ -203,6 +203,11 @@ function layOutLane(
   return { chapterId, top, height: LANE_HEAD + height + PADDING, cards };
 }
 
+/** Where lines meet a card from above or below. An ending is less wide. */
+function middleOf(card: MapCard): number {
+  return card.x + (card.node ? CARD_WIDTH : ENDING_HEIGHT) / 2;
+}
+
 /** A curve from one card to another. */
 function pathBetween(from: MapCard, to: MapCard, sameLane: boolean): string {
   const start = { x: from.x + CARD_WIDTH, y: from.y + from.height / 2 };
@@ -211,9 +216,14 @@ function pathBetween(from: MapCard, to: MapCard, sameLane: boolean): string {
     const reach = (end.x - start.x) / 2;
     return `M${start.x} ${start.y}C${start.x + reach} ${start.y} ${end.x - reach} ${end.y} ${end.x} ${end.y}`;
   }
-  const [x1, x2] = [from.x + CARD_WIDTH / 2, to.x + CARD_WIDTH / 2];
+  if (sameLane && end.x === from.x) {
+    // Up or down a column: around the left side, clear of the cards between.
+    const side = from.x - COLUMN_GAP / 2;
+    return `M${from.x} ${start.y}C${side} ${start.y} ${side} ${end.y} ${end.x} ${end.y}`;
+  }
+  const [x1, x2] = [middleOf(from), middleOf(to)];
   if (sameLane) {
-    // Back, or up and down a column: around underneath.
+    // Back: around underneath.
     const [y1, y2] = [from.y + from.height, to.y + to.height];
     const low = Math.max(y1, y2) + ROW_GAP + 14;
     return `M${x1} ${y1}C${x1} ${low} ${x2} ${low} ${x2} ${y2}`;

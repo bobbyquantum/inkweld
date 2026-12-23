@@ -142,6 +142,7 @@ describe('names and values', () => {
   it.each([
     ['Trust in Juno', 'trust_in_juno'],
     ['  2nd chance! ', 'v_2nd_chance'],
+    ['Reader’s name', 'readers_name'],
     ['Not', 'not_'],
     ['!!', ''],
   ])('turns the label %s into %s', (label, name) => {

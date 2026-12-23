@@ -39,6 +39,7 @@ export class NovelPicturesService {
       slug,
       filterType: 'image',
       title,
+      allowUpload: true,
     });
     if (!result?.selected) return null;
     const reference = buildMediaReference(result.selected);

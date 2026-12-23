@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { extendedSchema as schema } from '../element-ref/extended-schema';
 import {
   addChoice,
+  addElse,
   addIf,
   addPassage,
   addStep,
@@ -19,6 +20,7 @@ import {
   deleteStoryBlock,
   enterInStory,
   goToPassage,
+  leaveStep,
   newPassageId,
   openIfsAt,
   setStoryAttrs,
@@ -73,6 +75,15 @@ function blocks(state: EditorState): string[] {
   return out;
 }
 
+/** The same state with the step at block `index` selected. */
+function selecting(state: EditorState, index: number): EditorState {
+  let pos = 0;
+  for (let i = 0; i < index; i++) pos += state.doc.child(i).nodeSize;
+  return state.apply(
+    state.tr.setSelection(NodeSelection.create(state.doc, pos))
+  );
+}
+
 const cursorBlock = (state: EditorState) => state.selection.$from.index(0);
 
 describe('adding blocks', () => {
@@ -115,6 +126,12 @@ describe('adding blocks', () => {
     expect(blocks(state)).toEqual(['p:Hi', 'if', 'p:', 'endif', 'p:']);
     const middle = run(stateOf([p('Hi'), p('Bye')]), addIf);
     expect(blocks(middle)).toEqual(['p:Hi', 'if', 'p:', 'endif', 'p:Bye']);
+  });
+
+  it('adds an otherwise with the cursor in a line below it', () => {
+    const state = run(stateOf([step('if'), p('a'), step('endif')], 1), addElse);
+    expect(blocks(state)).toEqual(['if', 'p:a', 'else', 'p:', 'endif']);
+    expect(cursorBlock(state)).toBe(3);
   });
 
   it('knows how many ifs are open', () => {
@@ -183,6 +200,60 @@ describe('changing blocks', () => {
     ).toEqual(['p:Hi']);
   });
 
+  it('deletes an if with its own otherwise and end, keeping the lines', () => {
+    const nested = stateOf(
+      [
+        step('if'),
+        p('a'),
+        step('if'),
+        p('b'),
+        step('elseif'),
+        step('else'),
+        p('c'),
+        step('endif'),
+        step('else'),
+        p('d'),
+        step('endif'),
+      ],
+      1
+    );
+    const inner = run(selecting(nested, 2), deleteInStory);
+    expect(blocks(inner)).toEqual([
+      'if',
+      'p:a',
+      'p:b',
+      'p:c',
+      'else',
+      'p:d',
+      'endif',
+    ]);
+    expect(blocks(run(selecting(nested, 0), backspaceInStory))).toEqual([
+      'p:a',
+      'if',
+      'p:b',
+      'elseif',
+      'else',
+      'p:c',
+      'endif',
+      'p:d',
+    ]);
+  });
+
+  it('deletes an if without an end up to the next passage only', () => {
+    const state = stateOf([p('a'), step('if'), passage('q'), step('endif')]);
+    expect(blocks(run(state, deleteStoryBlock(3)))).toEqual([
+      'p:a',
+      'passage#q:q',
+      'endif',
+    ]);
+    const alone = stateOf([p(), step('if'), step('endif')]);
+    const last = run(alone, (s, d) => {
+      d?.(s.tr.delete(0, 2));
+      return true;
+    });
+    expect(blocks(run(last, deleteStoryBlock(0)))).toEqual(['p:']);
+  });
+
   it('goes to a passage', () => {
     const state = run(stateOf([p('Hi'), passage('b')]), goToPassage('b'));
     expect(cursorBlock(state)).toBe(1);
@@ -191,6 +262,18 @@ describe('changing blocks', () => {
 });
 
 describe('Enter', () => {
+  it('moves on from a selected step to an empty line below it', () => {
+    const lines = stateOf([p('a'), step('set'), p('b')]);
+    const added = run(selecting(lines, 1), enterInStory);
+    expect(blocks(added)).toEqual(['p:a', 'set', 'p:', 'p:b']);
+    expect(cursorBlock(added)).toBe(2);
+    const empty = stateOf([p('a'), step('set'), p()]);
+    const moved = run(selecting(empty, 1), leaveStep);
+    expect(blocks(moved)).toEqual(['p:a', 'set', 'p:']);
+    expect(cursorBlock(moved)).toBe(2);
+    expect(leaveStep(lines)).toBe(false);
+  });
+
   it('adds the next choice, and ends the menu on an empty one', () => {
     let state = run(stateOf([choice('Go', { target: 'x' })]), enterInStory);
     expect(blocks(state)).toEqual(['choice:Go>x', 'choice:']);

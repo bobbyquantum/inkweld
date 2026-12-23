@@ -1,11 +1,11 @@
-import { type Node as PMNode } from 'prosemirror-model';
-import { EditorState } from 'prosemirror-state';
+import { type Node as PMNode, Slice } from 'prosemirror-model';
+import { EditorState, NodeSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ySyncPluginKey } from 'y-prosemirror';
 
 import { extendedSchema as schema } from '../element-ref/extended-schema';
-import { setStoryAttrs } from './story-commands';
+import { leaveStep, setStoryAttrs } from './story-commands';
 import { type StoryViewHost } from './story-node-views';
 import {
   createStoryPlugin,
@@ -101,7 +101,7 @@ describe('story plugin', () => {
     ['set', {}, 'setStep', true],
     ['background', {}, 'backgroundClearStep', false],
     ['background', { src: 'media:sky' }, 'backgroundStep', false],
-    ['jump', {}, 'to ', true],
+    ['jump', {}, 'titles.jump', true],
     ['jump', { target: '@end', label: 'Home' }, 'to @end: Home', false],
   ])('describes a %s step %o', (kind, attrs, expected, problem) => {
     open([step(kind, attrs), p()]);
@@ -226,6 +226,53 @@ describe('story plugin', () => {
     setEditingStoryBlock(view, 0);
     setStoryAttrs(0, { effects: 'x' })(view.state, view.dispatch);
     expect(editingStoryBlock(view.state)?.node.attrs['effects']).toBe('x');
+  });
+
+  describe('with a step selected', () => {
+    beforeEach(() => {
+      open([step('if'), step('endif')]);
+      const { tr, doc } = view.state;
+      view.dispatch(tr.setSelection(NodeSelection.create(doc, 0)));
+    });
+
+    const contents = () => {
+      const out: string[] = [];
+      view.state.doc.forEach(node =>
+        out.push((node.attrs['kind'] as string) ?? node.textContent)
+      );
+      return out;
+    };
+
+    it('writes below it instead of in its place', () => {
+      const typed = view.someProp('handleTextInput', handle =>
+        handle(view, 0, 1, 'Hi', () => view.state.tr)
+      );
+      expect(typed).toBe(true);
+      expect(contents()).toEqual(['if', 'Hi', 'endif']);
+    });
+
+    it('leaves typing elsewhere to the editor', () => {
+      leaveStep(view.state, view.dispatch);
+      const typed = view.someProp('handleTextInput', handle =>
+        handle(view, 2, 2, 'Hi', () => view.state.tr)
+      );
+      expect(typed).toBeFalsy();
+    });
+
+    it('pastes below it', () => {
+      const handled = view.someProp('handlePaste', handle =>
+        handle(view, new Event('paste') as ClipboardEvent, Slice.empty, false)
+      );
+      // The cursor is there; the paste itself is the editor's.
+      expect(handled).toBeFalsy();
+      expect(contents()).toEqual(['if', '', 'endif']);
+      expect(view.state.selection.$from.index(0)).toBe(1);
+    });
+
+    it('makes room for words that are composed', () => {
+      view.dom.dispatchEvent(new CompositionEvent('compositionstart'));
+      expect(contents()).toEqual(['if', '', 'endif']);
+    });
   });
 });
 

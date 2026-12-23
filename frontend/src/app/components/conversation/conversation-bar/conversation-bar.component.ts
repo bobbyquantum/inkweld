@@ -20,6 +20,7 @@ import { type EditorView } from 'prosemirror-view';
 
 import {
   addChoice,
+  addElse,
   addIf,
   addPassage,
   addStep,
@@ -169,8 +170,17 @@ export class ConversationBarComponent {
       this.run(addPassage);
       return;
     }
+    if (kind === 'else') {
+      this.run(addElse);
+      return;
+    }
     this.run(kind === 'if' ? addIf : addStep(kind));
-    if (kind !== 'else' && !this.disabled()) this.stepAdded.emit();
+    if (!this.disabled()) this.stepAdded.emit();
+  }
+
+  /** Back to the text when the Story menu closes without a pick. */
+  protected onStoryMenuClosed(reason: void | string): void {
+    if (reason !== 'click') this.view()?.focus();
   }
 
   someoneNew(event: MouseEvent): void {

@@ -294,7 +294,7 @@
       "no": "no",
       "remove": "Remove",
       "newVariable": "New…",
-      "newName": "What to keep track of, e.g. Trust",
+      "newName": "A name, e.g. Trust",
       "kind": "Kind",
       "types": {
         "flag": "Yes or no",

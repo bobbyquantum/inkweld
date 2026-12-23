@@ -78,6 +78,8 @@
     "loadingMedia": "Loading media...",
     "noImages": "No images in your media library.",
     "noImagesHint": "Generate or upload images first, then select one here.",
+    "upload": "Upload images",
+    "uploadHint": "Upload images from this device to choose one.",
     "searchPlaceholder": "Search media...",
     "searchAria": "Search media",
     "noMatch": "No media matching \"{{query}}\".",

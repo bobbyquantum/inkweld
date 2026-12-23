@@ -45,6 +45,7 @@
     "unclosedIf": "An “Only if” has no end, so it lasts until the passage does.",
     "strayStep": "An “Otherwise” or an end of a condition has no “Only if” before it.",
     "unknownStep": "A step can’t be understood, so it does nothing: {{detail}}",
+    "unfinishedStep": "An “Only if”, “Go to” or “Change state” isn’t filled in yet, so it does nothing.",
     "unreachablePassage": "No choice leads to the passage “{{detail}}”.",
     "unreachableChapter": "Nothing leads to the chapter “{{detail}}”."
   },
@@ -81,7 +82,7 @@
     "legendJump": "Goes on"
   },
   "state": {
-    "intro": "What the story remembers. Choices change it, and conditions look at it. Write {name} in the text to show a value.",
+    "intro": "What the story remembers. Choices change it, and conditions look at it. Write a name in braces in the text, like {Trust}, to show its value.",
     "empty": "Nothing to remember yet. Add how much someone trusts the reader, what they have found out, or their name.",
     "name": "Name",
     "kind": "Kind",

@@ -91,7 +91,7 @@
       }}</span>
       <mat-icon class="chip__more" aria-hidden="true">arrow_drop_down</mat-icon>
     </button>
-    <mat-menu #storyMenu="matMenu">
+    <mat-menu #storyMenu="matMenu" (closed)="onStoryMenuClosed($event)">
       @for (item of storyItems(); track item.kind) {
         <button
           mat-menu-item

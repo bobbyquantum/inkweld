@@ -29,6 +29,7 @@ import {
   MediaSyncService,
   type MediaSyncStatus,
 } from '@services/local/media-sync.service';
+import { MediaAutoSyncService } from '@services/sync/media-auto-sync.service';
 
 export interface MediaSelectorDialogData {
   /** Project username */
@@ -41,6 +42,8 @@ export interface MediaSelectorDialogData {
   title?: string;
   /** Allow selecting multiple items */
   multiSelect?: boolean;
+  /** Offer to add images from the device, for places that need many. */
+  allowUpload?: boolean;
 }
 
 export interface MediaSelectorDialogResult {
@@ -56,6 +59,14 @@ interface MediaItem extends MediaInfo {
   url?: string;
   /** Sync status - undefined means local-only or synced */
   syncStatus?: MediaSyncStatus;
+}
+
+/** A name no other file has: the server keeps one file per name. */
+function uploadName(name: string, timestamp: number): string {
+  const dot = name.lastIndexOf('.');
+  const [base, extension] =
+    dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  return `${base}-${timestamp}${extension}`;
 }
 
 @Component({
@@ -83,10 +94,13 @@ export class MediaSelectorDialogComponent implements OnInit, OnDestroy {
   private readonly data = inject<MediaSelectorDialogData>(MAT_DIALOG_DATA);
   private readonly localStorage = inject(LocalStorageService);
   private readonly mediaSync = inject(MediaSyncService);
+  private readonly mediaAutoSync = inject(MediaAutoSyncService);
   private readonly storageContext = inject(StorageContextService);
 
   readonly title = this.data.title || 'Select Image';
   readonly multiSelect = this.data.multiSelect ?? false;
+  readonly allowUpload = this.data.allowUpload ?? false;
+  readonly isUploading = signal(false);
   readonly isLoading = signal(true);
   readonly isSyncing = signal(false);
   readonly syncProgress = signal(0);
@@ -347,6 +361,43 @@ export class MediaSelectorDialogComponent implements OnInit, OnDestroy {
       return filename.includes(query) || mediaId.includes(query);
     });
   });
+
+  /** Add images from the device to the library, and select the last one. */
+  async upload(input: HTMLInputElement): Promise<void> {
+    const files = Array.from(input.files ?? []).filter(file =>
+      file.type.startsWith('image/')
+    );
+    // Picking the same file again has to count as a change.
+    input.value = '';
+    if (files.length === 0) return;
+
+    this.isUploading.set(true);
+    this.error.set(null);
+    const timestamp = Date.now();
+    const ids = files.map((_, i) => `upload-${timestamp + i}`);
+    try {
+      await Promise.all(
+        files.map((file, i) =>
+          this.localStorage.saveMedia(
+            this.projectKey,
+            ids[i],
+            file,
+            uploadName(file.name, timestamp + i)
+          )
+        )
+      );
+      void this.mediaAutoSync.triggerSyncAfterUpload();
+      this.clearSearch();
+      await this.loadMedia();
+      const last = this.mediaItems().find(i => i.mediaId === ids.at(-1));
+      if (last) this.selectItem(last);
+    } catch (err) {
+      console.error('Failed to upload media:', err);
+      this.error.set('Failed to upload media');
+    } finally {
+      this.isUploading.set(false);
+    }
+  }
 
   clearSearch(): void {
     this.searchQuery.set('');

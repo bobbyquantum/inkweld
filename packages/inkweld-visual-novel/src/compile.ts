@@ -10,6 +10,7 @@ import {
   parseCondition,
   type Parsed,
   parseEffects,
+  toVariableName,
   variablesIn,
   walkExpression,
 } from './expression';
@@ -58,6 +59,7 @@ export type StoryIssueCode =
   | 'unclosedIf'
   | 'strayStep'
   | 'unknownStep'
+  | 'unfinishedStep'
   | 'unreachablePassage'
   | 'unreachableChapter';
 
@@ -96,6 +98,9 @@ export interface CompileInput {
 
 /** Name colours for speakers without one, readable on both tones. */
 const CAST_COLORS = ['#e0a458', '#6fb1c7', '#c98bb9', '#8fb573', '#d9776a', '#9b94d9'];
+
+/** Anything in braces: a name, a label or just what the writer wrote. */
+const BRACES = /\{([^{}\n]+)\}/g;
 
 const MARK_STYLES: Record<string, string> = {
   strong: 'b',
@@ -215,7 +220,8 @@ class ChapterCompiler {
 
   constructor(
     private readonly chapter: ChapterSource,
-    private readonly variables: ReadonlySet<string>,
+    /** Every name, and which one a label in the text stands for. */
+    private readonly variables: VariableNames,
     private readonly index: PassageIndex,
   ) {}
 
@@ -351,6 +357,7 @@ class ChapterCompiler {
       case 'set': {
         const effects = this.effects(attr(node, 'effects'));
         if (effects) this.steps.push({ type: 'set', effects });
+        else if (!attr(node, 'effects').trim()) this.unfinished('set');
         break;
       }
       case 'jump':
@@ -383,7 +390,10 @@ class ChapterCompiler {
     const target = this.target(attr(node, 'target'));
     const condition = this.condition(when);
     const label = attr(node, 'label');
-    if (target.to === 'below') return;
+    if (target.to === 'below') {
+      this.unfinished('jump');
+      return;
+    }
     this.steps.push({
       type: 'jump',
       target,
@@ -393,8 +403,14 @@ class ChapterCompiler {
   }
 
   private addTest(when: string): number {
+    if (!when.trim()) this.unfinished('if');
     this.steps.push({ type: 'test', when: this.condition(when), otherwise: 0 });
     return this.steps.length - 1;
+  }
+
+  /** A step the writer added and has not filled in, so it does nothing. */
+  private unfinished(detail: 'if' | 'jump' | 'set'): void {
+    this.report('unfinishedStep', 'warning', { detail });
   }
 
   private nextBranch(when: string | null): void {
@@ -427,8 +443,18 @@ class ChapterCompiler {
   }
 
   private text(node: DocNode | undefined): StoryText {
-    const text = textOf(node);
-    for (const name of placeholdersIn(plainText(text))) this.checkVariable(name);
+    const text = textOf(node).map((run) => ({
+      ...run,
+      text: nameLabels(run.text, this.variables),
+    }));
+    const words = plainText(text);
+    for (const name of placeholdersIn(words)) this.checkVariable(name);
+    // Several words: most likely a label that has been changed since.
+    for (const [, detail] of words.matchAll(BRACES)) {
+      if (/^\p{L}[^]*[^\p{L}\p{N}_]/u.test(detail)) {
+        this.report('unknownVariable', 'warning', { detail });
+      }
+    }
     return text;
   }
 
@@ -485,7 +511,7 @@ class ChapterCompiler {
   }
 
   private checkVariable(name: string): void {
-    if (!this.variables.has(name)) this.report('unknownVariable', 'error', { detail: name });
+    if (!this.variables.names.has(name)) this.report('unknownVariable', 'error', { detail: name });
   }
 
   private report(
@@ -524,6 +550,33 @@ function usableVariables(config: NovelConfig): NovelVariable[] {
   return config.variables.filter((variable) => variable.name);
 }
 
+interface VariableNames {
+  names: ReadonlySet<string>;
+  /** Names by what the writer calls them, in the form of a name. */
+  byLabel: ReadonlyMap<string, string>;
+}
+
+function variableNames(variables: NovelVariable[]): VariableNames {
+  return {
+    names: new Set(variables.map(({ name }) => name)),
+    // The first of two with the same label wins.
+    byLabel: new Map(
+      variables.map(({ label, name }) => [toVariableName(label), name] as const).reverse(),
+    ),
+  };
+}
+
+/** Write `{Trust in Juno}` as `{trust_in_juno}`: a label stands for its name. */
+function nameLabels(text: string, { names, byLabel }: VariableNames): string {
+  return text.replaceAll(BRACES, (whole, inside: string) => {
+    if (names.has(inside)) return whole;
+    const wanted = toVariableName(inside);
+    // A name stays when its label changes, so the first label still works.
+    const name = byLabel.get(wanted) ?? (names.has(wanted) ? wanted : undefined);
+    return name ? `{${name}}` : whole;
+  });
+}
+
 /** A name as people write it: speaker keys hold it in lower case. */
 function capitalized(name: string): string {
   return name.replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase());
@@ -540,7 +593,7 @@ export function compileNovel(input: CompileInput): CompiledNovel {
   const { config } = input;
   const issues: StoryIssue[] = [];
   const variables = usableVariables(config);
-  const names = new Set(variables.map((variable) => variable.name));
+  const names = variableNames(variables);
   const index = indexPassages(input.chapters);
   const speakers = new Map<string, { id: string; name: string }>();
   const chapters: StoryChapter[] = [];

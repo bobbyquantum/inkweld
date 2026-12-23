@@ -65,7 +65,7 @@ The **State** view of the visual novel lists what the story remembers: a number 
 - **Picking it changes**, in the settings of a choice, changes the state. So does a **Change state** block between lines.
 - **Can be picked when** locks a choice until something is true. A locked choice is greyed out, or left out if you tick **Hide it instead of greying it out**.
 - **Only if…** shows the lines after it only when something is true, up to **In any case**.
-- Write a name in braces to show its value in the text: `Good evening, {name}.`
+- Write a name in braces, as it stands in the **State** view, to show its value in the text: `Good evening, {Reader's name}.`
 - **Ask the reader first** asks for a text before the story starts. **Show to the reader** lets them look the value up while playing.
 
 The form covers most cases. **Write it out** lets you type instead:
@@ -81,7 +81,7 @@ You can combine conditions with `and`, `or`, `not` and brackets, and calculate w
 
 Everyone who speaks appears in the **Cast** view. A speaker linked to an element uses its picture, and you can choose another one, a colour and a side of the stage. **The reader plays** says which speaker the reader is.
 
-Add **expressions** for other faces of the same person. The note on a line picks one: a line by Mara marked _(worried)_ shows the picture you called "worried". Pictures with a transparent background look best.
+Add **expressions** for other faces of the same person. The note on a line picks one: a line by Mara marked _(worried)_ shows the picture you called "worried". Pictures with a transparent background look best. Pictures come from the project's media library, and **Upload images** in the picker adds new ones.
 
 A **Backdrop** block sets the picture behind the story from there on. It also clears the stage, so use one when the scene changes.
 

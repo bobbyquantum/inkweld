@@ -36,6 +36,7 @@ import {
   isPassage,
   isStoryBlock,
   isStoryStep,
+  leaveStep,
   storyOutline,
   withUniquePassages,
 } from './story-commands';
@@ -249,6 +250,25 @@ export function createStoryPlugin(
       handleKeyDown(view, event) {
         if (elementRefPluginKey.getState(view.state)?.active) return false;
         return storyKeys(view, event);
+      },
+
+      // Writing with a step selected goes on below it instead of replacing it.
+      handleTextInput(view, _from, _to, text) {
+        if (!leaveStep(view.state, view.dispatch)) return false;
+        view.dispatch(view.state.tr.insertText(text));
+        return true;
+      },
+
+      handlePaste(view) {
+        leaveStep(view.state, view.dispatch);
+        return false;
+      },
+
+      handleDOMEvents: {
+        compositionstart(view) {
+          leaveStep(view.state, view.dispatch);
+          return false;
+        },
       },
     },
   });

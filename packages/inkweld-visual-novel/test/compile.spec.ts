@@ -233,6 +233,38 @@ describe('problems', () => {
     ).toEqual(['unknownVariable who', 'unknownVariable other', 'unknownVariable trust']);
   });
 
+  it('takes the label of a variable in braces for its name', () => {
+    const { story, issues } = novel(
+      { a: [p('Good evening, {Reader’s name}. {TRUST} {Met Mara}')] },
+      {
+        variables: [
+          variable('name', 'Ines', { label: "Reader's name" }),
+          variable('trust', 0, { label: 'Trust' }),
+          variable('met_mara', false, { label: 'Knows Mara' }),
+        ],
+      },
+    );
+    expect(issues).toEqual([]);
+    expect(story.chapters[0].steps[0]).toMatchObject({
+      text: [{ text: 'Good evening, {name}. {trust} {met_mara}' }],
+    });
+  });
+
+  it('warns about a label in braces that nothing has', () => {
+    expect(codes({ a: [p('Hello {old label}, {3 dots…} {x}')] })).toEqual([
+      'unknownVariable x',
+      'unknownVariable old label',
+    ]);
+  });
+
+  it('warns about steps that are not filled in yet', () => {
+    expect(codes({ a: [p('x'), step('jump'), step('set'), step('if'), step('endif')] })).toEqual([
+      'unfinishedStep jump',
+      'unfinishedStep set',
+      'unfinishedStep if',
+    ]);
+  });
+
   it('checks passages named in seen()', () => {
     expect(
       codes({

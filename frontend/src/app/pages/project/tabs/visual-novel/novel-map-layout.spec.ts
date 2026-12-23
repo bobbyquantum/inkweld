@@ -75,6 +75,32 @@ describe('layOutNovel', () => {
     expect(cards['a#from-one'].y).toBeLessThan(cards['a#from-two'].y);
   });
 
+  it('draws lines within a column beside the cards, not across them', () => {
+    const map = mapOf({
+      a: [
+        choice('One', { target: 'one' }),
+        choice('Two', { target: 'two' }),
+        choice('Three', { target: 'three' }),
+        passage('one'),
+        jump('three'),
+        passage('two'),
+        p('2'),
+        passage('three'),
+        p('3'),
+      ],
+    });
+    const cards = cardsOf(map);
+    expect(cards['a#three'].x).toBe(cards['a#one'].x);
+    const { path } = map.links.find(
+      link => link.from === 'a#one' && link.to === 'a#three'
+    )!;
+    // Both ends and both control points: never right of the cards' left edge.
+    const xs = [...path.matchAll(/(-?[\d.]+) -?[\d.]+/g)].map(m =>
+      Number(m[1])
+    );
+    expect(Math.max(...xs)).toBeLessThanOrEqual(cards['a#one'].x);
+  });
+
   it('stacks the chapters and links one to the next', () => {
     const map = mapOf({ a: [p('Hi')], b: [p('Bye')] });
     expect(map.lanes[1].top).toBeGreaterThan(

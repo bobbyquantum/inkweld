@@ -13,7 +13,11 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute } from '@angular/router';
 import { DocumentBreadcrumbsComponent } from '@components/document-breadcrumbs/document-breadcrumbs.component';
 import { TabPresenceIndicatorComponent } from '@components/tab-presence-indicator/tab-presence-indicator.component';
-import { coerceValue, type StoryIssue } from '@inkweld/visual-novel';
+import {
+  coerceValue,
+  type StoryIssue,
+  toVariableName,
+} from '@inkweld/visual-novel';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { LoggerService } from '@services/core/logger.service';
 import { PresenceService } from '@services/presence/presence.service';
@@ -124,7 +128,9 @@ export class VisualNovelTabComponent implements OnDestroy {
   }
 
   /** Make a variable of a name that the story already uses. */
-  protected define(name: string): void {
+  /** `wording` is a name, or a label that the text uses in braces. */
+  protected define(wording: string): void {
+    const name = toVariableName(wording);
     this.store.update(config => ({
       ...config,
       variables: [
@@ -133,7 +139,7 @@ export class VisualNovelTabComponent implements OnDestroy {
           name,
           type: 'number',
           initial: coerceValue('', 'number'),
-          label: '',
+          label: name === wording ? '' : wording,
           shown: false,
           ask: false,
         },

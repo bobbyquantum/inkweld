@@ -201,6 +201,39 @@ export function addStep(
   };
 }
 
+/** Add an "otherwise" and an empty description after it to go on writing in. */
+export const addElse: Command = (state, dispatch) => {
+  if (dispatch) {
+    const { nodes } = state.schema;
+    const step = nodes[STORY_STEP_NODE_NAME].create({ kind: 'else' });
+    const { tr, pos } = insertAfterCurrent(state.tr, step);
+    dispatch(writeBelow(tr, pos).scrollIntoView());
+  }
+  return true;
+};
+
+/** Put the cursor in an empty description below the step at `pos`. */
+function writeBelow(tr: Transaction, pos: number): Transaction {
+  const next = tr.doc.nodeAt(pos + 1);
+  if (next?.type.name !== 'paragraph' || next.content.size > 0) {
+    tr.insert(pos + 1, tr.doc.type.schema.nodes['paragraph'].create());
+  }
+  return cursorIn(tr, pos + 2);
+}
+
+/**
+ * Move on from a selected step to the line below it. Without this, what is
+ * typed next would take the place of the step.
+ */
+export const leaveStep: Command = (state, dispatch) => {
+  const { selection } = state;
+  if (!(selection instanceof NodeSelection) || !isStoryStep(selection.node)) {
+    return false;
+  }
+  dispatch?.(writeBelow(state.tr, selection.from).scrollIntoView());
+  return true;
+};
+
 /** Select a step, with somewhere to go on writing below it. */
 function selectStep(tr: Transaction, pos: number): Transaction {
   if (pos + 1 >= tr.doc.content.size) {
@@ -308,14 +341,46 @@ export function goToPassage(id: string): Command {
   };
 }
 
-/** Delete the story block at `pos`. */
+/**
+ * The steps that only make sense with the `if` at `pos`: its own "otherwise"
+ * steps and its end, not those of conditions inside it.
+ */
+function partnersOf(doc: PMNode, pos: number): TopBlock[] {
+  const partners: TopBlock[] = [];
+  let depth = 0;
+  for (const block of topBlocks(doc)) {
+    if (block.pos <= pos) continue;
+    if (isPassage(block.node)) break;
+    if (!isStoryStep(block.node)) continue;
+    const { kind } = block.node.attrs;
+    if (kind === 'if') depth++;
+    const isBranch = kind === 'else' || kind === 'elseif';
+    if (depth === 0 && (isBranch || kind === 'endif')) partners.push(block);
+    if (kind !== 'endif') continue;
+    if (depth === 0) break;
+    depth--;
+  }
+  return partners;
+}
+
+/**
+ * Delete the story block at `pos`. With an `if` go its "otherwise" steps and
+ * its end, which would otherwise belong to the condition around it; the lines
+ * between them stay.
+ */
 export function deleteStoryBlock(pos: number): Command {
   return (state, dispatch) => {
     const node = nodeAt(state.doc, pos);
     if (!isStoryBlock(node)) return false;
     if (dispatch) {
       const tr = state.tr;
-      if (state.doc.childCount === 1) {
+      if (isStoryStep(node) && node.attrs.kind === 'if') {
+        // From the last, so that the positions before it stay right.
+        for (const partner of partnersOf(state.doc, pos).reverse()) {
+          tr.delete(partner.pos, partner.pos + partner.node.nodeSize);
+        }
+      }
+      if (tr.doc.childCount === 1) {
         tr.replaceWith(
           pos,
           pos + node.nodeSize,
@@ -333,9 +398,10 @@ export function deleteStoryBlock(pos: number): Command {
 
 /**
  * Enter in a choice adds the next choice, and on an empty one ends the menu.
- * Enter in a passage's name moves on to its first line.
+ * Enter in a passage's name, or on a selected step, moves on to a line below.
  */
 export const enterInStory: Command = (state, dispatch) => {
+  if (leaveStep(state, dispatch)) return true;
   const { $from, empty } = state.selection;
   const block = topBlockAt($from);
   if (!empty || $from.depth !== 1 || !block) return false;
@@ -370,12 +436,22 @@ export const enterInStory: Command = (state, dispatch) => {
   return true;
 };
 
+/** Backspace or Delete with a step selected. */
+const deleteSelectedStep: Command = (state, dispatch) => {
+  const { selection } = state;
+  if (!(selection instanceof NodeSelection) || !isStoryStep(selection.node)) {
+    return false;
+  }
+  return deleteStoryBlock(selection.from)(state, dispatch);
+};
+
 /**
  * Backspace at the start of a choice turns it into a description, or removes
  * it when empty. A passage's name never merges with the line above, because
  * choices would lose where they lead; an empty one is removed.
  */
 export const backspaceInStory: Command = (state, dispatch) => {
+  if (deleteSelectedStep(state, dispatch)) return true;
   const { $from, empty } = state.selection;
   if (!empty || $from.parentOffset !== 0 || $from.depth !== 1) return false;
   const block = topBlockAt($from);
@@ -395,7 +471,8 @@ export const backspaceInStory: Command = (state, dispatch) => {
  * Delete at the end of a line never pulls the name of the passage below into
  * it: choices would lose where they lead.
  */
-export const deleteInStory: Command = state => {
+export const deleteInStory: Command = (state, dispatch) => {
+  if (deleteSelectedStep(state, dispatch)) return true;
   const { $from, empty } = state.selection;
   if (!empty || $from.depth === 0) return false;
   const after = $from.after(1);

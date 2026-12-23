@@ -403,7 +403,17 @@ export class StoryStepView extends StoryBlockView {
           },
         ];
       case 'jump': {
-        const to = host.describeTarget(target ?? '', this.view.state.doc);
+        if (!target) {
+          return [
+            ...this.conditionChip(when),
+            {
+              ...base,
+              text: host.label('titles.jump'),
+              problem: host.label('needsTarget'),
+            },
+          ];
+        }
+        const to = host.describeTarget(target, this.view.state.doc);
         const named =
           target === '@end' && label ? `${to.text}: ${label}` : to.text;
         return [
@@ -411,7 +421,7 @@ export class StoryStepView extends StoryBlockView {
           {
             ...base,
             text: named,
-            problem: target ? to.problem : host.label('needsTarget'),
+            problem: to.problem,
           },
         ];
       }

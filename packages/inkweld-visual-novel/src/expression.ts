@@ -88,6 +88,7 @@ export function toVariableName(label: string): string {
     .normalize('NFC')
     .trim()
     .toLocaleLowerCase('en')
+    .replaceAll(/['’]/g, '')
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
     .join('_');
