@@ -341,24 +341,25 @@ export function goToPassage(id: string): Command {
   };
 }
 
+/** Steps that belong to an `if` before them. */
+const PARTNER_KINDS: ReadonlySet<string> = new Set(['elseif', 'else', 'endif']);
+
 /**
  * The steps that only make sense with the `if` at `pos`: its own "otherwise"
  * steps and its end, not those of conditions inside it.
  */
 function partnersOf(doc: PMNode, pos: number): TopBlock[] {
+  const after = topBlocks(doc).filter(block => block.pos > pos);
+  const passage = after.findIndex(({ node }) => isPassage(node));
+  const section = passage === -1 ? after : after.slice(0, passage);
   const partners: TopBlock[] = [];
-  let depth = 0;
-  for (const block of topBlocks(doc)) {
-    if (block.pos <= pos) continue;
-    if (isPassage(block.node)) break;
-    if (!isStoryStep(block.node)) continue;
-    const { kind } = block.node.attrs;
+  let depth = 1;
+  for (const block of section) {
+    const kind = isStoryStep(block.node) ? block.node.attrs.kind : '';
     if (kind === 'if') depth++;
-    const isBranch = kind === 'else' || kind === 'elseif';
-    if (depth === 0 && (isBranch || kind === 'endif')) partners.push(block);
-    if (kind !== 'endif') continue;
+    if (depth === 1 && PARTNER_KINDS.has(kind)) partners.push(block);
+    if (kind === 'endif') depth--;
     if (depth === 0) break;
-    depth--;
   }
   return partners;
 }

@@ -134,6 +134,7 @@
       accept="image/*"
       multiple
       hidden
+      [attr.aria-label]="'media.mediaSelector.upload' | transloco"
       (change)="upload(fileInput)"
       data-testid="media-selector-file" />
     <button
