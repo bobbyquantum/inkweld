@@ -753,6 +753,35 @@ describe('TimelineService', () => {
       expect(await count('not-installed')).toBe(1);
     });
 
+    it('keeps an event whose field moved to another calendar', async () => {
+      const charEl = makeWorldbuildingElement('char-1', 'Alice', 'schema-char');
+      mockElements.set([makeTimelineElement(), charEl]);
+      service.loadConfig('timeline-1');
+      service.setTimeSystem(GREGORIAN_SYSTEM.id);
+      mockWorldbuilding.getSchemaForElement.mockResolvedValue(
+        schemaWithDateField
+      );
+      mockWorldbuilding.getWorldbuildingData.mockResolvedValue({
+        birthDate: '1999-3-15',
+      });
+      const first = await service.scanAutoBuildCandidates('user', 'slug');
+      service.applyAutoBuild(first!);
+
+      const [tab] = schemaWithDateField.tabs;
+      const fields = tab.fields.map(field => ({
+        ...field,
+        timeSystemId: RELATIVE_YEARS_SYSTEM.id,
+      }));
+      mockWorldbuilding.getSchemaForElement.mockResolvedValue({
+        ...schemaWithDateField,
+        tabs: [{ ...tab, fields }],
+      });
+      const second = await service.scanAutoBuildCandidates('user', 'slug');
+      expect(second).toEqual([]);
+      expect(service.applyAutoBuild(second!)?.removed).toBe(0);
+      expect(service.activeConfig()?.events).toHaveLength(1);
+    });
+
     it('skips elements with no date fields', async () => {
       const timelineEl = makeTimelineElement();
       const placeEl = makeWorldbuildingElement(
@@ -1143,6 +1172,26 @@ describe('TimelineService', () => {
       add('One');
       service.loadConfig('timeline-2');
       expect(service.canUndo()).toBe(false);
+    });
+
+    it('passes over an edit that a collaborator has replaced', () => {
+      const id = add('One');
+      add('Two');
+      service.updateEvent(id, { title: 'Uno' });
+      const config = service.activeConfig()!;
+      const events = config.events.map(event =>
+        event.id === id ? { ...event, title: 'Theirs' } : event
+      );
+      mockElements.set([
+        {
+          ...makeTimelineElement(),
+          metadata: { timelineConfig: JSON.stringify({ ...config, events }) },
+        },
+      ]);
+      service.loadConfig('timeline-1');
+      service.undo();
+      expect(titles()).toEqual(['Theirs']);
+      expect(service.canUndo()).toBe(true);
     });
 
     it('does nothing without write access', () => {

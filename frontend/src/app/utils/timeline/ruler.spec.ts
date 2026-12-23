@@ -15,6 +15,7 @@ import {
   chooseStep,
   floorToStep,
   nextPrefix,
+  nextStep,
   previousPrefix,
   roundToStep,
   unitValueLabel,
@@ -190,6 +191,31 @@ describe('timeline ruler', () => {
       '28',
     ]);
     expect(previousPrefix(['0'], ISO_YEAR_SYSTEM)).toEqual(['-1']);
+  });
+
+  it('finds the next step past a huge month', () => {
+    const huge: TimeSystem = {
+      ...GREGORIAN_SYSTEM,
+      id: 'huge',
+      subdivisions: [12, 1],
+      unitSubdivisionOverrides: [undefined, { '2': 1_000_000_000 }, undefined],
+    };
+    const start = unitStartTick(huge, ['1', '1']);
+    const step = { level: 1, stride: 2 };
+    expect(nextStep(start, huge, step)).toBe(unitStartTick(huge, ['1', '3']));
+  });
+
+  it('ends where values are too large to count up exactly', () => {
+    const vast: TimeSystem = {
+      ...RELATIVE_YEARS_SYSTEM,
+      id: 'vast',
+      unitLabels: ['Age', 'Moment'],
+      subdivisions: [10 ** 18],
+      format: '{u0} {u1}',
+    };
+    const start = unitStartTick(vast, ['1', '100000000000000000']);
+    const view = fitRange({ start, end: start + 100n }, 800);
+    expect(buildRuler(view, 800, vast)).toBeDefined();
   });
 
   it('labels values the way the calendar writes them', () => {

@@ -1318,6 +1318,10 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
       this.pinch(event);
       return;
     }
+    // Kept up to date, so that a second finger starts from where this one is.
+    if (this.touches.has(event.pointerId)) {
+      this.touches.set(event.pointerId, event.clientX);
+    }
     const press = this.press;
     if (press?.pointerId !== event.pointerId) return;
     if (event.buttons === 0) {
@@ -1438,8 +1442,10 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     }
     const event = this.events().find(e => e.id === drag.item.id);
     if (!event) return;
+    // Someone else may have deleted the track under the pointer.
+    const trackExists = this.tracks().some(t => t.id === drag.trackId);
     this.timelineService.updateEvent(event.id, {
-      trackId: drag.trackId,
+      trackId: trackExists ? drag.trackId : event.trackId,
       start: { ...event.start, units: start.units },
       ...(event.end ? { end: { ...event.end, units: end.units } } : {}),
     });

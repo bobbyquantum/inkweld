@@ -2,11 +2,13 @@
  * Undo and redo for a timeline.
  *
  * Each step remembers the events, eras and tracks an edit changed, not the
- * whole timeline, and puts back only the properties it changed, so undoing
- * never discards what a collaborator has added or changed elsewhere since.
+ * whole timeline, and puts back only the properties it changed and that still
+ * hold what it left there. So undoing never discards what a collaborator has
+ * added or changed since, and never brings back what they have deleted.
  */
-import type { TimelineConfig } from '@models/timeline.model';
+import type { TimelineConfig, TimelineEvent } from '@models/timeline.model';
 
+type DatedItem = Partial<Pick<TimelineEvent, 'start' | 'end'>>;
 type ListKey = 'tracks' | 'events' | 'eras';
 const LIST_KEYS: readonly ListKey[] = ['tracks', 'events', 'eras'];
 
@@ -67,10 +69,13 @@ export function applyEdit(
           : [change.before, change.after]
       ) as [T | null, T | null];
       const index = result.findIndex(item => item.id === change.id);
-      if (target && index >= 0) {
+      if (!target) {
+        if (index >= 0) result.splice(index, 1);
+      } else if (!from) {
+        if (index < 0) result.push(target);
+      } else if (index >= 0) {
         result[index] = mergeItem(result[index], from, target);
-      } else if (target) result.push(target);
-      else if (index >= 0) result.splice(index, 1);
+      }
     }
     return result;
   };
@@ -98,14 +103,36 @@ export function applyEdit(
   };
 }
 
-/** `current` with the properties that differ from `from` to `to` set to `to`. */
-function mergeItem<T extends object>(current: T, from: T | null, to: T): T {
-  if (!from) return to;
+/**
+ * `current` with the properties that differ from `from` to `to` set to `to`,
+ * except those that someone else has changed since they were set to `from`.
+ */
+function mergeItem<T extends object>(current: T, from: T, to: T): T {
   const result: Partial<T> = { ...current };
+  const moved = !sameDates(current, from);
   for (const key of Object.keys({ ...from, ...to }) as (keyof T)[]) {
     if (sameItem(from[key], to[key])) continue;
-    if (to[key] === undefined) delete result[key];
-    else result[key] = to[key];
+    if (key === 'start' || key === 'end') {
+      // Half a move would change how long an event lasts.
+      if (moved) continue;
+      result[key] = mergeDate(current[key], from[key], to[key]);
+    } else if (sameItem(current[key], from[key])) {
+      result[key] = to[key];
+    }
+    if (result[key] === undefined) delete result[key];
   }
   return result as T;
+}
+
+/** Merge one date; whether it is approximate may have changed on its own. */
+function mergeDate<V>(current: V, from: V, to: V): V {
+  return current && from && to ? mergeItem(current, from, to) : to;
+}
+
+/** Whether two versions of an event or era are at the same place in time. */
+function sameDates(a: DatedItem, b: DatedItem): boolean {
+  return (
+    sameItem(a.start?.units, b.start?.units) &&
+    sameItem(a.end?.units, b.end?.units)
+  );
 }

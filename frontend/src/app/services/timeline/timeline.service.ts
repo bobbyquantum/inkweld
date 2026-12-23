@@ -77,6 +77,8 @@ export class TimelineService {
   /** Edits made here, for undo; collaborators' edits are never in it. */
   private readonly undoStack = signal<readonly TimelineEdit[]>([]);
   private readonly redoStack = signal<readonly TimelineEdit[]>([]);
+  /** Date fields the last auto-build scan left out for their calendar. */
+  private readonly otherCalendarKeys = new Set<string>();
   readonly canUndo = computed(() => this.undoStack().length > 0);
   readonly canRedo = computed(() => this.redoStack().length > 0);
 
@@ -145,11 +147,25 @@ export class TimelineService {
     direction: 'undo' | 'redo'
   ): void {
     const config = this.activeConfigSignal();
-    const edit = from().at(-1);
-    if (!config || !edit) return;
-    if (!this.writeConfig(applyEdit(config, edit, direction))) return;
-    from.update(stack => stack.slice(0, -1));
-    to.update(stack => [...stack, edit]);
+    if (!config) return;
+    // Pass over edits that a collaborator's changes have replaced entirely.
+    let stack = from();
+    let next = config;
+    let edit: TimelineEdit | undefined;
+    while (stack.length > 0 && diffTimeline(config, next).length === 0) {
+      edit = stack[stack.length - 1];
+      stack = stack.slice(0, -1);
+      next = applyEdit(config, edit, direction);
+    }
+    if (!edit) return;
+    if (diffTimeline(config, next).length === 0) {
+      from.set(stack);
+      return;
+    }
+    if (!this.writeConfig(next)) return;
+    from.set(stack);
+    const done = edit;
+    to.update(edits => [...edits, done]);
   }
 
   private writeConfig(config: TimelineConfig): boolean {
@@ -469,6 +485,7 @@ export class TimelineService {
       );
 
       const candidates: AutoBuildCandidate[] = [];
+      this.otherCalendarKeys.clear();
 
       // Sequential: each element opens its Yjs document, and candidates are
       // collected in element order.
@@ -518,7 +535,10 @@ export class TimelineService {
       // The same text can be a date in several calendars, so go by the one
       // the template sets.
       const fixed = this.library.findSystem(field.timeSystemId ?? '');
-      if (fixed && fixed.id !== system.id) continue;
+      if (fixed && fixed.id !== system.id) {
+        this.otherCalendarKeys.add(`${element.id}::${field.key}`);
+        continue;
+      }
       const raw = readNestedValue(data, field.key);
       if (
         raw === null ||
@@ -545,8 +565,9 @@ export class TimelineService {
   /**
    * Generate or update timeline events from the user-selected candidates.
    * Existing auto-built events for the same element+field are updated in
-   * place. Auto-built events not in the selection are removed. Manual events
-   * are always preserved.
+   * place. Auto-built events not in the selection are removed, except those
+   * whose field now uses another calendar: the dialog didn't offer them. Manual
+   * events are always preserved.
    */
   applyAutoBuild(
     candidates: readonly AutoBuildCandidate[]
@@ -590,10 +611,10 @@ export class TimelineService {
         }
       }
 
-      for (const key of autoByKey.keys()) {
-        if (!selectedKeys.has(key)) {
-          summary.removed++;
-        }
+      for (const [key, event] of autoByKey) {
+        if (selectedKeys.has(key)) continue;
+        if (this.otherCalendarKeys.has(key)) generatedEvents.push(event);
+        else summary.removed++;
       }
 
       const currentConfig = this.activeConfigSignal();

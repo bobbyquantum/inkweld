@@ -123,7 +123,7 @@ A date only appears in the list if it is written in the timeline's calendar, wit
 Run auto-build again after you change a date or add more elements. Ticked events that are already on the timeline are updated to the element's current date and name, and keep their track.
 
 :::warning[Untick means remove]
-After you click **Build N events**, the auto-built events on the timeline are exactly the ones that were ticked. Unticking one that is **already on the timeline** removes it. Events you added by hand are never affected.
+After you click **Build N events**, the auto-built events on the timeline are exactly the ones that were ticked. Unticking one that is **already on the timeline** removes it. An event whose date field now uses another calendar isn't listed, and stays. Events you added by hand are never affected.
 :::
 
 ## Eras
@@ -143,13 +143,13 @@ In the era dialog, the **Background image** section lets you click **Choose from
 
 ## Navigation
 
-| Control              | What it does                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------ |
-| **Drag** empty space | Move along the timeline                                                                          |
-| **Wheel / trackpad** | Move along the timeline, or scroll the tracks when there are more than fit (then hold **Shift**) |
-| **Ctrl/⌘ + wheel**   | Zoom in and out at the pointer. Pinching does the same                                           |
-| **Overview strip**   | Click or drag to jump to another part                                                            |
-| **Fit contents**     | Show everything                                                                                  |
+| Control              | What it does                                                                                                                      |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| **Drag** empty space | Move along the timeline                                                                                                           |
+| **Wheel / trackpad** | Move along the timeline. When there are more tracks than fit, it scrolls those instead; hold **Shift** to move along the timeline |
+| **Ctrl/⌘ + wheel**   | Zoom in and out at the pointer. Pinching does the same                                                                            |
+| **Overview strip**   | Click or drag to jump to another part                                                                                             |
+| **Fit contents**     | Show everything                                                                                                                   |
 
 ### Keyboard
 

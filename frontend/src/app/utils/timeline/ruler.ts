@@ -223,7 +223,10 @@ function stepValues(
   const first = round ? (Math.floor(min / stride) + 1) * stride : min + stride;
   const skipped = Math.max(0, Math.floor((from - first) / stride));
   const last = Math.min(max, to);
-  for (let value = first + skipped * stride; value <= last; value += stride) {
+  // Counted, because adding a stride to a huge number can leave it unchanged.
+  const count = Math.floor((last - first) / stride) - skipped + 1;
+  for (let i = 0; i < count; i++) {
+    const value = first + (skipped + i) * stride;
     // Leave out a mark that would crowd its neighbours.
     if (value - min < stride * 0.6 || max + 1 - value < stride * 0.6) continue;
     values.push(value);
@@ -241,6 +244,15 @@ export function floorToStep(
   step: RulerStep
 ): bigint {
   return intervalAt(tick, system, step).start;
+}
+
+/** The start of the `step` interval after the one that contains `tick`. */
+export function nextStep(
+  tick: bigint,
+  system: TimeSystem,
+  step: RulerStep
+): bigint {
+  return intervalAt(tick, system, step).end;
 }
 
 /** The `step` boundary closest to `tick`. */

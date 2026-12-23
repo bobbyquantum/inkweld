@@ -27,7 +27,12 @@ import {
 } from '@models/time-system';
 import type { TimelineEvent } from '@models/timeline.model';
 import { layoutTrack, stackSpans } from '@utils/timeline/layout';
-import { buildRuler, floorToStep, snapStep } from '@utils/timeline/ruler';
+import {
+  buildRuler,
+  floorToStep,
+  nextStep,
+  snapStep,
+} from '@utils/timeline/ruler';
 import { textWidth } from '@utils/timeline/text-width';
 import {
   centerOn,
@@ -53,8 +58,6 @@ const LABEL_EXTRA = 24;
 const LABEL_FONT = '12px Roboto, sans-serif';
 /** Pointer travel before a press counts as a drag. */
 const DRAG_THRESHOLD = 4;
-/** Narrower than any date the timeline snaps to, in pixels. */
-const CURSOR_STRIDE = 6;
 /** How far past the content zooming out may go. */
 const ZOOM_OUT_LIMIT = 0.2;
 
@@ -343,16 +346,11 @@ export class TimePointTimelineComponent {
   private moveCursor(x: number, direction: 1 | -1): void {
     const system = this.system();
     const from = this.snappedTick(x);
-    let to = from;
-    if (direction === -1) {
-      to = floorToStep(from - 1n, system, snapStep(system, this.view().scale));
-    } else {
-      let ahead = x;
-      while (to <= from) {
-        ahead += CURSOR_STRIDE;
-        to = this.snappedTick(ahead);
-      }
-    }
+    const step = snapStep(system, this.view().scale);
+    const to =
+      direction === -1
+        ? floorToStep(from - 1n, system, step)
+        : nextStep(from, system, step);
     const at = tickToX(to, this.view());
     if (at < 0 || at > this.width()) {
       this.view.update(view => centerOn(view, to, this.width()));

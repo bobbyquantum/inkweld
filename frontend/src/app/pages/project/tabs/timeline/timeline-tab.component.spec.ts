@@ -695,6 +695,25 @@ describe('TimelineTabComponent', () => {
       );
     });
 
+    it('does not jump when a second finger joins one that moved', async () => {
+      await render();
+      const lanes = get('timeline-lanes');
+      const finger = (id: number) => ({ pointerId: id, pointerType: 'touch' });
+      lanes.dispatchEvent(pointer('pointerdown', 100, 0, finger(1)));
+      lanes.dispatchEvent(pointer('pointermove', 200, 0, finger(1)));
+      lanes.dispatchEvent(pointer('pointerdown', 400, 0, finger(2)));
+      await settle();
+      const before = ticks();
+      lanes.dispatchEvent(pointer('pointermove', 201, 0, finger(1)));
+      await settle();
+      const width = before.end - before.start;
+      expect(Math.abs(ticks().end - ticks().start - width)).toBeLessThan(
+        width * 0.05
+      );
+      lanes.dispatchEvent(pointer('pointercancel', 201, 0, finger(1)));
+      lanes.dispatchEvent(pointer('pointercancel', 400, 0, finger(2)));
+    });
+
     it('moves the view with the overview strip', async () => {
       await render();
       await click('timeline-zoom-in');
