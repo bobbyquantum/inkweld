@@ -12,7 +12,6 @@ export interface ProviderDef {
   endpointConfigKey?: string;
   accountIdConfigKey?: string; // Config key for account ID (e.g., Workers AI)
   imageEnabledConfigKey?: string; // Config key for image generation enabled state
-  textEnabledConfigKey?: string; // Config key for text generation enabled state
 }
 
 export const PROVIDER_DEFINITIONS: ProviderDef[] = [
@@ -72,7 +71,6 @@ export const PROVIDER_DEFINITIONS: ProviderDef[] = [
     apiKeyConfigKey: 'AI_WORKERSAI_API_TOKEN',
     accountIdConfigKey: 'AI_WORKERSAI_ACCOUNT_ID',
     imageEnabledConfigKey: 'AI_IMAGE_WORKERSAI_ENABLED',
-    textEnabledConfigKey: 'AI_TEXT_WORKERSAI_ENABLED',
   },
 ];
 

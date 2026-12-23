@@ -47,6 +47,11 @@ import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
 import { makeD1Database, type D1DatabaseInstance } from '../db/d1';
 import { writingSessionService } from '../services/writing-session.service';
 import { activityService } from '../services/activity.service';
+import {
+  elementActivityBetween,
+  readElementsSnapshot,
+  type ElementsSnapshot,
+} from '../utils/element-activity';
 import { projectService } from '../services/project.service';
 import { countWords, extractTextContent } from '../mcp/tools/mutation.tools';
 import { clearCommentMarkText } from '../mcp/tools/comment-marks';
@@ -405,8 +410,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    */
   private readonly lastWsAcceptMs = new Map<string, number[]>();
   /** Per-doc element snapshots used for CRUD activity event diffing. */
-  private readonly elementSnapshots: Map<string, Map<string, { name: string; type: string }>> =
-    new Map();
+  private readonly elementSnapshots: Map<string, ElementsSnapshot> = new Map();
 
   /**
    * Per-DO presence registry. Each Durable Object instance is a project,
@@ -1934,32 +1938,14 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     } as any);
   }
 
-  /**
-   * Build a snapshot of the elements array from the Yjs doc.
-   * Returns a map of elementId → {name, type}.
-   */
-  private buildElementSnapshot(
-    sharedDoc: WSSharedDoc
-  ): Map<string, { name: string; type: string }> {
-    const snapshot = new Map<string, { name: string; type: string }>();
+  /** Read the elements and the Trash; empty when the document can't be read. */
+  private buildElementSnapshot(sharedDoc: WSSharedDoc): ElementsSnapshot {
     try {
-      const arr = sharedDoc.getArray('elements');
-      arr.forEach((value) => {
-        if (value && typeof value === 'object') {
-          const elem = value as Record<string, unknown>;
-          const id = typeof elem.id === 'string' ? elem.id : null;
-          if (id) {
-            snapshot.set(id, {
-              name: typeof elem.name === 'string' ? elem.name : '',
-              type: typeof elem.type === 'string' ? elem.type : 'ITEM',
-            });
-          }
-        }
-      });
+      return readElementsSnapshot(sharedDoc);
     } catch (err) {
       projDOLog.debug(`buildElementSnapshot failed: ${String(err)}`);
+      return { elements: new Map(), trashRoots: new Map() };
     }
-    return snapshot;
   }
 
   /**
@@ -1996,8 +1982,8 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       const userId = connInfo?.userId;
       if (!userId) return;
 
-      const prev = this.elementSnapshots.get(documentId) ?? new Map();
       const next = this.buildElementSnapshot(sharedDoc);
+      const prev = this.elementSnapshots.get(documentId) ?? next;
       this.elementSnapshots.set(documentId, next);
 
       // Fire-and-forget activity event emission. `emitElementDiffEventsDO`
@@ -2019,8 +2005,8 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * Best-effort — failures are logged and swallowed.
    */
   private async emitElementDiffEventsDO(
-    prev: Map<string, { name: string; type: string }>,
-    next: Map<string, { name: string; type: string }>,
+    prev: ElementsSnapshot,
+    next: ElementsSnapshot,
     projectId: string,
     userId: string,
     db: ReturnType<typeof this.getDb>
@@ -2029,41 +2015,8 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     try {
       // Sequential: activity rows are written in a stable order, and the first
       // failure stops the remaining writes (best-effort, logged below).
-      await forEachSequential(next, async ([id, nextElem]) => {
-        if (prev.has(id)) {
-          const prevElem = prev.get(id)!;
-          if (prevElem.name !== nextElem.name) {
-            await activityService.record(db, {
-              projectId,
-              userId,
-              eventType: 'element_renamed',
-              entityId: id,
-              entityName: nextElem.name || null,
-              metadata: { oldName: prevElem.name, newName: nextElem.name },
-            });
-          }
-        } else {
-          await activityService.record(db, {
-            projectId,
-            userId,
-            eventType: 'element_created',
-            entityId: id,
-            entityName: nextElem.name || null,
-            metadata: { elementType: nextElem.type },
-          });
-        }
-      });
-      await forEachSequential(prev, async ([id, prevElem]) => {
-        if (!next.has(id)) {
-          await activityService.record(db, {
-            projectId,
-            userId,
-            eventType: 'element_deleted',
-            entityId: id,
-            entityName: prevElem.name || null,
-            metadata: { elementType: prevElem.type },
-          });
-        }
+      await forEachSequential(elementActivityBetween(prev, next), async (event) => {
+        await activityService.record(db, { projectId, userId, ...event });
       });
     } catch (err) {
       projDOLog.error('emitElementDiffEventsDO failed', err, { projectId, userId });

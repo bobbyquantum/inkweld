@@ -216,6 +216,7 @@ describe('AutoReviewService', () => {
       );
 
       expect(result.suggestions).toHaveLength(1);
+      expect(result.suggestions[0].severity).toBe('error');
       expect(result.clearedMarks).toBe(0);
 
       const marks = readLintMarks(fragment);
@@ -223,6 +224,47 @@ describe('AutoReviewService', () => {
       expect(marks[0].text).toBe('This');
       expect(marks[0].suggestion).toBe('These');
       expect(marks[0].message).toBe('Subject-verb agreement');
+    });
+
+    it.each([
+      ['Spelling', 'error'],
+      ['typo', 'error'],
+      ['grammatical error', 'error'],
+      ['typography', 'suggestion'],
+      ['tense', 'warning'],
+      ['word choice', 'suggestion'],
+    ] as const)('should mark a "%s" correction as %s', async (category, severity) => {
+      getDocumentSpy = spyOn(yjsService, 'getDocument').mockResolvedValue({
+        name: 'test:doc',
+        doc: makeDocWithParagraph('This are a test.'),
+        awareness: {} as never,
+        conns: new Map(),
+        wsUserIds: new Map(),
+      });
+      processDocSpy = spyOn(openAILintService, 'processDocument').mockResolvedValue({
+        corrections: [
+          {
+            paragraph_index: 0,
+            start_pos: 0,
+            end_pos: 4,
+            original_text: 'This',
+            corrected_text: 'These',
+            error_type: category,
+            recommendation: 'Change it',
+          },
+        ],
+        style_recommendations: [],
+        source: 'openai',
+      } as never);
+
+      const result = await autoReviewService.reviewDocument(
+        fakeDb,
+        'test:doc',
+        'general',
+        'medium'
+      );
+
+      expect(result.suggestions[0].severity).toBe(severity);
     });
 
     it('should clear existing lint marks before applying new ones', async () => {
