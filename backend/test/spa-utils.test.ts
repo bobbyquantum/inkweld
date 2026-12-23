@@ -176,6 +176,12 @@ describe('spa-utils', () => {
       );
     });
 
+    it('should set no-cache for translations and the visual novel player', () => {
+      for (const path of ['assets/i18n/en/media.json', 'assets/visual-novel/player.js']) {
+        expect(buildAssetHeaders('text/plain', path).get('Cache-Control')).toBe('no-cache');
+      }
+    });
+
     it('should set Content-Encoding when encoding is provided', () => {
       const headers = buildAssetHeaders('application/wasm', 'file.wasm', 'br');
       expect(headers.get('Content-Encoding')).toBe('br');
