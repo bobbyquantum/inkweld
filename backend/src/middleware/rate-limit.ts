@@ -22,7 +22,7 @@ import { rateLimitBuckets } from '../db/schema/rate-limit-buckets';
 import { logger } from '../services/logger.service';
 import type { DatabaseInstance } from '../types/context';
 import type { D1DatabaseInstance } from '../db/d1';
-import { getClientIp } from '../utils/client-ip';
+import { getClientIp, rateLimitAddress } from '../utils/client-ip';
 
 interface RateLimitOptions {
   /**
@@ -151,12 +151,14 @@ function usesSharedStore(c: Context): boolean {
 
 /**
  * Rate-limit bucket key for a request: the client IP as resolved by
- * `getClientIp` (proxy headers only when trusted — see utils/client-ip.ts).
+ * `getClientIp` (proxy headers only when trusted — see utils/client-ip.ts),
+ * with IPv6 counted per /64.
  * When no trustworthy address is available every such request shares one
  * bucket, which fails closed (throttles) rather than open.
  */
 function defaultKey(c: Context): string {
-  return getClientIp(c) ?? 'unknown';
+  const ip = getClientIp(c);
+  return ip ? rateLimitAddress(ip) : 'unknown';
 }
 
 function logSharedCounterFailure(name: string, error: unknown): void {

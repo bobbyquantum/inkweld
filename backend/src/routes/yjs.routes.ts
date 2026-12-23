@@ -9,6 +9,7 @@ import { SESSION_RECHECK_MS, isSessionRevoked } from '../utils/session-validity'
 import { writingSessionService } from '../services/writing-session.service';
 import { activityService } from '../services/activity.service';
 import { countWords, extractTextContent } from '../mcp/tools/mutation.tools';
+import { clearCommentMarkText } from '../mcp/tools/comment-marks';
 import { PRESENCE_KEEPALIVE_PING, PRESENCE_KEEPALIVE_PONG } from '@inkweld/presence';
 import {
   Y_MESSAGE_PRESENCE,
@@ -540,10 +541,16 @@ app.get(
         );
         // Sharing may have been turned off while this socket was connecting,
         // after the revoke pass that closes registered public sockets ran.
-        if (isPublicViewer && !(await projectService.findById(db, project.id))?.isPublic) {
-          ws.send('access-denied:forbidden');
-          ws.close(WS_CLOSE_FORBIDDEN, 'Public sharing disabled');
-          return;
+        if (isPublicViewer) {
+          const current = await projectService.findById(db, project.id);
+          if (!current?.isPublic) {
+            ws.send('access-denied:forbidden');
+            ws.close(WS_CLOSE_FORBIDDEN, 'Public sharing disabled');
+            return;
+          }
+          // The viewer's sync request is still queued, so nothing removed
+          // here has been sent to them.
+          if (!current.publicComments) clearCommentMarkText(doc.doc);
         }
         if (parsedId.isElements) {
           yjsService.watchElementsDoc(documentId, project.id, db);

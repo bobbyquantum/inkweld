@@ -6,6 +6,7 @@
 
 // Import COMMON routes that work across all runtimes
 import type { MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import authRoutes from '../routes/auth.routes';
 import userRoutes from '../routes/user.routes';
 import profileRoutes from '../routes/profile.routes';
@@ -137,6 +138,9 @@ export const API_ENDPOINTS = {
   websocket: '/api/v1/ws/yjs',
 } as const;
 
+/** Largest request body the sign-in and OAuth endpoints read. */
+const MAX_ANONYMOUS_BODY_BYTES = 256 * 1024;
+
 /**
  * Register common API routes that work in all runtime environments
  * Each app can then register its own specialized routes (WebSocket, etc.)
@@ -144,6 +148,11 @@ export const API_ENDPOINTS = {
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function registerCommonRoutes(app: any): void {
+  // Sign-in and OAuth requests are small and come from anyone, so refuse a
+  // large body before a handler reads it into memory.
+  const smallBody = bodyLimit({ maxSize: MAX_ANONYMOUS_BODY_BYTES });
+  for (const path of ['/api/v1/auth/*', '/oauth/*', '/register']) app.use(path, smallBody);
+
   // Rate limiting for auth endpoints
   registerRateLimits(app);
 

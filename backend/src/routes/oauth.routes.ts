@@ -711,7 +711,11 @@ oauthRoutes.openapi(submitConsentRoute, async (c) => {
     }
 
     const redirectUri = redirectUrl.toString();
-    logger.info('OAuth', `Consent approved, redirecting to: ${redirectUri.substring(0, 100)}...`);
+    // Not the whole URI: its query holds the authorization code
+    logger.info(
+      'OAuth',
+      `Consent approved, redirecting to ${redirectUrl.host || redirectUrl.protocol}`
+    );
 
     return c.json({ redirectUri });
   } catch (error) {

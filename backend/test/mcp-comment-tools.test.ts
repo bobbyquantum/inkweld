@@ -12,11 +12,7 @@ import '../src/mcp';
 import { handleMcpRequest } from '../src/mcp/mcp.handler';
 import { MCP_PROTOCOL_VERSION, META_KEYS } from '../src/mcp/mcp.types';
 import { MCP_PERMISSIONS } from '../src/mcp/mcp-permissions';
-import {
-  commentPreview,
-  findCommentAnchors,
-  updateCommentMarks,
-} from '../src/mcp/tools/comment-marks';
+import { findCommentAnchors, updateCommentMarks } from '../src/mcp/tools/comment-marks';
 import { yjsFragmentToXml } from '../src/utils/xml-utils';
 
 const READ = [MCP_PERMISSIONS.READ_ELEMENTS];
@@ -246,15 +242,17 @@ describe('comment marks helpers', () => {
     const doc = storyDoc();
     const fragment = doc.getXmlFragment('prosemirror');
     expect(updateCommentMarks(doc, fragment, THREAD_ID, { resolved: true })).toBe(1);
-    expect(commentAttrs(doc, THREAD_ID)).toMatchObject({ resolved: true, preview: NASTY_PREVIEW });
+    expect(commentAttrs(doc, THREAD_ID)).toMatchObject({ resolved: true, preview: '' });
     expect(commentAttrs(doc, LOCAL_ID)?.resolved).toBe(false);
     expect(fragment.toString()).toContain('The camp pile. ');
     expect(updateCommentMarks(doc, fragment, 'missing', { resolved: true })).toBe(0);
   });
 
-  it('cuts previews to 100 characters like the app', () => {
-    expect(commentPreview('short')).toBe('short');
-    expect(commentPreview('x'.repeat(120))).toBe('x'.repeat(100) + '…');
+  it('keeps the text of a local-only comment, which has no other store', () => {
+    const doc = storyDoc();
+    const fragment = doc.getXmlFragment('prosemirror');
+    updateCommentMarks(doc, fragment, LOCAL_ID, { resolved: true });
+    expect(commentAttrs(doc, LOCAL_ID)).toMatchObject({ resolved: true, authorName: 'Bobby' });
   });
 });
 
@@ -348,7 +346,8 @@ describe('reply_to_comment', () => {
     expect(json.result?.structuredContent).toMatchObject({ messageCount: 3, markUpdated: true });
     expect(commentAttrs(doc, THREAD_ID)).toMatchObject({
       messageCount: 3,
-      preview: commentPreview(reply.trim()),
+      authorName: '',
+      preview: '',
     });
   });
 
@@ -377,7 +376,7 @@ describe('reply_to_comment', () => {
 });
 
 describe('reply_to_comment (cache refresh)', () => {
-  it('caches the latest stored message, not this request’s, as the preview', async () => {
+  it('caches the stored message count, including replies made meanwhile, and no text', async () => {
     const { doc } = seed();
     spies.push(spyOn(commentService, 'findById').mockResolvedValue(storedThread as never));
     spies.push(spyOn(commentService, 'addMessage').mockResolvedValue({ id: 'msg-3' } as never));
@@ -396,7 +395,7 @@ describe('reply_to_comment (cache refresh)', () => {
     await call('reply_to_comment', { threadId: THREAD_ID, text: 'mine' });
     expect(commentAttrs(doc, THREAD_ID)).toMatchObject({
       messageCount: 4,
-      preview: 'theirs, later',
+      preview: '',
     });
   });
 

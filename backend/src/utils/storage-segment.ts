@@ -14,3 +14,15 @@ export function isStorageSegment(value: string): boolean {
     !value.includes('\0')
   );
 }
+
+/**
+ * Whether `name` is a file in the media area of a project: a single path
+ * segment that is not hidden. The project's other data shares its storage
+ * directory (published files in `published/`, the documents in `.yjs/`) and
+ * has its own access rules, so a name that comes from a client or from shared
+ * project data is checked with this before the file is read. Names a client
+ * may write are narrower still (`sanitizeUploadFilename`).
+ */
+export function isProjectMediaName(name: string): boolean {
+  return isStorageSegment(name) && !name.startsWith('.');
+}

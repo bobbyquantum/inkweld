@@ -2,8 +2,11 @@
  * Comment mark specification.
  *
  * Inline mark for highlighting text ranges that have an attached comment
- * thread. The mark stores a stable `commentId` plus cached metadata for
- * quick offline rendering; full thread data is fetched on demand.
+ * thread. The mark stores a stable `commentId` plus the cached message count
+ * and resolved flag; the thread itself is fetched on demand. Everyone who can
+ * open a document receives its marks, so `authorName`, `preview` and
+ * `messages` are filled only for a comment that exists nowhere else
+ * (`localOnly`).
  *
  * Multiple comment marks may overlap on the same text range
  * (`excludes: ''`), and the mark spans across inline content boundaries.
@@ -13,7 +16,9 @@ import { type Mark, type MarkSpec } from 'prosemirror-model';
 
 export interface CommentMarkAttrs {
   commentId: string;
+  /** Empty unless `localOnly`. */
   authorName: string;
+  /** Start of the latest message. Empty unless `localOnly`. */
   preview: string;
   messageCount: number;
   resolved: boolean;

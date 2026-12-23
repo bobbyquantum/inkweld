@@ -464,10 +464,7 @@ describe('CommentPanelComponent', () => {
 
       expect(updatedSpy).toHaveBeenCalledWith({
         commentId: 'thread-1',
-        updates: {
-          messageCount: thread.messages.length + 1,
-          preview: 'Server reply',
-        },
+        updates: { messageCount: thread.messages.length + 1 },
       });
       expect(mockCommentService.addMessage).toHaveBeenCalledWith(
         'alice',
@@ -561,7 +558,7 @@ describe('CommentPanelComponent', () => {
 
       expect(updatedSpy).toHaveBeenCalledWith({
         commentId: 'thread-1',
-        updates: { messageCount: 2, preview: 'New reply' },
+        updates: { messageCount: 2 },
       });
     });
 
@@ -606,7 +603,7 @@ describe('CommentPanelComponent', () => {
       );
       expect(updatedSpy).toHaveBeenCalledWith({
         commentId: 'thread-1',
-        updates: { messageCount: 1, preview: 'First message' },
+        updates: { messageCount: 1 },
       });
     });
 

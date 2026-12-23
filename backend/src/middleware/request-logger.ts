@@ -41,12 +41,16 @@ const SKIP_PATHS = new Set<string>([
   '/ngsw-worker.js',
 ]);
 
-/** Paths whose last segment is a credential: an MCP upload URL's token. */
-const TOKEN_IN_PATH_PREFIX = '/api/v1/ai/mcp/uploads/';
+/**
+ * Paths followed by a credential: an MCP upload URL's token, and a shared
+ * file's token on its page and download.
+ */
+const TOKEN_IN_PATH_PREFIXES = ['/api/v1/ai/mcp/uploads/', '/api/v1/share/', '/share/'];
 
 /** The path as it may appear in the logs, with any credential taken out. */
 export function pathForLogging(path: string): string {
-  return path.startsWith(TOKEN_IN_PATH_PREFIX) ? `${TOKEN_IN_PATH_PREFIX}<token>` : path;
+  const prefix = TOKEN_IN_PATH_PREFIXES.find((candidate) => path.startsWith(candidate));
+  return prefix ? `${prefix}<token>` : path;
 }
 
 /**

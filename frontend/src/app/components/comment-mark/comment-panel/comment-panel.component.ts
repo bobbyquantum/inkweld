@@ -25,10 +25,7 @@ import type {
   CommentThreadResponse,
   LocalCommentMessage,
 } from '../../../services/project/comment.service';
-import {
-  commentPreview,
-  CommentService,
-} from '../../../services/project/comment.service';
+import { CommentService } from '../../../services/project/comment.service';
 import { UnifiedUserService } from '../../../services/user/unified-user.service';
 import { UserAvatarComponent } from '../../user-avatar/user-avatar.component';
 import type { CommentMarkAttrs } from '../comment-mark-schema';
@@ -418,13 +415,9 @@ export class CommentPanelComponent {
       const survivors =
         this.threads().find(t => t.id === thread.id)?.messages ??
         thread.messages.filter(m => m.id !== messageId);
-      const last = survivors.at(-1);
       this.commentUpdated.emit({
         commentId: thread.id,
-        updates: {
-          messageCount: survivors.length,
-          ...(last ? { preview: commentPreview(last.text) } : {}),
-        },
+        updates: { messageCount: survivors.length },
       });
     } catch {
       // Error logged by service (e.g. not the message's author)
@@ -462,10 +455,7 @@ export class CommentPanelComponent {
       inputEl.value = '';
       this.commentUpdated.emit({
         commentId: thread.id,
-        updates: {
-          messageCount: thread.messages.length + 1,
-          preview: commentPreview(text),
-        },
+        updates: { messageCount: thread.messages.length + 1 },
       });
       await this.fetchThreads();
     } catch {

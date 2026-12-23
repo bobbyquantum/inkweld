@@ -155,6 +155,11 @@ export const RegisterRequestSchema = z
       .openapi({ description: 'Email address (optional)', example: 'john@example.com' }),
     name: z
       .string()
+      // The name goes into emails to an address nobody has confirmed yet, so it
+      // must not have room for a message of its own.
+      .refine((name) => name.length <= 100 && !/\p{Cc}/u.test(name), {
+        message: 'Name must be at most 100 characters, on one line',
+      })
       .optional()
       .openapi({ description: 'Display name (optional)', example: 'John Doe' }),
     acceptedPolicyVersion: z

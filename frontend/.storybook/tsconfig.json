@@ -7,7 +7,7 @@
   "compilerOptions": {
     "outDir": "../out-tsc/storybook",
     "rootDir": "../..",
-    "types": ["node"]
+    "types": ["node", "vite/client"]
   },
   "include": ["./preview.ts", "../src/**/*.stories.ts", "../src/**/*.d.ts"]
 }

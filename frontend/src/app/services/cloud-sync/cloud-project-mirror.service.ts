@@ -12,6 +12,7 @@ import {
   type MediaInfo,
 } from '@services/local/local-storage.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
+import { yjsStateDigest } from '@utils/yjs-state-digest';
 import * as Y from 'yjs';
 
 import {
@@ -175,6 +176,17 @@ function lacksRecordedState(doc: Y.Doc, recordedDigest: string): boolean {
   return false;
 }
 
+/** The state digest of the document an update on its own produces. */
+function updateDigest(update: Uint8Array): string {
+  const doc = new Y.Doc();
+  try {
+    Y.applyUpdate(doc, update);
+    return yjsStateDigest(doc);
+  } finally {
+    doc.destroy();
+  }
+}
+
 function isEmptyDoc(doc: Y.Doc): boolean {
   return doc.store.clients.size === 0;
 }
@@ -184,7 +196,7 @@ function isEmptyDoc(doc: Y.Doc): boolean {
  *
  * Yjs docs: pull when the remote version tag moved since we last looked,
  * merge with `Y.applyUpdate`, then push the full state whenever the local
- * state vector differs from what the remote holds. Media: content-addressed,
+ * state, deletions included, differs from what the remote holds. Media: content-addressed,
  * so it is a set difference in both directions. project.json: last writer
  * wins by `updatedDate`.
  */
@@ -406,20 +418,23 @@ export class CloudProjectMirrorService {
     const stale = !!record && lacksRecordedState(doc, record.localDigest);
     if (remote && (remote.version !== record?.remoteVersion || stale)) {
       const file = await store.get(path);
-      remoteDigest = base64(Y.encodeStateVectorFromUpdate(file.content));
-      const before = stateVectorDigest(doc);
+      remoteDigest = updateDigest(file.content);
+      const before = yjsStateDigest(doc);
       Y.applyUpdate(doc, file.content, CLOUD_SYNC_ORIGIN);
-      if (stateVectorDigest(doc) !== before) {
+      if (yjsStateDigest(doc) !== before) {
         await acquired.flush();
         summary.pulled++;
       }
       remoteVersion = file.version;
     }
 
-    const localDigest = stateVectorDigest(doc);
+    // A state vector misses deletions, so compare snapshots. A record from an
+    // older version has no snapshot digest: the document is pushed once more,
+    // which also delivers any deletion that version left behind.
+    const snapshotDigest = yjsStateDigest(doc);
     const remoteHasEverything = remoteDigest
-      ? remoteDigest === localDigest
-      : !!remote && record?.localDigest === localDigest;
+      ? remoteDigest === snapshotDigest
+      : !!remote && record?.snapshotDigest === snapshotDigest;
 
     if (!remoteHasEverything && !isEmptyDoc(doc)) {
       const info = await store.put(path, Y.encodeStateAsUpdate(doc));
@@ -433,7 +448,8 @@ export class CloudProjectMirrorService {
     await this.state.set({
       path,
       remoteVersion,
-      localDigest,
+      localDigest: stateVectorDigest(doc),
+      snapshotDigest,
       syncedAt: new Date().toISOString(),
     });
   }
