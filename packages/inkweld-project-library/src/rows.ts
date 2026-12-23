@@ -41,10 +41,7 @@ export function rowId(row: unknown): string | undefined {
 }
 
 /** The first row of each key. Rows without a key are all kept. */
-export function uniqueRows<T>(
-  rows: readonly T[],
-  key: RowKey<T> = rowId,
-): T[] {
+export function uniqueRows<T>(rows: readonly T[], key: RowKey<T> = rowId): T[] {
   const seen = new Set<string>();
   return rows.filter((row) => {
     const k = key(row);
@@ -210,7 +207,8 @@ function applyRows<T>(
   let added: T[] = [];
   /** Put the collected rows at `start` and drop the stored ones up to `end`. */
   const fillGap = (start: number): void => {
-    if (added.length > 0) array.insert(start, added.reverse());
+    added.reverse();
+    if (added.length > 0) array.insert(start, added);
     if (end > start) array.delete(start + added.length, end - start);
     added = [];
   };

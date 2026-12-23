@@ -70,7 +70,11 @@ const change = (rows: Item[], id: string, patch: Partial<Item>): Item[] =>
 
 const move = (rows: Item[], id: string, to: number): Item[] => {
   const rest = rows.filter((r) => r.id !== id);
-  rest.splice(to, 0, rows.find((r) => r.id === id)!);
+  rest.splice(
+    to,
+    0,
+    rows.find((r) => r.id === id)!,
+  );
   return withOrder(rest);
 };
 
@@ -101,7 +105,7 @@ describe('simultaneous edits', () => {
     writeWhole(a, change(read(a), 'b', { name: 'B' }));
     writeWhole(b, change(read(b), 'e', { name: 'E' }));
     sync(a, b);
-    expect(elementsOf(a).length).toBe(12);
+    expect(elementsOf(a)).toHaveLength(12);
   });
 
   for (const clients of [
@@ -123,10 +127,7 @@ describe('simultaneous edits', () => {
         const [a, b] = twoDevices('abcdef', clients);
         write(a, add(read(a), item('x'), 0));
         write(a, move(read(a), 'f', 1));
-        write(
-          a,
-          withOrder(read(a).filter((r) => r.id !== 'b')),
-        );
+        write(a, withOrder(read(a).filter((r) => r.id !== 'b')));
         write(b, change(read(b), 'd', { name: 'D' }));
         sync(a, b);
         expect(storedIds(a)).toBe('xfacde');
@@ -175,7 +176,7 @@ describe('simultaneous edits', () => {
     writeWhole(a, read(a));
     writeWhole(b, read(b));
     sync(a, b);
-    expect(elementsOf(a).length).toBe(12);
+    expect(elementsOf(a)).toHaveLength(12);
     expect(idsOf(read(a))).toBe('abcdef');
 
     // Both devices at once, even.
@@ -225,7 +226,7 @@ describe('simultaneous edits', () => {
         }
         write(doc, next);
         expect(read(doc)).toEqual(next);
-        expect(elementsOf(doc).length).toBe(next.length);
+        expect(elementsOf(doc)).toHaveLength(next.length);
         // Older builds and the server sort by the stored order.
         const orders = elementsOf(doc).map((r) => r.order);
         expect(orders).toEqual([...orders].sort((x, y) => x - y));
@@ -268,7 +269,7 @@ describe('writeElementRows', () => {
   it('empties the list', () => {
     const [doc] = twoDevices('abc');
     write(doc, []);
-    expect(elementsOf(doc).length).toBe(0);
+    expect(elementsOf(doc)).toHaveLength(0);
   });
 });
 
@@ -309,8 +310,8 @@ describe('writeRows and readRows', () => {
   });
 
   it('keeps rows that have no id', () => {
-    expect(uniqueRows([{ id: '' }, { id: '' }, null, { id: 'a' }])).toHaveLength(
-      4,
-    );
+    expect(
+      uniqueRows([{ id: '' }, { id: '' }, null, { id: 'a' }]),
+    ).toHaveLength(4);
   });
 });
