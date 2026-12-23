@@ -26,6 +26,8 @@
             } @else {
               {{ 'dialogs.profileManager.connectedToServer' | transloco }}
             }
+          } @else if (authMode() === 'register') {
+            {{ 'dialogs.profileManager.registerOnServer' | transloco }}
           } @else {
             {{ 'dialogs.profileManager.loginToServer' | transloco }}
           }
@@ -221,7 +223,9 @@
         <div class="storage-panel" data-testid="storage-panel">
           @if (isScanning()) {
             <div class="checking-conflicts">
-              <mat-spinner diameter="18"></mat-spinner>
+              <mat-spinner
+                diameter="18"
+                [attr.aria-label]="'loading' | transloco"></mat-spinner>
               <span>{{ 'dialogs.profileManager.scanning' | transloco }}</span>
             </div>
           } @else if (storageScan(); as scan) {
@@ -386,7 +390,10 @@
           </div>
         }
 
-        <mat-form-field appearance="outline" class="full-width">
+        <mat-form-field
+          appearance="outline"
+          class="full-width"
+          subscriptSizing="dynamic">
           <mat-label>{{
             'dialogs.profileManager.serverUrlLabel' | transloco
           }}</mat-label>
@@ -405,7 +412,12 @@
               'dialogs.profileManager.serverUrlAria' | transloco
             " />
           @if (connectionError()) {
-            <mat-error>{{ connectionError() }}</mat-error>
+            <mat-hint
+              class="error-hint"
+              role="alert"
+              data-testid="connection-error"
+              >{{ connectionError() }}</mat-hint
+            >
           }
           @if (connectionSuccess()) {
             <mat-hint class="success-hint">
@@ -447,7 +459,9 @@
             (click)="testConnection()"
             [disabled]="isConnecting() || !newServerUrl().trim()">
             @if (isConnecting()) {
-              <mat-spinner diameter="18"></mat-spinner>
+              <mat-spinner
+                diameter="18"
+                [attr.aria-label]="'loading' | transloco"></mat-spinner>
             } @else {
               <mat-icon>check_circle</mat-icon>
             }
@@ -460,7 +474,9 @@
             [disabled]="isConnecting() || !newServerUrl().trim()"
             data-testid="connect-server-button">
             @if (isConnecting()) {
-              <mat-spinner diameter="18"></mat-spinner>
+              <mat-spinner
+                diameter="18"
+                [attr.aria-label]="'loading' | transloco"></mat-spinner>
             } @else {
               <mat-icon>cloud</mat-icon>
             }
@@ -477,7 +493,10 @@
           {{ 'dialogs.profileManager.localDescription' | transloco }}
         </p>
 
-        <mat-form-field appearance="outline" class="full-width">
+        <mat-form-field
+          appearance="outline"
+          class="full-width"
+          subscriptSizing="dynamic">
           <mat-label>{{
             'dialogs.profileManager.usernameLabel' | transloco
           }}</mat-label>
@@ -495,7 +514,12 @@
               'dialogs.profileManager.usernameAria' | transloco
             " />
           @if (localError()) {
-            <mat-error>{{ localError() }}</mat-error>
+            <mat-hint
+              class="error-hint"
+              role="alert"
+              data-testid="local-profile-error"
+              >{{ localError() }}</mat-hint
+            >
           }
           <mat-hint>{{
             'dialogs.profileManager.usernameHint' | transloco
@@ -549,7 +573,9 @@
               <div
                 class="checking-conflicts"
                 data-testid="migration-loading-features">
-                <mat-spinner diameter="18"></mat-spinner>
+                <mat-spinner
+                  diameter="18"
+                  [attr.aria-label]="'loading' | transloco"></mat-spinner>
                 <span>{{
                   'dialogs.profileManager.checkingSignInOptions' | transloco
                 }}</span>
@@ -699,7 +725,9 @@
                   [disabled]="isAuthenticating()"
                   data-testid="migration-passkey-enrol-button">
                   @if (isAuthenticating()) {
-                    <mat-spinner diameter="18"></mat-spinner>
+                    <mat-spinner
+                      diameter="18"
+                      [attr.aria-label]="'loading' | transloco"></mat-spinner>
                   } @else {
                     <mat-icon>fingerprint</mat-icon>
                   }
@@ -730,7 +758,11 @@
                       "
                       data-testid="migrate-authenticate-button">
                       @if (isAuthenticating()) {
-                        <mat-spinner diameter="18"></mat-spinner>
+                        <mat-spinner
+                          diameter="18"
+                          [attr.aria-label]="
+                            'loading' | transloco
+                          "></mat-spinner>
                         {{
                           'dialogs.profileManager.authenticating' | transloco
                         }}
@@ -749,7 +781,9 @@
                     "
                     data-testid="migrate-authenticate-button">
                     @if (isAuthenticating()) {
-                      <mat-spinner diameter="18"></mat-spinner>
+                      <mat-spinner
+                        diameter="18"
+                        [attr.aria-label]="'loading' | transloco"></mat-spinner>
                       {{ 'dialogs.profileManager.registering' | transloco }}
                     } @else if (targetPasswordLogin()) {
                       {{ 'dialogs.profileManager.register' | transloco }}
@@ -813,7 +847,9 @@
 
             @if (isCheckingConflicts()) {
               <div class="checking-conflicts">
-                <mat-spinner diameter="18"></mat-spinner>
+                <mat-spinner
+                  diameter="18"
+                  [attr.aria-label]="'loading' | transloco"></mat-spinner>
                 <span>{{
                   'dialogs.profileManager.checkingExisting' | transloco
                 }}</span>
@@ -950,7 +986,9 @@
                 "
                 data-testid="migrate-projects-button">
                 @if (isMigrating()) {
-                  <mat-spinner diameter="18"></mat-spinner>
+                  <mat-spinner
+                    diameter="18"
+                    [attr.aria-label]="'loading' | transloco"></mat-spinner>
                   {{ 'dialogs.profileManager.migrating' | transloco }}
                 } @else if (selectedProjectSlugs().size > 0) {
                   {{
@@ -975,7 +1013,10 @@
               {{ 'dialogs.profileManager.migratingProjects' | transloco }}
             </h4>
 
-            <mat-progress-bar mode="determinate" [value]="migrationProgress()">
+            <mat-progress-bar
+              mode="determinate"
+              [value]="migrationProgress()"
+              [attr.aria-label]="'loading' | transloco">
             </mat-progress-bar>
 
             <p class="progress-text">
@@ -1011,7 +1052,8 @@
                     @case (MigrationStatus.InProgress) {
                       <mat-spinner
                         diameter="16"
-                        class="status-icon"></mat-spinner>
+                        class="status-icon"
+                        [attr.aria-label]="'loading' | transloco"></mat-spinner>
                     }
                     @case (MigrationStatus.Failed) {
                       <mat-icon class="status-icon">error</mat-icon>
@@ -1040,7 +1082,9 @@
               {{ 'dialogs.profileManager.syncingToServer' | transloco }}
             </h4>
 
-            <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+            <mat-progress-bar
+              mode="indeterminate"
+              [attr.aria-label]="'loading' | transloco"></mat-progress-bar>
 
             <p class="progress-text">
               {{ 'dialogs.profileManager.creatingProjects' | transloco }}

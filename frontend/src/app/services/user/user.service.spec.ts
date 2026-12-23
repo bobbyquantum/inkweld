@@ -17,7 +17,7 @@ import { Router } from '@angular/router';
 import { UserSettingsDialogComponent } from '@dialogs/user-settings-dialog/user-settings-dialog.component';
 import { AuthenticationService, type User } from '@inkweld/index';
 import { UsersService } from '@inkweld/index';
-import { of, Subject, throwError } from 'rxjs';
+import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { type Mock, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -689,6 +689,65 @@ describe('UserService', () => {
       await expect(loginPromise).rejects.toThrow(UserServiceError);
       expect(service.error()?.code).toBe('LOGIN_FAILED');
       expect(service.isLoading()).toBe(false);
+    });
+  });
+
+  describe('getUserAvatar', () => {
+    const missing = () =>
+      throwError(() => new HttpErrorResponse({ status: 404 }));
+
+    beforeEach(() => userServiceMock.getUserAvatar.mockReset());
+    afterEach(() => vi.useRealTimers());
+
+    const ask = (name: string) =>
+      firstValueFrom(service.getUserAvatar(name)).catch(() => null);
+
+    it('shares one request between everyone waiting for the picture', async () => {
+      const picture = new Subject<Blob>();
+      userServiceMock.getUserAvatar.mockReturnValue(picture);
+      const asked = [ask('ana'), ask('ana')];
+      const blob = new Blob(['x']);
+      picture.next(blob);
+      picture.complete();
+
+      expect(await Promise.all(asked)).toEqual([blob, blob]);
+      expect(userServiceMock.getUserAvatar).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks again about someone without a picture only after a while', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      userServiceMock.getUserAvatar.mockImplementation(missing);
+      await ask('ana');
+      await ask('ana');
+      expect(userServiceMock.getUserAvatar).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(Date.now() + 6 * 60_000);
+      await ask('ana');
+      expect(userServiceMock.getUserAvatar).toHaveBeenCalledTimes(2);
+    });
+
+    it('forgets a missing picture asked for while the upload was under way', async () => {
+      userServiceMock.getUserAvatar.mockImplementation(missing);
+      const upload = firstValueFrom(
+        service.uploadAvatar(new File(['x'], 'me.png'))
+      );
+      await ask('ana');
+      httpTestingController
+        .expectOne(request => request.url.endsWith('/users/avatar'))
+        .flush({});
+      await upload;
+
+      await ask('ana');
+      expect(userServiceMock.getUserAvatar).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks again after a failure that says nothing about the picture', async () => {
+      userServiceMock.getUserAvatar.mockImplementation(() =>
+        throwError(() => new HttpErrorResponse({ status: 503 }))
+      );
+      await ask('ana');
+      await ask('ana');
+      expect(userServiceMock.getUserAvatar).toHaveBeenCalledTimes(2);
     });
   });
 

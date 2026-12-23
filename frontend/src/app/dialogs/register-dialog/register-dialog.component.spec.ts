@@ -288,6 +288,28 @@ describe('RegisterDialogComponent', () => {
       expect(component.isEnrollingPasskey()).toBe(false);
     });
 
+    it('offers the passkey step again after it failed, not the form', async () => {
+      passkeyService.register.mockRejectedValueOnce(new Error('no'));
+      await component.onRegistered({
+        user: mockUser,
+        token: 'test-token',
+        requiresApproval: false,
+      });
+      fixture.detectChanges();
+
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('app-registration-form')).toBeNull();
+      host
+        .querySelector<HTMLButtonElement>(
+          '[data-testid="register-set-up-passkey"]'
+        )!
+        .click();
+      await vi.waitFor(() =>
+        expect(dialogRef.close).toHaveBeenCalledWith(true)
+      );
+      expect(passkeyService.register).toHaveBeenCalledTimes(2);
+    });
+
     it('shows generic message when error is not a PasskeyError', async () => {
       passkeyService.register.mockRejectedValueOnce(new Error('weird'));
 

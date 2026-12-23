@@ -81,7 +81,7 @@ export class AuthInterceptor implements HttpInterceptor {
           forActiveServer &&
           this.isCurrentSession(configId, token)
         ) {
-          this.handleRejectedSession(request.url);
+          this.handleRejectedSession(request.url, token !== null);
         }
 
         // Always rethrow the error so individual services can still handle it
@@ -107,7 +107,7 @@ export class AuthInterceptor implements HttpInterceptor {
   }
 
   /** Drop the active session and send the user to sign in again */
-  private handleRejectedSession(url: string): void {
+  private handleRejectedSession(url: string, wasSignedIn: boolean): void {
     // Don't redirect on auth endpoints - let login/register handle their own 401s
     if (url.includes('/auth/login') || url.includes('/auth/register')) return;
 
@@ -118,6 +118,10 @@ export class AuthInterceptor implements HttpInterceptor {
 
     // Don't redirect if we're already on the home page
     if (this.router.url !== '/') {
+      // An expired session: signing in again returns to the page it was on
+      if (wasSignedIn) {
+        sessionStorage.setItem('oauth_return_url', this.router.url);
+      }
       // Navigate to home page (which shows login dialog for unauthenticated users)
       this.router.navigate(['/']).catch(navError => {
         console.error('Failed to navigate to home page:', navError);

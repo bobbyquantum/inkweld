@@ -2,11 +2,12 @@ import { BreakpointObserver } from '@angular/cdk/layout';
 import {
   ChangeDetectionStrategy,
   Component,
+  output,
   provideZonelessChangeDetection,
   signal,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { MAT_DIALOG_DATA } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { By } from '@angular/platform-browser';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { BehaviorSubject } from 'rxjs';
@@ -32,7 +33,9 @@ import {
   changeDetection: ChangeDetectionStrategy.Eager,
   template: '',
 })
-class MockAccountSettingsComponent {}
+class MockAccountSettingsComponent {
+  readonly viewProfile = output<void>();
+}
 
 @Component({
   selector: 'app-general-settings',
@@ -106,6 +109,7 @@ describe('UserSettingsDialogComponent', () => {
   let component: UserSettingsDialogComponent;
   let fixture: ComponentFixture<UserSettingsDialogComponent>;
   let breakpoint$: BehaviorSubject<{ matches: boolean }>;
+  const dialogRef = { close: vi.fn() };
 
   const tabs = () =>
     fixture.debugElement
@@ -135,6 +139,7 @@ describe('UserSettingsDialogComponent', () => {
           provide: StorageContextService,
           useValue: { isServerMode: signal(serverMode) },
         },
+        { provide: MatDialogRef, useValue: dialogRef },
         ...(data ? [{ provide: MAT_DIALOG_DATA, useValue: data }] : []),
       ],
     }).compileComponents();
@@ -152,10 +157,22 @@ describe('UserSettingsDialogComponent', () => {
     expect(renderedPanels()).toEqual(['app-account-settings']);
   });
 
+  it('should close when the profile page is opened', () => {
+    const panel = fixture.debugElement.query(By.css('app-account-settings'));
+    (
+      panel.componentInstance as MockAccountSettingsComponent
+    ).viewProfile.emit();
+    expect(dialogRef.close).toHaveBeenCalled();
+  });
+
   it('should change category when selectCategory is called', () => {
     component.selectCategory('project');
     expect(component.selectedCategory).toBe('project');
     expect(component.previousCategory).toBe('account');
+  });
+
+  it('should not slide in the first panel', () => {
+    expect(component.getEnterAnimationClass()).toBe('no-slide');
   });
 
   it('should return correct animation classes when moving from account to project', () => {

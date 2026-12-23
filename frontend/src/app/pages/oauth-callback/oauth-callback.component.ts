@@ -7,7 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { AuthTokenService } from '@services/auth/auth-token.service';
 import { SetupService } from '@services/core/setup.service';
@@ -21,11 +21,13 @@ import { firstValueFrom } from 'rxjs';
 const ERROR_MESSAGE_KEYS: ReadonlyMap<string, string> = new Map([
   // A new GitHub identity whose verified email an existing account uses.
   ['email_in_use', 'auth.oauthCallback.emailInUse'],
+  ['access_denied', 'auth.oauthCallback.cancelled'],
+  ['account_disabled', 'login.errors.accountDisabled'],
 ]);
 
 @Component({
   selector: 'app-oauth-callback',
-  imports: [MatProgressSpinnerModule, TranslocoModule],
+  imports: [MatProgressSpinnerModule, RouterLink, TranslocoModule],
   templateUrl: './oauth-callback.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./oauth-callback.component.scss'],
@@ -61,7 +63,7 @@ export class OAuthCallbackComponent implements OnInit {
 
     if (!code) {
       this.errorMessage.set(
-        this.transloco.translate('auth.oauthCallback.signInFailed')
+        this.transloco.translate('auth.oauthCallback.incomplete')
       );
       return;
     }

@@ -7,6 +7,7 @@ import { LoggerService } from '@services/core/logger.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { CloudSyncCallbackComponent } from './cloud-sync-callback.component';
 
 describe('CloudSyncCallbackComponent', () => {
@@ -28,7 +29,7 @@ describe('CloudSyncCallbackComponent', () => {
 
   async function setup(): Promise<void> {
     await TestBed.configureTestingModule({
-      imports: [CloudSyncCallbackComponent],
+      imports: [translocoTestProvider(), CloudSyncCallbackComponent],
       providers: [
         provideZonelessChangeDetection(),
         {

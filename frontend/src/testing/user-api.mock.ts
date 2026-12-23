@@ -19,6 +19,7 @@ export const userServiceMock = {
   checkUsernameAvailability:
     vi.fn<(username: string) => Observable<UsernameAvailability>>(),
   getCurrentUser: vi.fn<() => Observable<User>>(),
+  getUserAvatar: vi.fn<(username: string) => Observable<Blob>>(),
   listOAuthProviders: vi.fn<() => Observable<string[]>>(),
   registerUser: vi.fn<(dto: RegisterRequest) => Observable<User>>(),
   updateProfile: vi.fn<(dto: UpdateProfileRequest) => Observable<User>>(),

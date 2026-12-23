@@ -4,19 +4,34 @@
   data-testid="cloud-sync-callback">
   @if (errorMessage()) {
     <div class="error">
-      <h2>Couldn't connect to {{ providerName() }}</h2>
+      <h2>
+        {{
+          'app.cloudSyncCallback.failedTitle'
+            | transloco
+              : {
+                  provider:
+                    providerName() ||
+                    ('app.cloudSyncCallback.cloudStorage' | transloco),
+                }
+        }}
+      </h2>
       <p data-testid="cloud-sync-callback-error">{{ errorMessage() }}</p>
       <a
         mat-stroked-button
         routerLink="/setup"
         data-testid="cloud-sync-callback-retry">
-        Back to setup
+        {{ 'app.cloudSyncCallback.backToSetup' | transloco }}
       </a>
     </div>
   } @else {
-    <mat-spinner diameter="40"></mat-spinner>
+    <mat-spinner
+      diameter="40"
+      [attr.aria-label]="'loading' | transloco"></mat-spinner>
     <p data-testid="cloud-sync-callback-status">
-      {{ statusMessage() }} {{ providerName() }}…
+      {{
+        'app.cloudSyncCallback.connecting'
+          | transloco: { provider: providerName() }
+      }}
     </p>
   }
 </main>

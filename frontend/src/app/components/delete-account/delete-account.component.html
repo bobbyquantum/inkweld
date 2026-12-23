@@ -27,16 +27,18 @@
       <!-- One node per branch, so the icon is projected into the button's
            icon slot (NG8011) -->
       @if (isDeleting()) {
-        <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
+        <span class="deleting">
+          <mat-spinner
+            diameter="18"
+            [attr.aria-label]="'loading' | transloco"></mat-spinner>
+          {{ 'settings.deleteAccount.deleting' | transloco }}
+        </span>
       } @else {
         <mat-icon>delete_forever</mat-icon>
       }
-      {{
-        (isDeleting()
-          ? 'settings.deleteAccount.deleting'
-          : 'settings.deleteAccount.button'
-        ) | transloco
-      }}
+      @if (!isDeleting()) {
+        {{ 'settings.deleteAccount.button' | transloco }}
+      }
     </button>
   </div>
 </section>

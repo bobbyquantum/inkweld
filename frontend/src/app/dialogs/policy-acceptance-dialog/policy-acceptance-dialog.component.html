@@ -67,7 +67,9 @@
     [disabled]="isSaving()"
     data-testid="policy-acceptance-accept">
     @if (isSaving()) {
-      <mat-spinner diameter="18"></mat-spinner>
+      <mat-spinner
+        diameter="18"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     } @else {
       {{ 'auth.policyAcceptance.accept' | transloco }}
     }

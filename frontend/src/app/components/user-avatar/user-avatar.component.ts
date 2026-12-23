@@ -39,7 +39,7 @@ export class UserAvatarComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   @Input() username!: string;
-  @Input() size: 'small' | 'medium' | 'large' = 'medium';
+  @Input() size: 'xsmall' | 'small' | 'medium' | 'large' = 'medium';
   /** When false, skip server request and use fallback directly. Undefined = unknown, try server. */
   @Input() hasAvatar?: boolean;
 
@@ -82,7 +82,11 @@ export class UserAvatarComponent implements OnInit, OnChanges, OnDestroy {
     if (!this.username) return;
 
     // Generate a deterministic fractal avatar based on username
-    const sizeMap: Record<string, number> = { small: 64, medium: 96 };
+    const sizeMap: Record<string, number> = {
+      xsmall: 64,
+      small: 64,
+      medium: 96,
+    };
     const size = sizeMap[this.size] ?? 256;
     this.fallbackAvatarUrl.set(
       generateFracticonDataURL(this.username, {

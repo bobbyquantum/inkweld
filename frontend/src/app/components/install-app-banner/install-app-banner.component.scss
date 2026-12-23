@@ -1,6 +1,6 @@
 :host {
   display: block;
-  padding: 0 24px;
+  padding: 16px 24px 0;
 }
 
 .install-banner {
@@ -62,12 +62,17 @@
 
 @media (max-width: 600px) {
   :host {
-    padding: 0 16px;
+    padding: 12px 16px 0;
   }
 
   .install-banner {
     flex-wrap: wrap;
     margin-bottom: 16px;
+  }
+
+  // Its full width would push it onto a line below the icon
+  .install-text {
+    flex-basis: 0;
   }
 
   .install-actions {

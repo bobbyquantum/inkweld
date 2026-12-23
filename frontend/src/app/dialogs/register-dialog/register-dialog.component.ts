@@ -52,6 +52,12 @@ export class RegisterDialogComponent implements OnInit, OnDestroy {
 
   readonly isPasswordLoginEnabled = this.systemConfig.isPasswordLoginEnabled;
   readonly isEnrollingPasskey = signal(false);
+  /**
+   * An account that was created but has no passkey, because its setup failed or
+   * was cancelled. The form can't be sent again (the name is taken now), so the
+   * dialog offers the passkey step on its own.
+   */
+  readonly pendingEnrolment = signal<RegistrationResult | null>(null);
 
   @ViewChild(RegistrationFormComponent)
   registrationForm?: RegistrationFormComponent;
@@ -97,6 +103,7 @@ export class RegisterDialogComponent implements OnInit, OnDestroy {
           // window on the enrolment token is generous; cancel/error here
           // is recoverable. Closing without a passkey AND without a
           // password would leave the account unreachable.
+          this.pendingEnrolment.set(result);
           return;
         }
       }
@@ -128,6 +135,7 @@ export class RegisterDialogComponent implements OnInit, OnDestroy {
         // User cancelled or hit a hard error — keep them in the dialog so
         // they can retry. Their account exists and they're authenticated;
         // closing without a passkey would leave them locked out next session.
+        this.pendingEnrolment.set(result);
         return;
       }
     }
@@ -173,18 +181,22 @@ export class RegisterDialogComponent implements OnInit, OnDestroy {
     try {
       // Default credential name uses the device hint; users can rename later
       // from account settings.
-      await this.passkeyService.register('Primary passkey');
+      await this.passkeyService.register(
+        this.transloco.translate('auth.registerDialog.primaryPasskey')
+      );
       return true;
     } catch (err) {
       const message =
         err instanceof PasskeyError
           ? err.message
-          : 'Could not set up your passkey. Please try again.';
+          : this.transloco.translate('auth.registerDialog.passkeySetupFailed');
       // No action button: the user can simply trigger the passkey flow
       // again from the dialog's "Set up passkey" button. A "Retry" snackbar
       // action with no handler would silently dismiss the toast and confuse
       // users who tapped it expecting it to do something.
-      this.snackBar.open(message, 'Dismiss', { duration: 6000 });
+      this.snackBar.open(message, this.transloco.translate('dismiss'), {
+        duration: 6000,
+      });
       // Surface the username so the user knows their account exists even
       // though enrolment failed — important context if they close the dialog.
       console.error(
@@ -207,7 +219,9 @@ export class RegisterDialogComponent implements OnInit, OnDestroy {
 
   // Handle registration error
   onRegistrationError(error: Error): void {
-    this.snackBar.open(error.message, 'Close', { duration: 5000 });
+    this.snackBar.open(error.message, this.transloco.translate('close'), {
+      duration: 5000,
+    });
   }
 
   onLoginClick(): void {

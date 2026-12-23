@@ -26,6 +26,7 @@ import {
   Output,
   signal,
   type TemplateRef,
+  untracked,
   ViewChild,
   ViewContainerRef,
 } from '@angular/core';
@@ -63,11 +64,7 @@ import { UserService } from '@services/user/user.service';
 import { firstValueFrom } from 'rxjs';
 
 import { SKIP_AUTH_TOKEN } from '../../interceptors/auth.interceptor';
-import {
-  hasSpecialCharacter,
-  SPECIAL_CHARACTER_ERROR,
-  SPECIAL_CHARACTER_REQUIREMENT,
-} from '../../utils/password-rules';
+import { hasSpecialCharacter } from '../../utils/password-rules';
 import {
   fitsUsernameRule,
   USERNAME_MAX_LENGTH,
@@ -98,6 +95,16 @@ function usernameRefusalFor(
   return KNOWN_USERNAME_REFUSALS.has(reason)
     ? (reason as UsernameAvailabilityReason)
     : UsernameAvailabilityReason.Invalid;
+}
+
+interface PasswordRequirement {
+  met: boolean;
+  enabled: boolean;
+  /** Full rule for the checklist, translated in the template. */
+  messageKey: string;
+  /** Short form for the one-line hint under the field. */
+  hintKey: string;
+  params: { min?: number };
 }
 
 /**
@@ -221,10 +228,10 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
   @Input() showSubmitButton = true;
 
   /** Text for the submit button */
-  @Input() submitButtonText = 'Register';
+  @Input() submitButtonText?: string;
 
   /** Text shown while registering */
-  @Input() registeringText = 'Creating account...';
+  @Input() registeringText?: string;
 
   /** Whether the form should be compact (less spacing) */
   @Input() compact = false;
@@ -322,37 +329,25 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
   private readonly passwordServerInvalid = signal(false);
 
   readonly form = form(this.model, schemaPath => {
-    required(schemaPath.username, { message: 'Username is required' });
-    minLength(schemaPath.username, USERNAME_MIN_LENGTH, {
-      message: 'Username must be at least 3 characters',
-    });
+    // The error getters below turn each kind into its message.
+    required(schemaPath.username);
+    minLength(schemaPath.username, USERNAME_MIN_LENGTH);
     // The server applies the same rule; getUsernameErrorMessage() explains it.
     maxLength(schemaPath.username, USERNAME_MAX_LENGTH);
     pattern(schemaPath.username, USERNAME_PATTERN);
     validate(schemaPath.username, () =>
-      this.usernameTaken()
-        ? {
-            kind: 'usernameTaken',
-            message: 'Username already taken. Please choose another.',
-          }
-        : null
+      this.usernameTaken() ? { kind: 'usernameTaken' } : null
     );
     validate(schemaPath.username, () =>
-      this.usernameServerInvalid()
-        ? { kind: 'serverValidation', message: 'Username already taken' }
-        : null
+      this.usernameServerInvalid() ? { kind: 'serverValidation' } : null
     );
-    email(schemaPath.email, { message: 'Please enter a valid email address' });
+    email(schemaPath.email);
     validate(schemaPath.acceptPolicy, ({ value }) =>
       this.requiresPolicyAcceptance() && !value()
-        ? {
-            kind: 'policyNotAccepted',
-            message: 'You must accept to create an account',
-          }
+        ? { kind: 'policyNotAccepted' }
         : null
     );
     required(schemaPath.email, {
-      message: 'Email address is required',
       when: () => this.isRequireEmail(),
     });
 
@@ -363,12 +358,10 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
       schemaPath.password,
       () => this.isPasswordLoginEnabled(),
       passwordPath => {
-        required(passwordPath, { message: 'Password is required' });
+        required(passwordPath);
         validate(passwordPath, () => this.passwordValidatorErrors());
         validate(passwordPath, () =>
-          this.passwordServerInvalid()
-            ? { kind: 'serverValidation', message: 'Password is too weak' }
-            : null
+          this.passwordServerInvalid() ? { kind: 'serverValidation' } : null
         );
       }
     );
@@ -377,15 +370,13 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
       schemaPath.confirmPassword,
       () => this.isPasswordLoginEnabled(),
       confirmPath => {
-        required(confirmPath, {
-          message: 'Please confirm your password',
-        });
+        required(confirmPath);
         validate(confirmPath, ({ value, valueOf }) => {
           const confirm = value();
           if (!confirm) return null;
           const password = valueOf(schemaPath.password);
           return password && confirm !== password
-            ? { kind: 'passwordMismatch', message: 'Passwords do not match' }
+            ? { kind: 'passwordMismatch' }
             : null;
         });
       }
@@ -403,34 +394,41 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
   isPasswordFocused = false;
   private overlayRef?: OverlayRef;
 
-  passwordRequirements: Record<
-    string,
-    { met: boolean; message: string; enabled: boolean }
-  > = {
+  passwordRequirements: Record<string, PasswordRequirement> = {
     minLength: {
       met: false,
-      message: `At least ${this.policy().minLength} characters long`,
       enabled: true,
+      messageKey: 'auth.registration.reqMinLength',
+      hintKey: 'auth.registration.hintMinLength',
+      params: { min: this.policy().minLength },
     },
     uppercase: {
       met: false,
-      message: 'At least one uppercase letter',
       enabled: this.policy().requireUppercase,
+      messageKey: 'auth.registration.reqUppercase',
+      hintKey: 'auth.registration.hintUppercase',
+      params: {},
     },
     lowercase: {
       met: false,
-      message: 'At least one lowercase letter',
       enabled: this.policy().requireLowercase,
+      messageKey: 'auth.registration.reqLowercase',
+      hintKey: 'auth.registration.hintLowercase',
+      params: {},
     },
     number: {
       met: false,
-      message: 'At least one number',
       enabled: this.policy().requireNumber,
+      messageKey: 'auth.registration.reqNumber',
+      hintKey: 'auth.registration.hintNumber',
+      params: {},
     },
     special: {
       met: false,
-      message: SPECIAL_CHARACTER_REQUIREMENT,
       enabled: this.policy().requireSymbol,
+      messageKey: 'auth.registration.reqSpecial',
+      hintKey: 'auth.registration.hintSpecial',
+      params: {},
     },
   };
 
@@ -439,8 +437,7 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
     effect(() => {
       const p = this.policy();
       this.passwordRequirements['minLength'].enabled = true;
-      this.passwordRequirements['minLength'].message =
-        `At least ${p.minLength} characters long`;
+      this.passwordRequirements['minLength'].params = { min: p.minLength };
       this.passwordRequirements['uppercase'].enabled = p.requireUppercase;
       this.passwordRequirements['lowercase'].enabled = p.requireLowercase;
       this.passwordRequirements['number'].enabled = p.requireNumber;
@@ -458,36 +455,36 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
       this.validityChange.emit(isValid);
     });
 
+    // The effects below run when a value is edited, not when a server error
+    // arrives: they read the errors untracked, or setting one would clear it.
+
     // Reset username availability state when the username changes
     effect(() => {
       this.form.username().value();
       // Only reset to unknown if we are not in the middle of an async check
       this.usernameAvailability.set('unknown');
-      // Clear server validation flag when user edits the field
-      if (this.usernameServerInvalid()) {
-        this.usernameServerInvalid.set(false);
-      }
+      this.usernameServerInvalid.set(false);
+      untracked(() => this.clearServerError('username'));
     });
 
     // Update password requirements when password changes
     effect(() => {
       const password = this.form.password().value();
       this.updatePasswordRequirements(password);
-      // Clear server validation flag when user edits the field
-      if (this.passwordServerInvalid()) {
-        this.passwordServerInvalid.set(false);
-      }
+      this.passwordServerInvalid.set(false);
+      untracked(() => this.clearServerError('password'));
     });
 
     // Clear general server errors when user modifies any field
     effect(() => {
       this.model();
-      const errors = this.serverValidationErrors();
-      if (errors['general']) {
-        const { general: _general, ...rest } = errors;
-        this.serverValidationErrors.set(rest);
-      }
+      untracked(() => this.clearServerError('general'));
     });
+  }
+
+  private clearServerError(field: string): void {
+    const { [field]: cleared, ...rest } = this.serverValidationErrors();
+    if (cleared) this.serverValidationErrors.set(rest);
   }
 
   get usernameControl() {
@@ -683,23 +680,19 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
         // Set error on the form control to trigger Material's error state
         this.usernameTaken.set(true);
       }
-    } catch (error: unknown) {
+    } catch {
       if (seq !== this.usernameCheckSeq) {
         return;
       }
       this.usernameAvailability.set('unknown');
       this.usernameSuggestions.set([]);
-      if (error instanceof HttpErrorResponse) {
-        this.snackBar.open(
-          `Error checking username: ${error.message}`,
-          'Close',
-          { duration: 3000 }
-        );
-      } else {
-        this.snackBar.open('Error checking username availability', 'Close', {
-          duration: 3000,
-        });
-      }
+      this.snackBar.open(
+        this.transloco.translate(
+          'auth.registration.usernameCheckErrorFallback'
+        ),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
     }
   }
 
@@ -737,33 +730,35 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
   passwordRequirementsHint(): string {
     return Object.values(this.passwordRequirements)
       .filter(r => r.enabled)
-      .map(r => r.message.replace(/^At least /, ''))
+      .map(r => this.transloco.translate(r.hintKey, r.params))
       .join(', ');
   }
 
   getPasswordErrorMessage(): string {
     const errors = this.form.password().errors();
     if (errors.some(e => e.kind === 'required')) {
-      return 'Password is required';
+      return this.transloco.translate('auth.registration.passwordRequired');
     }
     if (errors.some(e => e.kind === 'minLength')) {
-      return 'Password must be at least 8 characters';
+      return this.transloco.translate('auth.registration.passwordMinLength', {
+        min: this.policy().minLength,
+      });
     }
     if (errors.some(e => e.kind === 'uppercase')) {
-      return 'Password must contain at least one uppercase letter';
+      return this.transloco.translate('auth.registration.passwordUppercase');
     }
     if (errors.some(e => e.kind === 'lowercase')) {
-      return 'Password must contain at least one lowercase letter';
+      return this.transloco.translate('auth.registration.passwordLowercase');
     }
     if (errors.some(e => e.kind === 'number')) {
-      return 'Password must contain at least one number';
+      return this.transloco.translate('auth.registration.passwordNumber');
     }
     if (errors.some(e => e.kind === 'special')) {
-      return SPECIAL_CHARACTER_ERROR;
+      return this.transloco.translate('auth.registration.passwordSpecial');
     }
-    // Return server validation error if flag is set
+    // The server's own reasons are listed under the field.
     if (this.passwordServerInvalid()) {
-      return this.serverValidationErrors()['password']?.[0] ?? '';
+      return this.transloco.translate('auth.registration.passwordTooWeak');
     }
     return '';
   }
@@ -771,10 +766,12 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
   getConfirmPasswordErrorMessage(): string {
     const errors = this.form.confirmPassword().errors();
     if (errors.some(e => e.kind === 'required')) {
-      return 'Please confirm your password';
+      return this.transloco.translate(
+        'auth.registration.confirmPasswordRequired'
+      );
     }
     if (errors.some(e => e.kind === 'passwordMismatch')) {
-      return 'Passwords do not match';
+      return this.transloco.translate('auth.registration.passwordsMismatch');
     }
     return '';
   }
@@ -782,10 +779,10 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
   getEmailErrorMessage(): string {
     const errors = this.form.email().errors();
     if (errors.some(e => e.kind === 'required')) {
-      return 'Email address is required';
+      return this.transloco.translate('auth.registration.emailRequired');
     }
     if (errors.some(e => e.kind === 'email')) {
-      return 'Please enter a valid email address';
+      return this.transloco.translate('auth.registration.emailInvalid');
     }
     return '';
   }
@@ -813,9 +810,11 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
         .errors()
         .some(e => e.kind === 'passwordMismatch');
       if (mismatch) {
-        this.snackBar.open('Passwords do not match', 'Close', {
-          duration: 3000,
-        });
+        this.snackBar.open(
+          this.transloco.translate('auth.registration.passwordsMismatch'),
+          this.transloco.translate('close'),
+          { duration: 3000 }
+        );
       }
       return;
     }
@@ -991,7 +990,9 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
           };
           if (errorObj.errors) {
             this.handleValidationErrors(errorObj.errors);
-            return new Error('Please fix the validation errors');
+            return new Error(
+              this.transloco.translate('auth.registration.fixValidationErrors')
+            );
           }
         }
         const refusal = this.refusalError(
@@ -999,14 +1000,16 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
         );
         if (refusal) return refusal;
       }
-      return new Error(`Registration failed: ${error.message}`);
+      return new Error(
+        this.transloco.translate('auth.registration.registrationFailed')
+      );
     }
     return new Error(
-      'An unknown error occurred during registration. Please try again.'
+      this.transloco.translate('auth.registration.registrationFailedFallback')
     );
   }
 
-  private passwordValidatorErrors(): { kind: string; message: string } | null {
+  private passwordValidatorErrors(): { kind: string } | null {
     const password = this.model().password;
     if (!password) {
       return null;
@@ -1015,31 +1018,19 @@ export class RegistrationFormComponent implements OnInit, OnDestroy {
     const p = this.policy();
 
     if (password.length < p.minLength) {
-      return { kind: 'minLength', message: 'Password is too short' };
+      return { kind: 'minLength' };
     }
     if (p.requireUppercase && !/[A-Z]/.test(password)) {
-      return {
-        kind: 'uppercase',
-        message: 'Password must contain at least one uppercase letter',
-      };
+      return { kind: 'uppercase' };
     }
     if (p.requireLowercase && !/[a-z]/.test(password)) {
-      return {
-        kind: 'lowercase',
-        message: 'Password must contain at least one lowercase letter',
-      };
+      return { kind: 'lowercase' };
     }
     if (p.requireNumber && !/\d/.test(password)) {
-      return {
-        kind: 'number',
-        message: 'Password must contain at least one number',
-      };
+      return { kind: 'number' };
     }
     if (p.requireSymbol && !hasSpecialCharacter(password)) {
-      return {
-        kind: 'special',
-        message: SPECIAL_CHARACTER_ERROR,
-      };
+      return { kind: 'special' };
     }
 
     return null;

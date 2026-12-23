@@ -1,10 +1,10 @@
-import { TitleCasePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
   inject,
+  input,
   type OnInit,
   signal,
 } from '@angular/core';
@@ -41,7 +41,6 @@ import { firstValueFrom } from 'rxjs';
   selector: 'app-authorized-apps',
   imports: [
     TooltipAriaLabelDirective,
-    TitleCasePipe,
     MatButtonModule,
     MatIconModule,
     MatProgressSpinnerModule,
@@ -55,6 +54,16 @@ import { firstValueFrom } from 'rxjs';
   styleUrl: './authorized-apps.component.scss',
 })
 export class AuthorizedAppsComponent implements OnInit {
+  /** Off where the page around it already has the heading. */
+  readonly showHeading = input(true);
+
+  /** The same words the grant list uses. */
+  protected readonly roleLabels: Record<string, string> = {
+    viewer: 'auth.oauthConsent.viewOnly',
+    editor: 'auth.oauthConsent.viewAndEdit',
+    admin: 'auth.oauthConsent.fullAccess',
+  };
+
   private readonly oauthService = inject(OAuthApiService);
   private readonly projectsService = inject(ProjectsService);
   private readonly dialogGateway = inject(DialogGatewayService);
@@ -170,10 +179,18 @@ export class AuthorizedAppsComponent implements OnInit {
 
   async revokeSession(session: PublicOAuthSession): Promise<void> {
     const confirmed = await this.dialogGateway.openConfirmationDialog({
-      title: 'Disconnect Application',
-      message: `Are you sure you want to disconnect "${session.client.name}"? It will lose access to all ${session.projectCount} project(s). You can re-authorize it later.`,
-      confirmText: 'Disconnect',
-      cancelText: 'Cancel',
+      title: this.transloco.translate(
+        'settings.authorizedAppsTab.disconnectTitle'
+      ),
+      message: this.transloco.translate(
+        session.projectCount === 1
+          ? 'settings.authorizedAppsTab.disconnectMessageOne'
+          : 'settings.authorizedAppsTab.disconnectMessage',
+        { name: session.client.name, count: session.projectCount }
+      ),
+      confirmText: this.transloco.translate(
+        'settings.authorizedAppsTab.disconnect'
+      ),
     });
     if (!confirmed) return;
 
@@ -298,10 +315,14 @@ export class AuthorizedAppsComponent implements OnInit {
     grant: OAuthSessionDetailsGrantsInner
   ): Promise<void> {
     const confirmed = await this.dialogGateway.openConfirmationDialog({
-      title: 'Revoke Project Access',
-      message: `Remove "${grant.projectTitle}" from this application? It will no longer be able to access this project.`,
-      confirmText: 'Revoke',
-      cancelText: 'Cancel',
+      title: this.transloco.translate('settings.authorizedAppsTab.revokeTitle'),
+      message: this.transloco.translate(
+        'settings.authorizedAppsTab.revokeMessage',
+        { name: grant.projectTitle }
+      ),
+      confirmText: this.transloco.translate(
+        'settings.authorizedAppsTab.revoke'
+      ),
     });
     if (!confirmed) return;
 

@@ -157,7 +157,7 @@ describe('ConnectionSettingsComponent', () => {
 
       const data = dialog.open.mock.calls[0][1].data;
       expect(data.title).toContain('Dropbox');
-      expect(data.details[0]).toContain('2 database');
+      expect(data.details[0]).toContain('databases 2');
       expect(data.requireConfirmationText).toBeUndefined();
       expect(manager.disconnect).toHaveBeenCalledWith('cloud-dropbox-1');
       expect(window.location.href).toBe('/setup');
