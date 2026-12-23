@@ -780,7 +780,7 @@ describe('TimelineTabComponent', () => {
   describe('keyboard', () => {
     it('pans, zooms and fits', async () => {
       await render();
-      const canvas = get('timeline-canvas');
+      const canvas = get('timeline-keys');
       const opened = ticks();
       await key(canvas, 'ArrowRight');
       expect(ticks().start).toBeGreaterThan(opened.start);
@@ -791,6 +791,9 @@ describe('TimelineTabComponent', () => {
       );
       await key(canvas, '-');
       await key(canvas, '0');
+      expect(ticks()).toEqual(opened);
+      await key(canvas, '+');
+      await click('timeline-keys');
       expect(ticks()).toEqual(opened);
     });
 
@@ -808,9 +811,11 @@ describe('TimelineTabComponent', () => {
 
     it('deletes with Delete, and undoes and redoes', async () => {
       await render();
-      const canvas = get('timeline-canvas');
+      document.body.append(host);
+      const canvas = get('timeline-keys');
       await key(get('timeline-event-born'), 'Delete');
       expect(query('timeline-event-born')).toBeNull();
+      expect(document.activeElement).toBe(canvas);
       await key(canvas, 'z', { ctrlKey: true });
       expect(query('timeline-event-born')).toBeTruthy();
       await key(canvas, 'Z', { metaKey: true, shiftKey: true });

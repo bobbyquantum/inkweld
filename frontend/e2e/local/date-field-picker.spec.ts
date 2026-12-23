@@ -97,6 +97,14 @@ test.describe('Date field picker', () => {
     );
     await expect(input).not.toHaveValue('1150-1-1');
 
+    // And from the keyboard: arrows move, Enter picks.
+    const clicked = await input.inputValue();
+    await expect(page.getByTestId('date-timeline-surface')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(input).not.toHaveValue(clicked);
+
     await page.getByTestId('date-picker-done').click();
     await expect(page.getByTestId('date-picker-panel')).toHaveCount(0);
   });

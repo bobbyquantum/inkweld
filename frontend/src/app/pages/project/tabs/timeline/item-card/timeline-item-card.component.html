@@ -1,12 +1,11 @@
 @let details = item();
-<section
+<dialog
+  open
   class="card"
-  role="dialog"
   [attr.aria-label]="details.title"
   [style.--item-color]="details.color"
   cdkTrapFocus
   cdkTrapFocusAutoCapture
-  (keydown.escape)="$event.stopPropagation(); closed.emit()"
   data-testid="timeline-item-card">
   <header>
     <h3 data-testid="timeline-item-card-title">{{ details.title }}</h3>
@@ -83,4 +82,4 @@
       </button>
     }
   </footer>
-</section>
+</dialog>

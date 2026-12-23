@@ -207,6 +207,17 @@ test.describe('Timeline Tab', () => {
       }).toPass({ timeout: 5000 });
     });
 
+    await test.step('a click on the background puts the keys to work', async () => {
+      await page.getByTestId('timeline-canvas').click({
+        position: { x: 400, y: 200 },
+      });
+      const keys = page.getByTestId('timeline-keys');
+      await expect(keys).toBeFocused();
+      const before = await visibleTickSignature(page);
+      await page.keyboard.press('-');
+      await expect.poll(() => visibleTickSignature(page)).not.toBe(before);
+    });
+
     await test.step('add a second event then verify both persist after reload', async () => {
       await addEvent(page, 'Persisted event', '2024-06-15');
 

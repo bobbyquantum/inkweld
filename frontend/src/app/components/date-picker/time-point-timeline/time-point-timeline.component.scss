@@ -33,6 +33,9 @@
 
 .area {
   position: relative;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
   overflow: hidden;
   border: 1px solid var(--sys-outline-variant);
   border-radius: 8px;
@@ -41,9 +44,27 @@
   touch-action: pan-y;
   user-select: none;
 
-  &:focus-visible {
+  // The surface has no edges of its own to show.
+  &:has(> .surface:focus-visible) {
     outline: 2px solid var(--sys-primary);
   }
+}
+
+// Lies under everything else, which lets the mouse through to it.
+.surface {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  cursor: inherit;
+}
+
+.ruler,
+.eras,
+.lanes {
+  pointer-events: none;
 }
 
 .ruler {
@@ -179,6 +200,8 @@
 
 .event,
 .cluster {
+  pointer-events: auto;
+
   &:focus-visible {
     outline: 2px solid var(--sys-primary);
   }

@@ -25,14 +25,26 @@
   overflow: hidden;
   user-select: none;
 
-  &:focus-visible {
-    outline: 2px solid var(--sys-primary);
-    outline-offset: -2px;
-  }
-
   &.dragging,
   &.dragging * {
     cursor: grabbing;
+  }
+}
+
+// Lies over everything so its focus ring shows, and lets the mouse through.
+.keys {
+  position: absolute;
+  z-index: 10;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  pointer-events: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--sys-primary);
+    outline-offset: -2px;
   }
 }
 

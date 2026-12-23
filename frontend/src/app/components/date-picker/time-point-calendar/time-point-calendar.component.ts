@@ -104,7 +104,8 @@ export class TimePointCalendarComponent {
     const ticks = this.eventTicks();
     const cells: CalendarCell[] = [];
     const min = this.minValue(prefix);
-    for (let v = first < min ? min : first; v <= last; v++) {
+    for (let v = first; v <= last; v++) {
+      if (v < min) continue;
       const value = v.toString();
       const path = [...prefix, value];
       const start = unitStartTick(system, path);

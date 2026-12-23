@@ -315,11 +315,9 @@ export class TimePointTimelineComponent {
     this.hoverX.set(null);
   }
 
-  /** Arrow keys walk a cursor over the timeline and Enter picks its date. */
+  /** Arrow keys walk a cursor over the timeline; a click picks its date. */
   protected onKeydown(event: KeyboardEvent): void {
-    if (event.target !== event.currentTarget) return;
-    const width = this.width();
-    const x = this.hoverX() ?? this.marker()?.x ?? width / 2;
+    const x = this.cursorX();
     switch (event.key) {
       case 'ArrowLeft':
       case 'ArrowRight':
@@ -332,14 +330,14 @@ export class TimePointTimelineComponent {
       case '-':
         this.zoom(0.5, x);
         break;
-      case 'Enter':
-      case ' ':
-        this.pickAt(x);
-        break;
       default:
         return;
     }
     event.preventDefault();
+  }
+
+  private cursorX(): number {
+    return this.hoverX() ?? this.marker()?.x ?? this.width() / 2;
   }
 
   /** Move the cursor to the next snapped date, bringing it into view. */
@@ -367,7 +365,8 @@ export class TimePointTimelineComponent {
     const dragged = this.press?.moved ?? false;
     this.press = null;
     if (dragged) return;
-    this.pickAt(this.localX(event));
+    // Enter, Space and screen readers click without a position.
+    this.pickAt(event.detail === 0 ? this.cursorX() : this.localX(event));
   }
 
   private pickAt(x: number): void {

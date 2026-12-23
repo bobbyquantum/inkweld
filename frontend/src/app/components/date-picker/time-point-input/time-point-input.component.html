@@ -1,4 +1,4 @@
-<div class="row" role="group" [attr.aria-label]="label()">
+<fieldset class="row" [attr.aria-label]="label()">
   @for (box of boxes(); track box.index) {
     <mat-form-field appearance="outline" class="unit" subscriptSizing="dynamic">
       <mat-label>{{ box.label }}</mat-label>
@@ -35,7 +35,7 @@
       [testId]="testIdPrefix() + '-pick'"
       (picked)="onPicked($event.point)" />
   }
-</div>
+</fieldset>
 @if (rangeProblem(); as problem) {
   <div
     class="problem"

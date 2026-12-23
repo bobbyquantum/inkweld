@@ -62,6 +62,10 @@
 
 .grid {
   display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
   gap: 2px;
 }

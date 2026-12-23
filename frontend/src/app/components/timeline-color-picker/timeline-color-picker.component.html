@@ -1,6 +1,5 @@
-<div
+<fieldset
   class="swatches"
-  role="group"
   [attr.aria-label]="'timeline.color.label' | transloco">
   @if (inherited()) {
     <button
@@ -49,7 +48,7 @@
     data-testid="timeline-color-custom">
     <mat-icon aria-hidden="true">palette</mat-icon>
   </button>
-</div>
+</fieldset>
 @if (customOpen() && !disabled()) {
   <app-color-picker
     [value]="isCustom() ? value() : ''"

@@ -5,8 +5,11 @@
 }
 
 .card {
+  position: static;
   flex: 1;
   min-width: 0;
+  height: auto;
+  margin: 0;
   overflow: auto;
   padding: 8px 8px 8px 16px;
   border: 1px solid var(--sys-outline-variant);

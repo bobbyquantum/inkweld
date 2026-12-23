@@ -45,12 +45,10 @@
 
 <div class="unit-name" id="date-calendar-unit">{{ unitLabel() }}</div>
 
-<div
+<fieldset
   class="grid"
-  role="group"
   aria-labelledby="date-calendar-unit"
   [style.--columns]="columns()"
-  (keydown)="onKeydown($event)"
   data-testid="date-calendar-grid">
   @for (cell of cells(); track cell.value; let i = $index) {
     <button
@@ -69,6 +67,7 @@
       [attr.cdkFocusInitial]="i === activeIndex() ? '' : null"
       (click)="choose(cell.value)"
       (focus)="activeIndex.set(i)"
+      (keydown)="onKeydown($event)"
       [attr.data-testid]="'date-calendar-value-' + cell.value">
       {{ cell.label }}
       @if (cell.events > 0) {
@@ -76,4 +75,4 @@
       }
     </button>
   }
-</div>
+</fieldset>

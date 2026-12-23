@@ -313,6 +313,7 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
   // ─────────────────────────────────────────────────────────────────────────
 
   private readonly wrapRef = viewChild<ElementRef<HTMLElement>>('wrap');
+  private readonly keysRef = viewChild<ElementRef<HTMLElement>>('keys');
   private readonly headRef = viewChild<ElementRef<HTMLElement>>('head');
   private readonly lanesRef = viewChild<ElementRef<HTMLElement>>('lanes');
 
@@ -1008,10 +1009,7 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     else this.timelineService.removeEra(item.id);
     // After the details card has gone, which hands focus back to what opened
     // it: that may be the item just deleted.
-    afterNextRender(
-      () => this.wrapRef()?.nativeElement.focus({ preventScroll: true }),
-      { injector: this.injector }
-    );
+    afterNextRender(() => this.focusKeys(), { injector: this.injector });
   }
 
   protected onEdit(item: ItemRef): Promise<void> {
@@ -1409,6 +1407,12 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     const onItem = (event.target as Element).closest('button') !== null;
     if (!this.press.moved && !onItem) this.deselect();
     this.endPress();
+    if (!onItem) this.focusKeys();
+  }
+
+  /** Point the arrow and zoom keys at the timeline. */
+  private focusKeys(): void {
+    this.keysRef()?.nativeElement.focus({ preventScroll: true });
   }
 
   protected onPointerCancel(event: PointerEvent): void {

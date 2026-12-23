@@ -152,15 +152,20 @@
     <div
       class="canvas"
       #wrap
-      tabindex="0"
-      role="group"
-      [attr.aria-label]="'timeline.tab.canvasLabel' | transloco"
       [class.dragging]="drag()"
       (pointermove)="onPointerMove($event)"
       (pointerup)="onPointerUp($event)"
       (pointercancel)="onPointerCancel($event)"
       (pointerleave)="onPointerLeave()"
       data-testid="timeline-canvas">
+      <!-- The keyboard's way in. The mouse goes through it to the timeline. -->
+      <button
+        #keys
+        type="button"
+        class="keys"
+        [attr.aria-label]="'timeline.tab.canvasLabel' | transloco"
+        (click)="onFit()"
+        data-testid="timeline-keys"></button>
       <div class="head-row">
         <div class="gutter corner">
           <span>{{ topUnit() }}</span>

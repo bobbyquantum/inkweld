@@ -1,7 +1,7 @@
-<div
+<dialog
+  open
   class="panel"
   [class.wide]="activeTab() === 'timeline'"
-  role="dialog"
   [attr.aria-label]="label()"
   cdkTrapFocus
   cdkTrapFocusAutoCapture
@@ -92,4 +92,4 @@
       {{ 'datePicker.done' | transloco }}
     </button>
   </div>
-</div>
+</dialog>

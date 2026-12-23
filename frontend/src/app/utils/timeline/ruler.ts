@@ -174,19 +174,36 @@ function stepTicks(
   step: RulerStep
 ): bigint[] {
   const range = visibleDates(view, width, system);
+  return step.level === 0
+    ? topUnitTicks(range, system, BigInt(step.stride))
+    : smallerUnitTicks(range, system, step);
+}
+
+/** Marks on every `stride`th value of the calendar's biggest unit. */
+function topUnitTicks(
+  range: TickRange,
+  system: TimeSystem,
+  stride: bigint
+): bigint[] {
   const ticks: bigint[] = [];
-  if (step.level === 0) {
-    const stride = BigInt(step.stride);
-    let value = topValueAt(range.start, system);
-    value -= ((value % stride) + stride) % stride;
-    while (ticks.length < MAX_MARKS) {
-      const tick = unitStartTick(system, [value.toString()]);
-      if (tick >= range.end) break;
-      if (tick >= firstTick(system)) ticks.push(tick);
-      value += stride;
-    }
-    return ticks;
+  let value = topValueAt(range.start, system);
+  value -= ((value % stride) + stride) % stride;
+  while (ticks.length < MAX_MARKS) {
+    const tick = unitStartTick(system, [value.toString()]);
+    if (tick >= range.end) break;
+    if (tick >= firstTick(system)) ticks.push(tick);
+    value += stride;
   }
+  return ticks;
+}
+
+/** Marks on a smaller unit, which starts again inside each bigger one. */
+function smallerUnitTicks(
+  range: TickRange,
+  system: TimeSystem,
+  step: RulerStep
+): bigint[] {
+  const ticks: bigint[] = [];
   let parent = prefixAt(range.start, system, step.level - 1);
   let from = valueAt(range.start, system, step.level);
   while (ticks.length < MAX_MARKS) {

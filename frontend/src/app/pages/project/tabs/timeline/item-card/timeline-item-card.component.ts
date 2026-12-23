@@ -40,6 +40,7 @@ export interface TimelineItemDetails {
   ],
   templateUrl: './timeline-item-card.component.html',
   styleUrl: './timeline-item-card.component.scss',
+  host: { '(keydown.escape)': '$event.stopPropagation(); closed.emit()' },
 })
 export class TimelineItemCardComponent {
   readonly item = input.required<TimelineItemDetails>();

@@ -30,7 +30,7 @@
     "undo": "Undo",
     "redo": "Redo",
     "eventList": "List of events",
-    "canvasLabel": "Timeline. Use the arrow keys to move, plus and minus to zoom, and zero to show everything.",
+    "canvasLabel": "Timeline. Use the arrow keys to move, plus and minus to zoom, and zero or Enter to show everything.",
     "moreEvents": "Zoom in on {{count}} more events",
     "overviewHint": "Drag to move along the timeline",
     "defaultTrackName": "Track {{number}}"

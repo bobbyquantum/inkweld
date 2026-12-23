@@ -61,16 +61,22 @@ describe('TimePointTimelineComponent', () => {
       clientX: x,
       bubbles: true,
       cancelable: true,
+      detail: type === 'click' ? 1 : 0,
       ...init,
     });
     Object.assign(event, { pointerId: 1, pointerType: 'mouse' });
-    el('area')!.dispatchEvent(event);
+    el('surface')!.dispatchEvent(event);
     await fixture.whenStable();
   };
   const press = async (key: string) => {
-    el('area')!.dispatchEvent(
+    el('surface')!.dispatchEvent(
       new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
     );
+    await fixture.whenStable();
+  };
+  /** What Enter does on a button. */
+  const pick = async () => {
+    el('surface')!.click();
     await fixture.whenStable();
   };
   const left = (id: string) => Number.parseFloat(el(id)!.style.left);
@@ -214,14 +220,14 @@ describe('TimePointTimelineComponent', () => {
 
   it('works from the keyboard', async () => {
     await setup({ value: at('1950', '1', '1') });
-    await press('Enter');
+    await pick();
     const start = Number(picked[0][0]);
     await press('ArrowRight');
-    await press('Enter');
+    await pick();
     expect(Number(picked[1][0])).toBeGreaterThan(start);
     await press('ArrowLeft');
     await press('ArrowLeft');
-    await press(' ');
+    await pick();
     expect(Number(picked[2][0])).toBeLessThan(start);
     const at1950 = left('event-war') - left('event-birth');
     await press('-');
@@ -234,7 +240,7 @@ describe('TimePointTimelineComponent', () => {
   it('keeps the keyboard cursor in view', async () => {
     await setup({ value: at('1950', '1', '1') });
     for (let i = 0; i < 80; i++) await press('ArrowRight');
-    await press('Enter');
+    await pick();
     expect(Number(picked[0][0])).toBeGreaterThan(1960);
     expect(readout()).toContain(picked[0][0]);
   });

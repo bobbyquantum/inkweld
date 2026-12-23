@@ -25,9 +25,11 @@ describe('TimePointCalendarComponent', () => {
     await fixture.whenStable();
   };
   const press = async (key: string) => {
-    el('grid')!.dispatchEvent(
-      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
-    );
+    el('grid')!
+      .querySelector('[tabindex="0"]')!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      );
     await fixture.whenStable();
   };
   const cells = () =>
