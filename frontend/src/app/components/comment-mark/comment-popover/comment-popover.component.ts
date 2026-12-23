@@ -25,7 +25,6 @@ import type {
   LocalCommentMessage,
 } from '../../../services/project/comment.service';
 import {
-  commentPreview,
   CommentService,
   isCommentId,
 } from '../../../services/project/comment.service';
@@ -167,8 +166,8 @@ export class CommentPopoverComponent {
 
   threadAuthor = computed(() => {
     return (
-      this.openThread()?.authorName ??
-      this.attrs().authorName ??
+      this.openThread()?.authorName ||
+      this.attrs().authorName ||
       this.transloco.translate('editor.comments.unknownAuthor')
     );
   });
@@ -261,9 +260,10 @@ export class CommentPopoverComponent {
   );
 
   /**
-   * Bring the mark's cached resolved flag, message count and preview in line
-   * with the thread just loaded, so a mark another client or an agent left
-   * stale is corrected when it is opened.
+   * Bring the mark's cached resolved flag and message count in line with the
+   * thread just loaded, so a mark another client or an agent left stale is
+   * corrected when it is opened. Also clears an author name or preview an
+   * older version stored in the mark.
    */
   private refreshStaleMark(
     commentId: string,
@@ -276,11 +276,8 @@ export class CommentPopoverComponent {
     if (thread.messages.length !== a.messageCount) {
       updates.messageCount = thread.messages.length;
     }
-    // Two replies stored at once can leave the older one's preview cached.
-    const last = thread.messages.at(-1);
-    if (last && commentPreview(last.text) !== a.preview) {
-      updates.preview = commentPreview(last.text);
-    }
+    if (a.authorName) updates.authorName = '';
+    if (a.preview) updates.preview = '';
     if (Object.keys(updates).length > 0) {
       this.updated.emit({ commentId, updates });
     }
@@ -355,7 +352,6 @@ export class CommentPopoverComponent {
         commentId: threadId,
         updates: {
           messageCount: thread?.messages.length ?? a.messageCount + 1,
-          preview: commentPreview(text),
         },
       });
     } catch {
@@ -396,13 +392,9 @@ export class CommentPopoverComponent {
       const thread =
         this.commentId() === threadId ? await this.fetchThread(threadId) : null;
       const survivors = thread?.messages ?? remaining;
-      const last = survivors.at(-1);
       this.updated.emit({
         commentId: threadId,
-        updates: {
-          messageCount: survivors.length,
-          ...(last ? { preview: commentPreview(last.text) } : {}),
-        },
+        updates: { messageCount: survivors.length },
       });
     } catch {
       // Error logged by service (e.g. not the message's author)

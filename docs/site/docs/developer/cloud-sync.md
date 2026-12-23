@@ -193,13 +193,14 @@ re-merge on conflict.
 
 `CloudProjectMirrorService` handles one project. For each Yjs file it keeps a
 local record (`CloudSyncStateService`, prefixed IndexedDB) of the remote
-version tag last seen and the local state vector last pushed.
+version tag last seen and digests of the local state last pushed: the state
+vector, and a Yjs snapshot, which also covers deletions.
 
 1. If the remote version tag moved, download and `Y.applyUpdate` into the
    local doc (the live doc when an editor has it open, otherwise a headless
    IndexedDB load).
-2. If the local state vector differs from what the remote now holds, upload
-   the full state.
+2. If the local snapshot differs from what the remote now holds, upload the
+   full state. The state vector alone would miss an edit that only deletes.
 3. Media is content-addressed by id, so it is a set difference each way.
 4. Snapshots (version history) are immutable and keyed by UUID, so they are a
    set difference each way too. Deleting a snapshot is not propagated yet.

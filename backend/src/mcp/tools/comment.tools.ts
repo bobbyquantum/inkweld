@@ -4,8 +4,7 @@
  * `list_comments` reads every comment thread on a document in full, and
  * `reply_to_comment` / `resolve_comment` change a thread the way the app's
  * comment popover does. The thread itself lives in the database; the comment
- * mark in the document only caches a preview, the message count and the
- * resolved flag, so each write also refreshes that cache (see
+ * mark in the document only caches the message count and the resolved flag, so each write also refreshes that cache (see
  * `comment-marks.ts`). Agents should never change comment state by editing
  * the mark attributes in document content.
  */
@@ -24,12 +23,7 @@ import { registerTool } from '../mcp.handler';
 import type { ActiveProjectContext, McpContext, McpToolResult } from '../mcp.types';
 import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { IDEMPOTENT_WRITE_TOOL, READ_ONLY_TOOL, WRITE_TOOL } from '../tool-annotations';
-import {
-  commentPreview,
-  findCommentAnchors,
-  updateCommentMarks,
-  type CommentAnchor,
-} from './comment-marks';
+import { findCommentAnchors, updateCommentMarks, type CommentAnchor } from './comment-marks';
 import { parseProjectParam } from './search.tools';
 import { getElements as runtimeGetElements } from './yjs-runtime';
 
@@ -136,7 +130,7 @@ registerTool({
     annotations: READ_ONLY_TOOL,
     description: `List the comment threads on a document element, with the full text of every message and the text each comment is attached to.
 
-Comment marks in get_document_content output only carry a cached preview of the latest message; use this tool to read the comments themselves. Use reply_to_comment and resolve_comment to answer or close a thread.`,
+Comment marks in get_document_content output don't carry the messages; use this tool to read the comments themselves. Use reply_to_comment and resolve_comment to answer or close a thread.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -331,19 +325,15 @@ registerTool({
 
     // The reply is stored; refreshing the mark cache is best-effort, so a
     // failure here must not report the reply as failed (a retry would post
-    // it twice). The cache is taken from the stored thread, so concurrent
-    // replies leave the latest message as the preview.
+    // it twice). The count is taken from the stored thread, so concurrent
+    // replies are included.
     let messageCount: number | null = null;
     let markUpdated = false;
     try {
       const thread = await commentService.getThread(db, target.threadId);
-      const latest = thread?.messages.at(-1);
-      if (thread && latest) {
+      if (thread) {
         messageCount = thread.messages.length;
-        markUpdated = await refreshMark(ctx, target, {
-          messageCount,
-          preview: commentPreview(latest.text),
-        });
+        markUpdated = await refreshMark(ctx, target, { messageCount });
       }
     } catch (err) {
       mcpCommentLog.warn('Could not read the thread after a reply', { error: String(err) });

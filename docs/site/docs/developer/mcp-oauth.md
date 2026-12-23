@@ -136,7 +136,7 @@ Only the blocks in the edited range are deleted and inserted, in one Yjs transac
 
 #### Comments
 
-A comment thread is stored in two places: its messages and resolved state in the `comment_threads` and `comment_messages` tables, and a `comment` mark on the text it is attached to. The mark only caches what the editor needs to draw it offline (a 100-character preview of the latest message, the message count and the resolved flag), so the comment marks in `get_document_content` output are not enough to read a thread. Overlapping comment marks are stored by y-prosemirror as `comment--<hash>`, so they appear under that name.
+A comment thread is stored in two places: its messages and resolved state in the `comment_threads` and `comment_messages` tables, and a `comment` mark on the text it is attached to. The mark only caches what the editor needs to draw it offline (the message count and the resolved flag), so the comment marks in `get_document_content` output are not enough to read a thread. Overlapping comment marks are stored by y-prosemirror as `comment--<hash>`, so they appear under that name.
 
 - `list_comments` (`read:elements`) returns each thread on a document with all its messages, its resolved state and the text the mark covers (`anchoredText`). Comments made offline that only exist in the mark come back with `localOnly: true` and the messages cached on the mark.
 - `reply_to_comment` and `resolve_comment` (`write:elements`) change the thread in the database the way the comment popover does, then refresh the cached attributes on the mark (`markUpdated` says whether the document had one). Resolving keeps the highlight, shown as resolved, as in the app.

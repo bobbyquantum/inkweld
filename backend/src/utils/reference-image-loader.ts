@@ -5,6 +5,7 @@
  * This avoids the need to send large base64 images from the client.
  */
 
+import { isProjectMediaName } from './storage-segment';
 import type { ReferenceImage, WorldbuildingContext } from '../types/image-generation';
 import type { StorageService } from '../services/storage.service';
 import { yjsService } from '../services/yjs.service';
@@ -78,6 +79,10 @@ async function loadElementImage(
     }
 
     const filename = imageUrl.substring('media://'.length);
+    if (!isProjectMediaName(filename)) {
+      refImgLog.warn(`Element ${elementId} image is not a media file name`);
+      return null;
+    }
 
     // Check if file exists
     const exists = await storage.projectFileExists(username, slug, filename);

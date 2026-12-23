@@ -15,11 +15,14 @@ function toError(reason: DOMException | null): Error {
  * `localDigest` is the encoded Yjs state vector (or content hash for JSON)
  * of what we last pushed or merged, so "has anything changed locally since"
  * is a cheap string comparison with no remote round trip.
+ * `snapshotDigest` (Yjs documents only) also covers what was deleted, which a
+ * state vector leaves out. Records written by older versions have none.
  */
 export interface CloudFileRecord {
   path: string;
   remoteVersion: string;
   localDigest: string;
+  snapshotDigest?: string;
   syncedAt: string;
 }
 

@@ -10,6 +10,7 @@ import {
   sanitizeUploadFilename,
 } from '../utils/upload';
 import { getStorageService } from '../services/storage.service';
+import { isProjectMediaName } from '../utils/storage-segment';
 import { contentDisposition } from '../utils/content-disposition';
 import { projectService } from '../services/project.service';
 import { collaborationService } from '../services/collaboration.service';
@@ -132,6 +133,8 @@ mediaRoutes.openapi(listMediaRoute, async (c): Promise<any> => {
 
   // Filter to only include media files (images, audio, video, and published exports)
   const mediaFiles = files.filter((file) => {
+    // R2 lists nested keys too, such as `published/<id>`
+    if (!isProjectMediaName(file.filename)) return false;
     if (!file.mimeType) {
       // Include common media extensions without mime type
       return /\.(jpg|jpeg|png|gif|webp|svg|mp3|mp4|wav|ogg|pdf|epub|html|md)$/i.test(file.filename);
@@ -359,6 +362,12 @@ mediaRoutes.openapi(getMediaRoute, async (c) => {
   const access = await collaborationService.checkAccess(db, project.id, userId);
   if (!access.canRead && !c.get('publicProjectRead')) {
     throw new ForbiddenError('Access denied');
+  }
+
+  // The router decodes `%2F`, so the name can hold a path. Only media is served
+  // here: published files have their own permissions, and documents are private.
+  if (!isProjectMediaName(filename)) {
+    throw new NotFoundError('File not found');
   }
 
   // Read file. A missing file reads back as null on every backend, so there

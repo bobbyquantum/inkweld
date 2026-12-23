@@ -257,7 +257,30 @@ describe('CommentService', () => {
       const marks = service.getCommentMarks(result.view);
       expect(marks).toHaveLength(1);
       expect(marks[0].localOnly).toBe(false);
-      expect(marks[0].authorName).toBe('Alice');
+      // Public readers receive marks even when comments are hidden from them
+      expect(marks[0].authorName).toBe('');
+      expect(marks[0].preview).toBe('');
+    });
+
+    it('clears an author and preview left by an older version when a mark is updated', () => {
+      const schema = createSchema();
+      const result = createView(schema);
+      container = result.container;
+      const mark = schema.marks['comment'].create({
+        commentId: 'old',
+        authorName: 'Alice',
+        preview: 'Private note',
+        localOnly: false,
+      });
+      result.view.dispatch(result.view.state.tr.addMark(0, 5, mark));
+
+      service.updateCommentMarkCache(result.view, 'old', { resolved: true });
+
+      expect(service.getCommentMarks(result.view)[0]).toMatchObject({
+        resolved: true,
+        authorName: '',
+        preview: '',
+      });
     });
 
     it('should return null when activeDocumentId is not set', async () => {

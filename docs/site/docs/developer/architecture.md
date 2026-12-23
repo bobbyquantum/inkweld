@@ -104,9 +104,16 @@ default. While one is off, `requireProjectReadAuth` answers public reads of
 the comments toolbar, panel, highlights and popover or the Activity tab
 (`ProjectStateService.showComments` / `showActivity`). A shared activity feed
 leaves out comment events unless comments are shown too, because they carry a
-preview of the comment. Comment marks inside the documents still hold their
-author's name and a preview, so hiding comments hides them from the page, not
-from the document data a reader downloads.
+preview of the comment.
+
+A reader downloads the whole document, comment marks included, so a mark holds
+no author name or message text: only the thread's id, message count, resolved
+flag and creation time. Older versions stored the author and a preview in the
+mark. The server removes those from a document when a public reader opens it
+while **Show comments** is off (`clearCommentMarkText`). The exception is a
+comment made in local-only mode, which exists only in its mark: if that project
+is later moved to a server and shared publicly, its readers can still find that
+comment in the document data.
 
 `PublicProjectContextService` selects a transient server context without
 changing the visitor's saved local, cloud or server profile. It never restores

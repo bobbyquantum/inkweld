@@ -359,6 +359,53 @@ describe('CloudProjectMirrorService', () => {
     expect(store.log.filter(l => l.startsWith('put'))).toEqual([]);
   });
 
+  describe('edits that only delete text', () => {
+    const path = documentPath(username, slug, 'e1');
+    const remoteText = () => {
+      const doc = new Y.Doc();
+      Y.applyUpdate(doc, store.files.get(path)!.content);
+      return doc.getText('t').toJSON();
+    };
+    let local: Y.Doc;
+
+    beforeEach(async () => {
+      seedElements([{ id: 'e1', type: ElementType.Item }]);
+      local = docs.doc(documentDocId(username, slug, 'e1'));
+      local.getText('t').insert(0, 'keep, remove');
+      await service.syncProject(store, username, slug);
+    });
+
+    it('are pushed, once', async () => {
+      local.getText('t').delete(4, 8);
+
+      expect((await service.syncProject(store, username, slug)).pushed).toBe(1);
+      expect(remoteText()).toBe('keep');
+      expect((await service.syncProject(store, username, slug)).pushed).toBe(0);
+    });
+
+    it('are pushed after an update from a version that did not record them', async () => {
+      local.getText('t').delete(4, 8);
+      const { snapshotDigest: _, ...older } = records.get(path)!;
+      records.set(path, older);
+
+      await service.syncProject(store, username, slug);
+
+      expect(remoteText()).toBe('keep');
+    });
+
+    it('are pulled from another device without being pushed back', async () => {
+      const other = new Y.Doc();
+      Y.applyUpdate(other, Y.encodeStateAsUpdate(local));
+      other.getText('t').delete(4, 8);
+      store.seed(path, Y.encodeStateAsUpdate(other));
+
+      const summary = await service.syncProject(store, username, slug);
+
+      expect(local.getText('t').toJSON()).toBe('keep');
+      expect(summary).toMatchObject({ pulled: 1, pushed: 0 });
+    });
+  });
+
   it('does not create a local database for a document that exists nowhere', async () => {
     seedElements([{ id: 'ghost', type: ElementType.Item }]);
 

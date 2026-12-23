@@ -35,6 +35,17 @@ const COMMENT_EVENT_TYPES: readonly ActivityEventType[] = [
   'comment_reply_added',
 ];
 
+/**
+ * Events left out of a public project's feed: which files were published (a
+ * private one is only the owner's to see) and who was invited or removed.
+ */
+const PRIVATE_EVENT_TYPES: readonly ActivityEventType[] = [
+  'file_published',
+  'collaborator_invited',
+  'collaborator_role_changed',
+  'collaborator_removed',
+];
+
 activityRoutes.use('*', requireProjectReadAuth);
 
 function parseLimit(raw: string | undefined): number {
@@ -86,7 +97,9 @@ activityRoutes.get('/projects/:username/:slug', async (c) => {
   const before = parseBefore(c.req.query('before'));
   // A comment event carries a preview of the comment, so a public link's
   // readers see them only when the project shares its comments too
-  const hiddenTypes = publicRead && !project.publicComments ? COMMENT_EVENT_TYPES : [];
+  const hiddenTypes = publicRead
+    ? [...PRIVATE_EVENT_TYPES, ...(project.publicComments ? [] : COMMENT_EVENT_TYPES)]
+    : [];
   const events = await activityService.listForProject(db, project.id, limit, before, hiddenTypes);
 
   const userMap = await resolveUsernames(db, events);
