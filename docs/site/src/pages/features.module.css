@@ -80,6 +80,12 @@
     border-color 0.2s ease;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+}
+
 .card:hover {
   transform: translateY(-3px);
   border-color: var(--ifm-color-primary-lighter);

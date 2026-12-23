@@ -434,6 +434,10 @@
 
     mat-icon.spinning {
       animation: spin 1s linear infinite;
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: reduced-motion-pulse 2s ease-in-out infinite;
+      }
     }
   }
 

@@ -161,6 +161,10 @@ mat-dialog-content.dialog-body {
     background-color 0.12s ease,
     box-shadow 0.12s ease;
 
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+
   &:hover {
     transform: translateY(-1px);
     border-color: var(--sys-outline);

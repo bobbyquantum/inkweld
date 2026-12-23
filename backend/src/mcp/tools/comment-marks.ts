@@ -61,36 +61,45 @@ export interface CommentAnchor {
   attrs: CommentMarkAttrs;
 }
 
+/** The stretches of text a comment covers, and its mark's attributes. */
+interface CommentParts {
+  runs: string[];
+  attrs: CommentMarkAttrs;
+}
+
+/** The comments on one delta op, as [commentId, mark attrs] pairs; none on an embed. */
+function commentsOn(op: DeltaOp): [string, CommentMarkAttrs][] {
+  if (typeof op.insert !== 'string') return [];
+  return commentMarksOf(op).flatMap(([, attrs]): [string, CommentMarkAttrs][] =>
+    typeof attrs.commentId === 'string' && attrs.commentId ? [[attrs.commentId, attrs]] : []
+  );
+}
+
+/** Add each stretch of text a comment covers in one text node to `parts`. */
+function collectCommentRuns(text: Y.XmlText, parts: Map<string, CommentParts>): void {
+  // The stretch each comment covers up to the current op.
+  let open = new Map<string, string>();
+  const close = (id: string, run: string) => parts.get(id)?.runs.push(run);
+
+  for (const op of text.toDelta() as DeltaOp[]) {
+    const next = new Map<string, string>();
+    for (const [id, attrs] of commentsOn(op)) {
+      if (!parts.has(id)) parts.set(id, { runs: [], attrs });
+      next.set(id, (next.get(id) ?? open.get(id) ?? '') + String(op.insert));
+    }
+    for (const [id, run] of open) if (!next.has(id)) close(id, run);
+    open = next;
+  }
+  for (const [id, run] of open) close(id, run);
+}
+
 /**
  * Find every comment mark in `fragment`, keyed by commentId, with the text
  * each one covers.
  */
 export function findCommentAnchors(fragment: Y.XmlFragment): Map<string, CommentAnchor> {
-  const parts = new Map<string, { runs: string[]; attrs: CommentMarkAttrs }>();
-  const flush = (open: Map<string, string>, id: string) => {
-    const run = open.get(id);
-    if (run !== undefined) parts.get(id)?.runs.push(run);
-    open.delete(id);
-  };
-
-  for (const text of collectTexts(fragment)) {
-    // The stretch of text each comment covers so far in this text node.
-    const open = new Map<string, string>();
-    for (const op of text.toDelta() as DeltaOp[]) {
-      const here = new Set<string>();
-      if (typeof op.insert === 'string') {
-        for (const [, attrs] of commentMarksOf(op)) {
-          if (typeof attrs.commentId !== 'string' || !attrs.commentId) continue;
-          const id = attrs.commentId;
-          here.add(id);
-          if (!parts.has(id)) parts.set(id, { runs: [], attrs });
-          open.set(id, (open.get(id) ?? '') + op.insert);
-        }
-      }
-      for (const id of [...open.keys()]) if (!here.has(id)) flush(open, id);
-    }
-    for (const id of [...open.keys()]) flush(open, id);
-  }
+  const parts = new Map<string, CommentParts>();
+  for (const text of collectTexts(fragment)) collectCommentRuns(text, parts);
 
   const anchors = new Map<string, CommentAnchor>();
   for (const [id, { runs, attrs }] of parts) {

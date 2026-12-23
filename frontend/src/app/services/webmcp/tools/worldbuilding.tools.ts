@@ -162,6 +162,37 @@ export function worldbuildingTools(
     };
   };
 
+  /**
+   * Check the values given for an element's fields and sort them by where they
+   * are saved: field data, relationships, or the element's own description.
+   */
+  const fieldChanges = (
+    element: { id: string; name: string },
+    elementSchema: ElementTypeSchema | null,
+    fields: Record<string, unknown>
+  ) => {
+    const known = fieldsByKey(elementSchema);
+    const data: Record<string, unknown> = {};
+    const links = new Map<FieldSchema, string[]>();
+    let description: string | undefined;
+    for (const [key, value] of Object.entries(fields)) {
+      const field = known.get(key);
+      if (field && isRelationshipField(field)) {
+        links.set(field, relationshipIds(element.id, field, value));
+      } else if (field) {
+        checkValue(field, value);
+        data[key] = value;
+      } else if (key === IDENTITY_DESCRIPTION && typeof value === 'string') {
+        description = value;
+      } else {
+        throw new ToolError(
+          `"${element.name}" has no field "${key}". Fields: ${[...known.keys()].join(', ') || '(none)'}.`
+        );
+      }
+    }
+    return { data, links, description };
+  };
+
   return [
     {
       name: 'list_schemas',
@@ -244,33 +275,15 @@ export function worldbuildingTools(
         const element = ctx.worldbuilding(args.string('elementId'));
         const { username, slug } = ctx.project();
         const fields = args.record('fields') ?? {};
-        let description = args.optionalString('description');
         const elementSchema = await worldbuilding.getSchemaForElement(
           element.id,
           username,
           slug
         );
-        const known = fieldsByKey(elementSchema);
-        const data: Record<string, unknown> = {};
-        const links = new Map<FieldSchema, string[]>();
-        for (const [key, value] of Object.entries(fields)) {
-          const field = known.get(key);
-          if (!field) {
-            if (key === IDENTITY_DESCRIPTION && typeof value === 'string') {
-              description = value;
-              continue;
-            }
-            throw new ToolError(
-              `"${element.name}" has no field "${key}". Fields: ${[...known.keys()].join(', ') || '(none)'}.`
-            );
-          }
-          if (isRelationshipField(field)) {
-            links.set(field, relationshipIds(element.id, field, value));
-            continue;
-          }
-          checkValue(field, value);
-          data[key] = value;
-        }
+        const changes = fieldChanges(element, elementSchema, fields);
+        const { data, links } = changes;
+        const description =
+          changes.description ?? args.optionalString('description');
         if (
           Object.keys(data).length === 0 &&
           links.size === 0 &&

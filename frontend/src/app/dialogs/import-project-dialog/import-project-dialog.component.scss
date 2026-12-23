@@ -3,7 +3,9 @@
   border-radius: 8px;
   padding: 48px 24px;
   text-align: center;
-  transition: all 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
   cursor: pointer;
   min-height: 200px;
   display: flex;

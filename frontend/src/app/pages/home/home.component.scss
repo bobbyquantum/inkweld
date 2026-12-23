@@ -426,6 +426,10 @@
     transform 0.2s ease,
     box-shadow 0.2s ease;
 
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+
   // The lift lives here (the interactive element) only — the inner mat-card
   // must not add its own transform, otherwise the two stack.
   &:hover {
@@ -672,6 +676,10 @@
   background: var(--s);
   border: 1px solid var(--b);
   border-radius: 8px;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 
   mat-card-content {
     padding: 16px !important;

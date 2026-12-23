@@ -134,10 +134,18 @@
   border-radius: 12px;
   background: rgba(0, 0, 0, 0.02);
   cursor: pointer;
-  transition: all 0.3s ease;
+  transition:
+    border-color 0.3s ease,
+    background-color 0.3s ease,
+    box-shadow 0.3s ease,
+    transform 0.3s ease;
   min-height: 280px;
   justify-content: space-between;
   color: inherit; // Inherit color for proper theming
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 
   .dark-theme & {
     background: rgba(255, 255, 255, 0.05);
@@ -279,7 +287,9 @@
   text-align: left;
   color: inherit;
   font: inherit;
-  transition: all 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
 
   .dark-theme & {
     background: rgba(255, 255, 255, 0.05);

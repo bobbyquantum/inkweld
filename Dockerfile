@@ -74,7 +74,7 @@ RUN if [ "$FRONTEND_PREBUILT" = "false" ]; then \
   && node scripts/copy-changelog.mjs \
   && bun run build \
   && if [ ! -d /app/frontend/dist ]; then \
-  echo "ERROR: frontend build did not produce /app/frontend/dist"; \
+  echo "ERROR: frontend build did not produce /app/frontend/dist" >&2; \
   ls -la /app/frontend || true; \
   exit 1; \
   fi \
