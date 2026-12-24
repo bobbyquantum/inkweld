@@ -483,8 +483,8 @@ export interface IElementSyncProvider {
   getCanvasContents(canvasId: string): CanvasContents | null;
 
   /**
-   * Observable of one canvas's contents, emitting when another peer changes
-   * it. Local edits are not echoed back unless marked `external`: otherwise
+   * Observable of one canvas's contents: the current ones, if it has any, and
+   * then again whenever another peer changes it. Local edits are not echoed back unless marked `external`: otherwise
    * the caller already has that state.
    */
   canvasContents$(canvasId: string): Observable<CanvasContents>;

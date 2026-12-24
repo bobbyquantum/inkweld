@@ -44,7 +44,13 @@ import { uniqueElementTags, uniqueTagDefinitions } from '@utils/unique-tags';
 import type * as decoding from 'lib0/decoding';
 import type * as encoding from 'lib0/encoding';
 import { nanoid } from 'nanoid';
-import { BehaviorSubject, type Observable, Subject } from 'rxjs';
+import {
+  BehaviorSubject,
+  defer,
+  type Observable,
+  startWith,
+  Subject,
+} from 'rxjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { type WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
@@ -254,11 +260,12 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   // Flag to skip observer emission during local updates (prevents feedback loop)
   private isUpdatingProjectMeta = false;
 
-  /** One stream per canvas being edited, created on first subscription. */
-  private readonly canvasSubjects = new Map<
-    string,
-    BehaviorSubject<CanvasContents>
-  >();
+  /**
+   * One stream per canvas being edited, created on first subscription. It
+   * keeps no value: the person's own edits never pass through it, so its last
+   * one can be older than the canvas.
+   */
+  private readonly canvasSubjects = new Map<string, Subject<CanvasContents>>();
 
   /** Canvases whose JSON snapshot is waiting on a pause in the drawing. */
   private readonly pendingCanvasSnapshots = new Set<string>();
@@ -1126,7 +1133,11 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   }
 
   canvasContents$(canvasId: string): Observable<CanvasContents> {
-    return this.canvasSubject(canvasId).asObservable();
+    return defer(() => {
+      const changes = this.canvasSubject(canvasId);
+      const current = this.getCanvasContents(canvasId);
+      return current ? changes.pipe(startWith(current)) : changes;
+    });
   }
 
   applyCanvasEdit(
@@ -1174,13 +1185,11 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   }
 
   /** Get (creating if needed) the subject backing one canvas's stream. */
-  private canvasSubject(canvasId: string): BehaviorSubject<CanvasContents> {
+  private canvasSubject(canvasId: string): Subject<CanvasContents> {
     const existing = this.canvasSubjects.get(canvasId);
     if (existing) return existing;
 
-    const subject = new BehaviorSubject<CanvasContents>(
-      this.getCanvasContents(canvasId) ?? emptyCanvasContents()
-    );
+    const subject = new Subject<CanvasContents>();
     this.canvasSubjects.set(canvasId, subject);
     return subject;
   }
