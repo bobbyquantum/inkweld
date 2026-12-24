@@ -198,6 +198,16 @@
             @if (result.path) {
               <span class="result-path">{{ result.path }}</span>
             }
+            @if (result.tabs) {
+              <span
+                class="result-tabs"
+                data-testid="project-search-result-tabs">
+                {{
+                  'dialogs.projectSearch.inTabs'
+                    | transloco: { tabs: result.tabs.join(', ') }
+                }}
+              </span>
+            }
             @if (result.matchCount > 0) {
               <span
                 class="match-count"

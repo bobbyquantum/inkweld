@@ -20,7 +20,7 @@ import { MatMenuModule } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { type AddRelationshipDialogData } from '@dialogs/add-relationship-dialog/add-relationship-dialog.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import {
@@ -93,6 +93,7 @@ export class MetaPanelComponent {
   private readonly elementRefService = inject(ElementRefService);
   private readonly worldbuildingService = inject(WorldbuildingService);
   private readonly dialogGateway = inject(DialogGatewayService);
+  private readonly transloco = inject(TranslocoService);
 
   /** The effective element ID (elementId or documentId) */
   private readonly effectiveElementId = computed(() => {
@@ -184,7 +185,7 @@ export class MetaPanelComponent {
           type: typeDef,
           relationships: rels,
           isIncoming: false,
-          displayLabel: typeDef.name,
+          displayLabel: this.outgoingLabel(typeDef),
         });
       }
     }
@@ -226,6 +227,17 @@ export class MetaPanelComponent {
 
     return groups;
   });
+
+  /**
+   * The heading of a group of outgoing relationships. A mention in the
+   * element's text is stored as "referenced in", which names it from the side
+   * of the element that is mentioned.
+   */
+  private outgoingLabel(type: RelationshipTypeDefinition): string {
+    return type.id === 'referenced-in'
+      ? this.transloco.translate('relationships.metaPanel.mentions')
+      : type.name;
+  }
 
   /** Whether there are any relationships */
   hasRelationships = computed(() => this.groupedRelationships().length > 0);

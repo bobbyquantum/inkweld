@@ -90,6 +90,8 @@ export interface SchemaMergeSummary {
   localOnlyTabs: string[];
   /** As "Tab · Field" */
   localOnlyFields: string[];
+  /** Prose and canvas tabs that hold something else in the shared schema. */
+  retypedTabs: string[];
 }
 
 /**
@@ -105,6 +107,7 @@ export function summariseLocalAdditions(
   );
   const localOnlyTabs: string[] = [];
   const localOnlyFields: string[] = [];
+  const retypedTabs: string[] = [];
 
   for (const localTab of local.tabs) {
     const sharedTab = sharedTabsByKey.get(localTab.key);
@@ -112,10 +115,14 @@ export function summariseLocalAdditions(
       localOnlyTabs.push(localTab.label);
       continue;
     }
+    const type = worldbuildingTabType(localTab);
+    if (type !== 'fields' && type !== worldbuildingTabType(sharedTab)) {
+      retypedTabs.push(localTab.label);
+    }
     for (const field of localOnlyFieldsOf(localTab, sharedTab, shared)) {
       localOnlyFields.push(`${localTab.label} · ${field.label}`);
     }
   }
 
-  return { localOnlyTabs, localOnlyFields };
+  return { localOnlyTabs, localOnlyFields, retypedTabs };
 }

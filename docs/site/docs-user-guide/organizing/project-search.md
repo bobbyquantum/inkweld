@@ -60,7 +60,7 @@ Each result shows up to three text snippets from the document, with the matching
 
 ## Opening a Result
 
-Click any result to immediately open that document and jump to the first match. The document opens in a new tab (or switches to it if already open).
+Click any result to open it. A document jumps to the first match. A worldbuilding element opens on its first page; when the match is in one of its prose tabs, the result names the tab to look in. The result opens in a new tab (or switches to it if already open).
 
 ## Keyboard Navigation
 

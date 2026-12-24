@@ -160,6 +160,25 @@ describe('summariseLocalAdditions', () => {
     expect(summary.localOnlyFields).toEqual(['Basic · Eye colour']);
   });
 
+  it('names the prose and canvas tabs that hold something else now', () => {
+    const local = schema([
+      { key: 'lore', label: 'Lore', type: 'prose', fields: [] },
+      { key: 'map', label: 'Map', type: 'canvas', fields: [] },
+      { key: 'notes', label: 'Notes', type: 'prose', fields: [] },
+      { key: 'basic', label: 'Basic', fields: [text('age')] },
+    ]);
+    const shared = schema([
+      { key: 'lore', label: 'Lore', fields: [] },
+      { key: 'map', label: 'Map', type: 'prose', fields: [] },
+      { key: 'notes', label: 'Notes', type: 'prose', fields: [] },
+      { key: 'basic', label: 'Basic', type: 'prose', fields: [text('age')] },
+    ]);
+    expect(summariseLocalAdditions(local, shared).retypedTabs).toEqual([
+      'Lore',
+      'Map',
+    ]);
+  });
+
   it('is empty when the element copy has no additions', () => {
     const shared = schema([
       { key: 'basic', label: 'Basic', fields: [text('age')] },
@@ -167,5 +186,6 @@ describe('summariseLocalAdditions', () => {
     const summary = summariseLocalAdditions(shared, shared);
     expect(summary.localOnlyTabs).toEqual([]);
     expect(summary.localOnlyFields).toEqual([]);
+    expect(summary.retypedTabs).toEqual([]);
   });
 });

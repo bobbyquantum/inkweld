@@ -1821,6 +1821,26 @@ describe('WorldbuildingEditorComponent', () => {
       expect(args.message).not.toContain('are kept');
     });
 
+    it('says what an update hides when a tab holds something else now', async () => {
+      const [first, ...others] = mockCharacterSchema.tabs;
+      component.schemaState.set({
+        schema: {
+          ...mockCharacterSchema,
+          tabs: [{ ...first, type: 'prose', fields: [] }, ...others],
+        },
+        baseHash: 'old',
+        sharedSchema: mockCharacterSchema,
+        isCustom: true,
+        sharedUpdated: true,
+      });
+      await component.syncSchemaFromShared();
+
+      const args = dialogGatewayMock.openConfirmationDialog.mock.calls[0][0];
+      expect(args.message).toContain(
+        `will no longer be shown: ${first.label}.`
+      );
+    });
+
     it('does not sync when the confirmation is declined', async () => {
       dialogGatewayMock.openConfirmationDialog.mockResolvedValueOnce(false);
       component.schemaState.set({

@@ -40,6 +40,14 @@ export interface ProjectSearchResult {
   snippets: SearchSnippet[];
   /** Breadcrumb path through folders (e.g. "Part One › Chapter Two") */
   path: string;
+  /** Names of the prose tabs that matched, when the element has such tabs */
+  tabs?: string[];
+}
+
+/** A text of an element that is searched, with the name of its prose tab. */
+interface SearchedText {
+  text: string;
+  tab?: string;
 }
 
 /** Progress update emitted while a search is running */
@@ -376,24 +384,27 @@ export class ProjectSearchService {
     normalizedQuery: string
   ): Promise<ProjectSearchResult | null> {
     const documentId = `${project.username}:${project.slug}:${element.id}`;
-    const texts = [
-      await this.readDocument(documentId),
+    const texts: SearchedText[] = [
+      { text: await this.readDocument(documentId) },
       ...(isWorldbuildingType(element.type)
         ? await this.readProseTabs(project, element)
         : []),
     ];
-    const matches = texts.map(text =>
-      this.collectSearchMatches(text, normalizedQuery)
-    );
+    const matches = texts.map(({ text, tab }) => ({
+      ...this.collectSearchMatches(text, normalizedQuery),
+      tab,
+    }));
     const matchCount = matches.reduce((sum, m) => sum + m.matchCount, 0);
     if (matchCount === 0) return null;
 
+    const tabs = matches.flatMap(m => (m.tab && m.matchCount ? [m.tab] : []));
     return {
       element,
       documentId,
       matchCount,
       snippets: matches.flatMap(m => m.snippets).slice(0, MAX_SNIPPETS),
       path: this.buildPath(element, elementMap),
+      ...(tabs.length > 0 && { tabs }),
     };
   }
 
@@ -411,7 +422,7 @@ export class ProjectSearchService {
   private async readProseTabs(
     project: Project,
     element: Element
-  ): Promise<string[]> {
+  ): Promise<SearchedText[]> {
     try {
       return (
         (await this.withElementDoc(project, element, doc => {
@@ -423,7 +434,10 @@ export class ProjectSearchService {
             [];
           return tabs
             .filter(tab => worldbuildingTabType(tab) === 'prose')
-            .map(tab => flattenToPlainText(proseTabContent(doc, tab.key)));
+            .map(tab => ({
+              text: flattenToPlainText(proseTabContent(doc, tab.key)),
+              tab: tab.label,
+            }));
         })) ?? []
       );
     } catch {

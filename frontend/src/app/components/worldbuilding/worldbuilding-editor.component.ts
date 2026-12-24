@@ -1214,11 +1214,19 @@ export class WorldbuildingEditorComponent implements OnDestroy {
         ? 'worldbuilding.schemaSource.syncConfirmWithLocal'
         : 'worldbuilding.schemaSource.syncConfirmWithRemoved';
     }
+    const message = [
+      this.transloco.translate(messageKey, { items: localOnly.join(', ') }),
+    ];
+    if (summary.retypedTabs.length > 0) {
+      message.push(
+        this.transloco.translate('worldbuilding.schemaSource.syncRetypedTabs', {
+          items: summary.retypedTabs.join(', '),
+        })
+      );
+    }
     const confirmed = await this.dialogGateway.openConfirmationDialog({
       title: this.transloco.translate('worldbuilding.schemaSource.syncTitle'),
-      message: this.transloco.translate(messageKey, {
-        items: localOnly.join(', '),
-      }),
+      message: message.join(' '),
       confirmText: this.transloco.translate(
         'worldbuilding.schemaSource.syncAction'
       ),

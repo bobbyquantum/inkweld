@@ -435,6 +435,7 @@ describe('ProjectSearchService', () => {
         // Not the text left behind by a removed tab.
         expect(result.matchCount).toBe(3);
         expect(result.snippets[0].before).toBe('A ');
+        expect(result.tabs).toEqual(['History', 'Notes']);
         expect(mockYDocAccess.acquireWorldbuilding).toHaveBeenCalledWith(
           'testuser',
           'test-project',
@@ -455,6 +456,12 @@ describe('ProjectSearchService', () => {
           'character'
         );
         expect(result.matchCount).toBe(3);
+      });
+
+      it('names only the tabs that have the text', async () => {
+        const [result] = (await collectProgress('born')).at(-1)!.results;
+
+        expect(result.tabs).toEqual(['History']);
       });
 
       it('does not create a copy of a document this device lacks', async () => {
