@@ -191,6 +191,28 @@ test.describe('Prose and canvas tabs', () => {
       await expect(prose(page)).toHaveText(SECOND_TEXT);
       await expect(prose(page)).toBeInViewport();
 
+      // The end of a text that is longer than the screen can be scrolled to.
+      await prose(page).click();
+      await page.keyboard.press('ControlOrMeta+End');
+      for (let line = 1; line <= 40; line++) {
+        await page.keyboard.press('Enter');
+        await page.keyboard.insertText(`Line ${line}`);
+      }
+      await prose(page).blur();
+      await prose(page).hover({ position: { x: 20, y: 20 } });
+      await page.mouse.wheel(0, 5000);
+      const lastLine = prose(page).getByText('Line 40', { exact: true });
+      await expect
+        .poll(() =>
+          lastLine.evaluate(el => {
+            const { left, top, bottom } = el.getBoundingClientRect();
+            const shown = (y: number) =>
+              el.contains(document.elementFromPoint(left + 5, y));
+            return shown(top + 2) && shown(bottom - 2);
+          })
+        )
+        .toBe(true);
+
       await canvasPanel.locator('mat-expansion-panel-header').click();
       await expect(page.getByTestId('canvas-tab-editor')).toBeVisible();
       await expect(prose(page)).toHaveCount(0);

@@ -2,7 +2,6 @@ import { inject, Injectable } from '@angular/core';
 import { type ArchiveWorldbuildingData } from '@models/project-archive';
 import { LoggerService } from '@services/core/logger.service';
 import { StorageContextService } from '@services/core/storage-context.service';
-import { writeProseTabs } from '@utils/prose-tabs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
@@ -103,6 +102,12 @@ export class DocumentImportService {
       // Map name must match worldbuilding.service.ts ('worldbuilding', not 'data')
       const dataMap = ydoc.getMap<unknown>('worldbuilding');
 
+      // Loaded only when there is prose, to keep the parser out of the start-up
+      // bundle.
+      const { prose } = wb;
+      const writeProse =
+        prose && (await import('@utils/prose-tabs')).writeProseTabs;
+
       // Copy all data fields to the Yjs map. Grouped fields (e.g. a
       // Character's Appearance group) are stored as nested Y.Maps, the way
       // the editor writes them. Archives carry them as nested objects
@@ -145,7 +150,7 @@ export class DocumentImportService {
           }
         }
 
-        if (wb.prose) writeProseTabs(ydoc, wb.prose);
+        if (prose) writeProse?.(ydoc, prose);
       });
 
       // Wait for IndexedDB persistence to sync the changes

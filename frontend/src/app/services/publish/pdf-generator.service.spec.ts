@@ -1286,7 +1286,7 @@ describe('PdfGeneratorService', () => {
         'map-1'
       );
       expect(markup).toContain(
-        'image("/images/img-1.png", width: 80%, alt: "Map of Saltmere")'
+        'image("/images/img-1.png", width: 80%, fit: "contain", alt: "Map of Saltmere")'
       );
       expect(markup).toContain('#block(breakable: false');
     });

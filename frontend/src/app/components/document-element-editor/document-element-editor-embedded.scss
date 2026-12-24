@@ -1,5 +1,5 @@
 // Inside another page (`embedded`), the editor fills whatever holds it instead
 // of the window. In a file of its own because the main one is at its size budget.
 :host(.embedded) .editor-section {
-  height: auto;
+  height: auto !important;
 }
