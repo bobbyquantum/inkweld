@@ -288,6 +288,38 @@ test.describe('Worldbuilding Snapshots', () => {
       );
     });
   });
+
+  test('editing one field after a restore keeps the rest of its section', async ({
+    localPageWithProject: page,
+  }) => {
+    await openProject(page);
+    await createElement(page, 'character-v1', 'Restored Character');
+    await page.getByTestId('nav-appearance').click();
+
+    const height = page.getByRole('textbox', { name: 'Height' });
+    const weight = page.getByRole('textbox', { name: 'Weight' });
+    await height.fill('Six feet tall');
+    await weight.fill('Eighty kilos');
+    await waitForWorldbuildingPersisted(page, 'Eighty kilos');
+
+    await openSnapshotsDialog(page);
+    await createSnapshot(page, 'Original Character');
+    const snapshotItem = page.locator('[data-testid^="snapshot-"]').first();
+    await snapshotItem.locator('[data-testid^="snapshot-menu-"]').click();
+    await page.locator('[data-testid^="restore-snapshot-"]').click();
+    await page.getByTestId('confirm-restore-btn').click();
+    await expect(page.getByTestId('close-snapshots-dialog')).not.toBeVisible();
+    await expect(height).toHaveValue('Six feet tall');
+
+    await weight.fill('Ninety kilos');
+    await waitForWorldbuildingPersisted(page, 'Ninety kilos');
+
+    // Reopen the character, so the fields show what was stored.
+    await page.reload();
+    await page.getByTestId('nav-appearance').click();
+    await expect(weight).toHaveValue('Ninety kilos');
+    await expect(height).toHaveValue('Six feet tall');
+  });
 });
 
 test.describe('Auto-Snapshots', () => {
