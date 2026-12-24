@@ -1680,6 +1680,14 @@ async function replaceProse(
   return before;
 }
 
+/**
+ * The canonical XML of an assistant's text. In Markdown, `inkweld://` links
+ * become `<elementRef>` nodes again.
+ */
+function proseInputToXml(content: string, format: 'prosemirror_xml' | 'markdown'): string {
+  return format === 'markdown' ? markdownInputToXml(content) : content;
+}
+
 registerTool({
   tool: {
     name: 'update_document_content',
@@ -1780,9 +1788,7 @@ The content replaces the entire document. To change one part of a long document,
       const problem = await checkWritableProse(ctx, username, slug, element, tabKey);
       if (problem) return toErrorResult(`Error: ${problem}`);
 
-      // Convert markdown to canonical XML if needed (inkweld:// links become
-      // <element_ref> nodes again).
-      const xmlContent = format === 'markdown' ? markdownInputToXml(content) : content;
+      const xmlContent = proseInputToXml(content, format);
       const unreadable = describeUnreadableXml(xmlContent);
       if (unreadable) return toErrorResult(`Error: ${unreadable}`);
 
