@@ -366,6 +366,9 @@ describe('RelationshipChartTabComponent', () => {
   });
 
   it('should return empty types when curated mode has no elements', () => {
+    const config = createDefaultChartConfig('test-chart');
+    config.filters.mode = 'curated';
+    mockChartService.activeConfig.set(config);
     fixture.detectChanges();
     const types = component['allRelationshipTypes']();
     expect(types).toHaveLength(0);
@@ -569,12 +572,12 @@ describe('RelationshipChartTabComponent', () => {
 
   it('should compute mode from active config', () => {
     fixture.detectChanges();
-    expect(component['mode']()).toBe('curated');
+    expect(component['mode']()).toBe('all');
 
     const config = createDefaultChartConfig('test-chart');
-    config.filters.mode = 'all';
+    config.filters.mode = 'curated';
     mockChartService.activeConfig.set(config);
-    expect(component['mode']()).toBe('all');
+    expect(component['mode']()).toBe('curated');
   });
 
   // ─────────────────────────────────────────────────────────────────────────

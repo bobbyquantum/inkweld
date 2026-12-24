@@ -34,7 +34,7 @@ Shows **every element** and document in your project. Untick **Show isolated ele
 
 ### Curated Mode
 
-Lets you hand-pick which elements appear on the chart. New charts start in this mode, and show every element until you pick the first one. Use this to build focused visualizations like:
+Lets you hand-pick which elements appear on the chart. The chart stays empty until you pick the first one. Use this to build focused visualizations like:
 
 - **Family trees** — select only characters related by familial bonds
 - **Faction maps** — select faction members and their allegiances

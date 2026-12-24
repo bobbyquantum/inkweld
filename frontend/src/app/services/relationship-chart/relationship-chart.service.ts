@@ -156,6 +156,14 @@ export class RelationshipChartService {
             ...this.sanitizeFilters(parsed.filters, defaults.filters),
           }
         : defaults.filters;
+      // Charts used to start as 'curated' and show everything until the first
+      // pick, so one without any picks still does
+      if (
+        filters.mode === 'curated' &&
+        filters.includedElementIds.length === 0
+      ) {
+        filters.mode = 'all';
+      }
       const config: ChartConfig = {
         ...defaults,
         ...parsed,

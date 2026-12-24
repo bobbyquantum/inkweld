@@ -483,7 +483,7 @@ describe('RelationshipChartService', () => {
       const config = service.loadConfig('chart-1');
       expect(config.elementId).toBe('chart-1');
       expect(config.layout).toBe('force');
-      expect(config.filters.mode).toBe('curated');
+      expect(config.filters.mode).toBe('all');
       expect(config.filters.includedElementIds).toEqual([]);
       expect(config.filters.showOrphans).toBe(true);
       expect(config.filters.relationshipTypeIds).toEqual([]);
@@ -693,6 +693,18 @@ describe('RelationshipChartService', () => {
       );
     });
 
+    it('should show everything in a stored chart without any picks', () => {
+      const stored = { filters: { mode: 'curated', includedElementIds: [] } };
+      mockElements.set([
+        makeElement({
+          id: 'chart-1',
+          metadata: { chartConfig: JSON.stringify(stored) },
+        }),
+      ]);
+
+      expect(service.loadConfig('chart-1').filters.mode).toBe('all');
+    });
+
     it('should persist and restore curated elements across load cycles', () => {
       mockElements.set([
         makeElement({ id: 'chart-1', type: ElementType.RelationshipChart }),
@@ -756,7 +768,7 @@ describe('RelationshipChartService', () => {
       mockElements.set([]);
       const config = service.loadConfig('chart-1');
 
-      expect(config.filters.mode).toBe('curated');
+      expect(config.filters.mode).toBe('all');
       expect(config.filters.includedElementIds).toEqual([]);
       expect(config.layout).toBe('force');
     });
@@ -772,7 +784,7 @@ describe('RelationshipChartService', () => {
 
       const config = service.loadConfig('chart-1');
       expect(config.layout).toBe('force');
-      expect(config.filters.mode).toBe('curated');
+      expect(config.filters.mode).toBe('all');
       expect(mockLogger.warn).toHaveBeenCalledWith(
         'RelationshipChart',
         'Failed to parse chart config from metadata'
@@ -795,7 +807,7 @@ describe('RelationshipChartService', () => {
       const config = service.loadConfig('chart-1');
       expect(config.layout).toBe('circular');
       // Should use default filters since none were saved
-      expect(config.filters.mode).toBe('curated');
+      expect(config.filters.mode).toBe('all');
       expect(config.filters.includedElementIds).toEqual([]);
       expect(config.filters.showOrphans).toBe(true);
     });
