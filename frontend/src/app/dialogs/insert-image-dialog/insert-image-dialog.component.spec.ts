@@ -125,8 +125,8 @@ describe('InsertImageDialogComponent', () => {
       );
     });
 
-    it('returns an uncropped library image itself rather than a copy', () => {
-      component.libraryMediaId.set('upload-1');
+    const applyUncropped = (libraryMediaId: string) => {
+      component.libraryMediaId.set(libraryMediaId);
       component.pendingFileName.set('map.jpg');
       component.imageBase64.set(`data:image/jpeg;base64,${btoa('jpeg')}`);
       component.onImageLoaded({
@@ -138,16 +138,26 @@ describe('InsertImageDialogComponent', () => {
         blob: new Blob(['png'], { type: 'image/png' }),
         imagePosition: { x1: 0, y1: 0, x2: 80, y2: 60 },
       } as unknown as ImageCroppedEvent);
-
       component.applyCroppedImage();
+      return dialogRefMock.close.mock.calls[0][0];
+    };
 
-      const result = dialogRefMock.close.mock.calls[0][0];
+    it('returns an uncropped library image itself rather than a copy', () => {
+      const result = applyUncropped('upload-1');
+
       expect(result).toMatchObject({
         mediaId: 'upload-1',
         filename: 'map.jpg',
         reused: true,
       });
       expect(result.imageBlob.type).toBe('image/jpeg');
+    });
+
+    it('copies a cover, whose file goes when the cover is removed', () => {
+      const result = applyUncropped('cover-1798146768432');
+
+      expect(result.mediaId).not.toContain('cover');
+      expect(result.reused).toBeUndefined();
     });
 
     it('should not close dialog when croppedBlob is null', () => {
