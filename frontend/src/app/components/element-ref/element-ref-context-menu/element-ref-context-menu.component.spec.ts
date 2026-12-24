@@ -468,6 +468,33 @@ describe('ElementRefContextMenuComponent', () => {
     });
   });
 
+  describe('Focus', () => {
+    let text: HTMLTextAreaElement;
+
+    beforeEach(() => {
+      text = document.createElement('textarea');
+      document.body.append(text);
+      text.focus();
+      component.contextData = mockContextData;
+      fixture.detectChanges();
+      expect(document.activeElement).not.toBe(text);
+    });
+
+    afterEach(() => text.remove());
+
+    it('goes back to the text when the menu is dismissed', () => {
+      component.onEscape();
+
+      expect(document.activeElement).toBe(text);
+    });
+
+    it('is left to the element that opens', () => {
+      component.navigateToElement();
+
+      expect(document.activeElement).not.toBe(text);
+    });
+  });
+
   describe('Escape Key Handler', () => {
     it('should close menu on Escape key when open', () => {
       component.contextData = mockContextData;

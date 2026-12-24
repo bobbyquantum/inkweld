@@ -66,8 +66,11 @@ export interface FindPluginMeta {
 /** Plugin key for accessing find state from editor state */
 export const findPluginKey = new PluginKey<FindPluginState>('find');
 
-/** Stands in for an inline leaf node (image, break, reference) in the text. */
-const LEAF_PLACEHOLDER = '\uFFFC';
+/**
+ * Stands in for an inline leaf node (image, break, reference) in the text.
+ * Half a surrogate pair, which no query can hold, so it is never matched.
+ */
+const LEAF_PLACEHOLDER = '\uDFFF';
 
 /** Lower-case `text` without changing its length, so offsets still line up. */
 function foldCase(text: string): string {

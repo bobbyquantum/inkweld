@@ -287,6 +287,7 @@ describe('AutoSnapshotService', () => {
           id: `snap-${i}`,
           documentId: 'doc1',
           name: `${AUTO_SNAPSHOT_NAME_PREFIX} Chapter 1 — Jan ${i + 1}, 2025`,
+          description: 'Automatic snapshot created on tab close',
           createdAt: new Date(2025, 0, i + 1).toISOString(),
         })
       );
@@ -330,10 +331,17 @@ describe('AutoSnapshotService', () => {
           description: 'Named like an auto-save, but mine',
           createdAt: new Date(2020, 0, 2).toISOString(),
         },
+        {
+          id: 'manual-3',
+          documentId: 'doc1',
+          name: `${AUTO_SNAPSHOT_NAME_PREFIX} milestone`,
+          createdAt: new Date(2020, 0, 3).toISOString(),
+        },
         ...Array.from({ length: 11 }, (_, i) => ({
           id: `auto-${i}`,
           documentId: 'doc1',
           name: `${AUTO_SNAPSHOT_NAME_PREFIX} Chapter 1 — Jan ${i + 1}, 2025`,
+          description: 'Automatic snapshot created on tab close',
           createdAt: new Date(2025, 0, i + 1).toISOString(),
         })),
       ];

@@ -21,6 +21,7 @@ import {
   getElementRefState,
   insertElementRef,
   isElementRefActive,
+  removeElementRefTrigger,
   updateElementRefText,
 } from './element-ref-plugin';
 import {
@@ -1043,6 +1044,50 @@ describe('Plugin Props Handlers', () => {
 
       expect(view.dispatch).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ['a letter with a combining accent', 'cafe\u0301'],
+      ['a vowel sign', '\u0915\u0935\u093f'],
+      ['a letter outside the basic plane', '\u{10400}'],
+    ])('leaves an @ after %s alone', (_, word) => {
+      const { state, plugin } = createStateWithPlugin(word);
+      const view = { state, dispatch: vi.fn() } as unknown as EditorView;
+      const end = word.length + 1;
+
+      plugin.props.handleTextInput!.call(
+        plugin,
+        view,
+        end,
+        end,
+        '@',
+        () => view.state.tr
+      );
+
+      expect(view.dispatch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [true, 'Hello '],
+      [false, 'Hello @'],
+    ])(
+      'takes the typed @ away only in an editable document (%s)',
+      (editable, text) => {
+        const { state } = createStateWithPlugin('Hello @', true, 7);
+        const view = {
+          state,
+          editable,
+          dispatch: (tr: Transaction) => {
+            view.state = view.state.apply(tr);
+          },
+          focus: vi.fn(),
+        };
+
+        removeElementRefTrigger(view as unknown as EditorView);
+
+        expect(view.state.doc.textContent).toBe(text);
+        expect(elementRefPluginKey.getState(view.state)!.active).toBe(false);
+      }
+    );
 
     it('should not re-trigger when @ is typed while already active', () => {
       const { state, plugin } = createStateWithPlugin('Hello @', true, 7);

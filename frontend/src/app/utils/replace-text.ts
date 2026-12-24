@@ -40,7 +40,11 @@ function marksFor(
   let marks: readonly Mark[] = doc.nodeAt(from)?.marks ?? [];
   doc.nodesBetween(from, to, node => {
     for (const mark of node.marks) {
-      if (KEPT_MARKS.has(mark.type.name) && !mark.type.isInSet(marks)) {
+      // Text can carry several comments, but only one link: the first stays
+      if (
+        KEPT_MARKS.has(mark.type.name) &&
+        !marks.some(m => m.eq(mark) || m.type.excludes(mark.type))
+      ) {
         marks = mark.addToSet(marks);
       }
     }

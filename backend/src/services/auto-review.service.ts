@@ -747,53 +747,62 @@ function buildAutoReviewNullMap(attrs: Record<string, unknown> | undefined): Rec
   return nullMap;
 }
 
+/** A stretch of text that a suggestion's mark covers. */
+interface MarkedRun {
+  offset: number;
+  text: string;
+  attributes: DeltaOp['attributes'];
+  mark: Record<string, unknown>;
+}
+
+/**
+ * Everything the auto_review mark with the given id covers, in order. Text
+ * whose formatting changes halfway (part of it bold) comes in several runs.
+ */
+function markedRuns(text: YModule.XmlText, suggestionId: string): MarkedRun[] {
+  const runs: MarkedRun[] = [];
+  let offset = 0;
+  for (const op of text.toDelta() as DeltaOp[]) {
+    const mark = getAutoReviewMarkAttrs(op);
+    if (mark?.id === suggestionId) {
+      runs.push({ offset, text: asString(op.insert), attributes: op.attributes, mark });
+    }
+    offset += op.insert?.length ?? 0;
+  }
+  return runs;
+}
+
 /**
  * Replace the text covered by a auto_review mark with the given id and
- * remove the mark. Returns `true` if the mark was found and replaced,
- * `null` otherwise (so callers can short-circuit the shared walk helper).
+ * remove the mark. The replacement looks like the start of what it replaces.
+ * Returns `true` if the mark was found and replaced, `null` otherwise (so
+ * callers can short-circuit the shared walk helper).
  */
 function replaceInText(
   text: YModule.XmlText,
   suggestionId: string,
   replacement: string
 ): true | null {
-  const delta = text.toDelta() as DeltaOp[];
-  let offset = 0;
-
-  for (const op of delta) {
-    const len = op.insert?.length ?? 0;
-    const markInfo = getAutoReviewMarkKeyAndAttrs(op);
-    if (markInfo?.attrs.id === suggestionId) {
-      const nullMap = buildAutoReviewNullMap(op.attributes);
-      text.delete(offset, len);
-      if (replacement) {
-        text.insert(offset, replacement, { ...op.attributes, ...nullMap });
-      } else {
-        text.format(offset, 0, nullMap);
-      }
-      return true;
-    }
-    offset += len;
+  const runs = markedRuns(text, suggestionId);
+  if (runs.length === 0) return null;
+  // From the last on, so that the offsets before it still hold
+  for (const run of runs.toReversed()) {
+    text.delete(run.offset, run.text.length);
   }
-  return null;
+  if (replacement) {
+    const { offset, attributes } = runs[0];
+    text.insert(offset, replacement, { ...attributes, ...buildAutoReviewNullMap(attributes) });
+  }
+  return true;
 }
 
 /** Remove a auto_review mark with the given id from a single XmlText. */
 function removeFromText(text: YModule.XmlText, suggestionId: string): true | null {
-  const delta = text.toDelta() as DeltaOp[];
-  let offset = 0;
-
-  for (const op of delta) {
-    const len = op.insert?.length ?? 0;
-    const markInfo = getAutoReviewMarkKeyAndAttrs(op);
-    if (markInfo?.attrs.id === suggestionId) {
-      const nullMap = buildAutoReviewNullMap(op.attributes);
-      text.format(offset, len, nullMap);
-      return true;
-    }
-    offset += len;
+  const runs = markedRuns(text, suggestionId);
+  for (const run of runs) {
+    text.format(run.offset, run.text.length, buildAutoReviewNullMap(run.attributes));
   }
-  return null;
+  return runs.length > 0 ? true : null;
 }
 
 /** Read mark attrs + covered text for a suggestion by ID (no mutation). */
@@ -801,19 +810,15 @@ function readMarkInfoFromText(
   text: YModule.XmlText,
   suggestionId: string
 ): { message: string; suggestion: string; category: string; originalText: string } | null {
-  const delta = text.toDelta() as DeltaOp[];
-  for (const op of delta) {
-    const lintMark = getAutoReviewMarkAttrs(op);
-    if (lintMark?.id === suggestionId) {
-      return {
-        message: asString(lintMark.message),
-        suggestion: asString(lintMark.suggestion),
-        category: asString(lintMark.category),
-        originalText: asString(op.insert),
-      };
-    }
-  }
-  return null;
+  const runs = markedRuns(text, suggestionId);
+  if (runs.length === 0) return null;
+  const { mark } = runs[0];
+  return {
+    message: asString(mark.message),
+    suggestion: asString(mark.suggestion),
+    category: asString(mark.category),
+    originalText: runs.map((run) => run.text).join(''),
+  };
 }
 
 /** Coerce an unknown mark attribute to a string without risking the

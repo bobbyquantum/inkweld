@@ -366,12 +366,12 @@ export class AutoSnapshotService implements OnDestroy {
         await this.localSnapshots.getSnapshotsForExport(projectKey);
 
       // Filter to auto-snapshots only
-      // The server's copy goes too, so one that somebody described is kept
+      // The server's copy goes too, so the name alone, which anyone can type,
+      // is not enough: only this service writes the description as well
       const autoSnapshots = allSnapshots.filter(
         s =>
           AutoSnapshotService.isAutoSnapshot(s) &&
-          (!s.description ||
-            s.description.startsWith(AUTO_SNAPSHOT_DESCRIPTION_PREFIX))
+          s.description?.startsWith(AUTO_SNAPSHOT_DESCRIPTION_PREFIX)
       );
 
       // Group by documentId

@@ -34,7 +34,10 @@ export interface ElementRefPopupPosition {
 }
 
 /** Letters and digits before an `@` make it part of a word (an address). */
-const WORD_CHAR = /[\p{L}\p{N}_]/u;
+const WORD_END = /[\p{L}\p{N}_]\p{M}*$/u;
+
+/** Enough of the text for a last letter with its accents. */
+const WORD_END_LENGTH = 12;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Plugin State
@@ -227,10 +230,12 @@ export function createElementRefPlugin(
           // Don't trigger inside a word, such as an email address
           const $from = view.state.doc.resolve(from);
           const before = $from.parent.textBetween(
-            Math.max(0, $from.parentOffset - 1),
-            $from.parentOffset
+            Math.max(0, $from.parentOffset - WORD_END_LENGTH),
+            $from.parentOffset,
+            undefined,
+            ' '
           );
-          if (WORD_CHAR.test(before)) {
+          if (WORD_END.test(before)) {
             return false;
           }
 
@@ -698,7 +703,11 @@ export function removeElementRefTrigger(view: EditorView): void {
   const tr = view.state.tr.setMeta(elementRefPluginKey, {
     type: 'deactivate',
   });
-  if (pos !== null && view.state.doc.textBetween(pos, pos + 1) === '@') {
+  if (
+    view.editable &&
+    pos !== null &&
+    view.state.doc.textBetween(pos, pos + 1) === '@'
+  ) {
     tr.delete(pos, pos + 1);
   }
   view.dispatch(tr);

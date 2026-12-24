@@ -255,6 +255,11 @@ describe('FindPlugin', () => {
       expect(getFindState(editorView)!.matches).toHaveLength(1);
     });
 
+    it('never takes one for a character in the text', () => {
+      dispatchSearch(editorView, '\uFFFC');
+      expect(getFindState(editorView)!.matches).toEqual([]);
+    });
+
     it('leaves them out of Replace All', () => {
       expect(dispatchReplaceAll(editorView, 'Oxford')).toBe(1);
       expect(dispatchReplaceAll(editorView, 'Oxford')).toBe(0);

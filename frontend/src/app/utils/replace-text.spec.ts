@@ -57,6 +57,29 @@ describe('replaceText', () => {
     expect(replaced(runs, 'Oxford')).toEqual([['Oxford', [name]]]);
   });
 
+  it('keeps every comment the text carries, and its first link', () => {
+    const other = (name: string, attrs: object) =>
+      schema.marks[name].create({ ...attrs });
+    expect(
+      replaced(
+        [
+          schema.text('ab', [comment]),
+          schema.text('cd', [other('comment', { commentId: 'c2' })]),
+        ],
+        'WXYZ'
+      )
+    ).toEqual([['WXYZ', ['comment', 'comment']]]);
+    expect(
+      replaced(
+        [
+          schema.text('ab', [link]),
+          schema.text('cd', [other('link', { href: 'https://other.com' })]),
+        ],
+        'WXYZ'
+      )
+    ).toEqual([['WXYZ', ['link']]]);
+  });
+
   it('takes text out', () => {
     expect(replaced([schema.text('salty')], 'salt')).toEqual([['salt', []]]);
     expect(replaced([schema.text('salt')], '')).toEqual([]);
