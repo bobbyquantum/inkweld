@@ -175,6 +175,8 @@ export abstract class BaseImageDialogComponent {
     const size = this.loadedImageSize;
     const pos = this.lastImagePosition;
     if (!mediaId || !size || !pos) return null;
+    // A cover's file goes when the cover does, so what uses it needs its own
+    if (mediaId.startsWith('cover')) return null;
     const tolerance = 1;
     const whole =
       pos.x1 <= tolerance &&
