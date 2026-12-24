@@ -202,6 +202,21 @@ test.describe('Element Reference (@mentions)', () => {
     const refsAfterInsert = await page.getByTestId('element-ref').count();
     expect(refsAfterInsert).toBeGreaterThanOrEqual(2);
 
+    await test.step('picking a result replaces the @ and nothing after it', async () => {
+      await page.keyboard.type(' met Q');
+      await page.keyboard.press('ArrowLeft');
+      await insertFirstElementRef(page);
+      const line = page
+        .locator('.ProseMirror')
+        .first()
+        .locator('p, h1, h2, h3, li')
+        .filter({ hasText: ' met ' })
+        .filter({ has: page.getByTestId('element-ref') })
+        .first();
+      await expect(line).toHaveText(/ met .+Q/);
+      await expect(line).not.toContainText('@');
+    });
+
     await test.step('right-click shows context menu with navigate/edit/delete', async () => {
       await triggerContextMenu(page, firstRef);
       await expect(contextMenu).toBeVisible();

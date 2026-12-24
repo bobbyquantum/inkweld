@@ -984,6 +984,50 @@ describe('Plugin Props Handlers', () => {
       );
     });
 
+    it.each([
+      ['at the end of the text', 'Hello ', 'Hello '],
+      ['before more text', 'Hello world', 'Hello world'],
+    ])('replaces the typed @ and search %s', (_, before, after) => {
+      const { state, plugin } = createStateWithPlugin(before);
+      const view = {
+        state,
+        dispatch: (tr: Transaction) => {
+          view.state = view.state.apply(tr);
+        },
+        coordsAtPos: () => ({ left: 0, right: 0, top: 0, bottom: 0 }),
+        focus: vi.fn(),
+      };
+      const editorView = view as unknown as EditorView;
+      const type = (text: string) => {
+        const { from, to } = view.state.selection;
+        plugin.props.handleTextInput!.call(
+          plugin,
+          editorView,
+          from,
+          to,
+          text,
+          () => view.state.tr
+        );
+        view.dispatch(view.state.tr.insertText(text, from, to));
+      };
+      view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, 7)));
+
+      type('@');
+      expect(elementRefPluginKey.getState(view.state)!.triggerPos).toBe(7);
+      type('a');
+      expect(callbacks.onQueryChange).toHaveBeenLastCalledWith('a');
+      insertElementRef(editorView, {
+        elementId: 'ada',
+        elementType: ElementType.Worldbuilding,
+        displayText: 'Ada',
+        originalName: 'Ada',
+      } as ElementRefNodeAttrs);
+
+      const paragraph = view.state.doc.firstChild!;
+      expect(paragraph.textContent).toBe(after);
+      expect(view.state.doc.nodeAt(7)?.type.name).toBe(ELEMENT_REF_NODE_NAME);
+    });
+
     it('leaves the @ of an email address alone', () => {
       const { state, plugin } = createStateWithPlugin('mail me');
       const view = { state, dispatch: vi.fn() } as unknown as EditorView;

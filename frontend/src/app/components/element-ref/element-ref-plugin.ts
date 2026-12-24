@@ -536,6 +536,9 @@ function trackTrigger(
 ): number | null {
   const { triggerPos } = state;
   if (triggerPos === null || !tr.docChanged) return triggerPos;
+  // The popup opens just before the `@` goes in, with the cursor still where it
+  // will be. Mapping that place through the insertion would end up behind it.
+  if (oldState.selection.from <= triggerPos) return triggerPos;
   const { deletedAfter, pos } = tr.mapping.mapResult(triggerPos);
   if (!deletedAfter) return pos;
 
