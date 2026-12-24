@@ -705,6 +705,19 @@ describe('RelationshipChartService', () => {
       expect(service.loadConfig('chart-1').filters.mode).toBe('all');
     });
 
+    it('should keep a chart empty that was switched to curated without picks', () => {
+      mockElements.set([makeElement({ id: 'chart-1' })]);
+      service.loadConfig('chart-1');
+      service.setMode('curated');
+      const [, metadata] = mockProjectState.updateElementMetadata.mock
+        .lastCall as [string, Record<string, string>];
+
+      service.clearActiveConfig();
+      mockElements.set([makeElement({ id: 'chart-1', metadata })]);
+
+      expect(service.loadConfig('chart-1').filters.mode).toBe('curated');
+    });
+
     it('should persist and restore curated elements across load cycles', () => {
       mockElements.set([
         makeElement({ id: 'chart-1', type: ElementType.RelationshipChart }),

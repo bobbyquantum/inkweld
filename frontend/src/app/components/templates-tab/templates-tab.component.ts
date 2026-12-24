@@ -266,9 +266,12 @@ export class TemplatesTabComponent {
 
   /** What else deleting a template touches, for the confirmation. */
   private deleteConsequences(schemaId: string, links: number): string[] {
-    const elements = this.projectState
-      .elements()
-      .filter(element => element.schemaId === schemaId).length;
+    // Those in the Trash too: restored, they need the template as well
+    const users = [
+      ...this.projectState.elements(),
+      ...this.projectState.trash().flatMap(entry => entry.elements),
+    ].filter(element => element.schemaId === schemaId);
+    const elements = new Set(users.map(element => element.id)).size;
     const details: string[] = [];
     if (elements > 0) {
       details.push(

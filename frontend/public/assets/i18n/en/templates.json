@@ -29,7 +29,7 @@
     "cloneFailed": "Failed to clone template",
     "deleteTitle": "Delete Template",
     "deleteMessage": "Are you sure you want to delete the template \"{{name}}\"?",
-    "deleteElements": "Elements that use it: {{count}}. They keep their fields and values, but first open any you haven't opened since updating from an old version: opening one saves the copy of the template it needs.",
+    "deleteElements": "Elements that use it, including any in the Trash: {{count}}. They keep their fields and values, but first open any you haven't opened since updating from an old version: opening one saves the copy of the template it needs.",
     "deleteLinks": "Links between elements that will be removed: {{count}}",
     "deleted": "✓ Template \"{{name}}\" deleted",
     "deleteFailed": "Failed to delete template",

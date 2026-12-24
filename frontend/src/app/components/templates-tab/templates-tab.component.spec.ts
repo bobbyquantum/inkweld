@@ -21,6 +21,7 @@ describe('TemplatesTabComponent', () => {
   let mockProjectState: {
     project: ReturnType<typeof signal<Project | null>>;
     elements: ReturnType<typeof signal<any[]>>;
+    trash: ReturnType<typeof signal<any[]>>;
     canWrite: ReturnType<typeof signal<boolean>>;
     openSchemaEditor: ReturnType<typeof vi.fn>;
     closeSchemaEditor: ReturnType<typeof vi.fn>;
@@ -65,6 +66,7 @@ describe('TemplatesTabComponent', () => {
     mockProjectState = {
       project: signal<Project | null>(null),
       elements: signal([]),
+      trash: signal([]),
       canWrite: signal(true),
       openSchemaEditor: vi.fn(),
       closeSchemaEditor: vi.fn(),
@@ -369,6 +371,28 @@ describe('TemplatesTabComponent', () => {
         expect.stringContaining('1'),
         expect.stringContaining('4'),
       ]);
+    });
+
+    it('counts elements in the Trash too, each once', async () => {
+      mockProjectState.project.set(mockProject);
+      mockProjectState.elements.set([{ id: 'a', schemaId: 'custom-1' }]);
+      mockProjectState.trash.set([
+        {
+          elements: [
+            { id: 'a', schemaId: 'custom-1' },
+            { id: 'b', schemaId: 'custom-1' },
+            { id: 'c', schemaId: 'other' },
+          ],
+        },
+      ]);
+      mockRelationshipFieldService.countLinksForSchema.mockReturnValue(0);
+      mockDialogGateway.openConfirmationDialog.mockResolvedValue(false);
+
+      await component.deleteTemplate(mockCustomTemplate);
+
+      const [{ details }] = mockDialogGateway.openConfirmationDialog.mock
+        .lastCall as [{ details: string[] }];
+      expect(details).toEqual([expect.stringContaining(': 2.')]);
     });
 
     it('asks again when links were added while the question was open', async () => {
