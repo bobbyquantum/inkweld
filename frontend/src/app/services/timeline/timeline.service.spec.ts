@@ -750,7 +750,7 @@ describe('TimelineService', () => {
       };
       expect(await count(RELATIVE_YEARS_SYSTEM.id)).toBe(0);
       expect(await count(GREGORIAN_SYSTEM.id)).toBe(1);
-      expect(await count('not-installed')).toBe(1);
+      expect(await count('not-installed')).toBe(0);
     });
 
     it('keeps an event whose field moved to another calendar', async () => {

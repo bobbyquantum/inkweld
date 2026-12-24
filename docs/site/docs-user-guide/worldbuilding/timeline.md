@@ -79,7 +79,7 @@ The Worldbuilding demo project ships with the _Moonveil Reckoning_ fantasy calen
 
 ## Tracks
 
-Tracks are horizontal lanes that group related events: one track for main‑story beats, one for villain movements, one for background world events, and so on. A track grows as its events need more rows. When too many fall close together, the rest are gathered into a **+N** chip; click it to zoom in on them.
+Tracks are horizontal lanes that group related events: one track for main‑story beats, one for villain movements, one for background world events, and so on. A track grows as its events need more rows. When too many fall close together, the rest are gathered into a **+N** chip; click it to zoom in on them. Up close every event has a row of its own, even when many share a date.
 
 | Action                   | How                                                                                      |
 | ------------------------ | ---------------------------------------------------------------------------------------- |
@@ -109,13 +109,13 @@ An event at a single moment is a rounded pill whose dot marks the date. An event
 | **See the details**               | Click an event. From there you can edit, duplicate or delete it, zoom to it, or open its linked element  |
 | **Edit**                          | Double‑click it, or use **Edit** in the details                                                          |
 | **Change its date**               | Drag it. It snaps to the units on the ruler, so zoom in for finer steps, or hold **Alt** for exact dates |
-| **Move it to another track**      | Drag it up or down                                                                                       |
+| **Move it to another track**      | Drag it up or down. Its date stays the same unless you also move it well to the side                     |
 | **Change when it starts or ends** | Drag either end of its bar                                                                               |
 | **Find an event**                 | Open the **List of events** in the toolbar, type part of its name, and click it to go there              |
 
 On a touch screen, dragging moves the timeline. Tap an event first to select it, then drag it.
 
-Everything is saved as you go. **Undo** and **Redo** in the toolbar step through the changes you made since opening the timeline.
+Everything is saved as you go. **Undo** and **Redo** in the toolbar step through the changes you made since opening the timeline. They leave alone what someone else has changed since.
 
 ## Linking Events to Elements
 

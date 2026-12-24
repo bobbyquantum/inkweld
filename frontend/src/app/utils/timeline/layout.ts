@@ -43,15 +43,21 @@ export const CLUSTER_WIDTH = 52;
 /**
  * Place each item in the first row where it (and its label) fits. Rows
  * depend only on distances between items, so panning never reshuffles them.
+ * Items that start together keep the order they are given in.
+ *
+ * With `showConcurrent`, a track grows past `maxLanes` for items that happen
+ * at the same time as everything in its rows: zooming in would never part
+ * them, so gathered into a cluster they could not be reached.
  */
 export function layoutTrack(
   items: readonly LayoutItem[],
-  maxLanes: number
+  maxLanes: number,
+  showConcurrent = false
 ): TrackLayout {
-  const order = [...items].sort(
-    (a, b) => a.x - b.x || b.length - a.length || compareIds(a.id, b.id)
-  );
+  const order = [...items].sort((a, b) => a.x - b.x || b.length - a.length);
   const laneEnds: number[] = [];
+  /** The last item in each row. */
+  const lastItems: LayoutItem[] = [];
   const placed: PlacedItem[] = [];
   const clusters: { id: string; ids: string[]; x: number }[] = [];
   for (const item of order) {
@@ -59,9 +65,16 @@ export function layoutTrack(
     const right =
       item.x + (labelInside ? item.length : item.length + item.labelWidth);
     let lane = laneEnds.findIndex(end => end + GAP <= item.x);
-    if (lane === -1 && laneEnds.length < maxLanes) lane = laneEnds.length;
+    if (
+      lane === -1 &&
+      (laneEnds.length < maxLanes ||
+        (showConcurrent && lastItems.every(last => overlapInTime(last, item))))
+    ) {
+      lane = laneEnds.length;
+    }
     if (lane >= 0) {
       laneEnds[lane] = right;
+      lastItems[lane] = item;
       placed.push({ id: item.id, lane, labelInside });
       continue;
     }
@@ -76,9 +89,9 @@ export function layoutTrack(
   };
 }
 
-function compareIds(a: string, b: string): number {
-  if (a === b) return 0;
-  return a < b ? -1 : 1;
+/** Whether `earlier` starts with `later`, or is still going on by then. */
+function overlapInTime(earlier: LayoutItem, later: LayoutItem): boolean {
+  return earlier.x === later.x || earlier.x + earlier.length > later.x;
 }
 
 /** Rows for spans (eras) that may overlap: the first row that is free. */

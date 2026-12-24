@@ -88,7 +88,7 @@
     }
   </div>
 
-  <div class="lanes" [style.height.px]="lanesHeight()">
+  <div class="lanes" [style.height.px]="lanesHeight">
     @for (mark of ruler().marks; track mark.tick) {
       <span class="line" [style.left.px]="mark.x"></span>
     }

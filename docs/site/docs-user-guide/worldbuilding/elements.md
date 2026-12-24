@@ -141,7 +141,7 @@ A **Date** field holds whatever you type, so "before the war" is fine. When your
 
 Tick **Approximate** for a date nobody is sure of. A date the calendar can read is also spelled out under the field.
 
-Which calendar the picker uses is set by **Calendar** in the field settings dialog. On **Automatic** it uses one that can read the date already in the field, preferring the calendar your timelines use.
+Which calendar the picker uses is set by **Calendar** in the field settings dialog. If that calendar is no longer in the project, the field is plain text until it is back. On **Automatic** it uses one that can read the date already in the field, preferring the calendar your timelines use.
 
 ### Relationship Fields
 

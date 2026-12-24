@@ -3,7 +3,8 @@
  *
  * Each step remembers the events, eras and tracks an edit changed, not the
  * whole timeline, and puts back only the properties it changed and that still
- * hold what it left there. So undoing never discards what a collaborator has
+ * hold what it left there. An item it added is only taken away while nobody
+ * else has changed it. So undoing never discards what a collaborator has
  * added or changed since, and never brings back what they have deleted.
  */
 import type { TimelineConfig, TimelineEvent } from '@models/timeline.model';
@@ -47,7 +48,18 @@ export function diffTimeline(
 }
 
 function sameItem(a: unknown, b: unknown): boolean {
-  return a === b || JSON.stringify(a) === JSON.stringify(b);
+  return a === b || stableJson(a) === stableJson(b);
+}
+
+/** JSON that doesn't depend on the order in which properties were set. */
+function stableJson(item: unknown): string | undefined {
+  return JSON.stringify(item, (_key, value: unknown) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
+        )
+      : value
+  );
 }
 
 /** Apply an edit (`redo`) or take it back (`undo`). */
@@ -70,7 +82,10 @@ export function applyEdit(
       ) as [T | null, T | null];
       const index = result.findIndex(item => item.id === change.id);
       if (!target) {
-        if (index >= 0) result.splice(index, 1);
+        // Once someone else has written in it, it is theirs as well.
+        if (index >= 0 && sameItem(result[index], from)) {
+          result.splice(index, 1);
+        }
       } else if (!from) {
         if (index < 0) result.push(target);
       } else if (index >= 0) {

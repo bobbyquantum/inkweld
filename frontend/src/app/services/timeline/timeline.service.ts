@@ -534,8 +534,7 @@ export class TimelineService {
     for (const field of dateFields) {
       // The same text can be a date in several calendars, so go by the one
       // the template sets.
-      const fixed = this.library.findSystem(field.timeSystemId ?? '');
-      if (fixed && fixed.id !== system.id) {
+      if (field.timeSystemId && field.timeSystemId !== system.id) {
         this.otherCalendarKeys.add(`${element.id}::${field.key}`);
         continue;
       }

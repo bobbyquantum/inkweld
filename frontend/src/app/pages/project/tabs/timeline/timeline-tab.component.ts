@@ -81,6 +81,7 @@ import {
   fitRange,
   initialRange,
   itemRange,
+  MAX_TICK_PX,
   panBy,
   type TickRange,
   tickToX,
@@ -102,7 +103,10 @@ import { TimelineOverviewComponent } from './overview/timeline-overview.componen
 /** Height of one row of events. */
 const LANE_HEIGHT = 32;
 const TRACK_PADDING = 8;
-/** Rows a track may have before events are gathered into "+N" chips. */
+/**
+ * Rows a track may have before events are gathered into "+N" chips. Events at
+ * the same time get more, and so do all events at the closest zoom.
+ */
 const MAX_LANES = 6;
 const COLLAPSED_HEIGHT = 32;
 /** Room for the button below the track names. */
@@ -118,9 +122,13 @@ const FIT_PADDING = 48;
 const OVERSCAN = 24;
 /** Pointer travel before a press counts as a drag. */
 const DRAG_THRESHOLD = 4;
+/** Sideways travel that is still a slip of the hand on the way up or down. */
+const TRACK_DRIFT = 24;
 /** How far past everything on the timeline zooming out may go. */
 const ZOOM_OUT_LIMIT = 0.1;
 const ZOOM_STEP = 1.5;
+/** How much closer a click on a "+N" chip goes at least. */
+const CLUSTER_ZOOM = 4;
 /** Pixels one press of an arrow key pans. */
 const KEY_PAN = 80;
 const ANIMATION_MS = 220;
@@ -398,6 +406,8 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     if (!system) return [];
     const scale = this.scale();
     const origin = this.origin();
+    // Nothing gathered at the closest zoom could ever be reached.
+    const maxLanes = scale >= MAX_TICK_PX ? Infinity : MAX_LANES;
     let y = 0;
     return this.tracks().map(track => {
       const items = track.visible
@@ -418,7 +428,7 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
               ];
             })
         : [];
-      const layout = layoutTrack(items, MAX_LANES);
+      const layout = layoutTrack(items, maxLanes, true);
       const height = track.visible
         ? Math.max(1, layout.laneCount) * LANE_HEIGHT + TRACK_PADDING * 2
         : COLLAPSED_HEIGHT;
@@ -766,11 +776,14 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     this.animationFrame = requestAnimationFrame(step);
   }
 
-  protected onZoom(direction: 1 | -1): void {
+  /** Zoom around `item` if it shows, else around the middle. */
+  protected onZoom(direction: 1 | -1, item?: ItemRef): void {
     const factor = direction === 1 ? ZOOM_STEP : 1 / ZOOM_STEP;
-    this.animateTo(
-      zoomAt(this.view(), factor, this.width() / 2, this.minScale())
-    );
+    const width = this.width();
+    const range = item && this.rangeOf(item);
+    const x = range ? tickToX(range.start, this.view()) : -1;
+    const pivot = x >= 0 && x <= width ? x : width / 2;
+    this.animateTo(zoomAt(this.view(), factor, pivot, this.minScale()));
   }
 
   protected onFit(): void {
@@ -815,13 +828,64 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     const system = this.system();
     if (!system) return;
     const events = this.events().filter(event => ids.includes(event.id));
-    this.showRange(initialRange(system, events, []));
+    const range = initialRange(system, events, []);
+    const target = fitRange(range, this.width(), FIT_PADDING);
+    const view = this.view();
+    if (target.scale >= view.scale * CLUSTER_ZOOM) {
+      this.animateTo(target);
+      return;
+    }
+    // Events close together may stay gathered at a scale that fits them all,
+    // so each click goes closer until they part.
+    const middle = this.width() / 2;
+    const first = contentRange(system, events, [])?.start ?? range.start;
+    this.animateTo(
+      zoomAt(centerOn(view, first, this.width()), CLUSTER_ZOOM, middle)
+    );
   }
 
   private findItem(item: ItemRef): TimelineEvent | TimelineEra | undefined {
     const list: readonly (TimelineEvent | TimelineEra)[] =
       item.kind === 'event' ? this.events() : this.eras();
     return list.find(candidate => candidate.id === item.id);
+  }
+
+  private rangeOf(item: ItemRef): TickRange | null {
+    const system = this.system();
+    const found = this.findItem(item);
+    return found && system ? itemRange(found, system) : null;
+  }
+
+  /** Scroll the tracks up or down to the row an event is in. */
+  private scrollToRow(item: ItemRef): void {
+    if (item.kind !== 'event') return;
+    afterNextRender(
+      () => {
+        const scroller = this.lanesRef()?.nativeElement.parentElement;
+        const top = this.rowTop(item.id);
+        if (!scroller || top === null) return;
+        const lowest = top - TRACK_PADDING;
+        const highest = top + LANE_HEIGHT + TRACK_PADDING;
+        if (lowest < scroller.scrollTop) {
+          scroller.scrollTop = lowest;
+        } else if (highest > scroller.scrollTop + scroller.clientHeight) {
+          scroller.scrollTop = highest - scroller.clientHeight;
+        }
+      },
+      { injector: this.injector }
+    );
+  }
+
+  /** Top of an event's row, or of the chip it is gathered in. */
+  private rowTop(id: string): number | null {
+    for (const { y, layout } of this.rows()) {
+      const placed = layout.placed.find(event => event.id === id);
+      const lane = layout.clusters.some(c => c.ids.includes(id))
+        ? layout.laneCount - 1
+        : placed?.lane;
+      if (lane !== undefined) return y + TRACK_PADDING + lane * LANE_HEIGHT;
+    }
+    return null;
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -831,10 +895,9 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
   protected select(item: ItemRef, target?: EventTarget | null): void {
     // A drag that ends on the item it moved is not a click on it.
     if (this.press?.moved) return;
-    const system = this.system();
-    const found = this.findItem(item);
-    const range = found && system ? itemRange(found, system) : null;
+    const range = this.rangeOf(item);
     if (!range) return;
+    this.untouched = false;
     this.broadcastRange(range);
     this.selected.set({ kind: item.kind, id: item.id });
     this.cardPosition.set(this.placeCard(target));
@@ -864,15 +927,14 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
   }
 
   protected onListPick(details: TimelineItemDetails): void {
-    const system = this.system();
-    const item = this.findItem(details);
-    const range = item && system ? itemRange(item, system) : null;
+    const range = this.rangeOf(details);
     if (!range) return;
     // On a phone the list covers the timeline.
     if (globalThis.matchMedia('(max-width: 759px)').matches) {
       this.listOpen.set(false);
     }
     this.reveal(range);
+    this.scrollToRow(details);
     this.select(details);
   }
 
@@ -883,6 +945,7 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
   }
 
   private focusItem(item: ItemRef): void {
+    this.scrollToRow(item);
     afterNextRender(
       () => {
         this.wrapRef()
@@ -957,7 +1020,10 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     });
     if (result?.kind === 'delete') {
       this.timelineService.removeEvent(result.eventId);
-    } else if (result) {
+      this.focusKeysLater();
+      return;
+    }
+    if (result) {
       // Stated even when undefined, so clearing one of them sticks.
       this.timelineService.updateEvent(event.id, {
         title: result.event.title,
@@ -969,6 +1035,8 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
         color: result.event.color,
       });
     }
+    // The button that opened the editor went away with the details card.
+    this.focusItem({ kind: 'event', id });
   }
 
   private openEventDialog(
@@ -1009,7 +1077,7 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     else this.timelineService.removeEra(item.id);
     // After the details card has gone, which hands focus back to what opened
     // it: that may be the item just deleted.
-    afterNextRender(() => this.focusKeys(), { injector: this.injector });
+    this.focusKeysLater();
   }
 
   protected onEdit(item: ItemRef): Promise<void> {
@@ -1048,7 +1116,10 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     });
     if (result?.kind === 'delete') {
       this.timelineService.removeEra(result.eraId);
-    } else if (result) {
+      this.focusKeysLater();
+      return;
+    }
+    if (result) {
       this.timelineService.updateEra(era.id, {
         name: result.era.name,
         start: result.era.start,
@@ -1058,6 +1129,7 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
         imageUrl: result.era.imageUrl,
       });
     }
+    this.focusItem({ kind: 'era', id });
   }
 
   private openEraDialog(
@@ -1213,11 +1285,30 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
   protected onUndo(): void {
     this.deselect();
     this.timelineService.undo();
+    this.keepFocus();
   }
 
   protected onRedo(): void {
     this.deselect();
     this.timelineService.redo();
+    this.keepFocus();
+  }
+
+  /** Undoing may disable the focused button, or remove the focused item. */
+  private keepFocus(): void {
+    afterNextRender(
+      () => {
+        const focused = document.activeElement;
+        if (
+          !focused ||
+          focused === document.body ||
+          focused.matches(':disabled')
+        ) {
+          this.focusKeys();
+        }
+      },
+      { injector: this.injector }
+    );
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1296,6 +1387,9 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
 
   private startPress(event: PointerEvent, drag: Press['drag']): void {
     if (event.button !== 0) return;
+    // From here on the view stays put, or a change by someone else would move
+    // it under the pointer.
+    this.untouched = false;
     cancelAnimationFrame(this.animationFrame);
     this.press = {
       origin: event,
@@ -1352,8 +1446,22 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
   ): void {
     const system = this.system();
     if (!system) return;
+    const trackId =
+      drag.item.kind === 'event' && drag.kind === 'move'
+        ? this.trackAt(event.clientY, drag.trackId)
+        : drag.trackId;
     const view = this.view();
-    const ticks = Math.round((event.clientX - press.startX) / view.scale);
+    let dx = event.clientX - press.startX;
+    // Nobody moves straight up or down, and a change of track alone should
+    // not change the date.
+    const drift = Math.abs(event.clientY - press.startY) / 2;
+    if (
+      trackId !== drag.trackId &&
+      Math.abs(dx) < Math.max(TRACK_DRIFT, drift)
+    ) {
+      dx = 0;
+    }
+    const ticks = Math.round(dx / view.scale);
     // Alt drags freely, to the smallest unit.
     const step = event.altKey ? null : snapStep(system, view.scale);
     const range = dragRange(
@@ -1363,10 +1471,6 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
       system,
       step
     );
-    const trackId =
-      drag.item.kind === 'event' && drag.kind === 'move'
-        ? this.trackAt(event.clientY, drag.trackId)
-        : drag.trackId;
     this.drag.set({ ...drag, range, trackId });
     this.broadcastRange(range);
   }
@@ -1408,6 +1512,10 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     if (!this.press.moved && !onItem) this.deselect();
     this.endPress();
     if (!onItem) this.focusKeys();
+  }
+
+  private focusKeysLater(): void {
+    afterNextRender(() => this.focusKeys(), { injector: this.injector });
   }
 
   /** Point the arrow and zoom keys at the timeline. */
@@ -1500,10 +1608,10 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
       }
       case '+':
       case '=':
-        this.onZoom(1);
+        this.onZoom(1, item);
         return true;
       case '-':
-        this.onZoom(-1);
+        this.onZoom(-1, item);
         return true;
       case '0':
         this.onFit();

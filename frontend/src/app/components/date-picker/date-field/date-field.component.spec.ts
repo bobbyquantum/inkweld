@@ -57,10 +57,12 @@ describe('DateFieldComponent', () => {
     (fixture.nativeElement as HTMLElement).querySelector<T>(
       `[data-testid="${id}"]`
     );
-  const hint = () =>
-    (fixture.nativeElement as HTMLElement)
-      .querySelector('mat-hint')
-      ?.textContent.trim();
+  /** The first line below the field: the date, if there is one. */
+  const hint = () => hints()[0];
+  const hints = () =>
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('.hint')].map(
+      line => line.textContent?.trim()
+    );
   const show = async (text: string) => {
     host.model.set({ born: text });
     await fixture.whenStable();
@@ -85,7 +87,14 @@ describe('DateFieldComponent', () => {
       imports: [translocoTestProvider(), HostComponent],
       providers: [
         provideZonelessChangeDetection(),
-        { provide: TimeSystemLibraryService, useValue: { systems } },
+        {
+          provide: TimeSystemLibraryService,
+          useValue: {
+            systems,
+            resolveSystem: (id: string) =>
+              systems().find(system => system.id === id) ?? null,
+          },
+        },
         {
           provide: StoryTimelinesService,
           useValue: { timelines, withContent: () => [] },
@@ -113,6 +122,18 @@ describe('DateFieldComponent', () => {
     expect(hint()).toBe('C4 N20');
     await show('1990-13-12');
     expect(hint()).toBe('Day of birth');
+  });
+
+  it('still shows the help text below a date', async () => {
+    await show('1990-5-12');
+    expect(hints()).toEqual(['1990-May-12', 'Day of birth']);
+  });
+
+  it('is plain text when the calendar the template sets is gone', async () => {
+    host.field.update(field => ({ ...field, timeSystemId: 'gone' }));
+    await show('1990-5-12');
+    expect(hints()).toEqual(['Day of birth']);
+    expect(el('field-date-pick-born')).toBeNull();
   });
 
   it("prefers the calendar of the project's timelines", async () => {

@@ -57,6 +57,34 @@ describe('layoutTrack', () => {
     expect(layout.laneCount).toBe(4);
   });
 
+  it('gives events at the same time as all others rows of their own', () => {
+    const items = Array.from({ length: 9 }, (_, i) => moment(`e${i}`, 0));
+    const layout = layoutTrack([...items, moment('next', 20)], 3, true);
+    expect(layout.placed.map(p => p.lane)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    // Zooming in parts this one from the others.
+    expect(layout.clusters.map(c => c.ids)).toEqual([['next']]);
+    expect(layoutTrack(items, 3).placed).toHaveLength(3);
+  });
+
+  it('shows an event during more ranges than a track has rows', () => {
+    const ranges = Array.from({ length: 4 }, (_, i) => ({
+      ...moment(`r${i}`, i * 10),
+      length: 500,
+    }));
+    const layout = layoutTrack([...ranges, moment('during', 200)], 4, true);
+    expect(layout.placed).toHaveLength(5);
+    expect(layout.clusters).toEqual([]);
+  });
+
+  it('keeps events on one date in the order they are given', () => {
+    const items = ['z', 'a', 'm'].map(id => moment(id, 0));
+    expect(layoutTrack(items, 4).placed.map(p => p.id)).toEqual([
+      'z',
+      'a',
+      'm',
+    ]);
+  });
+
   it('does not depend on where the view is', () => {
     const items = Array.from({ length: 30 }, (_, i) => moment(`e${i}`, i * 33));
     const shifted = items.map(item => ({ ...item, x: item.x - 5000 }));
@@ -128,6 +156,7 @@ describe('timeline history', () => {
   });
   const base: TimelineConfig = {
     ...createDefaultTimelineConfig('x'),
+    tracks: [{ ...createDefaultTimelineConfig('x').tracks[0], id: 't' }],
     events: [event('a', 'A'), event('b', 'B')],
   };
 

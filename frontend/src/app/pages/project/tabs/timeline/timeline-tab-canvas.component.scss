@@ -31,6 +31,18 @@
   }
 }
 
+// With reduced motion the theme gives everything a very short transition, which
+// would start again on each of these with every step while panning.
+.era,
+.era-tint,
+.span,
+.tick,
+.grid-line,
+.event,
+.cluster {
+  transition-property: none;
+}
+
 // Lies over everything so its focus ring shows, and lets the mouse through.
 .keys {
   position: absolute;
@@ -367,6 +379,11 @@
 
   &:focus-visible {
     outline: none;
+  }
+
+  // A finger drags only the selected event, up and down as well.
+  &.selected {
+    touch-action: none;
   }
 
   &.moving {

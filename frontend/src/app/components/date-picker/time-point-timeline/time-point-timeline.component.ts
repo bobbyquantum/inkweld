@@ -184,9 +184,11 @@ export class TimePointTimelineComponent {
     return initialRange(this.system(), events, eras).start;
   });
 
-  protected readonly lanesHeight = computed(
-    () => Math.max(2, this.layout().laneCount) * LANE_HEIGHT + 8
-  );
+  /**
+   * The same at any zoom, chips included, or the panel would grow and shrink
+   * and move its buttons from under the pointer.
+   */
+  protected readonly lanesHeight = (MAX_LANES + 1) * LANE_HEIGHT + 8;
 
   protected readonly events = computed(() => {
     const view = this.view();

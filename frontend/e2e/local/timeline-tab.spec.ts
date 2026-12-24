@@ -282,7 +282,11 @@ test.describe('Timeline Tab', () => {
         'Departure'
       );
       await page.getByTestId('timeline-item-card-edit').click();
-      await page.getByTestId('timeline-event-title').fill('Setting out');
+      // The dialog focuses the title once it has opened. Filled in before
+      // that, the new title would end up in front of the old one.
+      const title = page.getByTestId('timeline-event-title');
+      await expect(title).toBeFocused();
+      await title.fill('Setting out');
       await page.getByTestId('timeline-event-save').click();
       await expect(eventNamed(page, 'Setting out')).toBeVisible();
     });

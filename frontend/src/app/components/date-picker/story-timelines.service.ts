@@ -26,32 +26,29 @@ export interface StoryTimeline {
 export class StoryTimelinesService {
   private readonly projectState = inject(ProjectStateService);
 
-  /** Parsed configs by their stored text, so unchanged ones parse once. */
-  private parsed = new Map<string, Partial<TimelineConfig> | null>();
+  /**
+   * What was read from each element last time. An unchanged timeline stays
+   * the same object, so an open picker keeps its place while others edit.
+   */
+  private read = new Map<string, ReadTimeline>();
 
   /** Every timeline that has a calendar, in project order. */
   readonly timelines = computed<StoryTimeline[]>(() => {
-    const seen = new Map<string, Partial<TimelineConfig> | null>();
+    const seen = new Map<string, ReadTimeline>();
     const result: StoryTimeline[] = [];
     for (const element of this.projectState.elements()) {
       if (element.type !== ElementType.Timeline) continue;
       const text = element.metadata?.[TIMELINE_CONFIG_META_KEY];
       if (!text) continue;
-      const config = this.parsed.get(text) ?? parseConfig(text);
-      seen.set(text, config);
-      if (typeof config?.timeSystemId !== 'string' || !config.timeSystemId) {
-        continue;
-      }
-      result.push({
-        id: element.id,
-        name: element.name,
-        systemId: config.timeSystemId,
-        tracks: listOf(config.tracks),
-        events: listOf(config.events),
-        eras: listOf(config.eras),
-      });
+      const { id, name } = element;
+      const last = this.read.get(id);
+      let timeline =
+        last?.text === text ? last.timeline : readTimeline(id, name, text);
+      if (timeline && timeline.name !== name) timeline = { ...timeline, name };
+      seen.set(id, { text, timeline });
+      if (timeline) result.push(timeline);
     }
-    this.parsed = seen;
+    this.read = seen;
     return result;
   });
 
@@ -65,6 +62,31 @@ export class StoryTimelinesService {
         )
     );
   }
+}
+
+interface ReadTimeline {
+  readonly text: string;
+  /** Null when it has no calendar yet, or can't be read. */
+  readonly timeline: StoryTimeline | null;
+}
+
+function readTimeline(
+  id: string,
+  name: string,
+  text: string
+): StoryTimeline | null {
+  const config = parseConfig(text);
+  if (typeof config?.timeSystemId !== 'string' || !config.timeSystemId) {
+    return null;
+  }
+  return {
+    id,
+    name,
+    systemId: config.timeSystemId,
+    tracks: listOf(config.tracks),
+    events: listOf(config.events),
+    eras: listOf(config.eras),
+  };
 }
 
 function parseConfig(text: string): Partial<TimelineConfig> | null {

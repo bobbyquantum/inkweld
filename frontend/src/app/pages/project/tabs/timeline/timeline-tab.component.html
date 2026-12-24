@@ -472,6 +472,7 @@
               [style.--item-color]="view.color"
               [style.--label-width]="view.labelWidth + 'px'"
               [attr.data-item]="view.event.id"
+              [title]="view.event.title + ' · ' + view.date"
               [attr.aria-label]="view.event.title + ', ' + view.date"
               (pointerdown)="
                 onItemPointerDown(

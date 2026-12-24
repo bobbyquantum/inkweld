@@ -218,6 +218,21 @@ describe('TimePointTimelineComponent', () => {
     expect(left('event-war')).toBeCloseTo(before - 20);
   });
 
+  it('keeps its height while zooming', async () => {
+    await setup();
+    const height = () =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        '.lanes'
+      )?.style.height;
+    const start = height();
+    expect(start).toBeTruthy();
+    for (let i = 0; i < 6; i++) {
+      el('zoom-out')!.click();
+      await fixture.whenStable();
+      expect(height()).toBe(start);
+    }
+  });
+
   it('works from the keyboard', async () => {
     await setup({ value: at('1950', '1', '1') });
     await pick();

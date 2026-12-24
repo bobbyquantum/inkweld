@@ -62,15 +62,16 @@ export class DateFieldComponent {
     computation: () => '',
   });
 
-  /** The calendar the template chose for this field, if it is installed. */
-  private readonly fixedSystem = computed(() => {
-    const id = this.field().timeSystemId;
-    return this.library.systems().find(system => system.id === id);
-  });
-
+  /**
+   * The calendars to choose from: only the template's, if it set one. When
+   * that one is gone the field is plain text, because another calendar would
+   * read its dates as something else.
+   */
   protected readonly systems = computed<readonly TimeSystem[]>(() => {
-    const fixed = this.fixedSystem();
-    return fixed ? [fixed] : this.library.systems();
+    const id = this.field().timeSystemId;
+    if (!id) return this.library.systems();
+    const fixed = this.library.resolveSystem(id);
+    return fixed ? [fixed] : [];
   });
 
   /**

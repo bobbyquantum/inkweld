@@ -372,6 +372,34 @@ describe('TimelineTabComponent', () => {
       );
     });
 
+    it('shows every event on one date, however many', async () => {
+      const crowd = Array.from({ length: 9 }, (_, i) => ({
+        id: `c${i}`,
+        trackId: 'a',
+        title: `Event ${i}`,
+        start: year(100),
+      }));
+      await render(config({ events: crowd, eras: [] }));
+      expect(query('timeline-cluster')).toBeNull();
+      for (const { id } of crowd) get(`timeline-event-${id}`);
+    });
+
+    it('opens every bundle after some clicks', async () => {
+      const crowd = Array.from({ length: 27 }, (_, i) => ({
+        id: `c${i}`,
+        trackId: 'a',
+        title: `A fairly long title ${i}`,
+        start: year(100 + Math.floor(i / 9)),
+      }));
+      const far = { id: 'far', trackId: 'b', title: 'Far', start: year(9000) };
+      await render(config({ events: [...crowd, far], eras: [] }));
+      for (let i = 0; i < 6 && query('timeline-cluster'); i++) {
+        await click('timeline-cluster');
+      }
+      expect(query('timeline-cluster')).toBeNull();
+      for (const { id } of crowd) get(`timeline-event-${id}`);
+    });
+
     it('opens another timeline when the route changes', async () => {
       await render();
       elements.update(all => [...all, { id: 'two', name: 'Two' }]);
@@ -532,6 +560,35 @@ describe('TimelineTabComponent', () => {
       expect(query('timeline-list')).toBeNull();
     });
 
+    it('scrolls the tracks to something picked from the list', async () => {
+      const tracks = Array.from({ length: 30 }, (_, i) => ({
+        id: `t${i}`,
+        name: `Track ${i}`,
+        color: '#123456',
+        visible: true,
+        order: i,
+      }));
+      await render(
+        config({
+          tracks,
+          events: [
+            { id: 'top', trackId: 't0', title: 'Top', start: year(100) },
+            { id: 'low', trackId: 't29', title: 'Low', start: year(120) },
+          ],
+        })
+      );
+      const scroller = get('timeline-tracks-scroll');
+      scroller.style.height = '200px';
+      scroller.style.overflow = 'auto';
+      get('timeline-lanes').style.height = '1488px';
+      await click('timeline-list-toggle');
+      await click('timeline-list-item-low');
+      const lowest = scroller.scrollTop;
+      expect(lowest).toBeGreaterThan(0);
+      await click('timeline-list-item-top');
+      expect(scroller.scrollTop).toBe(0);
+    });
+
     it('gets the list out of the way on a phone', async () => {
       narrow = true;
       await render();
@@ -575,6 +632,32 @@ describe('TimelineTabComponent', () => {
       await drag(get('timeline-event-born'), 100, 100, 70);
       expect(event('born').trackId).toBe('b');
       expect(event('born').start.units).toEqual(['100']);
+    });
+
+    it('keeps the date when the hand slips on the way to a track', async () => {
+      await render();
+      await drag(get('timeline-event-born'), 100, 112, 70);
+      expect(event('born').trackId).toBe('b');
+      expect(event('born').start.units).toEqual(['100']);
+    });
+
+    it('changes the track and the date in one go', async () => {
+      await render();
+      const dx = Math.max(60, px(10));
+      await drag(get('timeline-event-born'), 100, 100 + dx, 70);
+      expect(event('born').trackId).toBe('b');
+      expect(Number(event('born').start.units[0])).toBeGreaterThan(100);
+    });
+
+    it('keeps the view while others edit, once something is dragged', async () => {
+      await render();
+      const before = ticks();
+      const target = get('timeline-event-born');
+      target.dispatchEvent(pointer('pointerdown', 100));
+      target.dispatchEvent(pointer('pointermove', 100 + px(20)));
+      service.addEvent({ trackId: 'b', title: 'Far', start: year(9000) });
+      await settle();
+      expect(ticks()).toEqual(before);
     });
 
     it('resizes a range from either end, never inside out', async () => {
@@ -896,6 +979,36 @@ describe('TimelineTabComponent', () => {
       expect(event('war')).toMatchObject({ title: 'Truce', trackId: 'a' });
       expect(event('war').end).toBeUndefined();
       expect(event('war').linkedElementId).toBeUndefined();
+    });
+
+    it('leaves the keyboard on what was edited', async () => {
+      await render();
+      document.body.append(host);
+      for (const [button, item] of [
+        ['timeline-event-war', 'war'],
+        ['timeline-era-header-chip-old', 'old'],
+      ]) {
+        await click(button);
+        await click('timeline-item-card-edit');
+        expect((document.activeElement as HTMLElement).dataset['item']).toBe(
+          item
+        );
+      }
+      const before = fixture.componentInstance['view']().scale;
+      for (let i = 0; i < 6; i++) {
+        await key(document.activeElement as HTMLElement, '+');
+      }
+      expect(fixture.componentInstance['view']().scale).toBeGreaterThan(before);
+      expect((document.activeElement as HTMLElement).dataset['item']).toBe(
+        'old'
+      );
+      dialogResult = { kind: 'delete', eventId: 'war' };
+      await click('timeline-fit');
+      await click('timeline-event-war');
+      await click('timeline-item-card-edit');
+      expect(document.activeElement).toBe(get('timeline-keys'));
+      await key(get('timeline-keys'), 'z', { ctrlKey: true });
+      expect(query('timeline-event-war')).toBeTruthy();
     });
 
     it('opens the editor on a double click, and deletes from it', async () => {

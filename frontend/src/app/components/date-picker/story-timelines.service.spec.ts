@@ -78,6 +78,17 @@ describe('StoryTimelinesService', () => {
     expect(service.timelines()[0].events[0]).toBe(before);
   });
 
+  it('keeps the same timeline while other elements change', () => {
+    const main = element('main', {
+      timeSystemId: 'gregorian',
+      events: [birth],
+    });
+    elements.set([main]);
+    const before = service.timelines()[0];
+    elements.set([{ ...main }, element('other', { timeSystemId: 'moon' })]);
+    expect(service.timelines()[0]).toBe(before);
+  });
+
   it('offers only timelines in the calendar with something on them', () => {
     elements.set([
       element('main', { timeSystemId: 'gregorian', events: [birth] }),

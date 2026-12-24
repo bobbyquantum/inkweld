@@ -2,6 +2,11 @@
   display: block;
 }
 
+// The first line stays inline: Material aligns it to a strut in the hint.
+.hint + .hint {
+  display: block;
+}
+
 mat-form-field {
   width: 100%;
 

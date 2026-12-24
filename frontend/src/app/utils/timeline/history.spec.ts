@@ -75,4 +75,25 @@ describe('timeline history after a collaborator edits too', () => {
     expect(undone.events).toEqual([war]);
     expect(applyEdit(undone, shorten, 'redo').events).toEqual([instant]);
   });
+
+  it('keeps an event it added once someone else has written in it', () => {
+    const add = diffTimeline(withEvents(), withEvents(war));
+    const theirs = withEvents({ ...war, description: 'It began at dawn' });
+    expect(applyEdit(theirs, add, 'undo')).toEqual(theirs);
+    expect(applyEdit(withEvents(war), add, 'undo').events).toEqual([]);
+  });
+
+  it('does not delete again what someone else has changed since', () => {
+    const remove = diffTimeline(withEvents(war), withEvents());
+    const theirs = withEvents({ ...war, title: 'The War' });
+    expect(applyEdit(theirs, remove, 'redo')).toEqual(theirs);
+  });
+
+  it('does not mind the order of properties', () => {
+    const add = diffTimeline(withEvents(), withEvents(war));
+    const reordered = Object.fromEntries(
+      Object.entries(war).reverse()
+    ) as unknown as TimelineEvent;
+    expect(applyEdit(withEvents(reordered), add, 'undo').events).toEqual([]);
+  });
 });

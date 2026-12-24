@@ -1,4 +1,6 @@
-<mat-form-field appearance="outline">
+<mat-form-field
+  appearance="outline"
+  [subscriptSizing]="field().description ? 'dynamic' : 'fixed'">
   <mat-label>{{ field().label }}</mat-label>
   <input
     matInput
@@ -21,11 +23,16 @@
       (picked)="onPicked($event)"
       (cleared)="write('')" />
   }
-  @if (formatted()) {
-    <mat-hint [attr.data-testid]="'field-date-' + field().key">{{
-      formatted()
-    }}</mat-hint>
-  } @else if (field().description) {
-    <mat-hint>{{ field().description }}</mat-hint>
+  @if (formatted() || field().description) {
+    <mat-hint>
+      @if (formatted()) {
+        <span class="hint" [attr.data-testid]="'field-date-' + field().key">{{
+          formatted()
+        }}</span>
+      }
+      @if (field().description) {
+        <span class="hint">{{ field().description }}</span>
+      }
+    </mat-hint>
   }
 </mat-form-field>
