@@ -62,6 +62,24 @@ function stableJson(item: unknown): string | undefined {
   );
 }
 
+/** Take one item in `items` from one version to the other. */
+function applyChange<T extends { id: string }>(
+  items: T[],
+  id: string,
+  from: T | null,
+  target: T | null
+): void {
+  const index = items.findIndex(item => item.id === id);
+  if (index < 0) {
+    if (target && !from) items.push(target);
+  } else if (!target) {
+    // Once someone else has written in it, it is theirs as well.
+    if (sameItem(items[index], from)) items.splice(index, 1);
+  } else if (from) {
+    items[index] = mergeItem(items[index], from, target);
+  }
+}
+
 /** Apply an edit (`redo`) or take it back (`undo`). */
 export function applyEdit(
   config: TimelineConfig,
@@ -80,17 +98,7 @@ export function applyEdit(
           ? [change.after, change.before]
           : [change.before, change.after]
       ) as [T | null, T | null];
-      const index = result.findIndex(item => item.id === change.id);
-      if (!target) {
-        // Once someone else has written in it, it is theirs as well.
-        if (index >= 0 && sameItem(result[index], from)) {
-          result.splice(index, 1);
-        }
-      } else if (!from) {
-        if (index < 0) result.push(target);
-      } else if (index >= 0) {
-        result[index] = mergeItem(result[index], from, target);
-      }
+      applyChange(result, change.id, from, target);
     }
     return result;
   };
