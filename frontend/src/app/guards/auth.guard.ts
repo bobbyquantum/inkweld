@@ -16,9 +16,8 @@ async function signedInUsername(
   userService: UnifiedUserService
 ): Promise<string | null> {
   const username = userService.currentUser()?.username;
-  return username && username !== 'anonymous'
-    ? username
-    : userService.getCachedUsername();
+  if (username && username !== 'anonymous') return username;
+  return await userService.getCachedUsername();
 }
 
 export const authGuard: CanActivateFn = async (
