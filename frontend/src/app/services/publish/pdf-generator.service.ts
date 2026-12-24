@@ -93,8 +93,18 @@ export interface PdfResult {
   error?: string;
 }
 
-/** How long to wait for one font file before going without it. */
-const FONT_TIMEOUT_MS = 10_000;
+/**
+ * How long the font downloads may stand still before going without the rest.
+ * They share the connection: on a slow one each can take a minute, and some
+ * don't start until others are done.
+ */
+const FONT_STALL_MS = 10_000;
+
+/**
+ * Letters the bundled fonts don't have: anything past Western European, but
+ * for a few that they do.
+ */
+const EXTRA_FONT_LETTER = /(?![ıŒœŌōŪū\u0080-\u00FF])[^\P{L}\p{ASCII}]/u;
 
 /**
  * Internal context for PDF generation state
@@ -105,6 +115,20 @@ const FONT_TIMEOUT_MS = 10_000;
  * path would resolve under `/tmp` and never find the shadow file.
  */
 const COVER_SHADOW_PATH = '/cover.jpg';
+
+/** Read a response to its end, reporting every piece that arrives. */
+function readAll(
+  response: Response,
+  onProgress: () => void
+): Promise<ArrayBuffer> {
+  const reporter = new TransformStream<Uint8Array, Uint8Array>({
+    transform: (piece, controller) => {
+      onProgress();
+      controller.enqueue(piece);
+    },
+  });
+  return new Response(response.body?.pipeThrough(reporter)).arrayBuffer();
+}
 
 interface PdfContext {
   markup: string;
@@ -273,22 +297,33 @@ export class PdfGeneratorService {
   /** Font files that arrived, and those that did not. */
   private readonly fonts = { loaded: 0, missing: 0 };
 
+  /** When a piece of any font last arrived. */
+  private lastFontProgress = 0;
+
   /** Fetch a font for the compiler, or an empty file when it can't be had. */
   private async fetchFont(input: string | URL | Request): Promise<Response> {
+    const stalled = new AbortController();
+    const onProgress = (): void => {
+      this.lastFontProgress = Date.now();
+    };
+    onProgress();
+    const watch = setInterval(() => {
+      if (Date.now() - this.lastFontProgress >= FONT_STALL_MS) stalled.abort();
+    }, 1000);
     try {
-      const response = await fetch(input, {
-        signal: AbortSignal.timeout(FONT_TIMEOUT_MS),
-      });
+      const response = await fetch(input, { signal: stalled.signal });
       // A server may answer a missing file with the app's own page.
       const type = response.headers.get('content-type') ?? '';
       if (response.ok && !type.startsWith('text/html')) {
         // Read it here: a font that breaks off part-way did not arrive.
-        const font = await response.arrayBuffer();
+        const font = await readAll(response, onProgress);
         this.fonts.loaded++;
         return new Response(font);
       }
     } catch {
       // Offline or blocked; the other fonts may be enough.
+    } finally {
+      clearInterval(watch);
     }
     this.fonts.missing++;
     return new Response(new Uint8Array());
@@ -379,7 +414,17 @@ export class PdfGeneratorService {
         'Compiling Typst markup:\n' + ctx.markup
       );
       const pdfData = await $typst.pdf({ mainContent: ctx.markup });
+      if (this.isCancelled) {
+        result.error = 'Generation cancelled';
+        this.completeSubject.next(result);
+        return result;
+      }
       this.assertFontsLoaded();
+      if (this.fonts.missing > 0 && EXTRA_FONT_LETTER.test(ctx.markup)) {
+        result.warnings.push(
+          this.transloco.translate('publish.complete.missingFonts')
+        );
+      }
       if (!pdfData) {
         throw new Error('Typst compilation failed to produce PDF data');
       }

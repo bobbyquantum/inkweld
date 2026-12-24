@@ -784,7 +784,22 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     }
   }
 
-  removeItem(itemId: string): void {
+  async removeItem(itemId: string): Promise<void> {
+    const typed = this.plan()?.items.find(item => item.id === itemId);
+    if (typed && this.hasTypedText(typed)) {
+      const confirmed = await this.dialogGateway.openConfirmationDialog({
+        title: this.transloco.translate(
+          'publish.planEditor.matter.deleteTitle'
+        ),
+        message: this.transloco.translate(
+          'publish.planEditor.matter.deleteMessage',
+          { name: this.getItemLabel(typed) }
+        ),
+        confirmText: this.transloco.translate('delete'),
+        cancelText: this.transloco.translate('cancel'),
+      });
+      if (!confirmed) return;
+    }
     const plan = this.plan();
     if (!plan) return;
 
@@ -800,6 +815,14 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
       (item.type === PublishPlanItemType.Frontmatter ||
         item.type === PublishPlanItemType.Backmatter) &&
       !isGeneratedMatter(item.contentType)
+    );
+  }
+
+  /** Whether a row holds words that exist nowhere else. */
+  private hasTypedText(item: PublishPlanItem): boolean {
+    return (
+      this.hasMatterText(item) &&
+      !!(item.customTitle?.trim() || item.customContent?.trim())
     );
   }
 

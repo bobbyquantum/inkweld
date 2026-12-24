@@ -705,7 +705,26 @@ describe('PublishPlanTabComponent', () => {
   });
 
   describe('removeItem', () => {
-    it('should remove item from plan', () => {
+    it.each([true, false])(
+      'asks before removing a page with typed text (confirmed: %s)',
+      async confirmed => {
+        mockDialogGateway.openConfirmationDialog.mockResolvedValue(confirmed);
+        component.addBackmatter(BackmatterType.Acknowledgments);
+        const { id } = currentPlan()!.items.at(-1)!;
+        component.updateMatter(id, 'customContent', {
+          target: { value: 'Thanks, Ann.' },
+        } as unknown as Event);
+
+        await component.removeItem(id);
+
+        expect(mockDialogGateway.openConfirmationDialog).toHaveBeenCalledOnce();
+        expect(currentPlan()!.items.some(item => item.id === id)).toBe(
+          !confirmed
+        );
+      }
+    );
+
+    it('should remove item from plan', async () => {
       // First add an item
       component.addElement('elem-1');
       const plan = currentPlan();
@@ -713,8 +732,9 @@ describe('PublishPlanTabComponent', () => {
       const lengthAfterAdd = plan?.items.length ?? 0;
 
       // Then remove it
-      component.removeItem(addedItem!.id);
+      await component.removeItem(addedItem!.id);
 
+      expect(mockDialogGateway.openConfirmationDialog).not.toHaveBeenCalled();
       expect(currentPlan()?.items).toHaveLength(lengthAfterAdd - 1);
     });
   });

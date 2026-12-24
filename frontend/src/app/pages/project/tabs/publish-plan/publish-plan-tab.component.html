@@ -676,14 +676,16 @@
             }
             @if (hasMatterText(item)) {
               @if (isMatterEmpty(item) && editingItemId() !== item.id) {
-                <button
-                  type="button"
-                  class="item-skipped-notes"
-                  (click)="toggleItemEditor(item.id)"
-                  data-testid="item-no-text">
-                  <mat-icon>edit</mat-icon>
-                  {{ 'publish.planEditor.matter.empty' | transloco }}
-                </button>
+                <div class="item-footer">
+                  <button
+                    type="button"
+                    class="item-skipped-notes"
+                    (click)="toggleItemEditor(item.id)"
+                    data-testid="item-no-text">
+                    <mat-icon>edit</mat-icon>
+                    {{ 'publish.planEditor.matter.empty' | transloco }}
+                  </button>
+                </div>
               }
               @if (editingItemId() === item.id) {
                 <div class="item-editor" data-testid="item-editor">
