@@ -18,6 +18,7 @@ import {
   countWords,
   parseSectionContent,
   readSections,
+  requireReadableXml,
   requireSection,
   SECTION_ADDRESS_PROPERTIES,
   sectionAddress,
@@ -223,6 +224,7 @@ Use it before get_document_content or update_document_section with a section, to
         const mode = args.optionalOneOf('mode', WRITE_MODES) ?? 'replace';
         const addition =
           format === 'markdown' ? markdownToInkweldXml(content) : content;
+        requireReadableXml(addition);
         let xml = addition;
         let previousWords = 0;
         if (mode !== 'replace') {

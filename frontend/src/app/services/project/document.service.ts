@@ -1232,6 +1232,9 @@ export class DocumentService {
         type: element.ydoc.getXmlFragment(proseFragmentName(address)),
         indexeddbProvider: null,
         broadcastProvider: null,
+        // Marks the document as not ours to destroy, from the start: binding
+        // the editor can fail before there is a socket to stop following.
+        detach: () => undefined,
       },
       onProvider: element.onProvider,
     };

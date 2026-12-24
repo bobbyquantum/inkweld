@@ -134,7 +134,9 @@ When creating a worldbuilding entry via `create_element`, pass `schemaId` along 
 
 A section is named by `section`, its heading text (case and leading `#`s are ignored; a path such as `Part Two > Chapter 1` picks one of several headings with the same text), or by `sectionIndex` from the outline. When both are given they must name the same section, which catches an index that went stale because the document changed. An ambiguous or unknown heading is an error that lists the candidates, and nothing is written.
 
-Only the blocks in the edited range are deleted and inserted, in one Yjs transaction, so the rest of the document keeps its Yjs items. On Workers the tool loads the document's full state from the Durable Object and sends back only its change as a Yjs update, so an edit made elsewhere in the meantime merges. The result reports the blocks removed and added, the word counts, and a note when the edit changed the number of headings (later indexes moved) or a `replace` dropped the section's heading. The section logic itself lives in `packages/inkweld-prosemirror/src/xml/sections.ts`.
+Only the blocks in the edited range are deleted and inserted, in one Yjs transaction, so the rest of the document keeps its Yjs items. On Workers the tool loads the document's full state from the Durable Object and sends back only its change as a Yjs update, so an edit made elsewhere in the meantime merges. The result reports the blocks removed and added, the word counts, and a note when the edit changed the number of headings (later indexes moved) or a `replace` dropped the section's heading. Both `update_document_content` and `update_document_section` refuse content that the editor can't show, such as text outside a `<paragraph>` or HTML tags, and say what is wrong with it.
+
+The section logic itself lives in `packages/inkweld-prosemirror/src/xml/sections.ts`.
 
 #### Prose and canvas tabs
 
@@ -145,7 +147,7 @@ To work on one, pass the worldbuilding element's id as `elementId` and the tab's
 - **Prose tabs:** `get_document_content`, `get_document_outline`, `update_document_content`, `update_document_section` and `list_comments`. `reply_to_comment` and `resolve_comment` only need the thread's id.
 - **Canvas tabs:** `get_canvas`, `edit_canvas`, `render_canvas` and `save_canvas_image`. A pin or region's link belongs to the element that has the tab.
 
-The tab must be in the element's own copy of its template (or in the shared template, for an element without a copy) and hold the right kind of content. Otherwise the error lists the tabs that do. `search_worldbuilding` searches prose tabs too, as the field `prose.<tabKey>`, and `create_snapshot` saves their text with the element's fields, but not its canvases.
+The tab must be in the element's own copy of its template (or in the shared template, for an element without a copy) and hold the right kind of content. Otherwise the error lists the tabs that do, as it does when you read a worldbuilding element's prose without a `tabKey`. `search_worldbuilding` searches prose tabs too, as the field `prose.<tabKey>`, and `create_snapshot` saves their text with the element's fields, but not its canvases.
 
 #### Comments
 

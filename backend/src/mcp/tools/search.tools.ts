@@ -50,7 +50,7 @@ import {
   sectionAddressProperties,
   xmlToMarkdownOutput,
 } from './document-sections';
-import { checkElementTab, proseTabKeyProperty, readTabKey, tabsOfSchema } from './element-tabs';
+import { checkReadableProse, proseTabKeyProperty, readTabKey, tabsOfSchema } from './element-tabs';
 import { READ_ONLY_TOOL } from '../tool-annotations';
 
 const mcpSearchLog = logger.child('MCP-Search');
@@ -1229,8 +1229,7 @@ registerTool({
       };
     }
 
-    const problem =
-      tabKey === null ? null : await checkElementTab(ctx, username, slug, element, tabKey, 'prose');
+    const problem = await checkReadableProse(ctx, username, slug, element, tabKey);
     if (problem) {
       return { content: [{ type: 'text', text: `Error: ${problem}` }], isError: true };
     }

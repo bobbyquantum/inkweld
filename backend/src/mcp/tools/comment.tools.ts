@@ -25,7 +25,7 @@ import type { ActiveProjectContext, McpContext, McpToolResult } from '../mcp.typ
 import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { IDEMPOTENT_WRITE_TOOL, READ_ONLY_TOOL, WRITE_TOOL } from '../tool-annotations';
 import { findCommentAnchors, updateCommentMarks, type CommentAnchor } from './comment-marks';
-import { checkElementTab, proseTabKeyProperty, readTabKey } from './element-tabs';
+import { checkReadableProse, proseTabKeyProperty, readTabKey } from './element-tabs';
 import { parseProjectParam } from './search.tools';
 import { getElements as runtimeGetElements } from './yjs-runtime';
 
@@ -200,11 +200,9 @@ Comment marks in get_document_content output don't carry the messages; use this 
     const documentId = documentIdFor(project, elementId, tabKey);
     let anchors: Map<string, CommentAnchor>;
     try {
-      if (tabKey !== null) {
-        const { username, slug } = project;
-        const problem = await checkElementTab(ctx, username, slug, element, tabKey, 'prose');
-        if (problem) return errorResult(problem);
-      }
+      const { username, slug } = project;
+      const problem = await checkReadableProse(ctx, username, slug, element, tabKey);
+      if (problem) return errorResult(problem);
       anchors = findCommentAnchors((await openCommentedProse(ctx, documentId)).fragment);
     } catch (err) {
       rethrowDocumentReadError(err);

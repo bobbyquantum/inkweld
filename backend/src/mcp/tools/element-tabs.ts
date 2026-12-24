@@ -83,14 +83,36 @@ export async function checkElementTab(
   const tab = tabs.find((t) => t.key === tabKey);
   if (tab?.type === type) return null;
 
-  const usable = tabs.filter((t) => t.type === type).map((t) => `"${t.key}"`);
-  const choices =
-    usable.length > 0
-      ? `Its ${type} tabs: ${usable.join(', ')}.`
-      : `It has no ${type} tabs. One added to the shared template reaches an existing element once it takes the template's update in the app.`;
+  const choices = describeTabs(tabs, type);
   return tab
     ? `tab "${tabKey}" of element "${element.id}" is a ${tab.type} tab, not a ${type} tab. ${choices}`
     : `element "${element.id}" has no tab "${tabKey}". ${choices}`;
+}
+
+/** The tabs of one type that a caller can choose from. */
+function describeTabs(tabs: ElementTab[], type: ContentTabType): string {
+  const usable = tabs.filter((t) => t.type === type).map((t) => `"${t.key}"`);
+  return usable.length > 0
+    ? `Its ${type} tabs: ${usable.join(', ')}.`
+    : `It has no ${type} tabs. One added to the shared template reaches an existing element once it takes the template's update in the app.`;
+}
+
+/**
+ * Why an element's prose cannot be read, or `null` when it can. A worldbuilding
+ * element has no text of its own: without `tabKey` it would read as empty, and
+ * its prose tabs would seem to be too.
+ */
+export async function checkReadableProse(
+  ctx: McpContext,
+  username: string,
+  slug: string,
+  element: Pick<Element, 'id' | 'type'>,
+  tabKey: string | null
+): Promise<string | null> {
+  if (tabKey !== null) return checkElementTab(ctx, username, slug, element, tabKey, 'prose');
+  if (element.type !== 'WORLDBUILDING') return null;
+  const tabs = tabsOfSchema(await getElementSchema(ctx, username, slug, element.id));
+  return `element "${element.id}" is type "WORLDBUILDING", whose text is in its prose tabs. Pass tabKey to read one. ${describeTabs(tabs, 'prose')}`;
 }
 
 /**

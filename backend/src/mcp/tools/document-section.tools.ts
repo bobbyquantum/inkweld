@@ -14,6 +14,7 @@ import * as Y from 'yjs';
 import {
   SECTION_OPERATIONS,
   describeSection,
+  describeUnreadableXml,
   findSection,
   outlineSections,
   parseXmlToYjsNodes,
@@ -41,7 +42,7 @@ import {
   summarizeSection,
 } from './document-sections';
 import {
-  checkElementTab,
+  checkReadableProse,
   checkWritableProse,
   proseTabKeyProperty,
   readTabKey,
@@ -116,10 +117,8 @@ Use it before get_document_content or update_document_section with a section, to
     if (!element) return errorResult(`element "${elementId}" not found`);
 
     try {
-      if (tabKey !== null) {
-        const problem = await checkElementTab(ctx, username, slug, element, tabKey, 'prose');
-        if (problem) return errorResult(problem);
-      }
+      const problem = await checkReadableProse(ctx, username, slug, element, tabKey);
+      if (problem) return errorResult(problem);
       const { blocks, sections, fragment } = await openSectionedDocument(
         ctx,
         username,
@@ -375,9 +374,8 @@ export function parseSectionEditArgs(
 }
 
 /**
- * Parse the new blocks. The document's top level holds only block nodes, so
- * bare text there (e.g. XML without a <paragraph>) is refused rather than
- * written as something the editor cannot show.
+ * Parse the new blocks. Content that the editor cannot show, such as bare text
+ * outside a <paragraph>, is refused rather than written.
  */
 function parseSectionContent(
   content: string,
@@ -385,15 +383,10 @@ function parseSectionContent(
 ): { nodes: Y.XmlElement[] } | { error: string } {
   try {
     const xml = format === 'markdown' ? markdownInputToXml(content) : content;
+    const unreadable = describeUnreadableXml(xml);
+    if (unreadable) return { error: unreadable };
     const nodes = parseXmlToYjsNodes(Y, xml);
-    const blocks = nodes.filter((node): node is Y.XmlElement => node instanceof Y.XmlElement);
-    if (blocks.length !== nodes.length) {
-      return {
-        error:
-          'content must be block nodes such as <paragraph>…</paragraph> or <heading level="2">…</heading>; wrap bare text in a <paragraph>',
-      };
-    }
-    return { nodes: blocks };
+    return { nodes: nodes.filter((node) => node instanceof Y.XmlElement) };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { error: `could not parse content: ${message}` };

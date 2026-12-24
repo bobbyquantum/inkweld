@@ -62,6 +62,11 @@ const MARK_ATTRS: Readonly<Record<string, Readonly<Record<string, Convert>>>> =
  */
 const MARK_NAME_HASH = /--[a-zA-Z0-9+/=]{8}$/;
 
+/** The schema's name of a mark that y-prosemirror stored. */
+export function schemaMarkName(storedName: string): string {
+  return storedName.replace(MARK_NAME_HASH, '');
+}
+
 function convert<T extends Attrs | null | undefined>(
   converters: Readonly<Record<string, Convert>> | undefined,
   attrs: T,
@@ -93,7 +98,7 @@ export function typedMarkAttrs<T extends Attrs | null | undefined>(
   markName: string,
   attrs: T,
 ) {
-  const name = markName.replace(MARK_NAME_HASH, '');
+  const name = schemaMarkName(markName);
   return convert(
     Object.hasOwn(MARK_ATTRS, name) ? MARK_ATTRS[name] : undefined,
     attrs,

@@ -434,6 +434,40 @@ describe.each(RUNTIMES)('worldbuilding tabs on %s', (_runtime, start) => {
     expect(textOf(canvas)).toContain('pass its tabKey');
   });
 
+  it.each(['get_document_content', 'get_document_outline', 'list_comments'])(
+    '%s names the prose tabs when read without tabKey',
+    async (name) => {
+      const { call } = await start(seedDocs());
+      const json = await call(name);
+      expect(json.result?.isError).toBe(true);
+      expect(textOf(json)).toContain(
+        `Pass tabKey to read one. Its prose tabs: "${LORE}", "notes".`
+      );
+    }
+  );
+
+  it.each([
+    ['bare text', 'The bell broke.', 'wrap bare text in a <paragraph>'],
+    ['HTML', '<p>The bell broke.</p>', 'has no <p>'],
+    [
+      'a list without paragraphs',
+      '<bullet_list><list_item>x</list_item></bullet_list>',
+      "can't hold bare text",
+    ],
+    ['tags that do not nest', '<paragraph><bold>x</paragraph></bold>', 'could not parse content'],
+  ])('refuses %s, which the editor cannot show', async (_what, content, reason) => {
+    const { call, doc } = await start(seedDocs());
+    for (const args of [
+      { tabKey: LORE, content },
+      { elementId: 'doc-1', content },
+    ]) {
+      const json = await call('update_document_content', args);
+      expect(json.result?.isError).toBe(true);
+      expect(textOf(json)).toContain(reason);
+    }
+    expect(proseOf(await doc('elara'), LORE)).toBe(STORY);
+  });
+
   describe('comments', () => {
     const THREAD = '11111111-1111-4111-8111-111111111111';
     const documentId = proseTabDocumentId('alice:novel:elara', LORE);
@@ -644,6 +678,7 @@ describe.each(RUNTIMES)('worldbuilding tabs on %s', (_runtime, start) => {
         motto: 'Onward',
         [PROSE_TABS_SNAPSHOT_KEY]: { [LORE]: STORY },
       });
+      expect(create.mock.calls[0][1].wordCount).toBe(9);
 
       await call('create_snapshot', { elementId: 'town', name: 'Empty' });
       expect(create.mock.calls[1][1].worldbuildingData).toEqual({

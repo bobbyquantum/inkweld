@@ -1,4 +1,9 @@
-import { DOMParser, DOMSerializer } from 'prosemirror-model';
+import {
+  MARK_NAMES,
+  NODE_CHILDREN,
+  NODES_WITH_REQUIRED_CONTENT,
+} from '@inkweld/prosemirror/xml';
+import { DOMParser, DOMSerializer, type NodeType } from 'prosemirror-model';
 import { describe, expect, it } from 'vitest';
 import { yXmlFragmentToProseMirrorRootNode } from 'y-prosemirror';
 import * as Y from 'yjs';
@@ -29,6 +34,44 @@ describe('extended-schema', () => {
       expect(schema.marks['em']).toBeDefined();
       expect(schema.marks['link']).toBeDefined();
     });
+  });
+
+  // The check of an assistant's text restates the schema, for the server.
+  it('should match the tables that text from assistants is checked by', () => {
+    const { nodes, marks, topNodeType } = buildInkweldSchema();
+    const types = Object.values(nodes);
+    /** Whether `child` can stand anywhere inside `parent`. */
+    const holds = (parent: NodeType, child: NodeType) => {
+      const matches = [parent.contentMatch];
+      for (const match of matches) {
+        for (let i = 0; i < match.edgeCount; i++) {
+          const { type, next } = match.edge(i);
+          if (type === child) return true;
+          if (!matches.includes(next)) matches.push(next);
+        }
+      }
+      return false;
+    };
+    const sorted = (names: Iterable<string>) => [...names].sort();
+
+    expect(topNodeType.name).toBe('doc');
+    expect(sorted(Object.keys(NODE_CHILDREN))).toEqual(
+      sorted(types.map(type => type.name))
+    );
+    for (const parent of types) {
+      expect([parent.name, sorted(NODE_CHILDREN[parent.name])]).toEqual([
+        parent.name,
+        sorted(types.filter(t => holds(parent, t)).map(t => t.name)),
+      ]);
+    }
+    expect(sorted(NODES_WITH_REQUIRED_CONTENT)).toEqual(
+      sorted(
+        types
+          .filter(t => t !== topNodeType && !t.contentMatch.validEnd)
+          .map(t => t.name)
+      )
+    );
+    expect(sorted(MARK_NAMES)).toEqual(sorted(Object.keys(marks)));
   });
 
   // y-prosemirror deletes a node from the document when the schema refuses it.

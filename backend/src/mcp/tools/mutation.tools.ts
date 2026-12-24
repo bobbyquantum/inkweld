@@ -50,6 +50,7 @@ import {
   type RelationshipFieldDefinition,
   relationshipFieldLinkErrors,
   relationshipFieldsOfSchema,
+  PROSE_TABS_SNAPSHOT_KEY,
 } from '@inkweld/project-library';
 import {
   routeWorldbuildingFields,
@@ -123,9 +124,10 @@ import {
   getSubtree,
   findParentByPosition,
 } from './tree-helpers';
+import { describeUnreadableXml } from '@inkweld/prosemirror/xml';
 import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
 import { schemaContentHash } from '../../utils/schema-hash';
-import { markdownInputToXml } from './document-sections';
+import { countXmlWords, markdownInputToXml } from './document-sections';
 import { DESTRUCTIVE_TOOL, IDEMPOTENT_WRITE_TOOL, WRITE_TOOL } from '../tool-annotations';
 
 /**
@@ -1781,6 +1783,8 @@ The content replaces the entire document. To change one part of a long document,
       // Convert markdown to canonical XML if needed (inkweld:// links become
       // <element_ref> nodes again).
       const xmlContent = format === 'markdown' ? markdownInputToXml(content) : content;
+      const unreadable = describeUnreadableXml(xmlContent);
+      if (unreadable) return toErrorResult(`Error: ${unreadable}`);
 
       const { preWordCount, reliable: preWordCountReliable } = await replaceProse(
         ctx,
@@ -2315,9 +2319,15 @@ async function extractSnapshotContentOnWorkers(
 
   return {
     xmlContent: '',
-    wordCount: 0,
+    wordCount: countSnapshotProseWords(worldbuildingData),
     worldbuildingData,
   };
+}
+
+/** The words in the prose tabs of an element's snapshot data. */
+function countSnapshotProseWords(worldbuildingData: Record<string, unknown>): number {
+  const tabs = (worldbuildingData[PROSE_TABS_SNAPSHOT_KEY] ?? {}) as Record<string, string>;
+  return Object.values(tabs).reduce((sum, xml) => sum + countXmlWords(xml), 0);
 }
 
 async function readWorldbuildingDataFromWorkers(
@@ -2355,7 +2365,7 @@ async function extractSnapshotContentOnBun(
 
     const xmlFragment = contentDoc.doc.getXmlFragment('prosemirror');
     const xmlContent = yjsFragmentToXml(xmlFragment);
-    const wordCount = countWords(extractTextContent(xmlFragment));
+    const wordCount = countDocumentWords(contentDoc.doc);
     const worldbuildingData =
       elementType === 'WORLDBUILDING'
         ? withProseTabs(contentDoc.doc.getMap('worldbuilding').toJSON(), contentDoc.doc)

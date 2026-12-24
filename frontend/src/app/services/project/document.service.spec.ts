@@ -2930,6 +2930,24 @@ describe('DocumentService', () => {
       expect(destroyed).not.toHaveBeenCalled();
     });
 
+    it("leaves the element's document alone when the editor cannot show the text", async () => {
+      openWith(null);
+      const destroyed = vi.fn();
+      elementDoc.on('destroy', destroyed);
+      vi.spyOn(
+        service as unknown as { addCorePluginsToEditor: () => void },
+        'addCorePluginsToEditor'
+      ).mockImplementation(() => {
+        throw new Error('unreadable');
+      });
+      await expect(
+        service.setupCollaboration(mockEditor, tabId)
+      ).rejects.toThrow('unreadable');
+
+      service.disconnect(tabId);
+      expect(destroyed).not.toHaveBeenCalled();
+    });
+
     it('does nothing more when the tab closed while loading', async () => {
       openWith(null);
       (mockEditor.view as { isDestroyed: boolean }).isDestroyed = true;

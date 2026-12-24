@@ -267,6 +267,20 @@ describe('document tools', () => {
       expect(data.wordsAdded).toBe(1);
     });
 
+    it('refuses XML that the editor cannot show', async () => {
+      const before = xml();
+      for (const content of ['bare text', '<p>HTML</p>']) {
+        const result = await callTool(tools, 'update_document_content', {
+          elementId: 'ch1',
+          content,
+          format: 'xml',
+          mode: 'append',
+        });
+        expect(result.error).toBeDefined();
+      }
+      expect(xml()).toBe(before);
+    });
+
     it('accepts empty content and refuses read-only projects', async () => {
       await callTool(tools, 'update_document_content', {
         elementId: 'ch1',

@@ -605,6 +605,11 @@ function stripIndent(line: string, n: number): string {
 // Block → XML rendering
 // ---------------------------------------------------------------------------
 
+/** The blocks of a quote or list item, which the editor refuses when empty. */
+function renderBlocks(blocks: Block[], ctx: ParseContext): string {
+  return blocks.map((b) => renderBlock(b, ctx)).join('') || '<paragraph></paragraph>';
+}
+
 function renderBlock(block: Block, ctx: ParseContext): string {
   switch (block.kind) {
     case 'heading':
@@ -612,7 +617,7 @@ function renderBlock(block: Block, ctx: ParseContext): string {
     case 'paragraph':
       return `<paragraph>${renderInline(block.text, ctx)}</paragraph>`;
     case 'blockquote':
-      return `<blockquote>${block.children.map((c) => renderBlock(c, ctx)).join('')}</blockquote>`;
+      return `<blockquote>${renderBlocks(block.children, ctx)}</blockquote>`;
     case 'list':
       return renderListBlock(block, ctx);
     case 'code':
@@ -631,7 +636,7 @@ function renderListBlock(
   const itemsXml = block.items
     .map(
       (itemBlocks) =>
-        `<list_item>${itemBlocks.map((b) => renderBlock(b, ctx)).join('')}</list_item>`
+        `<list_item>${renderBlocks(itemBlocks, ctx)}</list_item>`
     )
     .join('');
   const tag = block.ordered ? 'ordered_list' : 'bullet_list';
