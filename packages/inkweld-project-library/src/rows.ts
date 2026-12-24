@@ -201,10 +201,13 @@ export function writeElementRows<T extends OrderedRow>(
     // A new copy counts at least as much as those it replaces, and stands
     // before them if it doesn't count more. So whatever other devices do, the
     // copy that counts most never goes without another one taking its place.
+    let moves = countOf(row.moves);
+    if (newFolder) moves += NEW_FOLDER;
+    else if (elsewhere) moves += 1;
     return {
       ...element,
       version: countOf(row.version) + (changed ? 1 : 0),
-      moves: countOf(row.moves) + (newFolder ? NEW_FOLDER : elsewhere ? 1 : 0),
+      moves,
     };
   });
 
@@ -268,16 +271,15 @@ function settle(stored: readonly StoredElement[]): SettledElement[] {
     if (countOf(row.version) > countOf(content.version)) known.content = index;
     if (countOf(row.moves) > countOf(place.moves)) known.place = index;
   });
-  return entries
-    .sort((a, b) => a.place - b.place)
-    .map(({ content, place, differs }) => {
-      const { order, level, parentId, moves } = stored[place];
-      const row =
-        content === place
-          ? stored[place]
-          : { ...stored[content], order, level, parentId, moves };
-      return { row, index: place, differs };
-    });
+  entries.sort((a, b) => a.place - b.place);
+  return entries.map(({ content, place, differs }) => {
+    const { order, level, parentId, moves } = stored[place];
+    const row =
+      content === place
+        ? stored[place]
+        : { ...stored[content], order, level, parentId, moves };
+    return { row, index: place, differs };
+  });
 }
 
 /** Laid over two rows, to compare the rest of them. */
