@@ -47,7 +47,6 @@ describe('authGuard', () => {
     unifiedUserService = {
       currentUser: mockCurrentUser,
       initialize: vi.fn(),
-      hasCachedUser: vi.fn(),
       getCachedUsername: vi.fn().mockResolvedValue(null),
       isAuthenticated: mockIsAuthenticated,
     } as unknown as UnifiedUserService;
@@ -123,7 +122,7 @@ describe('authGuard', () => {
 
   it('should redirect to home when no cached user in server mode', async () => {
     mockCurrentUser.set(undefined);
-    (unifiedUserService.hasCachedUser as Mock).mockResolvedValue(false);
+    (unifiedUserService.getCachedUsername as Mock).mockResolvedValue(null);
     const homeUrlTree = new UrlTree();
     (router.createUrlTree as Mock).mockReturnValue(homeUrlTree);
 
@@ -137,7 +136,7 @@ describe('authGuard', () => {
 
   it('should try to initialize user when cached user exists in server mode', async () => {
     mockCurrentUser.set(undefined);
-    (unifiedUserService.hasCachedUser as Mock).mockResolvedValue(true);
+    (unifiedUserService.getCachedUsername as Mock).mockResolvedValue('ana');
     (unifiedUserService.initialize as Mock).mockResolvedValue(undefined);
     mockIsAuthenticated.set(true);
 
@@ -151,7 +150,7 @@ describe('authGuard', () => {
 
   it('should redirect to home when initialization fails in server mode', async () => {
     mockCurrentUser.set(undefined);
-    (unifiedUserService.hasCachedUser as Mock).mockResolvedValue(true);
+    (unifiedUserService.getCachedUsername as Mock).mockResolvedValue('ana');
     (unifiedUserService.initialize as Mock).mockRejectedValue(
       new Error('Failed to initialize')
     );
@@ -168,7 +167,7 @@ describe('authGuard', () => {
 
   it('should redirect to home when user is not authenticated after initialization in server mode', async () => {
     mockCurrentUser.set(undefined);
-    (unifiedUserService.hasCachedUser as Mock).mockResolvedValue(true);
+    (unifiedUserService.getCachedUsername as Mock).mockResolvedValue('ana');
     (unifiedUserService.initialize as Mock).mockResolvedValue(undefined);
     mockIsAuthenticated.set(false); // Not authenticated after initialization
 
@@ -194,8 +193,6 @@ describe('authGuard', () => {
     beforeEach(() => sessionStorage.clear());
 
     it('is for everyone when nobody was signed in', async () => {
-      (unifiedUserService.hasCachedUser as Mock).mockResolvedValue(false);
-
       await open();
 
       expect(takeReturnUrl('bert')).toBe('/ana/novel');
@@ -204,7 +201,6 @@ describe('authGuard', () => {
     it.each(['ana', 'bert'])(
       'is only for the cached user of an expired session (%s signs in)',
       async username => {
-        (unifiedUserService.hasCachedUser as Mock).mockResolvedValue(true);
         const cachedUsername = unifiedUserService.getCachedUsername as Mock;
         cachedUsername.mockResolvedValue('ana');
         (unifiedUserService.initialize as Mock).mockImplementation(() =>

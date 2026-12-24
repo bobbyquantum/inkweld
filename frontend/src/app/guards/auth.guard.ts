@@ -11,6 +11,16 @@ import { saveReturnUrl } from '@utils/return-url';
 import { SetupService } from '../services/core/setup.service';
 import { UnifiedUserService } from '../services/user/unified-user.service';
 
+/** Who is signed in, or was when the app last ran, or null */
+async function signedInUsername(
+  userService: UnifiedUserService
+): Promise<string | null> {
+  const username = userService.currentUser()?.username;
+  return username && username !== 'anonymous'
+    ? username
+    : userService.getCachedUsername();
+}
+
 export const authGuard: CanActivateFn = async (
   route: ActivatedRouteSnapshot,
   state: RouterStateSnapshot
@@ -50,18 +60,11 @@ export const authGuard: CanActivateFn = async (
 
   // For server mode, check cached user and try to load
   if (mode === 'server') {
-    // Check for cached user first
-    const currentUser = unifiedUserService.currentUser();
-    if (currentUser && currentUser.username !== 'anonymous') {
-      username = currentUser.username;
-    } else {
-      const hasCached = await unifiedUserService.hasCachedUser();
-      if (!hasCached) {
-        // No cached user, redirect to home page (where login dialog can be opened)
-        return redirectToHome();
-      }
-      // Read now: initialize() forgets the user of an expired session
-      username = await unifiedUserService.getCachedUsername();
+    // Read now: initialize() forgets the user of an expired session
+    username = await signedInUsername(unifiedUserService);
+    if (!username) {
+      // Nobody was signed in: go to the home page, which offers the login
+      return redirectToHome();
     }
 
     // Try loading/refreshing user data
