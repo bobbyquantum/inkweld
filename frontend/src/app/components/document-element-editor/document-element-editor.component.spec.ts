@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { type Editor } from '@bobbyquantum/ngx-editor';
+import { type InsertLinkDialogResult } from '@dialogs/insert-link-dialog/insert-link-dialog.component';
 import { type Element, type Project } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
 import {
@@ -26,7 +27,12 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { ZenModeService } from '@services/project/zen-mode.service';
 import { RelationshipService } from '@services/relationship';
 import { TagService } from '@services/tag/tag.service';
-import { EditorState, type Transaction } from 'prosemirror-state';
+import { type Node } from 'prosemirror-model';
+import {
+  EditorState,
+  TextSelection,
+  type Transaction,
+} from 'prosemirror-state';
 import {
   type EditorView,
   EditorView as ProseMirrorView,
@@ -884,6 +890,86 @@ describe('DocumentElementEditorComponent', () => {
         await component.openInsertLinkDialog();
 
         expect(dispatchSpy).not.toHaveBeenCalled();
+      });
+
+      const editLinkWhileOthersWrite = async (
+        linkRemoved: boolean
+      ): Promise<Node> => {
+        const link = (href: string) =>
+          extendedSchema.marks['link'].create({ href });
+        const paragraph = (...content: Node[]) =>
+          extendedSchema.node('paragraph', null, content);
+        let state = EditorState.create({
+          doc: extendedSchema.node('doc', null, [
+            paragraph(extendedSchema.text('It was late.')),
+            paragraph(
+              extendedSchema.text('See the '),
+              extendedSchema.text('map', [link('https://old.com')]),
+              extendedSchema.text(' now.')
+            ),
+          ]),
+        });
+        const linkStart = 23;
+        state = state.apply(
+          state.tr.setSelection(
+            TextSelection.create(state.doc, linkStart + (linkRemoved ? 0 : 1))
+          )
+        );
+        if (linkRemoved) {
+          // The cursor is at the start of the link, which types no link
+          state = state.apply(
+            state.tr.setStoredMarks([link('https://old.com')])
+          );
+        }
+        const view = {
+          state,
+          focus: vi.fn(),
+          dispatch: (tr: Transaction) => {
+            view.state = view.state.apply(tr);
+          },
+        };
+        component.editor = {
+          view,
+          destroy: vi.fn(),
+        } as unknown as Editor;
+        let confirm!: (result: InsertLinkDialogResult) => void;
+        (
+          dialogGatewayMock.openInsertLinkDialog as ReturnType<typeof vi.fn>
+        ).mockReturnValue(
+          new Promise<InsertLinkDialogResult>(resolve => (confirm = resolve))
+        );
+
+        const editing = component.openInsertLinkDialog();
+        const { tr } = view.state;
+        if (linkRemoved) {
+          tr.removeMark(0, tr.doc.content.size, extendedSchema.marks['link']);
+        }
+        view.dispatch(tr.insertText('Rain fell. ', 1));
+        confirm({
+          href: 'https://new.com',
+          openInNewTab: false,
+          linkText: 'site',
+        });
+        await editing;
+
+        const { doc } = view.state;
+        expect(doc.child(0).textContent).toBe('Rain fell. It was late.');
+        const linked = doc
+          .child(1)
+          .children.filter(node => node.marks.length > 0);
+        expect(linked.map(node => node.text)).toEqual(['site']);
+        expect(linked[0].marks[0].attrs['href']).toBe('https://new.com');
+        return doc.child(1);
+      };
+
+      it('changes the link it was opened on after others wrote above it', async () => {
+        const line = await editLinkWhileOthersWrite(false);
+        expect(line.textContent).toBe('See the site now.');
+      });
+
+      it('only inserts when that link is gone by then', async () => {
+        const line = await editLinkWhileOthersWrite(true);
+        expect(line.textContent).toBe('See the sitemap now.');
       });
 
       it('should expand range and pre-fill href when cursor is inside an existing link', async () => {

@@ -1047,8 +1047,7 @@ describe('Plugin Props Handlers', () => {
 
     it.each([
       ['a letter with a combining accent', 'cafe\u0301'],
-      ['a vowel sign', '\u0915\u0935\u093f'],
-      ['a letter outside the basic plane', '\u{10400}'],
+      ['a digit', 'ada1'],
     ])('leaves an @ after %s alone', (_, word) => {
       const { state, plugin } = createStateWithPlugin(word);
       const view = { state, dispatch: vi.fn() } as unknown as EditorView;
@@ -1064,6 +1063,33 @@ describe('Plugin Props Handlers', () => {
       );
 
       expect(view.dispatch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Chinese', '\u4ed6\u770b\u89c1'],
+      ['Japanese', '\u5f7c\u306f'],
+      ['Thai', '\u0e41\u0e21\u0e27'],
+      ['Hindi', '\u0915\u0935\u093f'],
+      ['Russian', '\u043c\u0438\u0440'],
+    ])('opens the list right after a word in %s', (_, word) => {
+      const { state, plugin } = createStateWithPlugin(word);
+      const view = {
+        state,
+        dispatch: vi.fn(),
+        coordsAtPos: () => ({ left: 0, right: 0, top: 0, bottom: 0 }),
+      } as unknown as EditorView;
+      const end = word.length + 1;
+
+      plugin.props.handleTextInput!.call(
+        plugin,
+        view,
+        end,
+        end,
+        '@',
+        () => view.state.tr
+      );
+
+      expect(callbacks.onOpen).toHaveBeenCalledOnce();
     });
 
     it.each([

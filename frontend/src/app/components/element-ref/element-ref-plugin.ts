@@ -33,8 +33,12 @@ export interface ElementRefPopupPosition {
   lineTop?: number;
 }
 
-/** Letters and digits before an `@` make it part of a word (an address). */
-const WORD_END = /[\p{L}\p{N}_]\p{M}*$/u;
+/**
+ * Letters and digits before an `@` make it part of an e-mail address. Only
+ * Latin ones do: other scripts, some written without spaces, have a mention
+ * right after a word.
+ */
+const WORD_END = /[\p{Script=Latin}0-9_]\p{M}*$/u;
 
 /** Enough of the text for a last letter with its accents. */
 const WORD_END_LENGTH = 12;

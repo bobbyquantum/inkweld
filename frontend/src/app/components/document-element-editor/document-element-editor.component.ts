@@ -1042,9 +1042,6 @@ export class DocumentElementEditorComponent
     const project = this.projectState.project();
     if (!project) return;
 
-    // Store selection BEFORE opening dialog (dialog will steal focus)
-    const storedPos = this.editor.view.state.selection.from;
-
     const result = await this.dialogGateway.openInsertImageDialog({
       username: project.username,
       slug: project.slug,
@@ -1061,11 +1058,12 @@ export class DocumentElementEditorComponent
         );
       }
 
-      // Insert image at stored position
+      // At the cursor, which moves along with what others write meanwhile
       const imageNode = this.editor.view.state.schema.nodes['image'].create({
         src: createMediaUrl(result.mediaId),
       });
-      const tr = this.editor.view.state.tr.insert(storedPos, imageNode);
+      const { state } = this.editor.view;
+      const tr = state.tr.insert(state.selection.from, imageNode);
       this.editor.view.dispatch(tr);
       this.editor.view.focus();
     }
@@ -1084,35 +1082,43 @@ export class DocumentElementEditorComponent
     const view = this.editor?.view;
     if (!view) return;
     const { state } = view;
-    const { schema, selection } = state;
-    const linkMark = schema.marks['link'];
+    const linkMark = state.schema.marks['link'];
     if (!linkMark) return;
-    let { from, to } = selection;
-    const { empty } = selection;
-    let existingHref = '';
-    if (empty) {
-      const activeLink = linkMark.isInSet(
-        state.storedMarks ?? selection.$from.marks()
-      );
-      if (activeLink) {
-        existingHref = activeLink.attrs['href'] as string;
-        ({ from, to } = this.expandCursorLinkRange(
-          linkMark,
-          selection.$from,
-          existingHref
-        ));
-      }
-    } else {
-      existingHref = this.findHrefInSelection(state, linkMark, from, to);
-    }
+    const { empty } = state.selection;
+    const { from, to, href } = this.linkTarget(state, linkMark);
     const text = from === to ? '' : this.buildSelectedText(state, from, to);
     const result = await this.dialogGateway.openInsertLinkDialog({
-      existingHref: existingHref || undefined,
+      existingHref: href || undefined,
       selectedText: empty ? undefined : text || undefined,
       linkText: empty ? text || undefined : undefined,
     });
     if (!result || this.destroyed || this.editor?.view !== view) return;
-    this.applyLinkResult(view, result, from, to, empty, linkMark);
+    // Somebody else may have written meanwhile: the selection has moved along
+    const now = this.linkTarget(view.state, linkMark);
+    if (empty && now.href !== href) {
+      // The link is gone, so there is only the place in the text
+      now.from = now.to = view.state.selection.from;
+    }
+    this.applyLinkResult(view, result, now.from, now.to, empty, linkMark);
+  }
+
+  /** The selection, or the whole link the cursor is in, and its address. */
+  private linkTarget(
+    state: EditorState,
+    linkMark: MarkType
+  ): { from: number; to: number; href: string } {
+    const { from, to, empty, $from } = state.selection;
+    if (!empty) {
+      return {
+        from,
+        to,
+        href: this.findHrefInSelection(state, linkMark, from, to),
+      };
+    }
+    const link = linkMark.isInSet(state.storedMarks ?? $from.marks());
+    if (!link) return { from, to, href: '' };
+    const href = link.attrs['href'] as string;
+    return { ...this.expandCursorLinkRange(linkMark, $from, href), href };
   }
 
   private expandCursorLinkRange(
