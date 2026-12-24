@@ -45,8 +45,7 @@ import {
 import { mirrorCanvasToElement } from '@inkweld/canvas';
 import {
   type OrderedRow,
-  uniqueRows,
-  withOrder,
+  readElementRows,
   writeElementRows,
   writeRows,
 } from '@inkweld/project-library';
@@ -1038,12 +1037,11 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       }
     });
 
-    // As the app reads them: one row per id (the first), in the array's own
-    // sequence. Duplicates that differ are still reported via `duplicateIds`,
-    // so the caller knows the stored bundle is dirty.
+    // As the app reads them, one row per id. Duplicates that differ are still
+    // reported via `duplicateIds`, so the caller knows the stored bundle is dirty.
     const plan = planIdenticalDedupe(elements);
     const body: { elements: OrderedRow[]; duplicateIds?: string[] } = {
-      elements: withOrder(uniqueRows(elements as unknown as OrderedRow[])),
+      elements: readElementRows({ toArray: () => elements as unknown as OrderedRow[] }),
     };
     if (plan.conflictingIds.length > 0) body.duplicateIds = plan.conflictingIds;
 

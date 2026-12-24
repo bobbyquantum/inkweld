@@ -1252,7 +1252,12 @@ export class ProjectStateService implements OnDestroy {
       return { status: 'failed' };
     }
     const previous = this.elements();
-    const plan = planMoveToTrash(previous, elementId, {
+    // A folder deleted while someone else renamed it comes back without its
+    // contents, which the Trash still holds. An entry replaces the one with
+    // the same id, so take those contents along.
+    const held = this.trash().find(e => e.id === elementId);
+    const complete = held && planRestore(previous, held)?.elements;
+    const plan = planMoveToTrash(complete ?? previous, elementId, {
       trashedAt: new Date().toISOString(),
       trashedBy: this.unifiedUserService.currentUser()?.username,
     });

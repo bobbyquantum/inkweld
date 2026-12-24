@@ -268,7 +268,10 @@ describe('YjsElementSyncProvider', () => {
       description: 'Project Description',
       coverMediaId: 'cover-1',
     });
-    expect(doc.getArray('elements').toArray()).toEqual(sampleElements);
+    // Stored elements also count their moves
+    expect(doc.getArray('elements').toArray()).toEqual(
+      sampleElements.map(element => ({ ...element, moves: 0 }))
+    );
     expect(doc.getArray('publishPlans').toArray()).toEqual(samplePlans);
     expect(doc.getArray('relationships').toArray()).toEqual(
       sampleRelationships

@@ -10,10 +10,28 @@
  *
  * - **Writers** use `writeRows` / `writeElementRows`, which touch only the
  *   rows that changed. Edits to different rows then merge.
- * - **Readers** use `readRows` / `readElementRows`, which keep the first row
- *   of each id. Two edits to the *same* row still leave two rows, as do
- *   builds from before this module; every client and the server must settle on
- *   the same one. The next write deletes the others.
+ * - **Readers** use `readRows` / `readElementRows`, which settle on one copy
+ *   of each row. Two edits to the *same* row still leave two copies, as do
+ *   builds from before this module; every client and the server must settle
+ *   on the same one. The next write makes one row of them.
+ * - Whoever deletes a copy that differs from the one that counts also writes
+ *   the row again. Two devices may not have the same copies yet, and could
+ *   otherwise each delete the one that counts for the other.
+ *
+ * In most lists the first copy counts. Not in `elements`: a drag also writes
+ * rows that nobody changed, and the copy of such a row that somebody else did
+ * change can end up behind them, or inside another folder. So a stored element
+ * says what was done to it:
+ *
+ * - `version` goes up when its content changes. The copy with the highest one
+ *   gives the name, the icon, the metadata, ...
+ * - `moves` goes up when its place changes. The copy with the highest one
+ *   gives the place. Going to another folder counts far more than being
+ *   written elsewhere because of a drag nearby. Only this module knows the
+ *   field; readers don't hand it out.
+ * - `parentId` decides the folder, wherever in the array the row is. Builds
+ *   from before May 2026 didn't keep it up to date, so it only counts once a
+ *   row has `moves`: the first write puts right those that are wrong.
  *
  * No dependencies: the array is described structurally, and a `Y.Array` fits.
  */
@@ -33,6 +51,17 @@ export interface OrderedRow {
   id: string;
   order: number;
 }
+
+/** What this module reads and writes of a stored element. */
+interface StoredElement extends OrderedRow {
+  level?: number;
+  parentId?: string | null;
+  version?: number;
+  moves?: number;
+}
+
+/** What going to another folder adds to `moves`. */
+const NEW_FOLDER = 1000;
 
 /** The `id` of a row. */
 export function rowId(row: unknown): string | undefined {
@@ -65,14 +94,21 @@ export function readRows<T>(
 }
 
 /**
- * Like {@link readRows}, for `elements`. The array's own sequence is the tree
- * order; `order` is filled in from it, because the stored values are not
- * exact (see {@link writeElementRows}).
+ * Like {@link readRows}, for `elements`: the project tree from top to bottom.
+ * `order`, `level` and `parentId` always agree with the sequence.
  */
 export function readElementRows<T extends OrderedRow>(
   array: Pick<RowArray<T>, 'toArray'>,
 ): T[] {
-  return withOrder(readRows(array));
+  const rows = settle(array.toArray()).map((entry) => entry.row);
+  const tree = rows.some((row) => row.moves !== undefined)
+    ? byParent(rows)
+    : bySequence(rows);
+  return tree.map((row, order) => {
+    const element = copyPlain({ ...row, order });
+    delete element.moves;
+    return element;
+  }) as unknown as T[];
 }
 
 /** `rows` with each one's index as its `order`. */
@@ -93,14 +129,32 @@ export function writeRows<T>(
 ): void {
   const stored = array.toArray();
   const next = uniqueRows(rows, key);
-  const kept = matchInPlace(stored, next, key);
-  applyRows(array, stored.length, next, kept, (index) =>
-    sameContent(stored[kept[index]], next[index]),
+  const first = new Map<string | undefined, number>();
+  /** Keys of the rows with copies that differ. */
+  const differing = new Set<string | undefined>();
+  stored.forEach((row, index) => {
+    const k = key(row);
+    if (k === undefined) return;
+    const known = first.get(k);
+    if (known === undefined) first.set(k, index);
+    else if (!sameContent(stored[known], row)) differing.add(k);
+  });
+  const kept = matchInPlace(next.map((row) => first.get(key(row)) ?? -1));
+  applyRows(
+    array,
+    stored.length,
+    next,
+    kept,
+    (index) =>
+      !differing.has(key(next[index])) &&
+      sameContent(stored[kept[index]], next[index]),
   );
 }
 
 /**
- * Like {@link writeRows}, for `elements`.
+ * Like {@link writeRows}, for `elements`. The sequence and the levels of
+ * `elements` say what the tree looks like; `parentId`, `version` and `moves`
+ * follow from them and from what is stored, whatever a caller hands in.
  *
  * Adding or moving one element shifts the `order` of all those after it, and
  * writing them all would bring the conflicts back. So a row that differs only
@@ -108,29 +162,50 @@ export function writeRows<T>(
  * its neighbours'. The values one write stores can then repeat, but never
  * decrease, so a build that sorts by them still gets the right sequence. Two
  * merged writes can leave values that do decrease, until the next write.
- *
- * Swapping two neighbours rewrites one of them, not always the one the user
- * dragged: an edit another device makes to that one at the same moment
- * conflicts with the move.
  */
 export function writeElementRows<T extends OrderedRow>(
   array: RowArray<T>,
   elements: readonly T[],
 ): void {
-  const stored = array.toArray();
-  const next = uniqueRows(elements);
-  const kept = matchInPlace(stored, next, rowId);
+  const stored: StoredElement[] = array.toArray();
+  const settled = new Map<string | undefined, SettledElement>(
+    settle(stored).map((entry) => [rowId(entry.row), entry]),
+  );
+  settled.delete(undefined);
+  const next = bySequence(uniqueRows<StoredElement>(elements));
+  const known = next.map((element) => settled.get(rowId(element)));
+  const kept = matchInPlace(known.map((entry) => entry?.index ?? -1));
 
   // The rows that can stay as they are, orders included.
+  const untouched = new Array<boolean>(next.length).fill(false);
   let last = Number.NEGATIVE_INFINITY;
-  const untouched = next.map((element, index) => {
-    const row = stored[kept[index]];
-    if (!row || !Number.isFinite(row.order) || row.order < last) return false;
-    if (!sameContent({ ...row, order: 0 }, { ...element, order: 0 })) {
-      return false;
-    }
-    last = row.order;
-    return true;
+  const counted = next.map((element, index) => {
+    const entry = known[index];
+    if (!entry) return { ...element, moves: 0 };
+    const { row, differs } = entry;
+    const changed = !sameContent(
+      { ...row, ...NO_PLACE },
+      { ...element, ...NO_PLACE },
+    );
+    const newFolder = (row.parentId ?? null) !== (element.parentId ?? null);
+    const elsewhere = kept[index] < 0;
+    untouched[index] =
+      !elsewhere &&
+      !newFolder &&
+      !changed &&
+      !differs &&
+      countOf(row.level) === countOf(element.level) &&
+      Number.isFinite(row.order) &&
+      row.order >= last;
+    if (untouched[index]) last = row.order;
+    // A new copy counts at least as much as those it replaces, and stands
+    // before them if it doesn't count more. So whatever other devices do, the
+    // copy that counts most never goes without another one taking its place.
+    return {
+      ...element,
+      version: countOf(row.version) + (changed ? 1 : 0),
+      moves: countOf(row.moves) + (newFolder ? NEW_FOLDER : elsewhere ? 1 : 0),
+    };
   });
 
   // From the end, for the order of the next untouched row; then forwards.
@@ -141,39 +216,156 @@ export function writeElementRows<T extends OrderedRow>(
     ceilings[i] = ceiling;
   }
   let floor = Number.NEGATIVE_INFINITY;
-  const ordered = next.map((element, index) => {
+  const ordered = counted.map((element, index) => {
     floor = untouched[index]
       ? stored[kept[index]].order
       : Math.max(floor, Math.min(index, ceilings[index]));
     return { ...element, order: floor };
   });
 
-  applyRows(array, stored.length, ordered, kept, (index) => untouched[index]);
+  applyRows(
+    array as unknown as RowArray<StoredElement>,
+    stored.length,
+    ordered,
+    kept,
+    (index) => untouched[index],
+  );
+}
+
+/** What the stored copies of one element say together. */
+interface SettledElement {
+  row: StoredElement;
+  /** Where the copy that gives the place is in the array. */
+  index: number;
+  /** Whether two copies differ in more than their `order`. */
+  differs: boolean;
 }
 
 /**
- * For each row of `next`, the index of the stored row it can stay at, or -1.
- * The indices increase, and as many rows as possible stay (the longest
- * increasing subsequence), so moving one row past a hundred writes one.
+ * One entry per element, in the sequence of the array: the content of the copy
+ * with the highest `version`, at the place of the copy with the most `moves`.
+ * Of two copies with the same number, the first one counts.
  */
-function matchInPlace<T>(
-  stored: readonly T[],
-  next: readonly T[],
-  key: RowKey<T>,
-): number[] {
-  const storedIndex = new Map<string, number>();
+function settle(stored: readonly StoredElement[]): SettledElement[] {
+  const entries: { content: number; place: number; differs: boolean }[] = [];
+  const byId = new Map<string, (typeof entries)[number]>();
   stored.forEach((row, index) => {
-    const k = key(row);
-    if (k !== undefined && !storedIndex.has(k)) storedIndex.set(k, index);
+    if (typeof row !== 'object' || row === null) return;
+    const id = rowId(row);
+    const known = id === undefined ? undefined : byId.get(id);
+    if (!known) {
+      const entry = { content: index, place: index, differs: false };
+      entries.push(entry);
+      if (id !== undefined) byId.set(id, entry);
+      return;
+    }
+    const content = stored[known.content];
+    const place = stored[known.place];
+    known.differs ||= !sameContent(
+      { ...place, order: 0 },
+      { ...row, order: 0 },
+    );
+    if (countOf(row.version) > countOf(content.version)) known.content = index;
+    if (countOf(row.moves) > countOf(place.moves)) known.place = index;
   });
-  const matches = next.map((row) => {
-    const k = key(row);
-    return k === undefined ? -1 : (storedIndex.get(k) ?? -1);
-  });
+  return entries
+    .sort((a, b) => a.place - b.place)
+    .map(({ content, place, differs }) => {
+      const { order, level, parentId, moves } = stored[place];
+      const row =
+        content === place
+          ? stored[place]
+          : { ...stored[content], order, level, parentId, moves };
+      return { row, index: place, differs };
+    });
+}
 
-  // tails[n]: position in `next` ending the best run of n + 1 matches.
+/** Laid over two rows, to compare the rest of them. */
+const NO_PLACE = { order: 0, level: 0, parentId: null, version: 0, moves: 0 };
+
+const countOf = (value: number | undefined): number =>
+  Number.isFinite(value) ? (value as number) : 0;
+
+/** `row` with the given place in the tree. */
+function placed(
+  row: StoredElement,
+  level: number,
+  parentId: string | null,
+): StoredElement {
+  return row.level === level && (row.parentId ?? null) === parentId
+    ? row
+    : { ...row, level, parentId };
+}
+
+/** The tree that the sequence and the levels of `rows` describe. */
+function bySequence(rows: readonly StoredElement[]): StoredElement[] {
+  /** The row before, below all the rows it is in. */
+  const path: StoredElement[] = [];
+  return rows.map((row) => {
+    while (path.length && countOf(path.at(-1)?.level) >= countOf(row.level)) {
+      path.pop();
+    }
+    const parentId = rowId(path.at(-1)) ?? null;
+    path.push(row);
+    return placed(row, path.length - 1, parentId);
+  });
+}
+
+/**
+ * The tree that the `parentId`s of `rows` describe; the rows of one folder
+ * stay in the sequence they have.
+ *
+ * A row whose folder was deleted meanwhile goes to the top level, and so does
+ * one of two folders that two people dragged into each other. So every row is
+ * in the tree, and following `parentId` always ends.
+ */
+function byParent(rows: readonly StoredElement[]): StoredElement[] {
+  const byId = new Map(rows.map((row) => [rowId(row), row]));
+  byId.delete(undefined);
+  const parents = new Map(
+    rows.map((row) => [row, byId.get(row.parentId ?? undefined)]),
+  );
+  /** Rows known to lead to the top level. */
+  const checked = new Set<StoredElement>();
+  for (const start of rows) {
+    const path = new Set<StoredElement>();
+    let row: StoredElement | undefined = start;
+    while (row && !checked.has(row) && !path.has(row)) {
+      path.add(row);
+      row = parents.get(row);
+    }
+    if (row && path.has(row)) parents.set(row, undefined);
+    for (const passed of path) checked.add(passed);
+  }
+
+  const children = new Map<StoredElement | undefined, StoredElement[]>();
+  for (const row of rows) {
+    const siblings = children.get(parents.get(row));
+    if (siblings) siblings.push(row);
+    else children.set(parents.get(row), [row]);
+  }
+  const tree: StoredElement[] = [];
+  const addChildren = (parent: StoredElement | undefined, level: number) => {
+    for (const row of children.get(parent) ?? []) {
+      tree.push(placed(row, level, parent?.id ?? null));
+      addChildren(row, level + 1);
+    }
+  };
+  addChildren(undefined, 0);
+  return tree;
+}
+
+/**
+ * Which rows can stay where they are stored. `matches` has, for each row to
+ * write, the index of its stored copy, or -1; so has the result, with -1 for
+ * the rows to write elsewhere as well. Its indices increase, and as many rows
+ * as possible stay (the longest increasing subsequence), so moving one row
+ * past a hundred writes one.
+ */
+function matchInPlace(matches: readonly number[]): number[] {
+  // tails[n]: position in `matches` ending the best run of n + 1 matches.
   const tails: number[] = [];
-  const previous: number[] = new Array<number>(next.length).fill(-1);
+  const previous: number[] = new Array<number>(matches.length).fill(-1);
   matches.forEach((match, position) => {
     if (match < 0) return;
     let low = 0;
@@ -187,7 +379,7 @@ function matchInPlace<T>(
     tails[low] = position;
   });
 
-  const kept: number[] = new Array<number>(next.length).fill(-1);
+  const kept: number[] = new Array<number>(matches.length).fill(-1);
   let position = tails.at(-1) ?? -1;
   while (position >= 0) {
     kept[position] = matches[position];

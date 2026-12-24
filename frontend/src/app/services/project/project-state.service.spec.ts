@@ -921,6 +921,23 @@ describe('ProjectStateService', () => {
       ]);
     });
 
+    it('keeps the contents of a folder that came back without them and is trashed again', async () => {
+      await service.moveToTrash('folder');
+      // Someone else renamed it at the same moment, so only its row is back.
+      const renamed = { ...el('folder', 0, null), name: 'Plans' };
+      mockSyncProvider._elementsSubject.next([
+        renamed,
+        ...service.elements().map(e => ({ ...e, order: 1 })),
+      ]);
+
+      await service.moveToTrash('folder');
+
+      const [entry] = service.trashEntries();
+      expect(entry.elements.map(e => e.id)).toEqual(['folder', 'doc', 'map']);
+      expect(entry.elements[0].name).toBe('Plans');
+      expect(service.elements().map(e => e.id)).toEqual(['other']);
+    });
+
     it('keeps relationships, canvas contents and pins while in the Trash', async () => {
       service.pinElement('doc');
 

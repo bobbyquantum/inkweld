@@ -12,7 +12,7 @@ import { activityService } from './activity.service';
 import type { DatabaseInstance } from '../types/context';
 import type { DocumentRevisionEntry } from '../types/document-revision.types';
 import { forEachSequential } from '@inkweld/async';
-import { uniqueRows, withOrder } from '@inkweld/project-library';
+import { readElementRows, type OrderedRow } from '@inkweld/project-library';
 import { documentProjectKey, parseDocumentId } from '../utils/yjs-document-id';
 import { MAX_YJS_JSON_DEPTH, isYjsMessageWithinLimits } from '../utils/yjs-message-limits';
 import { onSessionsRevoked } from '../utils/session-validity';
@@ -506,17 +506,12 @@ export class YjsService {
     const sharedDoc = await this.getDocument(docId);
 
     // Elements are stored in a Y.Array named 'elements'
-    const elementsArray = sharedDoc.doc.getArray('elements');
+    const elementsArray = sharedDoc.doc.getArray<OrderedRow>('elements');
 
-    const elements: Element[] = [];
-    elementsArray.forEach((value) => {
-      if (value && typeof value === 'object') {
-        elements.push(this.normalizeElement(value as Record<string, unknown>));
-      }
-    });
-
-    // As the app reads them: one row per id, in the array's own sequence
-    return withOrder(uniqueRows(elements));
+    // As the app reads them
+    return readElementRows(elementsArray).map((row) =>
+      this.normalizeElement(row as unknown as Record<string, unknown>)
+    );
   }
 
   /**
