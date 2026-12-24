@@ -174,7 +174,9 @@ export class LoginDialogComponent {
       this.dialogRef.close(true); // Close with success result
 
       // Check for OAuth return URL (set by authGuard when redirecting from protected routes)
-      const oauthReturnUrl = takeReturnUrl();
+      const oauthReturnUrl = takeReturnUrl(
+        this.userService.currentUser().username
+      );
       if (oauthReturnUrl) {
         // Use navigateByUrl to preserve the full URL with query params
         void this.router.navigateByUrl(oauthReturnUrl);
@@ -246,7 +248,7 @@ export class LoginDialogComponent {
       );
       this.dialogRef.close(true);
 
-      const oauthReturnUrl = takeReturnUrl();
+      const oauthReturnUrl = takeReturnUrl(user.username);
       if (oauthReturnUrl) {
         void this.router.navigateByUrl(oauthReturnUrl);
       } else {

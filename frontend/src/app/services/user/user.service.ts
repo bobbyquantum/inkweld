@@ -168,6 +168,13 @@ export class UserService {
     return !!cachedUser;
   }
 
+  /** Who was last signed in on this profile, or null */
+  async getCachedUsername(): Promise<string | null> {
+    if (!this.storage.isAvailable()) return null;
+    const username = (await this.getCachedUser())?.username;
+    return username && username !== 'anonymous' ? username : null;
+  }
+
   async loadCurrentUser(): Promise<void> {
     if (!this.initialized()) {
       this.initialized.set(true);
@@ -419,7 +426,7 @@ export class UserService {
       if (this.switchToIngressProfile(response.user)) {
         // The token belongs to the new profile; the reload picks it up. The
         // page to return to was somebody else's.
-        takeReturnUrl();
+        takeReturnUrl(response.user.username);
         this.authTokenService.setToken(response.token);
         globalThis.location.assign(appUrl('/'));
         return true;
@@ -427,7 +434,7 @@ export class UserService {
       this.authTokenService.setToken(response.token);
       await this.setCurrentUser(response.user);
       // The expired session sent the user home: go back to where they were
-      const returnUrl = takeReturnUrl();
+      const returnUrl = takeReturnUrl(response.user.username);
       if (returnUrl) void this.router.navigateByUrl(returnUrl);
       return true;
     } catch (err) {

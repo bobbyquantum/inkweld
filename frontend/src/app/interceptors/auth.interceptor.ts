@@ -6,7 +6,7 @@ import {
   type HttpInterceptor,
   type HttpRequest,
 } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
+import { inject, Injectable, Injector } from '@angular/core';
 import { Router } from '@angular/router';
 import { saveReturnUrl } from '@utils/return-url';
 import { type Observable, throwError } from 'rxjs';
@@ -15,6 +15,7 @@ import { catchError } from 'rxjs/operators';
 import { AuthTokenService } from '../services/auth/auth-token.service';
 import { PublicProjectContextService } from '../services/core/public-project-context.service';
 import { StorageContextService } from '../services/core/storage-context.service';
+import { UserService } from '../services/user/user.service';
 
 /**
  * Set to true on a request that must go out without the session token even
@@ -50,6 +51,7 @@ export class AuthInterceptor implements HttpInterceptor {
   private readonly router = inject(Router);
   private readonly authTokenService = inject(AuthTokenService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly injector = inject(Injector);
 
   intercept(
     request: HttpRequest<unknown>,
@@ -121,8 +123,16 @@ export class AuthInterceptor implements HttpInterceptor {
 
   /** Drop the active session and send the user to sign in again */
   private handleRejectedSession(url: string, wasSignedIn: boolean): void {
-    // Don't redirect on auth endpoints - let login/register handle their own 401s
-    if (url.includes('/auth/login') || url.includes('/auth/register')) return;
+    // Don't redirect on auth endpoints: login, register and the page that
+    // finishes a GitHub or single sign-on login (exchange-code) handle their
+    // own 401s
+    if (
+      url.includes('/auth/login') ||
+      url.includes('/auth/register') ||
+      url.endsWith('/exchange-code')
+    ) {
+      return;
+    }
 
     console.warn('Session expired or invalid, redirecting to login');
 
@@ -133,12 +143,19 @@ export class AuthInterceptor implements HttpInterceptor {
     if (this.router.url !== '/') {
       // An expired session: signing in again returns to the page it was on
       if (wasSignedIn) {
-        saveReturnUrl(this.router.url);
+        saveReturnUrl(this.router.url, this.signedInUsername());
       }
       // Navigate to home page (which shows login dialog for unauthenticated users)
       this.router.navigate(['/']).catch(navError => {
         console.error('Failed to navigate to home page:', navError);
       });
     }
+  }
+
+  /** Whose session it was: UserService still has them when the 401 arrives */
+  private signedInUsername(): string | null {
+    // Looked up late, because UserService itself needs HttpClient
+    const { username } = this.injector.get(UserService).currentUser();
+    return username === 'anonymous' ? null : username;
   }
 }

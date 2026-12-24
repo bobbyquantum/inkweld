@@ -88,7 +88,8 @@ export class OAuthCallbackComponent implements OnInit {
 
       // Back to the page that asked for a sign-in, or home (replaceUrl
       // prevents back-nav to callback)
-      await this.router.navigateByUrl(takeReturnUrl() ?? '/', {
+      const { username } = this.userService.currentUser();
+      await this.router.navigateByUrl(takeReturnUrl(username) ?? '/', {
         replaceUrl: true,
       });
     } catch {

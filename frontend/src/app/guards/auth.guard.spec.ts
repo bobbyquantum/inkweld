@@ -14,6 +14,7 @@ import {
 import { type User } from '@inkweld/index';
 import { SetupService } from '@services/core/setup.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
+import { takeReturnUrl } from '@utils/return-url';
 import { type Mock, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../testing/transloco-test-provider';
@@ -47,6 +48,7 @@ describe('authGuard', () => {
       currentUser: mockCurrentUser,
       initialize: vi.fn(),
       hasCachedUser: vi.fn(),
+      getCachedUsername: vi.fn().mockResolvedValue(null),
       isAuthenticated: mockIsAuthenticated,
     } as unknown as UnifiedUserService;
 
@@ -179,6 +181,54 @@ describe('authGuard', () => {
     );
     expect(result).toBe(homeUrlTree);
     expect(router.createUrlTree).toHaveBeenCalledWith(['/']);
+  });
+
+  describe('the page to return to', () => {
+    const ana: User = { username: 'ana', name: 'Ana', id: '1', enabled: true };
+    const open = () =>
+      executeGuard(
+        {} as ActivatedRouteSnapshot,
+        { url: '/ana/novel' } as RouterStateSnapshot
+      );
+
+    beforeEach(() => sessionStorage.clear());
+
+    it('is for everyone when nobody was signed in', async () => {
+      (unifiedUserService.hasCachedUser as Mock).mockResolvedValue(false);
+
+      await open();
+
+      expect(takeReturnUrl('bert')).toBe('/ana/novel');
+    });
+
+    it.each(['ana', 'bert'])(
+      'is only for the cached user of an expired session (%s signs in)',
+      async username => {
+        (unifiedUserService.hasCachedUser as Mock).mockResolvedValue(true);
+        const cachedUsername = unifiedUserService.getCachedUsername as Mock;
+        cachedUsername.mockResolvedValue('ana');
+        (unifiedUserService.initialize as Mock).mockImplementation(() =>
+          cachedUsername.mockResolvedValue(null)
+        );
+
+        await open();
+
+        expect(takeReturnUrl(username)).toBe(
+          username === 'ana' ? '/ana/novel' : null
+        );
+      }
+    );
+
+    it('is only for the signed-in user whose session expired', async () => {
+      mockCurrentUser.set(ana);
+      (unifiedUserService.initialize as Mock).mockImplementation(() =>
+        mockCurrentUser.set(undefined)
+      );
+
+      await open();
+
+      expect(takeReturnUrl('bert')).toBeNull();
+    });
   });
 
   it('should redirect to setup when mode is null', async () => {

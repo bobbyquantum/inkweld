@@ -488,7 +488,7 @@ describe('UserService', () => {
         expect(setToken).toHaveBeenCalledWith('ingress-token');
         expect(assign).toHaveBeenCalled();
         // That page was the other user's
-        expect(takeReturnUrl()).toBeNull();
+        expect(takeReturnUrl(TEST_USER.username)).toBeNull();
       });
 
       it('goes back to the page the session expired on', async () => {
@@ -501,7 +501,7 @@ describe('UserService', () => {
         await service.loadCurrentUser();
 
         expect(navigateByUrl).toHaveBeenCalledWith('/ana/novel');
-        expect(takeReturnUrl()).toBeNull();
+        expect(takeReturnUrl(TEST_USER.username)).toBeNull();
       });
 
       it('replaces an expired session', async () => {
@@ -813,6 +813,21 @@ describe('UserService', () => {
 
       const result = await service.hasCachedUser();
       expect(result).toBe(false);
+    });
+  });
+
+  describe('getCachedUsername', () => {
+    it('names the cached user until they are signed out', async () => {
+      await service.setCurrentUser(TEST_USER);
+      expect(await service.getCachedUsername()).toBe(TEST_USER.username);
+
+      await service.clearCurrentUser();
+      expect(await service.getCachedUsername()).toBeNull();
+    });
+
+    it('is null when storage is not available', async () => {
+      vi.spyOn(storageService, 'isAvailable').mockReturnValue(false);
+      expect(await service.getCachedUsername()).toBeNull();
     });
   });
 

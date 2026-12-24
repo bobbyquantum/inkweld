@@ -26,7 +26,10 @@ describe('OAuthCallbackComponent', () => {
     clearToken: ReturnType<typeof vi.fn>;
   };
   let mockSetupService: { getServerUrl: ReturnType<typeof vi.fn> };
-  let mockUserService: { loadCurrentUser: ReturnType<typeof vi.fn> };
+  let mockUserService: {
+    loadCurrentUser: ReturnType<typeof vi.fn>;
+    currentUser: () => { username: string };
+  };
   let queryParams: Map<string, string>;
 
   function errorText(): string | undefined {
@@ -56,6 +59,7 @@ describe('OAuthCallbackComponent', () => {
     };
     mockUserService = {
       loadCurrentUser: vi.fn().mockResolvedValue(undefined),
+      currentUser: () => ({ username: 'ana' }),
     };
 
     await TestBed.configureTestingModule({
@@ -115,7 +119,18 @@ describe('OAuthCallbackComponent', () => {
         '/ana/novel?tab=1',
         { replaceUrl: true }
       );
-      expect(takeReturnUrl()).toBeNull();
+      expect(takeReturnUrl('ana')).toBeNull();
+    });
+
+    it("goes home instead of to somebody else's page", async () => {
+      saveReturnUrl('/bert/novel', 'bert');
+      queryParams.set('code', 'one-time-code-123');
+      createComponent();
+      await flushPromises();
+
+      expect(mockRouter.navigateByUrl).toHaveBeenCalledWith('/', {
+        replaceUrl: true,
+      });
     });
 
     it('should use window.location.origin when no server URL configured', async () => {

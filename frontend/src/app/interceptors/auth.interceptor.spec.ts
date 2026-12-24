@@ -5,9 +5,14 @@ import {
   HttpRequest,
   HttpResponse,
 } from '@angular/common/http';
-import { DOCUMENT, provideZonelessChangeDetection } from '@angular/core';
+import {
+  DOCUMENT,
+  provideZonelessChangeDetection,
+  signal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
+import { takeReturnUrl } from '@utils/return-url';
 import { type Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -16,6 +21,7 @@ import { translocoTestProvider } from '../../testing/transloco-test-provider';
 import { AuthTokenService } from '../services/auth/auth-token.service';
 import { PublicProjectContextService } from '../services/core/public-project-context.service';
 import { StorageContextService } from '../services/core/storage-context.service';
+import { UserService } from '../services/user/user.service';
 import {
   AuthInterceptor,
   REQUEST_AUTH_TOKEN,
@@ -39,6 +45,7 @@ describe('AuthInterceptor', () => {
   };
   let storageContext: StorageContextService;
   let authTokenService: AuthTokenService;
+  const currentUser = signal({ username: 'ana' });
   const originalApiUrl = environment.apiUrl;
 
   /** Configure the testing module; `doc` replaces the page's document */
@@ -50,6 +57,7 @@ describe('AuthInterceptor', () => {
         provideZonelessChangeDetection(),
         AuthInterceptor,
         { provide: Router, useValue: router },
+        { provide: UserService, useValue: { currentUser } },
         ...(doc ? [{ provide: DOCUMENT, useValue: doc }] : []),
       ],
     });
@@ -295,8 +303,30 @@ describe('AuthInterceptor', () => {
       expect(authTokenService.getToken()).toBeNull();
       expect(router.navigate).toHaveBeenCalledWith(['/']);
       // Signing in again returns to the page the session expired on
-      expect(sessionStorage.getItem('oauth_return_url')).toBe('/projects');
+      expect(takeReturnUrl('ana')).toBe('/projects');
     });
+
+    it('keeps the page for the user whose session expired', async () => {
+      router.url = '/ana/novel';
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      signInTo('https://api.example.com');
+
+      await rejectWith401('https://api.example.com/api/v1/users/me');
+
+      expect(takeReturnUrl('bert')).toBeNull();
+    });
+
+    it.each(['auth/exchange-code', 'auth/oidc/exchange-code'])(
+      'leaves a refused sign-in code to its page (%s)',
+      async path => {
+        router.url = '/oauth/callback?code=used';
+        signInTo('https://api.example.com');
+
+        await rejectWith401(`https://api.example.com/api/v1/${path}`);
+
+        expect(router.navigate).not.toHaveBeenCalled();
+      }
+    );
 
     it('stays on the home page when already there', async () => {
       router.url = '/';
