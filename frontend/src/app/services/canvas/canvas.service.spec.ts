@@ -479,10 +479,43 @@ describe('CanvasService', () => {
       const config = service.loadConfig('canvas-1');
 
       expect(config.layers).toEqual([firstCanvasLayer()]);
-      expect(mockProjectState.seedCanvasContents).toHaveBeenCalledWith(
-        'canvas-1',
-        expect.objectContaining({ layers: [firstCanvasLayer()] })
-      );
+    });
+
+    it('stores nothing for an empty canvas until it is drawn on', () => {
+      mockElements.set([makeElement({ id: 'canvas-1' })]);
+
+      const config = service.loadConfig('canvas-1');
+      expect(mockProjectState.seedCanvasContents).not.toHaveBeenCalled();
+      expect(canvasStore.has('canvas-1')).toBe(false);
+
+      service.saveConfig({
+        ...config,
+        objects: [makeTextObject({ id: 'first' })],
+      });
+      expect(canvasStore.get('canvas-1')).toMatchObject({
+        layers: [firstCanvasLayer()],
+        objects: [{ id: 'first' }],
+        background: config.background,
+        inkColor: config.inkColor,
+      });
+    });
+
+    it('shows a viewer the imported canvas without storing it', () => {
+      mockProjectState.canWrite.mockReturnValue(false);
+      mockElements.set([
+        makeElement({
+          id: 'canvas-1',
+          metadata: {
+            canvasConfig: JSON.stringify({
+              layers: [layer('Imported')],
+              objects: [],
+            }),
+          },
+        }),
+      ]);
+
+      expect(service.loadConfig('canvas-1').layers[0].name).toBe('Imported');
+      expect(mockProjectState.seedCanvasContents).not.toHaveBeenCalled();
     });
 
     it('prefers synced contents over the legacy blob', () => {
@@ -1269,6 +1302,12 @@ describe('CanvasService', () => {
 
   describe('granular sync', () => {
     beforeEach(() => {
+      canvasStore.set('canvas-1', {
+        layers: [firstCanvasLayer()],
+        objects: [],
+        background: '#FFFFFF',
+        inkColor: '#333333',
+      });
       mockElements.set([makeElement({ id: 'canvas-1' })]);
       service.loadConfig('canvas-1');
       mockProjectState.applyCanvasEdit.mockClear();

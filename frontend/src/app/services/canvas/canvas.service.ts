@@ -247,20 +247,25 @@ export class CanvasService {
     if (!elements.some(e => e.id === elementId)) return;
 
     this.contentsLoaded = true;
-    const contents = this.readOrSeedContents(canvasId);
-    this.lastSyncedContents = contents;
+    const { contents, stored } = this.readOrSeedContents(canvasId);
+    // The first edit of a canvas that nobody stored yet stores all of it.
+    this.lastSyncedContents = stored ? contents : null;
     this.activeConfigSignal.set(this.toConfig(canvasId, contents));
   }
 
   /**
    * Read the canvas from the sync provider, seeding it the first time from the
    * element's `canvasConfig` metadata so a canvas restored from an archive or
-   * template opens with its contents intact.
+   * template opens with its contents intact. An empty canvas is only shown:
+   * looking at one must not change the project.
    */
-  private readOrSeedContents(canvasId: string): CanvasContents {
+  private readOrSeedContents(canvasId: string): {
+    contents: CanvasContents;
+    stored: boolean;
+  } {
     const synced = this.projectState.getCanvasContents(canvasId);
     if (synced && (synced.layers.length > 0 || synced.objects.length > 0)) {
-      return synced;
+      return { contents: synced, stored: true };
     }
 
     const { elementId } = parseCanvasId(canvasId);
@@ -279,8 +284,11 @@ export class CanvasService {
     };
     if (seed?.frames) contents.frames = seed.frames;
 
-    this.projectState.seedCanvasContents(canvasId, contents);
-    return contents;
+    const hasSeed =
+      !!seed && (seed.layers.length > 0 || seed.objects.length > 0);
+    const stored = hasSeed && this.projectState.canWrite();
+    if (stored) this.projectState.seedCanvasContents(canvasId, contents);
+    return { contents, stored };
   }
 
   /** Adopt contents that arrived from another peer. */
