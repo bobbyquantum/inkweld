@@ -322,24 +322,7 @@ function bySequence(rows: readonly StoredElement[]): StoredElement[] {
  * in the tree, and following `parentId` always ends.
  */
 function byParent(rows: readonly StoredElement[]): StoredElement[] {
-  const byId = new Map(rows.map((row) => [rowId(row), row]));
-  byId.delete(undefined);
-  const parents = new Map(
-    rows.map((row) => [row, byId.get(row.parentId ?? undefined)]),
-  );
-  /** Rows known to lead to the top level. */
-  const checked = new Set<StoredElement>();
-  for (const start of rows) {
-    const path = new Set<StoredElement>();
-    let row: StoredElement | undefined = start;
-    while (row && !checked.has(row) && !path.has(row)) {
-      path.add(row);
-      row = parents.get(row);
-    }
-    if (row && path.has(row)) parents.set(row, undefined);
-    for (const passed of path) checked.add(passed);
-  }
-
+  const parents = parentsOf(rows);
   const children = new Map<StoredElement | undefined, StoredElement[]>();
   for (const row of rows) {
     const siblings = children.get(parents.get(row));
@@ -361,6 +344,30 @@ function byParent(rows: readonly StoredElement[]): StoredElement[] {
     }
   }
   return tree;
+}
+
+/** The row that holds each row, or undefined at the top level. No circles. */
+function parentsOf(
+  rows: readonly StoredElement[],
+): Map<StoredElement, StoredElement | undefined> {
+  const byId = new Map(rows.map((row) => [rowId(row), row]));
+  byId.delete(undefined);
+  const parents = new Map(
+    rows.map((row) => [row, byId.get(row.parentId ?? undefined)]),
+  );
+  /** Rows known to lead to the top level. */
+  const checked = new Set<StoredElement>();
+  for (const start of rows) {
+    const path = new Set<StoredElement>();
+    let row: StoredElement | undefined = start;
+    while (row && !checked.has(row) && !path.has(row)) {
+      path.add(row);
+      row = parents.get(row);
+    }
+    if (row && path.has(row)) parents.set(row, undefined);
+    for (const passed of path) checked.add(passed);
+  }
+  return parents;
 }
 
 /**
