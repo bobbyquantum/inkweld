@@ -605,9 +605,16 @@ function stripIndent(line: string, n: number): string {
 // Block → XML rendering
 // ---------------------------------------------------------------------------
 
-/** The blocks of a quote or list item, which the editor refuses when empty. */
+const EMPTY_PARAGRAPH = '<paragraph></paragraph>';
+
 function renderBlocks(blocks: Block[], ctx: ParseContext): string {
-  return blocks.map((b) => renderBlock(b, ctx)).join('') || '<paragraph></paragraph>';
+  return blocks.map((b) => renderBlock(b, ctx)).join('');
+}
+
+/** A list item. The editor deletes one that doesn't begin with a paragraph. */
+function renderListItem(blocks: Block[], ctx: ParseContext): string {
+  const start = blocks[0]?.kind === 'paragraph' ? '' : EMPTY_PARAGRAPH;
+  return `<list_item>${start}${renderBlocks(blocks, ctx)}</list_item>`;
 }
 
 function renderBlock(block: Block, ctx: ParseContext): string {
@@ -617,7 +624,7 @@ function renderBlock(block: Block, ctx: ParseContext): string {
     case 'paragraph':
       return `<paragraph>${renderInline(block.text, ctx)}</paragraph>`;
     case 'blockquote':
-      return `<blockquote>${renderBlocks(block.children, ctx)}</blockquote>`;
+      return `<blockquote>${renderBlocks(block.children, ctx) || EMPTY_PARAGRAPH}</blockquote>`;
     case 'list':
       return renderListBlock(block, ctx);
     case 'code':
@@ -633,12 +640,7 @@ function renderListBlock(
   block: Extract<Block, { kind: 'list' }>,
   ctx: ParseContext
 ): string {
-  const itemsXml = block.items
-    .map(
-      (itemBlocks) =>
-        `<list_item>${renderBlocks(itemBlocks, ctx)}</list_item>`
-    )
-    .join('');
+  const itemsXml = block.items.map((item) => renderListItem(item, ctx)).join('');
   const tag = block.ordered ? 'ordered_list' : 'bullet_list';
   const attrs = block.ordered && block.start !== 1 ? ` order="${block.start}"` : '';
   return `<${tag}${attrs}>${itemsXml}</${tag}>`;

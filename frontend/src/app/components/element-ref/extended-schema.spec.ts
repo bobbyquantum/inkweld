@@ -1,9 +1,15 @@
 import {
+  describeWrongChildren,
   MARK_NAMES,
   NODE_CHILDREN,
-  NODES_WITH_REQUIRED_CONTENT,
 } from '@inkweld/prosemirror/xml';
-import { DOMParser, DOMSerializer, type NodeType } from 'prosemirror-model';
+import {
+  type ContentMatch,
+  DOMParser,
+  DOMSerializer,
+  type MarkType,
+  type NodeType,
+} from 'prosemirror-model';
 import { describe, expect, it } from 'vitest';
 import { yXmlFragmentToProseMirrorRootNode } from 'y-prosemirror';
 import * as Y from 'yjs';
@@ -37,41 +43,52 @@ describe('extended-schema', () => {
   });
 
   // The check of an assistant's text restates the schema, for the server.
-  it('should match the tables that text from assistants is checked by', () => {
+  it('should agree with the check of the text from assistants', () => {
     const { nodes, marks, topNodeType } = buildInkweldSchema();
     const types = Object.values(nodes);
-    /** Whether `child` can stand anywhere inside `parent`. */
-    const holds = (parent: NodeType, child: NodeType) => {
-      const matches = [parent.contentMatch];
-      for (const match of matches) {
-        for (let i = 0; i < match.edgeCount; i++) {
-          const { type, next } = match.edge(i);
-          if (type === child) return true;
-          if (!matches.includes(next)) matches.push(next);
-        }
-      }
-      return false;
-    };
     const sorted = (names: Iterable<string>) => [...names].sort();
 
     expect(topNodeType.name).toBe('doc');
     expect(sorted(Object.keys(NODE_CHILDREN))).toEqual(
       sorted(types.map(type => type.name))
     );
-    for (const parent of types) {
-      expect([parent.name, sorted(NODE_CHILDREN[parent.name])]).toEqual([
-        parent.name,
-        sorted(types.filter(t => holds(parent, t)).map(t => t.name)),
-      ]);
-    }
-    expect(sorted(NODES_WITH_REQUIRED_CONTENT)).toEqual(
-      sorted(
-        types
-          .filter(t => t !== topNodeType && !t.contentMatch.validEnd)
-          .map(t => t.name)
-      )
-    );
     expect(sorted(MARK_NAMES)).toEqual(sorted(Object.keys(marks)));
+
+    // Every row of up to three nodes inside every node.
+    const rows: NodeType[][] = [[]];
+    for (const row of rows) {
+      if (row.length < 3) rows.push(...types.map(type => [...row, type]));
+    }
+    const differences: string[] = [];
+    for (const parent of types) {
+      for (const row of rows) {
+        let match: ContentMatch | null = parent.contentMatch;
+        for (const child of row) match = match?.matchType(child) ?? null;
+        const emptyDocument = parent === topNodeType && row.length === 0;
+        const accepted = emptyDocument || !!match?.validEnd;
+        const names = row.map(type => type.name);
+        if ((describeWrongChildren(parent.name, names) === null) !== accepted)
+          differences.push(`${parent.name}: ${names.join(' ')}`);
+      }
+    }
+    expect(differences).toEqual([]);
+
+    // What the check says about attributes and marks by name.
+    const needsAttrs = (type: NodeType | MarkType) =>
+      Object.values(type.spec.attrs ?? {}).some(
+        attr => !Object.hasOwn(attr, 'default')
+      );
+    expect(types.filter(needsAttrs).map(t => t.name)).toEqual(['image']);
+    expect(
+      Object.values(marks)
+        .filter(needsAttrs)
+        .map(m => m.name)
+    ).toEqual(['link']);
+    expect(
+      types
+        .filter(t => t.inlineContent && !t.allowsMarkType(marks['strong']))
+        .map(t => t.name)
+    ).toEqual(['code_block']);
   });
 
   // y-prosemirror deletes a node from the document when the schema refuses it.
