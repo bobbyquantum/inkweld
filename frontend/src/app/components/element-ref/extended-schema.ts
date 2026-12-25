@@ -17,7 +17,16 @@
  */
 import { marks, nodes } from '@bobbyquantum/ngx-editor/schema';
 import { createExtendedSchemaSpec } from '@inkweld/prosemirror/schema';
-import { Schema } from 'prosemirror-model';
+import { typedMarkAttrs, typedNodeAttrs } from '@inkweld/prosemirror/xml';
+import {
+  type Attrs,
+  type Fragment,
+  type Mark,
+  type MarkType,
+  type Node as ProseMirrorNode,
+  type NodeType,
+  Schema,
+} from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
 
 /**
@@ -60,6 +69,29 @@ const inkweldTableNodes = tableNodes({
 });
 
 /**
+ * Reads numbers and booleans that a document stores as text, as older versions
+ * did after a restore, an import or an edit by an AI tool. y-prosemirror builds
+ * the document with these methods and deletes any node they refuse, so without
+ * this, opening such a document removes its numbered lists and tables.
+ */
+class InkweldSchema extends Schema {
+  override node(
+    type: string | NodeType,
+    attrs: Attrs | null = null,
+    content?: Fragment | ProseMirrorNode | readonly ProseMirrorNode[],
+    marks?: readonly Mark[]
+  ): ProseMirrorNode {
+    const name = typeof type === 'string' ? type : type.name;
+    return super.node(type, typedNodeAttrs(name, attrs), content, marks);
+  }
+
+  override mark(type: string | MarkType, attrs?: Attrs | null): Mark {
+    const name = typeof type === 'string' ? type : type.name;
+    return super.mark(type, typedMarkAttrs(name, attrs));
+  }
+}
+
+/**
  * Build the Inkweld editor schema by merging ngx-editor's base specs with
  * the shared Inkweld extensions, then constructing a `Schema` with the
  * frontend's own copy of `prosemirror-model`.
@@ -75,7 +107,7 @@ export function buildInkweldSchema(): Schema {
     baseNodes: { ...nodes, ...inkweldTableNodes },
     baseMarks: marks,
   });
-  return new Schema(spec);
+  return new InkweldSchema(spec);
 }
 
 /**
