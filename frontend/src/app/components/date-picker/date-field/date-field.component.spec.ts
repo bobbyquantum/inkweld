@@ -139,10 +139,10 @@ describe('DateFieldComponent', () => {
   it("prefers the calendar of the project's timelines", async () => {
     systems.set([GREGORIAN_SYSTEM, twin]);
     await show('1990-5-12');
-    expect(hint()).toBe('1990-May-12');
+    expect(hint()).toBe('1990-May-12 · Gregorian (simplified)');
     timelines.set([{ systemId: 'twin' }]);
     await fixture.whenStable();
-    expect(hint()).toBe('Y1990 M5 D12');
+    expect(hint()).toBe('Y1990 M5 D12 · Twin');
   });
 
   it('keeps to the calendar a date was picked from', async () => {
@@ -152,7 +152,7 @@ describe('DateFieldComponent', () => {
     await pick('date-calendar-value-20');
     timelines.set([{ systemId: 'gregorian' }]);
     await fixture.whenStable();
-    expect(hint()).toBe('Y1990 M5 D20');
+    expect(hint()).toBe('Y1990 M5 D20 · Twin');
   });
 
   it('reads a number that was imported as the date', async () => {

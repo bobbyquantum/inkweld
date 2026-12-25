@@ -146,7 +146,7 @@ After you click **Build N events**, the auto-built events on the timeline are ex
 
 ## Eras
 
-Eras are coloured stretches of time across all tracks. Use them to mark off big chunks of history ("The First Age", "Pre‑war era", "Dreamtime") so a reader can see context at a glance. Eras that overlap are stacked above the ruler.
+Eras are coloured stretches of time across all tracks. Use them to mark off big chunks of history ("The First Age", "Pre‑war era", "Dreamtime") so a reader can see context at a glance. Eras that overlap are stacked above the ruler; scroll there when you have more than fit.
 
 | Action            | How                                                                                       |
 | ----------------- | ----------------------------------------------------------------------------------------- |

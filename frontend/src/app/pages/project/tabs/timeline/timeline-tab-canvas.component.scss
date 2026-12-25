@@ -17,6 +17,8 @@
 
 .canvas {
   position: relative;
+  // For the eras, which may take a share of its height.
+  container-type: size;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -94,9 +96,19 @@
   touch-action: none;
 }
 
+// Leaves room for the tracks, however many eras overlap; the rest scrolls.
 .eras {
-  position: relative;
+  max-height: max(40px, 33cqh);
   margin-top: 4px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  touch-action: pan-y;
+}
+
+.era-rows {
+  position: relative;
+  // An era that runs out of view must not make the eras scroll sideways.
+  overflow: clip;
 }
 
 .era {
@@ -121,6 +133,11 @@
   &:focus-visible {
     outline: 2px solid var(--sys-primary);
     outline-offset: -2px;
+  }
+
+  // As for events below.
+  &.selected {
+    touch-action: none;
   }
 
   img {

@@ -21,12 +21,14 @@
         [attr.data-testid]="'date-calendar-crumb-' + crumb.level">
         {{ crumb.label }}
       </button>
-    } @empty {
+    }
+    @if (canJump()) {
       <input
         class="jump"
         type="number"
         step="1"
-        [min]="topMin()"
+        [min]="jumpRange().min"
+        [attr.max]="jumpRange().max"
         [placeholder]="'datePicker.goTo' | transloco: { unit: unitLabel() }"
         [attr.aria-label]="'datePicker.goTo' | transloco: { unit: unitLabel() }"
         (keydown.enter)="jumpTo($event)"

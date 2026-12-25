@@ -115,6 +115,7 @@
     },
     "dateCalendarLabel": "Calendar",
     "dateCalendarAuto": "Automatic",
+    "dateCalendarMissing": "{{name}} (not in this project)",
     "dateCalendarHint": "The time system the date picker uses. Automatic follows the date and your timelines.",
     "relationshipTargetLabel": "Linked element template",
     "relationshipTargetAny": "Any element",
