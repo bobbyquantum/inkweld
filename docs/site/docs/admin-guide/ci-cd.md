@@ -170,6 +170,8 @@ If the release you leave had a higher sync protocol (`PROTOCOL_VERSION` in
 to keep writing" instead of opening projects in the older app, because the
 older app can delete content it doesn't know. After a reload, people can choose
 to use the older version anyway. Going forward again is the safer way out.
+Releases up to 1.0.0-beta.11 don't have this protection: they open the
+projects without a warning.
 
 ### Manual Docker Publish (`.github/workflows/docker-publish.yml`)
 

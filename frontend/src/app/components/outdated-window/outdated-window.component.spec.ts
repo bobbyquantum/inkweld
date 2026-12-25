@@ -51,6 +51,18 @@ describe('OutdatedWindowComponent', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('waits for the last edits before it can reload', async () => {
+    fixture.componentRef.setInput('saving', true);
+    await fixture.whenStable();
+    byTestId('outdated-window-reload')!.click();
+    expect(reload).not.toHaveBeenCalled();
+
+    fixture.componentRef.setInput('saving', false);
+    await fixture.whenStable();
+    byTestId('outdated-window-reload')!.click();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it('puts the focus on the title, not on a button', () => {
     expect(fixture.nativeElement.querySelector('[autofocus]').tagName).toBe(
       'H1'

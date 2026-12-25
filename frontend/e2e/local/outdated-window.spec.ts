@@ -52,6 +52,13 @@ test.describe('Outdated window', () => {
       await documentDbName(page, 'testuser:open-book:readme-novel'),
       ['Typed just before the update.']
     );
+
+    // The stored updates also hold deleted text, so look at the chapter too.
+    await page.getByTestId('outdated-window-reload').click();
+    const help = page.getByTestId('outdated-window-help');
+    await help.locator('summary').click();
+    await page.getByTestId('outdated-window-use-older').click();
+    await expect(editor).toContainText('Typed just before the update.');
   });
 
   test('gives a way on after the app was put back to an older version', async ({

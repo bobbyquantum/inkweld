@@ -33,6 +33,9 @@ export class OutdatedWindowComponent {
    */
   readonly reloaded = input(false);
 
+  /** The app behind the notice is storing its last edits: no reload yet. */
+  readonly saving = input(false);
+
   private readonly dialog =
     viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
 

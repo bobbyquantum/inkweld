@@ -62,8 +62,10 @@ describe('startApp', () => {
     await vi.advanceTimersByTimeAsync(LAST_SAVES_MS - 1);
     expect(saved).toHaveBeenCalled();
     expect(setInput).toHaveBeenCalledWith('reloaded', false);
+    expect(setInput).toHaveBeenLastCalledWith('saving', true);
     expect(app.destroy).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
+    expect(setInput).toHaveBeenLastCalledWith('saving', false);
     expect(app.destroy).toHaveBeenCalledTimes(1);
     field.remove();
   });

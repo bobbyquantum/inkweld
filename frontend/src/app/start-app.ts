@@ -1,6 +1,7 @@
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import {
   type ApplicationRef,
+  type ComponentRef,
   provideZonelessChangeDetection,
   type Type,
 } from '@angular/core';
@@ -29,6 +30,8 @@ interface AngularStart {
   createApplication: typeof createApplication;
 }
 
+const ANGULAR: AngularStart = { bootstrapApplication, createApplication };
+
 /**
  * How long the app keeps running behind the notice, so that edits waiting out
  * a debounce (500 ms at most) are still stored.
@@ -41,9 +44,7 @@ export const LAST_SAVES_MS = 1000;
  * service of the app starts. When a newer build starts later, in another
  * window, the running app is taken down and replaced by the same notice.
  */
-export async function startApp(
-  angular: AngularStart = { bootstrapApplication, createApplication }
-): Promise<void> {
+export async function startApp(angular: AngularStart = ANGULAR): Promise<void> {
   if (checkProtocolMarker()) {
     await showOutdatedWindow(angular, true);
     return;
@@ -67,12 +68,14 @@ async function replaceApp(
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-    await showOutdatedWindow(
+    const notice = await showOutdatedWindow(
       angular,
       false,
       app.injector.get(TranslocoService).getTranslation('en')
     );
+    notice.setInput('saving', true);
     await new Promise(resolve => setTimeout(resolve, LAST_SAVES_MS));
+    notice.setInput('saving', false);
   } finally {
     // Shortcuts, background jobs and AI agents' tools write too, not only the
     // open page, so the whole app goes.
@@ -89,7 +92,7 @@ async function showOutdatedWindow(
   angular: AngularStart,
   reloaded: boolean,
   translation?: Translation
-): Promise<void> {
+): Promise<ComponentRef<OutdatedWindowComponent>> {
   const loader =
     translation && Object.keys(translation).length > 0
       ? loaderOf(translation)
@@ -105,6 +108,7 @@ async function showOutdatedWindow(
   document.body.append(host);
   const notice = app.bootstrap(OutdatedWindowComponent, host);
   notice.setInput('reloaded', reloaded);
+  return notice;
 }
 
 /** A loader that hands out texts already in memory. */

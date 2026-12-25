@@ -20,6 +20,7 @@
       mat-flat-button
       type="button"
       data-testid="outdated-window-reload"
+      [disabled]="saving()"
       (click)="reload()">
       {{ 'app.outdatedWindow.reload' | transloco }}
     </button>
