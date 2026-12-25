@@ -50,7 +50,24 @@ export class CanvasZoomService {
     return 1;
   }
 
-  fitAll(): number | null {
+  /**
+   * Show the whole of a canvas that is opened for the first time on this
+   * device, when at 100% part of it would be out of view. Leaves the view
+   * alone otherwise, and returns null.
+   */
+  fitOnOpening(): number | null {
+    const stage = this.canvasRenderer.stage;
+    const bounds = this.contentBounds();
+    if (!stage || !bounds) return null;
+    const inView =
+      bounds.minX >= 0 &&
+      bounds.minY >= 0 &&
+      bounds.maxX <= stage.width() &&
+      bounds.maxY <= stage.height();
+    return inView ? null : this.fitAll(1);
+  }
+
+  fitAll(maxZoom = MAX_ZOOM): number | null {
     const stage = this.canvasRenderer.stage;
     if (!stage) return null;
 
@@ -62,27 +79,9 @@ export class CanvasZoomService {
       return 1;
     }
 
-    // Pins render on the annotations overlay, outside the artwork layers.
-    const bounds = layersContentBounds([
-      ...this.canvasRenderer.konvaLayers.values(),
-      this.canvasRenderer.annotationsLayer,
-    ]);
-    let minX = bounds ? bounds.x : Infinity,
-      minY = bounds ? bounds.y : Infinity,
-      maxX = bounds ? bounds.x + bounds.width : -Infinity,
-      maxY = bounds ? bounds.y + bounds.height : -Infinity;
-
-    // A frame far from the drawn content (or on an empty canvas) still
-    // deserves to be brought into view — frames define the page/exports.
-    for (const frame of config.frames ?? []) {
-      if (!frame.visible) continue;
-      minX = Math.min(minX, frame.x);
-      minY = Math.min(minY, frame.y);
-      maxX = Math.max(maxX, frame.x + frame.width);
-      maxY = Math.max(maxY, frame.y + frame.height);
-    }
-
-    if (!Number.isFinite(minX)) return null;
+    const bounds = this.contentBounds();
+    if (!bounds) return null;
+    const { minX, minY, maxX, maxY } = bounds;
 
     const contentWidth = maxX - minX;
     const contentHeight = maxY - minY;
@@ -90,7 +89,7 @@ export class CanvasZoomService {
 
     const scaleX = (stage.width() - padding * 2) / Math.max(contentWidth, 1);
     const scaleY = (stage.height() - padding * 2) / Math.max(contentHeight, 1);
-    const scale = Math.min(scaleX, scaleY, MAX_ZOOM);
+    const scale = Math.min(scaleX, scaleY, maxZoom);
 
     stage.scale({ x: scale, y: scale });
     stage.position({
@@ -124,5 +123,35 @@ export class CanvasZoomService {
       y: point.y - mousePointTo.y * newScale,
     });
     return newScale;
+  }
+
+  /** Everything drawn plus the visible frames, or null when there is nothing. */
+  private contentBounds(): {
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+  } | null {
+    // Pins render on the annotations overlay, outside the artwork layers.
+    const bounds = layersContentBounds([
+      ...this.canvasRenderer.konvaLayers.values(),
+      this.canvasRenderer.annotationsLayer,
+    ]);
+    let minX = bounds ? bounds.x : Infinity,
+      minY = bounds ? bounds.y : Infinity,
+      maxX = bounds ? bounds.x + bounds.width : -Infinity,
+      maxY = bounds ? bounds.y + bounds.height : -Infinity;
+
+    // A frame far from the drawn content (or on an empty canvas) still
+    // deserves to be brought into view — frames define the page/exports.
+    for (const frame of this.canvasService.activeConfig()?.frames ?? []) {
+      if (!frame.visible) continue;
+      minX = Math.min(minX, frame.x);
+      minY = Math.min(minY, frame.y);
+      maxX = Math.max(maxX, frame.x + frame.width);
+      maxY = Math.max(maxY, frame.y + frame.height);
+    }
+
+    return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
   }
 }

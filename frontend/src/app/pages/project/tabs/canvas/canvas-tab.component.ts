@@ -874,6 +874,9 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       config.background,
       canvasSizeFrame(config.frames)
     );
+    if (!savedViewport) {
+      this.zoomLevel.update(zoom => this.canvasZoom.fitOnOpening() ?? zoom);
+    }
 
     // Keyboard shortcuts (register only once per component lifetime)
     if (!this.keyboardShortcutsInitialized) {
