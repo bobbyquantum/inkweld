@@ -1256,14 +1256,14 @@ describe('YjsElementSyncProvider', () => {
         .canvasContents$('canvas-1')
         .subscribe(contents => seen.push(contents.objects.length));
 
-      // Initial value from the BehaviorSubject only.
-      expect(seen).toEqual([0]);
+      // Nothing to report about a canvas that nobody has drawn on.
+      expect(seen).toEqual([]);
 
       provider.applyCanvasEdit('canvas-1', {
         layers,
         upserts: [makePath('a')],
       });
-      expect(seen).toEqual([0]);
+      expect(seen).toEqual([]);
 
       // A change from elsewhere in the document does reach subscribers.
       const canvas = doc
@@ -1276,6 +1276,30 @@ describe('YjsElementSyncProvider', () => {
         );
       });
       expect(seen.at(-1)).toBe(2);
+    });
+
+    it('gives a canvas that is opened again its current contents', () => {
+      attachDoc();
+      (
+        provider as unknown as { setupDocumentObserver: () => void }
+      ).setupDocumentObserver();
+      provider.applyCanvasEdit('canvas-1', {
+        layers,
+        upserts: [makePath('a')],
+      });
+      provider.canvasContents$('canvas-1').subscribe().unsubscribe();
+
+      const added = { ...layers[0], id: 'cities', name: 'Cities', order: 1 };
+      provider.applyCanvasEdit('canvas-1', {
+        layers: [...layers, added],
+        upserts: [{ ...makePath('b'), layerId: 'cities' }],
+      });
+
+      const seen: CanvasContents[] = [];
+      provider.canvasContents$('canvas-1').subscribe(c => seen.push(c));
+      expect(seen).toHaveLength(1);
+      expect(seen[0].layers.map(l => l.id)).toEqual([layers[0].id, 'cities']);
+      expect(seen[0].objects.map(o => o.id)).toEqual(['a', 'b']);
     });
 
     it('seeds a canvas only when it has no contents yet', () => {
