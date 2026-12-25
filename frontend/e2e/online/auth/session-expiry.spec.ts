@@ -55,10 +55,19 @@ test.describe('After an expired session', () => {
 
     await expireSession(page);
     await page.reload();
+    await expect(page.getByTestId('welcome-login-button')).toBeVisible();
+    // Trying to get back to it signed out doesn't give it to the next person
+    await page.goto(`/${ana}/private-novel`);
     await signIn(page, bert);
     await expect(page.getByTestId('user-menu-button')).toBeVisible();
     await expect(page).toHaveURL('/');
     await expect(page.getByTestId('project-tree')).toHaveCount(0);
+
+    // A page that everybody has is for whoever signs in
+    await expireSession(page);
+    await page.goto('/messages');
+    await signIn(page, ana);
+    await expect(page).toHaveURL('/messages');
   });
 
   test('a used sign-in code says so and leaves the next sign-in alone', async ({

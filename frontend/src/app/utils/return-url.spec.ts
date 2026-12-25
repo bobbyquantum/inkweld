@@ -36,6 +36,31 @@ describe('return URL', () => {
     expect(takeReturnUrl('ana')).toBeNull();
   });
 
+  it.each([
+    '/oauth/authorize?client_id=app',
+    '/messages',
+    '/settings?tab=account',
+    '/create-project',
+  ])('gives %s to whoever signs in after an expired session', url => {
+    saveReturnUrl(url, 'ana');
+
+    expect(takeReturnUrl('bert')).toBe(url);
+  });
+
+  it('keeps a project for its user when it is opened again signed out', () => {
+    saveReturnUrl('/ana/novel/document/1', 'ana');
+    saveReturnUrl('/ana/novel');
+
+    expect(takeReturnUrl('bert')).toBeNull();
+  });
+
+  it('gives another project opened signed out to whoever signs in', () => {
+    saveReturnUrl('/ana/novel', 'ana');
+    saveReturnUrl('/bert/novel');
+
+    expect(takeReturnUrl('bert')).toBe('/bert/novel');
+  });
+
   it('never returns to a finished GitHub or single sign-on login', () => {
     saveReturnUrl('/ana/novel', 'ana');
     saveReturnUrl('/oauth/callback?code=used');
