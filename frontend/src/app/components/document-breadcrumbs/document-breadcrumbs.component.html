@@ -1,5 +1,6 @@
 @if (visible()) {
   <nav
+    #trail
     class="document-breadcrumbs"
     [attr.aria-label]="'project.breadcrumbs.ariaLabel' | transloco"
     [matTooltip]="fullPath()"
@@ -18,7 +19,8 @@
         <app-element-tree-menu
           #segMenu="appElementTreeMenu"
           [parentId]="segment.id === projectRootId ? null : segment.id"
-          [currentBranchId]="segment.nextBranchId" />
+          [currentBranchId]="segment.nextBranchId"
+          [currentElementId]="elementId()" />
         <mat-icon class="breadcrumb-separator" aria-hidden="true">
           chevron_right
         </mat-icon>

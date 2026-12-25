@@ -18,6 +18,7 @@ import {
   createFindPlugin,
   createImagePastePlugin,
   createKeyboardShortcutsPlugin,
+  createPasteColorPlugin,
   createUndoInputRulePlugin,
   createWritingModesPlugin,
   ElementRefService,
@@ -25,6 +26,7 @@ import {
   generateMediaId,
   isMediaUrl,
   MAX_PASTE_BYTES,
+  nextCellOrNewRow,
 } from '@editor';
 import { chunk, forEachSequential } from '@inkweld/async';
 import { DocumentsService } from '@inkweld/index';
@@ -45,8 +47,10 @@ import {
 import { countDocumentWords } from '@utils/word-count';
 import { yjsStateDigest } from '@utils/yjs-state-digest';
 import { applyXmlToFragment } from '@utils/yjs-xml-serializer';
+import { chainCommands } from 'prosemirror-commands';
 import { keymap } from 'prosemirror-keymap';
 import { type Node as ProseMirrorModelNode } from 'prosemirror-model';
+import { liftListItem } from 'prosemirror-schema-list';
 import { Plugin, PluginKey } from 'prosemirror-state';
 import { columnResizing, goToNextCell, tableEditing } from 'prosemirror-tables';
 import { Decoration, DecorationSet } from 'prosemirror-view';
@@ -1287,7 +1291,7 @@ export class DocumentService {
         );
       },
     });
-    plugins.push(imagePastePlugin);
+    plugins.push(imagePastePlugin, createPasteColorPlugin());
 
     // Add word count tracking plugin
     const wordCountPlugin = new Plugin({
@@ -1331,13 +1335,17 @@ export class DocumentService {
     // that view to already be in place when it handles a drag.
     //
     // Tab / Shift-Tab move between cells. The keymap comes *before* the
-    // table plugins so it wins over their internal handlers, and it is a
-    // no-op outside a table, leaving Tab free for its normal behaviour.
+    // table plugins so it wins over their internal handlers. Outside a table,
+    // Shift-Tab outdents a list item (ngx-editor only binds Tab, to indent);
+    // anywhere else both keys keep their normal behaviour.
+    const listItem = view.state.schema.nodes['list_item'];
     plugins.push(
       autoReviewPlugin,
       keymap({
-        Tab: goToNextCell(1),
-        'Shift-Tab': goToNextCell(-1),
+        Tab: nextCellOrNewRow,
+        'Shift-Tab': listItem
+          ? chainCommands(goToNextCell(-1), liftListItem(listItem))
+          : goToNextCell(-1),
       }),
       columnResizing({}),
       tableEditing()

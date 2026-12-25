@@ -12,10 +12,13 @@ import {
   type ElementRefClickEvent,
   type ElementRefNodeAttrs,
 } from '@models/element-ref.model';
+import { type Node } from 'prosemirror-model';
 import {
   type EditorState,
+  NodeSelection,
   Plugin,
   PluginKey,
+  Selection,
   TextSelection,
   type Transaction,
 } from 'prosemirror-state';
@@ -24,6 +27,24 @@ import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { ElementType } from '../../../api-client';
 import { ELEMENT_REF_NODE_NAME } from './element-ref-schema';
 import type { ElementRefTooltipData } from './element-ref-tooltip/element-ref-tooltip.component';
+
+/** Where the popup opens: just below the cursor's line. */
+export interface ElementRefPopupPosition {
+  x: number;
+  y: number;
+  /** Top of the cursor's line, for a popup that has to open above it. */
+  lineTop?: number;
+}
+
+/**
+ * Letters and digits before an `@` make it part of an e-mail address. Only
+ * Latin ones do: other scripts, some written without spaces, have a mention
+ * right after a word.
+ */
+const WORD_END = /[\p{Script=Latin}0-9_]\p{M}*$/u;
+
+/** Enough of the text for a last letter with its accents. */
+const WORD_END_LENGTH = 12;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Plugin State
@@ -75,7 +96,7 @@ type PluginAction =
  */
 export interface ElementRefPluginCallbacks {
   /** Called when popup should open */
-  onOpen: (position: { x: number; y: number }, query: string) => void;
+  onOpen: (position: ElementRefPopupPosition, query: string) => void;
   /** Called when popup should close */
   onClose: () => void;
   /** Called when query changes */
@@ -132,7 +153,7 @@ export function createElementRefPlugin(
       apply(
         tr: Transaction,
         state: ElementRefPluginState,
-        _oldState: EditorState,
+        oldState: EditorState,
         newState: EditorState
       ): ElementRefPluginState {
         // Check for plugin actions in transaction meta
@@ -153,7 +174,17 @@ export function createElementRefPlugin(
 
         // Check if cursor moved away from trigger position
         if (tr.docChanged || tr.selectionSet) {
-          return handleSelectionChange(state, newState, callbacks, decorations);
+          const triggerPos = trackTrigger(state, tr, oldState, newState);
+          if (triggerPos === null) {
+            callbacks.onClose();
+            return createInactiveState();
+          }
+          return handleSelectionChange(
+            { ...state, triggerPos },
+            newState,
+            callbacks,
+            decorations
+          );
         }
 
         return {
@@ -203,11 +234,24 @@ export function createElementRefPlugin(
             return false;
           }
 
+          // Don't trigger inside a word, such as an email address
+          const $from = view.state.doc.resolve(from);
+          const before = $from.parent.textBetween(
+            Math.max(0, $from.parentOffset - WORD_END_LENGTH),
+            $from.parentOffset,
+            undefined,
+            ' '
+          );
+          if (WORD_END.test(before)) {
+            return false;
+          }
+
           // Get cursor screen coordinates for popup positioning
           const coords = view.coordsAtPos(from);
           const popupPosition = {
             x: coords.left,
             y: coords.bottom + 4, // Slight offset below cursor
+            lineTop: coords.top,
           };
 
           // Activate the plugin
@@ -228,14 +272,18 @@ export function createElementRefPlugin(
         return false;
       },
 
-      // Handle clicks on element refs (left click for editing)
-      handleClick(view: EditorView, pos: number, event: MouseEvent): boolean {
-        const { doc } = view.state;
-        const $pos = doc.resolve(pos);
-        const node = $pos.nodeAfter;
-
+      // Handle clicks on element refs (left click for editing). Not
+      // `handleClick`: its position is behind the reference for a click on
+      // its right half.
+      handleClickOn(
+        _view: EditorView,
+        _pos: number,
+        node: Node,
+        nodePos: number,
+        event: MouseEvent
+      ): boolean {
         // Check if we clicked on an elementRef node
-        if (node?.type.name === ELEMENT_REF_NODE_NAME) {
+        if (node.type.name === ELEMENT_REF_NODE_NAME) {
           const attrs = node.attrs as ElementRefNodeAttrs;
           const elementType1 = attrs.elementType;
 
@@ -245,7 +293,7 @@ export function createElementRefPlugin(
             displayText: attrs.displayText,
             originalName: attrs.originalName,
             relationshipId: attrs.relationshipId,
-            nodePos: pos,
+            nodePos,
             mouseEvent: event,
             isContextMenu: false,
           });
@@ -490,6 +538,36 @@ function applyAction(
 }
 
 /**
+ * Where the trigger's `@` is after a transaction; null when it is gone.
+ *
+ * A collaborator's edit arrives as a replacement of the whole document, which
+ * no position maps through. The cursor is put back beside the text it was in,
+ * so the trigger is as far before it as it was.
+ */
+function trackTrigger(
+  state: ElementRefPluginState,
+  tr: Transaction,
+  oldState: EditorState,
+  newState: EditorState
+): number | null {
+  const { triggerPos } = state;
+  if (triggerPos === null || !tr.docChanged) return triggerPos;
+  // The popup opens just before the `@` goes in, with the cursor still where it
+  // will be. Mapping that place through the insertion would end up behind it.
+  if (oldState.selection.from <= triggerPos) return triggerPos;
+  const { deletedAfter, pos } = tr.mapping.mapResult(triggerPos);
+  if (!deletedAfter) return pos;
+
+  const isTrigger = (at: number) =>
+    at >= 0 &&
+    at < newState.doc.content.size &&
+    newState.doc.textBetween(at, at + 1) === '@';
+  const byCursor =
+    newState.selection.from - (oldState.selection.from - triggerPos);
+  return [byCursor, triggerPos].find(isTrigger) ?? null;
+}
+
+/**
  * Handle document/selection changes while the plugin is active
  */
 function handleSelectionChange(
@@ -629,6 +707,42 @@ export function cancelElementRef(view: EditorView): void {
 }
 
 /**
+ * Cancel the current mention and delete the `@` that started it
+ */
+export function removeElementRefTrigger(view: EditorView): void {
+  const pos = elementRefPluginKey.getState(view.state)?.triggerPos ?? null;
+  const tr = view.state.tr.setMeta(elementRefPluginKey, {
+    type: 'deactivate',
+  });
+  if (
+    view.editable &&
+    pos !== null &&
+    view.state.doc.textBetween(pos, pos + 1) === '@'
+  ) {
+    tr.delete(pos, pos + 1);
+  }
+  view.dispatch(tr);
+  view.focus();
+}
+
+/**
+ * Whether the document mentions an element
+ */
+export function hasElementRef(state: EditorState, elementId: string): boolean {
+  let found = false;
+  state.doc.descendants(node => {
+    if (
+      node.type.name === ELEMENT_REF_NODE_NAME &&
+      node.attrs['elementId'] === elementId
+    ) {
+      found = true;
+    }
+    return !found;
+  });
+  return found;
+}
+
+/**
  * Get the current plugin state
  */
 export function getElementRefState(
@@ -679,8 +793,36 @@ export function updateElementRefText(
     newNode
   );
 
+  if (selectsElementRef(view.state)) {
+    tr.setSelection(
+      Selection.near(tr.doc.resolve(nodePos + newNode.nodeSize), -1)
+    );
+  }
+
   view.dispatch(tr);
   return true;
+}
+
+/** True when a reference is selected as a whole, as a click on it does */
+function selectsElementRef({ selection }: EditorState): boolean {
+  return (
+    selection instanceof NodeSelection &&
+    selection.node.type.name === ELEMENT_REF_NODE_NAME
+  );
+}
+
+/**
+ * Go back to writing after the menu of a reference. A click on a reference
+ * selects it, and the next letter would replace it, so the cursor goes behind.
+ */
+export function resumeAfterElementRef(view: EditorView): void {
+  const { doc, selection, tr } = view.state;
+  if (selectsElementRef(view.state)) {
+    view.dispatch(
+      tr.setSelection(Selection.near(doc.resolve(selection.to), -1))
+    );
+  }
+  view.focus();
 }
 
 /**

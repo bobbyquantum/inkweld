@@ -1,9 +1,12 @@
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
+  type ElementRef,
   inject,
   input,
+  viewChild,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
@@ -126,6 +129,19 @@ export class DocumentBreadcrumbsComponent {
       .map(s => s.name)
       .join(' › ')
   );
+
+  private readonly trail = viewChild<ElementRef<HTMLElement>>('trail');
+
+  constructor() {
+    // A path too long for the screen shows its end: the open document
+    afterRenderEffect({
+      write: () => {
+        this.segments();
+        const nav = this.trail()?.nativeElement;
+        if (nav) nav.scrollLeft = nav.scrollWidth;
+      },
+    });
+  }
 
   /**
    * Whether the breadcrumb should render. Hidden when the user has disabled

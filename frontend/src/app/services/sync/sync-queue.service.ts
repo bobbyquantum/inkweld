@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import {
   type Element,
@@ -39,6 +40,7 @@ export interface ProjectSyncStatus {
   projectId: string;
   stage: SyncStage;
   progress: number; // 0-100 for current stage
+  /** What went wrong, when there is something to say beyond "it failed" */
   error?: string;
   startedAt?: string;
   completedAt?: string;
@@ -53,6 +55,17 @@ export interface SyncQueueState {
   completedProjects: number;
   failedProjects: number;
   currentProjectKey: string | null;
+}
+
+/** What the server or the failing step said, or undefined if it said nothing. */
+function failureReason(err: unknown): string | undefined {
+  // Not an Error: as text it would read "[object Object]"
+  if (err instanceof HttpErrorResponse) {
+    const body = err.error as { error?: unknown; message?: unknown } | null;
+    const text = body?.message ?? body?.error;
+    return typeof text === 'string' ? text : undefined;
+  }
+  return err instanceof Error ? err.message : undefined;
 }
 
 /**
@@ -358,8 +371,7 @@ export class SyncQueueService {
 
       this.logger.info('SyncQueueService', `Synced project: ${projectKey}`);
     } catch (err: unknown) {
-      const error = err instanceof Error ? err.message : String(err);
-      updateStatus(SyncStage.Failed, 0, error);
+      updateStatus(SyncStage.Failed, 0, failureReason(err));
 
       this.queueState.update(s => ({
         ...s,
@@ -369,7 +381,7 @@ export class SyncQueueService {
       this.logger.error(
         'SyncQueueService',
         `Failed to sync project: ${projectKey}`,
-        error
+        err
       );
     }
   }

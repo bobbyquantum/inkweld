@@ -26,6 +26,8 @@ export interface InsertLinkDialogData {
    * When absent, a text field is shown so the user can type the link text.
    */
   selectedText?: string;
+  /** Text of the link being edited, to start the text field with. */
+  linkText?: string;
 }
 
 export interface InsertLinkDialogResult {
@@ -42,6 +44,20 @@ export interface InsertLinkDialogResult {
 
 /** Safe protocol allow-list for link URLs */
 const ALLOWED_PROTOCOLS = new Set(['http', 'https', 'mailto', 'tel']);
+
+/** A web address typed without its protocol, e.g. `example.com/page` */
+const BARE_DOMAIN = /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+(:\d+)?([/?#]\S*)?$/u;
+/** An email address without `mailto:`; its domain is checked separately */
+const BARE_EMAIL = /^[^\s@:/]+@([^\s@:/]+)$/;
+
+/** The address as it will be linked: trimmed, with a missing protocol added. */
+function normalizeHref(value: string | null | undefined): string {
+  const href = (value ?? '').trim();
+  if (BARE_DOMAIN.test(href)) return `https://${href}`;
+  const emailDomain = BARE_EMAIL.exec(href)?.[1];
+  if (emailDomain && BARE_DOMAIN.test(emailDomain)) return `mailto:${href}`;
+  return href;
+}
 
 interface InsertLinkFormValue {
   linkText: string;
@@ -82,8 +98,8 @@ export class InsertLinkDialogComponent {
   protected readonly hasSelection = !!this.data.selectedText;
 
   readonly model = signal<InsertLinkFormValue>({
-    linkText: '',
-    href: this.data.existingHref ?? 'https://',
+    linkText: this.data.linkText ?? '',
+    href: this.data.existingHref ?? '',
     openInNewTab: true,
   });
 
@@ -100,7 +116,7 @@ export class InsertLinkDialogComponent {
       message: this.transloco.translate('dialogs.insertLink.urlRequired'),
     });
     validate(schemaPath.href, ({ value }) => {
-      const v = String(value() ?? '').trim();
+      const v = normalizeHref(value());
       if (!v) return null; // required handles empty
 
       // Allow root-relative paths (/foo) and same-page anchors (#section)
@@ -159,7 +175,7 @@ export class InsertLinkDialogComponent {
 
   onConfirm(): void {
     if (this.form().valid()) {
-      const href = String(this.model().href ?? '').trim();
+      const href = normalizeHref(this.model().href);
       const linkText = this.hasSelection
         ? undefined
         : String(this.model().linkText ?? '').trim();

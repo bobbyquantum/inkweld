@@ -2,9 +2,11 @@
  * Tests for Element Reference ProseMirror Plugin
  */
 import { type ElementRefNodeAttrs } from '@models/element-ref.model';
-import { Schema } from 'prosemirror-model';
+import { type Node, Schema } from 'prosemirror-model';
 import {
   EditorState,
+  NodeSelection,
+  type Selection,
   TextSelection,
   type Transaction,
 } from 'prosemirror-state';
@@ -21,6 +23,8 @@ import {
   getElementRefState,
   insertElementRef,
   isElementRefActive,
+  removeElementRefTrigger,
+  resumeAfterElementRef,
   updateElementRefText,
 } from './element-ref-plugin';
 import {
@@ -468,6 +472,54 @@ describe('ElementRefPlugin', () => {
       expect(pluginState!.triggerPos).toBe(7);
     });
 
+    describe('when a collaborator types before the trigger', () => {
+      /** An empty search right after the `@` that starts the paragraph. */
+      const activated = () => {
+        const state = EditorState.create({
+          schema: testSchema,
+          doc: testSchema.node('doc', null, [
+            testSchema.node('paragraph', null, [testSchema.text('@')]),
+          ]),
+          plugins: [createElementRefPlugin(callbacks)],
+        });
+        return state.apply(
+          state.tr
+            .setSelection(TextSelection.create(state.doc, 2))
+            .setMeta(elementRefPluginKey, {
+              type: 'activate',
+              triggerPos: 1,
+              popupPosition: { x: 100, y: 200 },
+            })
+        );
+      };
+
+      it('should follow the trigger through an insertion', () => {
+        const state = activated();
+        const next = state.apply(state.tr.insertText('@Z', 1));
+        expect(elementRefPluginKey.getState(next)!.triggerPos).toBe(3);
+      });
+
+      it('should find the trigger when the whole document is replaced', () => {
+        const state = activated();
+        const tr = state.tr.replaceWith(
+          0,
+          state.doc.content.size,
+          testSchema.node('paragraph', null, [testSchema.text('@Z@')])
+        );
+        tr.setSelection(TextSelection.create(tr.doc, 4));
+        const next = elementRefPluginKey.getState(state.apply(tr))!;
+        expect(next.active).toBe(true);
+        expect(next.triggerPos).toBe(3);
+      });
+
+      it('should close when the trigger is deleted', () => {
+        const state = activated();
+        const next = state.apply(state.tr.delete(1, 2));
+        expect(elementRefPluginKey.getState(next)!.active).toBe(false);
+        expect(callbacks.onClose).toHaveBeenCalled();
+      });
+    });
+
     it('should deactivate when newline is typed in query', () => {
       const plugin = createElementRefPlugin(callbacks);
       let state = EditorState.create({
@@ -728,6 +780,61 @@ describe('Plugin Public API', () => {
     });
   });
 
+  describe('going on writing after the menu of a reference', () => {
+    // "Hi " (1-4), the reference (4-5), " there"
+    function viewWithReference(selection: (doc: Node) => Selection) {
+      const reference = testSchema.nodes[ELEMENT_REF_NODE_NAME].create({
+        elementId: 'test-id',
+        displayText: 'John',
+      });
+      const doc = testSchema.node('doc', null, [
+        testSchema.node('paragraph', null, [
+          testSchema.text('Hi '),
+          reference,
+          testSchema.text(' there'),
+        ]),
+      ]);
+      const view = {
+        state: EditorState.create({ doc, selection: selection(doc) }),
+        dispatch(tr: Transaction) {
+          this.state = this.state.apply(tr);
+        },
+        focus: vi.fn(),
+      };
+      return view as typeof view & EditorView;
+    }
+
+    it('puts the cursor behind a selected reference', () => {
+      const view = viewWithReference(doc => NodeSelection.create(doc, 4));
+
+      resumeAfterElementRef(view);
+
+      expect(view.state.selection).toBeInstanceOf(TextSelection);
+      expect(view.state.selection.from).toBe(5);
+      expect(view.focus).toHaveBeenCalled();
+    });
+
+    it('puts the cursor behind a renamed reference', () => {
+      const view = viewWithReference(doc => NodeSelection.create(doc, 4));
+
+      updateElementRefText(view, 4, 'Johnny');
+      resumeAfterElementRef(view);
+
+      expect(view.state.doc.nodeAt(4)?.attrs['displayText']).toBe('Johnny');
+      expect(view.state.selection.from).toBe(5);
+      expect(view.state.selection.empty).toBe(true);
+    });
+
+    it('leaves a cursor elsewhere in the text alone', () => {
+      const view = viewWithReference(doc => TextSelection.create(doc, 2));
+
+      updateElementRefText(view, 4, 'Johnny');
+      resumeAfterElementRef(view);
+
+      expect(view.state.selection.from).toBe(2);
+    });
+  });
+
   describe('deleteElementRef', () => {
     it('should return false when position is at text node', () => {
       const view = createMockView('Hello world', false);
@@ -931,10 +1038,140 @@ describe('Plugin Props Handlers', () => {
       expect(action.type).toBe('activate');
       expect(action.triggerPos).toBe(7);
       expect(callbacks.onOpen).toHaveBeenCalledWith(
-        { x: 50, y: 24 }, // bottom + 4
+        { x: 50, y: 24, lineTop: 10 }, // bottom + 4
         ''
       );
     });
+
+    it.each([
+      ['at the end of the text', 'Hello ', 'Hello '],
+      ['before more text', 'Hello world', 'Hello world'],
+    ])('replaces the typed @ and search %s', (_, before, after) => {
+      const { state, plugin } = createStateWithPlugin(before);
+      const view = {
+        state,
+        dispatch: (tr: Transaction) => {
+          view.state = view.state.apply(tr);
+        },
+        coordsAtPos: () => ({ left: 0, right: 0, top: 0, bottom: 0 }),
+        focus: vi.fn(),
+      };
+      const editorView = view as unknown as EditorView;
+      const type = (text: string) => {
+        const { from, to } = view.state.selection;
+        plugin.props.handleTextInput!.call(
+          plugin,
+          editorView,
+          from,
+          to,
+          text,
+          () => view.state.tr
+        );
+        view.dispatch(view.state.tr.insertText(text, from, to));
+      };
+      view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, 7)));
+
+      type('@');
+      expect(elementRefPluginKey.getState(view.state)!.triggerPos).toBe(7);
+      type('a');
+      expect(callbacks.onQueryChange).toHaveBeenLastCalledWith('a');
+      insertElementRef(editorView, {
+        elementId: 'ada',
+        elementType: ElementType.Worldbuilding,
+        displayText: 'Ada',
+        originalName: 'Ada',
+      } as ElementRefNodeAttrs);
+
+      const paragraph = view.state.doc.firstChild!;
+      expect(paragraph.textContent).toBe(after);
+      expect(view.state.doc.nodeAt(7)?.type.name).toBe(ELEMENT_REF_NODE_NAME);
+    });
+
+    it('leaves the @ of an email address alone', () => {
+      const { state, plugin } = createStateWithPlugin('mail me');
+      const view = { state, dispatch: vi.fn() } as unknown as EditorView;
+
+      plugin.props.handleTextInput!.call(
+        plugin,
+        view,
+        8,
+        8,
+        '@',
+        () => view.state.tr
+      );
+
+      expect(view.dispatch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a letter with a combining accent', 'cafe\u0301'],
+      ['a digit', 'ada1'],
+    ])('leaves an @ after %s alone', (_, word) => {
+      const { state, plugin } = createStateWithPlugin(word);
+      const view = { state, dispatch: vi.fn() } as unknown as EditorView;
+      const end = word.length + 1;
+
+      plugin.props.handleTextInput!.call(
+        plugin,
+        view,
+        end,
+        end,
+        '@',
+        () => view.state.tr
+      );
+
+      expect(view.dispatch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Chinese', '\u4ed6\u770b\u89c1'],
+      ['Japanese', '\u5f7c\u306f'],
+      ['Thai', '\u0e41\u0e21\u0e27'],
+      ['Hindi', '\u0915\u0935\u093f'],
+      ['Russian', '\u043c\u0438\u0440'],
+    ])('opens the list right after a word in %s', (_, word) => {
+      const { state, plugin } = createStateWithPlugin(word);
+      const view = {
+        state,
+        dispatch: vi.fn(),
+        coordsAtPos: () => ({ left: 0, right: 0, top: 0, bottom: 0 }),
+      } as unknown as EditorView;
+      const end = word.length + 1;
+
+      plugin.props.handleTextInput!.call(
+        plugin,
+        view,
+        end,
+        end,
+        '@',
+        () => view.state.tr
+      );
+
+      expect(callbacks.onOpen).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      [true, 'Hello '],
+      [false, 'Hello @'],
+    ])(
+      'takes the typed @ away only in an editable document (%s)',
+      (editable, text) => {
+        const { state } = createStateWithPlugin('Hello @', true, 7);
+        const view = {
+          state,
+          editable,
+          dispatch: (tr: Transaction) => {
+            view.state = view.state.apply(tr);
+          },
+          focus: vi.fn(),
+        };
+
+        removeElementRefTrigger(view as unknown as EditorView);
+
+        expect(view.state.doc.textContent).toBe(text);
+        expect(elementRefPluginKey.getState(view.state)!.active).toBe(false);
+      }
+    );
 
     it('should not re-trigger when @ is typed while already active', () => {
       const { state, plugin } = createStateWithPlugin('Hello @', true, 7);
@@ -986,7 +1223,7 @@ describe('Plugin Props Handlers', () => {
     });
   });
 
-  describe('handleClick', () => {
+  describe('handleClickOn', () => {
     it('should call onRefClick when clicking on an elementRef node', () => {
       const { state, plugin } = createStateWithElementRef();
 
@@ -994,11 +1231,14 @@ describe('Plugin Props Handlers', () => {
       const view = { state } as unknown as EditorView;
 
       // Position 7 is where the elementRef node starts (after "Hello ")
-      const result = plugin.props.handleClick!.call(
+      const result = plugin.props.handleClickOn!.call(
         plugin,
         view,
+        8, // a click on the right half
+        state.doc.nodeAt(7)!,
         7,
-        mouseEvent
+        mouseEvent,
+        true
       );
 
       expect(result).toBe(true);
@@ -1022,11 +1262,14 @@ describe('Plugin Props Handlers', () => {
       const mouseEvent = new MouseEvent('click');
       const view = { state } as unknown as EditorView;
 
-      const result = plugin.props.handleClick!.call(
+      const result = plugin.props.handleClickOn!.call(
         plugin,
         view,
         3,
-        mouseEvent
+        state.doc.firstChild!,
+        0,
+        mouseEvent,
+        true
       );
 
       expect(result).toBe(false);

@@ -95,6 +95,17 @@ describe('FindInDocumentService', () => {
     });
   });
 
+  it('offers replacing once the document becomes editable', () => {
+    const view = { editable: false, dispatch: vi.fn() };
+    service.setEditor({ view } as unknown as Editor);
+    service.open();
+    expect(service.canReplace()).toBe(false);
+
+    view.editable = true;
+    service.refreshEditable();
+    expect(service.canReplace()).toBe(true);
+  });
+
   describe('search', () => {
     it('should update query signal', () => {
       const mockView = createMockEditorView();

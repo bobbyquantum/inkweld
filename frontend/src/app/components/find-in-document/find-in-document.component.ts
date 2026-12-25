@@ -42,6 +42,7 @@ import { FindInDocumentService } from '@services/core/find-in-document.service';
   templateUrl: './find-in-document.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./find-in-document.component.scss'],
+  host: { '(keydown.escape)': 'onEscape($event)' },
 })
 export class FindInDocumentComponent implements OnInit, OnDestroy {
   protected readonly findService = inject(FindInDocumentService);
@@ -107,11 +108,6 @@ export class FindInDocumentComponent implements OnInit, OnDestroy {
         }
         break;
 
-      case 'Escape':
-        event.preventDefault();
-        this.close();
-        break;
-
       case 'F':
       case 'f':
         // Prevent Ctrl+F from triggering browser find
@@ -125,32 +121,32 @@ export class FindInDocumentComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Close the find bar.
+   * Escape closes the bar from anywhere in it, buttons included.
+   */
+  onEscape(event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.close();
+  }
+
+  /**
+   * Close the find bar and go back to writing.
    */
   close(): void {
     this.findService.close();
+    this.findService.focusEditor();
   }
 
   /**
    * Handle keyboard shortcuts within the replace input.
    */
   onReplaceKeydown(event: KeyboardEvent): void {
-    switch (event.key) {
-      case 'Enter':
-        event.preventDefault();
-        if (event.shiftKey) {
-          // Shift+Enter in replace field does replace all
-          this.onReplaceAll();
-        } else {
-          // Enter in replace field does single replace
-          this.onReplace();
-        }
-        break;
-
-      case 'Escape':
-        event.preventDefault();
-        this.close();
-        break;
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    if (event.shiftKey) {
+      this.onReplaceAll();
+    } else {
+      this.onReplace();
     }
   }
 

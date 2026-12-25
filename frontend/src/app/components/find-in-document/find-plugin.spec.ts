@@ -1,10 +1,11 @@
 /**
  * @vitest-environment jsdom
  */
+import { extendedSchema } from '@components/element-ref/extended-schema';
 import { Schema } from 'prosemirror-model';
-import { EditorState } from 'prosemirror-state';
+import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   createFindPlugin,
@@ -36,7 +37,7 @@ const testSchema = new Schema({
       group: 'inline',
     },
   },
-  marks: {},
+  marks: { strong: { toDOM: () => ['strong', 0] } },
 });
 
 describe('FindPlugin', () => {
@@ -60,6 +61,15 @@ describe('FindPlugin', () => {
         },
       ],
     });
+  };
+
+  /** "The ferry", with only "ry" in bold. */
+  const createFormattedEditor = () => {
+    const view = createEditorWithText('The ferry');
+    view.dispatch(
+      view.state.tr.addMark(8, 10, testSchema.marks['strong'].create())
+    );
+    return view;
   };
 
   const createEditorWithText = (text: string) => {
@@ -141,13 +151,118 @@ describe('FindPlugin', () => {
       }
     );
 
-    it('should find overlapping matches', () => {
+    it('finds matches one after the other, not overlapping', () => {
       const view = createEditorWithText('aaa');
       dispatchSearch(view, 'aa');
+      expect(getFindState(view)?.matches.length).toBe(1);
+    });
 
-      const state = getFindState(view);
-      // Should find 'aa' at positions 0 and 1
-      expect(state?.matches.length).toBe(2);
+    it('finds a word that is partly formatted', () => {
+      const view = createFormattedEditor();
+      dispatchSearch(view, 'ferry');
+      expect(getFindState(view)?.matches).toMatchObject([{ from: 5, to: 10 }]);
+    });
+
+    it('starts from the cursor', () => {
+      const view = createEditorWithText('ada and ada');
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 5))
+      );
+      dispatchSearch(view, 'ada');
+      expect(getFindState(view)?.currentMatchIndex).toBe(1);
+    });
+  });
+
+  describe('replacing', () => {
+    it('keeps the formatting of the replaced text', () => {
+      const view = createFormattedEditor();
+      dispatchSearch(view, 'ry');
+      dispatchReplace(view, 'net');
+      expect(view.state.doc.toString()).toBe(
+        'doc(paragraph("The fer", strong("net")))'
+      );
+    });
+
+    it('moves past a replacement that contains the query', () => {
+      const view = createEditorWithText('Ada, Ada');
+      dispatchSearch(view, 'Ada');
+      dispatchReplace(view, 'Adam');
+      dispatchReplace(view, 'Adam');
+      expect(view.state.doc.textContent).toBe('Adam, Adam');
+    });
+
+    it('replaces repeats inside a word once each', () => {
+      const view = createEditorWithText('hahaha');
+      dispatchSearch(view, 'haha');
+      dispatchReplaceAll(view, 'ho');
+      expect(view.state.doc.textContent).toBe('hoha');
+    });
+
+    it('changes nothing in a read-only document', () => {
+      const view = createEditorWithText('one two');
+      view.setProps({ editable: () => false });
+      dispatchSearch(view, 'one');
+      dispatchReplace(view, 'x');
+      dispatchReplaceAll(view, 'x');
+      expect(view.state.doc.textContent).toBe('one two');
+    });
+  });
+
+  it('folds letters outside the basic plane beside one that grows', () => {
+    const [capital, small] = [0x10400, 0x10428].map(c =>
+      String.fromCodePoint(c)
+    );
+    editorView = createEditorWithText(`İ${capital}`);
+    dispatchSearch(editorView, small);
+    expect(getFindState(editorView)!.matches).toEqual([{ from: 2, to: 4 }]);
+  });
+
+  describe('element mentions', () => {
+    beforeEach(() => {
+      const schema = extendedSchema;
+      const mention = schema.node('elementRef', {
+        elementId: 'e1',
+        elementType: 'WORLDBUILDING',
+        displayText: 'Saltmere',
+      });
+      container = document.createElement('div');
+      editorView = new EditorView(container, {
+        state: EditorState.create({
+          doc: schema.node('doc', null, [
+            schema.node('paragraph', null, [
+              mention,
+              schema.text(' is Saltmere.'),
+            ]),
+          ]),
+          plugins: [createFindPlugin()],
+        }),
+      });
+      dispatchSearch(editorView, 'saltmere');
+    });
+
+    it('finds them by the name they show', () => {
+      expect(getFindState(editorView)!.matches).toEqual([
+        { from: 1, to: 2, mention: true },
+        { from: 6, to: 14 },
+      ]);
+    });
+
+    it('steps over them when replacing', () => {
+      expect(dispatchReplace(editorView, 'Oxford')).toBe(false);
+      expect(getFindState(editorView)!.currentMatchIndex).toBe(1);
+      expect(dispatchReplace(editorView, 'Oxford')).toBe(true);
+      expect(editorView.state.doc.textContent).toContain('is Oxford.');
+      expect(getFindState(editorView)!.matches).toHaveLength(1);
+    });
+
+    it('never takes one for a character in the text', () => {
+      dispatchSearch(editorView, '\uFFFC');
+      expect(getFindState(editorView)!.matches).toEqual([]);
+    });
+
+    it('leaves them out of Replace All', () => {
+      expect(dispatchReplaceAll(editorView, 'Oxford')).toBe(1);
+      expect(dispatchReplaceAll(editorView, 'Oxford')).toBe(0);
     });
   });
 

@@ -4,6 +4,7 @@ import {
   computed,
   effect,
   inject,
+  linkedSignal,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -14,7 +15,7 @@ import {
   SCENE_STRIP_HEIGHT,
   SceneStripComponent,
 } from '@components/scene-strip/scene-strip.component';
-import { ElementType } from '@inkweld/index';
+import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
 import { isScene } from '@models/scene-metadata';
 import { PopoutService } from '@services/core/popout.service';
@@ -50,32 +51,28 @@ export class DocumentTabComponent {
   protected readonly syncing = this.documentSync.syncing;
   protected readonly syncError = this.documentSync.syncError;
 
-  // Computed signal that gets the document ID from the active tab
-  protected readonly fullDocumentId = computed(() => {
-    const tabs = this.projectState.openTabs();
-    const selectedIndex = this.projectState.selectedTabIndex();
-
-    if (selectedIndex >= 0 && selectedIndex < tabs.length) {
-      const tab = tabs[selectedIndex];
-      if (tab?.element?.id) {
-        const project = this.projectState.project();
-        if (project?.username && project?.slug) {
-          return `${project.username}:${project.slug}:${tab.element.id}`;
-        }
-      }
-    }
-
-    return '';
+  /**
+   * Bare element id of the active document tab. Selecting another kind of tab
+   * happens just before the router leaves this one; the document stays put
+   * meanwhile instead of opening a folder or a canvas as text.
+   */
+  protected readonly bareElementId = linkedSignal<Element | undefined, string>({
+    source: () =>
+      this.projectState.openTabs()[this.projectState.selectedTabIndex()]
+        ?.element,
+    computation: (element, previous) =>
+      element && element.type !== ElementType.Item && previous?.value
+        ? previous.value
+        : (element?.id ?? ''),
   });
 
-  /** Bare element id of the currently-active document tab. */
-  protected readonly bareElementId = computed(() => {
-    const tabs = this.projectState.openTabs();
-    const selectedIndex = this.projectState.selectedTabIndex();
-    if (selectedIndex >= 0 && selectedIndex < tabs.length) {
-      return tabs[selectedIndex]?.element?.id ?? '';
-    }
-    return '';
+  /** The active document's id as `username:slug:elementId`. */
+  protected readonly fullDocumentId = computed(() => {
+    const id = this.bareElementId();
+    const project = this.projectState.project();
+    return id && project?.username && project?.slug
+      ? `${project.username}:${project.slug}:${id}`
+      : '';
   });
 
   /**
@@ -116,16 +113,7 @@ export class DocumentTabComponent {
   constructor() {
     // Check document availability when the active tab changes
     effect(() => {
-      const tabs = this.projectState.openTabs();
-      const selectedIndex = this.projectState.selectedTabIndex();
-
-      let elementId = '';
-      if (selectedIndex >= 0 && selectedIndex < tabs.length) {
-        const tab = tabs[selectedIndex];
-        elementId = tab?.element?.id ?? '';
-      }
-
-      void this.documentSync.checkAvailability(elementId);
+      void this.documentSync.checkAvailability(this.bareElementId());
     });
   }
 

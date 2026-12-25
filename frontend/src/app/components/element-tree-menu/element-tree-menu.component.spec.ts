@@ -161,6 +161,21 @@ describe('ElementTreeMenuComponent', () => {
       expect(component.nextBranchIdFor('grandchild')).toBe('leaf');
     });
 
+    it('goes on below the current branch towards the open element', () => {
+      elementsSignal.set([
+        makeElement('root', 'Root', null, ElementType.Folder),
+        makeElement('child', 'Child', 'root', ElementType.Folder),
+        makeElement('leaf', 'Leaf', 'child'),
+      ]);
+      fixture.componentRef.setInput('currentBranchId', 'root');
+      fixture.componentRef.setInput('currentElementId', 'leaf');
+      fixture.detectChanges();
+
+      expect(component.nextBranchIdFor('root')).toBe('child');
+      expect(component.nextBranchIdFor('child')).toBe('leaf');
+      expect(component.nextBranchIdFor('leaf')).toBeNull();
+    });
+
     it('returns null when elementId is not on the current branch', () => {
       elementsSignal.set([
         makeElement('root', 'Root', null, ElementType.Folder),

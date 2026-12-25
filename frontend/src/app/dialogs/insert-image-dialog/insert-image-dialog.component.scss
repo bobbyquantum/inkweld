@@ -33,6 +33,7 @@
     // clipped container hid the bottom of tall images, so the crop handles
     // there could never be reached and the result looked pre-cropped.
     ::ng-deep image-cropper {
+      --cropper-overlay-color: var(--sys-surface-container);
       max-height: 60vh;
       width: 100%;
       margin: 0 auto;

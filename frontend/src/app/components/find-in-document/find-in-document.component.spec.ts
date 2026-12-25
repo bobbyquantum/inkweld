@@ -13,6 +13,7 @@ function createMockFindService(
     matchCount?: number;
     query?: string;
     isReplaceMode?: boolean;
+    canReplace?: boolean;
   } = {}
 ) {
   return {
@@ -22,6 +23,8 @@ function createMockFindService(
     matchCount: vi.fn().mockReturnValue(overrides.matchCount ?? 0),
     currentMatchNumber: vi.fn().mockReturnValue(1),
     isReplaceMode: vi.fn().mockReturnValue(overrides.isReplaceMode ?? false),
+    canReplace: vi.fn().mockReturnValue(overrides.canReplace ?? true),
+    focusEditor: vi.fn(),
     replacementText: vi.fn().mockReturnValue(''),
     search: vi.fn(),
     nextMatch: vi.fn(),
@@ -145,9 +148,15 @@ describe('FindInDocumentComponent', () => {
       expect(mockFindService.previousMatch).toHaveBeenCalled();
     });
 
-    it('should call close on Escape', () => {
-      component.onKeydown(new KeyboardEvent('keydown', { key: 'Escape' }));
+    it('closes on Escape anywhere in the bar and returns to the text', () => {
+      const button = fixture.nativeElement.querySelector(
+        '[data-testid="find-case-sensitive"]'
+      ) as HTMLButtonElement;
+      button.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
       expect(mockFindService.close).toHaveBeenCalled();
+      expect(mockFindService.focusEditor).toHaveBeenCalled();
     });
   });
 
@@ -268,11 +277,31 @@ describe('FindInDocumentComponent', () => {
       expect(mockFindService.replaceAll).toHaveBeenCalled();
     });
 
-    it('should call close on Escape in replace input', () => {
-      component.onReplaceKeydown(
-        new KeyboardEvent('keydown', { key: 'Escape' })
-      );
-      expect(mockFindService.close).toHaveBeenCalled();
+    it('offers no replacing in a read-only document', async () => {
+      await TestBed.resetTestingModule()
+        .configureTestingModule({
+          imports: [translocoTestProvider(), FindInDocumentComponent],
+          providers: [
+            {
+              provide: FindInDocumentService,
+              useValue: createMockFindService({
+                matchCount: 5,
+                isReplaceMode: true,
+                canReplace: false,
+              }),
+            },
+          ],
+        })
+        .compileComponents();
+      const readOnly = TestBed.createComponent(FindInDocumentComponent);
+      readOnly.detectChanges();
+      const find = (id: string) =>
+        (readOnly.nativeElement as HTMLElement).querySelector(
+          `[data-testid="${id}"]`
+        );
+      expect(find('find-input')).toBeTruthy();
+      expect(find('find-toggle-replace')).toBeNull();
+      expect(find('replace-input')).toBeNull();
     });
 
     it('should call toggleReplaceMode when toggle button clicked', () => {

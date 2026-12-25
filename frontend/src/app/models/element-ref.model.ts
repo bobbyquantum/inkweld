@@ -522,16 +522,24 @@ export function normalizeRelationshipCategory(
     : RelationshipCategory.Custom;
 }
 
+/** Stand-ins for icons older project templates used that no font we ship has. */
+const REPLACED_ICONS: Record<string, string> = {
+  swords: 'sports_martial_arts',
+};
+
 /**
  * A relationship type with its category normalized
- * ({@link normalizeRelationshipCategory}); the same object when it needs no
- * change.
+ * ({@link normalizeRelationshipCategory}) and an icon that can be drawn; the
+ * same object when it needs no change.
  */
 export function withNormalizedCategory(
   type: RelationshipTypeDefinition
 ): RelationshipTypeDefinition {
   const category = normalizeRelationshipCategory(type.category);
-  return category === type.category ? type : { ...type, category };
+  const icon = REPLACED_ICONS[type.icon ?? ''] ?? type.icon;
+  return category === type.category && icon === type.icon
+    ? type
+    : { ...type, category, icon };
 }
 
 /**

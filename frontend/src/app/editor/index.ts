@@ -18,7 +18,9 @@ export {
   type SpeakerClickEvent,
 } from '@components/conversation';
 export { createUndoInputRulePlugin } from '@components/editor-input-rules/undo-input-rule-plugin';
+export { nextCellOrNewRow } from '@components/editor-shortcuts/editor-commands';
 export { createKeyboardShortcutsPlugin } from '@components/editor-shortcuts/editor-shortcuts-plugin';
+export { createPasteColorPlugin } from '@components/editor-shortcuts/paste-color-plugin';
 export { ElementRefService } from '@components/element-ref/element-ref.service';
 export {
   cancelElementRef,
@@ -28,8 +30,10 @@ export {
   elementRefPluginKey,
   type ElementRefPluginState,
   getElementRefState,
+  hasElementRef,
   insertElementRef,
   isElementRefActive,
+  removeElementRefTrigger,
   updateElementRefText,
 } from '@components/element-ref/element-ref-plugin';
 export { createFindPlugin } from '@components/find-in-document/find-plugin';
