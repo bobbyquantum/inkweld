@@ -583,8 +583,10 @@ class Player implements PlayerHandle {
     for (const entry of scroll.list.children) {
       entry.classList.remove('is-now');
     }
-    // Going back adds nothing: then the last entry is the one to read.
-    const now = Math.min(added, scroll.count - 1);
+    // Going back adds nothing: then the last entry is the one to read, as it
+    // is on a page drawn afresh, together with the chapter it opens.
+    let now = afresh ? log.length - 1 : Math.min(added, log.length - 1);
+    if (afresh && log[now - 1]?.type === 'chapter') now--;
     for (const entry of Array.from(scroll.list.children).slice(now)) {
       entry.classList.add('is-now');
     }
@@ -595,7 +597,12 @@ class Player implements PlayerHandle {
       scroll.foot.replaceChildren(menu ? this.menu(menu) : this.nextButton());
     }
     const last = scroll.list.lastElementChild;
-    const first = scroll.list.children[added] ?? null;
+    const newest = afresh ? now : added;
+    // The entry of an ending is not drawn: its words stand in the foot.
+    const first =
+      log[newest]?.type === 'end'
+        ? scroll.foot
+        : (scroll.list.children[newest] ?? null);
     this.scrollToNow(first, afresh);
     // A picture has no height until it is there.
     last?.querySelector('.is-picture > img')?.addEventListener('load', () => {

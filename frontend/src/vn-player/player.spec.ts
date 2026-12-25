@@ -736,7 +736,52 @@ describe('the scrolling view', () => {
     mount(story, { storage });
     get('novel-continue').click();
     expect(entries(page())).toEqual(['Chapter a', 'JunoHi', 'Coming?']);
+    expect(now()).toEqual(['Coming?']);
     expect(choices()).toHaveLength(1);
+  });
+
+  it('continues at the line reached, however much is above it', () => {
+    const storage = reader();
+    begin(story, { storage });
+    next();
+    next();
+    const height = vi.spyOn(Element.prototype, 'clientHeight', 'get');
+    height.mockReturnValue(400);
+    const box = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+    box.mockImplementation(function (this: Element) {
+      const index = [...(this.parentElement?.children ?? [])].indexOf(this);
+      const isFoot = this.classList.contains('vn-scroll__foot');
+      return new DOMRect(0, isFoot ? 700 : index * 300, 300, 40);
+    });
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+    mount(story, { storage });
+    scrolled.mockClear();
+    get('novel-continue').click();
+    height.mockRestore();
+    box.mockRestore();
+    // The last line starts at 600 and the foot ends at 740: both fit.
+    expect(scrolled.mock.lastCall).toEqual([
+      expect.objectContaining({ block: 'end' }),
+    ]);
+  });
+
+  it('brings the ending into view, which has no entry of its own', () => {
+    begin(story);
+    next();
+    next();
+    choices()[0].click();
+    vi.spyOn(page(), 'clientHeight', 'get').mockReturnValue(400);
+    const foot = page().querySelector('.vn-scroll__foot')!;
+    vi.spyOn(foot, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 900, 300, 200)
+    );
+    next();
+    expect(find('novel-end')).toBeDefined();
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+    expect(scrolled.mock.contexts.at(-1)).toBe(foot);
+    expect(scrolled.mock.lastCall).toEqual([
+      expect.objectContaining({ block: 'end' }),
+    ]);
   });
 
   it('types only the newest line', () => {
