@@ -139,12 +139,20 @@ export function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 }
 
+/**
+ * Without the rounding errors of decimals: 10 - 2.2 - 1.1 is 6.7, both to
+ * the reader and in a condition.
+ */
+function tidyNumber(value: number): number {
+  return Math.abs(value) < 1e9 ? Math.round(value * 1e6) / 1e6 : value;
+}
+
 /** `value` as the kind of value a variable of `type` holds. */
 export function coerceValue(value: unknown, type: VariableType): StoryValue {
   if (type === 'flag') return value === 'true' || (typeof value !== 'string' && Boolean(value));
   if (type === 'number') {
     const number = Number(value);
-    return Number.isFinite(number) ? number : 0;
+    return Number.isFinite(number) ? tidyNumber(number) : 0;
   }
   return ['string', 'number', 'boolean'].includes(typeof value) ? String(value) : '';
 }

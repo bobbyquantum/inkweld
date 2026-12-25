@@ -279,6 +279,30 @@ describe('saving', () => {
     expect(said(session.frame?.moment)).toBe('One, rewritten');
   });
 
+  it('does not count twice what was done in the chapter that begins again', () => {
+    const variables = [variable('coins', 10)];
+    const buy = choice('Buy', { effects: 'coins -= 6' });
+    const storage = memoryStorage();
+    const old = open(
+      novel({ a: [buy, p('Lit')], b: [p('lnog')] }, { variables }).story,
+      storage
+    );
+    old.start({});
+    old.advance();
+    old.choose(option(old, 'Buy'));
+
+    const corrected = novel(
+      { a: [buy, p('Lit')], b: [p('long')] },
+      { variables }
+    );
+    const session = open(corrected.story, storage);
+    session.resume();
+    expect(session.engine.state).toMatchObject({
+      variables: { coins: 10 },
+      seen: { a: 1 },
+    });
+  });
+
   it('starts from the first chapter when the saved one is gone', () => {
     const storage = memoryStorage();
     open(novel({ a: [p('One')] }).story, storage).start({});

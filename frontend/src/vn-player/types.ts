@@ -18,6 +18,8 @@ export interface PlayerStrings {
   ending: string;
   begin: string;
   choices: string;
+  /** Read out after a line that the reader can answer. */
+  choicesCount: string;
   unavailable: string;
   offscreen: string;
   voiceover: string;
@@ -39,6 +41,8 @@ export interface PlayerStrings {
   keys: string;
   stuck: string;
   empty: string;
+  /** In place of the story where scripts do not run. */
+  needsBrowser: string;
   yes: string;
   no: string;
   not: string;
@@ -71,7 +75,10 @@ export interface PlayerOptions {
   strings: PlayerStrings;
   /** Language of the strings, for the page's `lang`. */
   lang: string;
-  /** Turns an image reference of the story into something to load. */
+  /**
+   * Turns an image reference of the story into something to load. An empty
+   * answer means that there is no such picture, and it is left out.
+   */
   image?: (reference: string) => string;
   storage?: PlayerStorage | null;
   startAt?: PlayerStart;

@@ -52,6 +52,7 @@ export type StoryIssueCode =
   | 'badExpression'
   | 'unknownVariable'
   | 'unknownPassageInCondition'
+  | 'ambiguousPassageInCondition'
   | 'brokenLink'
   | 'duplicatePassage'
   | 'passageWithoutId'
@@ -136,6 +137,18 @@ function collectRuns(node: DocNode, runs: TextRun[]): void {
   }
 }
 
+/** Give `{name}` one style, so that it is found when only part of it is bold. */
+function unifyBraces(text: StoryText): StoryText {
+  const styles = text.flatMap((run) => Array.from(run.text.split(''), () => run.style ?? ''));
+  const words = plainText(text);
+  for (const { 0: braces, index } of words.matchAll(BRACES)) {
+    styles.fill(styles[index], index, index + braces.length);
+  }
+  const runs: TextRun[] = [];
+  styles.forEach((style, index) => pushRun(runs, words[index], style));
+  return runs;
+}
+
 /** The text of a node, trimmed at both ends. */
 export function textOf(node: DocNode | undefined): StoryText {
   const runs: TextRun[] = [];
@@ -217,6 +230,7 @@ class ChapterCompiler {
   private passageId: string | undefined;
   /** The menu that a choice joins, until something comes after it. */
   private menu: StoryChoice[] | null = null;
+  private inPassage = false;
 
   constructor(
     private readonly chapter: ChapterSource,
@@ -279,6 +293,10 @@ class ChapterCompiler {
         text: listed ? [{ text: '• ' }, ...text] : text,
       });
     }
+    this.addPictures(node);
+  }
+
+  private addPictures(node: DocNode): void {
     for (const image of picturesIn(node)) {
       const src = attr(image, 'src');
       if (src) this.steps.push({ type: 'picture', src, alt: attr(image, 'alt') });
@@ -287,7 +305,11 @@ class ChapterCompiler {
 
   private addSpeech(node: DocNode): void {
     const text = this.text(childOf(node, 'dialogue'));
-    if (text.length === 0) return;
+    if (text.length > 0) this.addLine(node, text);
+    this.addPictures(node);
+  }
+
+  private addLine(node: DocNode, text: StoryText): void {
     const id = attr(node, 'speakerId');
     const name = attr(node, 'speakerName');
     const speaker = speakerKeyOf(id, name);
@@ -329,7 +351,8 @@ class ChapterCompiler {
 
   private addPassage(node: DocNode): void {
     // A chapter that opens with a passage starts in it.
-    if (this.steps.length > 0) this.closeSection();
+    if (this.steps.length > 0 || this.inPassage) this.closeSection();
+    this.inPassage = true;
     const id = attr(node, 'id');
     this.passageId = id || undefined;
     if (!id) {
@@ -443,7 +466,7 @@ class ChapterCompiler {
   }
 
   private text(node: DocNode | undefined): StoryText {
-    const text = textOf(node).map((run) => ({
+    const text = unifyBraces(textOf(node)).map((run) => ({
       ...run,
       text: nameLabels(run.text, this.variables),
     }));
@@ -451,7 +474,7 @@ class ChapterCompiler {
     for (const name of placeholdersIn(words)) this.checkVariable(name);
     // Several words: most likely a label that has been changed since.
     for (const [, detail] of words.matchAll(BRACES)) {
-      if (/^\p{L}[^]*[^\p{L}\p{N}_]/u.test(detail)) {
+      if (/^\p{L}[^]*[^\p{L}\p{M}\p{N}_]/u.test(detail)) {
         this.report('unknownVariable', 'warning', { detail });
       }
     }
@@ -499,15 +522,20 @@ class ChapterCompiler {
       if (part.type !== 'call' || part.name !== 'seen') return;
       const [id] = part.args;
       if (id.type !== 'value') return;
-      const known =
-        this.index.chapters.has(String(id.value)) ||
-        [...this.index.passages.values()].some((ids) => ids.has(String(id.value)));
-      if (!known) {
-        this.report('unknownPassageInCondition', 'warning', {
-          detail: String(id.value),
-        });
-      }
+      this.checkVisited(String(id.value));
     });
+  }
+
+  /** A name in `seen()`: a passage of this chapter, a chapter, or a passage elsewhere. */
+  private checkVisited(id: string): void {
+    const { chapters, passages } = this.index;
+    if (passages.get(this.chapter.id)?.has(id) || chapters.has(id)) return;
+    const [chapterId, passageId] = id.split('#');
+    if (passageId && passages.get(chapterId)?.has(passageId)) return;
+    const places = [...passages.values()].filter((ids) => ids.has(id)).length;
+    if (places === 1) return;
+    const code = places ? 'ambiguousPassageInCondition' : 'unknownPassageInCondition';
+    this.report(code, 'warning', { detail: id });
   }
 
   private checkVariable(name: string): void {
@@ -561,7 +589,10 @@ function variableNames(variables: NovelVariable[]): VariableNames {
     names: new Set(variables.map(({ name }) => name)),
     // The first of two with the same label wins.
     byLabel: new Map(
-      variables.map(({ label, name }) => [toVariableName(label), name] as const).reverse(),
+      variables
+        .map(({ label, name }) => [toVariableName(label), name] as const)
+        .filter(([label]) => label)
+        .reverse(),
     ),
   };
 }

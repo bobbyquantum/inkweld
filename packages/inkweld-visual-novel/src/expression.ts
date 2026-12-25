@@ -62,7 +62,7 @@ interface Token {
 }
 
 const NAME_START = /[\p{L}_]/u;
-const NAME_PART = /[\p{L}\p{N}_]/u;
+const NAME_PART = /[\p{L}\p{M}\p{N}_]/u;
 const DIGIT = /\d/;
 const SYMBOLS = ['&&', '||', '==', '!=', '>=', '<=', '+=', '-='] as const;
 const SINGLE_SYMBOLS = new Set('><+-*/=!(),;');
@@ -89,7 +89,7 @@ export function toVariableName(label: string): string {
     .trim()
     .toLocaleLowerCase('en')
     .replaceAll(/['’]/g, '')
-    .split(/[^\p{L}\p{N}]+/u)
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter(Boolean)
     .join('_');
   const name = words && !NAME_START.test(Array.from(words)[0]) ? `v_${words}` : words;

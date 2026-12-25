@@ -22,8 +22,11 @@ const { lang, strings, images } = read<PageSetup>(SETUP_ELEMENT_ID);
 mountPlayer(document.getElementById('novel')!, read<Story>(STORY_ELEMENT_ID), {
   lang,
   strings,
-  image: reference =>
-    Object.hasOwn(images, reference) ? images[reference] : reference,
+  image: reference => {
+    if (Object.hasOwn(images, reference)) return images[reference];
+    // Asking another website for it would tell them who reads the story.
+    return reference.startsWith('data:') ? reference : '';
+  },
   storage: storage(),
   keys: document,
 });

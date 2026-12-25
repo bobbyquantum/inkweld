@@ -12,10 +12,13 @@ export function openPanel(
   onClose: () => void
 ): PanelHandle {
   let isOpen = true;
+  // The keyboard must not reach what the panel covers.
+  const covered = Array.from(root.children);
   const close = () => {
     if (!isOpen) return;
     isOpen = false;
     shade.remove();
+    for (const element of covered) element.removeAttribute('inert');
     onClose();
   };
   const closeButton = button(
@@ -39,6 +42,7 @@ export function openPanel(
   shade.addEventListener('click', event => {
     if (event.target === shade) close();
   });
+  for (const element of covered) element.setAttribute('inert', '');
   root.append(shade);
   closeButton.focus({ preventScroll: true });
   return { close };

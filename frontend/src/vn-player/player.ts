@@ -35,9 +35,14 @@ import { StoryWording } from './words';
 
 const TOAST_MS = 2800;
 const FADE_MS = 900;
+/** What the bar covers of the scrolling page. */
+const BAR_PX = 72;
 /** Reading time while the story plays by itself. */
 const AUTOPLAY_BASE_MS = 1200;
 const AUTOPLAY_WORD_MS = 260;
+
+/** Pointer travel, in pixels, that marks words rather than turning the page. */
+const DRAG_PX = 6;
 
 /** What the stage gives the whole page to. */
 const CARDS = new Set(['chapter', 'picture', 'end', 'stuck']);
@@ -88,7 +93,11 @@ class Player implements PlayerHandle {
     list: HTMLElement;
     foot: HTMLElement;
     count: number;
+    /** The reader has moved the page since the last step. */
+    moved: boolean;
   } | null = null;
+  /** Where the pointer went down. */
+  private pressedAt = { x: 0, y: 0 };
   private background: string | null = null;
   private autoplayTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
@@ -106,8 +115,7 @@ class Player implements PlayerHandle {
     this.settings = readSettings(
       storage,
       story.look.layout,
-      globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ??
-        false
+      prefersReducedMotion()
     );
 
     this.backButton = this.barButton('back', strings.back, () => this.back());
@@ -127,6 +135,8 @@ class Player implements PlayerHandle {
       {
         class: 'vn',
         lang: options.lang,
+        role: 'group',
+        'aria-label': story.title,
         tabindex: '-1',
         'data-tone': story.look.tone,
         'data-font': story.look.font,
@@ -139,15 +149,17 @@ class Player implements PlayerHandle {
       this.toasts,
       this.spoken
     );
-    this.root.style.setProperty('--vn-accent', story.look.accent);
+    this.setAccent(story.look.accent);
     this.applySettings();
     host.append(this.root);
 
     // The words and the stage above them; not the bar or an open panel.
+    this.root.addEventListener('pointerdown', this.onPointerDown);
     this.page.addEventListener('click', this.onPageClick);
     this.actors.addEventListener('click', this.onPageClick);
     this.keys = options.keys ?? this.root;
     this.keys.addEventListener('keydown', this.onKey);
+    document.addEventListener('visibilitychange', this.onVisibility);
 
     if (options.startAt) this.play(options.startAt);
     else this.toTitle();
@@ -207,6 +219,7 @@ class Player implements PlayerHandle {
   destroy(): void {
     this.leave();
     this.keys.removeEventListener('keydown', this.onKey);
+    document.removeEventListener('visibilitychange', this.onVisibility);
     for (const timer of this.timers) clearTimeout(timer);
     this.root.remove();
   }
@@ -298,13 +311,33 @@ class Player implements PlayerHandle {
     return this.root.dataset['screen'] === 'story';
   }
 
+  private readonly onPointerDown = (event: PointerEvent): void => {
+    this.pressedAt = { x: event.clientX, y: event.clientY };
+  };
+
   private readonly onPageClick = (event: MouseEvent): void => {
     if (!this.inStory || this.panel) return;
-    // Selecting words is not turning the page.
-    if (globalThis.getSelection()?.toString()) return;
     const target = event.target as Element;
     if (target.closest('button, a, input')) return;
+    const selection = globalThis.getSelection();
+    if (selection?.toString()) {
+      // Selecting words is not turning the page. The browser also selects a
+      // word when somebody clicks twice quickly, which is only impatience.
+      const { x, y } = this.pressedAt;
+      const travel = Math.hypot(event.clientX - x, event.clientY - y);
+      if (travel > DRAG_PX) return;
+      selection.removeAllRanges();
+    }
     this.next();
+  };
+
+  /** Nobody is reading in a hidden tab, so the story waits there. */
+  private readonly onVisibility = (): void => {
+    clearTimeout(this.autoplayTimer);
+    const { frame } = this.session;
+    if (frame && this.inStory && !this.typewriter.running) {
+      this.planAutoplay(frame);
+    }
   };
 
   private readonly onKey = (event: Event): void => {
@@ -319,6 +352,8 @@ class Player implements PlayerHandle {
     // Inside a shadow root the event's own target is the host.
     const target = event.composedPath()[0];
     const onButton = target instanceof HTMLButtonElement;
+    // A number held down would also pick from the menus that come next.
+    if (event.repeat && /^\d$/.test(event.key)) return;
     const handled = this.handleKey(event.key, onButton);
     if (handled) event.preventDefault();
   };
@@ -403,9 +438,15 @@ class Player implements PlayerHandle {
     // Settled: the reader has been here before, so nothing has just changed.
     if (!settled) this.showChanges(frame);
     this.speak(frame);
-    this.root.focus({ preventScroll: true });
+    this.focusPage();
     this.options.onState?.(frame.state);
     this.typeOut(words, frame, settled || (afresh && this.scroll !== null));
+  }
+
+  /** Focus what scrolls, so that the keys for that work. */
+  private focusPage(): void {
+    const target = this.page.querySelector<HTMLElement>('.vn-scroll, .vn-box');
+    (target ?? this.root).focus({ preventScroll: true });
   }
 
   private typeOut(
@@ -431,7 +472,7 @@ class Player implements PlayerHandle {
 
   private planAutoplay(frame: Frame): void {
     // Words can finish behind a panel; closing it plans the next page.
-    if (this.panel) return;
+    if (this.panel || document.hidden) return;
     if (!this.settings.autoplay || frame.menu || this.session.isOver) return;
     const words =
       frame.moment && 'text' in frame.moment
@@ -455,7 +496,7 @@ class Player implements PlayerHandle {
         el(
           'div',
           { class: 'vn-card', 'data-testid': 'novel-chapter' },
-          this.chapterHeading(moment.number, moment.title)
+          ...this.chapterHeading(moment.number, moment.title)
         ),
         this.nextButton()
       );
@@ -463,11 +504,7 @@ class Player implements PlayerHandle {
     }
     if (moment?.type === 'picture') {
       this.page.replaceChildren(
-        el(
-          'figure',
-          { class: 'vn-picture' },
-          el('img', { src: this.image(moment.src), alt: moment.alt })
-        ),
+        el('figure', { class: 'vn-picture' }, this.picture(moment)),
         this.nextButton()
       );
       return null;
@@ -483,6 +520,7 @@ class Player implements PlayerHandle {
         'div',
         {
           class: `vn-box is-${shown?.type ?? 'menu'}`,
+          tabindex: '-1',
           'data-testid': 'novel-line',
         },
         shown?.type === 'line' && this.speakerName(shown),
@@ -516,10 +554,23 @@ class Player implements PlayerHandle {
     if (!this.scroll || afresh) {
       const list = el('div', { class: 'vn-scroll__log' });
       const foot = el('div', { class: 'vn-scroll__foot' });
-      this.scroll = { list, foot, count: 0 };
-      this.page.replaceChildren(el('div', { class: 'vn-scroll' }, list, foot));
+      const view = el(
+        'div',
+        { class: 'vn-scroll', tabindex: '-1' },
+        list,
+        foot
+      );
+      const drawn = { list, foot, count: 0, moved: false };
+      for (const type of ['wheel', 'touchmove', 'keydown']) {
+        view.addEventListener(type, () => (drawn.moved = true), {
+          passive: true,
+        });
+      }
+      this.scroll = drawn;
+      this.page.replaceChildren(view);
     }
     const { scroll } = this;
+    scroll.moved = false;
     const log = this.session.log;
     while (scroll.count > log.length) {
       scroll.list.lastElementChild?.remove();
@@ -544,13 +595,40 @@ class Player implements PlayerHandle {
       scroll.foot.replaceChildren(menu ? this.menu(menu) : this.nextButton());
     }
     const last = scroll.list.lastElementChild;
-    scroll.foot.scrollIntoView({
-      block: 'end',
-      behavior: afresh ? 'auto' : 'smooth',
+    const first = scroll.list.children[added] ?? null;
+    this.scrollToNow(first, afresh);
+    // A picture has no height until it is there.
+    last?.querySelector('.is-picture > img')?.addEventListener('load', () => {
+      const isCurrent = this.scroll === scroll && scroll.count === log.length;
+      if (isCurrent && !scroll.moved) this.scrollToNow(first, afresh);
     });
     return frame.moment && added < log.length
       ? (last?.querySelector<HTMLElement>('.vn-words') ?? null)
       : null;
+  }
+
+  /** Bring what is new into view: all of it, or its beginning if it is long. */
+  private scrollToNow(first: Element | null, atOnce: boolean): void {
+    if (!this.scroll) return;
+    const { list, foot } = this.scroll;
+    const behavior = atOnce || prefersReducedMotion() ? 'auto' : 'smooth';
+    const room = (list.parentElement?.clientHeight ?? 0) - BAR_PX;
+    const height =
+      first &&
+      foot.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
+    if (height && height > room) {
+      first.scrollIntoView({ block: 'start', behavior });
+    } else {
+      foot.scrollIntoView({ block: 'end', behavior });
+    }
+  }
+
+  /** A picture of the story, or its description when it can't be had. */
+  private picture({ src, alt }: { src: string; alt: string }): HTMLElement {
+    const url = this.image(src);
+    return url
+      ? el('img', { src: url, alt })
+      : el('p', { class: 'vn-words' }, alt);
   }
 
   /** An entry of the log; the name is left out while the speaker stays. */
@@ -562,7 +640,7 @@ class Player implements PlayerHandle {
         return el(
           'div',
           { class: 'vn-entry is-chapter' },
-          this.chapterHeading(entry.number, entry.title)
+          ...this.chapterHeading(entry.number, entry.title)
         );
       case 'line': {
         const same =
@@ -585,7 +663,7 @@ class Player implements PlayerHandle {
         return el(
           'figure',
           { class: 'vn-entry is-picture' },
-          el('img', { src: this.image(entry.src), alt: entry.alt })
+          this.picture(entry)
         );
       case 'picked':
         return el(
@@ -603,16 +681,15 @@ class Player implements PlayerHandle {
     return el('p', { class: 'vn-words' }, renderText(text));
   }
 
-  private chapterHeading(number: number, title: string): DocumentFragment {
+  private chapterHeading(number: number, title: string): HTMLElement[] {
     const count = fill(this.options.strings.chapter, { number });
     // Neither "Chapter 1: Chapter 1" nor a number for an only chapter.
     const repeats = title.toLowerCase().startsWith(count.toLowerCase());
-    const fragment = document.createDocumentFragment();
-    if (!repeats && this.story.chapters.length > 1) {
-      fragment.append(el('p', { class: 'vn-card__count' }, count));
-    }
-    fragment.append(el('h2', {}, title));
-    return fragment;
+    const isNumbered = !repeats && this.story.chapters.length > 1;
+    return [
+      ...(isNumbered ? [el('p', { class: 'vn-card__count' }, count)] : []),
+      el('h2', {}, title),
+    ];
   }
 
   private speakerName(
@@ -629,7 +706,7 @@ class Player implements PlayerHandle {
     const name = el(
       'div',
       { class: 'vn-name' },
-      withFace && member?.portrait ? this.face(member.portrait) : null,
+      withFace && member ? this.face(member.portrait) : null,
       el('span', {}, member?.name ?? ''),
       manner.length > 0 &&
         el('span', { class: 'vn-name__how' }, manner.join(', '))
@@ -639,8 +716,10 @@ class Player implements PlayerHandle {
   }
 
   /** A small round picture, closer in on one that shows more than a face. */
-  private face(reference: string): HTMLElement {
-    const image = el('img', { src: this.image(reference), alt: '' });
+  private face(reference: string): HTMLElement | null {
+    const url = this.image(reference);
+    if (!url) return null;
+    const image = el('img', { src: url, alt: '' });
     image.addEventListener('load', () => {
       const isTall = image.naturalHeight > image.naturalWidth * 1.2;
       image.classList.toggle('is-tall', isTall);
@@ -668,7 +747,8 @@ class Player implements PlayerHandle {
           title: option.available ? null : strings.unavailable,
           'data-testid': 'novel-choice',
         },
-        () => this.choose(option),
+        // The second half of a double click belongs to what was there before.
+        event => event.detail < 2 && this.choose(option),
         el('span', { class: 'vn-choice__number' }, String(index + 1)),
         el(
           'span',
@@ -734,11 +814,11 @@ class Player implements PlayerHandle {
     for (const side of ['left', 'right'] as StageSide[]) {
       const actor = hidden ? undefined : state.stage[side];
       let image = this.actors.querySelector<HTMLImageElement>(`.is-${side}`);
-      if (!actor) {
+      const src = actor ? this.image(actor.image) : '';
+      if (!actor || !src) {
         image?.remove();
         continue;
       }
-      const src = this.image(actor.image);
       if (image?.dataset['speaker'] !== actor.speaker) {
         image?.remove();
         image = this.actorImage(side, actor.speaker);
@@ -770,14 +850,15 @@ class Player implements PlayerHandle {
     const old = Array.from(this.scene.children);
     for (const layer of old) layer.classList.add('is-leaving');
     this.later(FADE_MS, () => old.forEach(layer => layer.remove()));
-    this.root.classList.toggle('has-backdrop', !!reference);
-    if (!reference) return;
-    this.scene.append(
-      el('img', { class: 'vn-backdrop', src: this.image(reference), alt: '' })
-    );
+    const src = this.image(reference);
+    this.root.classList.toggle('has-backdrop', !!src);
+    if (src)
+      this.scene.append(el('img', { class: 'vn-backdrop', src, alt: '' }));
   }
 
+  /** What to load for a picture; empty when there is none. */
   private image(reference: string): string {
+    if (!reference) return '';
     return this.options.image?.(reference) ?? reference;
   }
 
@@ -793,14 +874,40 @@ class Player implements PlayerHandle {
     }
   }
 
-  /** Tell screen readers what was said. */
-  private speak({ moment }: Frame): void {
-    if (!moment || !('text' in moment)) return;
-    const name =
-      moment.type === 'line' ? this.story.cast[moment.speaker]?.name : '';
-    this.spoken.textContent = [name, plainText(moment.text)]
-      .filter(Boolean)
-      .join(': ');
+  /** Tell screen readers what has come, and that it can be answered. */
+  private speak({ moment, menu }: Frame): void {
+    const { choicesCount } = this.options.strings;
+    const parts = [
+      moment && this.inWords(moment),
+      menu && fill(choicesCount, { count: menu.length }),
+    ];
+    this.spoken.replaceChildren(
+      ...parts.filter(Boolean).map(part => el('p', {}, part))
+    );
+  }
+
+  private inWords(moment: LogEntry): string {
+    const { strings } = this.options;
+    switch (moment.type) {
+      case 'chapter':
+        return this.chapterHeading(moment.number, moment.title)
+          .map(line => line.textContent)
+          .join(': ');
+      case 'line':
+        return [this.story.cast[moment.speaker]?.name, plainText(moment.text)]
+          .filter(Boolean)
+          .join(': ');
+      case 'picture':
+        return moment.alt;
+      case 'end':
+        return moment.label
+          ? `${strings.ending}: ${moment.label}`
+          : strings.theEnd;
+      case 'stuck':
+        return strings.stuck;
+      default:
+        return plainText(moment.text);
+    }
   }
 
   private later(delay: number, run: () => void): void {
@@ -834,7 +941,7 @@ class Player implements PlayerHandle {
       content,
       () => {
         this.panel = null;
-        this.root.focus({ preventScroll: true });
+        this.focusPage();
         const { frame } = this.session;
         if (frame && this.inStory && !this.typewriter.running) {
           this.planAutoplay(frame);
@@ -921,10 +1028,35 @@ class Player implements PlayerHandle {
     else this.drawScroll(frame, true);
   }
 
+  /** Keep words on and in the accent colour readable, however dark it is. */
+  private setAccent(accent: string): void {
+    const { style } = this.root;
+    style.setProperty('--vn-accent', accent);
+    const light = luminance(accent);
+    if (light < 0.18) style.setProperty('--vn-on-accent', '#fff');
+    const lift = Math.round(Math.max(0, 1 - light / 0.18) * 60);
+    style.setProperty('--vn-accent-lift', `${lift}%`);
+  }
+
   private applySettings(): void {
     this.root.dataset['layout'] = this.settings.layout;
     this.root.dataset['size'] = this.settings.size;
   }
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  );
+}
+
+/** How bright a `#rrggbb` colour looks, from 0 to 1 (WCAG 2). */
+function luminance(color: string): number {
+  const [red, green, blue] = [1, 3, 5].map(at => {
+    const part = Number.parseInt(color.slice(at, at + 2), 16) / 255;
+    return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
 function optionsOf<T extends string>(

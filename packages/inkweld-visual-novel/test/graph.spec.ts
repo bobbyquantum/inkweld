@@ -125,6 +125,29 @@ describe('story graph', () => {
     ).toEqual(['b', 'c']);
   });
 
+  it('leads on below a menu when a passage of another chapter comes back', () => {
+    const chapters = {
+      a: [choice('Ask', { target: 'chapter:c#ask' })],
+      b: [p('x')],
+      c: [p('no'), passage('ask'), p('x')],
+      d: [p('y')],
+    };
+    expect(links(chapters)).toEqual(
+      expect.arrayContaining([
+        'a -choice-> c#ask (Ask)',
+        'a -jump-> b',
+        'b -jump-> c',
+        'c -jump-> d',
+        'd -jump-> @end',
+      ]),
+    );
+    expect(unreachable({ ...chapters, c: [p('no'), passage('ask'), jump('@end')] })).toEqual([
+      'b',
+      'c',
+      'd',
+    ]);
+  });
+
   it('knows a passage of its own chapter written with the chapter', () => {
     expect(
       links({

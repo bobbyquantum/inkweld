@@ -28,25 +28,35 @@ export interface StageActor {
 
 /** Where to go back to after a passage. */
 interface Frame {
+  chapter: number;
   /** The menu that led to the passage. */
   menu: number;
+}
+
+/** How things stood when a chapter began, before anything in it. */
+export interface ChapterEntry {
+  chapter: number;
+  variables: Record<string, StoryValue>;
+  seen: Record<string, number>;
 }
 
 export interface StoryState {
   chapter: number;
   /** Index of the next step to run. */
   step: number;
-  /** Menus to come back to; all in the current chapter. */
+  /** Menus to come back to, in this chapter or in those that led to it. */
   stack: Frame[];
   /** The last menu shown in this chapter, for "back to the choices". */
   lastMenu: number | null;
   variables: Record<string, StoryValue>;
-  /** Times each chapter and passage has been entered. */
+  /** Times each chapter (`chapterId`) and passage (`chapterId#id`) has been entered. */
   seen: Record<string, number>;
   /** Choices picked so far, as `chapterId/menu/choice`. */
   picked: Record<string, true>;
   background: string;
   stage: Partial<Record<StageSide, StageActor>>;
+  /** The last chapter that was begun, to begin it again after a correction. */
+  entry: ChapterEntry;
   ended: boolean;
 }
 
@@ -145,17 +155,18 @@ export class StoryEngine {
   }
 
   /**
-   * Start a chapter with the variables and history of `state`, saved from an
-   * earlier version of the story: its places mean nothing in this one.
+   * Begin a chapter again with the variables and history the reader brought
+   * to it in an earlier version of the story, whose places mean nothing in
+   * this one. What they did in the chapter doesn't count: they do it again.
    */
-  resumeAt(chapterId: string, state: StoryState): StoryMoment {
+  resumeAt(chapterId: string, entry: ChapterEntry): StoryMoment {
     const fresh = initialState(this.story);
     for (const name of Object.keys(fresh.variables)) {
-      if (Object.hasOwn(state.variables, name)) {
-        fresh.variables[name] = state.variables[name];
+      if (Object.hasOwn(entry.variables, name)) {
+        fresh.variables[name] = entry.variables[name];
       }
     }
-    this.current = { ...fresh, seen: { ...state.seen } };
+    this.current = { ...fresh, seen: { ...entry.seen } };
     this.changes = [];
     const chapter = this.story.chapters.findIndex((c) => c.id === chapterId);
     return this.enterChapter(Math.max(0, chapter));
@@ -219,7 +230,7 @@ export class StoryEngine {
     if (menu === null || !choice) return this.advance();
     this.current.picked[this.choiceKey(menu, index)] = true;
     if (choice.effects) this.apply(choice.effects);
-    return this.follow(choice.target, { menu }) ?? this.advance();
+    return this.follow(choice.target, { chapter: this.current.chapter, menu }) ?? this.advance();
   }
 
   /** Whether a condition holds now. A blank or broken one does. */
@@ -241,9 +252,24 @@ export class StoryEngine {
   private readonly scope: StoryScope = {
     get: (name) =>
       Object.hasOwn(this.current.variables, name) ? this.current.variables[name] : undefined,
-    seen: (id) => (Object.hasOwn(this.current.seen, id) ? this.current.seen[id] : 0),
+    seen: (id) => this.visits(id),
     random: () => this.random(),
   };
+
+  /**
+   * How often the reader has been in a chapter or passage. Passages are named
+   * per chapter: a bare name is the one in this chapter, else the one that
+   * has it elsewhere (any of them, if several do).
+   */
+  private visits(id: string): number {
+    const { seen } = this.current;
+    const count = (key: string) => (Object.hasOwn(seen, key) ? seen[key] : 0);
+    const { chapter } = this;
+    if (chapter && hasPassage(chapter, id)) return count(passageKey(chapter.id, id));
+    return this.story.chapters
+      .filter((other) => hasPassage(other, id))
+      .reduce((sum, other) => sum + count(passageKey(other.id, id)), count(id));
+  }
 
   /** Attach what has changed since the last moment. */
   private moment(moment: StoryMoment): StoryMoment {
@@ -346,35 +372,32 @@ export class StoryEngine {
     }
   }
 
-  private followToPassage(
-    target: { id: string; chapter?: string },
-    from: Frame | null,
-  ): void {
+  private followToPassage(target: { id: string; chapter?: string }, from: Frame | null): void {
     const index = target.chapter
       ? this.story.chapters.findIndex((c) => c.id === target.chapter)
       : this.current.chapter;
     const exists = this.story.chapters[index]?.passages.some((p) => p.id === target.id);
     if (!exists) return;
-    if (index === this.current.chapter) {
-      this.current.stack = this.framesInto(target.id, from);
-    } else {
-      this.moveToChapter(index);
-    }
+    const stack = this.framesInto(index, target.id, from);
+    if (index !== this.current.chapter) this.moveToChapter(index);
+    this.current.stack = stack;
     this.goToPassage(target.id);
   }
 
   /**
-   * The menus to come back to once in passage `id`. Entering the passage that
+   * The menus to come back to once in passage `id` of a chapter. Entering the passage that
    * holds one of them again is the way back to it, so it and those after it
    * are done with; otherwise what is below it would be read once per visit.
    */
-  private framesInto(id: string, from: Frame | null): Frame[] {
+  private framesInto(chapter: number, id: string, from: Frame | null): Frame[] {
     const frames = [...this.current.stack, ...(from ? [from] : [])];
-    const passages = this.chapter?.passages ?? [];
+    const { passages } = this.story.chapters[chapter];
     const index = passages.findIndex((p) => p.id === id);
     const start = passages[index].at;
     const end = passages[index + 1]?.at ?? Infinity;
-    const again = frames.findIndex(({ menu }) => menu >= start && menu < end);
+    const again = frames.findIndex(
+      (frame) => frame.chapter === chapter && frame.menu >= start && frame.menu < end,
+    );
     return again === -1 ? frames : frames.slice(0, again);
   }
 
@@ -382,21 +405,32 @@ export class StoryEngine {
     const passage = this.chapter?.passages.find((p) => p.id === id);
     if (!passage) return;
     this.current.step = passage.at;
-    this.markSeen(id);
+    this.markPassage(id);
   }
 
   /** Reopen the menu that led here, or the last one shown in this chapter. */
   private backToMenu(from: Frame | null): void {
     const frame = from ?? this.current.stack.pop();
-    const menu = frame?.menu ?? this.current.lastMenu;
-    if (menu !== null) this.current.step = menu;
+    if (frame) this.comeBackTo(frame, frame.menu);
+    else if (this.current.lastMenu !== null) this.current.step = this.current.lastMenu;
+  }
+
+  /** On with `step` of the chapter that led here. */
+  private comeBackTo({ chapter, menu }: Frame, step: number): void {
+    if (chapter !== this.current.chapter) {
+      const { stack } = this.current;
+      this.moveToChapter(chapter);
+      this.current.stack = stack;
+      this.current.lastMenu = menu;
+    }
+    this.current.step = step;
   }
 
   /** The end of a passage or chapter. */
   private leaveSection(): StoryMoment | null {
     const frame = this.current.stack.pop();
     if (!frame) return this.enterChapter(this.current.chapter + 1);
-    this.current.step = frame.menu + 1;
+    this.comeBackTo(frame, frame.menu + 1);
     return null;
   }
 
@@ -416,9 +450,11 @@ export class StoryEngine {
     }
     this.moveToChapter(index);
     this.current.background = '';
+    const { variables, seen } = this.current;
+    this.current.entry = { chapter: index, variables: { ...variables }, seen: { ...seen } };
     this.markSeen(chapter.id);
     const first = chapter.passages.find((passage) => passage.at === 0);
-    if (first) this.markSeen(first.id);
+    if (first) this.markPassage(first.id);
     return this.moment({
       type: 'chapter',
       number: index + 1,
@@ -427,7 +463,12 @@ export class StoryEngine {
   }
 
   private markSeen(id: string): void {
-    this.current.seen[id] = this.scope.seen(id) + 1;
+    const { seen } = this.current;
+    seen[id] = (Object.hasOwn(seen, id) ? seen[id] : 0) + 1;
+  }
+
+  private markPassage(id: string): void {
+    this.markSeen(passageKey(this.chapter?.id ?? '', id));
   }
 
   private apply(source: string): void {
@@ -483,13 +524,41 @@ function sideOf(stage: StoryState['stage'], speaker: string): StageSide | undefi
   return stage.right?.speaker === speaker ? 'right' : undefined;
 }
 
+function hasPassage(chapter: StoryChapter, id: string): boolean {
+  return chapter.passages.some((passage) => passage.id === id);
+}
+
+function passageKey(chapterId: string, id: string): string {
+  return `${chapterId}#${id}`;
+}
+
+/** Scripts written without spaces, where a word can start anywhere. */
+const UNSPACED =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const WORD_CHARACTER = /[\p{L}\p{M}\p{N}]/u;
+
+/** Whether a word of `text` starts with `name`: "sad" in "sadly", not "happy" in "unhappy". */
+function mentions(text: string, name: string): boolean {
+  for (let at = text.indexOf(name); at !== -1; at = text.indexOf(name, at + 1)) {
+    const before = Array.from(text.slice(0, at)).at(-1);
+    if (!before || !WORD_CHARACTER.test(before) || UNSPACED.test(before)) return true;
+  }
+  return false;
+}
+
 /** The picture whose expression the note mentions, else the usual one. */
 export function portraitFor(member: Story['cast'][string], note: string | undefined): string {
   const words = note?.toLocaleLowerCase() ?? '';
-  const expression = words
-    ? member.expressions.find((e) => words.includes(e.name.trim().toLocaleLowerCase()))
-    : undefined;
-  return expression?.image ?? member.portrait;
+  let longest = '';
+  let image = member.portrait;
+  for (const expression of words ? member.expressions : []) {
+    const name = expression.name.trim().toLocaleLowerCase();
+    if (name.length > longest.length && mentions(words, name)) {
+      longest = name;
+      image = expression.image;
+    }
+  }
+  return image;
 }
 
 /** Copy what changes in place; frames and actors are only ever replaced. */
@@ -515,6 +584,7 @@ function initialState(story: Story): StoryState {
     picked: {},
     background: '',
     stage: {},
+    entry: { chapter: 0, variables: {}, seen: {} },
     ended: false,
   };
 }

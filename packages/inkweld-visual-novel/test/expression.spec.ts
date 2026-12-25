@@ -175,3 +175,12 @@ describe('curly quotes', () => {
     expect(effectValue(`name = ${formatValue('the “Ace”, "D’Arcy"')}`)).toBe('the “Ace”, "D’Arcy"');
   });
 });
+
+describe('names in scripts with vowel signs', () => {
+  it('keeps them whole and apart', () => {
+    expect(toVariableName('माला')).toBe('माला');
+    expect(toVariableName('मेला')).toBe('मेला');
+    expect(isVariableName('माला')).toBe(true);
+    expect(parseCondition('माला >= 3').ok).toBe(true);
+  });
+});

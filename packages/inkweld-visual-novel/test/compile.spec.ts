@@ -307,3 +307,64 @@ describe('problems', () => {
     expect(codes({})).toEqual(['noChapters']);
   });
 });
+
+describe('what readers see of the words', () => {
+  const bold = (text: string): DocNode => ({ type: 'text', text, marks: [{ type: 'strong' }] });
+  const coins = variable('coins', 10);
+
+  it('finds a value when only part of the braces is bold', () => {
+    const line: DocNode = {
+      type: 'paragraph',
+      content: [...words('You have {'), bold('coins'), ...words('} left, '), bold('friend')],
+    };
+    const { story, issues } = novel({ a: [line] }, { variables: [coins] });
+    expect(story.chapters[0].steps[0]).toEqual({
+      type: 'narration',
+      text: [{ text: 'You have {coins} left, ' }, { text: 'friend', style: 'b' }],
+    });
+    expect(issues).toEqual([]);
+  });
+
+  it('leaves braces without a name in them alone', () => {
+    const { story } = novel({ a: [p('He muttered {…}')] }, { variables: [coins] });
+    expect(story.chapters[0].steps[0]).toMatchObject({ text: [{ text: 'He muttered {…}' }] });
+  });
+
+  it('shows a picture in a line of dialogue after it, or alone', () => {
+    const image: DocNode = { type: 'image', attrs: { src: 'map.png', alt: 'A map' } };
+    const withPicture = (text: string): DocNode => ({
+      ...say('Guide', text),
+      content: [{ type: 'dialogue', content: [...words(text), image] }],
+    });
+    const { story } = novel({ a: [withPicture('Look.'), withPicture('')] });
+    expect(story.chapters[0].steps.map(({ type }) => type)).toEqual([
+      'line',
+      'picture',
+      'picture',
+      'return',
+    ]);
+  });
+});
+
+describe('names in seen()', () => {
+  const asks = (id: string) => step('jump', { target: '@next', when: `seen("${id}")` });
+  const codes = (chapters: Record<string, DocNode[]>) =>
+    novel(chapters).issues.map(({ code, detail }) => `${code}: ${detail}`);
+
+  it('accepts one that means a single place', () => {
+    const b = [passage('leave'), p('x')];
+    const c = [passage('leave'), p('y'), asks('leave'), asks('b'), asks('b#leave')];
+    expect(codes({ b, c })).toEqual([]);
+  });
+
+  it('reports one that several other chapters have, or none', () => {
+    const leave = [passage('leave'), p('x')];
+    expect(codes({ a: leave, b: leave, c: [asks('leave'), asks('gone'), asks('a#gone')] })).toEqual(
+      [
+        'ambiguousPassageInCondition: leave',
+        'unknownPassageInCondition: gone',
+        'unknownPassageInCondition: a#gone',
+      ],
+    );
+  });
+});

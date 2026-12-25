@@ -154,7 +154,7 @@ export function plainText(text: StoryText): string {
 }
 
 export function countWords(text: string): number {
-  return text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)?.length ?? 0;
+  return text.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’-]*/gu)?.length ?? 0;
 }
 
 /** Names inside `{braces}` in a text. */
@@ -170,4 +170,4 @@ export function fillPlaceholders(
   return text.replaceAll(PLACEHOLDER, (whole, name: string) => value(name) ?? whole);
 }
 
-const PLACEHOLDER = /\{([\p{L}_][\p{L}\p{N}_]*)\}/gu;
+const PLACEHOLDER = /\{([\p{L}_][\p{L}\p{M}\p{N}_]*)\}/gu;

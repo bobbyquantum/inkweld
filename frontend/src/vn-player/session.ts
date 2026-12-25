@@ -38,6 +38,7 @@ export interface Frame {
 interface SavedReading {
   /** The version of the story it was saved from. */
   revision: string;
+  /** The chapter to begin again when the story has changed since. */
   chapterId: string;
   frame: Frame;
   log: LogEntry[];
@@ -129,7 +130,7 @@ export class ReadingSession {
     if (!saved) return false;
     this.reset();
     if (saved.revision !== this.revision) {
-      this.show(this.engine.resumeAt(saved.chapterId, saved.frame.state));
+      this.show(this.engine.resumeAt(saved.chapterId, saved.frame.state.entry));
       return true;
     }
     this.engine.restore(saved.frame.state);
@@ -204,7 +205,7 @@ export class ReadingSession {
     }
     const saved: SavedReading = {
       revision: this.revision,
-      chapterId: this.story.chapters[frame.state.chapter]?.id ?? '',
+      chapterId: this.story.chapters[frame.state.entry.chapter]?.id ?? '',
       frame,
       log: this.entries.slice(-SAVED_LOG),
     };
@@ -220,7 +221,9 @@ export class ReadingSession {
       const saved = JSON.parse(
         this.storage?.getItem(this.saveKey) ?? 'null'
       ) as SavedReading | null;
-      return saved?.frame?.state && Array.isArray(saved.log) ? saved : null;
+      return saved?.frame?.state?.entry && Array.isArray(saved.log)
+        ? saved
+        : null;
     } catch {
       return null;
     }

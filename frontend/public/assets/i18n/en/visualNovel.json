@@ -20,9 +20,11 @@
   "export": {
     "button": "Export HTML",
     "busy": "Exporting…",
-    "done": "“{{name}}” is one file that opens in any browser. A copy is under Published files.",
-    "donePictures": "“{{name}}” was exported, but {{count}} of its pictures could not be loaded.",
-    "doneOffline": "“{{name}}” was exported with the chapters as they are on this device: the newest text could not be fetched.",
+    "done": "“{{name}}” is one file that opens in any browser.",
+    "doneBut": "“{{name}}” was exported.",
+    "withoutText": "These chapters are not in it, because their text isn’t on this device: {{chapters}}.",
+    "withoutPictures": "Pictures that could not be loaded: {{count}}.",
+    "offline": "The newest text could not be fetched, so the chapters are as they are on this device.",
     "failed": "The story could not be exported. Try again."
   },
   "issues": {
@@ -38,6 +40,7 @@
     "badExpression": "A condition or change can’t be read: {{detail}}",
     "unknownVariable": "“{{detail}}” is used, but isn’t part of the state.",
     "unknownPassageInCondition": "A condition asks about a passage that doesn’t exist: {{detail}}",
+    "ambiguousPassageInCondition": "Several other chapters have a passage called {{detail}} in conditions, so this condition counts a visit to any of them.",
     "brokenLink": "A choice or “Go to” leads to a place that doesn’t exist: {{detail}}",
     "duplicatePassage": "Two passages are both called {{detail}} in conditions. Delete one and add it again.",
     "passageWithoutId": "A passage can’t be reached because it has no name of its own. Delete it and add it again.",
@@ -189,6 +192,7 @@
     "ending": "Ending",
     "begin": "Begin",
     "choices": "Choices",
+    "choicesCount": "Choices: {count}",
     "unavailable": "Not available yet",
     "offscreen": "off-screen",
     "voiceover": "voice-over",
@@ -210,6 +214,7 @@
     "keys": "Space or Enter goes on, the numbers pick a choice, and Backspace goes back.",
     "stuck": "The story goes round in circles here and can’t go on.",
     "empty": "There is nothing to read yet.",
+    "needsBrowser": "This is an interactive story. Open the file in a web browser to read it.",
     "yes": "Yes",
     "no": "No",
     "not": "not {name}"

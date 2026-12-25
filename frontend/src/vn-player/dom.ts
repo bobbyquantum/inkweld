@@ -20,14 +20,14 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 
 export function button(
   attributes: Attributes,
-  onClick: () => void,
+  onClick: (event: MouseEvent) => void,
   ...children: Child[]
 ): HTMLButtonElement {
   const element = el('button', { type: 'button', ...attributes }, ...children);
   element.addEventListener('click', event => {
     // A press on a button is not also "go on".
     event.stopPropagation();
-    onClick();
+    onClick(event);
   });
   return element;
 }

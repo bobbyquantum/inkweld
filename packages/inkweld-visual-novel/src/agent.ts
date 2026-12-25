@@ -149,10 +149,10 @@ export const UPDATE_VISUAL_NOVEL_PROPERTIES = {
 /** The branching blocks, for the help text on writing document XML. */
 export const STORY_XML_HELP = `A conversation used as a chapter of a visual novel can also hold these blocks between its lines, always at the top level:
   <choice target="foundry" when="charm >= 3" effects="trust += 1">How do I find it?</choice> is an option for the reader; neighbouring choices form one menu. All attributes are optional: once="true" removes it after it is picked, locked="hide" hides it while when is false (it is greyed out otherwise).
-  <passage id="foundry">Ask about the foundry</passage> starts a named section, up to the next passage. The story only gets there through a choice or jump, never from above; ids are unique in the document. A section that runs out goes back to the choices that led to it.
+  <passage id="foundry">Ask about the foundry</passage> starts a named section, up to the next passage. The story only gets there through a choice or jump, never from above; ids are unique in the document. A section that runs out goes back to the choices that led to it, also from another chapter.
   <story_step kind="…"/> is an instruction: jump (target, optional when, and label to name an ending), set (effects), if (when), elseif (when), else, endif, background (src, an image).
   target is a passage id in the same document, "chapter:<element id>" or "chapter:<element id>#<passage id>", "@choices" (back to the choices), "@next" (next chapter) or "@end"; without one a choice continues below its menu.
-  when is a condition such as charm >= 3 and not met_juno, with == != >= <= > <, and, or, not, + - * /, seen("passage id") and random(1, 6). effects are changes such as trust += 1; nickname = "Ace"; met_juno. Variables are defined with update_visual_novel, and {nickname} in text shows a value. Inside an attribute write &lt; for < and &quot; for ".
+  when is a condition such as charm >= 3 and not met_juno, with == != >= <= > <, and, or, not, + - * /, seen("passage id") and random(1, 6). seen() looks in its own chapter first; write seen("<element id>#<passage id>") when several others have a passage of that name. effects are changes such as trust += 1; nickname = "Ace"; met_juno. Variables are defined with update_visual_novel, and {nickname} in text shows a value. Inside an attribute write &lt; for < and &quot; for ".
   Example: <speech speakerName="Juno"><dialogue>Well?</dialogue></speech><choice target="foundry">Where is the foundry?</choice><choice target="@end">Goodbye.</choice><passage id="foundry">The foundry</passage><speech speakerName="Juno"><dialogue>Down by the river.</dialogue></speech><story_step kind="set" effects="knows_foundry = true"/><story_step kind="jump" target="@choices"/>`;
 
 /** The parts of a project element these tools look at. */
@@ -178,6 +178,8 @@ const ISSUE_TEXT: Record<StoryIssue['code'], string> = {
   badExpression: 'the condition or change cannot be read',
   unknownVariable: 'the variable is not defined',
   unknownPassageInCondition: 'seen() names a passage or chapter that does not exist',
+  ambiguousPassageInCondition:
+    'seen() names a passage that several other chapters have, so it counts them all; write seen("<element id>#<passage id>")',
   brokenLink: 'the target does not exist',
   duplicatePassage: 'another passage in the chapter has the same id',
   passageWithoutId: 'the passage has no id, so nothing can lead to it',

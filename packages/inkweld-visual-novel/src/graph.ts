@@ -120,10 +120,9 @@ function toNode(section: Section): StoryNode {
   };
 }
 
-/** The passage of the same chapter that `target` leads to, however it is written. */
-function ownPassage(target: StoryTarget, chapter: StoryChapter): string | null {
-  const isOwn = target.to === 'passage' && (target.chapter ?? chapter.id) === chapter.id;
-  return isOwn ? target.id : null;
+/** The node of the passage that `target`, written in `chapter`, leads to. */
+function passageNode(target: StoryTarget, chapter: StoryChapter): string | null {
+  return target.to === 'passage' ? nodeIdOf(target.chapter ?? chapter.id, target.id) : null;
 }
 
 /** Whether the story can go on below a menu, given who comes back there. */
@@ -137,7 +136,7 @@ function goesOnBelow(
   return (
     canBeEmpty ||
     step.choices.some(({ target }) => {
-      const passage = ownPassage(target, chapter);
+      const passage = passageNode(target, chapter);
       return target.to === 'below' || (passage !== null && comesBack(passage));
     })
   );
@@ -177,7 +176,7 @@ function stepsWithin(section: Section, comesBack: (id: string) => boolean): Stor
 /** Sections whose end can be reached, so that the story goes on elsewhere. */
 function sectionsThatRunOut(sections: Section[]): Set<Section> {
   const back = new Set<string>();
-  const comesBackTo = (chapterId: string) => (id: string) => back.has(nodeIdOf(chapterId, id));
+  const comesBack = (id: string) => back.has(id);
   const runOut = new Set<Section>();
   // One passage coming back can open the way below a menu in another, so go
   // round until nothing changes.
@@ -185,12 +184,11 @@ function sectionsThatRunOut(sections: Section[]): Set<Section> {
     before = back.size + runOut.size;
     for (const section of sections) {
       const { chapter, passageId } = section;
-      const comesBack = comesBackTo(chapter.id);
       const steps = stepsWithin(section, comesBack);
       if (steps.some((step) => step.type === 'return')) runOut.add(section);
       // A passage it jumps to goes back in its place.
       const handsOver = steps.some((step) => {
-        const passage = step.type === 'jump' ? ownPassage(step.target, chapter) : null;
+        const passage = step.type === 'jump' ? passageNode(step.target, chapter) : null;
         return passage !== null && comesBack(passage);
       });
       if (runOut.has(section) || handsOver) back.add(nodeIdOf(chapter.id, passageId));
@@ -252,16 +250,10 @@ class GraphBuilder {
   /**
    * A section that runs to its end goes back to the menu that led to it,
    * which needs no arrow. With no menu behind it, it runs on into the next
-   * chapter: that is a chapter's opening, and passages jumped to from there
-   * or from another chapter.
+   * chapter: that is a chapter's opening, and passages jumped to from there.
    */
   private linkChapterEnds(): void {
-    const chapterOf = (id: string) => id.split('#')[0];
     const withoutMenu = new Set(this.starts.values());
-    for (const link of this.links) {
-      const crosses = link.to !== END_NODE_ID && chapterOf(link.from) !== chapterOf(link.to);
-      if (crosses) withoutMenu.add(link.to);
-    }
     // A Set visits what is added while it is being iterated.
     for (const id of withoutMenu) {
       for (const link of this.links) {

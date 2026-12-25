@@ -192,7 +192,7 @@ describe('the title', () => {
     const onState = vi.fn<(state: StoryState) => void>();
     mount(story, { startAt: { chapterId: 'b', passageId: 'mid' }, onState });
     expect(words()).toBe('Middle');
-    expect(onState.mock.lastCall?.[0].seen).toEqual({ mid: 1 });
+    expect(onState.mock.lastCall?.[0].seen).toEqual({ 'b#mid': 1 });
 
     player?.play({ chapterId: 'a' });
     expect(get('novel-chapter').textContent).toContain('Chapter a');
@@ -319,9 +319,20 @@ describe('going on and back', () => {
   it('does not turn the page while words are selected', () => {
     begin(walk);
     next();
-    getSelection()?.selectAllChildren(get('novel-line'));
-    get('novel-line').click();
+    const drag = (x: number) => {
+      const at = { clientX: x, clientY: 10, bubbles: true };
+      getSelection()?.selectAllChildren(get('novel-line'));
+      get('novel-line').dispatchEvent(
+        new MouseEvent('pointerdown', { ...at, clientX: 10 })
+      );
+      get('novel-line').dispatchEvent(new MouseEvent('click', at));
+    };
+    drag(80);
     expect(words()).toBe('One');
+    // Two quick clicks select a word too, without anybody wanting it.
+    drag(11);
+    expect(words()).toBe('Two');
+    expect(getSelection()?.toString()).toBe('');
     getSelection()?.removeAllRanges();
   });
 
@@ -777,7 +788,7 @@ describe('panels', () => {
       expect(words()).toBe('One');
       expect(press('Escape')).toBe(true);
       expect(find('novel-panel')).toBeUndefined();
-      expect(document.activeElement).toBe(root());
+      expect(document.activeElement).toBe(get('novel-line'));
     }
     expect(press('Escape')).toBe(false);
     press('ArrowRight');
@@ -987,5 +998,136 @@ describe('living in a page', () => {
     press('l');
     press('Escape');
     expect(find('novel-panel')).toBeUndefined();
+  });
+});
+
+describe('for every reader', () => {
+  const live = () =>
+    [...(root().querySelector('[aria-live]')?.children ?? [])].map(
+      part => part.textContent
+    );
+  const picture = {
+    type: 'paragraph',
+    content: [{ type: 'image', attrs: { src: 'map.png', alt: 'A map' } }],
+  };
+
+  it('says out loud whatever comes', () => {
+    const { story } = novel({
+      a: [picture, say('Juno', 'Well?'), choice('Yes'), choice('No')],
+      b: [jump('@end', { label: 'Exiled' })],
+    });
+    begin(story);
+    expect(root().getAttribute('role')).toBe('group');
+    expect(root().getAttribute('aria-label')).toBe('My novel');
+    const heard = [live()];
+    next();
+    heard.push(live());
+    next();
+    heard.push(live());
+    choices()[0].click();
+    heard.push(live());
+    next();
+    heard.push(live());
+    expect(heard).toEqual([
+      ['Chapter 1: Chapter a'],
+      ['A map'],
+      ['Juno: Well?', 'Choices: 2'],
+      ['Chapter 2: Chapter b'],
+      ['Ending: Exiled'],
+    ]);
+  });
+
+  it('keeps the keyboard inside an open panel', () => {
+    begin(walk);
+    get('novel-log').click();
+    const covered = root().querySelector('.vn-page');
+    expect(covered?.hasAttribute('inert')).toBe(true);
+    get('novel-panel-close').click();
+    expect(covered?.hasAttribute('inert')).toBe(false);
+  });
+
+  it('picks once for a key held down or a double click', () => {
+    const again = jump('@choices');
+    const { story } = novel({
+      a: [choice('Ask', { target: 'ask' }), passage('ask'), p('So.'), again],
+    });
+    begin(story);
+    next();
+    press('1', { repeat: true });
+    expect(find('novel-menu')).toBeDefined();
+    expect(find('novel-next')).toBeUndefined();
+    const click = (detail: number) =>
+      choices()[0].dispatchEvent(
+        new MouseEvent('click', { detail, bubbles: true })
+      );
+    click(2);
+    expect(find('novel-next')).toBeUndefined();
+    click(1);
+    expect(words()).toBe('So.');
+  });
+
+  it('describes a picture that is missing instead of asking for it', () => {
+    begin(novel({ a: [picture] }).story, { image: () => '' });
+    next();
+    expect(root().querySelector('img')).toBeNull();
+    expect(root().querySelector('.vn-picture')?.textContent).toBe('A map');
+  });
+
+  it('waits in a tab that nobody is looking at', () => {
+    fakeTime();
+    begin(walk);
+    get('novel-settings').click();
+    get('novel-set-on').click();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    get('novel-panel-close').click();
+    vi.advanceTimersByTime(60_000);
+    expect(find('novel-chapter')).toBeDefined();
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(3000);
+    expect(words()).toBe('One');
+    hidden.mockRestore();
+  });
+
+  it.each([
+    ['#8b0000', '#fff'],
+    ['#e0a458', ''],
+  ])('keeps the words on %s readable', (accent, ink) => {
+    mount({ ...walk, look: { ...walk.look, accent } });
+    const { style } = root();
+    expect(style.getPropertyValue('--vn-on-accent')).toBe(ink);
+    expect(style.getPropertyValue('--vn-accent-lift') === '0%').toBe(!ink);
+  });
+
+  it('scrolls to a picture again once it has its height', () => {
+    const { story } = novel({ a: [p('One'), picture, p('Two')] });
+    begin(story, { storage: reader({ layout: 'scroll' }) });
+    next();
+    next();
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+    const image = root().querySelector('.is-picture img')!;
+    scrolled.mockClear();
+    image.dispatchEvent(new Event('load'));
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    // Not when the reader has looked elsewhere in the meantime.
+    root().querySelector('.vn-scroll')?.dispatchEvent(new Event('wheel'));
+    image.dispatchEvent(new Event('load'));
+    expect(scrolled).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the beginning of a paragraph longer than the screen', () => {
+    begin(walk, { storage: reader({ layout: 'scroll' }) });
+    const view = root().querySelector('.vn-scroll')!;
+    vi.spyOn(view, 'clientHeight', 'get').mockReturnValue(400);
+    const foot = root().querySelector('.vn-scroll__foot')!;
+    vi.spyOn(foot, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 900, 300, 40)
+    );
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+    scrolled.mockClear();
+    next();
+    expect(scrolled).toHaveBeenCalledWith(
+      expect.objectContaining({ block: 'start' })
+    );
   });
 });

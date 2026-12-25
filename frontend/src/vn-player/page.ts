@@ -58,13 +58,17 @@ export function novelPage(
 <meta name="theme-color" content="${dark ? '#12100f' : '#f6f1e8'}">
 <title>${escapeHtml(story.title)}</title>
 <style>
-html, body { height: 100%; margin: 0; background: ${dark ? '#12100f' : '#f6f1e8'}; }
+html, body { color-scheme: ${dark ? 'dark' : 'light'}; height: 100%; margin: 0; background: ${dark ? '#12100f' : '#f6f1e8'}; }
 #novel { height: 100vh; height: 100dvh; }
 ${PLAYER_STYLES}</style>
 </head>
 <body>
 <div id="novel"></div>
-<noscript>${escapeHtml(story.title)}</noscript>
+<noscript>
+<style>#novel { display: none; } p { margin: 3em auto; padding: 0 1.5em; max-width: 34em; color: ${dark ? '#f3ece2' : '#2a2420'}; font: 1.1em/1.6 Georgia, serif; }</style>
+<p><strong>${escapeHtml(story.title)}</strong></p>
+<p>${escapeHtml(setup.strings.needsBrowser)}</p>
+</noscript>
 <script type="application/json" id="${STORY_ELEMENT_ID}">${embeddable(story)}</script>
 <script type="application/json" id="${SETUP_ELEMENT_ID}">${embeddable(setup)}</script>
 <script>${safeScript}</script>
