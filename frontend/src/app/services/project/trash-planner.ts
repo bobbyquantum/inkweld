@@ -114,7 +114,7 @@ function withHeldContents(
   const path: { oldLevel: number; standIn: Element }[] = [];
   const contents: Element[] = [];
   for (const element of held.elements) {
-    while ((path.at(-1)?.oldLevel ?? -1) >= element.level) path.pop();
+    while ((path.at(-1)?.oldLevel ?? -Infinity) >= element.level) path.pop();
     const parent = path.at(-1)?.standIn;
     let standIn = element;
     if (parent && elsewhere.has(element.id)) {

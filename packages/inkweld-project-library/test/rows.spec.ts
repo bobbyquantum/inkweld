@@ -380,6 +380,18 @@ describe('a tree with folders', () => {
     expect(outlineOf(read(doc))).toBe('p1 >a p2 >b');
   });
 
+  it('reads rows with a level below zero', () => {
+    const doc = new Y.Doc();
+    elementsOf(doc).insert(0, [
+      item('a', 0, { level: -1 }),
+      item('b', 1, { level: 0 }),
+      item('c', 2, { level: -1 }),
+    ]);
+    expect(outlineOf(read(doc))).toBe('a >b c');
+    write(doc, read(doc));
+    expect(outlineOf(read(doc))).toBe('a >b c');
+  });
+
   it('reads a tree of any depth', () => {
     const doc = new Y.Doc();
     const rows = Array.from({ length: 20_000 }, (_, i) =>

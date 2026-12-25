@@ -243,7 +243,7 @@ function foldersAbove(
   stored.forEach((row, index) => {
     if (typeof row !== 'object' || row === null) return;
     const level = countOf(row.level);
-    while ((path.at(-1)?.level ?? -1) >= level) path.pop();
+    while ((path.at(-1)?.level ?? -Infinity) >= level) path.pop();
     above[index] = path.at(-1)?.id ?? null;
     path.push({ level, id: rowId(row) ?? null });
   });
