@@ -304,6 +304,30 @@ graph TD
     style YLevel fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
 ```
 
+### Lists in the Elements Document
+
+The project tree, relationships, templates, publish plans, tags, calendars and
+generators are arrays of plain objects in the project elements document, one
+row per id. The app and the MCP tools work with whole lists, but only the rows
+that changed are written (`rows.ts` in `@inkweld/project-library`), so two
+people changing different elements at the same moment, or on two offline
+devices, both keep their change.
+
+When two people change the _same_ row at the same moment, both copies survive
+the merge. Every client and the server then settle on the same one, and the
+next change to the list makes one row of them. For most lists that is the
+first copy. A stored element counts the changes of its content (`version`) and
+of its place (`moves`), so one person can move it, or drag another part of the
+tree past it, while someone else edits it. Only two changes to the content of
+one element, or two moves of it, leave one of the two. Its folder is the one
+`parentId` names; if that was deleted meanwhile, the element goes to the top
+level. Projects that an earlier version left with every element twice are
+repaired the same way.
+
+Versions up to 1.0.0-beta.11 replace the whole list instead. While someone
+still uses one, its copy can hide a change made elsewhere at the same moment,
+and that version can itself show duplicates.
+
 ### The Trash
 
 Deleting from the project tree moves the element and its subtree to the
@@ -336,7 +360,8 @@ transaction, and two people trashing different elements write different keys.
   link, and a canvas it has open unlinks pins pointing at it. The Trash did
   not bump the sync protocol for this, but builds that old speak protocol 1,
   so since the bump to 2 for visual novels they no longer sync. Only a tab
-  left open on one, sharing this browser's IndexedDB, can still do it.
+  left open on 1.0.0-beta.11 or earlier, sharing this browser's IndexedDB,
+  can still do it.
 - A restore whose parent is gone (deleted for good, or itself in the Trash)
   goes to the end of the project root.
 - Archives (`.inkweld.zip`) leave the Trash out, with the relationships and
@@ -390,7 +415,7 @@ The socket URL also carries the client's sync protocol and app version. Before a
 
 - **Bun / Node** - `services/yjs.service.ts` keeps `WSSharedDoc` instances in memory, persists every update to the project's LevelDB, compacts a document after 50 incremental updates (`LEVELDB_COMPACT_THRESHOLD`), and evicts idle documents. `services/presence.service.ts` holds the in-process presence registry. Every socket handler in `routes/yjs.routes.ts` catches its own errors, so a problem with one socket's input only affects that socket, and binary frames whose message type cannot be read are dropped. `bun-runner.ts` and `node-runner.ts` log any promise rejection nothing handled (`utils/unhandled-rejection.ts`) and keep running.
 - **Cloudflare Workers** - `durable-objects/yjs-project.do.ts` is one Durable Object per `username:slug` that manages all of the project's documents (rather than one object per document, which is far cheaper). It uses WebSocket hibernation, keeps connection state in socket attachments, enforces the auth deadline with an alarm, persists update frames in batches (`yjs-do-write-batch.ts`: the first update after a pause at once, then the rest merged into one row a second) and a compacted snapshot through `yjs-do-storage.ts`, and owns its own presence registry. `durable-objects/ws-rate-limiter.ts` throttles reconnect storms per document, and `utils/ws-guards.ts` holds the guards for its asynchronous auth step.
-- **Access** - Access is resolved once when a socket authenticates, so a collaborator removal or role change closes that user's open sockets (`utils/collaborator-revocation.ts`) and the client's reconnect re-runs the access check.
+- **Access** - Access is resolved once when a socket authenticates, so a collaborator removal or role change closes that user's open sockets (`utils/collaborator-revocation.ts`) and the client's reconnect re-runs the access check, after which the app asks for the user's access again and switches the open project between editable and read-only.
 
 ### Bulk Sync Fast Path
 
@@ -886,7 +911,7 @@ preview of the schema (`previewSchema` + `editMode` inputs) and the owning
 own schema state, autosaving via the `schemaChange` output.
 
 The editor has two responsive layouts — a sidenav with sections on wide screens
-and a stacked accordion on narrow ones. In edit mode **Schema Details** is the
+and a stacked accordion on narrow ones. In edit mode **Template Details** is the
 top tab/section (name, icon, description), followed by the schema's tabs and the
 fixed Identity, Relationships, Media and Styling sections. Within the preview
 you can:
@@ -896,7 +921,7 @@ you can:
 - rename a tab and pick its icon from a curated Material-icon picker that covers
   every built-in element-type icon (so existing schemas' icons are always
   available),
-- edit the schema name/icon/description under Schema Details,
+- edit the schema name/icon/description under Template Details,
 - set the default appearance/image that new elements of this type get under
   Styling.
 

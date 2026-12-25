@@ -55,3 +55,4 @@ export {
   type AstNode,
   type AstText,
 } from './ast';
+export { typedMarkAttrs, typedNodeAttrs } from './typed-attrs';

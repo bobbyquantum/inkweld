@@ -1,0 +1,42 @@
+<dialog
+  #dialog
+  closedby="none"
+  aria-labelledby="outdated-window-title"
+  data-testid="outdated-window"
+  (cancel)="$event.preventDefault()"
+  (close)="open()">
+  <div class="content">
+    <!-- Takes the focus, so that a key meant for the text presses no button -->
+    <h1 id="outdated-window-title" tabindex="-1" autofocus>
+      {{ 'app.outdatedWindow.title' | transloco }}
+    </h1>
+    @if (reloaded()) {
+      <p>{{ 'app.outdatedWindow.loadedMessage' | transloco }}</p>
+    } @else {
+      <p>{{ 'app.outdatedWindow.message' | transloco }}</p>
+      <p>{{ 'app.outdatedWindow.saved' | transloco }}</p>
+    }
+    <button
+      mat-flat-button
+      type="button"
+      data-testid="outdated-window-reload"
+      [disabled]="saving()"
+      (click)="reload()">
+      {{ 'app.outdatedWindow.reload' | transloco }}
+    </button>
+    @if (reloaded()) {
+      <details data-testid="outdated-window-help">
+        <summary>{{ 'app.outdatedWindow.stillHere' | transloco }}</summary>
+        <p>{{ 'app.outdatedWindow.olderInstall' | transloco }}</p>
+        <p>{{ 'app.outdatedWindow.olderInstallRisk' | transloco }}</p>
+        <button
+          mat-stroked-button
+          type="button"
+          data-testid="outdated-window-use-older"
+          (click)="useOlderVersion()">
+          {{ 'app.outdatedWindow.useOlder' | transloco }}
+        </button>
+      </details>
+    }
+  </div>
+</dialog>

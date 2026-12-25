@@ -24,7 +24,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { type MatSidenav, MatSidenavModule } from '@angular/material/sidenav';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { createMediaUrl, extractMediaId } from '@components/image-paste';
+import { extractMediaId } from '@components/image-paste';
 import { MediaItemCardComponent } from '@components/media-item-card/media-item-card.component';
 import {
   AddMediaDialogComponent,
@@ -42,7 +42,10 @@ import { forEachSequential } from '@inkweld/async';
 import { ElementType } from '@inkweld/index';
 import { readNovelConfig } from '@inkweld/visual-novel';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import type { CanvasConfig } from '@models/canvas.model';
+import {
+  CANVAS_CONFIG_META_KEY,
+  parseCanvasContents,
+} from '@models/canvas-edit';
 import { type TagDefinition } from '@models/tag.model';
 import {
   type GenerationJob,
@@ -51,6 +54,7 @@ import {
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { PublicProjectContextService } from '@services/core/public-project-context.service';
 import { SetupService } from '@services/core/setup.service';
+import { StorageContextService } from '@services/core/storage-context.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import {
   LocalStorageService,
@@ -64,6 +68,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { MediaAutoSyncService } from '@services/sync/media-auto-sync.service';
 import { TagService } from '@services/tag/tag.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
+import { mediaExtension } from '@utils/media-extension';
 import { mediaIdFromReference } from '@utils/media-reference';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { firstValueFrom } from 'rxjs';
@@ -92,6 +97,17 @@ export interface MediaItem extends MediaInfo {
   category: MediaCategory;
   /** Human-readable category name */
   categoryLabel: string;
+}
+
+/** Whether a canvas object shows a media file. Canvas data is not checked on load. */
+function isImageOfMedia(object: unknown, mediaId: string): boolean {
+  if (typeof object !== 'object' || object === null) return false;
+  const { type, src } = object as { type?: unknown; src?: unknown };
+  return (
+    type === 'image' &&
+    typeof src === 'string' &&
+    extractMediaId(src) === mediaId
+  );
 }
 
 @Component({
@@ -126,6 +142,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
   private readonly generationService = inject(ImageGenerationService);
   private readonly mediaSyncService = inject(MediaSyncService);
   private readonly setupService = inject(SetupService);
+  private readonly storageContext = inject(StorageContextService);
   private readonly snackBar = inject(MatSnackBar);
   private readonly transloco = inject(TranslocoService);
   private readonly mediaAutoSync = inject(MediaAutoSyncService);
@@ -170,7 +187,9 @@ export class MediaTabComponent implements OnInit, OnDestroy {
   private get storageKeyPrefix(): string {
     const project = this.projectState.project();
     if (!project?.username || !project?.slug) return '';
-    return `media-tab:${project.username}:${project.slug}`;
+    return this.storageContext.prefixKey(
+      `media-tab:${project.username}:${project.slug}`
+    );
   }
 
   /** Persist search query and filter state to localStorage */
@@ -401,7 +420,9 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     try {
       const project = this.projectState.project();
       if (!project?.username || !project?.slug) {
-        this.error.set('Project not available');
+        this.error.set(
+          this.transloco.translate('media.tab.projectUnavailable')
+        );
         this.isLoading.set(false);
         return;
       }
@@ -462,7 +483,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
       this.totalSize.set(items.reduce((sum, item) => sum + item.size, 0));
     } catch (err) {
       console.error('Error loading media:', err);
-      this.error.set('Failed to load media');
+      this.error.set(this.transloco.translate('media.tab.loadFailed'));
     } finally {
       this.isLoading.set(false);
     }
@@ -622,8 +643,8 @@ export class MediaTabComponent implements OnInit, OnDestroy {
       TagPickerDialogResult
     >(TagPickerDialogComponent, {
       data: {
-        title: 'Add Element Filter',
-        subtitle: 'Select elements to filter media by.',
+        title: this.transloco.translate('media.tab.addElementFilter'),
+        subtitle: this.transloco.translate('media.tab.addElementFilterDesc'),
         excludeElementIds: this.filterState().elementIds,
         excludeTagIds: allTagIds,
       },
@@ -649,8 +670,8 @@ export class MediaTabComponent implements OnInit, OnDestroy {
       TagPickerDialogResult
     >(TagPickerDialogComponent, {
       data: {
-        title: 'Add Tag Filter',
-        subtitle: 'Select tags to filter media by.',
+        title: this.transloco.translate('media.tab.addTagFilter'),
+        subtitle: this.transloco.translate('media.tab.addTagFilterDesc'),
         excludeElementIds: allElementIds,
         excludeTagIds: this.filterState().tagIds,
       },
@@ -696,7 +717,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
   getJobProviderLabel(job: GenerationJob): string {
     // Provider comes from the response after generation completes
     const provider = job.response?.provider;
-    if (!provider) return 'Generating...';
+    if (!provider) return this.transloco.translate('media.tab.generating');
     switch (provider as string) {
       case 'openrouter':
         return 'OpenRouter';
@@ -720,6 +741,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
         imageUrl: item.url,
         fileName: item.filename || item.mediaId,
         canEdit: this.projectState.canWrite(),
+        canChange: false,
         mediaId: item.mediaId,
         metadata: {
           category: item.categoryLabel,
@@ -753,7 +775,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
       const a = document.createElement('a');
       a.href = url;
       a.download =
-        item.filename || `${item.mediaId}.${this.getExtension(item.mimeType)}`;
+        item.filename || `${item.mediaId}.${mediaExtension(item.mimeType)}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -770,17 +792,18 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     const usages = await this.findMediaUsages(item.mediaId);
     const displayName = item.filename || item.mediaId;
 
-    let message = `Are you sure you want to delete "${displayName}"?`;
+    let message = this.transloco.translate('media.tab.deleteConfirmMessage', {
+      name: displayName,
+    });
     if (usages.length > 0) {
-      message += ' This media is currently in use:';
+      message += ' ' + this.transloco.translate('media.tab.inUse');
     }
 
     const confirmed = await this.dialogGateway.openConfirmationDialog({
-      title: 'Delete Media',
+      title: this.transloco.translate('media.tab.deleteMediaTitle'),
       message,
       details: usages.length > 0 ? usages : undefined,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
+      confirmText: this.transloco.translate('media.tab.delete'),
     });
 
     if (confirmed) {
@@ -827,7 +850,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
 
     // 1. Cover image
     if (this.projectState.coverMediaId() === mediaId) {
-      usages.push('Used as the project cover image');
+      usages.push(this.transloco.translate('media.tab.usedAsCover'));
     }
     const onHomePage = this.projectState
       .homePage()
@@ -842,10 +865,9 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     }
 
     const elements = this.projectState.elements();
-    const mediaUrl = createMediaUrl(mediaId);
 
     // 2. Canvas images
-    this.findCanvasUsages(elements, mediaUrl, usages);
+    this.findCanvasUsages(elements, mediaId, usages);
 
     this.findNovelUsages(elements, mediaId, usages);
 
@@ -870,7 +892,11 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     // 5. Element associations
     const taggedElements = this.mediaTagService.getElementsForMedia(mediaId);
     for (const elId of taggedElements) {
-      usages.push(`Tagged on element "${this.getElementName(elId)}"`);
+      usages.push(
+        this.transloco.translate('media.tab.taggedOnElement', {
+          name: this.getElementName(elId),
+        })
+      );
     }
 
     return usages;
@@ -878,22 +904,25 @@ export class MediaTabComponent implements OnInit, OnDestroy {
 
   private findCanvasUsages(
     elements: ReturnType<typeof this.projectState.elements>,
-    mediaUrl: string,
+    mediaId: string,
     usages: string[]
   ): void {
     for (const el of elements.filter(e => e.type === ElementType.Canvas)) {
-      const configStr = el.metadata?.['canvasConfig'];
-      if (!configStr) continue;
-      try {
-        const config = JSON.parse(configStr) as CanvasConfig;
-        const hasImage = config.objects?.some(
-          obj => obj.type === 'image' && obj.src === mediaUrl
+      // An imported canvas has only its metadata until it is first opened.
+      const synced = this.projectState.getCanvasContents(el.id);
+      const contents =
+        synced && (synced.layers.length > 0 || synced.objects.length > 0)
+          ? synced
+          : parseCanvasContents(el.metadata?.[CANVAS_CONFIG_META_KEY]);
+      const hasImage = contents?.objects.some(obj =>
+        isImageOfMedia(obj, mediaId)
+      );
+      if (hasImage) {
+        usages.push(
+          this.transloco.translate('media.tab.usedOnCanvas', {
+            name: el.name,
+          })
         );
-        if (hasImage) {
-          usages.push(`Placed on canvas "${el.name}"`);
-        }
-      } catch {
-        /* ignore malformed config */
       }
     }
   }
@@ -986,7 +1015,11 @@ export class MediaTabComponent implements OnInit, OnDestroy {
         try {
           const content = await this.documentService.getDocumentContent(docId);
           if (content && this.prosemirrorContainsMedia(content, mediaId)) {
-            usages.push(`Embedded in document "${el.name}"`);
+            usages.push(
+              this.transloco.translate('media.tab.usedInDocument', {
+                name: el.name,
+              })
+            );
           }
         } catch {
           /* skip unreadable docs */
@@ -1067,11 +1100,11 @@ export class MediaTabComponent implements OnInit, OnDestroy {
   getJobStatusText(job: GenerationJob): string {
     switch (job.status) {
       case 'pending':
-        return 'Starting...';
+        return this.transloco.translate('media.tab.starting');
       case 'generating':
-        return 'Generating...';
+        return this.transloco.translate('media.tab.generating');
       case 'saving':
-        return 'Saving...';
+        return this.transloco.translate('media.tab.saving');
       default:
         return job.message;
     }
@@ -1091,7 +1124,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
   /** Get element name by ID */
   getElementName(elementId: string): string {
     const el = this.projectState.elements().find(e => e.id === elementId);
-    return el?.name ?? 'Unknown';
+    return el?.name ?? this.transloco.translate('media.tab.unknownElement');
   }
 
   /** Get element icon by ID */
@@ -1141,8 +1174,10 @@ export class MediaTabComponent implements OnInit, OnDestroy {
       TagPickerDialogResult
     >(TagPickerDialogComponent, {
       data: {
-        title: 'Add Tags',
-        subtitle: `Tag "${item.filename || item.mediaId}" with elements or project tags.`,
+        title: this.transloco.translate('media.tab.addTagsTitle'),
+        subtitle: this.transloco.translate('media.tab.addTagsDesc', {
+          name: item.filename || item.mediaId,
+        }),
         excludeElementIds,
         excludeTagIds,
       },
@@ -1197,7 +1232,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     const id = this.tagFilter();
     if (!id) return null;
     const def = this.tagService.allTags().find(d => d.id === id);
-    return def?.name ?? 'Unknown Tag';
+    return def?.name ?? this.transloco.translate('media.tab.unknownTag');
   });
 
   /** Add a project tag to a media item */
@@ -1233,34 +1268,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
   }
 
   private getCategoryLabel(category: MediaCategory): string {
-    switch (category) {
-      case 'cover':
-        return 'Cover Image';
-      case 'generated':
-        return 'AI Generated';
-      case 'inline':
-        return 'Inline Image';
-      case 'published':
-        return 'Published Export';
-      case 'other':
-        return 'Other';
-    }
-  }
-
-  private getExtension(mimeType: string): string {
-    const map: Record<string, string> = {
-      'image/jpeg': 'jpg',
-      'image/png': 'png',
-      'image/gif': 'gif',
-      'image/webp': 'webp',
-      'image/svg+xml': 'svg',
-      'application/epub+zip': 'epub',
-      'application/pdf': 'pdf',
-      'application/zip': 'zip',
-      'text/html': 'html',
-      'text/markdown': 'md',
-    };
-    return map[mimeType] || 'bin';
+    return this.transloco.translate(`media.tab.categoryLabel.${category}`);
   }
 
   private revokeAllUrls(): void {
@@ -1340,7 +1348,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
       await this.loadMedia();
     } catch (err) {
       console.error('Failed to upload media:', err);
-      this.error.set('Failed to upload media');
+      this.error.set(this.transloco.translate('media.tab.uploadFailed'));
     }
   }
 
@@ -1373,7 +1381,9 @@ export class MediaTabComponent implements OnInit, OnDestroy {
         await this.loadMedia();
       } catch (err) {
         console.error('Failed to save generated image:', err);
-        this.error.set('Failed to save generated image');
+        this.error.set(
+          this.transloco.translate('media.tab.saveGeneratedFailed')
+        );
       }
     }
   }

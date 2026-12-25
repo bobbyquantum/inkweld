@@ -113,7 +113,7 @@ describe('ThemeService', () => {
 
   it('should register custom icons on initialization', () => {
     service.initTheme();
-    expect(matIconRegistry.addSvgIconLiteral).toHaveBeenCalledTimes(5);
+    expect(matIconRegistry.addSvgIconLiteral).toHaveBeenCalledTimes(6);
     expect(domSanitizer.bypassSecurityTrustHtml).toHaveBeenCalled();
   });
 
@@ -149,9 +149,14 @@ describe('ThemeService', () => {
 
     const [event, listener] = addEventListenerSpy.mock.calls[0];
     expect(event).toBe('change');
+    const seen: ThemeOption[] = [];
+    const subscription = service.getCurrentTheme().subscribe(t => seen.push(t));
     listener();
+    subscription.unsubscribe();
 
     expect(addClassSpy).toHaveBeenCalledWith(document.body, 'dark-theme');
+    // Canvas drawings have to hear about it too
+    expect(seen).toEqual(['system', 'system']);
   });
 
   it('should NOT update body class when system theme changes but theme is dark-theme', () => {

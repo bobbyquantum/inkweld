@@ -9,7 +9,7 @@ import {
   countWords,
 } from './word-count';
 
-/** A document exercising block breaks, marks, hard breaks and lists. */
+/** A document exercising block breaks, marks, hard breaks, references, lists. */
 const DOC_JSON = {
   type: 'doc',
   content: [
@@ -25,7 +25,11 @@ const DOC_JSON = {
         { type: 'text', text: 'tide', marks: [{ type: 'strong' }] },
         { type: 'text', text: ' was' },
         { type: 'hard_break' },
-        { type: 'text', text: 'out' },
+        { type: 'text', text: 'out ' },
+        {
+          type: 'elementRef',
+          attrs: { elementId: 'ada', displayText: 'Ada Quill' },
+        },
       ],
     },
     {
@@ -56,9 +60,8 @@ describe('word-count', () => {
 
   it('separates words at block boundaries in a ProseMirror document', () => {
     const doc = extendedSchema.nodeFromJSON(DOC_JSON);
-    // "Saltmere" | "The tide was" + "out" (no leaf text for the hard break,
-    // as in the editor) | "first" | "second"
-    expect(countDocumentWords(doc)).toBe(6);
+    // "Saltmere" | "The tide was" "out" "Ada Quill" | "first" | "second"
+    expect(countDocumentWords(doc)).toBe(9);
   });
 
   it('counts a Yjs fragment exactly as the editor counts its document', () => {

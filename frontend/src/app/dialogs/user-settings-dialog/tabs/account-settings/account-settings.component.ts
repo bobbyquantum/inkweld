@@ -5,6 +5,7 @@ import {
   computed,
   inject,
   type OnInit,
+  output,
   signal,
 } from '@angular/core';
 import { form, FormField, maxLength } from '@angular/forms/signals';
@@ -65,6 +66,8 @@ interface AccountSettingsFormValue {
   styleUrl: './account-settings.component.scss',
 })
 export class AccountSettingsComponent implements OnInit {
+  /** The profile link was followed: the dialog closes to show the page. */
+  readonly viewProfile = output<void>();
   readonly userService = inject(UserService);
   /**
    * Resolves to the local user in Browser and Cloud Sync profiles, so those

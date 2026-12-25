@@ -7,7 +7,7 @@ import {
   type RelationshipTypeDefinition,
 } from '@models/element-ref.model';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
-import { BehaviorSubject, EMPTY } from 'rxjs';
+import { BehaviorSubject, EMPTY, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
@@ -18,6 +18,7 @@ import { type MediaTag } from '../../models/media-tag.model';
 import { type PublishPlan } from '../../models/publish-plan';
 import { type ElementTypeSchema } from '../../models/schema-types';
 import { type TimeSystem } from '../../models/time-system';
+import { applyJsonToYjsMap } from '../../utils/yjs-xml-serializer';
 import { AuthTokenService } from '../auth/auth-token.service';
 import { CLOUD_SYNC_ORIGIN } from '../cloud-sync/cloud-sync-origin';
 import { PublicProjectContextService } from '../core/public-project-context.service';
@@ -111,6 +112,7 @@ function createMockSyncProvider(): IElementSyncProvider & {
     trash$: new BehaviorSubject([]).asObservable(),
     projectMeta$: projectMetaSubject.asObservable(),
     errors$: new BehaviorSubject<string>('').asObservable(),
+    recheckAccess$: new Subject<void>(),
     lastConnectionError$: new BehaviorSubject<string | null>(
       null
     ).asObservable(),
@@ -266,6 +268,34 @@ describe('WorldbuildingService', () => {
         slug
       );
       expect(savedData?.['aliases']).toEqual(['John', 'Johnny']);
+    });
+
+    it('should keep the other fields of a group restored from a snapshot', async () => {
+      const elementId = 'test-element-restored';
+      await service.getWorldbuildingData(elementId, username, slug);
+      const ydoc = service.getYDoc(elementId, username, slug)!;
+      const dataMap = ydoc.getMap<unknown>('worldbuilding');
+      applyJsonToYjsMap(ydoc, dataMap, {
+        appearance: { height: 'tall', eyes: 'green', scars: ['chin'] },
+      });
+
+      await service.saveWorldbuildingData(
+        elementId,
+        { appearance: { eyes: 'blue' } },
+        username,
+        slug
+      );
+
+      const saved = await service.getWorldbuildingData(
+        elementId,
+        username,
+        slug
+      );
+      expect(saved?.['appearance']).toEqual({
+        height: 'tall',
+        eyes: 'blue',
+        scars: ['chin'],
+      });
     });
   });
 

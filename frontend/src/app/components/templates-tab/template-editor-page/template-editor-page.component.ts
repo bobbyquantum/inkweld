@@ -93,6 +93,10 @@ export class TemplateEditorPageComponent
   ); /** @internal Exposed for unit testing only. */
   _lastFieldId: string | null = null;
 
+  /** The last name and tabs that passed validation, which is what is saved. */
+  private validName = '';
+  private validTabs: TabSchema[] = [];
+
   /** Pending timer id for the debounced live-save emit. */
   private autosaveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -156,7 +160,7 @@ export class TemplateEditorPageComponent
     }
     this.autosaveTimer = setTimeout(() => {
       this.autosaveTimer = null;
-      this.schemaChange.emit(this.buildUpdatedSchema());
+      this.emitSchemaChange();
     }, 600);
   }
 
@@ -165,8 +169,30 @@ export class TemplateEditorPageComponent
     if (this.autosaveTimer !== null) {
       clearTimeout(this.autosaveTimer);
       this.autosaveTimer = null;
-      this.schemaChange.emit(this.buildUpdatedSchema());
+      this.emitSchemaChange();
     }
+  }
+
+  /**
+   * Live-save the schema. A half-finished edit (a blank name, a repeated key)
+   * is reported and stays in the editor, while the save goes out with the
+   * last valid value in its place.
+   */
+  private emitSchemaChange(): void {
+    const tabsError = this.validateSchema();
+    if (tabsError === null) this.validTabs = this.tabs();
+    const name = this.model().name.trim();
+    if (name) this.validName = name;
+    this.validationError.set(
+      name
+        ? tabsError
+        : this.transloco.translate('templates.editor.nameRequired')
+    );
+    this.schemaChange.emit({
+      ...this.buildUpdatedSchema(),
+      name: this.validName,
+      tabs: this.validTabs,
+    });
   }
 
   ngOnInit(): void {
@@ -215,6 +241,8 @@ export class TemplateEditorPageComponent
     });
 
     this.tabs.set(tabs);
+    this.validTabs = tabs;
+    this.validName = schema.name;
 
     // Self-heal: make sure every existing relationship field has a backing
     // relationship type registered (idempotent).
@@ -408,10 +436,9 @@ export class TemplateEditorPageComponent
 
     // Schema structure edits are discrete commits — persist them immediately
     // rather than debouncing, so closing the tab can never lose the last edit
-    // to the debounce timer. Only emit if the resulting schema is valid; an
-    // invalid schema (e.g. duplicate field keys, flat/nested key collisions)
-    // must not reach the live-save consumer, which would persist a broken
-    // template. The error is surfaced in the editor so the user can correct it.
+    // to the debounce timer. An invalid schema (e.g. duplicate field keys,
+    // flat/nested key collisions) is not saved; the error is shown in the
+    // editor so the user can correct it.
     if (this.autosaveTimer !== null) {
       clearTimeout(this.autosaveTimer);
       this.autosaveTimer = null;
@@ -420,8 +447,7 @@ export class TemplateEditorPageComponent
       this.validationError.set(result.error);
       return;
     }
-    this.validationError.set(null);
-    this.schemaChange.emit(this.buildUpdatedSchema());
+    this.emitSchemaChange();
   }
 
   /**

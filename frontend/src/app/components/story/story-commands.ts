@@ -559,14 +559,17 @@ export const deleteInStory: Command = (state, dispatch) => {
  * Make the selected lines paragraphs or headings. Choices and passages stay
  * what they are, as they would lose where they lead.
  */
-export function setLineType(type: NodeType, attrs: Attrs = {}): Command {
+export function setLineType(
+  type: NodeType,
+  attrsOf: (node: PMNode) => Attrs = () => ({})
+): Command {
   return (state, dispatch) => {
     const { $from, $to } = state.selection;
     const tr = state.tr;
     state.doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
       if (!node.isTextblock || isStoryBlock(node)) return;
       const start = tr.mapping.map(pos + 1);
-      tr.setBlockType(start, start + node.content.size, type, attrs);
+      tr.setBlockType(start, start + node.content.size, type, attrsOf);
     });
     dispatch?.(tr);
     return true;

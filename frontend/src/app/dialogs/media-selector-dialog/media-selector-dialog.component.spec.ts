@@ -152,7 +152,10 @@ describe('MediaSelectorDialogComponent', () => {
         },
         { provide: LocalStorageService, useValue: localStorageService },
         { provide: MediaSyncService, useValue: mediaSyncService },
-        { provide: StorageContextService, useValue: { isServerMode } },
+        {
+          provide: StorageContextService,
+          useValue: { isServerMode },
+        },
       ],
     }).compileComponents();
 
@@ -196,7 +199,10 @@ describe('MediaSelectorDialogComponent', () => {
         },
         { provide: LocalStorageService, useValue: localStorageService },
         { provide: MediaSyncService, useValue: mediaSyncService },
-        { provide: StorageContextService, useValue: { isServerMode } },
+        {
+          provide: StorageContextService,
+          useValue: { isServerMode },
+        },
       ],
     }).compileComponents();
 
@@ -347,7 +353,10 @@ describe('MediaSelectorDialogComponent', () => {
           },
           { provide: LocalStorageService, useValue: localStorageService },
           { provide: MediaSyncService, useValue: mediaSyncService },
-          { provide: StorageContextService, useValue: { isServerMode } },
+          {
+            provide: StorageContextService,
+            useValue: { isServerMode },
+          },
         ],
       }).compileComponents();
 

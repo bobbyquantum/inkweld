@@ -1,4 +1,7 @@
 <section class="settings-section">
+  <h3 class="settings-section-title">
+    {{ 'settings.projectTree' | transloco }}
+  </h3>
   <mat-slide-toggle
     [checked]="confirmElementMoves"
     (change)="setConfirmElementMoves($any($event).checked)">

@@ -46,7 +46,7 @@ export interface ChartFilters {
    * Population mode.
    * - 'all': include every element that passes type/schema filters.
    * - 'curated': include only elements in `includedElementIds`.
-   * @default 'curated'
+   * @default 'all'
    */
   mode: ChartMode;
 
@@ -196,7 +196,7 @@ export function createDefaultChartConfig(elementId: string): ChartConfig {
     elementId,
     layout: 'force',
     filters: {
-      mode: 'curated',
+      mode: 'all',
       includedElementIds: [],
       relationshipTypeIds: [],
       schemaIds: [],

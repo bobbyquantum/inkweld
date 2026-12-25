@@ -43,8 +43,8 @@ describe('FileUploadComponent', () => {
     });
 
     it('should select file on drop', () => {
-      const mockFile = new File(['content'], 'test.txt', {
-        type: 'text/plain',
+      const mockFile = new File(['content'], 'test.png', {
+        type: 'image/png',
       });
       const event = {
         preventDefault: vi.fn(),
@@ -90,8 +90,8 @@ describe('FileUploadComponent', () => {
 
   describe('file selection', () => {
     it('should select file from input', () => {
-      const mockFile = new File(['content'], 'test.txt', {
-        type: 'text/plain',
+      const mockFile = new File(['content'], 'test.png', {
+        type: 'image/png',
       });
       const event = {
         target: {
@@ -102,6 +102,96 @@ describe('FileUploadComponent', () => {
       component.onFileSelected(event);
 
       expect(component.selectedFile).toBe(mockFile);
+    });
+
+    it('refuses a type the server would not store and says so', async () => {
+      component.onFileSelected({
+        target: {
+          files: [new File(['x'], 'notes.txt', { type: 'text/plain' })],
+        },
+      } as unknown as Event);
+      fixture.changeDetectorRef.markForCheck();
+      await fixture.whenStable();
+
+      expect(component.selectedFile).toBeNull();
+      const error = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="upload-type-error"]'
+      );
+      expect(error?.textContent).toContain('notes.txt');
+    });
+
+    it('fills in the type a browser leaves blank for Markdown', () => {
+      component.onFileSelected({
+        target: { files: [new File(['# x'], 'notes.md', { type: '' })] },
+      } as unknown as Event);
+
+      expect(component.selectedFile?.type).toBe('text/markdown');
+      expect(component.selectedFile?.name).toBe('notes.md');
+      expect(component.rejectedName).toBeNull();
+    });
+
+    it.each([
+      ['photo.PNG', 'image/png'],
+      ['draft.pdf', 'application/pdf'],
+      ['page.htm', 'text/html'],
+      ['theme.mp3', 'audio/mpeg'],
+    ])('reads a blank type off the name %s', (name, type) => {
+      component.onFileSelected({
+        target: { files: [new File(['x'], name, { type: '' })] },
+      } as unknown as Event);
+
+      expect(component.selectedFile?.type).toBe(type);
+    });
+
+    it('still refuses a blank type whose extension the server would not store', () => {
+      component.onFileSelected({
+        target: { files: [new File(['x'], 'all.zip', { type: '' })] },
+      } as unknown as Event);
+
+      expect(component.selectedFile).toBeNull();
+      expect(component.rejectedName).toBe('all.zip');
+    });
+
+    it('holds the upload until the image has been checked', async () => {
+      let finish!: (bitmap: { close: () => void }) => void;
+      vi.stubGlobal(
+        'createImageBitmap',
+        vi.fn(() => new Promise(resolve => (finish = resolve)))
+      );
+      const file = new File(['png'], 'real.png', { type: 'image/png' });
+      component.onFileSelected({
+        target: { files: [file] },
+      } as unknown as Event);
+
+      component.onUpload();
+      expect(dialogRef.close).not.toHaveBeenCalled();
+
+      finish({ close: vi.fn() });
+      await vi.waitFor(() => expect(component.checkingImage).toBeNull());
+      vi.unstubAllGlobals();
+      component.onUpload();
+      expect(dialogRef.close).toHaveBeenCalledWith(file);
+    });
+
+    it('refuses a file that is an image by name only', async () => {
+      vi.stubGlobal(
+        'createImageBitmap',
+        vi.fn().mockRejectedValue(new Error('cannot be decoded'))
+      );
+      component.onFileSelected({
+        target: {
+          files: [new File(['text'], 'fake.png', { type: 'image/png' })],
+        },
+      } as unknown as Event);
+      await fixture.whenStable();
+      await vi.waitFor(() => expect(component.selectedFile).toBeNull());
+      await fixture.whenStable();
+      vi.unstubAllGlobals();
+
+      const error = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="upload-type-error"]'
+      );
+      expect(error?.textContent).toContain('be read as an image');
     });
 
     it('should handle empty file input', () => {
@@ -131,8 +221,8 @@ describe('FileUploadComponent', () => {
 
   describe('upload', () => {
     it('should close dialog with file when uploading', () => {
-      const mockFile = new File(['content'], 'test.txt', {
-        type: 'text/plain',
+      const mockFile = new File(['content'], 'test.png', {
+        type: 'image/png',
       });
       component.selectedFile = mockFile;
 

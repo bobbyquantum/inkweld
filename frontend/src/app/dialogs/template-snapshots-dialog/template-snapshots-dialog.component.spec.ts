@@ -119,6 +119,19 @@ describe('TemplateSnapshotsDialogComponent', () => {
     expect(templateSnapshots.deleteTemplateSnapshot).toHaveBeenCalledWith('a');
   });
 
+  it('should name the snapshot before replacing or deleting anything', async () => {
+    const message = () =>
+      (dialog.open.mock.lastCall?.[1] as { data: { message: string } }).data
+        .message;
+
+    await component.restoreSnapshot(info('a'));
+    expect(message()).toContain('Restore "v1"?');
+    expect(message()).toContain('will be replaced');
+
+    await component.deleteSnapshot(info('a'));
+    expect(message()).toContain('"v1"');
+  });
+
   it('should not restore when the confirm is declined', async () => {
     dialog.open.mockReturnValue({ afterClosed: () => of(false) });
     await component.restoreSnapshot(info('a'));

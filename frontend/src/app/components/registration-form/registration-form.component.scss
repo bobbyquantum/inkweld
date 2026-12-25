@@ -21,9 +21,11 @@
 .submit-button {
   width: 100%;
   margin-top: 8px;
-  display: flex;
+}
+
+.registering {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 8px;
 }
 
@@ -34,7 +36,7 @@
   background-color: rgba(0, 0, 0, 0.03);
   border: 1px solid rgba(0, 0, 0, 0.06);
 
-  .dark-theme & {
+  :host-context(.dark-theme) & {
     background-color: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.1);
   }

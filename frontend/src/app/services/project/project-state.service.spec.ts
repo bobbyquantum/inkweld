@@ -9,7 +9,10 @@ import {
   type Element,
   ElementType,
   type Project,
+  type ProjectAccess,
+  ProjectAccessRole,
   ProjectsService,
+  type User,
 } from '@inkweld/index';
 import { LIGHT_PAGE } from '@models/canvas.model';
 import {
@@ -23,7 +26,7 @@ import {
   type TrashEntry,
 } from '@models/trash';
 import { BehaviorSubject, EMPTY, of, Subject } from 'rxjs';
-import { type MockedObject, vi } from 'vitest';
+import { type Mock, type MockedObject, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../models/document-sync-state';
@@ -51,6 +54,8 @@ import {
   type IElementSyncProvider,
   type ProjectMeta,
 } from '../sync/index';
+import { UnifiedUserService } from '../user/unified-user.service';
+import { type ProjectAccessUpdate, ProjectService } from './project.service';
 import { ProjectStateService } from './project-state.service';
 import { RecentFilesService } from './recent-files.service';
 import { type AppTab, TabManagerService } from './tab-manager.service';
@@ -72,6 +77,7 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
   _syncStateSubject: BehaviorSubject<DocumentSyncState>;
   _errorsSubject: Subject<string>;
   _lastConnectionErrorSubject: BehaviorSubject<string | null>;
+  _recheckAccessSubject: Subject<void>;
 } {
   const elementsSubject = new BehaviorSubject<Element[]>([]);
   const publishPlansSubject = new BehaviorSubject<PublishPlan[]>([]);
@@ -93,6 +99,7 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
     DocumentSyncState.Unavailable
   );
   const errorsSubject = new Subject<string>();
+  const recheckAccessSubject = new Subject<void>();
   const lastConnectionErrorSubject = new BehaviorSubject<string | null>(null);
 
   return {
@@ -109,6 +116,7 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
     _syncStateSubject: syncStateSubject,
     _errorsSubject: errorsSubject,
     _lastConnectionErrorSubject: lastConnectionErrorSubject,
+    _recheckAccessSubject: recheckAccessSubject,
 
     connect: vi.fn().mockResolvedValue({ success: true }),
     disconnect: vi.fn(),
@@ -201,6 +209,7 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
     projectMeta$: projectMetaSubject.asObservable(),
     errors$: errorsSubject.asObservable(),
     lastConnectionError$: lastConnectionErrorSubject.asObservable(),
+    recheckAccess$: recheckAccessSubject.asObservable(),
     remotePresence$: new BehaviorSubject([]).asObservable(),
     setLocalPresence: vi.fn(),
   };
@@ -213,6 +222,8 @@ describe('ProjectStateService', () => {
   let mockDialog: MockedObject<MatDialog>;
   let mockProjectAPI: MockedObject<ProjectsService>;
   let mockUnifiedProjectService: MockedObject<UnifiedProjectService>;
+  let accessUpdates: Subject<ProjectAccessUpdate>;
+  let refreshProject: Mock<ProjectService['refreshProject']>;
   let mockSetupService: MockedObject<SetupService>;
   let mockOfflineElementsService: MockedObject<LocalProjectElementsService>;
   let mockDialogGatewayService: MockedObject<DialogGatewayService>;
@@ -282,6 +293,9 @@ describe('ProjectStateService', () => {
       getProject: vi.fn().mockResolvedValue(mockProject),
     } as unknown as MockedObject<UnifiedProjectService>;
 
+    accessUpdates = new Subject();
+    refreshProject = vi.fn().mockResolvedValue(undefined);
+
     mockSetupService = {
       getMode: vi.fn().mockReturnValue('server'),
       getWebSocketUrl: vi.fn().mockReturnValue('ws://localhost:8333'),
@@ -339,6 +353,10 @@ describe('ProjectStateService', () => {
         { provide: MatDialog, useValue: mockDialog },
         { provide: ProjectsService, useValue: mockProjectAPI },
         { provide: UnifiedProjectService, useValue: mockUnifiedProjectService },
+        {
+          provide: ProjectService,
+          useValue: { accessUpdates$: accessUpdates, refreshProject },
+        },
         { provide: SetupService, useValue: mockSetupService },
         {
           provide: LocalProjectElementsService,
@@ -432,6 +450,82 @@ describe('ProjectStateService', () => {
       // Should set offline state
       expect(service.getSyncState()).toBe(DocumentSyncState.Local);
       expect(service.error()).toBeFalsy();
+    });
+  });
+
+  describe('Access changes', () => {
+    const viewer: ProjectAccess = {
+      isOwner: false,
+      canRead: true,
+      canWrite: false,
+      canAdmin: false,
+      role: ProjectAccessRole.Viewer,
+    };
+    const editor: ProjectAccess = {
+      ...viewer,
+      canWrite: true,
+      role: ProjectAccessRole.Editor,
+    };
+    const shared: Project = { ...mockProject, username: 'alice' };
+
+    function report(access: ProjectAccess, slug = shared.slug): void {
+      accessUpdates.next({ username: 'alice', slug, access });
+    }
+
+    it('lets a viewer who was made an editor write, and the other way round', async () => {
+      mockUnifiedProjectService.getProject.mockResolvedValue({
+        ...shared,
+        access: viewer,
+      });
+      await service.loadProject('alice', shared.slug);
+      expect(service.canWrite()).toBe(false);
+
+      report(editor);
+      expect(service.canWrite()).toBe(true);
+
+      report(viewer);
+      expect(service.canWrite()).toBe(false);
+    });
+
+    it('takes only the access, keeping newer local details', () => {
+      service.project.set({ ...shared, title: 'Renamed', access: viewer });
+
+      report(editor);
+
+      expect(service.project()).toEqual({
+        ...shared,
+        title: 'Renamed',
+        access: editor,
+      });
+    });
+
+    it('ignores an update for a project that is no longer open', () => {
+      service.project.set({ ...shared, access: viewer });
+
+      report(editor, 'another-project');
+
+      expect(service.canWrite()).toBe(false);
+    });
+
+    it('keeps owners in charge of their own project', () => {
+      vi.spyOn(
+        TestBed.inject(UnifiedUserService),
+        'currentUser'
+      ).mockReturnValue({ username: 'alice' } as User);
+      service.project.set(shared);
+
+      report({ ...viewer, canRead: false, role: null });
+
+      expect(service.isOwner()).toBe(true);
+    });
+
+    it('asks the server again when it ends the connection over access', async () => {
+      await service.loadProject('testuser', 'test-project');
+      expect(refreshProject).not.toHaveBeenCalled();
+
+      mockSyncProvider._recheckAccessSubject.next();
+
+      expect(refreshProject).toHaveBeenCalledWith('testuser', 'test-project');
     });
   });
 
@@ -919,6 +1013,23 @@ describe('ProjectStateService', () => {
         'doc',
         'map',
       ]);
+    });
+
+    it('keeps the contents of a folder that came back without them and is trashed again', async () => {
+      await service.moveToTrash('folder');
+      // Someone else renamed it at the same moment, so only its row is back.
+      const renamed = { ...el('folder', 0, null), name: 'Plans' };
+      mockSyncProvider._elementsSubject.next([
+        renamed,
+        ...service.elements().map(e => ({ ...e, order: 1 })),
+      ]);
+
+      await service.moveToTrash('folder');
+
+      const [entry] = service.trashEntries();
+      expect(entry.elements.map(e => e.id)).toEqual(['folder', 'doc', 'map']);
+      expect(entry.elements[0].name).toBe('Plans');
+      expect(service.elements().map(e => e.id)).toEqual(['other']);
     });
 
     it('keeps relationships, canvas contents and pins while in the Trash', async () => {
@@ -2687,6 +2798,40 @@ describe('ProjectStateService', () => {
         value: { ...globalThis.location, pathname: origPathname },
         writable: true,
       });
+    });
+
+    it('names restored tabs after what the project calls them now', async () => {
+      const renamed: Element = {
+        ...mockElementDto,
+        id: 'doc-123',
+        name: 'New name',
+      };
+      const plan = { id: 'plan-1', name: 'New plan' } as PublishPlan;
+      mockStorageService.get
+        .mockResolvedValueOnce([
+          {
+            id: 'doc-123',
+            name: 'Old name',
+            type: 'document',
+            element: { ...renamed, name: 'Old name' },
+          },
+          {
+            id: 'publish-plan-plan-1',
+            name: 'Old plan',
+            type: 'publishPlan',
+            publishPlan: { ...plan, name: 'Old plan' },
+          },
+        ] satisfies AppTab[])
+        .mockResolvedValue(null);
+      mockSyncProvider._elementsSubject.next([renamed]);
+      mockSyncProvider._publishPlansSubject.next([plan]);
+
+      await service.loadProject('testuser', 'test-project');
+
+      const tabs = TestBed.inject(TabManagerService).openTabs();
+      expect(tabs.map(t => t.name)).toEqual(['New name', 'New plan']);
+      expect(tabs[0].element?.name).toBe('New name');
+      expect(tabs[1].publishPlan?.name).toBe('New plan');
     });
 
     it('should default to index 0 when URL matches project slug', async () => {

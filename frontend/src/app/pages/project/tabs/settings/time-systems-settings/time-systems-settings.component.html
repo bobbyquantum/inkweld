@@ -10,39 +10,43 @@
     </p>
   </div>
 
-  <div class="actions">
-    <button
-      mat-stroked-button
-      [matMenuTriggerFor]="templateMenu"
-      data-testid="time-systems-install-template">
-      <mat-icon>library_add</mat-icon>
-      {{ 'timeline.timeSystemSettings.installTemplate' | transloco }}
-    </button>
-    <mat-menu #templateMenu>
-      @for (tpl of availableTemplates(); track tpl.id) {
-        <button
-          mat-menu-item
-          (click)="onInstallTemplate(tpl.id)"
-          [attr.data-testid]="'time-systems-template-' + tpl.id">
-          {{ tpl.name }}
-        </button>
-      }
-      @if (availableTemplates().length === 0) {
-        <div class="empty-menu">
-          {{ 'timeline.timeSystemSettings.allTemplatesInstalled' | transloco }}
-        </div>
-      }
-    </mat-menu>
+  @if (canWrite()) {
+    <div class="actions">
+      <button
+        mat-stroked-button
+        [matMenuTriggerFor]="templateMenu"
+        data-testid="time-systems-install-template">
+        <mat-icon>library_add</mat-icon>
+        {{ 'timeline.timeSystemSettings.installTemplate' | transloco }}
+      </button>
+      <mat-menu #templateMenu>
+        @for (tpl of availableTemplates(); track tpl.id) {
+          <button
+            mat-menu-item
+            (click)="onInstallTemplate(tpl.id)"
+            [attr.data-testid]="'time-systems-template-' + tpl.id">
+            {{ tpl.name }}
+          </button>
+        }
+        @if (availableTemplates().length === 0) {
+          <div class="empty-menu">
+            {{
+              'timeline.timeSystemSettings.allTemplatesInstalled' | transloco
+            }}
+          </div>
+        }
+      </mat-menu>
 
-    <button
-      mat-flat-button
-      color="primary"
-      (click)="onDesignNew()"
-      data-testid="time-systems-design-new">
-      <mat-icon>tune</mat-icon>
-      {{ 'timeline.timeSystemSettings.designCustomSystem' | transloco }}
-    </button>
-  </div>
+      <button
+        mat-flat-button
+        color="primary"
+        (click)="onDesignNew()"
+        data-testid="time-systems-design-new">
+        <mat-icon>tune</mat-icon>
+        {{ 'timeline.timeSystemSettings.designCustomSystem' | transloco }}
+      </button>
+    </div>
+  }
 
   @if (systems().length === 0) {
     <div class="empty" data-testid="time-systems-empty">
@@ -64,28 +68,32 @@
               {{ describeSystem(system) }}
             </div>
           </div>
-          <div class="system-actions">
-            <button
-              mat-icon-button
-              appTooltipAriaLabel
-              [matTooltip]="'timeline.timeSystemSettings.edit' | transloco"
-              [attr.aria-label]="'timeline.timeSystemSettings.edit' | transloco"
-              (click)="onEdit(system)"
-              [attr.data-testid]="'time-systems-edit-' + system.id">
-              <mat-icon>edit</mat-icon>
-            </button>
-            <button
-              mat-icon-button
-              appTooltipAriaLabel
-              [matTooltip]="'timeline.timeSystemSettings.remove' | transloco"
-              [attr.aria-label]="
-                'timeline.timeSystemSettings.remove' | transloco
-              "
-              (click)="onRemove(system)"
-              [attr.data-testid]="'time-systems-remove-' + system.id">
-              <mat-icon>delete_outline</mat-icon>
-            </button>
-          </div>
+          @if (canWrite()) {
+            <div class="system-actions">
+              <button
+                mat-icon-button
+                appTooltipAriaLabel
+                [matTooltip]="'timeline.timeSystemSettings.edit' | transloco"
+                [attr.aria-label]="
+                  'timeline.timeSystemSettings.edit' | transloco
+                "
+                (click)="onEdit(system)"
+                [attr.data-testid]="'time-systems-edit-' + system.id">
+                <mat-icon>edit</mat-icon>
+              </button>
+              <button
+                mat-icon-button
+                appTooltipAriaLabel
+                [matTooltip]="'timeline.timeSystemSettings.remove' | transloco"
+                [attr.aria-label]="
+                  'timeline.timeSystemSettings.remove' | transloco
+                "
+                (click)="onRemove(system)"
+                [attr.data-testid]="'time-systems-remove-' + system.id">
+                <mat-icon>delete_outline</mat-icon>
+              </button>
+            </div>
+          }
         </div>
       }
     </div>

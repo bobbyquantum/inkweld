@@ -14,6 +14,7 @@
  * back as a Yjs update on Workers).
  */
 
+import { type OrderedRow, readElementRows } from '@inkweld/project-library';
 import type * as Y from 'yjs';
 import type { McpContext, McpToolResult } from '../mcp.types';
 import { registerTool } from '../mcp.handler';
@@ -165,11 +166,9 @@ async function runTagTool(
 
 function elementNames(doc: Y.Doc): Map<string, string> {
   const names = new Map<string, string>();
-  for (const value of doc.getArray<unknown>('elements').toArray()) {
-    const element = value as { id?: unknown; name?: unknown } | null;
-    if (typeof element?.id === 'string') {
-      names.set(element.id, typeof element.name === 'string' ? element.name : '');
-    }
+  for (const row of readElementRows(doc.getArray<OrderedRow>('elements'))) {
+    const { name } = row as { name?: unknown };
+    names.set(row.id, typeof name === 'string' ? name : '');
   }
   return names;
 }

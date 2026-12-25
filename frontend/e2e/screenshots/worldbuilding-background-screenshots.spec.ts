@@ -106,23 +106,25 @@ test.describe('Worldbuilding Editor Custom Background Screenshots', () => {
   }
 
   /**
-   * Enable a region via its slide toggle, starting from a fresh default
-   * setting. The demo template ships every element with themed gradients, so
-   * a region that is already on is switched off first; re-enabling resets it
-   * to the default auto-adjusted solid colour the helpers below expect.
-   * Material slide toggles are clicked rather than checked/unchecked.
+   * Switch a region on with one automatically adjusted background. The demo
+   * template ships every element with separate light and dark gradients, and
+   * a region switched off and on again gets them back.
    */
   async function enableRegion(
     page: Page,
     region: 'menu' | 'content'
   ): Promise<void> {
     const toggle = page.getByTestId(`appearance-${region}-toggle`);
-    if ((await toggle.getAttribute('aria-checked')) === 'true') {
+    if ((await toggle.getAttribute('aria-checked')) !== 'true') {
       await toggle.click();
-      await expect(toggle).toHaveAttribute('aria-checked', 'false');
     }
-    await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await page
+      .getByTestId(`appearance-${region}-auto`)
+      .locator('input')
+      .check();
+    // One editor takes the place of the light and dark ones.
+    await expect(page.getByTestId(`appearance-${region}-dark`)).toHaveCount(0);
   }
 
   /**
@@ -177,6 +179,7 @@ test.describe('Worldbuilding Editor Custom Background Screenshots', () => {
     colour: string
   ): Promise<void> {
     await enableRegion(page, region);
+    await selectType(page, region, 'Color');
     await setColour(page, page.getByTestId(`appearance-${region}`), colour);
     await waitForBackgroundRendered(page, region);
   }
@@ -221,16 +224,21 @@ test.describe('Worldbuilding Editor Custom Background Screenshots', () => {
       .getByTestId('gradient-designer')
       .locator('ngx-input-gradient');
     const thumbs = designer.locator('range-slider .thumb');
-    // The designer starts with two stops; add more if the target has more.
-    if (targetStops.length > 2) {
+    // The designer starts with the template's stops; add more if the target has
+    // more.
+    await expect(thumbs.first()).toBeVisible();
+    const startingStops = await thumbs.count();
+    if (targetStops.length > startingStops) {
       const slider = designer.locator('range-slider .slider').first();
       await slider.scrollIntoViewIfNeeded();
       // Wait until the slider has scrolled into a stable, measurable position
       // before reading its coordinates for the pointer clicks.
       const sliderBox = await stableBoundingBox(slider);
       if (!sliderBox) throw new Error('gradient slider not visible');
-      for (let i = 2; i < targetStops.length; i++) {
-        const frac = 0.2 + (0.6 * (i - 2)) / (targetStops.length - 2);
+      for (let i = startingStops; i < targetStops.length; i++) {
+        const frac =
+          0.2 +
+          (0.6 * (i - startingStops)) / (targetStops.length - startingStops);
         await page.mouse.click(
           sliderBox.x + sliderBox.width * frac,
           sliderBox.y + sliderBox.height / 2
@@ -313,7 +321,7 @@ test.describe('Worldbuilding Editor Custom Background Screenshots', () => {
     await setGradient(
       page,
       'content',
-      'linear-gradient(180deg, #00363d 0%, #1c3438 100%)'
+      'linear-gradient(180deg, #00363d 0%, #1c3438 55%, #1c3438 100%)'
     );
 
     const container = page.getByTestId('worldbuilding-editor');

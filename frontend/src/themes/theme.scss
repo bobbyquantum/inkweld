@@ -258,6 +258,8 @@ main[tabindex='-1']:focus {
   --app-bg-filter: none;
 
   // Static fallback heights (using vh/dvh)
+  // The whole window; --app-height is what the app's warning bars leave of it.
+  --app-window-height: 100vh;
   --app-height: 100vh;
   --app-height-offset-48: calc(100vh - 48px);
   --app-height-offset-50: calc(100vh - 50px);
@@ -265,12 +267,17 @@ main[tabindex='-1']:focus {
   --app-height-offset-130: calc(100vh - 130px);
 
   @supports (height: 100dvh) {
+    --app-window-height: 100dvh;
     --app-height: 100dvh;
     --app-height-offset-48: calc(100dvh - 48px);
     --app-height-offset-50: calc(100dvh - 50px);
     --app-height-offset-82: calc(100dvh - 82px);
     --app-height-offset-130: calc(100dvh - 130px);
   }
+
+  // The app's own warning bars (app.component.html) take rows above the page.
+  // A page fixed to the window uses this as its `top`.
+  --app-bar-height: 0px;
 
   // Dynamic viewport heights (set by ViewportService via JavaScript)
   // These are initialized to match --app-height and will be updated
@@ -291,6 +298,23 @@ main[tabindex='-1']:focus {
     --visual-viewport-height-50: calc(100dvh - 50px);
     --visual-viewport-height-82: calc(100dvh - 82px);
     --visual-viewport-height-130: calc(100dvh - 130px);
+  }
+
+  &:has(app-root > .version-warning-bar, app-root > .auth-error-bar) {
+    --app-bar-height: 48px;
+    --app-height: calc(var(--app-window-height) - var(--app-bar-height));
+    --app-height-offset-48: calc(var(--app-height) - 48px);
+    --app-height-offset-50: calc(var(--app-height) - 50px);
+    --app-height-offset-82: calc(var(--app-height) - 82px);
+    --app-height-offset-130: calc(var(--app-height) - 130px);
+    // ViewportService sets this one on the element, hence !important.
+    --visual-viewport-height-48: calc(
+      var(--visual-viewport-height) - var(--app-bar-height) - 48px
+    ) !important;
+  }
+
+  &:has(app-root > .version-warning-bar):has(app-root > .auth-error-bar) {
+    --app-bar-height: 96px;
   }
 
   /* Scrollbar styles for light theme */
@@ -351,8 +375,8 @@ main[tabindex='-1']:focus {
 // Override CDK overlay to use dynamic viewport height for mobile keyboard support
 .cdk-overlay-container,
 .cdk-global-overlay-wrapper {
-  height: var(--app-height);
-  max-height: var(--app-height);
+  height: var(--app-window-height);
+  max-height: var(--app-window-height);
 }
 
 // A lifted project cover plays across two pages, so it sits above the whole
@@ -460,6 +484,14 @@ body {
   background: var(--scrollbar-track-color);
 }
 
+/* The page's own scrollbar belongs to <html>, outside the element that carries
+   the theme class, so it needs the dark colours handed to it. */
+html:has(> body.dark-theme) {
+  --scrollbar-thumb-color: #22bccf;
+  --scrollbar-thumb-hover-color: #00a0b0;
+  --scrollbar-track-color: #2e3132;
+}
+
 /* For Firefox */
 * {
   scrollbar-color: var(--scrollbar-thumb-color) var(--scrollbar-track-color);
@@ -488,6 +520,12 @@ mat-toolbar.mat-toolbar {
   background: rgba(30, 33, 34, 0.75) !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+/* The app's warning bars must not pass for part of the page. */
+mat-toolbar.mat-toolbar.version-warning-bar,
+mat-toolbar.mat-toolbar.auth-error-bar {
+  background: var(--sys-error-container) !important;
 }
 
 /* Frosted glass effect for mat-card */
@@ -597,7 +635,9 @@ body:not(.dark-theme) .mat-mdc-snack-bar-container .mdc-snackbar__label {
 }
 
 body:not(.dark-theme) .mat-mdc-snack-bar-container .mat-mdc-button {
-  color: var(--sys-primary) !important;
+  // The light theme's snackbar surface is dark, so the action needs the
+  // inverse accent: `--sys-primary` is a dark teal here.
+  color: var(--sys-inverse-primary) !important;
 }
 
 /* Dark theme snackbar */
@@ -616,6 +656,45 @@ body.dark-theme .mat-mdc-snack-bar-container .mdc-snackbar__label {
 
 body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
   color: var(--sys-primary) !important;
+}
+
+/* An outlined field's floating label sits half above the field. Material drops
+   the content's top padding after a title, and the content scrolls, so a field
+   that comes first had the top half of its label cut off. */
+.cdk-overlay-container
+  .mat-mdc-dialog-container
+  .mat-mdc-dialog-title
+  + .mat-mdc-dialog-content {
+  padding-top: 8px;
+}
+
+/* Material spaces a title with an inline-block strut. It sat a word space in
+   front of a title that starts on its own line in the template, which put that
+   title 6px right of the content, and did nothing for flex titles, which then
+   touched the top of the dialog. The padding is set on the container so that a
+   dialog can still choose its own. */
+.cdk-overlay-container {
+  --mat-dialog-headline-padding: 22px 24px 13px;
+
+  .mat-mdc-dialog-title::before {
+    display: none;
+  }
+}
+
+/* The M3 themes give `color="warn"` no style of its own, so buttons that
+   delete things looked like any other. */
+.mat-warn {
+  --mat-button-protected-container-color: var(--sys-error);
+  --mat-button-protected-label-text-color: var(--sys-on-error);
+  --mat-button-filled-container-color: var(--sys-error);
+  --mat-button-filled-label-text-color: var(--sys-on-error);
+  --mat-button-text-label-text-color: var(--sys-error);
+  --mat-button-outlined-label-text-color: var(--sys-error);
+
+  &.mat-icon,
+  &.mat-mdc-icon-button:not(:disabled) {
+    color: var(--sys-error);
+  }
 }
 
 /* Login/Register dialog - allow logo overflow */
@@ -677,13 +756,18 @@ body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
 /* Tutorial step-card dialog - the frosted-glass card inside provides its own
    visuals, so strip the default dialog surface chrome. The pane is positioned
    beside the tour step's anchor by the card component itself. */
-.cdk-overlay-pane.tutorial-card-dialog {
+.cdk-overlay-container .cdk-overlay-pane.tutorial-card-dialog {
   min-width: 0;
   max-width: none;
 
-  .mat-mdc-dialog-surface {
-    background: transparent;
-    box-shadow: none;
+  // Matches the glass rules above on specificity and !important; otherwise a
+  // square pane shows behind the card's rounded corners.
+  .mat-mdc-dialog-container .mat-mdc-dialog-surface {
+    background: transparent !important;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: 0;
+    box-shadow: none !important;
     border-radius: 0;
     overflow: visible;
   }

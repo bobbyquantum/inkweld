@@ -4,12 +4,15 @@ import {
   type Element,
   ElementType,
   ImagesService,
+  type Project,
   SnapshotsService,
 } from '@inkweld/index';
+import { CANVAS_CONFIG_META_KEY } from '@models/canvas-edit';
 import { type ElementAppearance } from '@models/element-appearance';
 import { type ElementRelationship } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
 import JSZip from '@progress/jszip-esm';
+import { mediaExtension } from '@utils/media-extension';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -33,6 +36,7 @@ import { LoggerService } from '../core/logger.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
+import { MediaSyncService } from '../local/media-sync.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { DocumentService } from './document.service';
@@ -48,6 +52,15 @@ const WORLDBUILDING_TYPES = new Set<ElementType>([ElementType.Worldbuilding]);
  */
 function isWorldbuildingType(type: ElementType): boolean {
   return WORLDBUILDING_TYPES.has(type);
+}
+
+/** What an export has to tell besides that it succeeded. */
+export interface ProjectExportResult {
+  /**
+   * Whether the archive may lack media, because some of the project's files
+   * could not be downloaded from the server.
+   */
+  mediaIncomplete: boolean;
 }
 
 /**
@@ -82,6 +95,7 @@ export class ProjectExportService {
   private readonly localSnapshots = inject(LocalSnapshotService);
   private readonly syncFactory = inject(ElementSyncProviderFactory);
   private readonly imagesService = inject(ImagesService);
+  private readonly mediaSync = inject(MediaSyncService);
   private readonly snapshotsApi = inject(SnapshotsService);
 
   /** Current export progress */
@@ -102,7 +116,7 @@ export class ProjectExportService {
    *
    * @throws ProjectArchiveError if export fails
    */
-  async exportProject(): Promise<void> {
+  async exportProject(): Promise<ProjectExportResult> {
     const project = this.projectState.project();
     if (!project) {
       throw new ProjectArchiveError(
@@ -126,11 +140,19 @@ export class ProjectExportService {
       const isOffline = this.syncFactory.isLocalMode();
       const projectKey = `${username}/${slug}`;
 
-      // Phase 1: In server mode, ensure everything is synced
-      if (!isOffline) {
-        this.ensureDocumentsSynced(username, slug);
-        await this.ensureMediaDownloaded(username, slug, projectKey);
-      }
+      // Everything held for the open project, read before the slow steps:
+      // another project may be open by the time they end.
+      if (!isOffline) this.ensureDocumentsSynced(username, slug);
+      const pinnedElementIds = this.projectState.pinnedElementIds();
+      const coverSource = this.projectState.coverSource();
+      const homePage = this.projectState.homePage();
+      const trashedIds = [...this.projectState.trashedElementIds()];
+      const elements = await this.getElements(username, slug);
+      const schemas = await this.getSchemas();
+
+      // Phase 1: In server mode, ensure the media is here
+      const mediaIncomplete =
+        !isOffline && !(await this.ensureMediaDownloaded(project, projectKey));
 
       // Phase 2: Gather all project data
       this.updateProgress(
@@ -138,17 +160,11 @@ export class ProjectExportService {
         20,
         'Packaging elements...'
       );
-      const elements = await this.getElements(username, slug);
       // Elements in the Trash are not exported, so links and tags of theirs
-      // are left out too. Read now, before the awaits below, and without
-      // any element that is in the export (an entry an older build's
-      // restore left behind).
+      // are left out too, but not those of any element that is in the export
+      // (an entry an older build's restore left behind).
       const exportedIds = new Set(elements.map(e => e.id));
-      const trashed = new Set(
-        [...this.projectState.trashedElementIds()].filter(
-          id => !exportedIds.has(id)
-        )
-      );
+      const trashed = new Set(trashedIds.filter(id => !exportedIds.has(id)));
 
       this.updateProgress(
         ExportPhase.PackagingDocuments,
@@ -169,7 +185,6 @@ export class ProjectExportService {
       );
 
       // Get additional project data
-      const schemas = await this.getSchemas();
       const timeSystems = await this.getTimeSystems(username, slug);
       const generators = await this.getGenerators(username, slug);
       const relationships = (
@@ -221,7 +236,9 @@ export class ProjectExportService {
           description: project.description ?? undefined,
           slug: slug,
           hasCover: mediaManifest.some(m => m.mediaId.startsWith('cover')),
-          homePage: this.projectState.homePage(),
+          pinnedElementIds,
+          coverSource,
+          homePage,
         },
         elements: elements.map(e => this.elementToArchive(e)),
         documents,
@@ -257,6 +274,7 @@ export class ProjectExportService {
         'ProjectExport',
         `Exported project ${projectKey} to ${filename}`
       );
+      return { mediaIncomplete };
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Export failed';
       this.error.set(message);
@@ -314,20 +332,32 @@ export class ProjectExportService {
   }
 
   /**
-   * Ensure all media is downloaded from server.
-   * Downloads cover image if not already cached locally.
+   * Ensure all media is downloaded from server, since the archive is packed
+   * from the local copies. A file that cannot be fetched does not stop the
+   * export: resolves to whether all of it arrived.
    */
   private async ensureMediaDownloaded(
-    username: string,
-    slug: string,
+    project: Project,
     projectKey: string
-  ): Promise<void> {
+  ): Promise<boolean> {
+    let complete = true;
     this.updateProgress(ExportPhase.DownloadingMedia, 10, 'Checking media...');
 
+    try {
+      await this.mediaSync.checkSyncStatus(projectKey);
+      await this.mediaSync.downloadAllFromServer(projectKey);
+    } catch (err) {
+      complete = false;
+      this.logger.warn(
+        'ProjectExport',
+        'Some media could not be downloaded from the server',
+        err
+      );
+    }
+
     // Determine cover media ID from the project's coverImage field
-    const project = this.projectState.project();
-    const coverFilename = project?.coverImage;
-    if (!coverFilename) return;
+    const coverFilename = project.coverImage;
+    if (!coverFilename) return complete;
     const coverMediaId = coverFilename.replace(/\.[^.]+$/, '');
 
     const hasCover = await this.localStorage.hasMedia(projectKey, coverMediaId);
@@ -341,7 +371,7 @@ export class ProjectExportService {
       try {
         // Download cover from server
         const coverBlob = await firstValueFrom(
-          this.imagesService.getProjectCover(username, slug)
+          this.imagesService.getProjectCover(project.username, project.slug)
         );
         if (coverBlob) {
           await this.localStorage.saveMedia(
@@ -360,9 +390,7 @@ export class ProjectExportService {
         this.logger.debug('ProjectExport', 'No cover image on server');
       }
     }
-
-    // For inline images, we assume they're already in IndexedDB if they exist
-    // (they're uploaded when pasted and should be synced)
+    return complete;
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -380,7 +408,25 @@ export class ProjectExportService {
       await this.localElements.loadElements(username, slug);
       return this.localElements.elements();
     }
-    return this.projectState.elements();
+    return this.projectState.elements().map(e => this.withLiveCanvas(e));
+  }
+
+  /**
+   * A canvas's drawing is copied to its element's metadata, which archives
+   * read, a few seconds after an edit. Take the drawing itself.
+   */
+  private withLiveCanvas(element: Element): Element {
+    if (element.type !== ElementType.Canvas) return element;
+    const contents = this.projectState.getCanvasContents(element.id);
+    // Imported and never opened: only the metadata holds the drawing.
+    if (!contents?.layers.length && !contents?.objects.length) return element;
+    return {
+      ...element,
+      metadata: {
+        ...element.metadata,
+        [CANVAS_CONFIG_META_KEY]: JSON.stringify(contents),
+      },
+    };
   }
 
   /**
@@ -799,8 +845,7 @@ export class ProjectExportService {
 
       const blob = await this.localStorage.getMedia(projectKey, info.mediaId);
       if (blob) {
-        const ext = this.getExtensionFromMimeType(info.mimeType);
-        const archivePath = `media/${info.mediaId}${ext}`;
+        const archivePath = `media/${info.mediaId}.${mediaExtension(info.mimeType)}`;
 
         mediaManifest.push({
           mediaId: info.mediaId,
@@ -953,20 +998,5 @@ export class ProjectExportService {
       currentItem,
       totalItems,
     });
-  }
-
-  /**
-   * Get file extension from MIME type.
-   */
-  private getExtensionFromMimeType(mimeType: string): string {
-    const mimeToExt: Record<string, string> = {
-      'image/jpeg': '.jpg',
-      'image/png': '.png',
-      'image/gif': '.gif',
-      'image/webp': '.webp',
-      'image/svg+xml': '.svg',
-      'application/pdf': '.pdf',
-    };
-    return mimeToExt[mimeType] || '';
   }
 }

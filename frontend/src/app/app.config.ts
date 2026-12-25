@@ -12,6 +12,7 @@ import {
   isDevMode,
   LOCALE_ID,
   provideZonelessChangeDetection,
+  type Type,
 } from '@angular/core';
 import {
   provideRouter,
@@ -19,7 +20,7 @@ import {
   TitleStrategy,
 } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
-import { provideTransloco } from '@jsverse/transloco';
+import { provideTransloco, type TranslocoLoader } from '@jsverse/transloco';
 import { isHomeAssistantIngress } from '@utils/app-base';
 import { CustomRouteReuseStrategy } from '@utils/custom-route-reuse-strategy';
 
@@ -32,6 +33,30 @@ import { TranslocoHttpLoader } from './transloco-loader';
 
 registerLocaleData(localeEn);
 
+/** Translations, for the app and for the notice that can replace it. */
+export function provideAppTransloco(
+  loader: Type<TranslocoLoader> = TranslocoHttpLoader
+) {
+  return provideTransloco({
+    config: {
+      availableLangs: [{ id: 'en', label: 'English' }],
+      defaultLang: 'en',
+      fallbackLang: 'en',
+      reRenderOnLangChange: true,
+      prodMode: !isDevMode(),
+      missingHandler: {
+        logMissingKey: isDevMode(),
+        useFallbackTranslation: true,
+        allowEmpty: false,
+      },
+      scopes: {
+        autoPrefixKeys: false,
+      },
+    },
+    loader,
+  });
+}
+
 export const appConfig: ApplicationConfig = {
   providers: [
     provideZonelessChangeDetection(),
@@ -41,24 +66,7 @@ export const appConfig: ApplicationConfig = {
       withNoXsrfProtection(),
       withInterceptorsFromDi()
     ),
-    provideTransloco({
-      config: {
-        availableLangs: [{ id: 'en', label: 'English' }],
-        defaultLang: 'en',
-        fallbackLang: 'en',
-        reRenderOnLangChange: true,
-        prodMode: !isDevMode(),
-        missingHandler: {
-          logMissingKey: isDevMode(),
-          useFallbackTranslation: true,
-          allowEmpty: false,
-        },
-        scopes: {
-          autoPrefixKeys: false,
-        },
-      },
-      loader: TranslocoHttpLoader,
-    }),
+    provideAppTransloco(),
     { provide: LOCALE_ID, useValue: 'en' },
     {
       provide: HTTP_INTERCEPTORS,

@@ -167,7 +167,7 @@ exactly how the fields will look as you build them.
 The editor is organised into sections down the left-hand navigation (or as
 stacked panels on narrow screens):
 
-- **Schema Details** (the top section) — the template's **name**, **icon**, and
+- **Template Details** (the top section) — the template's **name**, **icon**, and
   **description**
 - **Tabs** — one section per tab, where you manage that tab's fields
 - **Identity, Relationships, Media, Styling** — the fixed sections every element
@@ -188,7 +188,7 @@ In each tab you can:
 **Column Span** controls how wide a field is across the tab's 12-column grid —
 pick it in the field settings dialog, and the preview reflects it.
 
-Under **Schema Details** you set the template's name, icon, and description, and
+Under **Template Details** you set the template's name, icon, and description, and
 optionally a **Name generator** (see [Random Generators](./generators)). Under
 **Styling** you can set the default backgrounds that new elements of this type get.
 
@@ -313,7 +313,8 @@ their own copy and show an update badge on their schema chip until you choose
 Removing a field doesn't delete the values already stored in an element; the
 field simply stops being shown once the element is updated. **Relationship**
 fields are the exception: removing one from a template, or removing a tab that
-contains one, also deletes every link made with that field, in every element.
+contains one, also deletes every link made with that field, in every element. If there are any,
+Inkweld tells you how many will go and asks you to confirm first.
 :::
 
 ### Cloning Templates
@@ -334,7 +335,8 @@ To create a variation of an existing template:
 Deleting a template **does not** delete elements that use it. Each element keeps
 its own copy of the schema and carries on working, labelled **Custom schema
 (template removed)**, but can no longer be updated from or reverted to the
-template. Links made with the template's **Relationship** fields are deleted.
+template. Links made with the template's **Relationship** fields are deleted. The
+confirmation shows how many elements use the template and how many links will go.
 
 Elements created before per-element schemas were introduced only get their copy
 the first time they are opened. Open any such element before deleting its

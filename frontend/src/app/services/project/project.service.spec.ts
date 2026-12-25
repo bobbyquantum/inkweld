@@ -10,10 +10,22 @@ import { TestBed } from '@angular/core/testing';
 import { ImagesService } from '@inkweld/api/images.service';
 import { ProjectsService } from '@inkweld/api/projects.service';
 import { type Project } from '@inkweld/model/project';
-import { type Observable } from 'rxjs';
+import {
+  type ProjectAccess,
+  ProjectAccessRole,
+} from '@inkweld/model/project-access';
+import {
+  defer,
+  firstValueFrom,
+  type Observable,
+  of,
+  Subject,
+  throwError,
+} from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
 
+import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { apiErr, apiOk } from '../../../testing/utils';
 import { SetupService } from '../core/setup.service';
@@ -21,7 +33,11 @@ import { LocalProjectService } from '../local/local-project.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { ProjectSyncService } from '../local/project-sync.service';
 import { StorageService } from '../local/storage.service';
-import { ProjectService, ProjectServiceError } from './project.service';
+import {
+  type ProjectAccessUpdate,
+  ProjectService,
+  ProjectServiceError,
+} from './project.service';
 
 const date = new Date().toISOString();
 const BASE: Project[] = [
@@ -151,6 +167,13 @@ describe('ProjectService', () => {
     }) as never);
   }
 
+  /** The access in each write of a project's own cache entry, oldest first. */
+  function cachedAccess(cacheKey: string): (ProjectAccess | undefined)[] {
+    return store.put.mock.calls
+      .filter(call => call[1] === 'projects' && call[3] === cacheKey)
+      .map(call => (call[2] as Project).access);
+  }
+
   /** The project list as it was last written to the cache. */
   function cachedList(): Project[] | undefined {
     const writes = store.put.mock.calls.filter(
@@ -273,8 +296,7 @@ describe('ProjectService', () => {
       store.get.mockResolvedValue(BASE[0]);
       api.getProject.mockReturnValue(apiOk(updatedProject));
 
-      // We can't call refreshProjectInBackground directly as it's private
-      // But we can test its effect after a call to getProjectByUsernameAndSlug
+      // Opening a cached project refreshes it in the background
       await service.getProjectByUsernameAndSlug('alice', 'project-1');
 
       // Should update cache with the new data
@@ -322,6 +344,250 @@ describe('ProjectService', () => {
       expect(service.error()).toBeUndefined();
       expect(store.put).not.toHaveBeenCalled();
       warn.mockRestore();
+    });
+
+    describe('access', () => {
+      const editor: ProjectAccess = {
+        isOwner: false,
+        canRead: true,
+        canWrite: true,
+        canAdmin: false,
+        role: ProjectAccessRole.Editor,
+      };
+      const viewer: ProjectAccess = {
+        ...editor,
+        canWrite: false,
+        role: ProjectAccessRole.Viewer,
+      };
+      const none: ProjectAccess = {
+        isOwner: false,
+        canRead: false,
+        canWrite: false,
+        canAdmin: false,
+        role: null,
+      };
+      /** What Inkweld itself answers (error-handler.ts of the backend). */
+      const refusal = (status: number) =>
+        new HttpErrorResponse({
+          status,
+          error: { error: 'Refused', message: 'Project not found' },
+        });
+      let updates: ProjectAccessUpdate[];
+
+      beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        skipTimerWaits();
+        updates = [];
+        service.accessUpdates$.subscribe(update => updates.push(update));
+      });
+
+      it('reports a role that changed since the project was cached', async () => {
+        store.get.mockResolvedValue({ ...BASE[0], access: viewer });
+        api.getProject.mockReturnValue(apiOk({ ...BASE[0], access: editor }));
+
+        const opened = await service.getProjectByUsernameAndSlug(
+          'alice',
+          'project-1'
+        );
+
+        expect(opened.access).toEqual(viewer);
+        await vi.waitFor(() =>
+          expect(updates).toEqual([
+            { username: 'alice', slug: 'project-1', access: editor },
+          ])
+        );
+      });
+
+      it.each([403, 404])(
+        'makes the local copy read-only after a %i',
+        async status => {
+          const shared = { ...BASE[0], access: editor };
+          store.get.mockImplementation((_db, storeName) =>
+            Promise.resolve(
+              (storeName === 'projects' ? shared : [shared]) as any
+            )
+          );
+          api.getProject.mockReturnValue(apiErr(refusal(status)));
+
+          await service.refreshProject('alice', 'project-1');
+
+          expect(updates).toEqual([
+            { username: 'alice', slug: 'project-1', access: none },
+          ]);
+          // The list too: writing it later would bring the old access back
+          expect(service.projects()).toEqual([{ ...BASE[0], access: none }]);
+          expect(store.put).toHaveBeenCalledWith(
+            DB,
+            'projects',
+            { ...BASE[0], access: none },
+            'alice/project-1'
+          );
+        }
+      );
+
+      it.each([0, 401, 503])(
+        'keeps the known access after a %i',
+        async status => {
+          store.get.mockResolvedValue({ ...BASE[0], access: editor });
+          api.getProject.mockReturnValue(
+            apiErr(new HttpErrorResponse({ status }))
+          );
+
+          await service.refreshProject('alice', 'project-1');
+
+          expect(updates).toEqual([]);
+          expect(store.put).not.toHaveBeenCalled();
+        }
+      );
+
+      it.each([
+        ['text', '404 page not found\n'],
+        ['JSON', { status: 'error', message: 'Application not found' }],
+      ])(
+        'keeps the known access when a proxy answers 404 for a stopped server (%s)',
+        async (_kind, error) => {
+          store.get.mockResolvedValue({ ...BASE[0], access: editor });
+          api.getProject.mockReturnValue(
+            apiErr(new HttpErrorResponse({ status: 404, error }))
+          );
+
+          await service.refreshProject('alice', 'project-1');
+
+          expect(updates).toEqual([]);
+          expect(store.put).not.toHaveBeenCalled();
+        }
+      );
+
+      it('gets the new role after a short outage', async () => {
+        store.get.mockResolvedValue({ ...BASE[0], access: editor });
+        const outage = new HttpErrorResponse({ status: 503 });
+        let tries = 0;
+        api.getProject.mockReturnValue(
+          defer(() =>
+            ++tries < 4
+              ? throwError(() => outage)
+              : of({ ...BASE[0], access: viewer })
+          ) as unknown as Observable<HttpResponse<Project>>
+        );
+
+        await service.refreshProject('alice', 'project-1');
+
+        expect(updates.map(update => update.access)).toEqual([viewer]);
+      });
+
+      it.each([401, 403, 404])('asks only once after a %i', async status => {
+        store.get.mockResolvedValue(undefined);
+        let tries = 0;
+        api.getProject.mockReturnValue(
+          defer(() => {
+            tries++;
+            return throwError(() => refusal(status));
+          })
+        );
+
+        await service.refreshProject('alice', 'project-1');
+
+        expect(tries).toBe(1);
+      });
+
+      it("leaves a copy without access info alone, as it may be the owner's", async () => {
+        store.get.mockImplementation((_db, storeName) =>
+          Promise.resolve(
+            (storeName === 'projects' ? BASE[0] : [BASE[0]]) as any
+          )
+        );
+        api.getProject.mockReturnValue(apiErr(refusal(404)));
+
+        await service.refreshProject('alice', 'project-1');
+
+        expect(store.put).not.toHaveBeenCalled();
+      });
+
+      it('ignores a slow answer that a newer refresh has overtaken', async () => {
+        store.get.mockResolvedValue(undefined);
+        const slow = new Subject<Project>();
+        api.getProject
+          .mockReturnValueOnce(
+            slow as unknown as Observable<HttpResponse<Project>>
+          )
+          .mockReturnValueOnce(apiOk({ ...BASE[0], access: editor }));
+
+        const older = service.refreshProject('alice', 'project-1');
+        await service.refreshProject('alice', 'project-1');
+        slow.next({ ...BASE[0], access: viewer });
+        await older;
+
+        expect(updates.map(update => update.access)).toEqual([editor]);
+      });
+
+      it('keeps a newer role when an older refusal is still being recorded', async () => {
+        cacheHolds([{ ...BASE[0], access: viewer }]);
+        api.getProject
+          .mockReturnValueOnce(apiErr(refusal(403)))
+          .mockReturnValueOnce(apiOk({ ...BASE[0], access: editor }));
+
+        await Promise.all([
+          service.refreshProject('alice', 'project-1'),
+          service.refreshProject('alice', 'project-1'),
+        ]);
+
+        expect(updates.map(update => update.access)).toEqual([editor]);
+        expect(cachedAccess('alice/project-1')).toEqual([editor]);
+        expect(service.projects()).toEqual([{ ...BASE[0], access: editor }]);
+      });
+
+      it('ends read-only when a refusal comes while an older role is being saved', async () => {
+        cacheHolds([{ ...BASE[0], access: editor }]);
+        const saving = new Subject<void>();
+        store.put.mockImplementationOnce(() => firstValueFrom(saving));
+        api.getProject
+          .mockReturnValueOnce(apiOk({ ...BASE[0], access: editor }))
+          .mockReturnValueOnce(apiErr(refusal(403)));
+
+        const first = service.refreshProject('alice', 'project-1');
+        await vi.waitFor(() => expect(store.put).toHaveBeenCalledTimes(1));
+        const second = service.refreshProject('alice', 'project-1');
+        saving.next();
+        await Promise.all([first, second]);
+
+        expect(updates.map(update => update.access)).toEqual([editor, none]);
+        expect(cachedAccess('alice/project-1').at(-1)).toEqual(none);
+        expect(service.projects()).toEqual([{ ...BASE[0], access: none }]);
+      });
+
+      it.each([
+        ['a new role', () => apiOk({ ...BASE[0], access: viewer })],
+        ['a refusal', () => apiErr<Project>(refusal(403))],
+      ])(
+        "leaves other projects' own cache entries alone when saving %s",
+        async (_kind, answer) => {
+          // The saved list may hold an older role than the project's own entry
+          cacheHolds([
+            { ...BASE[0], access: editor },
+            { ...BASE[1], access: editor },
+          ]);
+          api.getProject.mockReturnValue(answer());
+
+          await service.refreshProject('alice', 'project-1');
+
+          expect(cachedAccess('alice/project-1')).toHaveLength(1);
+          expect(cachedAccess('alice/project-2')).toEqual([]);
+          expect(cachedList()).toHaveLength(2);
+        }
+      );
+
+      it("keeps an owner's access when the server has lost the project", async () => {
+        store.get.mockResolvedValue({
+          ...BASE[0],
+          access: { ...editor, isOwner: true, canAdmin: true, role: null },
+        });
+        api.getProject.mockReturnValue(apiErr(refusal(404)));
+
+        await service.refreshProject('alice', 'project-1');
+
+        expect(updates).toEqual([]);
+        expect(store.put).not.toHaveBeenCalled();
+      });
     });
   });
 

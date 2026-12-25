@@ -1,9 +1,22 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
-import { ImagesService, type Project, ProjectsService } from '@inkweld/index';
+import {
+  ImagesService,
+  type Project,
+  type ProjectAccess,
+  ProjectsService,
+} from '@inkweld/index';
 import { encodePathSegment } from '@utils/url-path';
-import { catchError, firstValueFrom, retry, throwError } from 'rxjs';
+import {
+  catchError,
+  firstValueFrom,
+  type Observable,
+  retry,
+  Subject,
+  throwError,
+  timer,
+} from 'rxjs';
 
 import { PublicProjectContextService } from '../core/public-project-context.service';
 import { SetupService } from '../core/setup.service';
@@ -99,10 +112,59 @@ function isRecoverableWithCache(error: unknown): boolean {
   return false;
 }
 
+/** What the server says the current user may do in a project. */
+export interface ProjectAccessUpdate {
+  username: string;
+  slug: string;
+  access: ProjectAccess;
+}
+
+/** Access of someone the server no longer lets into a project. */
+const NO_ACCESS: Readonly<ProjectAccess> = {
+  isOwner: false,
+  canRead: false,
+  canWrite: false,
+  canAdmin: false,
+  role: null,
+};
+
+/**
+ * Whether the server itself refused a request: its errors are JSON with an
+ * `error` text. A proxy may answer 404 as well, with a page of its own, while
+ * the server behind it is stopped; that is an outage like any other.
+ */
+function isRefusal(error: unknown): boolean {
+  if (!(error instanceof HttpErrorResponse)) return false;
+  const body = error.error as { error?: unknown } | null | undefined;
+  return (
+    (error.status === 403 || error.status === 404) &&
+    typeof body?.error === 'string'
+  );
+}
+
+/**
+ * Wait longer before each new try, so a refresh outlasts a short outage: 1 s,
+ * 2 s, up to 16 s. An answer that trying again can't change ends it.
+ */
+function refreshRetryDelay(
+  error: unknown,
+  retryCount: number
+): Observable<number> {
+  const mayRecover =
+    error instanceof HttpErrorResponse &&
+    error.status !== 401 &&
+    !isRefusal(error);
+  return mayRecover
+    ? timer(1000 * 2 ** (retryCount - 1))
+    : throwError(() => error);
+}
+
 const PROJECT_CACHE_DB_BASE_NAME = 'projectCache';
 
 const PROJECTS_LIST_CACHE_KEY = 'allProjects';
 const MAX_RETRIES = 3;
+/** Tries after the first one of a background refresh. */
+const REFRESH_RETRIES = 5;
 
 @Injectable({
   providedIn: 'root',
@@ -135,6 +197,18 @@ export class ProjectService {
   readonly error = signal<ProjectServiceError | undefined>(undefined);
   readonly hasProjects = computed(() => this.projects().length > 0);
   readonly initialized = signal(false);
+
+  private readonly accessUpdatesSubject = new Subject<ProjectAccessUpdate>();
+
+  /**
+   * Access levels found by {@link refreshProject}. A project opens from the
+   * cache, so its access can be out of date until this reports the server's.
+   */
+  readonly accessUpdates$ = this.accessUpdatesSubject.asObservable();
+
+  /** Numbers the refreshes, so a slow one can't undo a newer answer. */
+  private refreshCount = 0;
+  private readonly lastAnswered = new Map<string, number>();
 
   /** Whether `projects()` holds a real list yet. See {@link projectList}. */
   private listLoaded = false;
@@ -252,10 +326,7 @@ export class ProjectService {
         if (cachedProject) {
           // Return cached project immediately for fast UI response
           // But continue fetching fresh data in the background
-          setTimeout(
-            () => void this.refreshProjectInBackground(username, slug),
-            0
-          );
+          setTimeout(() => void this.refreshProject(username, slug), 0);
           this.isLoading.set(false);
           return cachedProject;
         }
@@ -293,18 +364,17 @@ export class ProjectService {
 
   /**
    * Refreshes a project in the background without blocking UI
-   * This helps keep cached data fresh without disrupting the user experience
+   * This helps keep cached data fresh without disrupting the user experience.
+   * The user's current access goes out on {@link accessUpdates$}. Never rejects.
    */
-  private async refreshProjectInBackground(
-    username: string,
-    slug: string
-  ): Promise<void> {
+  async refreshProject(username: string, slug: string): Promise<void> {
     const cacheKey = `${username}/${slug}`;
+    const refresh = ++this.refreshCount;
 
     try {
       const project = await firstValueFrom(
         this.projectApi.getProject(username, slug).pipe(
-          retry(MAX_RETRIES),
+          retry({ count: REFRESH_RETRIES, delay: refreshRetryDelay }),
           catchError((error: unknown) => {
             console.warn(
               `Background refresh failed for project ${cacheKey}:`,
@@ -316,25 +386,88 @@ export class ProjectService {
         )
       );
 
-      if (project) {
-        // Update the cache with fresh data
-        await this.setCachedProject(cacheKey, project);
-
-        // Also update the project in the projects list if it exists
-        const currentProjects = this.projects();
-        const projectIndex = currentProjects.findIndex(
-          p => p.slug === slug && p.username === username
-        );
-
-        if (projectIndex >= 0) {
-          const updatedProjects = [...currentProjects];
-          updatedProjects[projectIndex] = project;
-          await this.setProjects(updatedProjects); // Update list and cache
+      if (project && this.isLatestAnswer(cacheKey, refresh)) {
+        if (project.access) {
+          this.accessUpdatesSubject.next({
+            username,
+            slug,
+            access: project.access,
+          });
         }
+
+        // Queued, so an access lost later can't be written before this
+        await this.queueListMutation(() =>
+          this.storeRefreshedProject(cacheKey, project)
+        );
       }
     } catch (error: unknown) {
       // Just log errors for background operations
       console.warn(`Background refresh failed for project ${cacheKey}:`, error);
+      if (isRefusal(error) && this.isLatestAnswer(cacheKey, refresh)) {
+        await this.queueListMutation(() =>
+          this.recordAccessLost(username, slug, refresh)
+        );
+      }
+    }
+  }
+
+  /** False when a refresh that started later has already been answered. */
+  private isLatestAnswer(cacheKey: string, refresh: number): boolean {
+    if (refresh < (this.lastAnswered.get(cacheKey) ?? 0)) return false;
+    this.lastAnswered.set(cacheKey, refresh);
+    return true;
+  }
+
+  /**
+   * Save what a refresh found: the project's own cache entry, and its place in
+   * the list if it has one. Other projects' entries are left alone, as the
+   * list may hold older copies of them. Call it from the mutation queue.
+   */
+  private async storeRefreshedProject(
+    cacheKey: string,
+    project: Project
+  ): Promise<void> {
+    await this.setCachedProject(cacheKey, project);
+
+    const isThisProject = (candidate: Project): boolean =>
+      `${candidate.username}/${candidate.slug}` === cacheKey;
+    const projects = await this.projectList();
+    if (projects.some(isThisProject)) {
+      await this.setProjects(
+        projects.map(candidate =>
+          isThisProject(candidate) ? project : candidate
+        ),
+        []
+      );
+    }
+  }
+
+  /**
+   * The server refused the project: the user was removed from it, or it is
+   * gone. The local copy stays, but read-only, as edits could never sync.
+   * An owner keeps full access to their own copy. Call it from the mutation
+   * queue.
+   */
+  private async recordAccessLost(
+    username: string,
+    slug: string,
+    refresh: number
+  ): Promise<void> {
+    const cacheKey = `${username}/${slug}`;
+    const cached = await this.getCachedProject(cacheKey);
+    if (cached?.access?.isOwner) return;
+    // A newer refresh was answered while this one waited for its turn
+    if (this.lastAnswered.get(cacheKey) !== refresh) return;
+
+    this.accessUpdatesSubject.next({ username, slug, access: NO_ACCESS });
+
+    // A copy without access info is read-only for everyone but its owner, who
+    // may not have created it on the server yet: leave it as it is.
+    if (cached?.access) {
+      await this.storeRefreshedProject(cacheKey, {
+        ...cached,
+        access: NO_ACCESS,
+      });
     }
   }
 
@@ -970,7 +1103,14 @@ export class ProjectService {
     this.listLoaded = false;
   }
 
-  private async setProjects(projects: Project[]): Promise<void> {
+  /**
+   * Replace the project list, in the cache and on the page. Also writes the
+   * own cache entry of each project in `changed`: all of them, unless told.
+   */
+  private async setProjects(
+    projects: Project[],
+    changed: Project[] = projects
+  ): Promise<void> {
     if (this.storage.isAvailable()) {
       try {
         const db = await this.db;
@@ -983,7 +1123,7 @@ export class ProjectService {
 
         // Also cache individual projects for faster access
         // Sequential: one IndexedDB transaction at a time on the same database.
-        await forEachSequential(projects, async project => {
+        await forEachSequential(changed, async project => {
           if (project.username && project.slug) {
             await this.setCachedProject(
               `${project.username}/${project.slug}`,
@@ -1037,11 +1177,16 @@ export class ProjectService {
   private mutateProjectList(
     change: (projects: Project[]) => Project[]
   ): Promise<Project[]> {
-    const mutation = this.listMutations.then(async () => {
+    return this.queueListMutation(async () => {
       const updated = change(await this.projectList());
       await this.setProjects(updated);
       return updated;
     });
+  }
+
+  /** Run a mutation once the ones queued before it are done. */
+  private queueListMutation<T>(mutate: () => Promise<T>): Promise<T> {
+    const mutation = this.listMutations.then(mutate);
     // A failed mutation must not wedge the ones behind it.
     this.listMutations = mutation.catch(() => undefined);
     return mutation;

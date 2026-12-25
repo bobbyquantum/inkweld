@@ -16,14 +16,14 @@
       {{ 'media.filterPanel.category' | transloco }}
     </h4>
     <div class="category-chips">
-      @for (cat of categories; track cat.value) {
+      @for (cat of categories; track cat) {
         <button
           mat-stroked-button
           class="category-chip"
-          [class.active]="filters().category === cat.value"
-          (click)="setCategory(cat.value)"
+          [class.active]="filters().category === cat"
+          (click)="setCategory(cat)"
           data-testid="filter-category">
-          {{ cat.label }}
+          {{ 'media.filterPanel.categories.' + cat | transloco }}
         </button>
       }
     </div>

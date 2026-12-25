@@ -20,7 +20,8 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ElementType } from '@inkweld/index';
-import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { TranslocoModule } from '@jsverse/transloco';
+import { elementIcon } from '@utils/element-icon';
 
 import { FindInDocumentService } from '../../services/core/find-in-document.service';
 import {
@@ -67,7 +68,6 @@ const PAGE_SIZE = 50;
   styleUrls: ['./project-search-dialog.component.scss'],
 })
 export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
-  private readonly transloco = inject(TranslocoService);
   private readonly dialogRef = inject(
     MatDialogRef<ProjectSearchDialogComponent>
   );
@@ -153,23 +153,21 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
   /** Searchable element types (excludes Folder) */
   readonly elementTypeOptions: {
     type: ElementType;
-    label: string;
+    labelKey: string;
     icon: string;
   }[] = [
-    { type: ElementType.Item, label: 'Documents', icon: 'description' },
+    { type: ElementType.Item, labelKey: 'documents', icon: 'description' },
     {
       type: ElementType.Worldbuilding,
-      label: 'Worldbuilding',
+      labelKey: 'worldbuilding',
       icon: 'category',
     },
-    { type: ElementType.RelationshipChart, label: 'Charts', icon: 'hub' },
-    { type: ElementType.Canvas, label: 'Canvas', icon: 'dashboard' },
-    { type: ElementType.Timeline, label: 'Timelines', icon: 'timeline' },
+    { type: ElementType.RelationshipChart, labelKey: 'charts', icon: 'hub' },
+    { type: ElementType.Canvas, labelKey: 'canvas', icon: 'dashboard' },
+    { type: ElementType.Timeline, labelKey: 'timelines', icon: 'timeline' },
     {
       type: ElementType.VisualNovel,
-      label: this.transloco.translate(
-        'dialogs.projectSearch.types.visualNovels'
-      ),
+      labelKey: 'visualNovels',
       icon: 'theater_comedy',
     },
   ];
@@ -451,32 +449,11 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
 
   /** Get the Material icon name for an element type */
   getIcon(result: ProjectSearchResult): string {
-    const type = result.element.type;
-    switch (type) {
-      case ElementType.Folder:
-        return 'folder';
-      case ElementType.Item:
-        return 'description';
-      case ElementType.Worldbuilding: {
-        // Show the schema icon if available
-        const schemaId = result.element.schemaId;
-        if (schemaId) {
-          const schema = this.worldbuildingService.getSchemaById(schemaId);
-          if (schema?.icon) return schema.icon;
-        }
-        return 'category';
-      }
-      case ElementType.RelationshipChart:
-        return 'hub';
-      case ElementType.Canvas:
-        return 'dashboard';
-      case ElementType.Timeline:
-        return 'timeline';
-      case ElementType.VisualNovel:
-        return 'theater_comedy';
-      default:
-        return 'description';
-    }
+    const { element } = result;
+    const schema = element.schemaId
+      ? this.worldbuildingService.getSchemaById(element.schemaId)
+      : null;
+    return elementIcon(element, schema?.icon);
   }
 
   /** Build safe HTML for a snippet, highlighting the match in bold */

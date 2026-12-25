@@ -2,10 +2,16 @@ import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
+import { extendedSchema } from '@components/element-ref/extended-schema';
 import { SettingsService } from '@services/core/settings.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { type Node as PMNode } from 'prosemirror-model';
-import { AllSelection, EditorState, type Transaction } from 'prosemirror-state';
+import {
+  AllSelection,
+  EditorState,
+  Selection,
+  type Transaction,
+} from 'prosemirror-state';
 import { of, Subject } from 'rxjs';
 import {
   afterEach,
@@ -18,13 +24,37 @@ import {
 } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
-import { extendedSchema } from '../element-ref/extended-schema';
 import { EditorToolbarComponent } from './editor-toolbar.component';
 
 // @bobbyquantum/ngx-editor, prosemirror-commands, prosemirror-history,
 // and prosemirror-schema-list are all mocked globally in setup-vitest.ts
 
 describe('EditorToolbarComponent', () => {
+  /** Swap the mock view for one holding a real document of paragraphs. */
+  function useRealDocument(...paragraphs: string[]) {
+    const view = {
+      state: EditorState.create({
+        doc: extendedSchema.node(
+          'doc',
+          null,
+          paragraphs.map(text =>
+            extendedSchema.node(
+              'paragraph',
+              null,
+              text ? extendedSchema.text(text) : undefined
+            )
+          )
+        ),
+      }),
+      dispatch: (tr: Transaction) => {
+        view.state = view.state.apply(tr);
+      },
+      focus: vi.fn(),
+    };
+    component.editor = { view } as unknown as typeof component.editor;
+    return view;
+  }
+
   let component: EditorToolbarComponent;
   let fixture: ComponentFixture<EditorToolbarComponent>;
   let mockEditorView: {
@@ -54,7 +84,11 @@ describe('EditorToolbarComponent', () => {
         setStoredMarks: Mock;
         scrollIntoView: Mock;
         insert: Mock;
-        doc: { lastChild: unknown; content: { size: number } };
+        doc: {
+          lastChild: unknown;
+          content: { size: number };
+          descendants: Mock;
+        };
         docChanged: boolean;
       };
       doc: { nodesBetween: Mock; slice: Mock };
@@ -145,7 +179,11 @@ describe('EditorToolbarComponent', () => {
           insert: vi.fn().mockReturnThis(),
           // The doc left behind after replaceSelectionWith(table); the
           // trailing-paragraph guard inspects its last child.
-          doc: { lastChild: null, content: { size: 10 } },
+          doc: {
+            lastChild: null,
+            content: { size: 10 },
+            descendants: vi.fn(),
+          },
           docChanged: false,
         },
         doc: {
@@ -271,85 +309,54 @@ describe('EditorToolbarComponent', () => {
   });
 
   describe('Insert Operations', () => {
-    it('should insert horizontal rule', () => {
-      vi.useFakeTimers();
+    it('should insert a horizontal rule and carry on below it', () => {
+      const view = useRealDocument('above');
+      view.state = view.state.apply(
+        view.state.tr.setSelection(Selection.atEnd(view.state.doc))
+      );
       component.insertHorizontalRule();
-      vi.runAllTimers();
-      expect(mockEditorView.state.tr.replaceSelectionWith).toHaveBeenCalled();
-      expect(mockEditorView.dispatch).toHaveBeenCalled();
-      expect(mockEditorView.focus).toHaveBeenCalled();
+      expect(view.state.doc.toString()).toBe(
+        'doc(paragraph("above"), horizontal_rule, paragraph)'
+      );
+      expect(view.state.selection.$from.index(0)).toBe(2);
     });
 
     it('should clear formatting', () => {
-      vi.useFakeTimers();
+      const view = useRealDocument('bold');
+      const strong = view.state.schema.marks['strong'].create();
+      const tr = view.state.tr.addMark(1, 5, strong);
+      view.state = view.state.apply(tr.setSelection(new AllSelection(tr.doc)));
       component.clearFormatting();
-      vi.runAllTimers();
-      expect(mockEditorView.dispatch).toHaveBeenCalled();
-      expect(mockEditorView.focus).toHaveBeenCalled();
+      expect(view.state.doc.toString()).toBe('doc(paragraph("bold"))');
     });
   });
 
   describe('Tables', () => {
-    it('should insert a table and scroll it into view', () => {
-      vi.useFakeTimers();
-      component.insertTable();
-      vi.runAllTimers();
-      expect(mockEditorView.state.tr.replaceSelectionWith).toHaveBeenCalled();
-      expect(mockEditorView.state.tr.scrollIntoView).toHaveBeenCalled();
-      expect(mockEditorView.dispatch).toHaveBeenCalled();
-      expect(mockEditorView.focus).toHaveBeenCalled();
-    });
+    it('should insert a table with a header row and put the cursor in it', () => {
+      const view = useRealDocument('');
+      component.insertTable(3, 2);
 
-    it('should build the requested number of rows and columns', () => {
-      const rowType = mockEditorView.state.schema.nodes['table_row'] as {
-        create: Mock;
-      };
-      component.insertTable(4, 2);
-      expect(rowType.create).toHaveBeenCalledTimes(4);
-      // Every row is built with exactly two cells.
-      for (const call of rowType.create.mock.calls) {
-        expect(call[1]).toHaveLength(2);
-      }
-    });
-
-    it('should build the first row from header cells and the rest from body cells', () => {
-      const headerType = mockEditorView.state.schema.nodes['table_header'] as {
-        create: Mock;
-      };
-      const cellType = mockEditorView.state.schema.nodes['table_cell'] as {
-        create: Mock;
-      };
-      component.insertTable(3, 3);
-      // One header row of 3, two body rows of 3.
-      expect(headerType.create).toHaveBeenCalledTimes(3);
-      expect(cellType.create).toHaveBeenCalledTimes(6);
+      const table = view.state.doc.firstChild!;
+      expect(table.childCount).toBe(3);
+      const cellTypes = (row: number) =>
+        table.child(row).children.map(cell => cell.type.name);
+      expect(cellTypes(0)).toEqual(['table_header', 'table_header']);
+      expect(cellTypes(2)).toEqual(['table_cell', 'table_cell']);
+      expect(view.state.selection.$from.node(3)).toBe(table.child(0).child(0));
     });
 
     it('should append a trailing paragraph when the table ends the document', () => {
-      const tableType = mockEditorView.state.schema.nodes['table'];
-      const paragraphType = mockEditorView.state.schema.nodes['paragraph'] as {
-        create: Mock;
-      };
-      // Simulate the table landing as the document's last node.
-      mockEditorView.state.tr.doc.lastChild = { type: tableType };
-
+      const view = useRealDocument('');
       component.insertTable();
-
-      expect(mockEditorView.state.tr.insert).toHaveBeenCalledWith(
-        10,
-        expect.anything()
-      );
-      expect(paragraphType.create).toHaveBeenCalled();
+      expect(view.state.doc.childCount).toBe(2);
+      expect(view.state.doc.lastChild!.type.name).toBe('paragraph');
     });
 
     it('should not append a paragraph when content already follows the table', () => {
-      mockEditorView.state.tr.doc.lastChild = {
-        type: mockEditorView.state.schema.nodes['paragraph'],
-      };
-
+      const view = useRealDocument('', 'after');
       component.insertTable();
-
-      expect(mockEditorView.state.tr.insert).not.toHaveBeenCalled();
+      expect(view.state.doc.childCount).toBe(2);
+      expect(view.state.doc.lastChild!.textContent).toBe('after');
     });
 
     it('should do nothing when the schema has no table nodes', () => {

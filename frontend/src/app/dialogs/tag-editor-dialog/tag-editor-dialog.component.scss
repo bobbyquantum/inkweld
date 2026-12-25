@@ -4,6 +4,7 @@ h2 {
   gap: 8px;
 
   mat-icon {
+    flex-shrink: 0;
     color: var(--sys-primary);
   }
 }

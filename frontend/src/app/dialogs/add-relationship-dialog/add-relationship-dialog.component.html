@@ -12,6 +12,7 @@
         [value]="selectedTypeId()"
         (selectionChange)="onTypeSelected($event.value)"
         data-testid="relationship-type-select">
+        <mat-select-trigger>{{ selectedType()?.name }}</mat-select-trigger>
         @for (type of availableTypes(); track type.id) {
           <mat-option [value]="type.id">
             <mat-icon class="type-icon">{{ getTypeIcon(type) }}</mat-icon>

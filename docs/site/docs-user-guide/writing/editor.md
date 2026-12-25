@@ -248,6 +248,8 @@ Press `Ctrl/Cmd + F` to open the find bar at the top of the editor.
 3. The match counter shows your position (e.g., "2 of 5")
 4. The current match is highlighted distinctly from other matches
 
+Element mentions are found by the name they show. Replacing skips them: rename the element or edit the mention instead.
+
 ### Navigating Matches
 
 | Action         | Shortcut / Button                     |

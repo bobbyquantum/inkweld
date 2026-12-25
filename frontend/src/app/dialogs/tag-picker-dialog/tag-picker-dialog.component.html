@@ -30,7 +30,11 @@
   </mat-form-field>
 
   <!-- Unified list -->
-  <div class="item-list" role="listbox" data-testid="tag-picker-list">
+  <div
+    class="item-list"
+    [attr.role]="filteredItems().length > 0 ? 'listbox' : null"
+    [attr.aria-label]="filteredItems().length > 0 ? title : null"
+    data-testid="tag-picker-list">
     @for (item of filteredItems(); track item.id) {
       <div
         class="picker-item"
@@ -45,6 +49,7 @@
         data-testid="tag-picker-item">
         <mat-checkbox
           [checked]="isSelected(item)"
+          [aria-label]="item.name"
           (click)="$event.stopPropagation()"
           (keydown)="$event.stopPropagation()"
           (change)="toggleSelection(item)">

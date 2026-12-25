@@ -14,7 +14,9 @@
       [disabled]="syncing()"
       (click)="triggerSync()">
       @if (syncing()) {
-        <mat-spinner diameter="18"></mat-spinner>
+        <mat-spinner
+          diameter="18"
+          [attr.aria-label]="'loading' | transloco"></mat-spinner>
         <span>{{ 'project.documentTab.syncing' | transloco }}</span>
       } @else {
         <ng-container>

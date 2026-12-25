@@ -280,7 +280,7 @@ files but does not change anything.
 **Default:** `<DATA_PATH>/inkweld.db` | File path
 
 Location of the SQLite database file. The Docker image sets it to
-`/data/sqlite.db`.
+`/data/sqlite.db`; leave it out there.
 
 ```bash
 DB_PATH=./data/inkweld.db
@@ -296,7 +296,11 @@ Base directory for all data storage, including:
 - Uploaded media, covers, avatars and published files
 - The SQLite database, unless `DB_PATH` is set
 
-The Docker image sets it to `/data/yjs`.
+The Docker image sets it to `/data/yjs`; leave it out there. Up to 1.0.0-beta.11
+the image uses any path given here, also one inside the container, which the
+next update deletes: see [Updating](./installation/docker#updating). Later
+versions use `/data/yjs` instead of a relative path outside a volume, and don't
+start with any other path outside a volume.
 
 ```bash
 DATA_PATH=/var/lib/inkweld/data

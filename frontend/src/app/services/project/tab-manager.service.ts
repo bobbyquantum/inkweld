@@ -730,4 +730,20 @@ export class TabManagerService {
       this.openTabs.set(updatedTabs);
     }
   }
+
+  /**
+   * Retitle a schema editor tab after its template was renamed.
+   *
+   * @returns Whether the tab's title changed
+   */
+  renameSchemaEditorTab(schemaId: string, name: string): boolean {
+    const id = `schema-${schemaId}`;
+    if (!this.openTabs().some(t => t.id === id && t.name !== name)) {
+      return false;
+    }
+    this.openTabs.update(tabs =>
+      tabs.map(tab => (tab.id === id ? { ...tab, name } : tab))
+    );
+    return true;
+  }
 }

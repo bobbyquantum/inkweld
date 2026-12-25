@@ -133,17 +133,16 @@ export class NewElementDialogComponent {
   private readonly documentTypes: ElementTypeOption[] = [
     {
       type: ElementType.Folder,
-      label: 'Folder',
+      label: this.typeText('folder'),
       icon: 'folder',
-      description: 'Organize your documents and worldbuilding elements',
+      description: this.typeText('folderDesc'),
       category: 'document',
     },
     {
       type: ElementType.Item,
-      label: 'Scene',
+      label: this.typeText('scene'),
       icon: DOCUMENT_ROLE_ICONS.scene,
-      description:
-        'Manuscript prose: a scene or chapter with synopsis, status, word target and story date',
+      description: this.typeText('sceneDesc'),
       category: 'document',
       preset: 'scene',
       // Keeps the historical id so existing e2e flows that create a
@@ -152,20 +151,18 @@ export class NewElementDialogComponent {
     },
     {
       type: ElementType.Item,
-      label: 'Note',
+      label: this.typeText('note'),
       icon: DOCUMENT_ROLE_ICONS.note,
-      description:
-        'Not published: research, brainstorming and planning in prose. Use a Scene for anything that belongs in the book',
+      description: this.typeText('noteDesc'),
       category: 'document',
       preset: 'note',
       testId: 'element-type-item-note',
     },
     {
       type: ElementType.Item,
-      label: 'Conversation',
+      label: this.typeText('conversation'),
       icon: CONVERSATION_ICON,
-      description:
-        'A scene written as a chat: speech bubbles for each speaker, with descriptions in between',
+      description: this.typeText('conversationDesc'),
       category: 'document',
       preset: 'conversation',
       testId: 'element-type-item-conversation',
@@ -181,48 +178,48 @@ export class NewElementDialogComponent {
     },
     {
       type: ElementType.RelationshipChart,
-      label: 'Relationship Chart',
+      label: this.typeText('relationshipChart'),
       icon: 'hub',
-      description:
-        'Visualize connections between your elements as an interactive graph',
+      description: this.typeText('relationshipChartDesc'),
       category: 'visualization',
     },
     {
       type: ElementType.Canvas,
-      label: 'Canvas',
+      label: this.typeText('canvas'),
       icon: 'dashboard',
-      description:
-        'Infinite canvas for maps, mood boards, storyboards, and visual layouts with layers',
+      description: this.typeText('canvasDesc'),
       category: 'visualization',
     },
     {
       type: ElementType.Canvas,
-      label: 'Map',
+      label: this.typeText('map'),
       icon: 'map',
-      description:
-        'Interactive map: background images with clickable pins linked to your worldbuilding elements',
+      description: this.typeText('mapDesc'),
       category: 'visualization',
       preset: 'map',
       testId: 'element-type-map',
     },
     {
       type: ElementType.Canvas,
-      label: 'Cover',
+      label: this.typeText('cover'),
       icon: 'book',
-      description:
-        'Design your project cover on a canvas — it stays in sync with the cover shown on the dashboard and in exports',
+      description: this.typeText('coverDesc'),
       category: 'visualization',
       preset: 'cover',
       testId: 'element-type-cover',
     },
     {
       type: ElementType.Timeline,
-      label: 'Timeline',
+      label: this.typeText('timeline'),
       icon: 'timeline',
-      description: 'Chronological visualization with tracks, events, and eras',
+      description: this.typeText('timelineDesc'),
       category: 'visualization',
     },
   ];
+
+  private typeText(key: string): string {
+    return this.transloco.translate(`dialogs.newElement.types.${key}`);
+  }
 
   /** Non-worldbuilding options, or none when restricted to worldbuilding. */
   private get baseTypes(): ElementTypeOption[] {

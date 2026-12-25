@@ -109,7 +109,7 @@ Images and other media are downloaded to each device separately from the text. T
 Documents and worldbuilding entries are cached in your browser so the project works offline. If a document will not sync or looks corrupted, **Reset Local Data** deletes this project's cached copy on this device and reloads it from the server. Other projects, other devices and other profiles on this device are not touched.
 
 :::warning
-Anything you changed on this device that has not reached the server yet is lost. Only reset when the server holds the copy you want. **The button is also shown for a Browser profile, where this device's copy is the only one: resetting there deletes the project's content for good.**
+Anything you changed on this device that has not reached the server yet is lost. Only reset when the server holds the copy you want. The reset needs a connection to the server, and the section is only shown with an Inkweld Server profile: anywhere else this device may hold the only copy.
 :::
 
 ## Collaboration
@@ -139,9 +139,10 @@ You can change your project's URL slug (the part that appears in the browser add
 :::warning
 Changing the project URL has important consequences:
 
-- **Existing bookmarks and links will break** — anyone who saved a link to the old URL will need the new one
+- **Existing bookmarks and links will stop working once the redirect ends** — anyone who saved a link to the old URL will need the new one
 - **Collaborators with offline copies will need to re-sync** — only the device you renamed from moves its offline copy; everyone else's old offline copy is not moved
 - The old URL will temporarily redirect to the new one, but this is not permanent
+- **Public links stop working at once** — the redirect only helps people who are signed in, so share the new [public link](../collaboration/sharing.md#public-project-link) with your readers straight away
   :::
 
 ### To Rename Your Project

@@ -7,7 +7,7 @@
   <!-- Create Snapshot Button -->
   <div class="dialog-actions">
     <button
-      mat-raised-button
+      mat-flat-button
       color="primary"
       (click)="createSnapshot()"
       data-testid="create-snapshot-btn">
@@ -19,7 +19,9 @@
   <!-- Loading State -->
   @if (loading()) {
     <div class="loading-container">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'dialogs.snapshots.loading' | transloco }}</p>
     </div>
   }
@@ -93,14 +95,6 @@
                 [attr.data-testid]="'restore-snapshot-' + snapshot.id">
                 <mat-icon>restore</mat-icon>
                 <span>{{ 'dialogs.snapshots.restore' | transloco }}</span>
-              </button>
-
-              <button
-                mat-menu-item
-                (click)="previewSnapshot(snapshot)"
-                [attr.data-testid]="'preview-snapshot-' + snapshot.id">
-                <mat-icon>preview</mat-icon>
-                <span>{{ 'dialogs.snapshots.previewHtml' | transloco }}</span>
               </button>
 
               <button

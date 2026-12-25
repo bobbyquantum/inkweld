@@ -503,7 +503,7 @@ describe('making lines paragraphs or headings', () => {
     ]);
     const after = run(
       state,
-      setLineType(schema.nodes['heading'], { level: 2 })
+      setLineType(schema.nodes['heading'], () => ({ level: 2 }))
     );
     expect(after.doc.child(3).type.name).toBe('heading');
     expect(after.doc.child(3).attrs['level']).toBe(2);
@@ -513,7 +513,7 @@ describe('making lines paragraphs or headings', () => {
   it('changes the line with the cursor, also an empty one', () => {
     const state = run(
       stateOf([p(), p('x')]),
-      setLineType(schema.nodes['heading'], { level: 3 })
+      setLineType(schema.nodes['heading'], () => ({ level: 3 }))
     );
     expect(state.doc.child(0).attrs['level']).toBe(3);
     expect(state.doc.child(1).type.name).toBe('paragraph');

@@ -868,20 +868,14 @@ export class ProjectTreeComponent implements OnDestroy {
     if (this.draggedNode !== null) {
       return;
     }
-    // Convert ProjectElement back to Element
-    const dto: Element = {
-      id: node.id ?? '',
-      name: node.name,
-      type: node.type,
-      parentId: node.parentId ?? null,
-      level: node.level,
-      order: node.order,
-      version: 0,
-      expandable: node.expandable || false,
-      metadata: {},
-    };
-    this.documentOpened.emit(dto);
-    this.elementNavigation.openElement(dto);
+    // Tree rows carry only what the tree shows; tabs need the whole element
+    // (its schema and metadata)
+    const element = this.projectStateService
+      .elements()
+      .find(e => e.id === node.id);
+    if (!element) return;
+    this.documentOpened.emit(element);
+    this.elementNavigation.openElement(element);
   }
 
   /**

@@ -808,7 +808,7 @@ describe('SetupComponent', () => {
       await component['setupLocalMode']();
 
       expect(mockSnackBar.open).toHaveBeenCalledWith(
-        'Failed to configure local mode',
+        'Could not set up your Browser profile',
         'Close',
         { duration: 3000 }
       );
@@ -825,7 +825,7 @@ describe('SetupComponent', () => {
       await component['setupLocalMode']();
 
       expect(mockSnackBar.open).toHaveBeenCalledWith(
-        'Failed to configure local mode',
+        'Could not set up your Browser profile',
         'Close',
         { duration: 3000 }
       );

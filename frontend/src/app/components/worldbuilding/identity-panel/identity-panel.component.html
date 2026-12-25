@@ -74,6 +74,13 @@
                     ? ('worldbuilding.identityPanel.clickToSetImage'
                       | transloco)
                     : ('worldbuilding.identityPanel.noImage' | transloco)
+              "
+              [attr.aria-label]="
+                resolvedImageUrl()
+                  ? ('worldbuilding.identityPanel.viewFullSize' | transloco)
+                  : canWrite()
+                    ? ('worldbuilding.identityPanel.setImage' | transloco)
+                    : ('worldbuilding.identityPanel.noImage' | transloco)
               ">
               @if (isLoadingImage()) {
                 <mat-icon class="placeholder-icon spinning"

@@ -11,6 +11,21 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
+/** The smallest PNG that opens, padded to the size of a real map. */
+function mapImage(): File {
+  const pixel = Uint8Array.from(
+    atob(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    ),
+    char => char.codePointAt(0) ?? 0
+  );
+  return new File(
+    [pixel, new Uint8Array(2_400_000)],
+    'Lantern Reach - hand-drawn map of the river and both landings.png',
+    { type: 'image/png' }
+  );
+}
+
 const dialog = dialogStory(FileUploadComponent, {
   width: '500px',
   disableClose: true,
@@ -29,14 +44,8 @@ export const FileChosen: Story = {
       .find(element => element instanceof HTMLInputElement);
     await expect(input).toBeDefined();
     if (!input) return;
-    await userEvent.upload(
-      input,
-      new File(
-        [new Uint8Array(2_400_000)],
-        'Lantern Reach - hand-drawn map of the river and both landings.png',
-        { type: 'image/png' }
-      )
-    );
+    await userEvent.upload(input, mapImage());
+    await screen.findByText(/^Selected file: Lantern Reach/);
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled()
     );

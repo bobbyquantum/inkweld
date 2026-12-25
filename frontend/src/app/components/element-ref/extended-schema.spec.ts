@@ -1,5 +1,7 @@
 import { DOMParser, DOMSerializer } from 'prosemirror-model';
 import { describe, expect, it } from 'vitest';
+import { yXmlFragmentToProseMirrorRootNode } from 'y-prosemirror';
+import * as Y from 'yjs';
 
 import {
   buildInkweldSchema,
@@ -26,6 +28,54 @@ describe('extended-schema', () => {
       expect(schema.marks['strong']).toBeDefined();
       expect(schema.marks['em']).toBeDefined();
       expect(schema.marks['link']).toBeDefined();
+    });
+  });
+
+  // y-prosemirror deletes a node from the document when the schema refuses it.
+  it('should keep lists, tables and comments whose attributes are text', () => {
+    const element = (
+      name: string,
+      attrs: Record<string, string>,
+      children: (Y.XmlElement | Y.XmlText)[]
+    ) => {
+      const node = new Y.XmlElement(name);
+      for (const [key, value] of Object.entries(attrs)) {
+        node.setAttribute(key, value);
+      }
+      node.insert(0, children);
+      return node;
+    };
+    const paragraph = (text: string, marks = {}) => {
+      const content = new Y.XmlText();
+      content.insert(0, text, marks);
+      return element('paragraph', {}, [content]);
+    };
+    const fragment = new Y.Doc().getXmlFragment('prosemirror');
+    fragment.insert(0, [
+      element('ordered_list', { order: '3' }, [
+        element('list_item', {}, [paragraph('third')]),
+      ]),
+      element('table', {}, [
+        element('table_row', {}, [
+          element('table_cell', { colspan: '2', rowspan: '1' }, [
+            paragraph('wide'),
+          ]),
+        ]),
+      ]),
+      paragraph('noted', {
+        comment: { commentId: 'c1', resolved: 'false', localOnly: 'false' },
+      }),
+    ]);
+
+    const doc = yXmlFragmentToProseMirrorRootNode(fragment, extendedSchema);
+
+    expect(fragment).toHaveLength(3);
+    expect(doc.child(0).attrs['order']).toBe(3);
+    expect(doc.child(1).firstChild?.firstChild?.attrs['colspan']).toBe(2);
+    expect(doc.child(1).textContent).toBe('wide');
+    expect(doc.child(2).firstChild?.marks[0].attrs).toMatchObject({
+      resolved: false,
+      localOnly: false,
     });
   });
 

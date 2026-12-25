@@ -52,13 +52,16 @@ export class CanvasKeyboardService {
     g: 'polygon',
   };
 
-  /** Attach the listeners. Subsequent calls are no-ops. */
+  constructor() {
+    this.destroyRef.onDestroy(() => this.detach());
+  }
+
+  /** Attach the listeners. A no-op while they are attached. */
   attach(handlers: CanvasKeyboardHandlers): void {
-    if (this.attached) return;
+    if (this.removeListeners) return;
     // A fast navigation can destroy the tab before its deferred init runs;
     // attaching then would leak document listeners with nothing to detach them.
     if (this.destroyRef.destroyed) return;
-    this.attached = true;
     const onKeyDown = (e: KeyboardEvent) => this.dispatch(e, handlers);
     const onKeyUp = (e: KeyboardEvent) => this.dispatchKeyUp(e, handlers);
     // Alt-tabbing away while space is held never delivers the keyup, which
@@ -68,14 +71,22 @@ export class CanvasKeyboardService {
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('keyup', onKeyUp);
     globalThis.addEventListener('blur', onBlur);
-    this.destroyRef.onDestroy(() => {
+    this.removeListeners = () => {
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('keyup', onKeyUp);
       globalThis.removeEventListener('blur', onBlur);
-    });
+    };
   }
 
-  private attached = false;
+  /** Stop listening, until {@link attach} is called again. */
+  detach(): void {
+    this.removeListeners?.();
+    this.removeListeners = null;
+    this.spaceHeld = false;
+  }
+
+  /** Set while the listeners are attached. */
+  private removeListeners: (() => void) | null = null;
 
   /** Whether space is currently held down (temporary pan). */
   private spaceHeld = false;

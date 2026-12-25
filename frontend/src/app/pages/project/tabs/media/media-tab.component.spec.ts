@@ -92,6 +92,7 @@ describe('MediaTabComponent', () => {
       elements: signal([]),
       coverMediaId: signal(undefined),
       homePage: signal(undefined),
+      getCanvasContents: vi.fn(() => null),
     };
 
     localStorage = {
@@ -247,6 +248,7 @@ describe('MediaTabComponent', () => {
         imageUrl: expect.any(String),
         fileName: 'cover.jpg',
         canEdit: true,
+        canChange: false,
         mediaId: 'cover-1700000000000',
         metadata: {
           category: coverItem.categoryLabel,
@@ -318,7 +320,6 @@ describe('MediaTabComponent', () => {
       message: `Are you sure you want to delete "${item.filename}"?`,
       details: undefined,
       confirmText: 'Delete',
-      cancelText: 'Cancel',
     });
     expect(mediaSyncService.deleteFromServer).toHaveBeenCalledWith(
       'testuser/test-project',
@@ -525,6 +526,26 @@ describe('MediaTabComponent', () => {
       const filtered = component.filteredItems();
       expect(filtered).toHaveLength(1);
       expect(filtered[0].mediaId).toBe('cover-1700000000000');
+    });
+
+    it('offers to clear the filters when nothing matches them', async () => {
+      fixture.detectChanges();
+      await component.loadMedia();
+      component.onFilterChange({
+        category: 'all',
+        elementIds: [],
+        tagIds: [],
+        dateFrom: new Date(2030, 0, 1),
+        dateTo: null,
+      });
+      fixture.detectChanges();
+
+      const clear = (
+        fixture.nativeElement as HTMLElement
+      ).querySelector<HTMLButtonElement>('mat-card-content button');
+      expect(clear?.textContent).toContain('Clear');
+      clear?.click();
+      expect(component.filteredItems()).toHaveLength(3);
     });
 
     it('should clear all filters', async () => {
@@ -791,6 +812,34 @@ describe('MediaTabComponent', () => {
       expect(usages).toContain('Placed on canvas "Scene Board"');
     });
 
+    it("reads a canvas's current contents rather than its old metadata", async () => {
+      const contents = (src: string) => ({
+        layers: [{ id: 'l1' }],
+        objects: [{ type: 'image', src }],
+      });
+      (projectStateService.elements as ReturnType<typeof signal>).set([
+        { id: 'canvas-1', name: 'New', type: 'CANVAS' },
+        {
+          id: 'canvas-2',
+          name: 'Removed',
+          type: 'CANVAS',
+          metadata: {
+            canvasConfig: JSON.stringify(contents(TARGET_MEDIA_URL)),
+          },
+        },
+      ] as never[]);
+      vi.mocked(projectStateService.getCanvasContents!).mockImplementation(
+        id =>
+          contents(
+            id === 'canvas-1' ? `media://${TARGET_MEDIA_ID}.png` : 'media:other'
+          ) as never
+      );
+
+      const usages = await getUsagesFor(TARGET_MEDIA_ID);
+
+      expect(usages).toEqual(['Placed on canvas "New"']);
+    });
+
     it('should not report canvas usage when image src does not match', async () => {
       const canvasConfig = JSON.stringify({
         objects: [{ type: 'image', src: 'media:other-image' }],
@@ -873,6 +922,30 @@ describe('MediaTabComponent', () => {
       expect(await getUsagesFor(TARGET_MEDIA_ID)).toEqual([
         'Embedded in document "Arrival"',
       ]);
+    });
+
+    it('skips broken objects on a canvas and still finds the image', async () => {
+      const canvasConfig = JSON.stringify({
+        objects: [
+          null,
+          { type: 'image' },
+          { type: 'image', src: 7 },
+          { type: 'image', src: TARGET_MEDIA_URL },
+        ],
+      });
+      (projectStateService.elements as ReturnType<typeof signal>).set([
+        {
+          id: 'canvas-1',
+          name: 'Scene Board',
+          type: 'CANVAS',
+          sortIndex: 0,
+          metadata: { canvasConfig },
+        },
+      ] as never[]);
+
+      const usages = await getUsagesFor(TARGET_MEDIA_ID);
+
+      expect(usages).toEqual(['Placed on canvas "Scene Board"']);
     });
 
     it('should detect a worldbuilding identity image', async () => {

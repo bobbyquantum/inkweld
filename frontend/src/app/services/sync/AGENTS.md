@@ -29,6 +29,17 @@ but never resends the token; the server closes that socket as `auth-timeout`
 Worker request, a Durable Object request and an alarm every ~10 s per open
 document until the tab is closed.
 
+## Role changes
+
+A project opens from the cached copy, so `project().access` can be out of
+date. `ProjectService.refreshProject` asks the server and reports the answer on
+`accessUpdates$`, which `ProjectStateService` puts on the open project; a 403
+or 404 from Inkweld itself makes a collaborator's copy read-only (never the
+owner's); a proxy's 404 for a stopped server is an outage. It runs after
+every open from the cache and on the elements provider's `recheckAccess$`: when
+a dropped socket has synced again (the server drops a user's sockets when their
+role changes) and when the server refuses the user.
+
 ## Version gate
 
 An older build that receives Yjs data a newer protocol wrote can delete that
@@ -51,12 +62,16 @@ the view it could render). So no build syncs with another sync protocol:
 - **Other tabs**: `BroadcastSyncProvider` puts the protocol in its channel
   name, and y-websocket's own channel is named by the socket URL, which carries
   `syncProtocol`. Tabs of different builds therefore never talk.
-
-**Not covered: the browser's own storage.** Every build of a profile opens the
-same IndexedDB databases, so a tab left on an older build that opens a document
-with newer blocks still deletes them there, and the newer build loads that
-deletion the next time it opens the document. Only reloading the old tab
-prevents it.
+- **Other windows of the same browser**: all builds open the same IndexedDB
+  databases, so no socket is involved. Each build raises the localStorage
+  marker `inkweld-newest-sync-protocol` (`core/protocol-marker.ts`) before it
+  starts, and never lowers it. A build that finds a higher number starts
+  nothing but a notice that asks for a reload; one that is running when the
+  number rises is destroyed 1 s later and replaced by that notice
+  (`app/start-app.ts`, `components/outdated-window/`). It never reloads by
+  itself, so a rolled-back installation can't loop: after a reload the notice
+  offers to go on with the older build, which lowers the marker until a newer
+  build starts again. Builds up to 1.0.0-beta.11 don't know the marker.
 
 `CLIENT_PROTOCOL_VERSION` and the backend's `PROTOCOL_VERSION` must be bumped
 together.
@@ -74,6 +89,35 @@ key and show the default page. A new block type can be added the same way,
 because `parseHomePage()` drops blocks it doesn't know. An older build that
 then edits and saves the page loses those blocks, though, as a save replaces
 the whole page.
+
+## Lists in the elements document
+
+Every top-level array of the elements doc (`elements`, `relationships`,
+`schemas`, `publishPlans`, tags, ...) is read and written through `rows.ts` in
+`@inkweld/project-library`: `readElementRows` / `writeElementRows` for
+`elements`, `readRows` / `writeRows` for the rest. **Never empty an array and
+insert the whole list again**: two devices that do so at the same moment, or
+offline, merge into two copies of everything.
+
+- Writers touch only the rows that changed. A row moved or edited is still
+  deleted and inserted, so two edits of the *same* row leave two copies.
+- Readers settle on one copy of each row, by the same rules on every client
+  and on the server (top of `rows.ts`): the first one, and for `elements` the
+  content of the copy with the highest `version` at the place of the copy with
+  the most `moves`. The next write of the list makes one row of them, which is
+  also how projects duplicated by older builds heal. **Changing these rules
+  needs care**: until everyone has updated, two builds then show two different
+  trees, and each deletes copies the other one counts on.
+- Code that changes a stored element without `writeElementRows` must raise its
+  `version`, or the change loses to any other copy (`mirrorCanvasToElement`).
+- The folder of an element is the one `parentId` names; the array's sequence
+  is the order within a folder. The stored `order` can repeat, and after a
+  merge even decrease: rows whose `order` alone changed are not rewritten.
+  `readElementRows` fills in the index.
+- No sync protocol bump: older builds read what this writes. One that is still
+  open replaces the whole list with each edit, so an edit made at the same
+  moment elsewhere can lose to its copy, but updated clients never show
+  duplicates.
 
 ## Bulk sync fast path (document revision manifest)
 

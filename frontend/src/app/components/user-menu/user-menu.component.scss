@@ -329,6 +329,13 @@ mat-divider {
       margin-left: 0;
       min-width: 0;
 
+      // The text gives way; the kind and the login note stay readable
+      .profile-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
       .profile-name {
         font-weight: 500;
         display: flex;
@@ -338,6 +345,7 @@ mat-divider {
         white-space: nowrap;
 
         .profile-kind {
+          flex-shrink: 0;
           margin-left: 0;
           white-space: nowrap;
         }
@@ -350,10 +358,9 @@ mat-divider {
         align-items: center;
         gap: 4px;
         white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
 
         .needs-login {
+          flex-shrink: 0;
           color: var(--sys-error);
           font-style: italic;
         }

@@ -75,6 +75,24 @@ describe('prosemirror-text utilities', () => {
       expect(result).toContain('Quoted text');
     });
 
+    it('keeps the words of adjacent speeches apart', () => {
+      const speech = (line: string) => ({
+        type: 'speech',
+        content: [
+          { type: 'parenthetical', content: [{ type: 'text', text: 'quiet' }] },
+          { type: 'dialogue', content: [{ type: 'text', text: line }] },
+        ],
+      });
+      const result = flattenToPlainText([speech('Go now.'), speech('No.')]);
+      expect(result.split(/\s+/).filter(Boolean)).toEqual([
+        'quiet',
+        'Go',
+        'now.',
+        'quiet',
+        'No.',
+      ]);
+    });
+
     it('handles list items', () => {
       const list = {
         type: 'bullet_list',
@@ -111,6 +129,26 @@ describe('prosemirror-text utilities', () => {
     it('returns spans with correct text', () => {
       const spans = extractTextSpans([paragraph('Hello')]);
       expect(spans.some(s => s.text === 'Hello')).toBe(true);
+    });
+
+    it('reads a mention as its text and a line break as a space', () => {
+      const nodes = [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Then ' },
+            { type: 'elementRef', attrs: { displayText: 'Ada Quill' } },
+            { type: 'hard_break' },
+            { type: 'text', text: 'spoke' },
+          ],
+        },
+      ];
+      expect(flattenToPlainText(nodes)).toContain('Then Ada Quill spoke');
+      expect(
+        extractTextSpans(nodes)
+          .map(span => span.text)
+          .join('')
+      ).toBe('Then Ada Quill spoke');
     });
 
     it('assigns increasing offsets', () => {

@@ -11,7 +11,6 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { provideRouter, Router } from '@angular/router';
 import { type RegistrationResult } from '@components/registration-form/registration-form.component';
 import { AuthenticationService, type User } from '@inkweld/index';
-import { AuthTokenService } from '@services/auth/auth-token.service';
 import { PasskeyError, PasskeyService } from '@services/auth/passkey.service';
 import { SetupService } from '@services/core/setup.service';
 import { SystemConfigService } from '@services/core/system-config.service';
@@ -37,7 +36,6 @@ describe('RegisterDialogComponent', () => {
   let router: Router;
   let isPasswordLoginEnabled: WritableSignal<boolean>;
   let passkeyService: MockedObject<PasskeyService>;
-  let authTokenService: MockedObject<AuthTokenService>;
 
   beforeEach(async () => {
     dialogRef = {
@@ -89,16 +87,6 @@ describe('RegisterDialogComponent', () => {
       register: vi.fn().mockResolvedValue(undefined),
     } as unknown as MockedObject<PasskeyService>;
 
-    // AuthTokenService is needed for the enrolment-token branch
-    // (passwordless + requiresApproval) — the dialog applies the
-    // backend-issued token transiently before invoking the WebAuthn
-    // ceremony, then clears it. Default no-op mocks; the dedicated
-    // describe block below asserts call ordering.
-    authTokenService = {
-      setToken: vi.fn(),
-      clearToken: vi.fn(),
-    } as unknown as MockedObject<AuthTokenService>;
-
     await TestBed.configureTestingModule({
       imports: [translocoTestProvider(), RegisterDialogComponent],
       providers: [
@@ -113,7 +101,6 @@ describe('RegisterDialogComponent', () => {
         { provide: SetupService, useValue: setupService },
         { provide: SystemConfigService, useValue: systemConfigService },
         { provide: PasskeyService, useValue: passkeyService },
-        { provide: AuthTokenService, useValue: authTokenService },
       ],
     }).compileComponents();
 
@@ -258,7 +245,9 @@ describe('RegisterDialogComponent', () => {
 
       await component.onRegistered(result);
 
-      expect(passkeyService.register).toHaveBeenCalledWith('Primary passkey');
+      expect(passkeyService.register).toHaveBeenCalledWith('Primary passkey', {
+        token: 'test-token',
+      });
       expect(dialogRef.close).toHaveBeenCalledWith(true);
       expect(router.navigate).toHaveBeenCalledWith(['/']);
       expect(component.isEnrollingPasskey()).toBe(false);
@@ -286,6 +275,33 @@ describe('RegisterDialogComponent', () => {
         { duration: 6000 }
       );
       expect(component.isEnrollingPasskey()).toBe(false);
+    });
+
+    it('offers the passkey step again after it failed, not the form', async () => {
+      passkeyService.register.mockRejectedValueOnce(new Error('no'));
+      await component.onRegistered({
+        user: mockUser,
+        token: 'test-token',
+        requiresApproval: false,
+      });
+      fixture.detectChanges();
+
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('app-registration-form')).toBeNull();
+      host
+        .querySelector<HTMLButtonElement>(
+          '[data-testid="register-set-up-passkey"]'
+        )!
+        .click();
+      await vi.waitFor(() =>
+        expect(dialogRef.close).toHaveBeenCalledWith(true)
+      );
+      expect(passkeyService.register).toHaveBeenCalledTimes(2);
+      // Another tab may have signed in as somebody else before the retry
+      expect(passkeyService.register).toHaveBeenLastCalledWith(
+        'Primary passkey',
+        { token: 'test-token' }
+      );
     });
 
     it('shows generic message when error is not a PasskeyError', async () => {
@@ -318,7 +334,6 @@ describe('RegisterDialogComponent', () => {
       await component.onRegistered(result);
 
       expect(passkeyService.register).not.toHaveBeenCalled();
-      expect(authTokenService.setToken).not.toHaveBeenCalled();
       expect(dialogRef.close).toHaveBeenCalledWith(false);
       expect(router.navigate).toHaveBeenCalledWith(
         ['/approval-pending'],
@@ -340,20 +355,9 @@ describe('RegisterDialogComponent', () => {
 
       await component.onRegistered(result);
 
-      // Token must be applied BEFORE the WebAuthn call (so the auth
-      // interceptor picks it up) and cleared AFTER (so the user doesn't
-      // carry a session into /approval-pending).
-      expect(authTokenService.setToken).toHaveBeenCalledWith('enrol-jwt');
-      expect(passkeyService.register).toHaveBeenCalledWith('Primary passkey');
-      expect(authTokenService.clearToken).toHaveBeenCalled();
-
-      const setTokenOrder =
-        authTokenService.setToken.mock.invocationCallOrder[0];
-      const registerOrder = passkeyService.register.mock.invocationCallOrder[0];
-      const clearTokenOrder =
-        authTokenService.clearToken.mock.invocationCallOrder[0];
-      expect(setTokenOrder).toBeLessThan(registerOrder);
-      expect(registerOrder).toBeLessThan(clearTokenOrder);
+      expect(passkeyService.register).toHaveBeenCalledWith('Primary passkey', {
+        token: 'enrol-jwt',
+      });
 
       expect(dialogRef.close).toHaveBeenCalledWith(false);
       expect(router.navigate).toHaveBeenCalledWith(
@@ -364,13 +368,10 @@ describe('RegisterDialogComponent', () => {
       );
     });
 
-    it('keeps the dialog open and clears the enrolment token when the ceremony fails', async () => {
+    it('keeps the dialog open when the ceremony for a pending account fails', async () => {
       // If the WebAuthn ceremony fails (user cancelled, OS-level error)
       // we must NOT navigate to /approval-pending — the user needs to
-      // retry. The enrolment token is single-purpose and short-lived;
-      // we still clear it from local storage in `finally` so a stale
-      // value never leaks past the dialog. The token remains valid
-      // server-side for the retry (re-applied on the next attempt).
+      // retry.
       passkeyService.register.mockRejectedValueOnce(
         new PasskeyError('CANCELLED', 'Passkey prompt was cancelled.')
       );
@@ -381,8 +382,6 @@ describe('RegisterDialogComponent', () => {
         requiresApproval: true,
       });
 
-      expect(authTokenService.setToken).toHaveBeenCalledWith('enrol-jwt');
-      expect(authTokenService.clearToken).toHaveBeenCalled();
       expect(dialogRef.close).not.toHaveBeenCalled();
       expect(router.navigate).not.toHaveBeenCalled();
       expect(snackBar.open).toHaveBeenCalledWith(

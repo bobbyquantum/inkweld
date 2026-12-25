@@ -493,4 +493,22 @@ describe('TabManagerService', () => {
       expect(index).toBe(-1);
     });
   });
+
+  describe('renameSchemaEditorTab', () => {
+    it('retitles the open tab without selecting it', () => {
+      service.openSchemaEditor({
+        id: 'hero',
+        name: 'New Template',
+      } as ElementTypeSchema);
+      service.selectTab(0);
+
+      expect(service.renameSchemaEditorTab('hero', 'Hero')).toBe(true);
+      expect(service.openTabs().find(t => t.id === 'schema-hero')?.name).toBe(
+        'Hero'
+      );
+      expect(service.selectedTabIndex()).toBe(0);
+      expect(service.renameSchemaEditorTab('hero', 'Hero')).toBe(false);
+      expect(service.renameSchemaEditorTab('gone', 'Hero')).toBe(false);
+    });
+  });
 });

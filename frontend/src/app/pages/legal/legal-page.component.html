@@ -42,7 +42,10 @@
       }
       @default {
         <!-- loading, or redirecting to the external page -->
-        <mat-spinner diameter="32" class="legal-spinner"></mat-spinner>
+        <mat-spinner
+          diameter="32"
+          class="legal-spinner"
+          [attr.aria-label]="'loading' | transloco"></mat-spinner>
       }
     }
 

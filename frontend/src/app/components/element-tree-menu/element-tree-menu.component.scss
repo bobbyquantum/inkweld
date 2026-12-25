@@ -11,6 +11,13 @@
 }
 
 // Highlight the row that lies on the path to the currently-open element.
-::ng-deep .element-tree-menu-panel .current-branch {
-  font-weight: 600;
+::ng-deep .element-tree-menu-panel .current-branch .mat-mdc-menu-item-text {
+  font-weight: 700;
+}
+
+// Material only lines up its own icons; ours is part of the row's text.
+::ng-deep .element-tree-menu-panel .mat-mdc-menu-item-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }

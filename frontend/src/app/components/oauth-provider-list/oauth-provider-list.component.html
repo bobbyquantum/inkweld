@@ -1,20 +1,15 @@
 @if (isLoadingProviders() || hasAnyProviderEnabled()) {
   <div class="oauth-container">
     @if (shouldShowText()) {
-      <h3 class="mat-subtitle-1">
-        {{
-          isRegisterContext
-            ? ('auth.oauth.registerWith' | transloco)
-            : ('auth.oauth.signInWith' | transloco)
-        }}
-      </h3>
+      <h3 class="mat-subtitle-1">{{ headingKey() | transloco }}</h3>
     }
 
     @if (isLoadingProviders()) {
       <div class="loading-spinner">
         <mat-progress-spinner
           mode="indeterminate"
-          diameter="24"></mat-progress-spinner>
+          diameter="24"
+          [attr.aria-label]="'loading' | transloco"></mat-progress-spinner>
         <span>{{ 'auth.oauth.loadingOptions' | transloco }}</span>
       </div>
     } @else {

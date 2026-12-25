@@ -119,7 +119,9 @@
         class="heading-button"
         data-testid="toolbar-heading">
         <span class="heading-label">{{ getHeadingLabel() }}</span>
-        <mat-icon class="dropdown-icon">arrow_drop_down</mat-icon>
+        <mat-icon class="dropdown-icon" iconPositionEnd
+          >arrow_drop_down</mat-icon
+        >
       </button>
       <mat-menu #headingMenu="matMenu" (closed)="onMenuClosed()">
         <button
@@ -134,37 +136,49 @@
           mat-menu-item
           (click)="setHeading(1)"
           [class.active]="headingLevel() === 1">
-          <span class="heading-option h1">Heading 1</span>
+          <span class="heading-option h1">{{
+            'editor.toolbar.heading1' | transloco
+          }}</span>
         </button>
         <button
           mat-menu-item
           (click)="setHeading(2)"
           [class.active]="headingLevel() === 2">
-          <span class="heading-option h2">Heading 2</span>
+          <span class="heading-option h2">{{
+            'editor.toolbar.heading2' | transloco
+          }}</span>
         </button>
         <button
           mat-menu-item
           (click)="setHeading(3)"
           [class.active]="headingLevel() === 3">
-          <span class="heading-option h3">Heading 3</span>
+          <span class="heading-option h3">{{
+            'editor.toolbar.heading3' | transloco
+          }}</span>
         </button>
         <button
           mat-menu-item
           (click)="setHeading(4)"
           [class.active]="headingLevel() === 4">
-          <span class="heading-option h4">Heading 4</span>
+          <span class="heading-option h4">{{
+            'editor.toolbar.heading4' | transloco
+          }}</span>
         </button>
         <button
           mat-menu-item
           (click)="setHeading(5)"
           [class.active]="headingLevel() === 5">
-          <span class="heading-option h5">Heading 5</span>
+          <span class="heading-option h5">{{
+            'editor.toolbar.heading5' | transloco
+          }}</span>
         </button>
         <button
           mat-menu-item
           (click)="setHeading(6)"
           [class.active]="headingLevel() === 6">
-          <span class="heading-option h6">Heading 6</span>
+          <span class="heading-option h6">{{
+            'editor.toolbar.heading6' | transloco
+          }}</span>
         </button>
       </mat-menu>
     </div>
@@ -192,7 +206,7 @@
         ngToolbarWidget
         value="left"
         #alignLeft="ngToolbarWidget"
-        [attr.aria-checked]="textAlign() === 'left'"
+        [attr.aria-pressed]="textAlign() === 'left'"
         (click)="setAlign('left')"
         [matTooltip]="'editor.toolbar.alignLeft' | transloco">
         <mat-icon>format_align_left</mat-icon>
@@ -202,7 +216,7 @@
         ngToolbarWidget
         value="center"
         #alignCenter="ngToolbarWidget"
-        [attr.aria-checked]="textAlign() === 'center'"
+        [attr.aria-pressed]="textAlign() === 'center'"
         (click)="setAlign('center')"
         [matTooltip]="'editor.toolbar.center' | transloco">
         <mat-icon>format_align_center</mat-icon>
@@ -212,7 +226,7 @@
         ngToolbarWidget
         value="right"
         #alignRight="ngToolbarWidget"
-        [attr.aria-checked]="textAlign() === 'right'"
+        [attr.aria-pressed]="textAlign() === 'right'"
         (click)="setAlign('right')"
         [matTooltip]="'editor.toolbar.alignRight' | transloco">
         <mat-icon>format_align_right</mat-icon>
@@ -222,7 +236,7 @@
         ngToolbarWidget
         value="justify"
         #alignJustify="ngToolbarWidget"
-        [attr.aria-checked]="textAlign() === 'justify'"
+        [attr.aria-pressed]="textAlign() === 'justify'"
         (click)="setAlign('justify')"
         [matTooltip]="'editor.toolbar.justify' | transloco">
         <mat-icon>format_align_justify</mat-icon>

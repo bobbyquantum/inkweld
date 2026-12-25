@@ -89,6 +89,8 @@
   },
   "writingStats": {
     "title": "Writing Stats",
+    "window": "Last {{ days }} days",
+    "activeDay": "active day",
     "activeDays": "active days",
     "projects": "projects",
     "bestDay": "best day",

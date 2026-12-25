@@ -4,7 +4,7 @@
   align-items: center;
   gap: 8px;
   padding: 24px 16px;
-  color: var(--sys-color-on-surface-variant);
+  color: var(--sys-on-surface-variant);
 
   mat-icon {
     font-size: 48px;
@@ -39,7 +39,7 @@
 
   .media-count {
     font-size: 13px;
-    color: var(--sys-color-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
 }
 

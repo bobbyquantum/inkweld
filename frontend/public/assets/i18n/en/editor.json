@@ -72,6 +72,7 @@
   "document": {
     "placeholder": "Type here...",
     "words": "words",
+    "word": "word",
     "manageTags": "Manage tags",
     "manageTagsWithNames": "Manage tags (tagged {{tags}})",
     "openSnapshots": "Open document snapshots",
@@ -108,7 +109,13 @@
     "accept": "Accept",
     "reject": "Reject",
     "undo": "Undo",
-    "failedAction": "Failed to {{action}}. Please try again.",
+    "failed": {
+      "review": "The review couldn't be run. Please try again.",
+      "accept": "The suggestion couldn't be accepted. Please try again.",
+      "reject": "The suggestion couldn't be rejected. Please try again.",
+      "dismiss": "The review couldn't be dismissed. Please try again."
+    },
+    "undoFailed": "This can't be undone: the text has changed since.",
     "severityError": "Error",
     "severityWarning": "Warning",
     "severitySuggestion": "Suggestion"
@@ -117,6 +124,7 @@
     "panelTitle": "Comments",
     "closePanel": "Close panel",
     "noComments": "No comments yet",
+    "loadFailed": "Couldn't load the comments",
     "hint": "Select text and press Ctrl+Alt+M to add a comment",
     "resolved": "Resolved",
     "resolve": "Resolve",
@@ -125,6 +133,7 @@
     "reply": "Reply",
     "replyPlaceholder": "Reply...",
     "sendReply": "Send reply",
+    "textRemoved": "The commented text was removed",
     "replyCount": "reply",
     "repliesCount": "replies",
     "resolveThread": "Resolve comment thread",
@@ -143,6 +152,8 @@
     "tooltip": {
       "shownAs": "(shown as \"{{text}}\")",
       "loadingPreview": "Loading preview...",
+      "deleted": "This element has been deleted",
+      "word": "word",
       "words": "words",
       "hint": "Click to edit • Right-click for options"
     },

@@ -59,6 +59,6 @@ describe('AddMediaDialogComponent', () => {
       '[data-testid="add-media-generate"]'
     );
     expect(button.disabled).toBe(true);
-    expect(button.title).toBe('Not available');
+    expect(button.textContent).toContain('Not available');
   });
 });

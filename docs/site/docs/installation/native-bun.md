@@ -352,13 +352,26 @@ tar czf inkweld-backup-$(date +%Y%m%d).tar.gz /opt/inkweld/data
 sudo systemctl start inkweld
 ```
 
+Keep a copy of your `.env` file with the backups, because it is not in them.
+
 ### Restore
 
 ```bash
 sudo systemctl stop inkweld
-tar xzf inkweld-backup-YYYYMMDD.tar.gz -C /
+
+# Check the backup, set the present data aside, unpack the backup in its place
+backup=inkweld-backup-YYYYMMDD.tar.gz
+tar tzf $backup > /dev/null \
+  && sudo mv /opt/inkweld/data /opt/inkweld/data-before-$(date +%Y%m%d-%H%M%S) \
+  && sudo tar xzf $backup -C / \
+  && echo "$backup is restored."
+
 sudo systemctl start inkweld
 ```
+
+Don't unpack a backup over the present data. The two would mix, and chapters deleted since the backup would stay deleted.
+
+A backup is for a lost disk or a failed update, not for bringing back a single chapter. Browsers keep a copy of each project, and send what is newer in it, deletions included, to the server as soon as they connect again. To bring back a chapter, look into the project's [Trash](/user-guide/organizing/documents#the-trash) or restore one of its [snapshots](/user-guide/writing/snapshots).
 
 ## Performance Tuning
 

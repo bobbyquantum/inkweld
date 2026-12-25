@@ -137,8 +137,14 @@
 
   .empty-state-actions {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 8px;
     margin-top: 8px;
+
+    button {
+      flex-shrink: 0;
+    }
   }
 }
 
@@ -245,7 +251,7 @@
 // Header section
 .header-section {
   position: fixed;
-  inset: 0 0 auto;
+  inset: var(--app-bar-height, 0px) 0 auto;
   z-index: 100;
   background-color: var(--header-bg);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
@@ -507,6 +513,13 @@
     background-clip: text;
     -webkit-text-fill-color: transparent;
 
+    // The light theme washes the artwork out to a pale tone.
+    :host-context(body:not(.dark-theme)) & {
+      background: none;
+      color: var(--sys-on-surface);
+      -webkit-text-fill-color: currentcolor;
+    }
+
     @media (max-width: 600px) {
       font-size: 32px;
     }
@@ -665,7 +678,7 @@
   max-width: 1600px;
   margin-left: auto;
   margin-right: auto;
-  padding: 0 24px;
+  padding: 24px 24px 0;
 }
 
 .invitations-list,

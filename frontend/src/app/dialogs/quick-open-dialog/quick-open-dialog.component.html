@@ -67,17 +67,16 @@
     "
     data-testid="quick-open-results">
     @if (mode() === 'files') {
-      @if (showingRecent() && results().length > 0) {
-        <div class="results-header" aria-hidden="true">
-          {{ 'dialogs.quickOpen.recentFiles' | transloco }}
-        </div>
-      }
-
       @for (
         result of results();
         track trackByElementId($index, result);
         let i = $index
       ) {
+        @if (sectionTitle(i); as title) {
+          <div class="results-header" aria-hidden="true">
+            {{ title | transloco }}
+          </div>
+        }
         <div
           class="result-item"
           [id]="optionId(i)"
@@ -86,7 +85,7 @@
           tabindex="-1"
           (click)="onResultClick(result, i)"
           (keydown.enter)="onResultClick(result, i)"
-          (mouseenter)="onResultMouseEnter(i)"
+          (mousemove)="onResultMouseMove(i)"
           [attr.data-testid]="'quick-open-result-' + i">
           <!-- Icon -->
           <mat-icon class="result-icon" aria-hidden="true">{{
@@ -140,7 +139,7 @@
           tabindex="-1"
           (click)="onCommandClick(match, i)"
           (keydown.enter)="onCommandClick(match, i)"
-          (mouseenter)="onResultMouseEnter(i)"
+          (mousemove)="onResultMouseMove(i)"
           [attr.data-testid]="'quick-open-command-' + match.command.id">
           <mat-icon class="result-icon" aria-hidden="true">{{
             match.command.icon ?? 'bolt'

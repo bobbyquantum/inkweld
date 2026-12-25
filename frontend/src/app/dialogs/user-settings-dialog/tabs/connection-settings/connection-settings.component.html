@@ -2,7 +2,9 @@
   <h3>{{ 'settings.connectionTab.title' | transloco }}</h3>
 
   @if (isBusy()) {
-    <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+    <mat-progress-bar
+      mode="indeterminate"
+      [attr.aria-label]="'loading' | transloco"></mat-progress-bar>
   }
 
   <!-- Current profile -->

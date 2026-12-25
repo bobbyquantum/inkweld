@@ -94,15 +94,7 @@ form {
 }
 
 .passkey-cancel-link {
-  white-space: nowrap;
-  font-size: 0.85rem;
-  color: var(--sys-primary);
-  cursor: pointer;
-  text-decoration: none;
-
-  &:hover {
-    text-decoration: underline;
-  }
+  flex-shrink: 0;
 }
 
 mat-divider {
@@ -116,8 +108,10 @@ mat-divider {
 }
 
 .register-button {
+  // The content is a scrolling flex column, which would squash the button.
+  flex-shrink: 0;
   width: 100%;
-  margin-top: 0;
+  margin-top: 12px;
 }
 
 // Updated password error message with proper Material Design styling

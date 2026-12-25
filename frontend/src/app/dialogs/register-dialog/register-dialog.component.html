@@ -9,21 +9,47 @@
 
   <mat-dialog-content [class.mobile]="isMobile">
     @if (systemConfig.isConfigLoaded() && !systemConfig.isOidcOnly()) {
-      <app-registration-form
-        (registered)="onRegistered($event)"
-        (registrationError)="onRegistrationError($event)">
-      </app-registration-form>
+      @if (pendingEnrolment(); as pending) {
+        <p>
+          {{
+            'auth.registerDialog.passkeyPending'
+              | transloco: { name: pending.user.username }
+          }}
+        </p>
+        <button
+          mat-raised-button
+          color="primary"
+          type="button"
+          class="login-button"
+          [disabled]="isEnrollingPasskey()"
+          (click)="onRegistered(pending)"
+          data-testid="register-set-up-passkey">
+          {{ 'auth.registerDialog.setUpPasskey' | transloco }}
+        </button>
+      } @else {
+        <app-registration-form
+          (registered)="onRegistered($event)"
+          (registrationError)="onRegistrationError($event)">
+        </app-registration-form>
 
-      <mat-divider></mat-divider>
+        <mat-divider></mat-divider>
+      }
     }
 
-    <div class="oauth-container">
-      <app-oauth-provider-list
-        [isRegisterContext]="true"
-        (loaded)="onProvidersLoaded()"></app-oauth-provider-list>
-    </div>
+    @if (!pendingEnrolment()) {
+      <div class="oauth-container">
+        <app-oauth-provider-list
+          [isRegisterContext]="true"
+          [onlyMethod]="systemConfig.isOidcOnly()"
+          (loaded)="onProvidersLoaded()"></app-oauth-provider-list>
+      </div>
+    }
 
-    @if (systemConfig.isConfigLoaded() && !systemConfig.isOidcOnly()) {
+    @if (
+      systemConfig.isConfigLoaded() &&
+      !systemConfig.isOidcOnly() &&
+      !pendingEnrolment()
+    ) {
       <button
         mat-raised-button
         color="primary"

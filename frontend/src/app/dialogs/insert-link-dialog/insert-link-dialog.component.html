@@ -14,7 +14,7 @@
     </p>
   }
 
-  <form (submit)="$event.preventDefault(); onConfirm()">
+  <form id="insert-link-form" (submit)="$event.preventDefault(); onConfirm()">
     @if (!hasSelection) {
       <mat-form-field appearance="outline" class="full-width">
         <mat-label>{{
@@ -78,8 +78,9 @@
   <button
     mat-flat-button
     color="primary"
+    type="submit"
+    form="insert-link-form"
     [disabled]="form().invalid()"
-    (click)="onConfirm()"
     data-testid="link-confirm-button">
     {{
       isEditing
