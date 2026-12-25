@@ -2,6 +2,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import {
   GREGORIAN_SYSTEM,
+  ISO_YEAR_SYSTEM,
   type TimeSystem,
   unitStartTick,
 } from '@models/time-system';
@@ -241,6 +242,18 @@ describe('TimePointCalendarComponent', () => {
     expect(picked).toEqual([]);
     await click('value-250');
     expect(picked).toEqual([['3', '3421', '250']]);
+  });
+
+  it('shows a typed value of a calendar with a single unit', async () => {
+    await setup({ system: ISO_YEAR_SYSTEM });
+    for (const year of ['1', '19', '20', '3000']) {
+      const input = el<HTMLInputElement>('jump')!;
+      input.value = year;
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      fixture.detectChanges();
+      expect(active()).toBe(year);
+    }
+    expect(picked).toEqual([]);
   });
 
   it('has no box to type a value when all of them show', async () => {

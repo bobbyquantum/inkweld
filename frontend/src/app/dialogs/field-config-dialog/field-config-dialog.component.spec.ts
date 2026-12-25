@@ -195,14 +195,31 @@ describe('FieldConfigDialogComponent', () => {
       );
     });
 
-    it('should say when the calendar is not in the project', () => {
-      component['type'].set('date');
-      component['timeSystemId'].set('moon');
-      expect(component['missingTimeSystem']()).toBe('');
-      component['timeSystemId'].set('gregorian');
-      expect(component['missingTimeSystem']()).toBe('Gregorian');
-      component['timeSystemId'].set('gone');
-      expect(component['missingTimeSystem']()).toBe('gone');
+    describe('with a calendar that is not in the project', () => {
+      const open = (timeSystemId: string) => {
+        const { field } = data;
+        data.field = { ...field, type: 'date', timeSystemId };
+        fixture = TestBed.createComponent(FieldConfigDialogComponent);
+        data.field = field;
+        component = fixture.componentInstance;
+        fixture.detectChanges();
+      };
+
+      it('should show its name, or else its id', () => {
+        open('gregorian');
+        expect(component['missingTimeSystem']()).toBe('Gregorian');
+        open('gone');
+        expect(component['missingTimeSystem']()).toBe('gone');
+        open('moon');
+        expect(component['missingTimeSystem']()).toBe('');
+      });
+
+      it('should still offer it after choosing another', () => {
+        open('gone');
+        component['timeSystemId'].set('');
+        fixture.detectChanges();
+        expect(component['missingTimeSystem']()).toBe('gone');
+      });
     });
 
     it('should clear the calendar when automatic or no longer a date', () => {

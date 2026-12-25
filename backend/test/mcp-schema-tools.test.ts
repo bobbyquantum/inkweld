@@ -609,6 +609,29 @@ describe('generator fields', () => {
     expect(warnings[1]).toContain('field "Rooms" (rooms) is a number field');
   });
 
+  it('keeps a stored calendar id when the field gets another key', async () => {
+    // The field's calendar was deleted; another happens to be named like its old id.
+    const stale = structuredClone(faction);
+    stale.tabs[0].fields.push({
+      id: 'born',
+      key: 'born',
+      label: 'Born',
+      type: 'date',
+      timeSystemId: 'moon',
+    } as never);
+    const project = seedProject({
+      schemas: [stale],
+      timeSystems: [{ id: 'other', name: 'Moon' }],
+    });
+    const json = await call('update_schema', {
+      schemaId: 'faction-1',
+      operations: [{ op: 'update_field', fieldKey: 'born', patch: { key: 'birth' } }],
+    });
+    const field = project.schemas()[0].tabs[0].fields.find((f) => f.key === 'birth');
+    expect(field?.timeSystemId).toBe('moon');
+    expect(warningsOf(json)?.[0]).toContain('uses time system "moon"');
+  });
+
   it('returns warnings from update_schema too', async () => {
     seedProject({ schemas: [faction], generators: [tavernNames] });
     const json = await call('update_schema', {

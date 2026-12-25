@@ -91,14 +91,14 @@ export class FieldConfigDialogComponent implements AfterViewInit {
   /** Generators offered for the dice button on text fields. */
   protected readonly generatorOptions = this.generatorLibrary.generators;
 
-  protected readonly timeSystemId = signal<string>(
-    this.data.field.timeSystemId ?? ''
-  );
+  /** The calendar the field had when the dialog opened. */
+  protected readonly storedTimeSystemId = this.data.field.timeSystemId ?? '';
+  protected readonly timeSystemId = signal<string>(this.storedTimeSystemId);
   /** Calendars offered for date fields. */
   protected readonly timeSystemOptions = this.timeSystemLibrary.systems;
   /** Name, or else id, of the field's calendar when the project lacks it. */
   protected readonly missingTimeSystem = computed(() => {
-    const id = this.timeSystemId();
+    const id = this.storedTimeSystemId;
     if (!id || this.timeSystemOptions().some(system => system.id === id)) {
       return '';
     }

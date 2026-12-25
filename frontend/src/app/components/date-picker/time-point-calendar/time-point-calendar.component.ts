@@ -310,9 +310,10 @@ export class TimePointCalendarComponent {
       return;
     }
     // Show the day rather than pick it, which would close the picker.
-    const page = this.pageWith(prefix, value);
-    this.page.set(page);
-    this.activeIndex.set(Number(value - page.first));
+    this.page.set(this.pageWith(prefix, value));
+    this.activeIndex.set(
+      this.cells().findIndex(cell => cell.value === value.toString())
+    );
     this.focusActive();
   }
 

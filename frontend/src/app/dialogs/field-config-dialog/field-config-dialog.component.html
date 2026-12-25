@@ -162,7 +162,7 @@
           </mat-option>
           @if (missingTimeSystem(); as name) {
             <mat-option
-              [value]="timeSystemId()"
+              [value]="storedTimeSystemId"
               data-testid="fc-time-system-missing">
               {{ 'templates.editor.dateCalendarMissing' | transloco: { name } }}
             </mat-option>

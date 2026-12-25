@@ -240,11 +240,11 @@ function rowIdFor(ref: string, rows: LibraryRow[]): string {
   return byName.length === 1 ? byName[0].id : ref;
 }
 
-/** The fields of a template before an edit, by key. */
-type StoredFields = ReadonlyMap<string, SchemaTab['fields'][number]>;
+/** The fields of a template before an edit. */
+type StoredFields = ReadonlyArray<SchemaTab['fields'][number]>;
 
-function fieldsByKey(tabs: readonly SchemaTab[]): StoredFields {
-  return new Map(tabs.flatMap((tab) => tab.fields ?? []).map((field) => [field.key, field]));
+function fieldsOf(tabs: readonly SchemaTab[]): StoredFields {
+  return tabs.flatMap((tab) => tab.fields ?? []);
 }
 
 /**
@@ -261,7 +261,7 @@ function linkFieldGenerators(doc: Y.Doc, tabs: SchemaTab[], stored: StoredFields
   for (const field of tabs.flatMap((tab) => tab.fields ?? [])) {
     const ref = field.generatorId;
     if (typeof ref !== 'string' || !ref) continue;
-    const id = stored.get(field.key)?.generatorId === ref ? ref : rowIdFor(ref, generators);
+    const id = stored.some((f) => f.generatorId === ref) ? ref : rowIdFor(ref, generators);
     field.generatorId = id;
     const which = `field "${field.label}" (${field.key})`;
     if (!generators.some((g) => g.id === id)) {
@@ -290,7 +290,7 @@ function linkFieldCalendars(doc: Y.Doc, tabs: SchemaTab[], stored: StoredFields)
   for (const field of tabs.flatMap((tab) => tab.fields ?? [])) {
     const ref = field.timeSystemId;
     if (typeof ref !== 'string' || !ref) continue;
-    const id = stored.get(field.key)?.timeSystemId === ref ? ref : rowIdFor(ref, systems);
+    const id = stored.some((f) => f.timeSystemId === ref) ? ref : rowIdFor(ref, systems);
     field.timeSystemId = id;
     const which = `field "${field.label}" (${field.key})`;
     if (field.type !== 'date') {
@@ -420,7 +420,7 @@ registerTool({
         }
 
         const source = cloneFrom ? findSchema(doc, cloneFrom).schema : null;
-        const stored = fieldsByKey(source?.tabs ?? []);
+        const stored = fieldsOf(source?.tabs ?? []);
         let tabs: SchemaTab[];
         if (source) {
           // The clone manages its own relationship types instead of sharing the source's.
@@ -609,7 +609,7 @@ registerTool({
         }
 
         const before = schema.tabs;
-        const stored = fieldsByKey(before);
+        const stored = fieldsOf(before);
         let tabs = before;
         if (args.operations !== undefined) {
           tabs = tabsOrThrow(applySchemaOperations(before, args.operations));
