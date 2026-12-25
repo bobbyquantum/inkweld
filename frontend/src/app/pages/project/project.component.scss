@@ -2,7 +2,7 @@
 .main-container {
   height: var(--app-height);
   position: fixed;
-  inset: 0; // Shorthand for top, right, bottom, left: 0
+  inset: var(--app-bar-height, 0px) 0 0;
 }
 
 // Loading indicator
@@ -453,7 +453,7 @@
 // Mobile toolbar - hidden on desktop when tabs are enabled
 .mobile-toolbar {
   position: fixed;
-  top: 0;
+  top: var(--app-bar-height, 0px);
   left: 0;
   right: 0;
   height: 48px;
@@ -545,7 +545,7 @@ app-templates-tab {
 // User menu on desktop
 .desktop-user-menu {
   position: fixed;
-  top: 0;
+  top: var(--app-bar-height, 0px);
   right: 0;
   z-index: 12;
   height: 40px;

@@ -28,7 +28,7 @@
   align-items: center;
   justify-content: space-between;
   position: fixed;
-  top: 0;
+  top: var(--app-bar-height, 0px);
   left: 0;
   right: 0;
   z-index: 100;

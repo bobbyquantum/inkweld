@@ -64,6 +64,9 @@ export class UpdateService {
           const update = this.describeUpdate(evt.latestVersion.appData);
           const ref = this.dialog.open(ConfirmationDialogComponent, {
             data: update.data,
+            // It opens while people type: with "Later" focused, the next
+            // space would dismiss it unread.
+            autoFocus: 'dialog',
           });
           ref.afterClosed().subscribe(result => {
             dialogOpen = false;

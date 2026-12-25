@@ -19,18 +19,32 @@
   }
 }
 
+// A row above the page. Pages that are fixed to the window start below it:
+// see --app-bar-height in theme.scss.
 .auth-error-bar,
 .version-warning-bar {
+  position: sticky;
+  top: 0;
+  z-index: 900;
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 0 16px;
   height: 48px;
+  color: var(--sys-on-error-container);
   font-size: 14px;
+  line-height: 1.2;
+  white-space: normal;
+
+  // The longest message takes three lines there.
+  @media (max-width: 599px) {
+    font-size: 13px;
+  }
 
   .auth-error-actions,
   .version-warning-actions {
     display: flex;
+    flex-shrink: 0;
     gap: 8px;
   }
 }

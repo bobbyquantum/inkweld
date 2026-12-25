@@ -4,6 +4,17 @@
   "sessionExpiredMessage": "Your session has expired. Please re-authenticate or continue offline.",
   "reAuthenticate": "Re-authenticate",
   "continueOffline": "Continue Offline",
+  "outdatedWindow": {
+    "title": "Reload to keep writing",
+    "message": "Inkweld was updated in another window, and this one still runs the older version. Editing here could delete parts of chapters written with the new version, so this window has stopped.",
+    "saved": "What you wrote in your project is saved on this device.",
+    "loadedMessage": "A newer version of Inkweld has already been used in this browser. This older one could delete parts of chapters written with it, so it hasn't opened your projects.",
+    "reload": "Reload",
+    "stillHere": "Still here after reloading?",
+    "olderInstall": "Then this Inkweld was probably put back to an older version. If somebody else runs it, ask them whether the newer version is coming back.",
+    "olderInstallRisk": "You can go on with the older version. But opening a chapter that was written with the newer one can delete the parts this version doesn't know, on all your devices. Close other Inkweld windows first.",
+    "useOlder": "Use the older version anyway"
+  },
   "whatsNew": {
     "updated": "Updated to Inkweld {{version}}",
     "action": "What's new"

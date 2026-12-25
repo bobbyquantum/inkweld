@@ -271,6 +271,10 @@ main[tabindex='-1']:focus {
     --app-height-offset-130: calc(100dvh - 130px);
   }
 
+  // The app's own warning bars (app.component.html) take rows above the page.
+  // A page fixed to the window uses this as its `top`.
+  --app-bar-height: 0px;
+
   // Dynamic viewport heights (set by ViewportService via JavaScript)
   // These are initialized to match --app-height and will be updated
   // in real-time when the virtual keyboard opens/closes.
@@ -290,6 +294,27 @@ main[tabindex='-1']:focus {
     --visual-viewport-height-50: calc(100dvh - 50px);
     --visual-viewport-height-82: calc(100dvh - 82px);
     --visual-viewport-height-130: calc(100dvh - 130px);
+  }
+
+  &:has(app-root > .version-warning-bar, app-root > .auth-error-bar) {
+    --app-bar-height: 48px;
+    --app-height: calc(100vh - var(--app-bar-height));
+    --app-height-offset-48: calc(var(--app-height) - 48px);
+    --app-height-offset-50: calc(var(--app-height) - 50px);
+    --app-height-offset-82: calc(var(--app-height) - 82px);
+    --app-height-offset-130: calc(var(--app-height) - 130px);
+    // ViewportService sets this one on the element, hence !important.
+    --visual-viewport-height-48: calc(
+      var(--visual-viewport-height) - var(--app-bar-height) - 48px
+    ) !important;
+
+    @supports (height: 100dvh) {
+      --app-height: calc(100dvh - var(--app-bar-height));
+    }
+  }
+
+  &:has(app-root > .version-warning-bar):has(app-root > .auth-error-bar) {
+    --app-bar-height: 96px;
   }
 
   /* Scrollbar styles for light theme */
@@ -483,6 +508,12 @@ mat-toolbar.mat-toolbar {
   background: rgba(30, 33, 34, 0.75) !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+/* The app's warning bars must not pass for part of the page. */
+mat-toolbar.mat-toolbar.version-warning-bar,
+mat-toolbar.mat-toolbar.auth-error-bar {
+  background: var(--sys-error-container) !important;
 }
 
 /* Frosted glass effect for mat-card */

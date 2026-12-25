@@ -245,7 +245,7 @@
 // Header section
 .header-section {
   position: fixed;
-  inset: 0 0 auto;
+  inset: var(--app-bar-height, 0px) 0 auto;
   z-index: 100;
   background-color: var(--header-bg);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
