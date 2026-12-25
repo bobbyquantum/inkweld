@@ -326,6 +326,7 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
   private readonly keysRef = viewChild<ElementRef<HTMLElement>>('keys');
   private readonly headRef = viewChild<ElementRef<HTMLElement>>('head');
   private readonly lanesRef = viewChild<ElementRef<HTMLElement>>('lanes');
+  private readonly erasRef = viewChild<ElementRef<HTMLElement>>('eras');
 
   /** Width of the area right of the track names. */
   protected readonly width = signal(800);
@@ -865,21 +866,22 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     return found && system ? itemRange(found, system) : null;
   }
 
-  /** Scroll the tracks up or down to the row an event is in. */
+  /** Scroll the tracks, or the eras, up or down to the row an item is in. */
   private scrollToRow(item: ItemRef): void {
-    if (item.kind !== 'event') return;
     afterNextRender(
       () => {
-        const scroller = this.lanesRef()?.nativeElement.parentElement;
-        const top = this.rowTop(item.id);
-        if (!scroller || top === null) return;
-        const lowest = top - TRACK_PADDING;
-        const highest = top + LANE_HEIGHT + TRACK_PADDING;
-        if (lowest < scroller.scrollTop) {
-          scroller.scrollTop = lowest;
-        } else if (highest > scroller.scrollTop + scroller.clientHeight) {
-          scroller.scrollTop = highest - scroller.clientHeight;
+        if (item.kind === 'era') {
+          const top = (this.eraLanes().get(item.id) ?? 0) * ERA_HEIGHT;
+          scrollIntoRange(this.erasRef()?.nativeElement, top, top + ERA_HEIGHT);
+          return;
         }
+        const top = this.rowTop(item.id);
+        if (top === null) return;
+        scrollIntoRange(
+          this.lanesRef()?.nativeElement.parentElement,
+          top - TRACK_PADDING,
+          top + LANE_HEIGHT + TRACK_PADDING
+        );
       },
       { injector: this.injector }
     );
@@ -1346,8 +1348,11 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     const zooming = event.ctrlKey || event.metaKey;
     const sideways =
       event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY);
-    const scroller = event.currentTarget as HTMLElement;
-    // A plain wheel scrolls the tracks while there are more than fit.
+    const eras = this.erasRef()?.nativeElement;
+    const scroller = eras?.contains(event.target as Node)
+      ? eras
+      : (event.currentTarget as HTMLElement);
+    // A plain wheel scrolls the tracks, or eras, while there are more than fit.
     if (
       !zooming &&
       !sideways &&
@@ -1761,5 +1766,19 @@ function exampleDate(system: TimeSystem): string {
     );
   } catch {
     return '';
+  }
+}
+
+/** Scroll no further than it takes to show `top` to `bottom`. */
+function scrollIntoRange(
+  scroller: HTMLElement | null | undefined,
+  top: number,
+  bottom: number
+): void {
+  if (!scroller) return;
+  if (top < scroller.scrollTop) {
+    scroller.scrollTop = top;
+  } else if (bottom > scroller.scrollTop + scroller.clientHeight) {
+    scroller.scrollTop = bottom - scroller.clientHeight;
   }
 }

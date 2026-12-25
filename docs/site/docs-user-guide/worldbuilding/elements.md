@@ -136,10 +136,10 @@ There is no separate "rich text" field type. Text Area fields hold plain text; t
 
 A **Date** field holds whatever you type, so "before the war" is fine. When your project has a [calendar](./timeline), a calendar button in the field opens the date picker:
 
-- **Calendar**: choose the year, then the month, then the day, using the units of your own calendar. Click the year or month at the top to go back to it, or type a year to jump to it. A dot marks dates that have timeline events.
+- **Calendar**: choose the year, then the month, then the day, using the units of your own calendar. Click the year or month at the top to go back to it. When there are too many years to list, a **Go to** box lets you type one; other long units have it too. A dot marks dates that have timeline events.
 - **Timeline**: click anywhere on one of your timelines, or click an event to use its date. Drag to move along it, and zoom with the buttons or Ctrl + scroll. This tab appears once a timeline that uses the calendar has something on it.
 
-Tick **Approximate** for a date nobody is sure of. A date the calendar can read is also spelled out under the field.
+Tick **Approximate** for a date nobody is sure of. A date the calendar can read is also spelled out under the field. When several calendars can read it, the name of the one used is shown as well.
 
 Which calendar the picker uses is set by **Calendar** in the field settings dialog. If that calendar is no longer in the project, the field is plain text until it is back. On **Automatic** it uses one that can read the date already in the field, preferring the calendar your timelines use.
 

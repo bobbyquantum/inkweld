@@ -177,88 +177,90 @@
           (pointerdown)="onPointerDown($event)"
           data-testid="timeline-head">
           @if (eras().length > 0) {
-            <div class="eras" [style.height.px]="erasHeight()">
-              @for (view of eraViews(); track view.era.id) {
-                <!-- The keyboard way to do all of this is the button's own
+            <div class="eras" #eras data-testid="timeline-eras">
+              <div class="era-rows" [style.height.px]="erasHeight()">
+                @for (view of eraViews(); track view.era.id) {
+                  <!-- The keyboard way to do all of this is the button's own
                      click, which opens the details card. -->
-                <button
-                  type="button"
-                  class="era"
-                  [class.selected]="selected()?.id === view.era.id"
-                  [class.has-image]="view.imageUrl"
-                  [style.left.px]="view.left"
-                  [style.top.px]="view.top"
-                  [style.width.px]="view.width"
-                  [style.--item-color]="view.era.color"
-                  [attr.data-item]="view.era.id"
-                  [title]="view.era.name + ' · ' + view.date"
-                  (pointerdown)="
-                    onItemPointerDown(
-                      $event,
-                      { kind: 'era', id: view.era.id },
-                      'move'
-                    )
-                  "
-                  (click)="
-                    $event.stopPropagation();
-                    select(
-                      { kind: 'era', id: view.era.id },
-                      $event.currentTarget
-                    )
-                  "
-                  (dblclick)="onEditEra(view.era.id)"
-                  [attr.data-testid]="
-                    'timeline-era-header-chip-' + view.era.id
-                  ">
-                  @if (view.imageUrl) {
-                    <img
-                      [src]="view.imageUrl"
-                      alt=""
-                      draggable="false"
-                      [attr.data-testid]="
-                        'timeline-era-header-image-' + view.era.id
-                      " />
-                  }
-                  <span
-                    class="era-name"
-                    [attr.data-testid]="'timeline-era-label-' + view.era.id"
-                    >{{ view.era.name }}</span
-                  >
-                  <span
-                    class="era-date"
-                    [attr.data-testid]="'timeline-era-range-' + view.era.id"
-                    >{{ view.date }}</span
-                  >
-                  @if (canWrite) {
+                  <button
+                    type="button"
+                    class="era"
+                    [class.selected]="selected()?.id === view.era.id"
+                    [class.has-image]="view.imageUrl"
+                    [style.left.px]="view.left"
+                    [style.top.px]="view.top"
+                    [style.width.px]="view.width"
+                    [style.--item-color]="view.era.color"
+                    [attr.data-item]="view.era.id"
+                    [title]="view.era.name + ' · ' + view.date"
+                    (pointerdown)="
+                      onItemPointerDown(
+                        $event,
+                        { kind: 'era', id: view.era.id },
+                        'move'
+                      )
+                    "
+                    (click)="
+                      $event.stopPropagation();
+                      select(
+                        { kind: 'era', id: view.era.id },
+                        $event.currentTarget
+                      )
+                    "
+                    (dblclick)="onEditEra(view.era.id)"
+                    [attr.data-testid]="
+                      'timeline-era-header-chip-' + view.era.id
+                    ">
+                    @if (view.imageUrl) {
+                      <img
+                        [src]="view.imageUrl"
+                        alt=""
+                        draggable="false"
+                        [attr.data-testid]="
+                          'timeline-era-header-image-' + view.era.id
+                        " />
+                    }
                     <span
-                      class="handle start"
-                      (pointerdown)="
-                        $event.stopPropagation();
-                        onItemPointerDown(
-                          $event,
-                          { kind: 'era', id: view.era.id },
-                          'resize-start'
-                        )
-                      "
-                      [attr.data-testid]="
-                        'timeline-era-header-handle-start-' + view.era.id
-                      "></span>
+                      class="era-name"
+                      [attr.data-testid]="'timeline-era-label-' + view.era.id"
+                      >{{ view.era.name }}</span
+                    >
                     <span
-                      class="handle end"
-                      (pointerdown)="
-                        $event.stopPropagation();
-                        onItemPointerDown(
-                          $event,
-                          { kind: 'era', id: view.era.id },
-                          'resize-end'
-                        )
-                      "
-                      [attr.data-testid]="
-                        'timeline-era-header-handle-end-' + view.era.id
-                      "></span>
-                  }
-                </button>
-              }
+                      class="era-date"
+                      [attr.data-testid]="'timeline-era-range-' + view.era.id"
+                      >{{ view.date }}</span
+                    >
+                    @if (canWrite) {
+                      <span
+                        class="handle start"
+                        (pointerdown)="
+                          $event.stopPropagation();
+                          onItemPointerDown(
+                            $event,
+                            { kind: 'era', id: view.era.id },
+                            'resize-start'
+                          )
+                        "
+                        [attr.data-testid]="
+                          'timeline-era-header-handle-start-' + view.era.id
+                        "></span>
+                      <span
+                        class="handle end"
+                        (pointerdown)="
+                          $event.stopPropagation();
+                          onItemPointerDown(
+                            $event,
+                            { kind: 'era', id: view.era.id },
+                            'resize-end'
+                          )
+                        "
+                        [attr.data-testid]="
+                          'timeline-era-header-handle-end-' + view.era.id
+                        "></span>
+                    }
+                  </button>
+                }
+              </div>
             </div>
           }
           <div class="ruler">
