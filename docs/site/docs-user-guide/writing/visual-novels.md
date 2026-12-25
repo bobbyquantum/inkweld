@@ -42,17 +42,20 @@ A new choice continues with the lines below the menu. To lead somewhere else, cl
 | Leads to                | What happens                                                            |
 | ----------------------- | ----------------------------------------------------------------------- |
 | **Continue below**      | The story carries on under the menu                                     |
-| **New passage…**        | Adds a passage at the end of the conversation and takes you there       |
 | A passage or chapter    | The story goes to that place, in this chapter or another one            |
 | **Back to the choices** | The same menu is offered again, for questions that can be asked in turn |
 | **Next chapter**        | Skips the rest of this chapter                                          |
-| **The end**             | Ends the story. You can name the ending                                 |
+| **The end**             | Ends the story                                                          |
+
+**New passage…**, below the list, adds a passage after this part of the chapter, leads the choice there and takes you to it.
 
 ### Passages
 
-A **passage** is a part of a chapter that is only reached through a choice or a **Go to…**. The story never runs into one from the lines above. When a passage ends, it returns to the choices that led there and carries on below them, so a side question needs no way back.
+A **passage** is a part of a chapter that is only reached through a choice or a **Go to…**. The story never runs into one from the lines above. When a passage ends, it returns to the choices that led there and carries on below them, so a side question needs no way back. That is also true of a passage in another chapter.
 
 A chapter that runs out of lines goes on with the next chapter. The last one ends the story.
+
+To name an ending, let the choice lead to a passage that finishes with a **Go to…** to **The end**. Its settings have a field for the name.
 
 ### The Story menu
 
@@ -75,7 +78,7 @@ trust >= 3 and not met_mara
 trust += 1; met_mara; nickname = "Fox"
 ```
 
-You can combine conditions with `and`, `or`, `not` and brackets, and calculate with `+ - * /`. `random(1, 6)` rolls a die, and `seen("cellar")` is how often the reader has been in a passage. A passage shows its name for conditions when you click it.
+You can combine conditions with `and`, `or`, `not` and brackets, and calculate with `+ - * /`. `random(1, 6)` rolls a die, and `seen("cellar")` is how often the reader has been in a passage. A passage shows its name for conditions when you click it. If two chapters have a passage of the same name, the one in the condition's own chapter counts.
 
 ## Cast and backdrops
 
@@ -102,7 +105,7 @@ The **Play** view plays the story from the title or from any passage, with its s
 
 ## Export
 
-Click **Export HTML**. You get one file with the story, its pictures and the player inside. Send it to someone or put it on any web host: it works offline and loads nothing from elsewhere. A private copy is kept with the project's published files, from where you can share a link.
+Click **Export HTML**. You get one file with the story, its pictures and the player inside. Send it to someone or put it on any web host: it works offline and loads nothing from elsewhere.
 
 Readers can go back, read what was said so far, change the size and speed of the text, and close the page and continue later. **Space** or **Enter** goes on, the number keys pick a choice and **Backspace** goes back.
 

@@ -6,6 +6,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { parseTarget } from '@inkweld/visual-novel';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { NovelBuildService } from '@services/visual-novel/novel-build.service';
 import { NovelPicturesService } from '@services/visual-novel/novel-pictures.service';
@@ -19,7 +20,9 @@ import {
   branchToNewPassage,
   deleteStoryBlock,
   goToPassage,
+  leaveStep,
   setStoryAttrs,
+  storyOutline,
 } from './story-commands';
 import {
   editingStoryBlock,
@@ -62,6 +65,11 @@ export class StoryBlockController {
     }
   );
 
+  /** The passages of the other chapters have been read from this device. */
+  private readonly hasRead = signal(false);
+  /** Places in other chapters that have been looked for on the server. */
+  private readonly lookedFor = new Set<string>();
+
   readonly open = computed<OpenStoryBlock | null>(() => {
     this.version();
     const view = this.view();
@@ -89,8 +97,20 @@ export class StoryBlockController {
       if (!view || !id) return;
       // Reading looks at the project's elements, which change all the time.
       void untracked(() => this.build.readPassages(chapters)).then(passages => {
-        if (this.elementId() === id) this.story.passages.set(passages);
+        if (this.elementId() !== id) return;
+        this.story.passages.set(passages);
+        this.hasRead.set(true);
       });
+    });
+
+    // A passage that isn't known here may be new: written by someone else, or
+    // on another device.
+    effect(() => {
+      this.version();
+      const view = this.view();
+      if (!view || !this.hasRead()) return;
+      const places = this.unknownPlaces(view.state.doc);
+      if (places.size > 0) untracked(() => void this.lookFor(places));
     });
 
     // Blocks name variables and other chapters: draw them again when those
@@ -99,6 +119,7 @@ export class StoryBlockController {
       const view = this.view();
       this.story.variables();
       this.story.otherChapters();
+      this.story.missingPlaces();
       if (view) untracked(() => refreshStoryBlocks(view));
     });
 
@@ -123,6 +144,9 @@ export class StoryBlockController {
 
   /** The document `elementId` is ready in `view`. */
   connect(view: EditorView, elementId: string): void {
+    this.hasRead.set(false);
+    this.lookedFor.clear();
+    this.story.missingPlaces.set(new Set());
     this.elementId.set(elementId);
     this.story.documentId.set(elementId);
     this.view.set(view);
@@ -150,13 +174,18 @@ export class StoryBlockController {
     }
   }
 
-  close(): void {
+  /** `clicked` is what the writer clicked to close it, if they did. */
+  close(clicked: EventTarget | null = null): void {
     this.anchor.set(null);
     const view = this.view();
     if (!view) return;
     // A field that loses the focus applies what was typed in it, so the block
     // has to be known until then.
     view.focus();
+    // A step that stays selected would be replaced by the next line or table.
+    // A click in the text puts the cursor there by itself.
+    const isInText = clicked instanceof Node && view.dom.contains(clicked);
+    if (!isInText) leaveStep(view.state, view.dispatch);
     setEditingStoryBlock(view, null);
   }
 
@@ -205,6 +234,42 @@ export class StoryBlockController {
     // Not scrollIntoView: that also moves the app's own frame.
     scroller.scrollTop +=
       block.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  }
+
+  /** Targets of `doc` in other chapters that lack the passage: → chapter. */
+  private unknownPlaces(doc: PMNode): Map<string, string> {
+    const chapters = this.otherChapterIds();
+    const places = new Map<string, string>();
+    for (const source of storyOutline(doc).incoming.keys()) {
+      const target = parseTarget(source);
+      if (target.to !== 'passage' || this.lookedFor.has(source)) continue;
+      const { chapter, id } = target;
+      if (!chapter || !chapters.includes(chapter)) continue;
+      const known = this.story.passages().get(chapter);
+      if (!known?.some(passage => passage.id === id)) {
+        places.set(source, chapter);
+      }
+    }
+    return places;
+  }
+
+  /**
+   * Fetch the chapters of `places` and read them again. Only a passage that
+   * is not in the newest text is missing.
+   */
+  private async lookFor(places: ReadonlyMap<string, string>): Promise<void> {
+    const id = this.elementId();
+    const novel = this.story.novel();
+    if (!novel) return;
+    for (const source of places.keys()) this.lookedFor.add(source);
+    const chapters = [...new Set(places.values())];
+    const config = { ...novel.config, chapters };
+    const warnings = await this.build.syncChapters({ ...novel, config });
+    const passages = await this.build.readPassages(chapters);
+    if (this.elementId() !== id) return;
+    this.story.passages.update(all => new Map([...all, ...passages]));
+    if (warnings.length > 0) return;
+    this.story.missingPlaces.update(all => new Set([...all, ...places.keys()]));
   }
 
   private openAt(pos: number, rect: DOMRect): void {

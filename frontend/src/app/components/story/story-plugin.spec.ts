@@ -1,5 +1,5 @@
 import { type Node as PMNode, Slice } from 'prosemirror-model';
-import { EditorState, NodeSelection } from 'prosemirror-state';
+import { EditorState, NodeSelection, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ySyncPluginKey } from 'y-prosemirror';
@@ -228,6 +228,32 @@ describe('story plugin', () => {
     expect(editingStoryBlock(view.state)?.node.attrs['effects']).toBe('x');
   });
 
+  it.each([{ ctrlKey: true }, { shiftKey: true }, { altKey: true }])(
+    'keeps the name of a passage apart from the line above with %j',
+    modifier => {
+      open([p('Hi'), passage('a')]);
+      const { tr, doc } = view.state;
+      view.dispatch(tr.setSelection(TextSelection.create(doc, 5)));
+      const event = new KeyboardEvent('keydown', {
+        key: 'Backspace',
+        ...modifier,
+      });
+      expect(
+        view.someProp('handleKeyDown', handle => handle(view, event))
+      ).toBe(true);
+      expect(view.state.doc.childCount).toBe(2);
+    }
+  );
+
+  it('pastes words of a choice as words, not as the choice', () => {
+    open([choice('Go up', { target: 'a' }), p()]);
+    const words = view.state.doc.slice(1, 3);
+    const pasted = view.someProp('transformPasted', transform =>
+      transform(words, view, false)
+    );
+    expect(pasted?.content.firstChild?.isText).toBe(true);
+  });
+
   describe('with a step selected', () => {
     beforeEach(() => {
       open([step('if'), step('endif')]);
@@ -267,6 +293,17 @@ describe('story plugin', () => {
       expect(handled).toBeFalsy();
       expect(contents()).toEqual(['if', '', 'endif']);
       expect(view.state.selection.$from.index(0)).toBe(1);
+    });
+
+    it('moves on with Shift and Enter', () => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        shiftKey: true,
+      });
+      expect(
+        view.someProp('handleKeyDown', handle => handle(view, event))
+      ).toBe(true);
+      expect(contents()).toEqual(['if', '', 'endif']);
     });
 
     it('makes room for words that are composed', () => {

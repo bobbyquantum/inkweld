@@ -75,7 +75,7 @@ describe('StoryBlockController', () => {
     );
     dialogs = mock<DialogGatewayService>();
     localStorage = mock<LocalStorageService>();
-    localStorage.saveMedia.mockResolvedValue(undefined);
+    localStorage.listMedia.mockResolvedValue([]);
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
       providers: [
@@ -189,6 +189,66 @@ describe('StoryBlockController', () => {
     expect(chips()).toEqual(['Departure: On deck']);
   });
 
+  describe('a passage that is not known here', () => {
+    const problem = () => view.dom.querySelector('.story-chip--problem');
+    const settle = async () => {
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+      TestBed.tick();
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+      TestBed.tick();
+    };
+
+    it('is looked for in the newest text of its chapter', async () => {
+      build.syncChapters.mockImplementation(() => {
+        const hold = { id: 'hold', title: 'The hold' };
+        build.readPassages.mockResolvedValue(new Map([['c2', [hold]]]));
+        return Promise.resolve([]);
+      });
+      open(choice('Go', { target: 'chapter:c2#hold' }));
+      await settle();
+      expect(chips()).toEqual(['Departure: The hold']);
+      expect(problem()).toBeNull();
+      expect(
+        build.syncChapters.mock.calls.map(([novel]) => novel.config.chapters)
+      ).toEqual([['c2']]);
+    });
+
+    it('is missing when it is not in there', async () => {
+      build.syncChapters.mockResolvedValue([]);
+      open(choice('Go', { target: 'chapter:c2#hold' }));
+      await settle();
+      expect(problem()).not.toBeNull();
+      view.dispatch(view.state.tr.insertText('!', 3));
+      await settle();
+      expect(build.syncChapters).toHaveBeenCalledOnce();
+    });
+
+    it('is not called missing when nobody could be asked', async () => {
+      build.syncChapters.mockResolvedValue(['offline']);
+      open(choice('Go', { target: 'chapter:c2#hold' }));
+      await settle();
+      expect(chips()).toEqual(['Departure']);
+      expect(problem()).toBeNull();
+    });
+  });
+
+  it('leaves a step when its form closes, so that nothing replaces it', () => {
+    open(paragraph('Hi'), step('set'), paragraph());
+    const select = () =>
+      view.dispatch(
+        view.state.tr.setSelection(NodeSelection.create(view.state.doc, 4))
+      );
+    select();
+    controller.openSelected();
+    controller.close(document.body);
+    expect(cursorBlock()).toBe(2);
+    // A click in the text puts the cursor there by itself.
+    select();
+    controller.openSelected();
+    controller.close(view.dom);
+    expect(view.state.selection).toBeInstanceOf(NodeSelection);
+  });
+
   it('reads the chapters again only when there are others', async () => {
     open(choice('Go'));
     await Promise.resolve();
@@ -243,22 +303,14 @@ describe('StoryBlockController', () => {
   describe('choosing a backdrop', () => {
     const sky = { mediaId: 'sky', filename: 'sky.png' };
 
-    it('uses the picture and keeps it on this device', async () => {
-      const blob = new Blob(['sky']);
+    it('uses the picture', async () => {
       dialogs.openMediaSelectorDialog.mockResolvedValue({
         selected: sky as never,
-        blob,
       });
       open(step('background'), paragraph());
       clickChip();
       await controller.pickImage();
       expect(view.state.doc.child(0).attrs['src']).toBe('media://sky.png');
-      expect(localStorage.saveMedia).toHaveBeenCalledWith(
-        'mira/harbour',
-        'sky',
-        blob,
-        'sky.png'
-      );
       expect(controller.open()).toBeNull();
     });
 

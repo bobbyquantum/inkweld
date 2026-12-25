@@ -27,10 +27,13 @@ structure.
 - A `passage` starts a part that is only reached by a choice or a jump. It
   lasts until the next passage.
 - A passage reached by a **choice** returns to just below that menu when it
-  runs out. A **jump** adds no way back of its own and keeps the one there is.
+  runs out, also when it is in another chapter. A **jump** adds no way back of
+  its own and keeps the one there is; to the start of a chapter there is none.
 - The end of a chapter goes on with the next one.
 - `story_step` has a `kind`: `jump`, `set`, `if`, `elseif`, `else`, `endif`,
   `background`. An `if` without an `endif` ends with its passage.
+- `seen("id")` counts visits to the passage of the condition's own chapter,
+  else to one of that id elsewhere. Visits are stored per chapter and passage.
 - A `background` clears the stage, even when it is the same picture again.
 
 Targets are strings: empty for "below", `<passage id>`, `chapter:<id>`,
@@ -53,7 +56,15 @@ instead of taking them apart.
 - Unknown settings in saved data are dropped by `readNovelConfig`, which
   accepts anything. Add new settings with a default there.
 - `StoryState` is saved in the reader's browser. An older one has to stay
-  readable: `StoryEngine.restore` fills in variables added since.
+  readable: `StoryEngine.restore` fills in variables added since. When the
+  story has changed, the reader resumes at the start of the chapter with the
+  values they had there (`StoryState.entry`).
+- **A chapter that is not on this device is not an empty one.** Reading makes a
+  local database that counts as fetched, so `readChapter` asks
+  `DocumentService.isKnownHere` first and gives `content: null`.
+- Commands that change lines have to leave choices and passages alone, which
+  hold where a choice leads (`setLineType`). Ids of passages are used by
+  choices and conditions: they are never given again (`takenIds`).
 - Expression and variable names in the UI are translated; the `name` of a
   variable is what conditions use and does not change when it is relabelled.
 - The node views run outside Angular. They ask `StoryViewHost` for words and

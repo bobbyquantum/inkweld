@@ -39,6 +39,7 @@ import {
   leaveStep,
   storyOutline,
   withUniquePassages,
+  wordsOfStoryBlock,
 } from './story-commands';
 import {
   ChoiceView,
@@ -107,7 +108,13 @@ export function storyDecorations(
 
 const storyKeys = keydownHandler({
   Enter: enterInStory,
+  'Shift-Enter': leaveStep,
+  // With the keys that ProseMirror also gives to Backspace and Delete.
   Backspace: backspaceInStory,
+  'Mod-Backspace': backspaceInStory,
+  'Shift-Backspace': backspaceInStory,
+  'Alt-Backspace': backspaceInStory,
+  'Ctrl-h': backspaceInStory,
   Delete: deleteInStory,
   'Mod-Delete': deleteInStory,
 });
@@ -244,8 +251,12 @@ export function createStoryPlugin(
       },
 
       // Moved by dragging, a passage keeps its id: the original goes away.
-      transformPasted: (slice, view) =>
-        view.dragging?.move ? slice : withUniquePassages(slice, view.state.doc),
+      transformPasted: (slice, view) => {
+        const pasted = wordsOfStoryBlock(slice);
+        return view.dragging?.move
+          ? pasted
+          : withUniquePassages(pasted, view.state.doc);
+      },
 
       handleKeyDown(view, event) {
         if (elementRefPluginKey.getState(view.state)?.active) return false;

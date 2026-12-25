@@ -19,7 +19,7 @@
       type="button"
       class="icon-button"
       [attr.aria-label]="'editor.story.close' | transloco"
-      (click)="closed.emit()"
+      (click)="closed.emit(null)"
       data-testid="story-block-close">
       <mat-icon aria-hidden="true">close</mat-icon>
     </button>
@@ -32,7 +32,7 @@
           'editor.story.leadsTo' | transloco
         }}</span>
         <select
-          (change)="pickTarget($any($event.target).value)"
+          (change)="set('target', $any($event.target).value)"
           data-testid="story-target">
           @if (kind() === 'choice') {
             <option value="" [selected]="!target()">
@@ -43,9 +43,6 @@
               {{ 'editor.story.chooseTarget' | transloco }}
             </option>
           }
-          <option [value]="newPassage">
-            {{ 'editor.story.targets.new' | transloco }}
-          </option>
           @if (strayTarget(); as stray) {
             <option [value]="target()" selected>{{ stray }}</option>
           }
@@ -62,6 +59,15 @@
           }
         </select>
       </label>
+      <div class="field__buttons">
+        <button
+          type="button"
+          class="button"
+          (click)="branch.emit()"
+          data-testid="story-new-passage">
+          {{ 'editor.story.targets.new' | transloco }}
+        </button>
+      </div>
       @if (kind() === 'jump' && target() === '@end') {
         <label class="field">
           <span class="field__label">{{

@@ -69,6 +69,9 @@ export class StoryEditorService {
   /** Passages of the other chapters, by chapter id, once the editor has read them. */
   readonly passages = signal<ReadonlyMap<string, PassageEntry[]>>(new Map());
 
+  /** Targets in other chapters whose newest text doesn't have the passage. */
+  readonly missingPlaces = signal<ReadonlySet<string>>(new Set());
+
   /** The other chapters of the novel, in order. */
   readonly otherChapters = computed<ChapterEntry[]>(() => {
     const elements = this.projectState.elements();
@@ -212,12 +215,14 @@ export class StoryEditorService {
     const element = this.projectState.elements().find(e => e.id === chapterId);
     if (!element) return { ...broken, text: this.label('missingChapter') };
     if (target.to === 'chapter') return { text: element.name };
-    const known = this.passages().get(chapterId);
-    if (!known) return { text: element.name };
-    const passage = known.find(p => p.id === target.id);
-    return passage
-      ? { text: `${element.name}: ${this.titleOf(passage)}` }
-      : { ...broken, text: `${element.name}: ${target.id}` };
+    const passage = this.passages()
+      .get(chapterId)
+      ?.find(p => p.id === target.id);
+    if (passage) return { text: `${element.name}: ${this.titleOf(passage)}` };
+    // The copy on this device may be older than the passage.
+    return this.missingPlaces().has(source)
+      ? { ...broken, text: `${element.name}: ${target.id}` }
+      : { text: element.name };
   }
 
   titleOf(passage: PassageEntry): string {

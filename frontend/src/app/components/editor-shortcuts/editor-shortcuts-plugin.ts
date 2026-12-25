@@ -12,6 +12,7 @@ import type { NodeType, Schema } from 'prosemirror-model';
 import { liftListItem, wrapInList } from 'prosemirror-schema-list';
 import { type Command, type Plugin } from 'prosemirror-state';
 
+import { setLineType } from '../story/story-commands';
 import {
   EDITOR_SHORTCUTS,
   type EditorShortcutId,
@@ -56,8 +57,7 @@ function setHeading(schema: Schema, level: number): Command {
     const headingType = schema.nodes['heading'];
     if (!headingType) return false;
 
-    const { selection } = state;
-    const { $from, $to } = selection;
+    const { $from } = state.selection;
 
     // Check if we can apply heading to the selection
     if (
@@ -67,13 +67,7 @@ function setHeading(schema: Schema, level: number): Command {
       return false;
     }
 
-    if (dispatch) {
-      const tr = state.tr.setBlockType($from.pos, $to.pos, headingType, {
-        level,
-      });
-      dispatch(tr);
-    }
-    return true;
+    return setLineType(headingType, { level })(state, dispatch);
   };
 }
 
@@ -85,16 +79,7 @@ function setHeading(schema: Schema, level: number): Command {
 function setParagraph(schema: Schema): Command {
   return (state, dispatch) => {
     const paragraphType = schema.nodes['paragraph'];
-    if (!paragraphType) return false;
-
-    const { selection } = state;
-    const { $from, $to } = selection;
-
-    if (dispatch) {
-      const tr = state.tr.setBlockType($from.pos, $to.pos, paragraphType);
-      dispatch(tr);
-    }
-    return true;
+    return !!paragraphType && setLineType(paragraphType)(state, dispatch);
   };
 }
 

@@ -29,7 +29,6 @@ import {
 } from '../story-commands';
 
 const PANEL = { width: 380, maxHeight: 520 };
-const NEW_PASSAGE = '+new';
 
 interface TargetOption {
   value: string;
@@ -61,7 +60,7 @@ const HAS_EFFECTS = new Set<BlockKind>(['choice', 'set']);
   imports: [ClauseFieldsComponent, MatIconModule, TranslocoModule],
   host: {
     '(document:mousedown)': 'onDocumentMouseDown($event)',
-    '(keydown.escape)': 'closed.emit()',
+    '(keydown.escape)': 'closed.emit(null)',
   },
 })
 export class StoryBlockEditorComponent implements AfterViewInit {
@@ -82,9 +81,9 @@ export class StoryBlockEditorComponent implements AfterViewInit {
   readonly deleted = output<void>();
   /** Make a visual novel with this conversation as a chapter. */
   readonly createNovel = output<void>();
-  readonly closed = output<void>();
+  /** What was clicked outside, or null when it was closed by itself. */
+  readonly closed = output<EventTarget | null>();
 
-  protected readonly newPassage = NEW_PASSAGE;
   protected readonly novel = this.story.novel;
 
   protected readonly kind = computed<BlockKind>(() => {
@@ -182,14 +181,9 @@ export class StoryBlockEditorComponent implements AfterViewInit {
     this.changed.emit({ [name]: value });
   }
 
-  protected pickTarget(value: string): void {
-    if (value === NEW_PASSAGE) this.branch.emit();
-    else this.set('target', value);
-  }
-
   protected onDocumentMouseDown(event: MouseEvent): void {
     if (!this.host.nativeElement.contains(event.target as Node)) {
-      this.closed.emit();
+      this.closed.emit(event.target);
     }
   }
 

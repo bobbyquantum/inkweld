@@ -122,7 +122,7 @@ test.describe('Visual novel designer', () => {
       .locator('.story-choice', { hasText: 'Right' })
       .getByTestId('story-chip-target')
       .click();
-    await page.getByTestId('story-target').selectOption({ index: 1 });
+    await page.getByTestId('story-new-passage').click();
     await expect(page.locator('.story-passage')).toHaveCount(1);
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');

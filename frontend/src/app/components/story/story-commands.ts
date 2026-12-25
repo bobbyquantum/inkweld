@@ -12,7 +12,13 @@ import {
   type StoryStepKind,
   type StoryStepNodeAttrs,
 } from '@inkweld/prosemirror/schema';
-import { Fragment, type Node as PMNode, Slice } from 'prosemirror-model';
+import {
+  type Attrs,
+  Fragment,
+  type Node as PMNode,
+  type NodeType,
+  Slice,
+} from 'prosemirror-model';
 import {
   type Command,
   NodeSelection,
@@ -100,9 +106,18 @@ function readOutline(doc: PMNode): StoryOutline {
 
 const MAX_ID_LENGTH = 40;
 
+/** Letters without those that are easily taken for each other. */
+const ID_LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+function randomId(): string {
+  const values = crypto.getRandomValues(new Uint8Array(6));
+  return Array.from(values, n => ID_LETTERS[n % ID_LETTERS.length]).join('');
+}
+
 /**
  * An id for a new passage, readable when it has a title so that conditions
- * such as `seen("ask-about-the-ship")` make sense to a person.
+ * such as `seen("ask-about-the-ship")` make sense to a person. Without one it
+ * is random: two writers who are offline would both make the same.
  */
 export function newPassageId(
   title: string,
@@ -113,11 +128,11 @@ export function newPassageId(
       .normalize('NFC')
       .toLocaleLowerCase('en')
       .replaceAll(/['’]/g, '')
-      .split(/[^\p{L}\p{N}]+/u)
+      .split(/[^\p{L}\p{M}\p{N}]+/u)
       .filter(Boolean)
       .join('-')
       .slice(0, MAX_ID_LENGTH)
-      .replace(/-$/, '') || 'passage';
+      .replace(/-$/, '') || `passage-${randomId()}`;
   let id = base;
   let n = 2;
   while (taken.has(id)) {
@@ -129,6 +144,28 @@ export function newPassageId(
 
 function passageIds(doc: PMNode): Set<string> {
   return new Set(storyOutline(doc).passages.map(passage => passage.id));
+}
+
+/** The passages a condition asks about. */
+const SEEN = /\bseen\s*\(\s*(["'])(.*?)\1/g;
+
+/**
+ * The ids a new passage of `doc` may not get: those of its passages, and
+ * those that choices, jumps and conditions still use for one that was
+ * deleted. They would lead to the new one without a word.
+ */
+function takenIds(doc: PMNode): Set<string> {
+  const taken = new Set([
+    ...passageIds(doc),
+    ...storyOutline(doc).incoming.keys(),
+  ]);
+  doc.forEach(({ attrs }) => {
+    for (const source of [attrs['when'], attrs['effects']] as unknown[]) {
+      if (typeof source !== 'string') continue;
+      for (const [, , id] of source.matchAll(SEEN)) taken.add(id);
+    }
+  });
+  return taken;
 }
 
 function cursorIn(tr: Transaction, pos: number): Transaction {
@@ -173,7 +210,7 @@ function insertPassage(
 ): { tr: Transaction; pos: number; id: string } {
   const { doc } = tr;
   const { schema } = doc.type;
-  const id = newPassageId(title, passageIds(doc));
+  const id = newPassageId(title, takenIds(doc));
   const passage = schema.nodes[PASSAGE_NODE_NAME].create(
     { id },
     title ? schema.text(title) : null
@@ -367,9 +404,10 @@ function partnersOf(doc: PMNode, pos: number): TopBlock[] {
 /**
  * Delete the story block at `pos`. With an `if` go its "otherwise" steps and
  * its end, which would otherwise belong to the condition around it; the lines
- * between them stay.
+ * between them stay. The cursor goes where the block was, unless it is to
+ * stay in the line it is in.
  */
-export function deleteStoryBlock(pos: number): Command {
+export function deleteStoryBlock(pos: number, keepCursor = false): Command {
   return (state, dispatch) => {
     const node = nodeAt(state.doc, pos);
     if (!isStoryBlock(node)) return false;
@@ -390,8 +428,11 @@ export function deleteStoryBlock(pos: number): Command {
       } else {
         tr.delete(pos, pos + node.nodeSize);
       }
-      const near = Math.min(pos, tr.doc.content.size);
-      dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(near), -1)));
+      if (!keepCursor) {
+        const near = Math.min(pos, tr.doc.content.size);
+        tr.setSelection(TextSelection.near(tr.doc.resolve(near), -1));
+      }
+      dispatch(tr);
     }
     return true;
   };
@@ -400,42 +441,51 @@ export function deleteStoryBlock(pos: number): Command {
 /**
  * Enter in a choice adds the next choice, and on an empty one ends the menu.
  * Enter in a passage's name, or on a selected step, moves on to a line below.
+ * Words selected in either are replaced, as in any line.
  */
 export const enterInStory: Command = (state, dispatch) => {
   if (leaveStep(state, dispatch)) return true;
-  const { $from, empty } = state.selection;
+  const { $from, $to, empty } = state.selection;
   const block = topBlockAt($from);
-  if (!empty || $from.depth !== 1 || !block) return false;
-  const paragraph = state.schema.nodes['paragraph'];
-  const after = block.pos + block.node.nodeSize;
-  if (isPassage(block.node)) {
-    if (dispatch) {
-      const tr = state.tr;
-      const next = state.doc.maybeChild(block.index + 1);
-      if (!next?.isTextblock || next.content.size > 0 || isPassage(next)) {
-        tr.insert(after, paragraph.create());
-      }
-      dispatch(cursorIn(tr, after + 1).scrollIntoView());
-    }
-    return true;
-  }
-  if (!isChoice(block.node)) return false;
-  if (dispatch) {
-    if (block.node.content.size === 0) {
-      const tr = state.tr.setNodeMarkup(block.pos, paragraph, null);
-      dispatch(tr.scrollIntoView());
-    } else {
-      // The rest of the words become the next choice; where this one leads
-      // and what it needs stay with it.
-      const rest = block.node.content.cut($from.parentOffset);
-      const tr = state.tr.delete($from.pos, $from.end());
-      const at = tr.mapping.map(after);
-      tr.insert(at, block.node.type.create(null, rest));
-      dispatch(cursorIn(tr, at + 1).scrollIntoView());
-    }
-  }
+  if (!block || !$from.sameParent($to) || $from.depth !== 1) return false;
+  if (!isChoice(block.node) && !isPassage(block.node)) return false;
+  if (!dispatch) return true;
+  const tr = empty ? state.tr : state.tr.deleteSelection();
+  if (isPassage(block.node)) startPassage(tr, block);
+  else if (block.node.content.size === 0) {
+    tr.setNodeMarkup(block.pos, state.schema.nodes['paragraph'], null);
+  } else splitChoice(tr, block.pos, $from.parentOffset);
+  dispatch(tr.scrollIntoView());
   return true;
 };
+
+/** Move from the name of a passage to an empty line below it. */
+function startPassage(tr: Transaction, { pos, index }: TopBlock): void {
+  const { doc } = tr;
+  const after = pos + doc.child(index).nodeSize;
+  const next = doc.maybeChild(index + 1);
+  if (!next?.isTextblock || next.content.size > 0 || isPassage(next)) {
+    tr.insert(after, doc.type.schema.nodes['paragraph'].create());
+  }
+  cursorIn(tr, after + 1);
+}
+
+/**
+ * Split the choice at `pos`. Where it leads and what it needs stay with its
+ * first words, so at their start the new choice goes above them.
+ */
+function splitChoice(tr: Transaction, pos: number, offset: number): void {
+  const choice = tr.doc.nodeAt(pos)!;
+  if (offset === 0 && choice.content.size > 0) {
+    tr.insert(pos, choice.type.create());
+    return;
+  }
+  const rest = choice.content.cut(offset);
+  tr.delete(pos + 1 + offset, pos + 1 + choice.content.size);
+  const after = pos + 1 + offset + 1;
+  tr.insert(after, choice.type.create(null, rest));
+  cursorIn(tr, after + 1);
+}
 
 /** Backspace or Delete with a step selected. */
 const deleteSelectedStep: Command = (state, dispatch) => {
@@ -449,14 +499,21 @@ const deleteSelectedStep: Command = (state, dispatch) => {
 /**
  * Backspace at the start of a choice turns it into a description, or removes
  * it when empty. A passage's name never merges with the line above, because
- * choices would lose where they lead; an empty one is removed.
+ * choices would lose where they lead; an empty one is removed. At the start of
+ * a line below a step it deletes the step with all that belongs to it.
  */
 export const backspaceInStory: Command = (state, dispatch) => {
   if (deleteSelectedStep(state, dispatch)) return true;
   const { $from, empty } = state.selection;
   if (!empty || $from.parentOffset !== 0 || $from.depth !== 1) return false;
   const block = topBlockAt($from);
-  if (!block || !isStoryBlock(block.node)) return false;
+  if (!block) return false;
+  if (!isStoryBlock(block.node)) {
+    const above = state.doc.resolve(block.pos).nodeBefore;
+    if (!isStoryStep(above) || block.node.content.size === 0) return false;
+    const pos = block.pos - above.nodeSize;
+    return deleteStoryBlock(pos, true)(state, dispatch);
+  }
   if (block.node.content.size === 0) {
     return deleteStoryBlock(block.pos)(state, dispatch);
   }
@@ -470,7 +527,8 @@ export const backspaceInStory: Command = (state, dispatch) => {
 
 /**
  * Delete at the end of a line never pulls the name of the passage below into
- * it: choices would lose where they lead.
+ * it: choices would lose where they lead. A step below goes with all that
+ * belongs to it.
  */
 export const deleteInStory: Command = (state, dispatch) => {
   if (deleteSelectedStep(state, dispatch)) return true;
@@ -479,22 +537,59 @@ export const deleteInStory: Command = (state, dispatch) => {
   const after = $from.after(1);
   if (after - $from.pos !== $from.depth) return false;
   const [block, next] = [$from.node(1), state.doc.nodeAt(after)];
-  // An empty line above a passage can go, and so can a passage without a name.
-  return block.textContent !== '' && isPassage(next) && !!next?.content.size;
+  // An empty line above can go, and so can a passage without a name.
+  if (block.textContent === '') return false;
+  if (isStoryStep(next)) return deleteStoryBlock(after, true)(state, dispatch);
+  return isPassage(next) && next.content.size > 0;
 };
+
+/**
+ * Make the selected lines paragraphs or headings. Choices and passages stay
+ * what they are, as they would lose where they lead.
+ */
+export function setLineType(type: NodeType, attrs: Attrs = {}): Command {
+  return (state, dispatch) => {
+    if (!dispatch) return true;
+    const { $from, $to } = state.selection;
+    const tr = state.tr;
+    state.doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
+      if (!node.isTextblock || isStoryBlock(node)) return;
+      const start = tr.mapping.map(pos + 1);
+      tr.setBlockType(start, start + node.content.size, type, attrs);
+    });
+    dispatch(tr);
+    return true;
+  };
+}
+
+/**
+ * What a paste puts in: words copied from within one choice or passage are
+ * just words. ProseMirror would put the whole block in place of an empty line.
+ */
+export function wordsOfStoryBlock(slice: Slice): Slice {
+  const { content, openStart, openEnd } = slice;
+  const block = content.childCount === 1 ? content.firstChild : null;
+  const isWords = openStart > 0 && openEnd > 0;
+  return isWords && (isChoice(block) || isPassage(block))
+    ? new Slice(block.content, 0, 0)
+    : slice;
+}
 
 /**
  * Give pasted passages ids that are free in `doc`, and point the choices
  * pasted along with them to the new ones.
  */
 export function withUniquePassages(slice: Slice, doc: PMNode): Slice {
-  const taken = passageIds(doc);
+  // One that is cut and pasted keeps the id that is used for it.
+  const present = passageIds(doc);
+  const taken = takenIds(doc);
   const renamed = new Map<string, string>();
   slice.content.forEach(node => {
     if (!isPassage(node)) return;
     const { id } = node.attrs;
     const next =
-      id && !taken.has(id) ? id : newPassageId(node.textContent, taken);
+      id && !present.has(id) ? id : newPassageId(node.textContent, taken);
+    present.add(next);
     taken.add(next);
     if (next !== id) renamed.set(id, next);
   });

@@ -1,5 +1,6 @@
 import { Fragment, type Node as PMNode, Slice } from 'prosemirror-model';
 import {
+  AllSelection,
   type Command,
   EditorState,
   NodeSelection,
@@ -23,9 +24,11 @@ import {
   leaveStep,
   newPassageId,
   openIfsAt,
+  setLineType,
   setStoryAttrs,
   storyOutline,
   withUniquePassages,
+  wordsOfStoryBlock,
 } from './story-commands';
 
 const text = (words: string) => (words ? schema.text(words) : null);
@@ -56,14 +59,21 @@ function run(state: EditorState, command: Command): EditorState {
   return next;
 }
 
-/** Blocks as short strings: `choice:Go>there`, `passage#there:There`, `if`. */
+/**
+ * Blocks as short strings: `choice:Go>there`, `passage#there:There`, `if`.
+ * A random id is shown as `passage`.
+ */
 function blocks(state: EditorState): string[] {
   const out: string[] = [];
   state.doc.forEach(node => {
     const words = node.textContent;
-    const target = node.attrs['target'] ? `>${node.attrs['target']}` : '';
+    const shown = (id: unknown) =>
+      String(id).replace(/^passage-\w{6}$/, 'passage');
+    const target = node.attrs['target']
+      ? `>${shown(node.attrs['target'])}`
+      : '';
     if (node.type.name === 'passage') {
-      out.push(`passage#${node.attrs['id']}:${words}`);
+      out.push(`passage#${shown(node.attrs['id'])}:${words}`);
     } else if (node.type.name === 'story_step') {
       out.push(`${node.attrs['kind']}${target}`);
     } else {
@@ -297,6 +307,36 @@ describe('Enter', () => {
     expect(blocks(written)).toEqual(['passage#a:a', 'p:', 'p:Hi']);
   });
 
+  it('makes room above a choice, which keeps what belongs to it', () => {
+    const state = run(
+      stateOf([choice('Go', { target: 'x' })], 0, 0),
+      enterInStory
+    );
+    expect(blocks(state)).toEqual(['choice:', 'choice:Go>x']);
+    expect(cursorBlock(state)).toBe(1);
+  });
+
+  it('replaces selected words, never doubling what a block has', () => {
+    const selecting = (block: PMNode, from: number, to: number) => {
+      const state = stateOf([block, p('x')]);
+      const { doc, tr } = state;
+      return state.apply(tr.setSelection(TextSelection.create(doc, from, to)));
+    };
+    const named = run(selecting(passage('a', 'One two'), 2, 4), enterInStory);
+    expect(blocks(named)).toEqual(['passage#a:O two', 'p:', 'p:x']);
+    const go = () => choice('Go on', { target: 'a' });
+    expect(blocks(run(selecting(go(), 3, 4), enterInStory))).toEqual([
+      'choice:Go>a',
+      'choice:on',
+      'p:x',
+    ]);
+    expect(blocks(run(selecting(go(), 1, 6), enterInStory))).toEqual([
+      'choice:>a',
+      'choice:',
+      'p:x',
+    ]);
+  });
+
   it('leaves other blocks alone', () => {
     expect(enterInStory(stateOf([p('Hi')]))).toBe(false);
   });
@@ -310,6 +350,17 @@ describe('Backspace', () => {
     expect(
       blocks(run(stateOf([p('Hi'), choice()], 1), backspaceInStory))
     ).toEqual(['p:Hi']);
+  });
+
+  it('deletes a step above the line, with all that belongs to it', () => {
+    const lines = [step('if'), p('a'), step('else'), p('b'), step('endif')];
+    const state = run(stateOf(lines, 1, 0), backspaceInStory);
+    expect(blocks(state)).toEqual(['p:a', 'p:b']);
+    expect(cursorBlock(state)).toBe(0);
+    expect(state.selection.$from.parentOffset).toBe(0);
+    // An empty line goes itself, which the editor does.
+    expect(backspaceInStory(stateOf([step('if'), p()], 1))).toBe(false);
+    expect(backspaceInStory(stateOf([p('a'), p('b')], 1, 0))).toBe(false);
   });
 
   it('never merges the name of a passage into the line above', () => {
@@ -331,6 +382,13 @@ describe('Delete at the end of a line', () => {
     expect(deleteInStory(state.apply(state.tr.setSelection(end)))).toBe(true);
   });
 
+  it('deletes a step below, with all that belongs to it', () => {
+    const lines = [p('x'), step('if'), p('a'), step('endif')];
+    const state = run(stateOf(lines), deleteInStory);
+    expect(blocks(state)).toEqual(['p:x', 'p:a']);
+    expect(state.selection.$from.pos).toBe(2);
+  });
+
   it('is left to the editor everywhere else', () => {
     expect(deleteInStory(stateOf([p('Hi'), passage('a')], 0, 1))).toBe(false);
     expect(deleteInStory(stateOf([p('Hi'), p('Ho')]))).toBe(false);
@@ -346,8 +404,34 @@ describe('passage ids', () => {
       'junos-café-at-night'
     );
     expect(newPassageId('Go', new Set(['go', 'go-2']))).toBe('go-3');
-    expect(newPassageId('?!', new Set())).toBe('passage');
+    expect(newPassageId('?!', new Set())).toMatch(/^passage-\w{6}$/);
+    expect(newPassageId('हिन्दी में', new Set())).toBe('हिन्दी-में');
     expect(newPassageId('word '.repeat(30), new Set()).length).toBeLessThan(41);
+  });
+
+  it('are never those that something still leads to or asks about', () => {
+    const state = stateOf([
+      choice('Lift', { target: 'the-lift' }),
+      step('if', { when: 'coal > 1 and seen("the-roof")' }),
+      p(),
+    ]);
+    const added = (title: string) =>
+      blocks(run(state, branchToNewPassage(0, title))).at(-2);
+    expect(added('The lift')).toBe('passage#the-lift-2:The lift');
+    expect(added('The roof')).toBe('passage#the-roof-2:The roof');
+  });
+
+  it('differ for two writers who add a passage at the same time', () => {
+    const ids = [1, 2].map(
+      () => storyOutline(run(stateOf([p()]), addPassage).doc).passages[0].id
+    );
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it('are kept when a passage is moved, though choices lead there', () => {
+    const { doc } = stateOf([choice('Go', { target: 'a' })]);
+    const cut = new Slice(Fragment.from([passage('a')]), 0, 0);
+    expect(withUniquePassages(cut, doc)).toBe(cut);
   });
 
   it('are renewed for pasted passages, with the choices pasted along', () => {
@@ -380,5 +464,60 @@ describe('passage ids', () => {
     expect(outline.passages).toEqual([{ id: 'a', title: 'Alley' }]);
     expect(outline.incoming.get('a')).toBe(2);
     expect(storyOutline(doc)).toBe(outline);
+  });
+});
+
+describe('making lines paragraphs or headings', () => {
+  const all = (state: EditorState) =>
+    state.apply(state.tr.setSelection(new AllSelection(state.doc)));
+
+  it('leaves choices and passages as they are', () => {
+    const heading = schema.nodes['heading'].create({ level: 1 }, text('Old'));
+    const state = all(
+      stateOf([heading, choice('Go', { target: 'a' }), passage('a'), p('x')])
+    );
+    expect(blocks(run(state, setLineType(schema.nodes['paragraph'])))).toEqual([
+      'p:Old',
+      'choice:Go>a',
+      'passage#a:a',
+      'p:x',
+    ]);
+    const after = run(
+      state,
+      setLineType(schema.nodes['heading'], { level: 2 })
+    );
+    expect(after.doc.child(3).type.name).toBe('heading');
+    expect(after.doc.child(3).attrs['level']).toBe(2);
+    expect(after.doc.child(2).type.name).toBe('passage');
+  });
+
+  it('changes the line with the cursor, also an empty one', () => {
+    const state = run(
+      stateOf([p(), p('x')]),
+      setLineType(schema.nodes['heading'], { level: 3 })
+    );
+    expect(state.doc.child(0).attrs['level']).toBe(3);
+    expect(state.doc.child(1).type.name).toBe('paragraph');
+  });
+});
+
+describe('pasting words of a story block', () => {
+  it('pastes them as words', () => {
+    const { doc } = stateOf([choice('Take the stairs', { target: 'a' })]);
+    const words = wordsOfStoryBlock(doc.slice(6, 9));
+    expect(words.openStart).toBe(0);
+    expect(words.content.textBetween(0, 3)).toBe('the');
+  });
+
+  it('keeps whole blocks, several of them, and words of other lines', () => {
+    const { doc } = stateOf([choice('One'), choice('Two'), p('x')]);
+    for (const [from, to] of [
+      [0, 5],
+      [2, 8],
+      [11, 12],
+    ]) {
+      const slice = doc.slice(from, to);
+      expect(wordsOfStoryBlock(slice)).toBe(slice);
+    }
   });
 });

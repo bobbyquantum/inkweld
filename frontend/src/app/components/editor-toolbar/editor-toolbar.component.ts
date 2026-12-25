@@ -50,6 +50,8 @@ import {
 import { type EditorView } from 'prosemirror-view';
 import { type Subscription } from 'rxjs';
 
+import { setLineType } from '../story/story-commands';
+
 type Command = (
   state: EditorState,
   dispatch?: (tr: Transaction) => void
@@ -668,25 +670,9 @@ export class EditorToolbarComponent implements AfterViewInit, OnDestroy {
     if (!view) return;
 
     const { state, dispatch } = view;
-    const { schema, selection } = state;
-    const { $from, $to } = selection;
-
-    if (level === 0) {
-      // Convert to paragraph
-      const paragraphType = schema.nodes['paragraph'];
-      if (paragraphType) {
-        const tr = state.tr.setBlockType($from.pos, $to.pos, paragraphType);
-        dispatch(tr);
-      }
-    } else {
-      // Convert to heading
-      const headingType = schema.nodes['heading'];
-      if (headingType) {
-        const tr = state.tr.setBlockType($from.pos, $to.pos, headingType, {
-          level,
-        });
-        dispatch(tr);
-      }
+    const type = state.schema.nodes[level === 0 ? 'paragraph' : 'heading'];
+    if (type) {
+      setLineType(type, level === 0 ? {} : { level })(state, dispatch);
     }
     this.refocusEditor();
   }

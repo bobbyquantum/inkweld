@@ -4,6 +4,8 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { SettingsService } from '@services/core/settings.service';
 import { SystemConfigService } from '@services/core/system-config.service';
+import { type Node as PMNode } from 'prosemirror-model';
+import { AllSelection, EditorState, type Transaction } from 'prosemirror-state';
 import { of, Subject } from 'rxjs';
 import {
   afterEach,
@@ -16,6 +18,7 @@ import {
 } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { extendedSchema } from '../element-ref/extended-schema';
 import { EditorToolbarComponent } from './editor-toolbar.component';
 
 // @bobbyquantum/ngx-editor, prosemirror-commands, prosemirror-history,
@@ -230,21 +233,35 @@ describe('EditorToolbarComponent', () => {
   });
 
   describe('Headings', () => {
-    it('should set heading level 1', () => {
+    /** A real document, as the command walks over its lines. */
+    const useDocument = (...lines: PMNode[]) => {
+      const doc = extendedSchema.nodes['doc'].create(null, lines);
+      let state = EditorState.create({
+        doc,
+        selection: new AllSelection(doc),
+      });
+      mockEditorView.state = state as never;
+      mockEditorView.dispatch.mockImplementation((tr: Transaction) => {
+        state = state.apply(tr);
+      });
+      return () => state.doc.children.map(({ type }) => type.name);
+    };
+    const line = (type: string) =>
+      extendedSchema.nodes[type].create(null, extendedSchema.text('Hi'));
+
+    it('makes the selected lines headings, and focuses the editor', () => {
       vi.useFakeTimers();
+      const lines = useDocument(line('paragraph'), line('paragraph'));
       component.setHeading(1);
       vi.runAllTimers();
-      expect(mockEditorView.state.tr.setBlockType).toHaveBeenCalled();
-      expect(mockEditorView.dispatch).toHaveBeenCalled();
+      expect(lines()).toEqual(['heading', 'heading']);
       expect(mockEditorView.focus).toHaveBeenCalled();
     });
 
-    it('should convert to paragraph when level is 0', () => {
+    it('makes them paragraphs when level is 0, but not choices', () => {
+      const lines = useDocument(line('heading'), line('choice'));
       component.setHeading(0);
-      expect(mockEditorView.state.tr.setBlockType.mock.calls[0][2]).toBe(
-        mockEditorView.state.schema.nodes['paragraph']
-      );
-      expect(mockEditorView.dispatch).toHaveBeenCalled();
+      expect(lines()).toEqual(['paragraph', 'choice']);
     });
 
     it('should return correct heading label', () => {

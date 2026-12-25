@@ -7,6 +7,9 @@
   --story-quiet: var(--sys-on-surface-variant);
   --story-line: var(--sys-outline-variant);
   --story-tint: color-mix(in srgb, var(--sys-tertiary) 8%, transparent);
+  --story-chip: var(--sys-surface-container-lowest);
+  --story-hover: var(--sys-surface-container-high);
+  --story-step: var(--sys-surface-container);
 
   .story-block {
     display: flex;
@@ -49,7 +52,7 @@
     cursor: pointer;
 
     &:hover {
-      background: var(--sys-surface-container-high);
+      background: var(--story-hover);
     }
   }
 
@@ -78,7 +81,7 @@
     padding: 1px 9px 1px 6px;
     border: 1px solid var(--story-line);
     border-radius: 999px;
-    background: var(--sys-surface-container-lowest);
+    background: var(--story-chip);
     color: var(--story-quiet);
     font: inherit;
     font-size: 12px;
@@ -191,7 +194,7 @@
 
     .story-chip {
       max-width: 420px;
-      background: var(--sys-surface-container);
+      background: var(--story-step);
     }
 
     &.ProseMirror-selectednode {
@@ -254,4 +257,15 @@
       max-width: 180px;
     }
   }
+}
+
+// Zen mode has a dark page in both themes.
+.zen-mode-container ::ng-deep ngx-editor .ProseMirror {
+  --story-ink: #eaeaea;
+  --story-quiet: #b9b9b9;
+  --story-line: rgb(255 255 255 / 26%);
+  --story-tint: rgb(255 255 255 / 7%);
+  --story-chip: transparent;
+  --story-hover: rgb(255 255 255 / 14%);
+  --story-step: rgb(255 255 255 / 7%);
 }

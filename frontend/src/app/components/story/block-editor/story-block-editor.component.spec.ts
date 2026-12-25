@@ -120,12 +120,13 @@ describe('StoryBlockEditorComponent', () => {
 
     it('makes a new passage', () => {
       show(choice('Go'));
-      choose('+new');
+      find('story-new-passage')?.click();
       expect(branch).toHaveBeenCalledOnce();
       expect(changes).toEqual([]);
     });
 
     it('keeps showing a place that is gone', () => {
+      story.missingPlaces.set(new Set(['chapter:c2#hold']));
       show(choice('Go', { target: 'chapter:c2#hold' }));
       expect(chosen()).toBe('Departure: hold');
     });

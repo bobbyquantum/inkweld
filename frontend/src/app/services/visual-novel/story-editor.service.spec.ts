@@ -114,13 +114,17 @@ describe('StoryEditorService', () => {
       ['chapter:c2#hold', 'The Ship: hold'],
       ['chapter:gone', 'Missing chapter'],
     ])('flags "%s", which leads nowhere', (target, text) => {
+      service.missingPlaces.set(new Set(['chapter:c2#hold']));
       expect(service.describeTarget(target, here)).toEqual({
         text,
         problem: 'This leads to something that no longer exists',
       });
     });
 
-    it('does not call a passage missing before its chapter is read', () => {
+    it('does not call a passage missing before the newest text is read', () => {
+      expect(service.describeTarget('chapter:c2#hold', here)).toEqual({
+        text: 'The Ship',
+      });
       service.passages.set(new Map());
       expect(service.describeTarget('chapter:c2#hold', here)).toEqual({
         text: 'The Ship',
