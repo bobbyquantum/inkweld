@@ -67,11 +67,16 @@ function withOrder(elements: Element[]): Element[] {
  * Take `elementId` and its subtree out of `elements` and describe where it
  * was, so {@link planRestore} can put it back. Null when the element is not
  * in the list.
+ *
+ * `held` is the entry the Trash already has for this element, which the new
+ * one replaces. A folder deleted while someone else renamed it comes back
+ * without its contents, so what `held` still holds goes into the new entry.
  */
 export function planMoveToTrash(
   elements: readonly Element[],
   elementId: string,
-  meta: { trashedAt: string; trashedBy?: string }
+  meta: { trashedAt: string; trashedBy?: string },
+  held?: TrashEntry
 ): MoveToTrashPlan | null {
   const index = elements.findIndex(e => e.id === elementId);
   if (index === -1) return null;
@@ -83,18 +88,48 @@ export function planMoveToTrash(
   const previous =
     siblingIndex > 0 ? elements[siblings[siblingIndex - 1]] : null;
 
+  const subtree = elements.slice(index, end);
+  const remaining = [...elements.slice(0, index), ...elements.slice(end)];
   const entry: TrashEntry = {
     id: elementId,
     trashedAt: meta.trashedAt,
     ...(meta.trashedBy ? { trashedBy: meta.trashedBy } : {}),
-    elements: elements.slice(index, end),
+    elements: held ? withHeldContents(subtree, held, remaining) : subtree,
     parentId: parentIndex >= 0 ? elements[parentIndex].id : null,
     previousSiblingId: previous?.id ?? null,
     siblingIndex: Math.max(siblingIndex, 0),
   };
 
-  const remaining = [...elements.slice(0, index), ...elements.slice(end)];
   return { entry, elements: withOrder(remaining) };
+}
+
+/** `subtree` with the contents of `held` that are nowhere in the project. */
+function withHeldContents(
+  subtree: Element[],
+  held: TrashEntry,
+  remaining: readonly Element[]
+): Element[] {
+  const elsewhere = new Set(remaining.map(e => e.id));
+  /** The folders above, and the element that stands in for each of them. */
+  const path: { oldLevel: number; standIn: Element }[] = [];
+  const contents: Element[] = [];
+  for (const element of held.elements) {
+    while ((path.at(-1)?.oldLevel ?? -1) >= element.level) path.pop();
+    const parent = path.at(-1)?.standIn;
+    let standIn = element;
+    if (parent && elsewhere.has(element.id)) {
+      // What it held goes up to the folder above.
+      standIn = parent;
+    } else {
+      if (parent) {
+        standIn = { ...element, level: parent.level + 1, parentId: parent.id };
+      }
+      contents.push(standIn);
+    }
+    path.push({ oldLevel: element.level, standIn });
+  }
+  const complete = planRestore(subtree, { ...held, elements: contents });
+  return complete?.elements ?? subtree;
 }
 
 /**

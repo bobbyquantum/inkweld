@@ -1,7 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 import { type Element, ElementType, type Project } from '@inkweld/index';
-import { readElementRows } from '@inkweld/project-library';
+import { elementsWithDocuments } from '@models/trash';
 import { LoggerService } from '@services/core/logger.service';
 import { LocalProjectService } from '@services/local/local-project.service';
 import {
@@ -375,7 +375,7 @@ export class CloudProjectMirrorService {
       );
       const meta = elements.doc.getMap<string>('projectMeta');
       summary.coverMediaId = meta.get('coverMediaId') ?? undefined;
-      return readElementRows(elements.doc.getArray<Element>('elements'));
+      return elementsWithDocuments(elements.doc);
     } finally {
       await elements.release();
     }

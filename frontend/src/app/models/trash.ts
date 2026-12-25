@@ -53,20 +53,28 @@ function sortTrashEntries(entries: TrashEntry[]): TrashEntry[] {
   return entries.sort((a, b) => b.trashedAt.localeCompare(a.trashedAt));
 }
 
+/** Says which stored document an element has: its id and its type. */
+const documentKey = (element: Element): string =>
+  `${element.type}:${element.id}`;
+
 /**
- * Every element of a project elements document, those in the Trash included:
- * for copying a project's documents, which must keep the trashed ones so
- * they can still be restored.
+ * The elements of a project elements document, for syncing their documents.
+ * While two people's changes to one element are unsettled it can be stored
+ * twice, and copies that disagree on its type are both listed.
+ */
+export function elementsWithDocuments(doc: Y.Doc): Element[] {
+  return uniqueRows(doc.getArray<Element>('elements').toArray(), documentKey);
+}
+
+/**
+ * Like {@link elementsWithDocuments}, those in the Trash included: for copying
+ * a project's documents, which must keep the trashed ones so they can still
+ * be restored.
  */
 export function elementsIncludingTrash(doc: Y.Doc): Element[] {
   const trashed = readTrashEntries(
     doc.getMap<unknown>(TRASH_MAP_KEY).values()
   ).flatMap(entry => entry.elements);
-  // An element can be listed twice, when a stale write put it back in the tree.
-  // The type says which stored document it has, so copies that disagree on it
-  // are both kept.
-  return uniqueRows(
-    [...doc.getArray<Element>('elements').toArray(), ...trashed],
-    element => `${element.type}:${element.id}`
-  );
+  // An element can be in both, when a stale write put it back in the tree.
+  return uniqueRows([...elementsWithDocuments(doc), ...trashed], documentKey);
 }

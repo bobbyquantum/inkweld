@@ -380,6 +380,17 @@ describe('a tree with folders', () => {
     expect(outlineOf(read(doc))).toBe('p1 >a p2 >b');
   });
 
+  it('reads a tree of any depth', () => {
+    const doc = new Y.Doc();
+    const rows = Array.from({ length: 20_000 }, (_, i) =>
+      item(`r${i}`, i, { level: i }),
+    );
+    write(doc, rows);
+    const deep = read(doc);
+    expect(deep).toHaveLength(20_000);
+    expect(deep.at(-1)).toMatchObject({ level: 19_999, parentId: 'r19998' });
+  });
+
   it('counts changes itself, and hands out no counter of moves', () => {
     const [doc] = devices('p1 >a >b', [1]);
     write(doc, change(read(doc), 'a', { name: 'A', version: 70 }));

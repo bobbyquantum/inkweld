@@ -5,7 +5,7 @@ import {
   type Project,
   ProjectsService,
 } from '@inkweld/index';
-import { readElementRows } from '@inkweld/project-library';
+import { elementsWithDocuments } from '@models/trash';
 import { firstValueFrom } from 'rxjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
@@ -556,7 +556,7 @@ export class SyncQueueService {
 
     try {
       await idbProvider.whenSynced;
-      return readElementRows(ydoc.getArray<Element>('elements'));
+      return elementsWithDocuments(ydoc);
     } finally {
       await idbProvider.destroy();
       ydoc.destroy();

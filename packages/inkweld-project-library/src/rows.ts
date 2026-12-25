@@ -347,13 +347,19 @@ function byParent(rows: readonly StoredElement[]): StoredElement[] {
     else children.set(parents.get(row), [row]);
   }
   const tree: StoredElement[] = [];
-  const addChildren = (parent: StoredElement | undefined, level: number) => {
-    for (const row of children.get(parent) ?? []) {
-      tree.push(placed(row, level, parent?.id ?? null));
-      addChildren(row, level + 1);
+  // Not recursive: nothing limits how deep a stored tree is. Last in, first
+  // out, so the children go on in reverse.
+  const pending = (children.get(undefined) ?? [])
+    .map((row) => ({ row, level: 0, parentId: null as string | null }))
+    .reverse();
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    const { row, level, parentId } = next;
+    tree.push(placed(row, level, parentId));
+    const below = children.get(row) ?? [];
+    for (let i = below.length - 1; i >= 0; i--) {
+      pending.push({ row: below[i], level: level + 1, parentId: row.id });
     }
-  };
-  addChildren(undefined, 0);
+  }
   return tree;
 }
 
