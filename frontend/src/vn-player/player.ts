@@ -548,27 +548,37 @@ class Player implements PlayerHandle {
     return null;
   }
 
+  /** Put an empty page on the screen, for the log and what comes below it. */
+  private emptyScroll(): NonNullable<typeof this.scroll> {
+    const list = el('div', { class: 'vn-scroll__log' });
+    const foot = el('div', { class: 'vn-scroll__foot' });
+    const view = el('div', { class: 'vn-scroll', tabindex: '-1' }, list, foot);
+    const drawn = { list, foot, count: 0, moved: false };
+    for (const type of ['wheel', 'touchmove', 'keydown']) {
+      view.addEventListener(type, () => (drawn.moved = true), {
+        passive: true,
+      });
+    }
+    this.page.replaceChildren(view);
+    return drawn;
+  }
+
+  /**
+   * The first entry to read now, when `shown` of them were on the page. Going
+   * back adds nothing: then it is the last, as it is on a page drawn afresh,
+   * together with the chapter it opens.
+   */
+  private firstToRead(shown: number, afresh: boolean): number {
+    const { log } = this.session;
+    const last = log.length - 1;
+    if (!afresh) return Math.min(shown, last);
+    return log[last - 1]?.type === 'chapter' ? last - 1 : last;
+  }
+
   private drawScroll(frame: Frame, afresh: boolean): HTMLElement | null {
     this.actors.replaceChildren();
     this.root.dataset['view'] = 'page';
-    if (!this.scroll || afresh) {
-      const list = el('div', { class: 'vn-scroll__log' });
-      const foot = el('div', { class: 'vn-scroll__foot' });
-      const view = el(
-        'div',
-        { class: 'vn-scroll', tabindex: '-1' },
-        list,
-        foot
-      );
-      const drawn = { list, foot, count: 0, moved: false };
-      for (const type of ['wheel', 'touchmove', 'keydown']) {
-        view.addEventListener(type, () => (drawn.moved = true), {
-          passive: true,
-        });
-      }
-      this.scroll = drawn;
-      this.page.replaceChildren(view);
-    }
+    if (!this.scroll || afresh) this.scroll = this.emptyScroll();
     const { scroll } = this;
     scroll.moved = false;
     const log = this.session.log;
@@ -583,10 +593,7 @@ class Player implements PlayerHandle {
     for (const entry of scroll.list.children) {
       entry.classList.remove('is-now');
     }
-    // Going back adds nothing: then the last entry is the one to read, as it
-    // is on a page drawn afresh, together with the chapter it opens.
-    let now = afresh ? log.length - 1 : Math.min(added, log.length - 1);
-    if (afresh && log[now - 1]?.type === 'chapter') now--;
+    const now = this.firstToRead(added, afresh);
     for (const entry of Array.from(scroll.list.children).slice(now)) {
       entry.classList.add('is-now');
     }
