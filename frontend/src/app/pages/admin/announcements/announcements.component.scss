@@ -66,6 +66,12 @@
 }
 
 .announcement-item {
+  // The header is a flex row, so the title and dates shared a narrow column
+  // beside the badge.
+  mat-card-header {
+    display: block;
+  }
+
   .header-row {
     display: flex;
     justify-content: space-between;
@@ -152,6 +158,7 @@
 }
 
 .announcement-preview {
+  white-space: pre-line;
   max-height: 100px;
   overflow: hidden;
   text-overflow: ellipsis;

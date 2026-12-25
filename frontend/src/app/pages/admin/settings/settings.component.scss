@@ -95,6 +95,7 @@
   width: fit-content;
 
   mat-icon {
+    flex-shrink: 0;
     font-size: 14px;
     width: 14px;
     height: 14px;
@@ -180,6 +181,10 @@
     padding-bottom: 8px !important;
     min-height: auto;
   }
+}
+
+.quota-field {
+  width: 140px;
 }
 
 .full-width {

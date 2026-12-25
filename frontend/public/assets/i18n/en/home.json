@@ -40,6 +40,11 @@
     "title": "Title (A–Z)"
   },
   "announcements": {
+    "type": {
+      "maintenance": "Maintenance",
+      "update": "Update",
+      "announcement": "Announcement"
+    },
     "title": "Announcements"
   },
   "tooltips": {

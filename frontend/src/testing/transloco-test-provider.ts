@@ -7,6 +7,7 @@ import appEn from '../../public/assets/i18n/en/app.json';
 import authEn from '../../public/assets/i18n/en/auth.json';
 import canvasEn from '../../public/assets/i18n/en/canvas.json';
 import commonEn from '../../public/assets/i18n/en/common.json';
+import datePickerEn from '../../public/assets/i18n/en/datePicker.json';
 import dialogsEn from '../../public/assets/i18n/en/dialogs.json';
 import editorEn from '../../public/assets/i18n/en/editor.json';
 import homeEn from '../../public/assets/i18n/en/home.json';
@@ -37,6 +38,7 @@ const enTranslations = {
   auth: authEn,
   canvas: canvasEn,
   timeline: timelineEn,
+  datePicker: datePickerEn,
   media: mediaEn,
   worldbuilding: worldbuildingEn,
   publish: publishEn,

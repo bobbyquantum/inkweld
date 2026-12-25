@@ -32,6 +32,7 @@ import { MatListModule } from '@angular/material/list';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { DateFieldComponent } from '@components/date-picker/date-field/date-field.component';
 import {
   ElementRefTooltipComponent,
   type ElementRefTooltipData,
@@ -188,6 +189,7 @@ function mergeIntoShape(
     RelationshipFieldComponent,
     ElementRefTooltipComponent,
     GeneratorDiceComponent,
+    DateFieldComponent,
     TranslocoModule,
   ],
   templateUrl: './worldbuilding-editor.component.html',

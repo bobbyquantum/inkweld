@@ -10,6 +10,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { provideRouter } from '@angular/router';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import {
   AIProvidersService,
@@ -199,7 +200,9 @@ describe('AdminAiProvidersComponent', () => {
     });
 
     it('should delete API key with confirmation', async () => {
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const confirmSpy = vi
+        .spyOn(TestBed.inject(DialogGatewayService), 'openConfirmationDialog')
+        .mockResolvedValue(true);
       const provider = component.providers()[0];
 
       await component.deleteApiKey(provider);
@@ -212,7 +215,9 @@ describe('AdminAiProvidersComponent', () => {
     });
 
     it('should not delete API key when cancelled', async () => {
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const confirmSpy = vi
+        .spyOn(TestBed.inject(DialogGatewayService), 'openConfirmationDialog')
+        .mockResolvedValue(false);
       const provider = component.providers()[0];
 
       await component.deleteApiKey(provider);

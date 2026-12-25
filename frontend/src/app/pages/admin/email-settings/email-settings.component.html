@@ -1,15 +1,17 @@
 <div class="email-settings-container" data-testid="email-settings-page">
   @if (isLoading()) {
     <div class="loading-container">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   } @else if (error()) {
     <mat-card class="error-card">
       <mat-card-content>
         <mat-icon>error</mat-icon>
-        <p>{{ error()?.message }}</p>
+        <p>{{ 'errors.loadFailed' | transloco }}</p>
         <button mat-raised-button color="primary" (click)="loadConfig()">
-          Retry
+          {{ 'retry' | transloco }}
         </button>
       </mat-card-content>
     </mat-card>
@@ -19,7 +21,7 @@
       <mat-card-content>
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">
+            <span id="email-enabled-toggle-label" class="setting-label">
               <mat-icon class="email-icon">email</mat-icon>
               {{ 'admin.email.enableEmail' | transloco }}
             </span>
@@ -28,8 +30,15 @@
             }}</span>
           </div>
           <mat-slide-toggle
+            aria-labelledby="email-enabled-toggle-label"
             [checked]="emailEnabled()"
-            (change)="toggleEmailEnabled($event.checked)"
+            (change)="
+              settleToggle(
+                $event.source,
+                toggleEmailEnabled($event.checked),
+                emailEnabled
+              )
+            "
             [disabled]="isSaving()"
             color="primary"
             data-testid="email-enabled-toggle"></mat-slide-toggle>
@@ -77,7 +86,9 @@
                 (selectionChange)="encryption.set($any($event).value)"
                 data-testid="smtp-encryption-select">
                 @for (opt of encryptionOptions; track opt.value) {
-                  <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                  <mat-option [value]="opt.value">{{
+                    opt.labelKey | transloco
+                  }}</mat-option>
                 }
               </mat-select>
             </mat-form-field>
@@ -96,45 +107,48 @@
           </mat-form-field>
 
           <mat-form-field appearance="outline" class="full-width">
-            <mat-label>Password</mat-label>
+            <mat-label>{{ 'admin.email.password' | transloco }}</mat-label>
             <input
               matInput
               id="smtp-password"
               type="password"
               [value]="password()"
               (input)="password.set($any($event.target).value)"
-              placeholder="Leave blank to keep current"
               data-testid="smtp-password-input"
-              aria-label="SMTP password" />
-            <mat-hint>Leave blank to keep the current password</mat-hint>
+              [attr.aria-label]="'admin.email.passwordAria' | transloco" />
+            @if (hasPassword()) {
+              <mat-hint>{{ 'admin.email.passwordHint' | transloco }}</mat-hint>
+            }
           </mat-form-field>
         </div>
 
-        <h3 class="section-title">Sender Identity</h3>
+        <h3 class="section-title">
+          {{ 'admin.email.senderIdentity' | transloco }}
+        </h3>
 
         <div class="form-grid">
           <mat-form-field appearance="outline" class="full-width">
-            <mat-label>From Address</mat-label>
+            <mat-label>{{ 'admin.email.fromAddress' | transloco }}</mat-label>
             <input
               matInput
               id="email-from"
               [value]="fromAddress()"
               (input)="fromAddress.set($any($event.target).value)"
-              placeholder="noreply@example.com"
+              [placeholder]="'admin.email.fromAddressPlaceholder' | transloco"
               data-testid="email-from-input"
-              aria-label="From address" />
+              [attr.aria-label]="'admin.email.fromAddressAria' | transloco" />
           </mat-form-field>
 
           <mat-form-field appearance="outline" class="full-width">
-            <mat-label>From Name</mat-label>
+            <mat-label>{{ 'admin.email.fromName' | transloco }}</mat-label>
             <input
               matInput
               id="email-from-name"
               [value]="fromName()"
               (input)="fromName.set($any($event.target).value)"
-              placeholder="Inkweld"
+              [placeholder]="'admin.email.fromNamePlaceholder' | transloco"
               data-testid="email-from-name-input"
-              aria-label="From name" />
+              [attr.aria-label]="'admin.email.fromNameAria' | transloco" />
           </mat-form-field>
         </div>
 
@@ -146,9 +160,12 @@
             [disabled]="isSaving()"
             data-testid="save-smtp-button">
             @if (isSaving()) {
-              <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
+              <mat-spinner
+                diameter="18"
+                class="button-spinner"
+                [attr.aria-label]="'loading' | transloco"></mat-spinner>
             } @else {
-              Save SMTP Settings
+              {{ 'admin.email.saveSmtp' | transloco }}
             }
           </button>
 
@@ -157,12 +174,15 @@
             (click)="sendTestEmail()"
             [disabled]="isSendingTest() || !emailEnabled()"
             data-testid="send-test-email-button">
-            <mat-spinner
-              [hidden]="!isSendingTest()"
-              diameter="18"
-              class="button-spinner"></mat-spinner>
-            <mat-icon [hidden]="isSendingTest()">send</mat-icon>
-            <span [hidden]="isSendingTest()">Send Test Email</span>
+            @if (isSendingTest()) {
+              <mat-spinner
+                diameter="18"
+                class="button-spinner"
+                [attr.aria-label]="'loading' | transloco"></mat-spinner>
+            } @else {
+              <mat-icon>send</mat-icon>
+            }
+            {{ 'admin.email.sendTest' | transloco }}
           </button>
         </div>
 

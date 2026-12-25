@@ -42,7 +42,7 @@ export class AdminSystemHealthComponent implements OnInit {
 
   readonly stats = signal<SystemStats | null>(null);
   readonly isLoading = signal(true);
-  readonly error = signal<string | null>(null);
+  readonly error = signal(false);
 
   private get baseUrl(): string {
     const server = this.setupService.getServerUrl() ?? '';
@@ -55,14 +55,14 @@ export class AdminSystemHealthComponent implements OnInit {
 
   async loadStats() {
     this.isLoading.set(true);
-    this.error.set(null);
+    this.error.set(false);
     try {
       const stats = await firstValueFrom(
         this.http.get<SystemStats>(`${this.baseUrl}/stats`)
       );
       this.stats.set(stats);
     } catch {
-      this.error.set('Failed to load system statistics');
+      this.error.set(true);
     } finally {
       this.isLoading.set(false);
     }

@@ -1,7 +1,9 @@
 <div class="users-container" data-testid="admin-users-page">
   @if (isLoading()) {
     <div class="loading-container" data-testid="admin-loading">
-      <mat-spinner diameter="48"></mat-spinner>
+      <mat-spinner
+        diameter="48"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'admin.users.loading' | transloco }}</p>
     </div>
   } @else if (error()) {
@@ -85,7 +87,7 @@
         <ng-template mat-tab-label>
           <mat-icon>people</mat-icon>
           <span data-testid="stat-total-users-value">{{
-            'admin.users.allUsersTab' | transloco: { count: totalUsers() }
+            'admin.users.allUsersTab' | transloco: { count: allUsersCount() }
           }}</span>
         </ng-template>
         <div class="tab-content" data-testid="all-users-tab">
@@ -118,7 +120,7 @@
               <span class="search-results-count">
                 {{
                   'admin.users.searchCount'
-                    | transloco: { shown: users().length, total: totalUsers() }
+                    | transloco: { shown: totalUsers(), total: allUsersCount() }
                 }}
               </span>
             }
@@ -141,11 +143,7 @@
               }
             </div>
           } @else {
-            <div
-              class="user-list scrollable"
-              data-testid="all-users-list"
-              (scroll)="onScroll($event)"
-              #userListContainer>
+            <div class="user-list" data-testid="all-users-list">
               @for (user of users(); track user.id) {
                 <mat-card
                   class="user-card"
@@ -262,12 +260,14 @@
               <!-- Load more indicator -->
               @if (isLoadingMore()) {
                 <div class="loading-more" data-testid="loading-more">
-                  <mat-spinner diameter="24"></mat-spinner>
+                  <mat-spinner
+                    diameter="24"
+                    [attr.aria-label]="'loading' | transloco"></mat-spinner>
                   <span>{{ 'admin.users.loadingMore' | transloco }}</span>
                 </div>
               }
 
-              <!-- Load more button (fallback for non-scrolling) -->
+              <!-- Load more button -->
               @if (hasMoreUsers() && !isLoadingMore()) {
                 <div class="load-more-container">
                   <button

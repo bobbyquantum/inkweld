@@ -432,7 +432,8 @@
     "uploading": "Uploading..."
   },
   "serverBubble": {
-    "currentProfile": "Current Profile",
+    "notConfigured": "Not configured",
+    "server": "Server",
     "loggedIn": "Logged in",
     "notConnected": "Not connected to a server"
   },

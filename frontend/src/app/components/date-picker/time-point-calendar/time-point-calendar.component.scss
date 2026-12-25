@@ -1,0 +1,143 @@
+:host {
+  display: block;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.path {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  justify-content: center;
+  min-width: 0;
+}
+
+.crumb {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--sys-on-surface);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--sys-surface-container-highest);
+  }
+}
+
+.jump {
+  width: 100%;
+  max-width: 180px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--sys-outline-variant);
+  border-radius: 18px;
+  background: var(--sys-surface-container-lowest);
+  color: var(--sys-on-surface);
+  font: inherit;
+  text-align: center;
+  appearance: textfield;
+
+  &::placeholder {
+    color: var(--sys-on-surface-variant);
+  }
+
+  &::-webkit-inner-spin-button {
+    display: none;
+  }
+}
+
+.unit-name {
+  margin: 4px 0;
+  color: var(--sys-on-surface-variant);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.grid {
+  --cell-height: 40px;
+
+  display: grid;
+  align-content: start;
+  min-height: calc(var(--rows) * (var(--cell-height) + 2px) - 2px);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 2px;
+
+  &.compact {
+    --cell-height: 32px;
+  }
+}
+
+.cell {
+  position: relative;
+  min-height: var(--cell-height);
+  padding: 0 2px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 20px;
+  background: none;
+  color: var(--sys-on-surface);
+  font: inherit;
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  cursor: pointer;
+
+  .compact & {
+    font-size: 0.75rem;
+  }
+
+  &:hover {
+    background: var(--sys-surface-container-highest);
+  }
+
+  &.selected {
+    background: var(--sys-primary);
+    color: var(--sys-on-primary);
+  }
+}
+
+.crumb,
+.cell,
+.jump {
+  &:focus-visible {
+    outline: 2px solid var(--sys-primary);
+    outline-offset: -2px;
+  }
+}
+
+.cell.selected:focus-visible {
+  outline-color: var(--sys-on-primary);
+  outline-offset: -4px;
+}
+
+// Something happens here on one of the project's timelines.
+.dot {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--sys-primary);
+  transform: translateX(-50%);
+
+  .selected & {
+    background: var(--sys-on-primary);
+  }
+
+  .compact & {
+    bottom: 2px;
+    width: 4px;
+    height: 4px;
+  }
+}

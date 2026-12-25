@@ -1,7 +1,21 @@
 <div class="admin-wrapper" data-testid="admin-page">
   <header class="admin-header" data-testid="admin-header">
     <div class="header-left">
-      <a routerLink="/" class="back-link" data-testid="admin-back-link">
+      @if (isNarrow()) {
+        <button
+          mat-icon-button
+          (click)="navOpen.set(!navOpen())"
+          [attr.aria-label]="'admin.nav.toggle' | transloco"
+          [attr.aria-expanded]="navOpen()"
+          data-testid="admin-nav-toggle">
+          <mat-icon>menu</mat-icon>
+        </button>
+      }
+      <a
+        routerLink="/"
+        class="back-link"
+        [attr.aria-label]="'admin.nav.backToHome' | transloco"
+        data-testid="admin-back-link">
         <mat-icon>arrow_back</mat-icon>
       </a>
       <span class="header-title">{{ 'admin.nav.admin' | transloco }}</span>
@@ -14,8 +28,12 @@
   </header>
 
   <mat-sidenav-container class="admin-container">
-    <mat-sidenav mode="side" opened class="admin-sidenav">
-      <mat-nav-list>
+    <mat-sidenav
+      [mode]="isNarrow() ? 'over' : 'side'"
+      [opened]="!isNarrow() || navOpen()"
+      (closedStart)="navOpen.set(false)"
+      class="admin-sidenav">
+      <mat-nav-list (click)="navOpen.set(false)">
         <a
           mat-list-item
           routerLink="users"

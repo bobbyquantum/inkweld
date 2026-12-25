@@ -4,6 +4,7 @@
 @use 'sass:map';
 @use '@angular/material' as mat;
 @use 'bundled-fonts';
+@use 'timeline-colors';
 @use '@angular/cdk' as cdk;
 
 *,
@@ -343,6 +344,8 @@ main[tabindex='-1']:focus {
   /* Search highlight colors for light theme */
   --search-highlight-bg: #fff59d; /* Yellow 200 - good visibility on light surfaces */
   --search-highlight-text: #000000;
+
+  @include timeline-colors.palette-light;
 }
 
 // Override CDK overlay to use dynamic viewport height for mobile keyboard support
@@ -408,6 +411,8 @@ body.cover-lifted .cdk-overlay-container {
   /* Search highlight colors for dark theme */
   --search-highlight-bg: #fdd835; /* Yellow 600 - high contrast on dark surfaces */
   --search-highlight-text: #000000;
+
+  @include timeline-colors.palette-dark;
 }
 
 html {

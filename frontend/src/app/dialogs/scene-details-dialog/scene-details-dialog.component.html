@@ -78,22 +78,12 @@
     </mat-form-field>
 
     @if (system(); as sys) {
-      <div class="units-row">
-        @for (label of sys.unitLabels; track $index; let i = $index) {
-          <mat-form-field appearance="outline" class="unit-field">
-            <mat-label>{{ label }}</mat-label>
-            <input
-              matInput
-              [attr.id]="'scene-details-unit-' + i"
-              [attr.aria-label]="label"
-              type="number"
-              step="1"
-              [value]="units()[i]"
-              (input)="onUnitChange(i, $any($event.target).value)"
-              [attr.data-testid]="'scene-details-unit-' + i" />
-          </mat-form-field>
-        }
-      </div>
+      <app-time-point-input
+        [system]="sys"
+        [units]="units()"
+        [label]="'dialogs.sceneDetails.storyDate' | transloco"
+        testIdPrefix="scene-details"
+        (unitsChange)="onUnitsChange($event)" />
       @if (!unitsValid()) {
         <p class="error-text" data-testid="scene-details-units-invalid">
           {{ 'dialogs.sceneDetails.unitsInvalid' | transloco }}
