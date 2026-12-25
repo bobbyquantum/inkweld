@@ -78,6 +78,7 @@ import { StorageContextService } from '../core/storage-context.service';
 import { VersionCompatibilityService } from '../core/version-compatibility.service';
 import {
   HARD_DENIAL_REASONS,
+  isAccessLoss,
   LONG_BACKOFF_DENIAL_REASONS,
   parseAccessDeniedReason,
   rateLimitBackoff,
@@ -312,6 +313,17 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   readonly errors$: Observable<string> = this.errorsSubject.asObservable();
   readonly lastConnectionError$: Observable<string | null> =
     this.lastConnectionErrorSubject.asObservable();
+
+  /**
+   * True while the socket is, or was at first, down. The server drops a
+   * user's sockets when their role changes, and a change made while there is
+   * no socket is not announced at all, so either way the access is checked
+   * again once the socket is back.
+   */
+  private accessUnverified = false;
+  private readonly recheckAccessSubject = new Subject<void>();
+  readonly recheckAccess$: Observable<void> =
+    this.recheckAccessSubject.asObservable();
   readonly remotePresence$: Observable<PresenceSession[]> =
     this.remotePresenceSubject.asObservable();
 
@@ -340,6 +352,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     // A new connection attempt clears any prior terminal denial so a user
     // retry / refresh can reconnect after a transient refusal.
     this.terminalDenialReason = null;
+    this.accessUnverified = false;
 
     // Document ID for server communication (unprefixed)
     this.docId = `${username}:${slug}:elements`;
@@ -1455,13 +1468,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
         authError
       );
       // Continue offline - we already have IndexedDB data
-      const reason = initialConnectDenialReason(authError);
-      if (reason !== null && HARD_DENIAL_REASONS.has(reason)) {
-        this.terminalDenialReason = reason;
-        this.syncStateSubject.next(DocumentSyncState.Unavailable);
-      } else {
-        this.syncStateSubject.next(DocumentSyncState.Local);
-      }
+      this.noteHandshakeFailure(initialConnectDenialReason(authError));
       return retryAfterInitialConnectFailure(authError);
     }
 
@@ -1493,6 +1500,21 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     return 'connected';
   }
 
+  /** Show why a first handshake failed: refused for good, or just offline. */
+  private noteHandshakeFailure(reason: string | null): void {
+    if (reason === null || !HARD_DENIAL_REASONS.has(reason)) {
+      this.syncStateSubject.next(DocumentSyncState.Local);
+      return;
+    }
+    this.terminalDenialReason = reason;
+    this.syncStateSubject.next(DocumentSyncState.Unavailable);
+    // The check made on opening failed, or was answered just before this
+    if (isAccessLoss(reason)) {
+      this.accessUnverified = false;
+      this.recheckAccessSubject.next();
+    }
+  }
+
   /**
    * Keep retrying a first handshake that failed. Once a socket has been up,
    * y-websocket's loop and {@link setupNetworkHandlers} take over; before
@@ -1500,6 +1522,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
    */
   private startInitialConnectRetry(): void {
     const generation = this.connectionGeneration;
+    this.accessUnverified = true;
     this.initialConnectRetry?.stop();
     const scheduler = new ReconnectScheduler({
       attempt: () => this.openWebSocket(generation),
@@ -1527,6 +1550,12 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     this.wsProvider.on('sync', (isSynced: boolean) => {
       if (isSynced) {
         this.loadElementsFromDoc();
+        // Only now does the server know this socket, so it will drop it for
+        // any later change: nothing is missed between the two.
+        if (this.accessUnverified) {
+          this.accessUnverified = false;
+          this.recheckAccessSubject.next();
+        }
       }
     });
   }
@@ -1550,6 +1579,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
         break;
 
       case 'disconnected':
+        this.accessUnverified = true;
         if (this.terminalDenialReason) {
           this.syncStateSubject.next(DocumentSyncState.Unavailable);
         } else {
@@ -1777,6 +1807,9 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
         `Access denied (${reason}) for ${this.docId}; not retrying`
       );
       this.stopProvider();
+      if (isAccessLoss(reason)) {
+        this.recheckAccessSubject.next();
+      }
       if (this.publicContext.active()) {
         this.errorsSubject.next(`Public project access denied: ${reason}`);
       }

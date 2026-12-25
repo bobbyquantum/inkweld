@@ -40,6 +40,11 @@ export const HARD_DENIAL_REASONS: ReadonlySet<string> = new Set([
   VERSION_MISMATCH_REASON,
 ]);
 
+/** Denials that mean the user can't open the project any more. */
+export function isAccessLoss(reason: string): boolean {
+  return reason === 'forbidden' || reason === 'project-not-found';
+}
+
 /**
  * Denial codes that are transient but mean the server needs breathing room:
  * a reconnect throttle (`rate-limited`) or a server-side failure (`error`).

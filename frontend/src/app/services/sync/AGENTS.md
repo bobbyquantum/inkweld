@@ -29,6 +29,17 @@ but never resends the token; the server closes that socket as `auth-timeout`
 Worker request, a Durable Object request and an alarm every ~10 s per open
 document until the tab is closed.
 
+## Role changes
+
+A project opens from the cached copy, so `project().access` can be out of
+date. `ProjectService.refreshProject` asks the server and reports the answer on
+`accessUpdates$`, which `ProjectStateService` puts on the open project; a 403
+or 404 from Inkweld itself makes a collaborator's copy read-only (never the
+owner's); a proxy's 404 for a stopped server is an outage. It runs after
+every open from the cache and on the elements provider's `recheckAccess$`: when
+a dropped socket has synced again (the server drops a user's sockets when their
+role changes) and when the server refuses the user.
+
 ## Version gate
 
 An older build that receives Yjs data a newer protocol wrote can delete that

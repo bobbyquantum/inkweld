@@ -225,6 +225,7 @@ describe('WorldbuildingEditorComponent', () => {
       projectMeta$: none<unknown>(),
       getProjectMeta: () => undefined,
       lastConnectionError$: none<string>(),
+      recheckAccess$: none<void>(),
       errors$: empty<string>(),
       remotePresence$: empty<unknown[]>(),
       updateElements: vi.fn(),
