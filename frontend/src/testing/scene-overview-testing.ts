@@ -1,3 +1,4 @@
+import { type ElementTypeSchema } from '@models/schema-types';
 import { type Provider, signal, type WritableSignal } from '@angular/core';
 import { type Element, ElementType } from '@inkweld/index';
 import { type ElementRelationship } from '@models/element-ref.model';
@@ -94,6 +95,7 @@ export interface SceneOverviewHarness {
   providers: Provider[];
   elements: WritableSignal<Element[]>;
   relationships: WritableSignal<ElementRelationship[]>;
+  schemas: WritableSignal<ElementTypeSchema[]>;
   canWrite: WritableSignal<boolean>;
   wordCounts: WritableSignal<ReadonlyMap<string, WordCountEntry>>;
   projectState: {
@@ -142,6 +144,7 @@ export function sceneOverviewHarness(): SceneOverviewHarness {
     rel('r4', SCENE_POV_RELATIONSHIP_TYPE, 'deleted-element'),
   ]);
 
+  const schemas = signal<ElementTypeSchema[]>([]);
   const tree = new ElementTreeService();
   const projectState = {
     elements,
@@ -166,6 +169,7 @@ export function sceneOverviewHarness(): SceneOverviewHarness {
   return {
     elements,
     relationships,
+    schemas,
     canWrite,
     wordCounts,
     projectState,
@@ -189,6 +193,7 @@ export function sceneOverviewHarness(): SceneOverviewHarness {
         useValue: {
           getSchemaIcon: vi.fn().mockReturnValue('person'),
           getSchemaById: vi.fn().mockReturnValue(undefined),
+          schemas,
         },
       },
     ],

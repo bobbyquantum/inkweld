@@ -1,4 +1,5 @@
 import { BreakpointObserver } from '@angular/cdk/layout';
+import { NgTemplateOutlet } from '@angular/common';
 import {
   type AfterViewInit,
   ChangeDetectionStrategy,
@@ -84,12 +85,23 @@ import {
 } from './project-commands';
 import { TabInterfaceComponent } from './tabs/tab-interface.component';
 
+/** URL segments of the tabs that show one element of the project. */
+const ELEMENT_TAB_PATHS = new Set([
+  'document',
+  'folder',
+  'worldbuilding',
+  'canvas',
+  'timeline',
+  'relationship-chart',
+]);
+
 @Component({
   selector: 'app-project',
   templateUrl: './project.component.html',
   styleUrls: ['./project.component.scss'],
   changeDetection: ChangeDetectionStrategy.Eager,
   imports: [
+    NgTemplateOutlet,
     TooltipAriaLabelDirective,
     MatButtonModule,
     MatSidenavModule,
@@ -153,6 +165,29 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
 
   /** Document element id in the current URL, else null. */
   private readonly urlDocumentId = signal<string | null>(null);
+
+  /** Element id named by the URL, whichever kind of tab it opens. */
+  private readonly urlElementId = signal<string | null>(null);
+
+  /**
+   * Whether the URL names an element that isn't in the project: a link to one
+   * that was deleted or moved to the Trash. Without a notice its tab would
+   * open an editor on nothing. Only decided on an up-to-date element list; a
+   * device that is still catching up may just not know the element yet. A
+   * server project counts as synced a moment before its elements arrive, so
+   * an empty list says nothing there; a local project's list is complete as
+   * soon as it has loaded.
+   */
+  protected readonly urlElementMissing = computed(() => {
+    const elementId = this.urlElementId();
+    if (!elementId || this.projectState.isLoading()) return false;
+    const elements = this.projectState.elements();
+    const upToDate = this.isLocalMode()
+      ? !!this.projectState.project() && !this.projectState.error()
+      : this.projectSyncState() === DocumentSyncState.Synced &&
+        elements.length > 0;
+    return upToDate && !elements.some(element => element.id === elementId);
+  });
 
   /** Document id the URL has already been turned into an open tab for. */
   private urlDocumentOpenedFor: string | null = null;
@@ -637,6 +672,11 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     this.urlDocumentId.set(
       isDocumentUrl ? decodeURIComponent(segments[3]) : null
     );
+    this.urlElementId.set(
+      segments.length === 4 && ELEMENT_TAB_PATHS.has(segments[2])
+        ? decodeURIComponent(segments[3])
+        : null
+    );
   }
 
   isLoading = () => this.projectState.isLoading();
@@ -675,6 +715,16 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     window.addEventListener('touchend', this.onSidebarResizeEnd);
   }
 
+  /** Resize the sidebar with the arrow keys while its handle has focus. */
+  protected onSidebarWidthInput(width: number): void {
+    this.setSidebarWidth(width);
+    localStorage.setItem('sidebarWidth', String(this.sidebarWidth()));
+  }
+
+  private setSidebarWidth(width: number): void {
+    this.sidebarWidth.set(Math.min(480, Math.max(200, width)));
+  }
+
   private readonly onSidebarResizeMove = (
     event: MouseEvent | TouchEvent
   ): void => {
@@ -684,7 +734,7 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
       touches && touches.length > 0
         ? touches[0].clientX
         : (event as MouseEvent).clientX;
-    this.sidebarWidth.set(Math.min(480, Math.max(200, clientX)));
+    this.setSidebarWidth(clientX);
   };
 
   private readonly onSidebarResizeEnd = (): void => {
@@ -755,11 +805,15 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
 
   async onExportClicked(): Promise<void> {
     try {
-      await this.exportService.exportProject();
+      const { mediaIncomplete } = await this.exportService.exportProject();
       this.snackBar.open(
-        this.transloco.translate('project.snackbar.projectExported'),
+        this.transloco.translate(
+          mediaIncomplete
+            ? 'project.snackbar.projectExportedMediaMissing'
+            : 'project.snackbar.projectExported'
+        ),
         this.transloco.translate('close'),
-        { duration: 3000 }
+        { duration: mediaIncomplete ? 8000 : 3000 }
       );
     } catch (error) {
       console.error('Export failed:', error);

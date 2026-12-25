@@ -2,11 +2,13 @@ import { DragDropModule } from '@angular/cdk/drag-drop';
 import { TextFieldModule } from '@angular/cdk/text-field';
 import { CommonModule } from '@angular/common';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
   inject,
+  Injector,
   input,
   type OnDestroy,
   output,
@@ -58,6 +60,7 @@ import {
   type ElementSchemaState,
   WorldbuildingService,
 } from '@services/worldbuilding/worldbuilding.service';
+import { confirmLoss } from '@utils/confirm-loss';
 import { schemaContentHash } from '@utils/schema-hash';
 
 import {
@@ -163,6 +166,39 @@ function mergeIntoShape(
   return out;
 }
 
+/** Whether two plain form values (scalars, arrays, records) are the same. */
+function sameValue(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * The part of `current` that differs from `base`, keeping the group
+ * structure. An array counts as one value.
+ */
+function changedValues(
+  current: Record<string, unknown>,
+  base: Record<string, unknown>
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(current)) {
+    const before = base[key];
+    if (isPlainRecord(value) && isPlainRecord(before)) {
+      const nested = changedValues(value, before);
+      if (Object.keys(nested).length > 0) out[key] = nested;
+    } else if (!sameValue(value, before)) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/** The element a loaded form belongs to, which the inputs may have left. */
+interface FormOwner {
+  elementId: string;
+  username: string;
+  slug: string;
+}
+
 @Component({
   selector: 'app-worldbuilding-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -248,6 +284,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   private readonly elementRefService = inject(ElementRefService);
   private readonly relationshipFieldService = inject(RelationshipFieldService);
   private readonly schemaEditService = inject(SchemaEditService);
+  private readonly injector = inject(Injector);
 
   /**
    * True while the user is editing this element's own schema copy in place.
@@ -475,14 +512,15 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   private unsubscribeObserver: (() => void) | null = null;
   private readonly resizeCleanup: (() => void) | null = null;
   /**
-   * Set when the model is replaced from persisted/remote data so the next
-   * auto-save run skips it. Cleared by the auto-save effect itself, not by
-   * the caller: effects run after the signal write, so a flag cleared
-   * synchronously around `model.set()` would always be false again by the
-   * time the effect observed the change — and every remote update would echo
-   * straight back as a local save.
+   * The model as last loaded, received or saved. What the user has typed but
+   * not saved yet is the difference between {@link model} and this, so a
+   * remote change can be merged around it and a save writes nothing else.
    */
-  private skipNextAutoSave = false;
+  private storedModel: Record<string, unknown> = {};
+  /** The element {@link model} was loaded from; null while loading. */
+  private formOwner: FormOwner | null = null;
+  private autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly flushOnPageHide = () => void this.flushPendingSave();
   private loadSequence = 0;
   private schemaEditorSectionInitialized = false;
 
@@ -535,6 +573,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
         this.model.set({});
         if (schema) {
           this.buildFormFromSchema(schema);
+          untracked(() => this.leaveMissingSection(schema));
         }
         this.isInitialLoading.set(false);
         return;
@@ -552,23 +591,15 @@ export class WorldbuildingEditorComponent implements OnDestroy {
       }
     });
 
-    // Auto-save on form changes (debounced). The compatForm exposes the
-    // reactive form's value as a signal, so we can react to edits without
-    // a `valueChanges` subscription. A trailing debounce avoids saving on
-    // every keystroke, matching the previous reactive-forms behaviour.
-    effect(onCleanup => {
+    // Auto-save on form changes, with a trailing debounce so a save doesn't
+    // follow every keystroke. Whatever ends the edit sooner (leaving the
+    // element, a schema change, closing the page) flushes it instead.
+    effect(() => {
       // Track the model; every edit through [formField] writes to it.
       this.model();
-      if (this.previewMode()) return;
-      if (this.skipNextAutoSave) {
-        this.skipNextAutoSave = false;
-        return;
-      }
-      const timer = setTimeout(() => {
-        untracked(() => void this.saveData());
-      }, 500);
-      onCleanup(() => clearTimeout(timer));
+      untracked(() => this.scheduleAutoSave());
     });
+    browserWindow?.addEventListener('pagehide', this.flushOnPageHide);
 
     // Mirror hover-tooltip data from the element-ref service so relationship
     // field cards (and meta-panel rows) render their preview popover here.
@@ -590,6 +621,8 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    void this.flushPendingSave();
+    globalThis.window?.removeEventListener('pagehide', this.flushOnPageHide);
     if (this.unsubscribeObserver) {
       this.unsubscribeObserver();
     }
@@ -607,6 +640,9 @@ export class WorldbuildingEditorComponent implements OnDestroy {
 
   private async loadElementData(elementId: string): Promise<void> {
     const currentLoad = ++this.loadSequence;
+    // Edits to the element shown until now are still in the model.
+    void this.flushPendingSave();
+    this.formOwner = null;
     this.isInitialLoading.set(true);
     this.schema.set(null);
     this.model.set({});
@@ -642,6 +678,8 @@ export class WorldbuildingEditorComponent implements OnDestroy {
       if (data) {
         this.updateFormFromData(data);
       }
+      this.formOwner = { elementId, username, slug };
+      this.scheduleAutoSave();
     } catch (error) {
       console.error('[WorldbuildingEditor] Error loading element data:', error);
     } finally {
@@ -759,6 +797,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
       });
     });
 
+    this.storedModel = next;
     this.model.set(next);
     // Read-only state is declarative (see the `disabled` rule on `form`), and
     // auto-save is wired via the constructor effect that watches `model()`.
@@ -786,7 +825,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
       case 'relationship':
         // The canonical value lives in the relationships store; the model
         // only mirrors linked element ids for form completeness and is
-        // excluded from persistence (see saveData).
+        // excluded from persistence (see flushPendingSave).
         return [] as string[];
       default:
         console.warn(
@@ -810,22 +849,18 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     }
   }
 
-  /** Arm the auto-save skip for the model write that follows. */
-  private suppressAutoSaveFor(_next: Record<string, unknown>): void {
-    this.skipNextAutoSave = true;
-  }
-
   /**
    * Merge persisted/remote data into the model, keeping the schema-derived
    * shape: only keys the schema produced are written, and a value whose shape
    * disagrees with the default (e.g. a scalar where a group is expected) is
-   * skipped rather than corrupting the tree.
+   * skipped rather than corrupting the tree. Values the user has changed and
+   * not saved yet stay as typed.
    */
   private updateFormFromData(data: unknown): void {
     if (!isPlainRecord(data)) return;
-    const merged = mergeIntoShape(this.model(), data);
-    this.suppressAutoSaveFor(merged);
-    this.model.set(merged);
+    const unsaved = changedValues(this.model(), this.storedModel);
+    this.storedModel = mergeIntoShape(this.storedModel, data);
+    this.model.set(deepPatch(this.storedModel, unsaved));
   }
 
   private async setupRealtimeSync(elementId: string): Promise<void> {
@@ -845,6 +880,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     this.unsubscribeObserver = await this.worldbuildingService.observeChanges(
       elementId,
       data => {
+        if (elementId !== this.elementId()) return;
         void (async () => {
           // If we don't have a schema yet, try to get it from the synced data
           // This handles the case where WebSocket sync completes after initial load
@@ -874,20 +910,46 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     );
   }
 
-  private async saveData(): Promise<void> {
-    const formValue = this.model();
-    const relationshipKeys = this.getRelationshipFieldKeys();
+  /** Start (or restart) the auto-save delay if there is anything to save. */
+  private scheduleAutoSave(): void {
+    this.cancelAutoSave();
+    if (this.previewMode()) return;
+    const unsaved = changedValues(this.model(), this.storedModel);
+    if (Object.keys(unsaved).length === 0) return;
+    this.autoSaveTimer = setTimeout(() => void this.flushPendingSave(), 500);
+  }
+
+  private cancelAutoSave(): void {
+    if (this.autoSaveTimer === null) return;
+    clearTimeout(this.autoSaveTimer);
+    this.autoSaveTimer = null;
+  }
+
+  /** Save the values the user has changed since the last load or save. */
+  private async flushPendingSave(): Promise<void> {
+    this.cancelAutoSave();
+    const owner = this.formOwner;
+    if (!owner || this.previewMode()) return;
+
+    const stored = this.storedModel;
     const persistable = this.stripRelationshipValues(
-      formValue,
+      changedValues(this.model(), stored),
       '',
-      relationshipKeys
+      this.getRelationshipFieldKeys()
     ) as Record<string, unknown>;
+    if (Object.keys(persistable).length === 0) return;
+
     await this.worldbuildingService.saveWorldbuildingData(
-      this.elementId(),
+      owner.elementId,
       persistable,
-      this.username(),
-      this.slug()
+      owner.username,
+      owner.slug
     );
+    // Unless the save's own echo, a remote change or a rebuilt form has
+    // already moved it on.
+    if (this.storedModel === stored) {
+      this.storedModel = deepPatch(stored, persistable);
+    }
   }
 
   /** Keys of all relationship fields in the current schema (not persisted). */
@@ -936,6 +998,14 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   /** Select a section in the sidenav/accordion */
   selectSection(section: string): void {
     this.selectedSection.set(section);
+  }
+
+  /** Go to Identity if the section on screen is a tab the schema lost. */
+  private leaveMissingSection(schema: ElementTypeSchema): void {
+    const section = this.selectedSection();
+    if (this.isTabSection() && !schema.tabs?.some(t => t.key === section)) {
+      this.selectSection('identity');
+    }
   }
 
   /** Whether the currently selected section is a schema tab */
@@ -1035,7 +1105,13 @@ export class WorldbuildingEditorComponent implements OnDestroy {
       return;
     }
     this.schemaEditError.set(null);
+    const renamed = this.renamedFieldValue(event);
     await this.rebuildFormForSchema(result.schema);
+    if (renamed && !this.isValueFilled(this.getValue(renamed.key))) {
+      this.updateAt(renamed.key, renamed.value);
+      // Before the schema, so nobody sees the new key without its value
+      await this.flushPendingSave();
+    }
     if (event.type === 'add-tab') {
       const added = result.schema.tabs.at(-1);
       if (added) this.selectSection(added.key);
@@ -1052,6 +1128,27 @@ export class WorldbuildingEditorComponent implements OnDestroy {
       this.slug()
     );
     if (state) this.schemaState.set(state);
+  }
+
+  /**
+   * The value to carry over when an edit renames a field's key, which is what
+   * the value is stored under. Null when there is nothing to carry: no
+   * rename, no value, a changed type, or a relationship field, whose links
+   * are stored by relationship type.
+   */
+  private renamedFieldValue(
+    event: SchemaEditEvent
+  ): { key: string; value: unknown } | null {
+    if (event.type !== 'update-field') return null;
+    const key = event.patch.key?.trim();
+    if (!key || key === event.fieldKey) return null;
+    const field = this.getFieldsForTab(event.tabKey).find(
+      f => f.key === event.fieldKey
+    );
+    if (!field || field.type === 'relationship') return null;
+    if (event.patch.type && event.patch.type !== field.type) return null;
+    const value = this.getValue(event.fieldKey);
+    return this.isValueFilled(value) ? { key, value } : null;
   }
 
   /**
@@ -1150,10 +1247,14 @@ export class WorldbuildingEditorComponent implements OnDestroy {
 
   /** Swap in a new schema and rebuild the form, re-applying stored values. */
   private async rebuildFormForSchema(schema: ElementTypeSchema): Promise<void> {
+    // The rebuilt form starts from the stored values, so store the rest first.
+    // The schema itself changes at once: another edit may follow right away.
+    const saved = this.flushPendingSave();
     this.schema.set(schema);
     this.buildFormFromSchema(schema);
-    this.skipNextAutoSave = true;
+    this.leaveMissingSection(schema);
     this.ensureRelationshipFieldTypes(schema);
+    await saved;
     const data = await this.worldbuildingService.getWorldbuildingData(
       this.elementId(),
       this.username(),
@@ -1216,18 +1317,71 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     this.emitSchemaEdit({ type: 'add-tab' });
   }
 
+  /**
+   * How many links go with these fields when they are removed from a
+   * template. An element's own copy keeps them: other elements may still
+   * have the field.
+   */
+  private countLinksLost(fields: FieldSchema[]): number {
+    if (!this.templateEditingEnabled()) return 0;
+    return fields.reduce(
+      (total, field) => total + this.relationshipFieldService.countLinks(field),
+      0
+    );
+  }
+
+  /** The warning about links a template edit deletes, or no text at all. */
+  private linksLostDetails(count: number): string[] | undefined {
+    if (count === 0) return undefined;
+    return [
+      this.transloco.translate(
+        count === 1
+          ? 'worldbuilding.schemaEdit.linksLostOne'
+          : 'worldbuilding.schemaEdit.linksLost',
+        { count }
+      ),
+    ];
+  }
+
+  /** Ask before a template edit that deletes a field's links; true if none. */
+  private confirmLinksLost(field: FieldSchema): Promise<boolean> {
+    return confirmLoss(
+      () => this.countLinksLost([field]),
+      count =>
+        count === 0
+          ? Promise.resolve(true)
+          : this.dialogGateway.openConfirmationDialog({
+              title: this.transloco.translate(
+                'worldbuilding.schemaEdit.removeLinksTitle'
+              ),
+              message: this.transloco.translate(
+                'worldbuilding.schemaEdit.removeLinksConfirm',
+                { field: field.label }
+              ),
+              details: this.linksLostDetails(count),
+              confirmText: this.transloco.translate('delete'),
+              cancelText: this.transloco.translate('cancel'),
+            })
+    );
+  }
+
   protected async onRemoveTab(tabKey: string): Promise<void> {
-    const confirmed = await this.dialogGateway.openConfirmationDialog({
-      title: this.transloco.translate(
-        'worldbuilding.schemaEdit.removeTabTitle'
-      ),
-      message: this.transloco.translate(
-        'worldbuilding.schemaEdit.removeTabConfirm',
-        { tab: this.getTabLabel(tabKey) }
-      ),
-      confirmText: this.transloco.translate('delete'),
-      cancelText: this.transloco.translate('cancel'),
-    });
+    const confirmed = await confirmLoss(
+      () => this.countLinksLost(this.getFieldsForTab(tabKey)),
+      count =>
+        this.dialogGateway.openConfirmationDialog({
+          title: this.transloco.translate(
+            'worldbuilding.schemaEdit.removeTabTitle'
+          ),
+          message: this.transloco.translate(
+            'worldbuilding.schemaEdit.removeTabConfirm',
+            { tab: this.getTabLabel(tabKey) }
+          ),
+          details: this.linksLostDetails(count),
+          confirmText: this.transloco.translate('delete'),
+          cancelText: this.transloco.translate('cancel'),
+        })
+    );
     if (confirmed) {
       this.emitSchemaEdit({ type: 'remove-tab', tabKey });
     }
@@ -1247,7 +1401,12 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     this.emitSchemaEdit({ type: 'add-field', tabKey });
   }
 
-  protected onRemoveField(tabKey: string, fieldKey: string): void {
+  protected async onRemoveField(
+    tabKey: string,
+    fieldKey: string
+  ): Promise<void> {
+    const field = this.getFieldsForTab(tabKey).find(f => f.key === fieldKey);
+    if (field && !(await this.confirmLinksLost(field))) return;
     this.emitSchemaEdit({ type: 'remove-field', tabKey, fieldKey });
   }
 
@@ -1269,23 +1428,33 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     const patch = await this.dialogGateway.openFieldConfigDialog({
       field,
       fieldTypes: this.getFieldTypes(),
+      otherFieldKeys: this.getTabs()
+        .flatMap(tab => tab.fields)
+        .map(f => f.key)
+        .filter(key => key !== field.key),
     });
-    if (patch) {
-      this.onUpdateField(tabKey, field.key, patch);
-    }
+    if (!patch) return;
+    const staysRelationship =
+      patch.type === undefined || patch.type === 'relationship';
+    if (!staysRelationship && !(await this.confirmLinksLost(field))) return;
+    this.onUpdateField(tabKey, field.key, patch);
+  }
+
+  private fieldTypeName(type: string): string {
+    return this.transloco.translate(`templates.editor.fieldTypes.${type}`);
   }
 
   /** Field types offered in the field settings dialog. */
   protected getFieldTypes(): { value: string; label: string }[] {
     return [
-      { value: 'text', label: 'Text' },
-      { value: 'textarea', label: 'Text Area' },
-      { value: 'number', label: 'Number' },
-      { value: 'date', label: 'Date' },
-      { value: 'select', label: 'Select' },
-      { value: 'multiselect', label: 'Multi Select' },
-      { value: 'checkbox', label: 'Checkbox' },
-      { value: 'array', label: 'Array (Tags)' },
+      { value: 'text', label: this.fieldTypeName('text') },
+      { value: 'textarea', label: this.fieldTypeName('textarea') },
+      { value: 'number', label: this.fieldTypeName('number') },
+      { value: 'date', label: this.fieldTypeName('date') },
+      { value: 'select', label: this.fieldTypeName('select') },
+      { value: 'multiselect', label: this.fieldTypeName('multiselect') },
+      { value: 'checkbox', label: this.fieldTypeName('checkbox') },
+      { value: 'array', label: this.fieldTypeName('array') },
       {
         value: 'relationship',
         label: this.transloco.translate(
@@ -1329,7 +1498,10 @@ export class WorldbuildingEditorComponent implements OnDestroy {
 
   /** Check whether a single field has a non-empty value */
   private isFieldFilled(field: FieldSchema): boolean {
-    const value = this.getValue(field.key);
+    return this.isValueFilled(this.getValue(field.key));
+  }
+
+  private isValueFilled(value: unknown): boolean {
     if (value === undefined) return false;
     if (value == null) return false;
     if (typeof value === 'boolean') {
@@ -1386,13 +1558,14 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   }
 
   /**
-   * Whether field dice should be offered at all.
+   * Whether controls that write straight into the model (field dice, a list's
+   * add and remove buttons) should be offered at all.
    *
-   * A roll writes straight into the model, which bypasses whatever the form
-   * does about read-only state, so a visible dice would let a reader change
-   * a field they cannot otherwise touch — and hand that edit to autosave.
+   * They bypass whatever the form does about read-only state, so a visible
+   * one would let a reader change a field they cannot otherwise touch — and
+   * hand that edit to autosave.
    */
-  protected canRollFields(): boolean {
+  protected canEditFields(): boolean {
     return !this.previewMode() && this.projectState.canWrite();
   }
 
@@ -1401,7 +1574,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
    * dice menu, so replacing whatever was there is what they asked for.
    */
   onGeneratorPicked(fieldKey: string, value: string): void {
-    if (!this.canRollFields()) return;
+    if (!this.canEditFields()) return;
     this.updateAt(fieldKey, value);
   }
 
@@ -1451,11 +1624,19 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     return Array.isArray(value) ? (value as string[]) : [];
   }
 
+  /** Append an empty item to a list field and put the cursor in it. */
   addArrayItem(fieldKey: string): void {
-    this.updateAt(fieldKey, [...this.getArrayValue(fieldKey), '']);
+    if (!this.canEditFields()) return;
+    const items = this.getArrayValue(fieldKey);
+    this.updateAt(fieldKey, [...items, '']);
+    const inputId = `field-${fieldKey}-${items.length}`;
+    afterNextRender(() => document.getElementById(inputId)?.focus(), {
+      injector: this.injector,
+    });
   }
 
   removeArrayItem(fieldKey: string, index: number): void {
+    if (!this.canEditFields()) return;
     const next = [...this.getArrayValue(fieldKey)];
     next.splice(index, 1);
     this.updateAt(fieldKey, next);
@@ -1482,7 +1663,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
 
     const newName = await this.dialogGateway.openRenameDialog({
       currentName: element.name,
-      title: 'Rename Element',
+      title: this.transloco.translate('worldbuilding.editor.renameElement'),
     });
 
     if (newName) {

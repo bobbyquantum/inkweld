@@ -9,7 +9,9 @@
 } @else {
   @if (projectState.isLoading()) {
     <div class="loading-indicator">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   }
 
@@ -34,7 +36,9 @@
             </app-document-element-editor>
           } @placeholder {
             <div class="zen-editor-placeholder">
-              <mat-spinner diameter="40"></mat-spinner>
+              <mat-spinner
+                diameter="40"
+                [attr.aria-label]="'loading' | transloco"></mat-spinner>
             </div>
           }
         }
@@ -69,7 +73,9 @@
               (documentOpened)="onDocumentOpened($event)"></app-project-tree>
           } @placeholder {
             <div class="tree-placeholder">
-              <mat-spinner diameter="30"></mat-spinner>
+              <mat-spinner
+                diameter="30"
+                [attr.aria-label]="'loading' | transloco"></mat-spinner>
             </div>
           }
           <!-- Connection Status -->
@@ -204,6 +210,9 @@
           <!-- Content area only (tabs removed since we now use sidenav navigation) -->
           <main id="main-content" class="content-area">
             <router-outlet></router-outlet>
+            @if (urlElementMissing()) {
+              <ng-container *ngTemplateOutlet="missingElement"></ng-container>
+            }
           </main>
         </div>
       } @else {
@@ -383,7 +392,9 @@
                     "></app-project-tree>
                 } @placeholder {
                   <div class="tree-placeholder">
-                    <mat-spinner diameter="30"></mat-spinner>
+                    <mat-spinner
+                      diameter="30"
+                      [attr.aria-label]="'loading' | transloco"></mat-spinner>
                   </div>
                 }
                 <!-- Connection Status -->
@@ -492,8 +503,23 @@
               <!-- Drag handle to resize the sidebar -->
               <div
                 class="sidebar-resize-gutter"
+                data-testid="sidebar-resize-gutter"
                 (mousedown)="onSidebarResizeStart($event)"
-                (touchstart)="onSidebarResizeStart($event)"></div>
+                (touchstart)="onSidebarResizeStart($event)">
+                <!-- The same width for the keyboard and screen readers -->
+                <input
+                  #sidebarWidthInput
+                  type="range"
+                  min="200"
+                  max="480"
+                  step="20"
+                  data-testid="sidebar-width-input"
+                  [value]="sidebarWidth()"
+                  [attr.aria-label]="'project.nav.resizeSidebar' | transloco"
+                  (input)="
+                    onSidebarWidthInput(sidebarWidthInput.valueAsNumber)
+                  " />
+              </div>
             }
           }
           <!-- Shared content area (single outlet; preserved across sidebar state changes) -->
@@ -514,6 +540,9 @@
             }
             <main id="main-content" class="content-area">
               <router-outlet></router-outlet>
+              @if (urlElementMissing()) {
+                <ng-container *ngTemplateOutlet="missingElement"></ng-container>
+              }
             </main>
           </div>
         </div>
@@ -521,3 +550,18 @@
     </mat-sidenav-content>
   </mat-sidenav-container>
 }
+
+<!-- A link to an element that is no longer in the project -->
+<ng-template #missingElement>
+  <div class="missing-element" data-testid="missing-element" aria-live="polite">
+    <mat-icon>search_off</mat-icon>
+    <h2>{{ 'project.missingElement.title' | transloco }}</h2>
+    <p>{{ 'project.missingElement.hint' | transloco }}</p>
+    <button
+      mat-stroked-button
+      data-testid="missing-element-home"
+      (click)="goHome()">
+      {{ 'project.missingElement.goHome' | transloco }}
+    </button>
+  </div>
+</ng-template>

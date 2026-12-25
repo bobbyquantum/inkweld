@@ -1,18 +1,21 @@
-import { COMMA, ENTER } from '@angular/cdk/keycodes';
+import { ENTER } from '@angular/cdk/keycodes';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  type ElementRef,
   EventEmitter,
   inject,
   input,
   Output,
   signal,
+  viewChild,
 } from '@angular/core';
 import {
   MatAutocompleteModule,
   type MatAutocompleteSelectedEvent,
+  MatAutocompleteTrigger,
 } from '@angular/material/autocomplete';
 import {
   type MatChipInputEvent,
@@ -25,6 +28,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslocoModule } from '@jsverse/transloco';
 import { type ResolvedTag, type TagDefinition } from '@models/tag.model';
 import { TagService } from '@services/tag/tag.service';
+import { contrastText } from '@utils/color';
 
 /**
  * Autocomplete option value type
@@ -79,11 +83,17 @@ export class TagChipListComponent {
   /** Emitted when tags change */
   @Output() tagsChanged = new EventEmitter<ResolvedTag[]>();
 
+  private readonly tagInput =
+    viewChild<ElementRef<HTMLInputElement>>('tagInput');
+  private readonly autocomplete = viewChild(MatAutocompleteTrigger);
+
+  protected readonly contrastText = contrastText;
+
   /** Current input value for autocomplete */
   tagInputValue = signal('');
 
-  /** Separator key codes for chip input */
-  readonly separatorKeyCodes = [ENTER, COMMA] as const;
+  /** Enter adds the typed tag; see {@link onKeydown} for the comma. */
+  readonly separatorKeyCodes = [ENTER] as const;
 
   /** Resolved tags for the current element */
   readonly resolvedTags = computed(() => {
@@ -102,9 +112,15 @@ export class TagChipListComponent {
   /** Filtered tags based on input */
   readonly filteredTags = computed(() => {
     const available = this.availableTags();
-    const query = this.tagInputValue().toLowerCase();
+    const query = this.tagInputValue().trim().toLowerCase();
     if (!query) return available;
     return available.filter(t => t.name.toLowerCase().includes(query));
+  });
+
+  /** The typed name when it would make a new tag, otherwise empty. */
+  readonly newTagName = computed(() => {
+    const name = this.tagInputValue().trim();
+    return this.allowCustomTags() && !this.findTag(name) ? name : '';
   });
 
   /**
@@ -122,32 +138,58 @@ export class TagChipListComponent {
       this.tagService.addTag(this.elementId(), tag.id);
     }
 
-    this.tagInputValue.set('');
+    this.clearInput();
     this.emitChange();
   }
 
   /**
-   * Add a tag from manual input (Enter/comma)
+   * A comma adds what was typed, even with a suggestion highlighted: only
+   * Enter picks the suggestion.
    */
+  protected onKeydown(event: KeyboardEvent): void {
+    if (event.key !== ',' || event.isComposing) return;
+    event.preventDefault();
+    this.addTypedTag(this.tagInput()?.nativeElement.value ?? '');
+  }
+
+  /** Add a tag from manual input (Enter) */
   addTagFromInput(event: MatChipInputEvent): void {
-    const value = (event.value || '').trim();
+    // Enter on a highlighted suggestion picks it, which adds that tag.
+    if (this.autocomplete()?.activeOption) return;
+    if (!event.value?.trim()) return;
+    this.addTypedTag(event.value);
+    event.chipInput.clear();
+  }
+
+  private addTypedTag(typed: string): void {
+    const value = typed.trim();
     if (!value) return;
 
-    // Check if there's an exact match in available tags
-    const exactMatch = this.availableTags().find(
-      t => t.name.toLowerCase() === value.toLowerCase()
-    );
-
-    if (exactMatch) {
-      this.tagService.addTag(this.elementId(), exactMatch.id);
+    const existing = this.findTag(value);
+    if (existing) {
+      const canAdd = this.availableTags().some(t => t.id === existing.id);
+      if (canAdd) this.tagService.addTag(this.elementId(), existing.id);
     } else if (this.allowCustomTags()) {
       this.createAndAddTag(value);
     }
 
-    // Clear input
-    event.chipInput.clear();
-    this.tagInputValue.set('');
+    this.clearInput();
     this.emitChange();
+  }
+
+  /** The project's tag of that name, whether or not the element has it. */
+  private findTag(name: string): TagDefinition | undefined {
+    const wanted = name.toLowerCase();
+    return this.tagService
+      .allTags()
+      .find(t => t.name.trim().toLowerCase() === wanted);
+  }
+
+  /** Empty the box, which the autocomplete fills with the picked option. */
+  private clearInput(): void {
+    this.tagInputValue.set('');
+    const input = this.tagInput()?.nativeElement;
+    if (input) input.value = '';
   }
 
   /**

@@ -127,7 +127,9 @@ export class OAuthConsentComponent implements OnInit {
 
   /** Client display info */
   clientName = computed(
-    () => this.authInfo()?.client?.clientName ?? 'Unknown App'
+    () =>
+      this.authInfo()?.client?.clientName ??
+      this.transloco.translate('auth.oauthConsent.unknownApp')
   );
   clientUri = computed(() => this.authInfo()?.client?.clientUri);
   clientLogo = computed(() => this.authInfo()?.client?.logoUri);
@@ -151,7 +153,9 @@ export class OAuthConsentComponent implements OnInit {
         !codeChallenge ||
         !codeChallengeMethod
       ) {
-        this.error.set('Missing required OAuth parameters');
+        this.error.set(
+          this.transloco.translate('auth.oauthConsent.invalidRequest')
+        );
         this.loading.set(false);
         return;
       }
@@ -203,10 +207,10 @@ export class OAuthConsentComponent implements OnInit {
         },
         error: (err: OAuthApiError) => {
           console.error('Failed to load authorization info:', err);
-          const errorMessage =
+          const errorMessage: string =
             err.error?.error_description ??
             err.error?.error ??
-            'Failed to load authorization info';
+            this.transloco.translate('auth.oauthConsent.loadFailed');
           this.error.set(errorMessage);
           this.loading.set(false);
         },
@@ -320,11 +324,15 @@ export class OAuthConsentComponent implements OnInit {
         },
         error: (err: OAuthApiError) => {
           console.error('Failed to submit consent:', err);
-          const errorMessage =
+          const errorMessage: string =
             err.error?.error_description ??
             err.error?.error ??
-            'Failed to authorize';
-          this.snackBar.open(errorMessage, 'Dismiss', { duration: 5000 });
+            this.transloco.translate('auth.oauthConsent.authorizeFailed');
+          this.snackBar.open(
+            errorMessage,
+            this.transloco.translate('dismiss'),
+            { duration: 5000 }
+          );
           this.submitting.set(false);
         },
       });

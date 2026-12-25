@@ -16,7 +16,9 @@
       data-testid="rename-input"
       [placeholder]="'dialogs.rename.namePlaceholder' | transloco" />
     @if (touched() && name().trim().length === 0) {
-      <mat-error>{{ 'dialogs.rename.nameRequired' | transloco }}</mat-error>
+      <mat-hint class="rename-error" role="alert" data-testid="rename-error">{{
+        'dialogs.rename.nameRequired' | transloco
+      }}</mat-hint>
     }
   </mat-form-field>
 </mat-dialog-content>
@@ -25,7 +27,7 @@
     {{ 'cancel' | transloco }}
   </button>
   <button
-    mat-button
+    mat-flat-button
     color="primary"
     [disabled]="name().trim().length === 0"
     data-testid="rename-confirm-button"

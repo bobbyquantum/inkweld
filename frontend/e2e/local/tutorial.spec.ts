@@ -152,9 +152,18 @@ test.describe('Interactive Tutorial', () => {
     // Start, then verify an anchored step highlights the project tree
     await page.getByTestId('tutorial-start-button').click();
     await expect(page.getByTestId('tutorial-highlight')).toBeVisible();
-    await expect(page.getByTestId('tutorial-step-counter')).toContainText(
-      '1 of'
-    );
+    const counter = page.getByTestId('tutorial-step-counter');
+    await expect(counter).toContainText('1 of 7');
+
+    // The last two steps: project settings, then the shortcuts
+    const next = page.getByTestId('tutorial-next-button');
+    for (let step = 2; step <= 6; step++) {
+      await next.click();
+      await expect(counter).toContainText(`${step} of 7`);
+    }
+    await expect(card).toContainText('Project settings');
+    await next.click();
+    await expect(card).toContainText('Ctrl/Cmd + P');
 
     // Escape ends the tour
     await page.keyboard.press('Escape');

@@ -19,7 +19,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 
 /**
  * Per-unit editor dialog.
@@ -109,10 +109,13 @@ export class UnitEditorDialogComponent {
       MatDialogRef
     );
 
+  private readonly transloco = inject(TranslocoService);
+
   protected readonly seed = this.data.seed;
   protected readonly isTopUnit = this.seed.subdivision === null;
   protected readonly hasChildUnit = !!this.data.childUnitName;
-  protected readonly defaultSubdivisionPlaceholder = 'default';
+  protected readonly defaultSubdivisionPlaceholder =
+    this.text('defaultSubdivision');
 
   protected readonly name = signal(this.seed.name);
   protected readonly subdivision = signal<number | null>(this.seed.subdivision);
@@ -163,14 +166,20 @@ export class UnitEditorDialogComponent {
   });
 
   protected subdivisionLabel(): string {
-    const parent = this.data.parentUnitName?.trim() || 'parent';
-    const child = this.name().trim() || 'unit';
-    return `${child}s per ${parent}`;
+    return this.text('subdivisionLabel', {
+      child: this.name().trim() || this.text('unit'),
+      parent: this.data.parentUnitName?.trim() || this.text('parentUnit'),
+    });
   }
 
   protected subdivisionOverrideLabel(): string {
-    const child = this.data.childUnitName?.trim() || 'sub-units';
-    return `${child} count`;
+    return this.text('count', {
+      name: this.data.childUnitName?.trim() || this.text('subUnits'),
+    });
+  }
+
+  private text(key: string, params?: Record<string, unknown>): string {
+    return this.transloco.translate(`timeline.unitEditor.${key}`, params);
   }
 
   private initialRows(): OverrideRow[] {

@@ -165,6 +165,14 @@ deployment rollback (Workers & Pages → Deployments) is the emergency option,
 but D1 migrations are forward-only, so a rolled-back Worker must still work
 with the newer schema.
 
+If the release you leave had a higher sync protocol (`PROTOCOL_VERSION` in
+`backend/src/config/protocol.ts`), a browser that already ran it shows "Reload
+to keep writing" instead of opening projects in the older app, because the
+older app can delete content it doesn't know. After a reload, people can choose
+to use the older version anyway. Going forward again is the safer way out.
+Releases up to 1.0.0-beta.11 don't have this protection: they open the
+projects without a warning.
+
 ### Manual Docker Publish (`.github/workflows/docker-publish.yml`)
 
 **Use it when** you need a hotfix image or want to test a custom tag without merging to `main`.

@@ -19,6 +19,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { isNote } from '@models/scene-metadata';
 import { type TagDefinition } from '@models/tag.model';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { TagService } from '@services/tag/tag.service';
@@ -118,13 +119,15 @@ export class TagPickerDialogComponent {
         name: tag.name,
         icon: tag.icon,
         iconColor: tag.color,
-        typeLabel: 'project tag',
+        typeLabel: this.transloco.translate('dialogs.tagPicker.projectTag'),
         isProjectTag: true,
         tag,
       });
     }
 
-    // Elements
+    // Elements. Their icon and label come from their template, which a
+    // collaborator may change while the picker is open.
+    this.worldbuildingService.schemas();
     const excludeElementIds = new Set(this.data.excludeElementIds ?? []);
     const excludeTypes = new Set(this.data.excludeElementTypes ?? []);
     for (const el of this.projectState.elements()) {
@@ -134,7 +137,7 @@ export class TagPickerDialogComponent {
       items.push({
         id: `el:${el.id}`,
         name: el.name,
-        icon: this.getTypeIcon(el.schemaId),
+        icon: this.getTypeIcon(el),
         typeLabel: this.getTypeLabel(el),
         isProjectTag: false,
         element: el,
@@ -158,7 +161,9 @@ export class TagPickerDialogComponent {
 
   /** Title to display */
   get title(): string {
-    return this.data.title ?? 'Add Tags';
+    return (
+      this.data.title ?? this.transloco.translate('dialogs.tagPicker.title')
+    );
   }
 
   /** Subtitle to display */
@@ -219,14 +224,19 @@ export class TagPickerDialogComponent {
     this.dialogRef.close(null);
   }
 
-  private getTypeIcon(schemaId: string | undefined): string {
-    return this.worldbuildingService.getSchemaIcon(schemaId);
+  private getTypeIcon(el: Element): string {
+    if (el.type === ElementType.Item) {
+      return isNote(el.metadata) ? 'sticky_note_2' : 'description';
+    }
+    return this.worldbuildingService.getSchemaIcon(el.schemaId);
   }
 
   private getTypeLabel(el: Element): string {
-    if (el.type === ElementType.Item) return 'document';
+    if (el.type === ElementType.Item)
+      return this.transloco.translate('dialogs.tagPicker.document');
     const schemaId = el.schemaId;
-    if (!schemaId) return 'element';
-    return schemaId.replace(/-v\d+$/, '');
+    if (!schemaId) return this.transloco.translate('dialogs.tagPicker.element');
+    const name = this.worldbuildingService.getSchemaById(schemaId)?.name;
+    return name || schemaId.replace(/-v\d+$/, '');
   }
 }

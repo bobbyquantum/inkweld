@@ -1213,6 +1213,28 @@ describe('ProfileManagerDialogComponent', () => {
       expect(component['localError']()).toBe('Please enter a username');
     });
 
+    it('shows the username error in place of the hint', () => {
+      component['currentView'].set('add-local');
+      fixture.detectChanges();
+      const hints = () =>
+        (fixture.nativeElement as HTMLElement)
+          .querySelector('[data-testid="local-username-input"]')
+          ?.closest('mat-form-field')
+          ?.querySelectorAll('mat-hint').length;
+      expect(hints()).toBe(1);
+
+      component['localUsername'].set('');
+      component.addLocalMode();
+      fixture.detectChanges();
+
+      expect(hints()).toBe(1);
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '[data-testid="local-profile-error"]'
+        )
+      ).not.toBeNull();
+    });
+
     it('should set error for invalid username format', () => {
       (
         component as unknown as { localUsername: { set: (v: string) => void } }
@@ -2131,6 +2153,62 @@ describe('ProfileManagerDialogComponent', () => {
       expect(setupServiceMock.fetchServerFeatures).toHaveBeenCalledWith(
         TARGET_URL
       );
+    });
+
+    it('goes back to the address when no server answers there', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+      );
+      await startMove(null);
+
+      expect(component['currentView']()).toBe('add');
+      expect(component['newServerUrl']()).toBe(TARGET_URL);
+      expect(byTestId('connection-error')?.textContent).toContain(
+        'Unable to reach'
+      );
+      expect(byTestId('migration-username-input')).toBeNull();
+    });
+
+    it('drops an earlier successful test when the server stops answering', async () => {
+      component['connectionSuccess'].set(true);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+      );
+      await startMove(null);
+
+      expect(component['connectionSuccess']()).toBe(false);
+      expect(byTestId('connection-error')).not.toBeNull();
+    });
+
+    it('ignores a late answer about a server no longer being added', async () => {
+      let answer!: (response: { ok: boolean }) => void;
+      const health = vi.fn(
+        () => new Promise<{ ok: boolean }>(resolve => (answer = resolve))
+      );
+      vi.stubGlobal('fetch', health);
+      setupServiceMock.fetchServerFeatures.mockResolvedValue(null);
+      component['newServerUrl'].set(TARGET_URL);
+      component.addServer();
+      await vi.waitFor(() => expect(health).toHaveBeenCalled());
+
+      // Meanwhile another server was picked, and its features are in
+      const current = features({ passkeysEnabled: false });
+      component['pendingServerUrl'] = 'https://other.example.com';
+      component['targetFeatures'].set(current);
+      answer({ ok: true });
+      await new Promise(resolve => setTimeout(resolve));
+
+      expect(component['targetFeatures']()).toBe(current);
+    });
+
+    it('still offers sign-in on a server too old to list its features', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
+      await startMove(null);
+
+      expect(component['currentView']()).toBe('migrate');
+      expect(byTestId('migration-password-input')).not.toBeNull();
     });
 
     it('offers passkey registration without password fields on a passkey-only server', async () => {

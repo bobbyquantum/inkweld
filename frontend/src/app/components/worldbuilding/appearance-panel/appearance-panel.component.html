@@ -5,6 +5,7 @@
   </h3>
   <app-appearance-editor
     [value]="appearance()"
+    [subject]="elementId()"
     [disabled]="!canWrite()"
     (valueChange)="onAppearanceEdited($event)"
     (deletes)="onDeletes($event)"

@@ -4,9 +4,8 @@
   [attr.role]="isImage() ? 'button' : null"
   [attr.tabindex]="isImage() ? 0 : null"
   [attr.aria-label]="isImage() ? altText() : null"
-  (click)="isImage() && cardClick.emit()"
-  (keydown.enter)="isImage() && cardClick.emit()"
-  (keydown.space)="isImage() && cardClick.emit(); $event.preventDefault()">
+  (keydown.enter)="open()"
+  (keydown.space)="open(); $event.preventDefault()">
   @if (isImage() && imageUrl()) {
     <img
       [src]="imageUrl()"
@@ -27,16 +26,11 @@
   }
 </div>
 
-<!-- Hover overlay with projected action/info content -->
+<!-- Hover overlay with projected action/info content. Not a button itself, as
+     it holds buttons: a click on it reaches the host, keys the preview. -->
 <div
   class="card-overlay"
   data-testid="card-overlay"
-  (click)="isImage() && cardClick.emit()"
-  (keydown.enter)="isImage() && cardClick.emit()"
-  (keydown.space)="isImage() && cardClick.emit(); $event.preventDefault()"
-  [attr.tabindex]="isImage() ? 0 : null"
-  [attr.role]="isImage() ? 'button' : null"
-  [attr.aria-label]="altText()"
   [style.cursor]="isImage() ? 'pointer' : 'default'">
   <div class="overlay-top">
     <div class="overlay-top-left">

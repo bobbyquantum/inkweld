@@ -136,10 +136,10 @@ There is no separate "rich text" field type. Text Area fields hold plain text; t
 
 A **Date** field holds whatever you type, so "before the war" is fine. When your project has a [calendar](./timeline), a calendar button in the field opens the date picker:
 
-- **Calendar**: choose the year, then the month, then the day, using the units of your own calendar. Click the year or month at the top to go back to it, or type a year to jump to it. A dot marks dates that have timeline events.
+- **Calendar**: choose the year, then the month, then the day, using the units of your own calendar. Click the year or month at the top to go back to it. When there are too many years to list, a **Go to** box lets you type one; other long units have it too. A dot marks dates that have timeline events.
 - **Timeline**: click anywhere on one of your timelines, or click an event to use its date. Drag to move along it, and zoom with the buttons or Ctrl + scroll. This tab appears once a timeline that uses the calendar has something on it.
 
-Tick **Approximate** for a date nobody is sure of. A date the calendar can read is also spelled out under the field.
+Tick **Approximate** for a date nobody is sure of. A date the calendar can read is also spelled out under the field. When several calendars can read it, the name of the one used is shown as well.
 
 Which calendar the picker uses is set by **Calendar** in the field settings dialog. If that calendar is no longer in the project, the field is plain text until it is back. On **Automatic** it uses one that can read the date already in the field, preferring the calendar your timelines use.
 
@@ -167,7 +167,7 @@ exactly how the fields will look as you build them.
 The editor is organised into sections down the left-hand navigation (or as
 stacked panels on narrow screens):
 
-- **Schema Details** (the top section) — the template's **name**, **icon**, and
+- **Template Details** (the top section) — the template's **name**, **icon**, and
   **description**
 - **Tabs** — one section per tab, where you manage that tab's fields
 - **Identity, Relationships, Media, Styling** — the fixed sections every element
@@ -188,7 +188,7 @@ In each tab you can:
 **Column Span** controls how wide a field is across the tab's 12-column grid —
 pick it in the field settings dialog, and the preview reflects it.
 
-Under **Schema Details** you set the template's name, icon, and description, and
+Under **Template Details** you set the template's name, icon, and description, and
 optionally a **Name generator** (see [Random Generators](./generators)). Under
 **Styling** you can set the default backgrounds that new elements of this type get.
 
@@ -313,7 +313,8 @@ their own copy and show an update badge on their schema chip until you choose
 Removing a field doesn't delete the values already stored in an element; the
 field simply stops being shown once the element is updated. **Relationship**
 fields are the exception: removing one from a template, or removing a tab that
-contains one, also deletes every link made with that field, in every element.
+contains one, also deletes every link made with that field, in every element. If there are any,
+Inkweld tells you how many will go and asks you to confirm first.
 :::
 
 ### Cloning Templates
@@ -334,7 +335,8 @@ To create a variation of an existing template:
 Deleting a template **does not** delete elements that use it. Each element keeps
 its own copy of the schema and carries on working, labelled **Custom schema
 (template removed)**, but can no longer be updated from or reverted to the
-template. Links made with the template's **Relationship** fields are deleted.
+template. Links made with the template's **Relationship** fields are deleted. The
+confirmation shows how many elements use the template and how many links will go.
 
 Elements created before per-element schemas were introduced only get their copy
 the first time they are opened. Open any such element before deleting its

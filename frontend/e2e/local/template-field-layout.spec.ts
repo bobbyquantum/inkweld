@@ -127,13 +127,18 @@ test.describe('Template field layout', () => {
     for (const width of [1024, 800, 600]) {
       await test.step(`edit mode at ${width}px`, async () => {
         await page.setViewportSize({ width, height: 900 });
-        // At narrow widths the editor switches to its accordion layout.
-        const panel = page.getByTestId('accordion-basic');
-        if (await panel.isVisible()) {
-          const header = panel.locator('mat-expansion-panel-header');
-          if ((await header.getAttribute('aria-expanded')) !== 'true') {
-            await header.click();
-          }
+        // Below 760px the editor switches to its accordion layout, a moment
+        // after the resize.
+        const accordion = width < 760;
+        await expect(page.getByTestId('wb-accordion')).toBeVisible({
+          visible: accordion,
+        });
+        if (accordion) {
+          const header = page
+            .getByTestId('accordion-basic')
+            .locator('mat-expansion-panel-header');
+          await expect(header).toHaveAttribute('aria-expanded', 'false');
+          await header.click();
         }
         await expect(generatedFields(page)).toHaveCount(STATS.length + 2);
         await expect(generatedFields(page).first()).toBeVisible();

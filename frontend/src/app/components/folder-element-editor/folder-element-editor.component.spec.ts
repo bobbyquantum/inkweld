@@ -1,6 +1,7 @@
 import { type CdkDragDrop } from '@angular/cdk/drag-drop';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { ElementType } from '@inkweld/index';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -9,6 +10,7 @@ import {
 } from '../../../testing/scene-overview-testing';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { type ProjectElement } from '../../models/project-element';
+import { type ElementTypeSchema } from '../../models/schema-types';
 import { FolderElementEditorComponent } from './folder-element-editor.component';
 
 describe('FolderElementEditorComponent', () => {
@@ -49,6 +51,26 @@ describe('FolderElementEditorComponent', () => {
       'loose',
       'map',
     ]);
+  });
+
+  it('names what a worldbuilding element is once the schemas arrive', () => {
+    h.elements.update(list =>
+      list.map(e =>
+        e.id === 'loose'
+          ? { ...e, type: ElementType.Worldbuilding, schemaId: 'character-v1' }
+          : e
+      )
+    );
+    setFolderMetadata('book', { viewMode: 'list' });
+    create('book');
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).not.toContain('Shapeshifter');
+
+    h.schemas.set([
+      { id: 'character-v1', name: 'Shapeshifter' } as ElementTypeSchema,
+    ]);
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Shapeshifter');
   });
 
   it('accepts a bare id too', () => {
@@ -166,5 +188,17 @@ describe('FolderElementEditorComponent', () => {
     create('chapter');
     expect(query('[data-testid="folder-empty"]')).toBeTruthy();
     expect(query('app-scene-corkboard')).toBeNull();
+  });
+
+  it('names the type of each element in the list', () => {
+    setFolderMetadata('book', { viewMode: 'list' });
+    create('book');
+    const types = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll(
+        '[data-testid="folder-element-type"]'
+      ),
+      cell => cell.textContent?.trim()
+    );
+    expect(types).toEqual(['Document', 'Folder', 'Document', 'Canvas']);
   });
 });

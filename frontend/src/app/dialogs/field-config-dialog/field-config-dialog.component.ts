@@ -2,6 +2,7 @@ import {
   type AfterViewInit,
   ChangeDetectionStrategy,
   Component,
+  computed,
   type ElementRef,
   inject,
   signal,
@@ -18,6 +19,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslocoModule } from '@jsverse/transloco';
 import { type FieldSchema } from '@models/schema-types';
 import { GeneratorLibraryService } from '@services/generator/generator-library.service';
@@ -27,6 +29,8 @@ import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.serv
 export interface FieldConfigDialogData {
   field: FieldSchema;
   fieldTypes: { value: string; label: string }[];
+  /** Keys of the schema's other fields, which this one's may not repeat. */
+  otherFieldKeys?: string[];
 }
 
 export type FieldConfigDialogResult = Partial<FieldSchema>;
@@ -49,6 +53,7 @@ export type FieldConfigDialogResult = Partial<FieldSchema>;
     MatSelectModule,
     MatCheckboxModule,
     MatIconModule,
+    MatTooltipModule,
     TranslocoModule,
   ],
 })
@@ -90,11 +95,19 @@ export class FieldConfigDialogComponent implements AfterViewInit {
   /** Generators offered for the dice button on text fields. */
   protected readonly generatorOptions = this.generatorLibrary.generators;
 
-  protected readonly timeSystemId = signal<string>(
-    this.data.field.timeSystemId ?? ''
-  );
+  /** The calendar the field had when the dialog opened. */
+  protected readonly storedTimeSystemId = this.data.field.timeSystemId ?? '';
+  protected readonly timeSystemId = signal<string>(this.storedTimeSystemId);
   /** Calendars offered for date fields. */
   protected readonly timeSystemOptions = this.timeSystemLibrary.systems;
+  /** Name, or else id, of the field's calendar when the project lacks it. */
+  protected readonly missingTimeSystem = computed(() => {
+    const id = this.storedTimeSystemId;
+    if (!id || this.timeSystemOptions().some(system => system.id === id)) {
+      return '';
+    }
+    return this.timeSystemLibrary.resolveSystem(id)?.name ?? id;
+  });
 
   protected readonly inverseLabel = signal(this.data.field.inverseLabel ?? '');
 
@@ -146,6 +159,21 @@ export class FieldConfigDialogComponent implements AfterViewInit {
       });
     });
   }
+
+  /** Whether another field already has this key, or a group of that name. */
+  protected readonly keyTaken = computed(() => {
+    const key = this.key().trim();
+    return (this.data.otherFieldKeys ?? []).some(
+      other =>
+        other === key ||
+        other.startsWith(`${key}.`) ||
+        key.startsWith(`${other}.`)
+    );
+  });
+
+  protected readonly canSave = computed(
+    () => !!this.key().trim() && !!this.label().trim() && !this.keyTaken()
+  );
 
   protected isOptionsType(): boolean {
     return this.type() === 'select' || this.type() === 'multiselect';
@@ -210,33 +238,19 @@ export class FieldConfigDialogComponent implements AfterViewInit {
   }
 
   onSave(): void {
-    const trimmedKey = this.key().trim();
-    if (!trimmedKey) {
-      return;
-    }
+    if (!this.canSave()) return;
 
+    // Always stated, never omitted: the result is merged over the existing
+    // field, so a key left out would keep the value the user just cleared.
     const result: Partial<FieldSchema> = {
-      key: trimmedKey,
+      key: this.key().trim(),
       label: this.label().trim(),
       type: this.type(),
       layout: { span: this.clamp(this.span(), 1, 12) },
+      validation: this.required() ? { required: true } : undefined,
+      placeholder: this.placeholder().trim() || undefined,
+      description: this.description().trim() || undefined,
     };
-
-    // Only store validation when the field is required, so fields edited
-    // without a requirement don't accumulate an empty validation object.
-    if (this.required()) {
-      result.validation = { required: true };
-    }
-
-    const trimmedPlaceholder = this.placeholder().trim();
-    if (trimmedPlaceholder) {
-      result.placeholder = trimmedPlaceholder;
-    }
-
-    const trimmedDescription = this.description().trim();
-    if (trimmedDescription) {
-      result.description = trimmedDescription;
-    }
 
     if (this.isOptionsType()) {
       result.options = this.options()

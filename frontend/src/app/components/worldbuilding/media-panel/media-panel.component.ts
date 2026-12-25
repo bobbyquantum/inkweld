@@ -12,7 +12,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MediaItemCardComponent } from '@components/media-item-card/media-item-card.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { MediaTagService } from '@services/media-tag/media-tag.service';
@@ -40,10 +40,13 @@ export class MediaPanelComponent {
   elementId = input.required<string>();
   username = input.required<string>();
   slug = input.required<string>();
+  /** Whether the user may tag and untag media. */
+  canWrite = input(true);
 
   private readonly mediaTagService = inject(MediaTagService);
   private readonly localStorage = inject(LocalStorageService);
   private readonly dialogGateway = inject(DialogGatewayService);
+  private readonly transloco = inject(TranslocoService);
 
   /** Media IDs tagged with this element (reactive) */
   readonly taggedMediaIds = computed(() => {
@@ -71,7 +74,7 @@ export class MediaPanelComponent {
       username: this.username(),
       slug: this.slug(),
       filterType: 'image',
-      title: 'Select media to tag',
+      title: this.transloco.translate('worldbuilding.mediaPanel.selectTitle'),
       multiSelect: true,
     });
 
@@ -101,7 +104,7 @@ export class MediaPanelComponent {
         fileName: mediaId,
         mediaId,
       });
-      if (result === 'delete') {
+      if (result === 'delete' && this.canWrite()) {
         this.removeTag(mediaId);
       }
     }

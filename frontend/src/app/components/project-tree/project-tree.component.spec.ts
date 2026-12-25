@@ -1281,17 +1281,16 @@ describe('ProjectTreeComponent', () => {
       });
 
       it('should open document through context menu', () => {
-        const node = fileNode;
-        expect(node.type).toBe('ITEM');
+        const element = {
+          ...fileNode,
+          schemaId: 'character-v1',
+          metadata: { icon: 'castle' },
+        };
+        elementsSignal.set([element]);
 
-        component.onOpenDocument(node);
-        expect(projectStateService.openDocument).toHaveBeenCalledWith({
-          ...node,
-          expandable: false,
-          expanded: undefined,
-          level: node.level,
-          visible: undefined,
-        });
+        // The row knows only what the tree shows; the tab gets the element
+        component.onOpenDocument(fileNode);
+        expect(projectStateService.openDocument).toHaveBeenCalledWith(element);
       });
 
       it('should pass parentId when opening document with a parent', () => {
@@ -1300,6 +1299,7 @@ describe('ProjectTreeComponent', () => {
           parentId: 'parent-folder-id',
         };
 
+        elementsSignal.set([childNode]);
         component.onOpenDocument(childNode);
         expect(projectStateService.openDocument).toHaveBeenCalledWith(
           expect.objectContaining({ parentId: 'parent-folder-id' })

@@ -136,7 +136,8 @@
     <div class="import-progress" data-testid="import-progress">
       <mat-progress-bar
         mode="determinate"
-        [value]="importProgress()"></mat-progress-bar>
+        [value]="importProgress()"
+        [attr.aria-label]="'loading' | transloco"></mat-progress-bar>
       <p class="status-text" data-testid="import-status-text">
         {{ importStatus() }}
       </p>

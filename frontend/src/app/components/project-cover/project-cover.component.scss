@@ -13,6 +13,8 @@
 
   // Default card variant styles
   &.card {
+    container-type: inline-size;
+
     .cover-image {
       width: 100%;
       height: 100%;
@@ -26,7 +28,7 @@
       display: flex;
       flex-direction: column;
       justify-content: center;
-      padding: 24px;
+      padding: 13.3%;
       box-sizing: border-box;
       background-color: var(--sys-surface-container-high, #ececec);
       background-image: url('default_cover.webp');
@@ -57,10 +59,12 @@
         align-items: center;
         justify-content: center;
         text-align: center;
-        font-size: 1.5rem;
+        // Sized to the card, so a two-column phone grid doesn't break a word
+        // such as "Worldbuilding" in the middle.
+        font-size: clamp(0.9rem, 11cqi, 1.5rem);
         font-weight: 500;
-        padding: 0 8px;
         overflow-wrap: anywhere;
+        hyphens: auto;
         line-height: 1.3;
         text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
       }
@@ -162,7 +166,7 @@
       }
 
       .centered-title {
-        font-size: clamp(0.6rem, 13.3cqi, 1.5rem);
+        font-size: clamp(0.6rem, 11cqi, 1.5rem);
         font-weight: 500;
         line-height: 1.3;
         overflow-wrap: anywhere;

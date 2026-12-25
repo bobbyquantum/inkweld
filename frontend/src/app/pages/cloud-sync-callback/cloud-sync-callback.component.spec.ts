@@ -1,12 +1,14 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
+import { TranslocoService } from '@jsverse/transloco';
 import { CloudSyncConnectService } from '@services/cloud-sync/cloud-sync-connect.service';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { LoggerService } from '@services/core/logger.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { CloudSyncCallbackComponent } from './cloud-sync-callback.component';
 
 describe('CloudSyncCallbackComponent', () => {
@@ -26,9 +28,16 @@ describe('CloudSyncCallbackComponent', () => {
     syncNow: ReturnType<typeof vi.fn>;
   };
 
+  const errorText = () => {
+    fixture.detectChanges();
+    return (fixture.nativeElement as HTMLElement)
+      .querySelector('[data-testid="cloud-sync-callback-error"]')
+      ?.textContent?.trim();
+  };
+
   async function setup(): Promise<void> {
     await TestBed.configureTestingModule({
-      imports: [CloudSyncCallbackComponent],
+      imports: [translocoTestProvider(), CloudSyncCallbackComponent],
       providers: [
         provideZonelessChangeDetection(),
         {
@@ -96,7 +105,7 @@ describe('CloudSyncCallbackComponent', () => {
       replaceUrl: true,
       queryParams: { cloud: 'dropbox' },
     });
-    expect(component.errorMessage()).toBe('');
+    expect(component.failure()).toBeNull();
   });
 
   it('completes a Google sign-in from the URL fragment', async () => {
@@ -131,9 +140,7 @@ describe('CloudSyncCallbackComponent', () => {
 
     fixture.detectChanges();
     await vi.waitFor(() =>
-      expect(component.errorMessage()).toBe(
-        'You cancelled the Google Drive sign-in.'
-      )
+      expect(errorText()).toBe('You cancelled the Google Drive sign-in.')
     );
     expect(connect.completeGoogleAuthorization).toHaveBeenCalledWith('');
   });
@@ -163,7 +170,7 @@ describe('CloudSyncCallbackComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(component.errorMessage()).toBe('You cancelled the Dropbox sign-in.');
+    expect(errorText()).toBe('You cancelled the Dropbox sign-in.');
     expect(connect.completeAuthorization).not.toHaveBeenCalled();
     const el: HTMLElement = fixture.nativeElement;
     expect(
@@ -178,7 +185,7 @@ describe('CloudSyncCallbackComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(component.errorMessage()).toBe('Unknown cloud storage provider.');
+    expect(errorText()).toBe('Unknown cloud storage provider.');
     expect(connect.completeAuthorization).not.toHaveBeenCalled();
   });
 
@@ -189,9 +196,22 @@ describe('CloudSyncCallbackComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(component.errorMessage()).toBe(
-      'The sign-in response was incomplete.'
+    expect(errorText()).toBe('The sign-in response was incomplete.');
+  });
+
+  it('shows the error in translations that load after it', async () => {
+    query = { code: 'only-code' };
+    await setup();
+    const transloco = TestBed.inject(TranslocoService);
+    fixture.detectChanges();
+
+    transloco.setTranslation(
+      { 'app.cloudSyncCallback.incomplete': 'Loaded later' },
+      'en'
     );
+    await fixture.whenStable();
+
+    expect(errorText()).toBe('Loaded later');
   });
 
   it('surfaces exchange failures without navigating', async () => {
@@ -203,7 +223,7 @@ describe('CloudSyncCallbackComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(component.errorMessage()).toBe(
+    expect(errorText()).toBe(
       'Authorization state mismatch. Please start again.'
     );
     expect(router.navigate).not.toHaveBeenCalled();

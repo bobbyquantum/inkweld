@@ -59,6 +59,16 @@ the view it could render). So no build syncs with another sync protocol:
   stops with status `outdated` (only "Sync now" checks again); a newer one
   raises it. Builds from before the marker ignore it, so a protocol bump must
   also keep them away from what the new protocol writes (new file paths, say).
+- **Other windows of the same browser**: all builds open the same IndexedDB
+  databases, so no socket is involved. Each build raises the localStorage
+  marker `inkweld-newest-sync-protocol` (`core/protocol-marker.ts`) before it
+  starts, and never lowers it. A build that finds a higher number starts
+  nothing but a notice that asks for a reload; one that is running when the
+  number rises is destroyed 1 s later and replaced by that notice
+  (`app/start-app.ts`, `components/outdated-window/`). It never reloads by
+  itself, so a rolled-back installation can't loop: after a reload the notice
+  offers to go on with the older build, which lowers the marker until a newer
+  build starts again. Builds up to 1.0.0-beta.11 don't know the marker.
 
 `CLIENT_PROTOCOL_VERSION` and the backend's `PROTOCOL_VERSION` must be bumped
 together.

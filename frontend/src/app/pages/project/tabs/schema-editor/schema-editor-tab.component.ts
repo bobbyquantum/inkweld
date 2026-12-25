@@ -70,5 +70,6 @@ export class SchemaEditorTabComponent {
   onSchemaChange(schema: ElementTypeSchema): void {
     if (!this.projectState.canWrite()) return;
     this.worldbuildingService.saveSchemaToLibrary(schema);
+    this.projectState.renameSchemaEditorTab(schema.id, schema.name);
   }
 }

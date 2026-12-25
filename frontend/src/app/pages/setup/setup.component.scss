@@ -66,9 +66,10 @@
   text-align: center;
   font-size: 0.85rem;
 
+  // Sits straight on the artwork, which is dark in both themes.
   a {
-    color: inherit;
-    opacity: 0.8;
+    color: #fff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
   }
 }
 
@@ -129,6 +130,7 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
+  font: inherit; // It's a button, which doesn't take the page's font
   padding: 32px 24px;
   border: 2px solid transparent;
   border-radius: 12px;
@@ -368,7 +370,9 @@
   }
 }
 
-.profile-intro {
+// Two classes: `.field-hint` comes later and would clear the margin, and the
+// next field's floating label would touch this text.
+.field-hint.profile-intro {
   display: block;
   padding-top: 0;
   margin-bottom: 28px;

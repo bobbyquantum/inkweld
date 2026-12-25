@@ -48,6 +48,7 @@
 
 .tag-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   font-size: 0.8rem;
@@ -62,6 +63,7 @@
   background: none;
   border: none;
   padding: 0;
+  white-space: nowrap;
   font: inherit;
   color: inherit;
   font-size: 0.8rem;
@@ -83,6 +85,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 100%;
 }
 
 .tag-actions {

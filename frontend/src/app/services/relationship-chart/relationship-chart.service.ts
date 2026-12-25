@@ -35,6 +35,12 @@ import { RelationshipService } from '../relationship/relationship.service';
 /** Key used to store serialized chart config in element metadata */
 const CHART_CONFIG_META_KEY = 'chartConfig';
 
+/**
+ * Version stored with a chart config. Configs without one were saved when a
+ * chart started in 'curated' mode and showed everything until the first pick.
+ */
+const CHART_CONFIG_VERSION = 2;
+
 /** LocalStorage key prefix for chart viewport/positions */
 const CHART_STATE_BASE_PREFIX = 'inkweld-chart-state:';
 
@@ -148,7 +154,9 @@ export class RelationshipChartService {
     elementId: string
   ): ChartConfig | null {
     try {
-      const parsed = JSON.parse(rawConfig) as Partial<ChartConfig>;
+      const { version, ...parsed } = JSON.parse(
+        rawConfig
+      ) as Partial<ChartConfig> & { version?: number };
       const defaults = createDefaultChartConfig(elementId);
       const filters = parsed.filters
         ? {
@@ -156,6 +164,15 @@ export class RelationshipChartService {
             ...this.sanitizeFilters(parsed.filters, defaults.filters),
           }
         : defaults.filters;
+      // Such an old chart without any picks still shows everything. A newer
+      // one was emptied by hand and stays empty.
+      if (
+        version === undefined &&
+        filters.mode === 'curated' &&
+        filters.includedElementIds.length === 0
+      ) {
+        filters.mode = 'all';
+      }
       const config: ChartConfig = {
         ...defaults,
         ...parsed,
@@ -204,7 +221,8 @@ export class RelationshipChartService {
     if (this.publicContext.active()) return;
 
     // Serialize to element metadata (exclude nodePositions/viewport — those are local)
-    const toSerialize: Partial<ChartConfig> = {
+    const toSerialize = {
+      version: CHART_CONFIG_VERSION,
       layout: config.layout,
       filters: config.filters,
     };
@@ -373,8 +391,9 @@ export class RelationshipChartService {
     filters: ChartFilters
   ): ChartGraphData {
     const typeMap = new Map(types.map(t => [t.id, t]));
+    // Links whose type was deleted aren't shown, here or on the elements
     const filteredRelationships = this.filterRelationshipsByType(
-      relationships,
+      relationships.filter(r => typeMap.has(r.relationshipTypeId)),
       filters.relationshipTypeIds
     );
     const relatedIds = this.collectRelatedIds(filteredRelationships);
@@ -468,8 +487,8 @@ export class RelationshipChartService {
       return false;
     }
 
-    if (this.hasCuratedSelection(filters)) {
-      return new Set(filters.includedElementIds).has(element.id);
+    if (filters.mode === 'curated') {
+      return filters.includedElementIds.includes(element.id);
     }
 
     if (
@@ -493,10 +512,6 @@ export class RelationshipChartService {
       element.type === ElementType.Canvas ||
       element.type === ElementType.Timeline
     );
-  }
-
-  private hasCuratedSelection(filters: ChartFilters): boolean {
-    return filters.mode === 'curated' && !!filters.includedElementIds?.length;
   }
 
   private matchesSchemaFilter(element: Element, schemaIds: string[]): boolean {

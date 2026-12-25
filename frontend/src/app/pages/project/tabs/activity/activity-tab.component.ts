@@ -135,7 +135,9 @@ export class ActivityTabComponent {
     } catch (err) {
       if (token !== this.requestToken) return;
       this.logger.error('ActivityTab', 'Failed to load activity feed', err);
-      this.error.set('Could not load activity. Check your connection.');
+      this.error.set(
+        this.transloco.translate('project.activity.loadFailedHint')
+      );
     } finally {
       if (token === this.requestToken) this.loading.set(false);
     }

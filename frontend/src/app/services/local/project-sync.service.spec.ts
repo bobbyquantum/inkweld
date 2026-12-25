@@ -141,8 +141,18 @@ describe('ProjectSyncService', () => {
   });
 
   describe('markSynced', () => {
+    it('leaves covers to their own upload', async () => {
+      await service.markPendingUpload(TEST_PROJECT_KEY, 'cover-1');
+      await service.markPendingUpload(TEST_PROJECT_KEY, 'img-1');
+
+      await service.markSynced(TEST_PROJECT_KEY);
+
+      const state = service.getSyncState(TEST_PROJECT_KEY)();
+      expect(state.pendingUploads).toEqual(['cover-1']);
+      expect(state.status).toBe('pending');
+    });
+
     it('should clear all pending uploads', async () => {
-      await service.markPendingUpload(TEST_PROJECT_KEY, 'cover');
       await service.markPendingUpload(TEST_PROJECT_KEY, 'img-1');
 
       await service.markSynced(TEST_PROJECT_KEY);
@@ -216,7 +226,7 @@ describe('ProjectSyncService', () => {
     });
 
     it('should not return synced projects', async () => {
-      await service.markPendingUpload('alice/project-1', 'cover');
+      await service.markPendingUpload('alice/project-1', 'img-2');
       await service.markSynced('alice/project-1');
       await service.markPendingUpload('bob/project-2', 'img-1');
 

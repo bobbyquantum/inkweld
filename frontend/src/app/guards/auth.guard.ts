@@ -6,9 +6,19 @@ import {
   type RouterStateSnapshot,
 } from '@angular/router';
 import { isLocalOrCloudMode } from '@services/core/storage-context.service';
+import { saveReturnUrl } from '@utils/return-url';
 
 import { SetupService } from '../services/core/setup.service';
 import { UnifiedUserService } from '../services/user/unified-user.service';
+
+/** Who is signed in, or was when the app last ran, or null */
+async function signedInUsername(
+  userService: UnifiedUserService
+): Promise<string | null> {
+  const username = userService.currentUser()?.username;
+  if (username && username !== 'anonymous') return username;
+  return await userService.getCachedUsername();
+}
 
 export const authGuard: CanActivateFn = async (
   route: ActivatedRouteSnapshot,
@@ -18,11 +28,14 @@ export const authGuard: CanActivateFn = async (
   const setupService = inject(SetupService);
   const unifiedUserService = inject(UnifiedUserService);
 
+  // Whose session it is, so that the page is only given back to them
+  let username: string | null = null;
+
   // Helper to redirect to home with return URL preserved
   const redirectToHome = () => {
     // Store the intended URL so we can redirect back after login
     if (state.url && state.url !== '/') {
-      sessionStorage.setItem('oauth_return_url', state.url);
+      saveReturnUrl(state.url, username);
     }
     return router.createUrlTree(['/']);
   };
@@ -46,16 +59,11 @@ export const authGuard: CanActivateFn = async (
 
   // For server mode, check cached user and try to load
   if (mode === 'server') {
-    // Check for cached user first
-    if (
-      !unifiedUserService.currentUser() ||
-      unifiedUserService.currentUser().username === 'anonymous'
-    ) {
-      const hasCached = await unifiedUserService.hasCachedUser();
-      if (!hasCached) {
-        // No cached user, redirect to home page (where login dialog can be opened)
-        return redirectToHome();
-      }
+    // Read now: initialize() forgets the user of an expired session
+    username = await signedInUsername(unifiedUserService);
+    if (!username) {
+      // Nobody was signed in: go to the home page, which offers the login
+      return redirectToHome();
     }
 
     // Try loading/refreshing user data

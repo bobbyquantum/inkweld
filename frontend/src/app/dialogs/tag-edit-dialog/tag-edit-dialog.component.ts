@@ -21,10 +21,13 @@ import { MatInputModule } from '@angular/material/input';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslocoModule } from '@jsverse/transloco';
 import { type TagDefinition } from '@models/tag.model';
+import { contrastText } from '@utils/color';
 
 export interface TagEditDialogData {
   tag?: TagDefinition;
   isNew?: boolean;
+  /** Names of the project's other tags, which this one's may not repeat. */
+  otherNames?: string[];
 }
 
 export interface TagEditDialogResult {
@@ -144,7 +147,17 @@ export class TagEditDialogComponent implements AfterViewInit {
   readonly icon = signal(this.data.tag?.icon ?? 'label');
   readonly color = signal(this.data.tag?.color ?? '#607D8B');
 
-  readonly isFormValid = computed(() => !!this.name().trim());
+  /** Whether another tag already has this name. */
+  readonly nameTaken = computed(() => {
+    const name = this.name().trim().toLowerCase();
+    return (this.data.otherNames ?? []).some(
+      other => other.trim().toLowerCase() === name
+    );
+  });
+
+  readonly isFormValid = computed(
+    () => !!this.name().trim() && !this.nameTaken()
+  );
 
   ngAfterViewInit(): void {
     // Seed the DOM once. Use queueMicrotask to avoid
@@ -161,24 +174,15 @@ export class TagEditDialogComponent implements AfterViewInit {
     });
   }
 
-  getTextColor(bgColor: string): string {
-    const hex = bgColor.replaceAll('#', '');
-    const r = Number.parseInt(hex.substring(0, 2), 16);
-    const g = Number.parseInt(hex.substring(2, 4), 16);
-    const b = Number.parseInt(hex.substring(4, 6), 16);
-    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    return luminance > 0.5 ? '#000000' : '#ffffff';
-  }
+  readonly getTextColor = contrastText;
 
   onCancel(): void {
     this.dialogRef.close();
   }
 
   onSave(): void {
+    if (!this.isFormValid()) return;
     const name = this.name().trim();
-    if (!name) {
-      return;
-    }
 
     const result: TagEditDialogResult = {
       name,

@@ -109,13 +109,10 @@ describe('EditAvatarDialogComponent', () => {
     expect(component.isCropperReady()).toBeTruthy();
   });
 
-  it('onLoadImageFailed should set hasLoadFailed to true and alert', () => {
-    vi.spyOn(window, 'alert').mockImplementation(() => {});
+  it('onLoadImageFailed should set hasLoadFailed to true and say so', () => {
     component.onLoadImageFailed();
     expect(component.hasLoadFailed()).toBeTruthy();
-    expect(window.alert).toHaveBeenCalledWith(
-      'Failed to load image. Please try another file.'
-    );
+    expect(component.errorKey()).toBe('dialogs.baseImage.loadFailed');
   });
 
   describe('submit', () => {
@@ -164,7 +161,7 @@ describe('EditAvatarDialogComponent', () => {
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('should show alert and not close dialog on error', async () => {
+    it('should show an error and not close dialog on error', async () => {
       const blob = new Blob([''], { type: 'image/png' });
       component.croppedBlob.set(blob);
       component.fileName.set('test.png');
@@ -172,29 +169,33 @@ describe('EditAvatarDialogComponent', () => {
       userServiceMock.uploadAvatar.mockReturnValue(
         throwError(() => new Error('err'))
       );
-      vi.spyOn(window, 'alert').mockImplementation(() => {});
 
       await component.submit();
 
-      expect(window.alert).toHaveBeenCalledWith(
-        'Failed to upload avatar. Please try again.'
-      );
+      expect(component.errorKey()).toBe('settings.avatarDialog.uploadFailed');
+      fixture.detectChanges();
+      expect(
+        fixture.nativeElement.querySelector('[data-testid="edit-avatar-error"]')
+          .textContent
+      ).toContain('Failed to upload the avatar.');
       expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
-    it('should show alert when no user is logged in', async () => {
+    it('should show an error when no user is logged in', async () => {
       const blob = new Blob([''], { type: 'image/png' });
       component.croppedBlob.set(blob);
       component.fileName.set('test.png');
       setupServiceMock.getMode.mockReturnValue('server');
       unifiedUserServiceMock.currentUser.mockReturnValue(null);
-      vi.spyOn(window, 'alert').mockImplementation(() => {});
 
       await component.submit();
 
-      expect(window.alert).toHaveBeenCalledWith(
-        'Failed to upload avatar. Please try again.'
-      );
+      expect(component.errorKey()).toBe('settings.avatarDialog.uploadFailed');
+      fixture.detectChanges();
+      expect(
+        fixture.nativeElement.querySelector('[data-testid="edit-avatar-error"]')
+          .textContent
+      ).toContain('Failed to upload the avatar.');
       expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
   });

@@ -623,13 +623,34 @@ describe('WorldbuildingEditorComponent', () => {
       consoleSpy.mockRestore();
     });
 
-    it('arms the auto-save skip so a remote update does not echo back', () => {
-      expect(component['skipNextAutoSave']).toBe(false);
+    it('does not save a remote update back', async () => {
       component['updateFormFromData']({ name: 'Test' });
-      // Stays armed until the auto-save effect observes the model change and
-      // clears it. Clearing it synchronously here (as the old flag did) would
-      // mean every remote update was saved straight back to the server.
-      expect(component['skipNextAutoSave']).toBe(true);
+      await component['flushPendingSave']();
+
+      expect(worldbuildingService.saveWorldbuildingData).not.toHaveBeenCalled();
+    });
+
+    it('keeps what the user has typed when a remote change arrives', async () => {
+      component.patchValue({ bio: 'Half a sen' });
+      component['updateFormFromData']({
+        name: 'Renamed elsewhere',
+        bio: 'Old bio',
+        appearance: { height: 'Tall' },
+      });
+
+      expect(component.getValue('name')).toBe('Renamed elsewhere');
+      expect(component.getValue('appearance.height')).toBe('Tall');
+      expect(component.getValue('bio')).toBe('Half a sen');
+
+      await component['flushPendingSave']();
+      expect(
+        worldbuildingService.saveWorldbuildingData
+      ).toHaveBeenLastCalledWith(
+        'test-element-123',
+        { bio: 'Half a sen' },
+        'testuser',
+        'test-project'
+      );
     });
   });
 
@@ -756,7 +777,7 @@ describe('WorldbuildingEditorComponent', () => {
     });
   });
 
-  describe('saveData', () => {
+  describe('saving', () => {
     beforeEach(() => {
       component['buildFormFromSchema'](mockCharacterSchema);
     });
@@ -764,7 +785,7 @@ describe('WorldbuildingEditorComponent', () => {
     it('should save form data to service', async () => {
       component.patchValue({ name: 'Test Name', age: 30 });
 
-      await component['saveData']();
+      await component['flushPendingSave']();
 
       expect(worldbuildingService.saveWorldbuildingData).toHaveBeenCalledWith(
         'test-element-123',
@@ -772,6 +793,52 @@ describe('WorldbuildingEditorComponent', () => {
         'testuser',
         'test-project'
       );
+    });
+  });
+
+  describe('unsaved edits', () => {
+    const saves = () => worldbuildingService.saveWorldbuildingData.mock.calls;
+
+    beforeEach(() => component.patchValue({ bio: 'Just typed' }));
+
+    it('are saved when the editor closes', () => {
+      component.ngOnDestroy();
+      expect(saves()).toEqual([
+        ['test-element-123', { bio: 'Just typed' }, 'testuser', 'test-project'],
+      ]);
+    });
+
+    it('are saved to their own element when another one opens', async () => {
+      fixture.componentRef.setInput('elementId', 'other-element');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(saves()).toHaveLength(1);
+      expect(saves()[0][0]).toBe('test-element-123');
+      expect(saves()[0][1]).toEqual({ bio: 'Just typed' });
+    });
+
+    it('are saved when the page is hidden', () => {
+      window.dispatchEvent(new Event('pagehide'));
+      expect(saves()).toHaveLength(1);
+    });
+
+    it('are saved only once', async () => {
+      await component['flushPendingSave']();
+      await component['flushPendingSave']();
+      expect(saves()).toHaveLength(1);
+    });
+  });
+
+  describe('list fields', () => {
+    it('cannot be changed without write access', () => {
+      component.patchValue({ aliases: ['Strider'] });
+      mockProjectState.canWrite.set(false);
+
+      component.addArrayItem('aliases');
+      component.removeArrayItem('aliases', 0);
+
+      expect(component.getValue('aliases')).toEqual(['Strider']);
     });
   });
 
@@ -805,7 +872,7 @@ describe('WorldbuildingEditorComponent', () => {
       component['buildFormFromSchema'](schemaWithRelationship);
       component.patchValue({ name: 'Hero', mother: ['mother-el'] });
 
-      await component['saveData']();
+      await component['flushPendingSave']();
 
       expect(worldbuildingService.saveWorldbuildingData).toHaveBeenCalledWith(
         'test-element-123',
@@ -840,7 +907,7 @@ describe('WorldbuildingEditorComponent', () => {
         standalone: 'also kept',
       });
 
-      await component['saveData']();
+      await component['flushPendingSave']();
 
       const payload =
         worldbuildingService.saveWorldbuildingData.mock.calls[0][1];
@@ -1520,6 +1587,7 @@ describe('WorldbuildingEditorComponent', () => {
         ).toBe(false);
 
         query<HTMLButtonElement>(document, 'field-menu-remove')!.click();
+        await fixture.whenStable();
         expect(emit).toHaveBeenCalledWith({
           type: 'remove-field',
           tabKey: 'basic',
@@ -1553,15 +1621,32 @@ describe('WorldbuildingEditorComponent', () => {
       expect(emit).toHaveBeenCalledWith({ type: 'add-field', tabKey: 'basic' });
     });
 
-    it('should emit a remove-field event', () => {
+    it('should emit a remove-field event', async () => {
       const emit = vi.fn();
       component.schemaEdit.subscribe(emit);
-      component['onRemoveField']('basic', 'name');
+      await component['onRemoveField']('basic', 'name');
       expect(emit).toHaveBeenCalledWith({
         type: 'remove-field',
         tabKey: 'basic',
         fieldKey: 'name',
       });
+    });
+
+    it('asks before removing a field that holds links', async () => {
+      const emit = vi.fn();
+      component.schemaEdit.subscribe(emit);
+      vi.spyOn(
+        component['relationshipFieldService'],
+        'countLinks'
+      ).mockReturnValue(3);
+      dialogGatewayMock.openConfirmationDialog.mockResolvedValue(false);
+
+      await component['onRemoveField']('basic', 'name');
+
+      const [dialog] = dialogGatewayMock.openConfirmationDialog.mock
+        .lastCall as [{ details: string[] }];
+      expect(dialog.details[0]).toContain('3');
+      expect(emit).not.toHaveBeenCalled();
     });
 
     it('should emit a move-field event', () => {
@@ -1757,6 +1842,48 @@ describe('WorldbuildingEditorComponent', () => {
       );
       expect(component.schemaState()?.isCustom).toBe(true);
       expect(component.isCustomSchema()).toBe(true);
+    });
+
+    it('carries a value over when its field key is renamed', async () => {
+      component.patchValue({ bio: 'Born in the north' });
+      component['toggleElementSchemaEditing']();
+
+      await component['applyElementSchemaEdit']({
+        type: 'update-field',
+        tabKey: 'basic',
+        fieldKey: 'bio',
+        patch: { key: 'biography' },
+      });
+
+      expect(component.getValue('biography')).toBe('Born in the north');
+      // Stored before the schema that names the new key
+      expect(
+        worldbuildingService.saveWorldbuildingData.mock.invocationCallOrder.at(
+          -1
+        )
+      ).toBeLessThan(
+        worldbuildingService.saveElementSchema.mock.invocationCallOrder[0]
+      );
+      expect(
+        worldbuildingService.saveWorldbuildingData
+      ).toHaveBeenLastCalledWith(
+        'test-element-123',
+        { biography: 'Born in the north' },
+        'testuser',
+        'test-project'
+      );
+    });
+
+    it('goes to Identity when the open section is removed', async () => {
+      component.selectSection('appearance');
+      component['toggleElementSchemaEditing']();
+
+      await component['applyElementSchemaEdit']({
+        type: 'remove-tab',
+        tabKey: 'appearance',
+      });
+
+      expect(component.selectedSection()).toBe('identity');
     });
 
     it('surfaces a validation error and does not persist an invalid edit', async () => {

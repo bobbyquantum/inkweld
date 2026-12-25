@@ -183,7 +183,8 @@ export class EditProjectDialogComponent implements OnInit {
         }
       }
 
-      // Fall back to server API if local storage has nothing. Cache it under
+      // Fall back to server API if local storage has nothing, even when no
+      // cover is known here: one set elsewhere may not have synced. Cache it under
       // the real cover id so a later cover change is never shadowed.
       const serverMediaId = this.project.coverImage
         ? this.project.coverImage.replace(/\.[^.]+$/, '')
@@ -313,7 +314,7 @@ export class EditProjectDialogComponent implements OnInit {
       username: this.project.username,
       slug: this.project.slug,
       filterType: 'image',
-      title: 'Select Cover Image',
+      title: this.transloco.translate('dialogs.editProject.selectCover'),
     });
 
     if (result?.blob) {

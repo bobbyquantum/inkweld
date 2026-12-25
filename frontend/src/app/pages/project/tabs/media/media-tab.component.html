@@ -92,7 +92,9 @@
                     job.status === 'generating' ||
                     job.status === 'saving'
                   ) {
-                    <mat-spinner diameter="24"></mat-spinner>
+                    <mat-spinner
+                      diameter="24"
+                      [attr.aria-label]="'loading' | transloco"></mat-spinner>
                   } @else if (job.status === 'completed') {
                     <mat-icon class="status-icon success"
                       >check_circle</mat-icon
@@ -147,7 +149,9 @@
       <!-- Loading state -->
       @if (isLoading()) {
         <div class="loading-container">
-          <mat-spinner diameter="40"></mat-spinner>
+          <mat-spinner
+            diameter="40"
+            [attr.aria-label]="'loading' | transloco"></mat-spinner>
           <p>{{ 'media.tab.loadingMedia' | transloco }}</p>
         </div>
       }
@@ -177,17 +181,15 @@
               <button mat-button color="primary" (click)="clearSearch()">
                 {{ 'media.tab.clearSearchButton' | transloco }}
               </button>
-            } @else if (selectedCategory() === 'all') {
+            } @else if (activeFilterCount() > 0) {
+              <p>{{ 'media.tab.noFilterMatch' | transloco }}</p>
+              <button mat-button color="primary" (click)="clearAllFilters()">
+                {{ 'media.filterPanel.clearAll' | transloco }}
+              </button>
+            } @else {
               <p>{{ 'media.tab.noMediaLocal' | transloco }}</p>
               <p class="hint">
                 {{ 'media.tab.mediaHint' | transloco }}
-              </p>
-            } @else {
-              <p>
-                {{
-                  'media.tab.noMediaFiltered'
-                    | transloco: { filter: selectedCategory() }
-                }}
               </p>
             }
           </mat-card-content>
@@ -211,7 +213,8 @@
                     appTooltipAriaLabel
                     [matTooltip]="'media.tab.addTag' | transloco"
                     [attr.aria-label]="
-                      'Add tag to ' + (item.filename || item.mediaId)
+                      'media.tab.addTagTo'
+                        | transloco: { name: item.filename || item.mediaId }
                     "
                     (click)="tagMedia(item); $event.stopPropagation()"
                     data-testid="tag-media-button">
@@ -226,7 +229,8 @@
                     appTooltipAriaLabel
                     [matTooltip]="'media.tab.view' | transloco"
                     [attr.aria-label]="
-                      'View ' + (item.filename || item.mediaId)
+                      'media.tab.viewNamed'
+                        | transloco: { name: item.filename || item.mediaId }
                     "
                     (click)="viewImage(item); $event.stopPropagation()">
                     <mat-icon>visibility</mat-icon>
@@ -237,7 +241,8 @@
                   appTooltipAriaLabel
                   [matTooltip]="'media.tab.download' | transloco"
                   [attr.aria-label]="
-                    'Download ' + (item.filename || item.mediaId)
+                    'media.tab.downloadNamed'
+                      | transloco: { name: item.filename || item.mediaId }
                   "
                   (click)="downloadMedia(item); $event.stopPropagation()">
                   <mat-icon>download</mat-icon>
@@ -248,7 +253,8 @@
                     appTooltipAriaLabel
                     [matTooltip]="'media.tab.delete' | transloco"
                     [attr.aria-label]="
-                      'Delete ' + (item.filename || item.mediaId)
+                      'media.tab.deleteNamed'
+                        | transloco: { name: item.filename || item.mediaId }
                     "
                     (click)="deleteMedia(item); $event.stopPropagation()"
                     [disabled]="item.category === 'cover'">

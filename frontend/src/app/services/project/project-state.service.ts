@@ -1879,6 +1879,13 @@ export class ProjectStateService implements OnDestroy {
     return { index: result.index, wasCreated: result.wasCreated };
   }
 
+  /** Keep an open schema editor tab's title in step with its template. */
+  renameSchemaEditorTab(schemaId: string, name: string): void {
+    if (this.tabManager.renameSchemaEditorTab(schemaId, name)) {
+      void this.saveOpenedDocumentsToCache();
+    }
+  }
+
   /** Opens the home tab */
   openHomeTab(): void {
     this.openSystemTab('home');
@@ -2561,10 +2568,17 @@ export class ProjectStateService implements OnDestroy {
           })
           .map(tab => {
             if (tab.type === 'system') return tab;
-            // Update tab.element with fresh data from currentElements
+            // The cached tab may predate a rename, so take the element or plan
+            // and its name from the project
             const freshElement = currentElements.find(el => el.id === tab.id);
             if (freshElement) {
-              return { ...tab, element: freshElement };
+              return { ...tab, element: freshElement, name: freshElement.name };
+            }
+            const freshPlan = this.publishPlans().find(
+              p => tab.type === 'publishPlan' && p.id === tab.publishPlan?.id
+            );
+            if (freshPlan) {
+              return { ...tab, publishPlan: freshPlan, name: freshPlan.name };
             }
             return tab;
           });

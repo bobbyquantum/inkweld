@@ -9,6 +9,7 @@ import { AuthenticationService, type User } from '@inkweld/index';
 import { PasskeyError, PasskeyService } from '@services/auth/passkey.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { UserService, UserServiceError } from '@services/user/user.service';
+import { saveReturnUrl } from '@utils/return-url';
 import { of } from 'rxjs';
 import {
   beforeEach,
@@ -49,6 +50,7 @@ describe('LoginDialogComponent', () => {
     } as unknown as MockedObject<MatDialogRef<LoginDialogComponent>>;
 
     userService = {
+      currentUser: signal(fakeUser),
       login: vi.fn(),
       setCurrentUser: vi.fn().mockResolvedValue(undefined),
     } as unknown as MockedObject<UserService>;
@@ -244,6 +246,19 @@ describe('LoginDialogComponent', () => {
       expect(sessionStorage.getItem('oauth_return_url')).toBeNull();
     });
 
+    it("does not open the page of somebody else's expired session", async () => {
+      saveReturnUrl('/ana/novel', 'ana');
+      component.model.set({ username: 'testuser', password: 'password123' });
+      component.providersLoaded.set(true);
+      userService.login.mockResolvedValue(undefined);
+      vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+
+      await component.onLogin();
+
+      expect(router.navigateByUrl).not.toHaveBeenCalled();
+      expect(router.navigate).toHaveBeenCalledWith(['/']);
+    });
+
     it('should show success snackbar on successful login', async () => {
       component.model.set({ username: 'testuser', password: 'password123' });
 
@@ -358,6 +373,16 @@ describe('LoginDialogComponent', () => {
       expect(router.navigateByUrl).toHaveBeenCalledWith(returnUrl);
       expect(router.navigate).not.toHaveBeenCalled();
       expect(sessionStorage.getItem('oauth_return_url')).toBeNull();
+    });
+
+    it("does not open the page of somebody else's expired session", async () => {
+      saveReturnUrl('/ana/novel', 'ana');
+      vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+
+      await component.onPasskeyLogin();
+
+      expect(router.navigateByUrl).not.toHaveBeenCalled();
+      expect(router.navigate).toHaveBeenCalledWith(['/']);
     });
 
     it('is silent (no snackbar, no close) when CANCELLED', async () => {

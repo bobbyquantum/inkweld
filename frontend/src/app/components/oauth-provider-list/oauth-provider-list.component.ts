@@ -44,6 +44,8 @@ export class OAuthProviderListComponent implements OnInit {
    * If false, it's assumed to be in the sign-in context.
    */
   @Input() isRegisterContext = false;
+  /** No password or passkey is offered beside the list, so there is no "Or". */
+  @Input() onlyMethod = false;
   @Output() loaded = new EventEmitter<void>();
 
   isLoadingProviders = signal(true);
@@ -80,6 +82,17 @@ export class OAuthProviderListComponent implements OnInit {
    */
   shouldShowText(): boolean {
     return !this.isLoadingProviders() && this.hasAnyProviderEnabled();
+  }
+
+  headingKey(): string {
+    if (this.isRegisterContext) {
+      return this.onlyMethod
+        ? 'auth.oauth.registerWithOnly'
+        : 'auth.oauth.registerWith';
+    }
+    return this.onlyMethod
+      ? 'auth.oauth.signInWithOnly'
+      : 'auth.oauth.signInWith';
   }
 
   signInWithProvider(provider: string): void {

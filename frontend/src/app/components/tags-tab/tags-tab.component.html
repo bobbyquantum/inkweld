@@ -6,14 +6,16 @@
 
   <div class="controls">
     <div class="actions">
-      <button
-        mat-flat-button
-        color="primary"
-        data-testid="new-tag-button"
-        (click)="createTag()">
-        <mat-icon>add</mat-icon>
-        {{ 'tags.tab.newTag' | transloco }}
-      </button>
+      @if (canWrite()) {
+        <button
+          mat-flat-button
+          color="primary"
+          data-testid="new-tag-button"
+          (click)="createTag()">
+          <mat-icon>add</mat-icon>
+          {{ 'tags.tab.newTag' | transloco }}
+        </button>
+      }
     </div>
 
     <div class="search-bar">
@@ -42,9 +44,11 @@
     <div class="empty" data-testid="tags-empty">
       <mat-icon>local_offer</mat-icon>
       <p>{{ 'tags.tab.noTags' | transloco }}</p>
-      <button mat-flat-button color="primary" (click)="createTag()">
-        {{ 'tags.tab.createFirst' | transloco }}
-      </button>
+      @if (canWrite()) {
+        <button mat-flat-button color="primary" (click)="createTag()">
+          {{ 'tags.tab.createFirst' | transloco }}
+        </button>
+      }
     </div>
   }
 
@@ -93,30 +97,32 @@
               }
             </div>
           </div>
-          <div class="tag-actions">
-            <button
-              mat-icon-button
-              appTooltipAriaLabel
-              [matTooltip]="'tags.tab.edit' | transloco"
-              [attr.aria-label]="
-                'tags.tab.editTag' | transloco: { name: tag.name }
-              "
-              data-testid="edit-tag-button"
-              (click)="editTag(tag)">
-              <mat-icon>edit</mat-icon>
-            </button>
-            <button
-              mat-icon-button
-              appTooltipAriaLabel
-              [matTooltip]="'tags.tab.delete' | transloco"
-              [attr.aria-label]="
-                'tags.tab.deleteTag' | transloco: { name: tag.name }
-              "
-              data-testid="delete-tag-button"
-              (click)="deleteTag(tag)">
-              <mat-icon>delete_outline</mat-icon>
-            </button>
-          </div>
+          @if (canWrite()) {
+            <div class="tag-actions">
+              <button
+                mat-icon-button
+                appTooltipAriaLabel
+                [matTooltip]="'tags.tab.edit' | transloco"
+                [attr.aria-label]="
+                  'tags.tab.editTag' | transloco: { name: tag.name }
+                "
+                data-testid="edit-tag-button"
+                (click)="editTag(tag)">
+                <mat-icon>edit</mat-icon>
+              </button>
+              <button
+                mat-icon-button
+                appTooltipAriaLabel
+                [matTooltip]="'tags.tab.delete' | transloco"
+                [attr.aria-label]="
+                  'tags.tab.deleteTag' | transloco: { name: tag.name }
+                "
+                data-testid="delete-tag-button"
+                (click)="deleteTag(tag)">
+                <mat-icon>delete_outline</mat-icon>
+              </button>
+            </div>
+          }
         </div>
       }
     </div>

@@ -558,6 +558,30 @@ describe('TabInterfaceComponent', () => {
       expect(scrollBySpy.mock.calls[0][0].left).toBeGreaterThan(0);
     });
 
+    it('leaves room for scroll arrows that are still to appear', () => {
+      const scrollBySpy = vi.fn();
+      component.tabNavBar = {
+        nativeElement: {
+          scrollBy: scrollBySpy,
+          scrollWidth: 600,
+          clientWidth: 300,
+          getBoundingClientRect: () => ({ left: 100, right: 400 }),
+          querySelectorAll: () => [
+            { getBoundingClientRect: () => ({ left: 110, right: 200 }) },
+            { getBoundingClientRect: () => ({ left: 290, right: 390 }) },
+          ],
+        },
+      } as unknown as typeof component.tabNavBar;
+      component.canScrollLeft.set(false);
+      component.canScrollRight.set(true);
+      (projectStateService.selectedTabIndex as any).set(1);
+
+      component.scrollToActiveTab();
+
+      // The 32px left arrow would push the tab's end (390) past the edge (400)
+      expect(scrollBySpy.mock.calls[0][0].left).toBe(390 + 32 - 400 + 8);
+    });
+
     it('should not scroll when active tab is already visible', () => {
       const scrollBySpy = vi.fn();
       const mockTabButtons = [

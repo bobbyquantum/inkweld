@@ -2800,6 +2800,40 @@ describe('ProjectStateService', () => {
       });
     });
 
+    it('names restored tabs after what the project calls them now', async () => {
+      const renamed: Element = {
+        ...mockElementDto,
+        id: 'doc-123',
+        name: 'New name',
+      };
+      const plan = { id: 'plan-1', name: 'New plan' } as PublishPlan;
+      mockStorageService.get
+        .mockResolvedValueOnce([
+          {
+            id: 'doc-123',
+            name: 'Old name',
+            type: 'document',
+            element: { ...renamed, name: 'Old name' },
+          },
+          {
+            id: 'publish-plan-plan-1',
+            name: 'Old plan',
+            type: 'publishPlan',
+            publishPlan: { ...plan, name: 'Old plan' },
+          },
+        ] satisfies AppTab[])
+        .mockResolvedValue(null);
+      mockSyncProvider._elementsSubject.next([renamed]);
+      mockSyncProvider._publishPlansSubject.next([plan]);
+
+      await service.loadProject('testuser', 'test-project');
+
+      const tabs = TestBed.inject(TabManagerService).openTabs();
+      expect(tabs.map(t => t.name)).toEqual(['New name', 'New plan']);
+      expect(tabs[0].element?.name).toBe('New name');
+      expect(tabs[1].publishPlan?.name).toBe('New plan');
+    });
+
     it('should default to index 0 when URL matches project slug', async () => {
       const cachedTabs: AppTab[] = [
         { id: 'home', name: 'Home', type: 'system', systemType: 'home' },

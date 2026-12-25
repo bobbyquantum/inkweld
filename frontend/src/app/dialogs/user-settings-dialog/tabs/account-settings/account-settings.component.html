@@ -82,7 +82,10 @@
         {{ 'settings.accountTab.publicProfile.description' | transloco }}
       </p>
 
-      <mat-form-field appearance="outline" class="full-width">
+      <mat-form-field
+        appearance="outline"
+        class="full-width"
+        subscriptSizing="dynamic">
         <mat-label>{{
           'settings.accountTab.publicProfile.bioLabel' | transloco
         }}</mat-label>
@@ -183,8 +186,9 @@
         mat-button
         class="view-profile-link"
         [routerLink]="['/', userService.currentUser().username]"
+        (click)="viewProfile.emit()"
         data-testid="account-view-profile-link">
-        <mat-icon>open_in_new</mat-icon>
+        <mat-icon>person</mat-icon>
         {{ 'settings.accountTab.publicProfile.viewProfile' | transloco }}
       </a>
     </section>
@@ -198,7 +202,10 @@
       [disabled]="isSaving()"
       data-testid="account-save-button">
       @if (isSaving()) {
-        <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
+        <mat-spinner
+          diameter="18"
+          class="button-spinner"
+          [attr.aria-label]="'loading' | transloco"></mat-spinner>
       } @else {
         {{ 'settings.accountTab.save' | transloco }}
       }
