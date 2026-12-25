@@ -98,10 +98,16 @@ export class TimePointTimelineComponent {
       this.timelines()[0]
   );
 
-  /** The visible window: the whole timeline, moved to show the date. */
+  private readonly shownId = computed(() => this.timeline().id);
+
+  /**
+   * The visible window: the whole timeline, moved to show the date. It stays
+   * where it is while others change what is on the timeline.
+   */
   protected readonly view = linkedSignal<TimelineViewport>(() => {
     const system = this.system();
-    const { events, eras } = this.timeline();
+    this.shownId();
+    const { events, eras } = untracked(this.timeline);
     const width = this.width();
     const range = initialRange(system, events, eras);
     const view = fitRange(range, width, 32);

@@ -48,14 +48,15 @@
 <fieldset
   class="grid"
   aria-labelledby="date-calendar-unit"
+  [class.compact]="columns() > 7"
   [style.--columns]="columns()"
+  [style.--rows]="rows()"
   data-testid="date-calendar-grid">
   @for (cell of cells(); track cell.value; let i = $index) {
     <button
       type="button"
       class="cell"
       [class.selected]="cell.selected"
-      [class.compact]="columns() > 7"
       [attr.aria-pressed]="cell.selected"
       [attr.aria-label]="
         cell.events > 0

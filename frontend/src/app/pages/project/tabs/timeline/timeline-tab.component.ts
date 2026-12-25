@@ -190,6 +190,8 @@ interface Press {
   readonly startY: number;
   lastX: number;
   moved: boolean;
+  /** Sideways travel up to this many pixels is a slip of the hand. */
+  drift: number;
   /** Set when the press is on an item that can be edited. */
   readonly drag: Omit<ItemDrag, 'range'> | null;
 }
@@ -342,6 +344,8 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
    */
   private untouched = true;
   private animationFrame = 0;
+  /** Takes the focus once the view has glided to it. */
+  private focusAfterGlide: ItemRef | null = null;
 
   private readonly measureEffect = effect(onCleanup => {
     const head = this.headRef()?.nativeElement;
@@ -740,6 +744,7 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
 
   private setView(view: TimelineViewport): void {
     cancelAnimationFrame(this.animationFrame);
+    this.focusAfterGlide = null;
     this.untouched = false;
     this.view.set(view);
   }
@@ -764,6 +769,10 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
       const t = Math.min(1, (performance.now() - started) / ANIMATION_MS);
       if (t === 1) {
         this.view.set(target);
+        const item = this.focusAfterGlide;
+        this.focusAfterGlide = null;
+        const keys = this.keysRef()?.nativeElement;
+        if (item && document.activeElement === keys) this.focusItem(item);
         return;
       }
       const ease = 1 - (1 - t) ** 3;
@@ -948,11 +957,17 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     this.scrollToRow(item);
     afterNextRender(
       () => {
-        this.wrapRef()
-          ?.nativeElement.querySelector<HTMLElement>(
+        const element =
+          this.wrapRef()?.nativeElement.querySelector<HTMLElement>(
             `[data-item="${CSS.escape(item.id)}"]`
-          )
-          ?.focus({ preventScroll: true });
+          );
+        if (element) {
+          element.focus({ preventScroll: true });
+          return;
+        }
+        // Not drawn while it is out of view; the keys work meanwhile.
+        this.focusKeys();
+        this.focusAfterGlide = item;
       },
       { injector: this.injector }
     );
@@ -1035,8 +1050,7 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
         color: result.event.color,
       });
     }
-    // The button that opened the editor went away with the details card.
-    this.focusItem({ kind: 'event', id });
+    this.showEdited({ kind: 'event', id });
   }
 
   private openEventDialog(
@@ -1129,7 +1143,7 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
         imageUrl: result.era.imageUrl,
       });
     }
-    this.focusItem({ kind: 'era', id });
+    this.showEdited({ kind: 'era', id });
   }
 
   private openEraDialog(
@@ -1148,6 +1162,14 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
       },
     });
     return firstValueFrom(ref.afterClosed());
+  }
+
+  /** Go along when an edit has moved something out of view. */
+  private showEdited(item: ItemRef): void {
+    const range = this.rangeOf(item);
+    if (range) this.reveal(range);
+    // The button that opened the editor went away with the details card.
+    this.focusItem(item);
   }
 
   /** Show something just added, keeping the view when it is already there. */
@@ -1398,6 +1420,7 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
       startY: event.clientY,
       lastX: event.clientX,
       moved: false,
+      drift: 0,
       drag,
     };
   }
@@ -1452,14 +1475,15 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
         : drag.trackId;
     const view = this.view();
     let dx = event.clientX - press.startX;
-    // Nobody moves straight up or down, and a change of track alone should
-    // not change the date.
-    const drift = Math.abs(event.clientY - press.startY) / 2;
-    if (
-      trackId !== drag.trackId &&
-      Math.abs(dx) < Math.max(TRACK_DRIFT, drift)
-    ) {
-      dx = 0;
+    if (drag.kind === 'move') {
+      // Nobody moves straight up or down, and that alone should not change the
+      // date, also when the event ends up on its own track again.
+      press.drift = Math.max(
+        press.drift,
+        Math.abs(event.clientY - press.startY) / 2,
+        trackId === drag.trackId ? 0 : TRACK_DRIFT
+      );
+      if (Math.abs(dx) < press.drift) dx = 0;
     }
     const ticks = Math.round(dx / view.scale);
     // Alt drags freely, to the smallest unit.

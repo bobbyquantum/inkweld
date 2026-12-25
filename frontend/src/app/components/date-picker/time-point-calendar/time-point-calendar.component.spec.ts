@@ -197,4 +197,18 @@ describe('TimePointCalendarComponent', () => {
     await click('previous');
     expect(cells().at(-1)).toBe('365');
   });
+
+  it('keeps room for the longest month', async () => {
+    const calendar: TimeSystem = {
+      ...GREGORIAN_SYSTEM,
+      unitSubdivisionOverrides: [undefined, { '2': 28 }],
+    };
+    await setup({ system: calendar, value: at('1990', '2', '12') });
+    const rows = () => el('grid')!.style.getPropertyValue('--rows');
+    expect(cells()).toHaveLength(28);
+    expect(rows()).toBe('5');
+    await click('next');
+    expect(cells()).toHaveLength(30);
+    expect(rows()).toBe('5');
+  });
 });

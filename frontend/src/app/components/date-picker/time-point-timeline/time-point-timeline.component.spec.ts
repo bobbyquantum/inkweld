@@ -218,8 +218,27 @@ describe('TimePointTimelineComponent', () => {
     expect(left('event-war')).toBeCloseTo(before - 20);
   });
 
-  it('keeps its height while zooming', async () => {
+  it('keeps its place while someone else edits the timeline', async () => {
     await setup();
+    el('zoom-out')!.click();
+    await fixture.whenStable();
+    const before = left('event-war');
+    const added = { ...main.events[0], id: 'new', start: at('2050', '1', '1') };
+    fixture.componentRef.setInput('timelines', [
+      { ...main, events: [...main.events, added] },
+    ]);
+    await fixture.whenStable();
+    expect(left('event-war')).toBe(before);
+  });
+
+  it('keeps its height while zooming', async () => {
+    const events = Array.from({ length: 8 }, (_, i) => ({
+      id: `e${i}`,
+      title: `Event ${i}`,
+      trackId: 't',
+      start: at(String(1900 + i * 10), '1', '1'),
+    }));
+    await setup({ timelines: [{ ...main, events }] });
     const height = () =>
       (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
         '.lanes'

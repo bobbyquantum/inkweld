@@ -61,18 +61,26 @@
 }
 
 .grid {
+  --cell-height: 40px;
+
   display: grid;
+  align-content: start;
+  min-height: calc(var(--rows) * (var(--cell-height) + 2px) - 2px);
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
   gap: 2px;
+
+  &.compact {
+    --cell-height: 32px;
+  }
 }
 
 .cell {
   position: relative;
-  min-height: 40px;
+  min-height: var(--cell-height);
   padding: 0 2px;
   overflow: hidden;
   border: 0;
@@ -84,8 +92,7 @@
   text-overflow: ellipsis;
   cursor: pointer;
 
-  &.compact {
-    min-height: 32px;
+  .compact & {
     font-size: 0.75rem;
   }
 

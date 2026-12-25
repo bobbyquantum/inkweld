@@ -19,6 +19,7 @@ import {
   absoluteToTimePoint,
   type TimePoint,
   type TimeSystem,
+  unitMaxValue,
   unitMaxValueFor,
   unitMinValue,
   unitStartTick,
@@ -137,8 +138,26 @@ export class TimePointCalendarComponent {
     if (this.level() === 0) return 5;
     if (cells.some(cell => cell.label.length > 5)) return 3;
     if (this.level() < this.system().unitLabels.length - 1) return 4;
-    return cells.length > 42 ? 10 : 7;
+    return this.longestPage() > 42 ? 10 : 7;
   });
+
+  /** Most cells a page of this unit may have: 31 for days, also in February. */
+  private readonly longestPage = computed(() => {
+    const level = this.level();
+    const max = unitMaxValue(this.system(), level);
+    if (level === 0) return Number(TOP_PAGE);
+    if (max === null) return this.cells().length;
+    const count = max - Number(unitMinValue(this.system(), level)) + 1;
+    return Math.min(count, Number(UNIT_PAGE));
+  });
+
+  /**
+   * Rows to keep room for, so the buttons above the grid stay under the
+   * pointer when the next month is longer.
+   */
+  protected readonly rows = computed(() =>
+    Math.ceil(this.longestPage() / this.columns())
+  );
 
   /** The cell the Tab key reaches; arrow keys move it. */
   protected readonly activeIndex = linkedSignal(() =>

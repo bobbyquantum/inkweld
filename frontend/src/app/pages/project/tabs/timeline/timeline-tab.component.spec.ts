@@ -641,6 +641,29 @@ describe('TimelineTabComponent', () => {
       expect(event('born').start.units).toEqual(['100']);
     });
 
+    it('keeps the date when an event is let go beside the tracks', async () => {
+      await render();
+      await drag(get('timeline-event-born'), 100, 103, 900);
+      await drag(get('timeline-event-born'), 100, 97, -40);
+      await drag(get('timeline-event-born'), 100, 101, 5);
+      expect(event('born').trackId).toBe('a');
+      expect(event('born').start.units).toEqual(['100']);
+    });
+
+    it('keeps the date when an event goes back to its own track', async () => {
+      await render();
+      const target = get('timeline-event-born');
+      target.dispatchEvent(pointer('pointerdown', 100));
+      target.dispatchEvent(pointer('pointermove', 110, 70));
+      await settle();
+      target.dispatchEvent(pointer('pointermove', 112, 0));
+      await settle();
+      target.dispatchEvent(pointer('pointerup', 112, 0));
+      await settle();
+      expect(event('born').trackId).toBe('a');
+      expect(event('born').start.units).toEqual(['100']);
+    });
+
     it('changes the track and the date in one go', async () => {
       await render();
       const dx = Math.max(60, px(10));
@@ -979,6 +1002,41 @@ describe('TimelineTabComponent', () => {
       expect(event('war')).toMatchObject({ title: 'Truce', trackId: 'a' });
       expect(event('war').end).toBeUndefined();
       expect(event('war').linkedElementId).toBeUndefined();
+    });
+
+    it('goes along when an event is given a date out of view', async () => {
+      await render();
+      document.body.append(host);
+      dialogResult = {
+        kind: 'save',
+        event: { id: 'born', trackId: 'a', title: 'Born', start: year(5000) },
+      };
+      await click('timeline-event-born');
+      await click('timeline-item-card-edit');
+      expect(document.activeElement).toBe(get('timeline-event-born'));
+      await key(get('timeline-event-born'), 'z', { ctrlKey: true });
+      expect(event('born').start.units).toEqual(['100']);
+    });
+
+    it('takes the focus to an event it glides to', async () => {
+      vi.stubGlobal('matchMedia', () => ({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }));
+      await render();
+      document.body.append(host);
+      dialogResult = {
+        kind: 'save',
+        event: { id: 'born', trackId: 'a', title: 'Born', start: year(5000) },
+      };
+      await click('timeline-event-born');
+      await click('timeline-item-card-edit');
+      expect(document.activeElement).toBe(get('timeline-keys'));
+      await vi.waitFor(async () => {
+        await settle();
+        expect(document.activeElement).toBe(get('timeline-event-born'));
+      });
     });
 
     it('leaves the keyboard on what was edited', async () => {
