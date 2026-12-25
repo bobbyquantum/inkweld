@@ -67,6 +67,7 @@ export class AdminImageAuditsComponent implements OnInit {
   private readonly transloco = inject(TranslocoService);
 
   readonly isLoading = signal(false);
+  readonly loadFailed = signal(false);
   readonly audits = signal<ImageGenerationAudit[]>([]);
   readonly stats = signal<ImageAuditStats | null>(null);
   readonly total = signal(0);
@@ -88,6 +89,8 @@ export class AdminImageAuditsComponent implements OnInit {
     'actions',
   ];
 
+  private auditsRequest = 0;
+
   ngOnInit(): void {
     this.searchSubject
       .pipe(debounceTime(300), distinctUntilChanged())
@@ -102,7 +105,10 @@ export class AdminImageAuditsComponent implements OnInit {
   }
 
   async loadAudits(): Promise<void> {
+    // The filters stay usable while loading: only the latest request counts
+    const request = ++this.auditsRequest;
     this.isLoading.set(true);
+    this.loadFailed.set(false);
     try {
       const result = await firstValueFrom(
         this.auditService.adminListImageAudits(
@@ -116,17 +122,14 @@ export class AdminImageAuditsComponent implements OnInit {
           this.limit() // limit
         )
       );
+      if (request !== this.auditsRequest) return;
       this.audits.set(result.audits);
       this.total.set(result.total);
     } catch (err) {
       console.error('Failed to load audits:', err);
-      this.snackBar.open(
-        this.transloco.translate('admin.imageAudits.loadFailed'),
-        this.transloco.translate('dismiss'),
-        { duration: 3000 }
-      );
+      if (request === this.auditsRequest) this.loadFailed.set(true);
     } finally {
-      this.isLoading.set(false);
+      if (request === this.auditsRequest) this.isLoading.set(false);
     }
   }
 

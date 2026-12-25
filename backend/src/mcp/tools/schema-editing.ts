@@ -84,6 +84,7 @@ const FIELD_STRING_PROPS = [
   'targetSchemaId',
   'inverseLabel',
   'generatorId',
+  'timeSystemId',
 ] as const;
 
 /**

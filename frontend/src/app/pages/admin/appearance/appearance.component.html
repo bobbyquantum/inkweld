@@ -1,13 +1,15 @@
 <div class="appearance-container" data-testid="appearance-container">
   @if (isLoading()) {
     <div class="loading-container" data-testid="appearance-loading">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   } @else if (error()) {
     <mat-card class="error-card" data-testid="appearance-error">
       <mat-card-content>
         <mat-icon>error</mat-icon>
-        <p>{{ error()?.message }}</p>
+        <p>{{ 'errors.loadFailed' | transloco }}</p>
         <button mat-raised-button color="primary" (click)="loadConfig()">
           {{ 'retry' | transloco }}
         </button>
@@ -72,7 +74,10 @@
           }
         </div>
 
-        <mat-form-field appearance="outline" class="url-field">
+        <mat-form-field
+          appearance="outline"
+          class="url-field"
+          subscriptSizing="dynamic">
           <mat-label>{{
             'admin.appearance.externalUrl' | transloco
           }}</mat-label>
@@ -145,7 +150,10 @@
           }
         </div>
 
-        <mat-form-field appearance="outline" class="url-field">
+        <mat-form-field
+          appearance="outline"
+          class="url-field"
+          subscriptSizing="dynamic">
           <mat-label>{{
             'admin.appearance.externalUrl' | transloco
           }}</mat-label>
@@ -216,7 +224,7 @@
       <mat-card-content>
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">{{
+            <span id="toggle-user-backgrounds-label" class="setting-label">{{
               'admin.appearance.allowUserBackgrounds' | transloco
             }}</span>
             <span class="setting-description">{{
@@ -224,15 +232,22 @@
             }}</span>
           </div>
           <mat-slide-toggle
+            aria-labelledby="toggle-user-backgrounds-label"
             [checked]="userBackgroundEnabled()"
             [disabled]="isSaving()"
             data-testid="toggle-user-backgrounds"
-            (change)="toggleUserBackground($event.checked)"></mat-slide-toggle>
+            (change)="
+              settleToggle(
+                $event.source,
+                toggleUserBackground($event.checked),
+                userBackgroundEnabled
+              )
+            "></mat-slide-toggle>
         </div>
 
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">{{
+            <span id="toggle-user-uploads-label" class="setting-label">{{
               'admin.appearance.allowUserUploads' | transloco
             }}</span>
             <span class="setting-description">{{
@@ -240,6 +255,7 @@
             }}</span>
           </div>
           <mat-slide-toggle
+            aria-labelledby="toggle-user-uploads-label"
             [checked]="userBackgroundUploadEnabled()"
             [disabled]="isSaving() || !canEnableUploads()"
             [matTooltip]="
@@ -248,7 +264,13 @@
                 : ('admin.appearance.uploadsNeedPersonalisation' | transloco)
             "
             data-testid="toggle-user-uploads"
-            (change)="toggleUserUpload($event.checked)"></mat-slide-toggle>
+            (change)="
+              settleToggle(
+                $event.source,
+                toggleUserUpload($event.checked),
+                userBackgroundUploadEnabled
+              )
+            "></mat-slide-toggle>
         </div>
       </mat-card-content>
     </mat-card>

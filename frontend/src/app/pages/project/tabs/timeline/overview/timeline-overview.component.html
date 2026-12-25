@@ -1,0 +1,35 @@
+<!-- A pointer shortcut only: the same moves are on the timeline's own keys
+     and buttons, so screen readers skip it. -->
+<div
+  class="strip"
+  aria-hidden="true"
+  [title]="'timeline.tab.overviewHint' | transloco"
+  (pointerdown)="onPointerDown($event)"
+  (pointermove)="onPointerMove($event)"
+  (pointerup)="onPointerUp()"
+  (pointercancel)="onPointerUp()">
+  @for (era of eraMarks(); track era.id) {
+    <span
+      class="era"
+      [style.left.px]="era.left"
+      [style.width.px]="era.width"
+      [style.--item-color]="era.color"></span>
+  }
+  <div class="events">
+    @for (event of eventMarks(); track event.id) {
+      <span
+        class="event"
+        [style.left.px]="event.left"
+        [style.top.px]="event.top"
+        [style.width.px]="event.width"
+        [style.--item-color]="event.color"></span>
+    }
+  </div>
+  @if (window(); as box) {
+    <span
+      class="window"
+      [style.left.px]="box.left"
+      [style.width.px]="box.width"
+      data-testid="timeline-overview-window"></span>
+  }
+</div>

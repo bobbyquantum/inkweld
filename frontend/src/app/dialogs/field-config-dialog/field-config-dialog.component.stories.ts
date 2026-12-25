@@ -76,6 +76,18 @@ export const Choices: Story = {
   play: scrollToEnd,
 };
 
+/** Further down: the calendar that a date field uses. */
+export const DateField: Story = {
+  ...fieldConfig({
+    key: 'born',
+    label: 'Born',
+    type: 'date',
+    timeSystemId: 'moonveil-reckoning',
+    layout: { span: 6 },
+  }),
+  play: scrollToEnd,
+};
+
 /** Further down: which elements the field can link to. */
 export const Relationship: Story = {
   ...fieldConfig({

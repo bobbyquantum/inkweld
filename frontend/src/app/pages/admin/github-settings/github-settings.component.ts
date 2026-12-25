@@ -18,6 +18,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { AdminConfigService } from '@services/admin/admin-config.service';
 import { SetupService } from '@services/core/setup.service';
+import { settleToggle } from '@utils/settle-toggle';
 
 @Component({
   selector: 'app-admin-github-settings',
@@ -39,6 +40,7 @@ import { SetupService } from '@services/core/setup.service';
   styleUrl: './github-settings.component.scss',
 })
 export class AdminGithubSettingsComponent implements OnInit {
+  protected readonly settleToggle = settleToggle;
   private readonly configService = inject(AdminConfigService);
   private readonly setupService = inject(SetupService);
   private readonly snackBar = inject(MatSnackBar);
@@ -113,9 +115,9 @@ export class AdminGithubSettingsComponent implements OnInit {
       );
       this.githubEnabled.set(enabled);
       this.snackBar.open(
-        enabled
-          ? this.transloco.translate('admin.github.githubSignIn') + ' enabled'
-          : this.transloco.translate('admin.github.githubSignIn') + ' disabled',
+        this.transloco.translate(
+          enabled ? 'admin.github.turnedOn' : 'admin.github.turnedOff'
+        ),
         this.transloco.translate('close'),
         { duration: 2000 }
       );

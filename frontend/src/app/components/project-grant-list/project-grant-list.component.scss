@@ -87,11 +87,22 @@
 }
 
 .role-select {
-  width: 140px;
+  width: 170px;
 }
 
 .no-grants {
   color: var(--sys-on-surface-variant);
   font-size: 0.875rem;
   margin: 8px 0;
+}
+
+// Beside the access level a phone has room for a few letters of the title
+@media (max-width: 600px) {
+  .grant-row {
+    flex-wrap: wrap;
+  }
+
+  .grant-main {
+    flex-basis: 100%;
+  }
 }

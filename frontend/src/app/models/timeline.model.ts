@@ -134,8 +134,9 @@ export interface TimelineConfig {
 
 /**
  * Palette used when creating new tracks / events / eras. Values are CSS
- * custom-property references so that pills adapt to the active Material
- * theme (light/dark). Variables are defined in timeline-tab.component.scss.
+ * custom-property references so that colours adapt to the active theme
+ * (light/dark). Variables are defined in src/themes/_timeline-colors.scss.
+ * Append only: stored timelines reference these by name.
  */
 export const TIMELINE_COLOR_PALETTE = Object.freeze([
   'var(--timeline-color-1)',
@@ -144,6 +145,8 @@ export const TIMELINE_COLOR_PALETTE = Object.freeze([
   'var(--timeline-color-4)',
   'var(--timeline-color-5)',
   'var(--timeline-color-6)',
+  'var(--timeline-color-7, #6a4ce2)',
+  'var(--timeline-color-8, #ec4647)',
 ]);
 
 export function pickNextColor(index: number): string {

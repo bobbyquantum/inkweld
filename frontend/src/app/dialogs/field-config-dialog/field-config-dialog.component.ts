@@ -23,6 +23,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslocoModule } from '@jsverse/transloco';
 import { type FieldSchema } from '@models/schema-types';
 import { GeneratorLibraryService } from '@services/generator/generator-library.service';
+import { TimeSystemLibraryService } from '@services/timeline/time-system-library.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 
 export interface FieldConfigDialogData {
@@ -61,6 +62,7 @@ export class FieldConfigDialogComponent implements AfterViewInit {
   protected readonly data = inject<FieldConfigDialogData>(MAT_DIALOG_DATA);
   private readonly worldbuildingService = inject(WorldbuildingService);
   private readonly generatorLibrary = inject(GeneratorLibraryService);
+  private readonly timeSystemLibrary = inject(TimeSystemLibraryService);
 
   // Text inputs are NOT bound with [value]: in zoneless mode a [value] binding
   // re-runs during CD and can clobber a rapid programmatic fill()/select().
@@ -92,6 +94,13 @@ export class FieldConfigDialogComponent implements AfterViewInit {
 
   /** Generators offered for the dice button on text fields. */
   protected readonly generatorOptions = this.generatorLibrary.generators;
+
+  protected readonly timeSystemId = signal<string>(
+    this.data.field.timeSystemId ?? ''
+  );
+  /** Calendars offered for date fields. */
+  protected readonly timeSystemOptions = this.timeSystemLibrary.systems;
+
   protected readonly inverseLabel = signal(this.data.field.inverseLabel ?? '');
 
   /** Schema choices for relationship fields (target element template). */
@@ -251,6 +260,10 @@ export class FieldConfigDialogComponent implements AfterViewInit {
     result.generatorId = this.isGeneratorType()
       ? this.generatorId() || undefined
       : undefined;
+
+    // Stated for the same reason.
+    result.timeSystemId =
+      this.type() === 'date' ? this.timeSystemId() || undefined : undefined;
 
     if (this.isRelationshipType()) {
       const target = this.targetSchemaId();

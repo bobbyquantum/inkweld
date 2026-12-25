@@ -25,6 +25,7 @@ export {
   TIME_SYSTEM_TEMPLATES,
   type TimePoint,
   timePointToAbsolute,
+  timePointToInput,
   type TimeSystem,
   unitDropdownOptions,
   unitInputModeFor,

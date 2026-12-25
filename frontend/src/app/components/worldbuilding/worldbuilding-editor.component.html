@@ -1017,21 +1017,9 @@
             }
 
             @case ('date') {
-              <mat-form-field
-                appearance="outline"
-                class="full-width"
-                [subscriptSizing]="field.description ? 'dynamic' : 'fixed'">
-                <mat-label>{{ field.label }}</mat-label>
-                <input
-                  matInput
-                  [attr.id]="'field-' + field.key"
-                  type="text"
-                  [formField]="getControl(field.key)"
-                  [placeholder]="field.placeholder || ''" />
-                @if (field.description) {
-                  <mat-hint>{{ field.description }}</mat-hint>
-                }
-              </mat-form-field>
+              <app-date-field
+                [field]="field"
+                [control]="getControl(field.key)" />
             }
 
             @case ('select') {

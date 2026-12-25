@@ -20,7 +20,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterModule } from '@angular/router';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { AdminConfigService } from '@services/admin/admin-config.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import {
@@ -66,6 +66,8 @@ interface UnifiedModel {
   costTier?: number;
 }
 
+import { settleToggle } from '@utils/settle-toggle';
+
 @Component({
   selector: 'app-admin-ai-text-settings',
   imports: [
@@ -90,8 +92,10 @@ interface UnifiedModel {
   styleUrl: './ai-text-settings.component.scss',
 })
 export class AdminAiTextSettingsComponent implements OnInit {
+  protected readonly settleToggle = settleToggle;
   private readonly configService = inject(AdminConfigService);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly transloco = inject(TranslocoService);
   private readonly textService = inject(AITextGenerationService);
   private readonly providersService = inject(AIProvidersService);
   private readonly systemConfigService = inject(SystemConfigService);
@@ -525,9 +529,13 @@ export class AdminAiTextSettingsComponent implements OnInit {
     try {
       await this.configService.setConfig('AI_TEXT_ENABLED', String(enabled));
       this.textGenerationEnabled.set(enabled);
-      this.showSuccess('Text generation ' + (enabled ? 'enabled' : 'disabled'));
+      this.showSuccess(
+        this.transloco.translate(
+          enabled ? 'admin.aiText.turnedOn' : 'admin.aiText.turnedOff'
+        )
+      );
     } catch {
-      this.showError('Failed to save setting');
+      this.showError(this.transloco.translate('admin.settings.saveFailed'));
     } finally {
       this.isSaving.set(false);
     }
@@ -538,9 +546,11 @@ export class AdminAiTextSettingsComponent implements OnInit {
     try {
       await this.configService.setConfig('AI_TEXT_DEFAULT_PROVIDER', provider);
       this.defaultProvider.set(provider);
-      this.showSuccess('Default provider updated');
+      this.showSuccess(
+        this.transloco.translate('admin.aiText.defaultProviderSaved')
+      );
     } catch {
-      this.showError('Failed to save setting');
+      this.showError(this.transloco.translate('admin.settings.saveFailed'));
     } finally {
       this.isSaving.set(false);
     }
@@ -551,9 +561,9 @@ export class AdminAiTextSettingsComponent implements OnInit {
     try {
       await this.configService.setConfig('AI_TEXT_LINT_MODEL', model);
       this.lintModel.set(model);
-      this.showSuccess('Lint model updated');
+      this.showSuccess(this.transloco.translate('admin.aiText.lintModelSaved'));
     } catch {
-      this.showError('Failed to save setting');
+      this.showError(this.transloco.translate('admin.settings.saveFailed'));
     } finally {
       this.isSaving.set(false);
     }
@@ -566,9 +576,11 @@ export class AdminAiTextSettingsComponent implements OnInit {
         'AI_TEXT_LINT_PROMPT',
         this.lintPrompt()
       );
-      this.showSuccess('Lint prompt updated');
+      this.showSuccess(
+        this.transloco.translate('admin.aiText.lintPromptSaved')
+      );
     } catch {
-      this.showError('Failed to save setting');
+      this.showError(this.transloco.translate('admin.settings.saveFailed'));
     } finally {
       this.isSaving.set(false);
     }
@@ -579,9 +591,11 @@ export class AdminAiTextSettingsComponent implements OnInit {
     try {
       await this.configService.setConfig('AI_TEXT_IMAGE_PROMPT_MODEL', model);
       this.imagePromptModel.set(model);
-      this.showSuccess('Image prompt optimization model updated');
+      this.showSuccess(
+        this.transloco.translate('admin.aiText.imagePromptModelSaved')
+      );
     } catch {
-      this.showError('Failed to save setting');
+      this.showError(this.transloco.translate('admin.settings.saveFailed'));
     } finally {
       this.isSaving.set(false);
     }
@@ -594,9 +608,11 @@ export class AdminAiTextSettingsComponent implements OnInit {
         'AI_TEXT_IMAGE_PROMPT_TEMPLATE',
         this.imagePromptTemplate()
       );
-      this.showSuccess('Image prompt template updated');
+      this.showSuccess(
+        this.transloco.translate('admin.aiText.imagePromptTemplateSaved')
+      );
     } catch {
-      this.showError('Failed to save setting');
+      this.showError(this.transloco.translate('admin.settings.saveFailed'));
     } finally {
       this.isSaving.set(false);
     }
@@ -634,7 +650,7 @@ export class AdminAiTextSettingsComponent implements OnInit {
         `${provider} text generation ${enabled ? 'enabled' : 'disabled'}`
       );
     } catch {
-      this.showError('Failed to save setting');
+      this.showError(this.transloco.translate('admin.settings.saveFailed'));
     } finally {
       this.isSaving.set(false);
     }
@@ -651,9 +667,13 @@ export class AdminAiTextSettingsComponent implements OnInit {
         hasApiKey: !!key,
       }));
       this.editingAnthropicKey.set(false);
-      this.showSuccess('Anthropic API key saved');
+      this.showSuccess(
+        this.transloco.translate('admin.aiText.anthropicKeySaved')
+      );
     } catch {
-      this.showError('Failed to save API key');
+      this.showError(
+        this.transloco.translate('admin.aiSettings.apiKeySaveFailed')
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -702,9 +722,9 @@ export class AdminAiTextSettingsComponent implements OnInit {
 
       await Promise.all(promises);
       this.unifiedModelsModified.set(false);
-      this.showSuccess('Model settings saved');
+      this.showSuccess(this.transloco.translate('admin.aiText.modelsSaved'));
     } catch {
-      this.showError('Failed to save models');
+      this.showError(this.transloco.translate('admin.aiText.modelsSaveFailed'));
     } finally {
       this.isSaving.set(false);
     }
@@ -795,9 +815,9 @@ export class AdminAiTextSettingsComponent implements OnInit {
           break;
       }
 
-      this.showSuccess(`${provider} models saved`);
+      this.showSuccess(this.transloco.translate('admin.aiText.modelsSaved'));
     } catch {
-      this.showError('Failed to save models');
+      this.showError(this.transloco.translate('admin.aiText.modelsSaveFailed'));
     } finally {
       this.isSaving.set(false);
     }
@@ -827,11 +847,13 @@ export class AdminAiTextSettingsComponent implements OnInit {
   // === Helpers ===
 
   private showSuccess(message: string): void {
-    this.snackBar.open(message, 'OK', { duration: 3000 });
+    this.snackBar.open(message, this.transloco.translate('ok'), {
+      duration: 3000,
+    });
   }
 
   private showError(message: string): void {
-    this.snackBar.open(message, 'OK', {
+    this.snackBar.open(message, this.transloco.translate('ok'), {
       duration: 5000,
       panelClass: 'error-snackbar',
     });

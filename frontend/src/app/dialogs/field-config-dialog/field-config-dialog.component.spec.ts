@@ -4,6 +4,7 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { TimeSystemLibraryService } from '../../services/timeline/time-system-library.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 import {
   FieldConfigDialogComponent,
@@ -58,6 +59,10 @@ describe('FieldConfigDialogComponent', () => {
         { provide: MAT_DIALOG_DATA, useValue: data },
         { provide: MatDialogRef, useValue: dialogRefMock },
         { provide: WorldbuildingService, useValue: mockWorldbuildingService },
+        {
+          provide: TimeSystemLibraryService,
+          useValue: { systems: signal([{ id: 'moon', name: 'Moon Count' }]) },
+        },
       ],
     }).compileComponents();
 
@@ -165,6 +170,38 @@ describe('FieldConfigDialogComponent', () => {
   it('should close without a result on cancel', () => {
     component.onCancel();
     expect(dialogRefMock.close).toHaveBeenCalledWith();
+  });
+
+  describe('date fields', () => {
+    const calendarSelect = () =>
+      fixture.nativeElement.querySelector('[data-testid="fc-time-system"]');
+
+    it('should offer a calendar for date fields only', () => {
+      expect(calendarSelect()).toBeNull();
+      component['type'].set('date');
+      fixture.detectChanges();
+      expect(calendarSelect()).not.toBeNull();
+    });
+
+    it('should save the chosen calendar', () => {
+      component['type'].set('date');
+      component['timeSystemId'].set('moon');
+      component.onSave();
+      expect(dialogRefMock.close).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'date', timeSystemId: 'moon' })
+      );
+    });
+
+    it('should clear the calendar when automatic or no longer a date', () => {
+      component['type'].set('date');
+      component.onSave();
+      component['type'].set('text');
+      component['timeSystemId'].set('moon');
+      component.onSave();
+      for (const [patch] of dialogRefMock.close.mock.calls) {
+        expect(patch).toHaveProperty('timeSystemId', undefined);
+      }
+    });
   });
 
   describe('relationship fields', () => {

@@ -2,18 +2,15 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  effect,
   inject,
   signal,
 } from '@angular/core';
 import {
-  applyEach,
   disabled,
   form,
   FormField,
   required,
   validate,
-  validateTree,
 } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -26,21 +23,18 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { TranslocoModule } from '@jsverse/transloco';
-import {
-  isValidTimePointFor,
-  type TimePoint,
-  type TimeSystem,
-  unitDropdownOptions,
-  unitInputModeFor,
-} from '@models/time-system';
+import { TimePointInputComponent } from '@components/date-picker/time-point-input/time-point-input.component';
+import { TimelineColorPickerComponent } from '@components/timeline-color-picker/timeline-color-picker.component';
+import { ElementType } from '@inkweld/index';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import type { TimePoint, TimeSystem } from '@models/time-system';
 import type { TimelineEvent, TimelineTrack } from '@models/timeline.model';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { ProjectStateService } from '@services/project/project-state.service';
 
 import {
-  INT_RE,
-  timePointToAbsoluteValue,
-  unitOptionsFor,
-  type UnitRangeProblem,
+  dateRangeError,
+  seedUnits,
   unitRangeProblem,
   unitsToTimePoint,
 } from '../timeline-units';
@@ -52,6 +46,8 @@ export interface TimelineEventDialogData {
   system: TimeSystem;
   /** Prefilled track id for new events. */
   defaultTrackId?: string;
+  /** Prefilled date for new events. */
+  defaultStart?: TimePoint;
   /** Show the complete event without allowing project changes. */
   readOnly?: boolean;
 }
@@ -66,6 +62,10 @@ interface TimelineEventFormValue {
   ranged: boolean;
   endUnits: string[];
   description: string;
+  /** Empty to use the track's colour. */
+  color: string;
+  /** Empty when the event isn't about an element. */
+  linkedElementId: string;
 }
 
 @Component({
@@ -80,6 +80,8 @@ interface TimelineEventFormValue {
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    TimelineColorPickerComponent,
+    TimePointInputComponent,
     TranslocoModule,
   ],
   templateUrl: './timeline-event-dialog.component.html',
@@ -92,40 +94,9 @@ export class TimelineEventDialogComponent {
       MatDialogRef<TimelineEventDialogComponent, TimelineEventDialogResult>
     >(MatDialogRef);
 
-  protected readonly isGregorian = computed(
-    () => this.data.system.id === 'gregorian'
-  );
-
-  /** Resolved input mode for unit `i` (numeric or dropdown). */
-  protected inputModeFor(i: number): 'numeric' | 'dropdown' {
-    return unitInputModeFor(this.data.system, i);
-  }
-
-  /**
-   * Dropdown options for unit `i` (used only when input mode is dropdown),
-   * limited to what the parent value in `units` holds when it is given.
-   */
-  protected optionsFor(
-    i: number,
-    units?: readonly string[]
-  ): readonly { readonly value: string; readonly label: string }[] {
-    return unitOptionsFor(this.data.system, i, units);
-  }
-
-  /** The start's first unit past its parent's length, for the hint under it. */
-  protected readonly startRangeProblem = computed<UnitRangeProblem | null>(() =>
-    unitRangeProblem(this.model().startUnits, this.data.system)
-  );
-
-  /** The end's first unit past its parent's length, for the hint under it. */
-  protected readonly endRangeProblem = computed<UnitRangeProblem | null>(() =>
-    unitRangeProblem(this.model().endUnits, this.data.system)
-  );
-
-  private readonly startDateSignal = signal('');
-  private readonly endDateSignal = signal('');
-  protected readonly startDateValue = this.startDateSignal.asReadonly();
-  protected readonly endDateValue = this.endDateSignal.asReadonly();
+  private readonly dialogs = inject(DialogGatewayService);
+  private readonly projectState = inject(ProjectStateService);
+  private readonly transloco = inject(TranslocoService);
 
   readonly model = signal<TimelineEventFormValue>({
     title: this.data.event?.title ?? '',
@@ -134,10 +105,18 @@ export class TimelineEventDialogComponent {
       this.data.defaultTrackId ??
       this.data.tracks[0]?.id ??
       '',
-    startUnits: this.seedUnits(this.data.event?.start),
+    startUnits: seedUnits(
+      this.data.system,
+      this.data.event?.start ?? this.data.defaultStart
+    ),
     ranged: !!this.data.event?.end,
-    endUnits: this.seedUnits(this.data.event?.end),
+    endUnits: seedUnits(
+      this.data.system,
+      this.data.event?.end ?? this.data.event?.start ?? this.data.defaultStart
+    ),
     description: this.data.event?.description ?? '',
+    color: this.data.event?.color ?? '',
+    linkedElementId: this.data.event?.linkedElementId ?? '',
   });
 
   readonly form = form(this.model, schemaPath => {
@@ -145,125 +124,83 @@ export class TimelineEventDialogComponent {
     required(schemaPath.title, { message: 'Title is required' });
     required(schemaPath.trackId, { message: 'Track is required' });
 
-    applyEach(schemaPath.startUnits, item => {
-      validate(item, ({ value }) => {
-        const v = String(value() ?? '').trim();
-        if (v.length === 0) return { kind: 'required', message: 'Required' };
-        return INT_RE.test(v)
-          ? null
-          : { kind: 'integer', message: 'Must be an integer' };
-      });
-    });
-
-    applyEach(schemaPath.endUnits, item => {
-      validate(item, ({ value }) => {
-        const v = String(value() ?? '').trim();
-        if (v.length === 0) return { kind: 'required', message: 'Required' };
-        return INT_RE.test(v)
-          ? null
-          : { kind: 'integer', message: 'Must be an integer' };
-      });
-    });
-
-    // Cross-field validator: the dates fit the system, and end >= start when ranged.
-    validateTree(schemaPath, ctx => {
-      const ranged = ctx.valueOf(schemaPath.ranged);
-      const start = unitsToTimePoint(
-        ctx.valueOf(schemaPath.startUnits),
+    validate(schemaPath, ({ value }) => {
+      const { startUnits, endUnits, ranged } = value();
+      const kind = dateRangeError(
+        startUnits,
+        ranged ? endUnits : null,
         this.data.system
       );
-      const end = ranged
-        ? unitsToTimePoint(ctx.valueOf(schemaPath.endUnits), this.data.system)
-        : null;
-      if (!start || (ranged && !end)) return null;
-      if (
-        !isValidTimePointFor(start, this.data.system) ||
-        (end && !isValidTimePointFor(end, this.data.system))
-      ) {
-        return {
-          kind: 'invalidPoint',
-          message: 'A date does not fit this time system',
-        };
-      }
-      if (!end) return null;
-      const sAbs = timePointToAbsoluteValue(start, this.data.system);
-      const eAbs = timePointToAbsoluteValue(end, this.data.system);
-      return eAbs < sAbs
-        ? {
-            kind: 'endBeforeStart',
-            message: 'End must be at or after start',
-            fieldTree: ctx.fieldTree.endUnits,
-          }
-        : null;
+      return kind ? { kind } : null;
     });
   });
 
-  constructor() {
-    this.startDateSignal.set(this.unitsToIsoDate('start'));
-    this.endDateSignal.set(this.unitsToIsoDate('end'));
-
-    // Keep the Gregorian date picker in sync when numeric unit fields are edited.
-    effect(() => {
-      // Destructure so the effect tracks the model's startUnits field.
-      const { startUnits } = this.model();
-      this.startDateSignal.set(this.unitsToIsoDateFromUnits(startUnits));
-    });
-    effect(() => {
-      const { endUnits } = this.model();
-      this.endDateSignal.set(this.unitsToIsoDateFromUnits(endUnits));
-    });
-  }
-
-  private seedUnits(point: TimePoint | undefined): string[] {
-    const n = this.data.system.unitLabels.length;
-    if (point?.systemId === this.data.system.id) {
-      return point.units.slice(0, n).map(String);
+  /** What to say about the dates, unless a date box already says it. */
+  protected readonly dateError = computed(() => {
+    const { startUnits, endUnits, ranged } = this.model();
+    const system = this.data.system;
+    if (
+      unitRangeProblem(startUnits, system) ||
+      (ranged && unitRangeProblem(endUnits, system))
+    ) {
+      return null;
     }
-    return Array.from({ length: n }, (_, i) => {
-      const mode = unitInputModeFor(this.data.system, i);
-      if (mode === 'dropdown') {
-        const options = unitDropdownOptions(this.data.system, i);
-        return options[0]?.value ?? '0';
-      }
-      const min = this.data.system.unitAllowZero?.[i] ? 0 : 1;
-      return String(min);
+    return dateRangeError(startUnits, ranged ? endUnits : null, system);
+  });
+
+  protected readonly trackColor = computed(
+    () =>
+      this.data.tracks.find(track => track.id === this.model().trackId)
+        ?.color ?? ''
+  );
+
+  protected readonly linkedElement = computed(() => {
+    const id = this.model().linkedElementId;
+    return this.projectState.elements().find(element => element.id === id);
+  });
+
+  /**
+   * Auto-build finds the events it made by their element, so theirs can't
+   * be changed.
+   */
+  protected readonly linkLocked =
+    !!this.data.readOnly || this.data.event?.source === 'auto';
+
+  protected setUnits(key: 'startUnits' | 'endUnits', units: string[]): void {
+    this.model.update(m => ({ ...m, [key]: units }));
+  }
+
+  protected setColor(color: string): void {
+    this.model.update(m => ({ ...m, color }));
+  }
+
+  /** An end switched on starts out where the event does, not years before. */
+  protected setRanged(ranged: boolean): void {
+    this.model.update(m => {
+      const error = dateRangeError(m.startUnits, m.endUnits, this.data.system);
+      return {
+        ...m,
+        ranged,
+        endUnits:
+          ranged && error === 'endBeforeStart' ? m.startUnits : m.endUnits,
+      };
     });
   }
 
-  protected onStartDateChange(value: string): void {
-    this.applyIsoDateTo(value, 'start');
-    this.startDateSignal.set(value);
-  }
-  protected onEndDateChange(value: string): void {
-    this.applyIsoDateTo(value, 'end');
-    this.endDateSignal.set(value);
-  }
-
-  private unitsToIsoDate(which: 'start' | 'end'): string {
-    if (!this.isGregorian()) return '';
-    const u =
-      which === 'start' ? this.model().startUnits : this.model().endUnits;
-    return this.unitsToIsoDateFromUnits(u);
-  }
-
-  private unitsToIsoDateFromUnits(u: string[]): string {
-    if (u?.length !== 3) return '';
-    const [y, m, d] = u.map(Number);
-    if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
-      return '';
+  protected async onChooseElement(): Promise<void> {
+    const result = await this.dialogs.openElementPickerDialog({
+      title: this.transloco.translate('timeline.eventDialog.chooseElement'),
+      maxSelections: 1,
+      excludeTypes: [ElementType.Folder],
+    });
+    const element = result?.elements[0];
+    if (element) {
+      this.model.update(m => ({ ...m, linkedElementId: element.id }));
     }
-    const yy = String(y).padStart(4, '0');
-    const mm = String(Math.max(1, m)).padStart(2, '0');
-    const dd = String(Math.max(1, d)).padStart(2, '0');
-    return `${yy}-${mm}-${dd}`;
   }
 
-  private applyIsoDateTo(iso: string, which: 'start' | 'end'): void {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-    if (!m) return;
-    const units = [m[1], String(Number(m[2])), String(Number(m[3]))];
-    const key = which === 'start' ? 'startUnits' : 'endUnits';
-    this.model.update(m2 => ({ ...m2, [key]: units }));
+  protected onUnlinkElement(): void {
+    this.model.update(m => ({ ...m, linkedElementId: '' }));
   }
 
   protected onCancel(): void {
@@ -286,14 +223,10 @@ export class TimelineEventDialogComponent {
       return;
     }
 
-    const start = unitsToTimePoint(raw.startUnits, this.data.system);
-    if (!start || !isValidTimePointFor(start, this.data.system)) return;
-    let end: TimePoint | undefined;
-    if (raw.ranged) {
-      const parsed = unitsToTimePoint(raw.endUnits, this.data.system);
-      if (!parsed || !isValidTimePointFor(parsed, this.data.system)) return;
-      end = parsed;
-    }
+    const { system } = this.data;
+    const start = unitsToTimePoint(raw.startUnits, system);
+    const end = raw.ranged ? unitsToTimePoint(raw.endUnits, system) : null;
+    if (!start) return;
 
     const base: TimelineEvent = {
       id: this.data.event?.id ?? '',
@@ -304,10 +237,8 @@ export class TimelineEventDialogComponent {
       ...(raw.description.trim().length > 0
         ? { description: raw.description.trim() }
         : {}),
-      ...(this.data.event?.linkedElementId
-        ? { linkedElementId: this.data.event.linkedElementId }
-        : {}),
-      ...(this.data.event?.color ? { color: this.data.event.color } : {}),
+      ...(raw.linkedElementId ? { linkedElementId: raw.linkedElementId } : {}),
+      ...(raw.color ? { color: raw.color } : {}),
     };
 
     this.dialogRef.close({ kind: 'save', event: base });
