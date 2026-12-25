@@ -1223,7 +1223,7 @@ describe('Plugin Props Handlers', () => {
     });
   });
 
-  describe('handleClick', () => {
+  describe('handleClickOn', () => {
     it('should call onRefClick when clicking on an elementRef node', () => {
       const { state, plugin } = createStateWithElementRef();
 
@@ -1231,11 +1231,14 @@ describe('Plugin Props Handlers', () => {
       const view = { state } as unknown as EditorView;
 
       // Position 7 is where the elementRef node starts (after "Hello ")
-      const result = plugin.props.handleClick!.call(
+      const result = plugin.props.handleClickOn!.call(
         plugin,
         view,
+        8, // a click on the right half
+        state.doc.nodeAt(7)!,
         7,
-        mouseEvent
+        mouseEvent,
+        true
       );
 
       expect(result).toBe(true);
@@ -1259,11 +1262,14 @@ describe('Plugin Props Handlers', () => {
       const mouseEvent = new MouseEvent('click');
       const view = { state } as unknown as EditorView;
 
-      const result = plugin.props.handleClick!.call(
+      const result = plugin.props.handleClickOn!.call(
         plugin,
         view,
         3,
-        mouseEvent
+        state.doc.firstChild!,
+        0,
+        mouseEvent,
+        true
       );
 
       expect(result).toBe(false);

@@ -12,6 +12,7 @@ import {
   type ElementRefClickEvent,
   type ElementRefNodeAttrs,
 } from '@models/element-ref.model';
+import { type Node } from 'prosemirror-model';
 import {
   type EditorState,
   NodeSelection,
@@ -271,14 +272,18 @@ export function createElementRefPlugin(
         return false;
       },
 
-      // Handle clicks on element refs (left click for editing)
-      handleClick(view: EditorView, pos: number, event: MouseEvent): boolean {
-        const { doc } = view.state;
-        const $pos = doc.resolve(pos);
-        const node = $pos.nodeAfter;
-
+      // Handle clicks on element refs (left click for editing). Not
+      // `handleClick`: its position is behind the reference for a click on
+      // its right half.
+      handleClickOn(
+        _view: EditorView,
+        _pos: number,
+        node: Node,
+        nodePos: number,
+        event: MouseEvent
+      ): boolean {
         // Check if we clicked on an elementRef node
-        if (node?.type.name === ELEMENT_REF_NODE_NAME) {
+        if (node.type.name === ELEMENT_REF_NODE_NAME) {
           const attrs = node.attrs as ElementRefNodeAttrs;
           const elementType1 = attrs.elementType;
 
@@ -288,7 +293,7 @@ export function createElementRefPlugin(
             displayText: attrs.displayText,
             originalName: attrs.originalName,
             relationshipId: attrs.relationshipId,
-            nodePos: pos,
+            nodePos,
             mouseEvent: event,
             isContextMenu: false,
           });

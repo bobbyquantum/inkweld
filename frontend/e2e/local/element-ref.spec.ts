@@ -252,8 +252,9 @@ test.describe('Element Reference (@mentions)', () => {
       const count = await paragraphs.count();
       const line = paragraphs.filter({ has: firstRef }).first();
 
-      // Enter in the name field
-      await firstRef.click();
+      // Enter in the name field; the menu opens from anywhere on the name
+      const { width, height } = (await firstRef.boundingBox())!;
+      await firstRef.click({ position: { x: width * 0.8, y: height / 2 } });
       await page.getByTestId('context-menu-edit').click();
       await page.getByTestId('context-menu-edit-input').fill('Renamed');
       await page.keyboard.press('Enter');
