@@ -395,26 +395,18 @@ export class ProjectService {
           });
         }
 
-        // Update the cache with fresh data
-        await this.setCachedProject(cacheKey, project);
-
-        // Also update the project in the projects list if it exists
-        const currentProjects = this.projects();
-        const projectIndex = currentProjects.findIndex(
-          p => p.slug === slug && p.username === username
+        // Queued, so an access lost later can't be written before this
+        await this.queueListMutation(() =>
+          this.storeRefreshedProject(cacheKey, project)
         );
-
-        if (projectIndex >= 0) {
-          const updatedProjects = [...currentProjects];
-          updatedProjects[projectIndex] = project;
-          await this.setProjects(updatedProjects); // Update list and cache
-        }
       }
     } catch (error: unknown) {
       // Just log errors for background operations
       console.warn(`Background refresh failed for project ${cacheKey}:`, error);
       if (isRefusal(error) && this.isLatestAnswer(cacheKey, refresh)) {
-        await this.recordAccessLost(username, slug);
+        await this.queueListMutation(() =>
+          this.recordAccessLost(username, slug, refresh)
+        );
       }
     }
   }
@@ -427,36 +419,55 @@ export class ProjectService {
   }
 
   /**
+   * Save what a refresh found: the project's own cache entry, and its place in
+   * the list if it has one. Other projects' entries are left alone, as the
+   * list may hold older copies of them. Call it from the mutation queue.
+   */
+  private async storeRefreshedProject(
+    cacheKey: string,
+    project: Project
+  ): Promise<void> {
+    await this.setCachedProject(cacheKey, project);
+
+    const isThisProject = (candidate: Project): boolean =>
+      `${candidate.username}/${candidate.slug}` === cacheKey;
+    const projects = await this.projectList();
+    if (projects.some(isThisProject)) {
+      await this.setProjects(
+        projects.map(candidate =>
+          isThisProject(candidate) ? project : candidate
+        ),
+        []
+      );
+    }
+  }
+
+  /**
    * The server refused the project: the user was removed from it, or it is
    * gone. The local copy stays, but read-only, as edits could never sync.
-   * An owner keeps full access to their own copy.
+   * An owner keeps full access to their own copy. Call it from the mutation
+   * queue.
    */
   private async recordAccessLost(
     username: string,
-    slug: string
+    slug: string,
+    refresh: number
   ): Promise<void> {
     const cacheKey = `${username}/${slug}`;
     const cached = await this.getCachedProject(cacheKey);
     if (cached?.access?.isOwner) return;
+    // A newer refresh was answered while this one waited for its turn
+    if (this.lastAnswered.get(cacheKey) !== refresh) return;
 
     this.accessUpdatesSubject.next({ username, slug, access: NO_ACCESS });
 
     // A copy without access info is read-only for everyone but its owner, who
     // may not have created it on the server yet: leave it as it is.
-    const withoutAccess = (project: Project): Project =>
-      project.access && !project.access.isOwner
-        ? { ...project, access: NO_ACCESS }
-        : project;
-    // The list first: writing it also writes each project's own entry.
-    await this.mutateProjectList(projects =>
-      projects.map(project =>
-        project.username === username && project.slug === slug
-          ? withoutAccess(project)
-          : project
-      )
-    );
     if (cached?.access) {
-      await this.setCachedProject(cacheKey, withoutAccess(cached));
+      await this.storeRefreshedProject(cacheKey, {
+        ...cached,
+        access: NO_ACCESS,
+      });
     }
   }
 
@@ -1092,7 +1103,14 @@ export class ProjectService {
     this.listLoaded = false;
   }
 
-  private async setProjects(projects: Project[]): Promise<void> {
+  /**
+   * Replace the project list, in the cache and on the page. Also writes the
+   * own cache entry of each project in `changed`: all of them, unless told.
+   */
+  private async setProjects(
+    projects: Project[],
+    changed: Project[] = projects
+  ): Promise<void> {
     if (this.storage.isAvailable()) {
       try {
         const db = await this.db;
@@ -1105,7 +1123,7 @@ export class ProjectService {
 
         // Also cache individual projects for faster access
         // Sequential: one IndexedDB transaction at a time on the same database.
-        await forEachSequential(projects, async project => {
+        await forEachSequential(changed, async project => {
           if (project.username && project.slug) {
             await this.setCachedProject(
               `${project.username}/${project.slug}`,
@@ -1159,11 +1177,16 @@ export class ProjectService {
   private mutateProjectList(
     change: (projects: Project[]) => Project[]
   ): Promise<Project[]> {
-    const mutation = this.listMutations.then(async () => {
+    return this.queueListMutation(async () => {
       const updated = change(await this.projectList());
       await this.setProjects(updated);
       return updated;
     });
+  }
+
+  /** Run a mutation once the ones queued before it are done. */
+  private queueListMutation<T>(mutate: () => Promise<T>): Promise<T> {
+    const mutation = this.listMutations.then(mutate);
     // A failed mutation must not wedge the ones behind it.
     this.listMutations = mutation.catch(() => undefined);
     return mutation;

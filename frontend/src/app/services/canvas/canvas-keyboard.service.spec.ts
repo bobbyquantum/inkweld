@@ -289,5 +289,20 @@ describe('CanvasKeyboardService', () => {
       document.dispatchEvent(ev);
       expect(handlers.onCopy).toHaveBeenCalledTimes(1);
     });
+
+    it('stops listening when detached, and can be attached again', () => {
+      const press = () =>
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'c', ctrlKey: true })
+        );
+      svc.attach(handlers);
+      svc.detach();
+      press();
+      expect(handlers.onCopy).not.toHaveBeenCalled();
+
+      svc.attach(handlers);
+      press();
+      expect(handlers.onCopy).toHaveBeenCalledTimes(1);
+    });
   });
 });

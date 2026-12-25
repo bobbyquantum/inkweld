@@ -581,9 +581,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     return this.canvasRenderer.konvaNodes;
   }
 
-  /** Guard to ensure keyboard shortcuts are only registered once per component lifetime */
-  private keyboardShortcutsInitialized = false;
-
   /** Handlers injected into CanvasRendererService for Konva node events */
   private readonly nodeHandlers = {
     onSelect: (objId: string) => this.onSelectObject(objId),
@@ -655,7 +652,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     // user's role does: objects can only be dragged by someone who may edit.
     // Read before the stage check, or the first run wouldn't depend on it.
     effect(() => {
-      this.projectState.canWrite();
+      const canWrite = this.projectState.canWrite();
       const config = this.canvasService.activeConfig();
       const container = this.canvasContainer();
       if (config && container && this.stage) {
@@ -666,6 +663,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
           this.nodeHandlers
         );
       }
+      if (this.stage) untracked(() => this.updateKeyboardShortcuts(canWrite));
     });
 
     // An image placed before its file reached this browser shows once it does.
@@ -837,11 +835,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       canvasSizeFrame(config.frames)
     );
 
-    // Keyboard shortcuts (register only once per component lifetime)
-    if (!this.keyboardShortcutsInitialized) {
-      this.setupKeyboardShortcuts();
-      this.keyboardShortcutsInitialized = true;
-    }
+    this.updateKeyboardShortcuts(this.projectState.canWrite());
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1040,8 +1034,13 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   // Keyboard Shortcuts
   // ─────────────────────────────────────────────────────────────────────────
 
-  private setupKeyboardShortcuts(): void {
-    if (!this.projectState.canWrite()) return;
+  /** The shortcuts edit the canvas, so only someone who may edit has them. */
+  private updateKeyboardShortcuts(canWrite: boolean): void {
+    if (!canWrite) {
+      this.canvasKeyboard.detach();
+      this.setSpacePanning(false);
+      return;
+    }
     this.canvasKeyboard.attach({
       onCopy: () => this.onCopy(),
       onCut: () => this.onCut(),

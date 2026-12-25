@@ -1666,6 +1666,24 @@ describe('CanvasRendererService', () => {
       expect(handlers.onDblClickText).toHaveBeenCalledTimes(1);
     });
 
+    it('drops the handles of a multi-selection only when the user may no longer edit', () => {
+      const handlers = makeHandlers();
+      const objects = [
+        { ...makeText(), id: 't1' },
+        { ...makeText(), id: 't2' },
+      ];
+      service.initStage(container, [makeLayer()], objects, null, handlers);
+      const nodes = objects.map(object => service.konvaNodes.get(object.id)!);
+      service.transformer!.nodes(nodes);
+
+      service.syncKonvaFromConfig([makeLayer()], objects, null, handlers);
+      expect(service.transformer!.nodes()).toEqual(nodes);
+
+      mockProjectState.canWrite.set(false);
+      service.syncKonvaFromConfig([makeLayer()], objects, null, handlers);
+      expect(service.transformer!.nodes()).toEqual([]);
+    });
+
     it('opens the linked element on double-click for pins and shapes', () => {
       const handlers = makeHandlers();
       handlers.onOpenLinkedObject = vi.fn();

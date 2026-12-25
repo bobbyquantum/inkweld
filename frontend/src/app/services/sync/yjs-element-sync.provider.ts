@@ -1501,8 +1501,8 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     }
     this.terminalDenialReason = reason;
     this.syncStateSubject.next(DocumentSyncState.Unavailable);
-    // Refused on a retry: the check made on opening had failed too
-    if (isAccessLoss(reason) && this.accessUnverified) {
+    // The check made on opening failed, or was answered just before this
+    if (isAccessLoss(reason)) {
       this.accessUnverified = false;
       this.recheckAccessSubject.next();
     }

@@ -2066,6 +2066,20 @@ describe('YjsElementSyncProvider', () => {
       }
     );
 
+    it('has the access checked again when the very first contact is refused', async () => {
+      // Removed just after the check made on opening was answered
+      createWs.mockRejectedValue(
+        new Error('WebSocket authentication denied: forbidden')
+      );
+      const recheck = vi.fn();
+      provider.recheckAccess$.subscribe(recheck);
+
+      await provider.connect(config);
+
+      expect(provider.getSyncState()).toBe(DocumentSyncState.Unavailable);
+      expect(recheck).toHaveBeenCalledTimes(1);
+    });
+
     it('stays local when the token is not for the server it connects to', async () => {
       authTokenService.getTokenForUrl.mockReturnValue(null);
 
