@@ -103,7 +103,7 @@ allowance:
 
 1. Untick **Use instance default** to enter an **Allowance (MB)** just for that
    user, or tick it to go back to the default.
-2. Click **Set capacity**.
+2. Click **Set allowance**.
 
 An allowance of `0` is valid and blocks all new uploads for that account. While
 limits are off, the dialog notes that the allowance is not enforced.

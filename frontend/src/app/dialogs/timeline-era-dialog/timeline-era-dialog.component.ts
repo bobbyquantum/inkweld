@@ -2,20 +2,17 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  effect,
   inject,
   type OnDestroy,
   type OnInit,
   signal,
 } from '@angular/core';
 import {
-  applyEach,
   disabled,
   form,
   FormField,
   required,
   validate,
-  validateTree,
 } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import {
@@ -26,25 +23,18 @@ import {
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
+import { TimePointInputComponent } from '@components/date-picker/time-point-input/time-point-input.component';
 import { createMediaUrl, extractMediaId } from '@components/image-paste';
+import { TimelineColorPickerComponent } from '@components/timeline-color-picker/timeline-color-picker.component';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import {
-  isValidTimePointFor,
-  type TimePoint,
-  type TimeSystem,
-  unitDropdownOptions,
-  unitInputModeFor,
-} from '@models/time-system';
+import type { TimePoint, TimeSystem } from '@models/time-system';
 import type { TimelineEra } from '@models/timeline.model';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 
 import {
-  INT_RE,
-  timePointToAbsoluteValue,
-  unitOptionsFor,
-  type UnitRangeProblem,
+  dateRangeError,
+  seedUnits,
   unitRangeProblem,
   unitsToTimePoint,
 } from '../timeline-units';
@@ -87,7 +77,8 @@ interface TimelineEraFormValue {
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
-    MatSelectModule,
+    TimelineColorPickerComponent,
+    TimePointInputComponent,
     TranslocoModule,
   ],
   templateUrl: './timeline-era-dialog.component.html',
@@ -103,61 +94,16 @@ export class TimelineEraDialogComponent implements OnInit, OnDestroy {
   private readonly localStorage = inject(LocalStorageService);
   private readonly transloco = inject(TranslocoService);
 
-  protected readonly isGregorian = computed(
-    () => this.data.system.id === 'gregorian'
-  );
-
-  /** Resolved input mode for unit `i` (numeric or dropdown). */
-  protected inputModeFor(i: number): 'numeric' | 'dropdown' {
-    return unitInputModeFor(this.data.system, i);
-  }
-
-  /**
-   * Dropdown options for unit `i` (used only when input mode is dropdown),
-   * limited to what the parent value in `units` holds when it is given.
-   */
-  protected optionsFor(
-    i: number,
-    units?: readonly string[]
-  ): readonly { readonly value: string; readonly label: string }[] {
-    return unitOptionsFor(this.data.system, i, units);
-  }
-
-  /** The start's first unit past its parent's length, for the hint under it. */
-  protected readonly startRangeProblem = computed<UnitRangeProblem | null>(() =>
-    unitRangeProblem(this.model().startUnits, this.data.system)
-  );
-
-  /** The end's first unit past its parent's length, for the hint under it. */
-  protected readonly endRangeProblem = computed<UnitRangeProblem | null>(() =>
-    unitRangeProblem(this.model().endUnits, this.data.system)
-  );
-
-  private readonly startDateSignal = signal('');
-  private readonly endDateSignal = signal('');
-  protected readonly startDateValue = this.startDateSignal.asReadonly();
-  protected readonly endDateValue = this.endDateSignal.asReadonly();
-
-  private readonly seed = (point: TimePoint | undefined): string[] => {
-    const n = this.data.system.unitLabels.length;
-    if (point?.systemId === this.data.system.id) {
-      return point.units.slice(0, n).map(String);
-    }
-    return Array.from({ length: n }, (_, i) => {
-      const mode = unitInputModeFor(this.data.system, i);
-      if (mode === 'dropdown') {
-        const options = unitDropdownOptions(this.data.system, i);
-        return options[0]?.value ?? '0';
-      }
-      const min = this.data.system.unitAllowZero?.[i] ? 0 : 1;
-      return String(min);
-    });
-  };
-
   readonly model = signal<TimelineEraFormValue>({
     name: this.data.era?.name ?? '',
-    startUnits: this.seed(this.data.era?.start ?? this.data.defaultStart),
-    endUnits: this.seed(this.data.era?.end ?? this.data.defaultEnd),
+    startUnits: seedUnits(
+      this.data.system,
+      this.data.era?.start ?? this.data.defaultStart
+    ),
+    endUnits: seedUnits(
+      this.data.system,
+      this.data.era?.end ?? this.data.defaultEnd
+    ),
     color: this.data.era?.color ?? this.data.defaultColor ?? '',
     imageUrl: this.data.era?.imageUrl ?? '',
   });
@@ -176,53 +122,25 @@ export class TimelineEraDialogComponent implements OnInit, OnDestroy {
     disabled(schemaPath, () => !!this.data.readOnly);
     required(schemaPath.name, { message: 'Name is required' });
     required(schemaPath.color, { message: 'Color is required' });
-    applyEach(schemaPath.startUnits, item => {
-      validate(item, ({ value }) => {
-        const v = String(value() ?? '').trim();
-        if (v.length === 0) return { kind: 'required', message: 'Required' };
-        return INT_RE.test(v)
-          ? null
-          : { kind: 'integer', message: 'Must be a whole number' };
-      });
-    });
-    applyEach(schemaPath.endUnits, item => {
-      validate(item, ({ value }) => {
-        const v = String(value() ?? '').trim();
-        if (v.length === 0) return { kind: 'required', message: 'Required' };
-        return INT_RE.test(v)
-          ? null
-          : { kind: 'integer', message: 'Must be a whole number' };
-      });
-    });
-    validateTree(schemaPath, ({ value }) => {
-      const v = value();
-      const start = unitsToTimePoint(v.startUnits, this.data.system);
-      const end = unitsToTimePoint(v.endUnits, this.data.system);
-      if (!start || !end) return null;
-      if (
-        !isValidTimePointFor(start, this.data.system) ||
-        !isValidTimePointFor(end, this.data.system)
-      ) {
-        return {
-          kind: 'invalidPoint',
-          message: 'A date does not fit this time system',
-        };
-      }
-      return timePointToAbsoluteValue(end, this.data.system) <
-        timePointToAbsoluteValue(start, this.data.system)
-        ? { kind: 'endBeforeStart', message: 'End must be at or after start' }
-        : null;
+    validate(schemaPath, ({ value }) => {
+      const { startUnits, endUnits } = value();
+      const kind = dateRangeError(startUnits, endUnits, this.data.system);
+      return kind ? { kind } : null;
     });
   });
 
-  constructor() {
-    // Derive ISO date strings reactively from model() so unit edits
-    // recompute the date fields instead of reading stale data/defaults
-    effect(() => {
-      this.startDateSignal.set(this.unitsToIsoDateFromModel('start'));
-      this.endDateSignal.set(this.unitsToIsoDateFromModel('end'));
-    });
-  }
+  /** What to say about the dates, unless a date box already says it. */
+  protected readonly dateError = computed(() => {
+    const { startUnits, endUnits } = this.model();
+    const system = this.data.system;
+    if (
+      unitRangeProblem(startUnits, system) ||
+      unitRangeProblem(endUnits, system)
+    ) {
+      return null;
+    }
+    return dateRangeError(startUnits, endUnits, system);
+  });
 
   ngOnInit(): void {
     void this.loadExistingImagePreview();
@@ -292,61 +210,12 @@ export class TimelineEraDialogComponent implements OnInit, OnDestroy {
     }
   }
 
-  protected onStartDateChange(event: Event): void {
-    const value = (event.target as HTMLInputElement).value;
-    this.applyIsoDateTo(value, 'start');
-    this.startDateSignal.set(value);
-  }
-  protected onEndDateChange(event: Event): void {
-    const value = (event.target as HTMLInputElement).value;
-    this.applyIsoDateTo(value, 'end');
-    this.endDateSignal.set(value);
+  protected setUnits(key: 'startUnits' | 'endUnits', units: string[]): void {
+    this.model.update(m => ({ ...m, [key]: units }));
   }
 
-  private unitsToIsoDate(which: 'start' | 'end'): string {
-    if (!this.isGregorian()) return '';
-    const source =
-      which === 'start'
-        ? (this.data.era?.start ?? this.data.defaultStart)
-        : (this.data.era?.end ?? this.data.defaultEnd);
-    if (source?.units.length !== 3) return '';
-    const [y, m, d] = source.units.map(Number);
-    if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
-      return '';
-    }
-    const yy = String(y).padStart(4, '0');
-    const mm = String(Math.max(1, m)).padStart(2, '0');
-    const dd = String(Math.max(1, d)).padStart(2, '0');
-    return `${yy}-${mm}-${dd}`;
-  }
-
-  private unitsToIsoDateFromModel(which: 'start' | 'end'): string {
-    if (!this.isGregorian()) return '';
-    const units =
-      which === 'start' ? this.model().startUnits : this.model().endUnits;
-    if (units.length !== 3) return '';
-    const [y, m, d] = units.map(Number);
-    if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
-      return '';
-    }
-    const yy = String(y).padStart(4, '0');
-    const mm = String(Math.max(1, m)).padStart(2, '0');
-    const dd = String(Math.max(1, d)).padStart(2, '0');
-    return `${yy}-${mm}-${dd}`;
-  }
-
-  private applyIsoDateTo(iso: string, which: 'start' | 'end'): void {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-    if (!m) return;
-    const units = [m[1], String(Number(m[2])), String(Number(m[3]))];
-    const key = which === 'start' ? 'startUnits' : 'endUnits';
-    this.model.update(mv => {
-      const arr = [...mv[key]];
-      units.forEach((val, i) => {
-        if (i < arr.length) arr[i] = val;
-      });
-      return { ...mv, [key]: arr };
-    });
+  protected setColor(color: string): void {
+    this.model.update(m => ({ ...m, color }));
   }
 
   protected onCancel(): void {
@@ -370,12 +239,6 @@ export class TimelineEraDialogComponent implements OnInit, OnDestroy {
     const start = unitsToTimePoint(raw.startUnits, this.data.system);
     const end = unitsToTimePoint(raw.endUnits, this.data.system);
     if (!start || !end) return;
-    if (
-      !isValidTimePointFor(start, this.data.system) ||
-      !isValidTimePointFor(end, this.data.system)
-    ) {
-      return;
-    }
 
     const trimmedImageUrl = raw.imageUrl.trim();
     const era: TimelineEra = {

@@ -8,10 +8,16 @@
  */
 import { toggleMark } from 'prosemirror-commands';
 import { keymap } from 'prosemirror-keymap';
-import type { NodeType, Schema } from 'prosemirror-model';
-import { liftListItem, wrapInList } from 'prosemirror-schema-list';
+import type { Schema } from 'prosemirror-model';
 import { type Command, type Plugin } from 'prosemirror-state';
 
+import {
+  clearFormatting,
+  insertHorizontalRule,
+  setTextStyle,
+  toggleBlockquote,
+  toggleList,
+} from './editor-commands';
 import {
   EDITOR_SHORTCUTS,
   type EditorShortcutId,
@@ -47,141 +53,6 @@ export interface KeyboardShortcutsOptions {
 }
 
 /**
- * Creates a command that sets a block type to a heading with the specified level
- * Note: This function is tested at integration level in e2e tests
- */
-/* c8 ignore next -- @preserve */
-function setHeading(schema: Schema, level: number): Command {
-  return (state, dispatch) => {
-    const headingType = schema.nodes['heading'];
-    if (!headingType) return false;
-
-    const { selection } = state;
-    const { $from, $to } = selection;
-
-    // Check if we can apply heading to the selection
-    if (
-      !$from.parent.type.spec.content?.includes('inline') &&
-      $from.parent.type !== headingType
-    ) {
-      return false;
-    }
-
-    if (dispatch) {
-      const tr = state.tr.setBlockType($from.pos, $to.pos, headingType, {
-        level,
-      });
-      dispatch(tr);
-    }
-    return true;
-  };
-}
-
-/**
- * Creates a command that sets a block type to paragraph (removes heading)
- * Note: This function is tested at integration level in e2e tests
- */
-/* c8 ignore next -- @preserve */
-function setParagraph(schema: Schema): Command {
-  return (state, dispatch) => {
-    const paragraphType = schema.nodes['paragraph'];
-    if (!paragraphType) return false;
-
-    const { selection } = state;
-    const { $from, $to } = selection;
-
-    if (dispatch) {
-      const tr = state.tr.setBlockType($from.pos, $to.pos, paragraphType);
-      dispatch(tr);
-    }
-    return true;
-  };
-}
-
-/**
- * Creates a command that wraps the selection in a blockquote
- * Note: This function is tested at integration level in e2e tests
- */
-/* c8 ignore next -- @preserve */
-function toggleBlockquote(schema: Schema): Command {
-  return (state, dispatch) => {
-    const blockquoteType = schema.nodes['blockquote'];
-    if (!blockquoteType) return false;
-
-    const { selection } = state;
-    const { $from } = selection;
-
-    // Check if we're already in a blockquote
-    for (let depth = $from.depth; depth >= 0; depth--) {
-      if ($from.node(depth).type === blockquoteType) {
-        // Lift out of blockquote
-        if (dispatch) {
-          const range = $from.blockRange();
-          if (range) {
-            const tr = state.tr.lift(range, depth - 1);
-            dispatch(tr);
-          }
-        }
-        return true;
-      }
-    }
-
-    // Wrap in blockquote
-    if (dispatch) {
-      const { tr } = state;
-      const range = $from.blockRange();
-      if (range) {
-        tr.wrap(range, [{ type: blockquoteType }]);
-        dispatch(tr);
-      }
-    }
-    return true;
-  };
-}
-
-/**
- * Creates a command that inserts a horizontal rule
- * Note: This function is tested at integration level in e2e tests
- */
-/* c8 ignore next -- @preserve */
-function insertHorizontalRule(schema: Schema): Command {
-  return (state, dispatch) => {
-    const hrType = schema.nodes['horizontal_rule'];
-    if (!hrType) return false;
-
-    if (dispatch) {
-      const { tr } = state;
-      tr.replaceSelectionWith(hrType.create());
-      dispatch(tr.scrollIntoView());
-    }
-    return true;
-  };
-}
-
-/**
- * Creates a command that clears all formatting marks from the selection
- * Note: This function is tested at integration level in e2e tests
- */
-/* c8 ignore next -- @preserve */
-function clearFormatting(schema: Schema): Command {
-  return (state, dispatch) => {
-    const { from, to } = state.selection;
-
-    if (dispatch) {
-      const tr = state.tr;
-
-      // Remove all marks in the selection
-      for (const mark of Object.values(schema.marks)) {
-        tr.removeMark(from, to, mark);
-      }
-
-      dispatch(tr);
-    }
-    return true;
-  };
-}
-
-/**
  * Creates a toggle mark command with safety check
  * Note: This function is tested at integration level in e2e tests
  */
@@ -191,29 +62,6 @@ function safeToggleMark(schema: Schema, markName: string): Command {
     const markType = schema.marks[markName];
     if (!markType) return false;
     return toggleMark(markType)(state, dispatch, view);
-  };
-}
-
-/**
- * Creates a command that toggles a list type (wraps in list or lifts out)
- * Note: This function is tested at integration level in e2e tests
- */
-/* c8 ignore next -- @preserve */
-function toggleList(listType: NodeType, listItemType: NodeType): Command {
-  return (state, dispatch) => {
-    const { $from } = state.selection;
-
-    // Check if we're already in this specific list type
-    for (let depth = $from.depth; depth >= 0; depth--) {
-      const node = $from.node(depth);
-      if (node.type === listType) {
-        // We're in this list type, lift out
-        return liftListItem(listItemType)(state, dispatch);
-      }
-    }
-
-    // Not in this list type, wrap in list
-    return wrapInList(listType)(state, dispatch);
   };
 }
 
@@ -255,18 +103,18 @@ const EDITOR_SHORTCUT_COMMANDS: Record<EditorShortcutId, CommandFactory> = {
   underline: s => safeToggleMark(s, 'u'),
   strikethrough: s => safeToggleMark(s, 's'),
   inlineCode: s => safeToggleMark(s, 'code'),
-  clearFormatting: s => clearFormatting(s),
-  paragraph: s => setParagraph(s),
-  heading1: s => setHeading(s, 1),
-  heading2: s => setHeading(s, 2),
-  heading3: s => setHeading(s, 3),
-  heading4: s => setHeading(s, 4),
-  heading5: s => setHeading(s, 5),
-  heading6: s => setHeading(s, 6),
+  clearFormatting: () => clearFormatting,
+  paragraph: () => setTextStyle(0),
+  heading1: () => setTextStyle(1),
+  heading2: () => setTextStyle(2),
+  heading3: () => setTextStyle(3),
+  heading4: () => setTextStyle(4),
+  heading5: () => setTextStyle(5),
+  heading6: () => setTextStyle(6),
   bulletList: s => listCommand(s, 'bullet_list'),
   orderedList: s => listCommand(s, 'ordered_list'),
-  blockquote: s => toggleBlockquote(s),
-  horizontalRule: s => insertHorizontalRule(s),
+  blockquote: () => toggleBlockquote,
+  horizontalRule: () => insertHorizontalRule,
   insertLink: (_s, o) => callbackCommand(o.onInsertLink),
   insertImage: (_s, o) => callbackCommand(o.onInsertImage),
   addComment: (_s, o) => callbackCommand(o.onAddComment),

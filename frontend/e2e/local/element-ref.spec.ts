@@ -202,6 +202,21 @@ test.describe('Element Reference (@mentions)', () => {
     const refsAfterInsert = await page.getByTestId('element-ref').count();
     expect(refsAfterInsert).toBeGreaterThanOrEqual(2);
 
+    await test.step('picking a result replaces the @ and nothing after it', async () => {
+      await page.keyboard.type(' met Q');
+      await page.keyboard.press('ArrowLeft');
+      await insertFirstElementRef(page);
+      const line = page
+        .locator('.ProseMirror')
+        .first()
+        .locator('p, h1, h2, h3, li')
+        .filter({ hasText: ' met ' })
+        .filter({ has: page.getByTestId('element-ref') })
+        .first();
+      await expect(line).toHaveText(/ met .+Q/);
+      await expect(line).not.toContainText('@');
+    });
+
     await test.step('right-click shows context menu with navigate/edit/delete', async () => {
       await triggerContextMenu(page, firstRef);
       await expect(contextMenu).toBeVisible();
@@ -230,6 +245,39 @@ test.describe('Element Reference (@mentions)', () => {
       await expect(firstRef).toHaveText('My Custom Reference');
       const newText = await firstRef.textContent();
       expect(newText).not.toBe(originalText);
+    });
+
+    await test.step('writing goes on behind the reference once its menu closes', async () => {
+      const paragraphs = editor.locator('p, h1, h2, h3, li');
+      const count = await paragraphs.count();
+      const line = paragraphs.filter({ has: firstRef }).first();
+
+      // Enter in the name field; the menu opens from anywhere on the name
+      const { width, height } = (await firstRef.boundingBox())!;
+      await firstRef.click({ position: { x: width * 0.8, y: height / 2 } });
+      await page.getByTestId('context-menu-edit').click();
+      await page.getByTestId('context-menu-edit-input').fill('Renamed');
+      await page.keyboard.press('Enter');
+      await expect(contextMenu).toBeHidden();
+      await page.keyboard.type('One');
+      await expect(line).toContainText('RenamedOne');
+      await expect(paragraphs).toHaveCount(count);
+
+      // Escape
+      await firstRef.click();
+      await expect(contextMenu).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.keyboard.type('Two');
+      await expect(line).toContainText('RenamedTwoOne');
+
+      // A click elsewhere
+      await firstRef.click();
+      await page.locator('.context-menu-backdrop').click({
+        position: { x: 5, y: 5 },
+      });
+      await expect(contextMenu).toBeHidden();
+      await page.keyboard.type('Three');
+      await expect(line).toContainText('RenamedThreeTwoOne');
     });
 
     await test.step('delete removes the element reference from the document', async () => {

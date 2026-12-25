@@ -377,4 +377,34 @@ describe('YjsProject DO relationship reconcile', () => {
     }
     expect((await links()).map((r) => r.id)).toEqual(['r-buggy']);
   });
+
+  it('replacing the relationships leaves the ones that did not change alone', async () => {
+    const { copy, post, links } = await projectObject([
+      link('r1', 'buggy'),
+      link('r2', 'truck'),
+      link('r3', 'buggy'),
+    ]);
+    // A client changes one link while another replaces the list.
+    const client = await copy();
+    const before = Y.encodeStateVector(client);
+    const array = client.getArray<Record<string, unknown>>('relationships');
+    const changed = { ...array.get(2), note: 'theirs' };
+    array.delete(2, 1);
+    array.push([changed]);
+
+    const items = [
+      { ...link('r1', 'buggy'), note: 'ours' },
+      link('r2', 'truck'),
+      link('r3', 'buggy'),
+    ];
+    expect((await post({ relationships: { action: 'replace', items } })).status).toBe(200);
+    const yUpdate = toBase64(Y.encodeStateAsUpdate(client, before));
+    expect((await post({ yUpdate })).status).toBe(200);
+
+    expect((await links()).map((r) => [r.id, r.note])).toEqual([
+      ['r1', 'ours'],
+      ['r2', undefined],
+      ['r3', 'theirs'],
+    ]);
+  });
 });

@@ -7,7 +7,7 @@ import {
   type RelationshipTypeDefinition,
 } from '@models/element-ref.model';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
-import { BehaviorSubject, EMPTY } from 'rxjs';
+import { BehaviorSubject, EMPTY, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
@@ -111,6 +111,7 @@ function createMockSyncProvider(): IElementSyncProvider & {
     trash$: new BehaviorSubject([]).asObservable(),
     projectMeta$: projectMetaSubject.asObservable(),
     errors$: new BehaviorSubject<string>('').asObservable(),
+    recheckAccess$: new Subject<void>(),
     lastConnectionError$: new BehaviorSubject<string | null>(
       null
     ).asObservable(),

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'bun:test';
 import { Hono } from 'hono';
-import { rateLimit, userRateLimit } from '../src/middleware/rate-limit';
+import { rateLimit, userRateLimit, userRateLimiter } from '../src/middleware/rate-limit';
 
 function createApp(options: { windowMs: number; max: number }) {
   const app = new Hono();
@@ -196,6 +196,33 @@ describe('userRateLimit', () => {
       };
       restore('INKWELD_DISABLE_RATE_LIMIT', previous);
       restore('NODE_ENV', previousEnv);
+    }
+  });
+
+  it('counts uses outside HTTP requests against the same allowance', async () => {
+    const saved = { ...process.env };
+    delete process.env['INKWELD_DISABLE_RATE_LIMIT'];
+    process.env['NODE_ENV'] = 'production';
+    try {
+      const limiter = userRateLimiter('ai-test-shared', 60_000, 2);
+      const app = new Hono<{ Variables: { user: { id: string } } }>();
+      app.use('/ai', async (c, next) => {
+        c.set('user', { id: 'alice' });
+        await next();
+      });
+      app.use('/ai', limiter.middleware);
+      app.post('/ai', (c) => c.json({ ok: true }));
+
+      expect(await limiter.take('alice')).toBeNull();
+      expect((await app.request('/ai', { method: 'POST' })).status).toBe(200);
+      expect(await limiter.take('alice')).toBeGreaterThan(0);
+      expect((await app.request('/ai', { method: 'POST' })).status).toBe(429);
+      expect(await limiter.take('bob')).toBeNull();
+    } finally {
+      for (const name of ['INKWELD_DISABLE_RATE_LIMIT', 'NODE_ENV']) {
+        if (saved[name] === undefined) delete process.env[name];
+        else process.env[name] = saved[name];
+      }
     }
   });
 });

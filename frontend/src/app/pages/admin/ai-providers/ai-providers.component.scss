@@ -3,6 +3,10 @@
   max-width: 1200px;
   margin: 0 auto;
 
+  @media (max-width: 599px) {
+    padding: 0;
+  }
+
   h1 {
     margin-bottom: 8px;
     color: var(--sys-on-surface);
@@ -45,7 +49,7 @@
 
 .providers-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(350px, 100%), 1fr));
   gap: 24px;
 }
 

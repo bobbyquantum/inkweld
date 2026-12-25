@@ -255,9 +255,8 @@ describe('yjs-xml-serializer', () => {
 
       const child = fragment.get(0) as Y.XmlElement;
       expect(child.nodeName).toBe('heading');
-      // Numeric-looking strings round-trip as strings; consumers that
-      // need typed scalars should encode them as JSON or coerce locally.
-      expect(child.getAttribute('level')).toBe('2');
+      // The schema refuses a level that is text, which loses the heading.
+      expect(child.getAttribute('level')).toBe(2);
     });
 
     it('should apply nested elements', () => {

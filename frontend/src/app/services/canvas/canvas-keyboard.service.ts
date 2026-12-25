@@ -9,8 +9,8 @@ import type { CanvasTool } from '@models/canvas.model';
  */
 export interface CanvasKeyboardHandlers {
   /**
-   * Whether shortcuts apply right now: the canvas can be edited and no dialog
-   * covers it. Asked on every key, since both change while the tab is open.
+   * Whether shortcuts apply right now: no dialog covers the canvas. Asked on
+   * every key, since that changes while the tab is open.
    */
   isEnabled(): boolean;
   onCopy(): void;
@@ -66,14 +66,17 @@ export class CanvasKeyboardService {
   /** The canvas tab's element; keys pressed inside it are always the canvas's. */
   private host: HTMLElement | null = null;
 
-  /** Attach the listeners. Subsequent calls are no-ops. */
+  constructor() {
+    this.destroyRef.onDestroy(() => this.detach());
+  }
+
+  /** Attach the listeners. A no-op while they are attached. */
   attach(handlers: CanvasKeyboardHandlers, host?: HTMLElement): void {
-    if (this.attached) return;
+    if (this.removeListeners) return;
     this.host = host ?? null;
     // A fast navigation can destroy the tab before its deferred init runs;
     // attaching then would leak document listeners with nothing to detach them.
     if (this.destroyRef.destroyed) return;
-    this.attached = true;
     const onKeyDown = (e: KeyboardEvent) => this.dispatch(e, handlers);
     const onKeyUp = (e: KeyboardEvent) => this.dispatchKeyUp(e, handlers);
     // Alt-tabbing away while space is held never delivers the keyup, which
@@ -85,15 +88,24 @@ export class CanvasKeyboardService {
     document.addEventListener('keyup', onKeyUp);
     document.addEventListener('focusin', onFocusIn);
     globalThis.addEventListener('blur', onBlur);
-    this.destroyRef.onDestroy(() => {
+    this.removeListeners = () => {
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('keyup', onKeyUp);
       document.removeEventListener('focusin', onFocusIn);
       globalThis.removeEventListener('blur', onBlur);
-    });
+    };
   }
 
-  private attached = false;
+  /** Stop listening, until {@link attach} is called again. */
+  detach(): void {
+    this.removeListeners?.();
+    this.removeListeners = null;
+    this.spaceHeld = false;
+    this.keyboardFocused = null;
+  }
+
+  /** Set while the listeners are attached. */
+  private removeListeners: (() => void) | null = null;
 
   /** The focused control, when it was reached with the keyboard. */
   private keyboardFocused: EventTarget | null = null;

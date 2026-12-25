@@ -17,7 +17,12 @@
       </mat-card-header>
       <mat-card-content>
         <p>
-          {{ 'admin.aiSettings.killSwitchWarning' | transloco }}
+          {{
+            (isAiKillSwitchLockedByEnv()
+              ? 'admin.aiSettings.killSwitchWarningEnv'
+              : 'admin.aiSettings.killSwitchWarning'
+            ) | transloco
+          }}
         </p>
       </mat-card-content>
       @if (!isAiKillSwitchLockedByEnv()) {
@@ -33,7 +38,9 @@
 
   @if (isLoading()) {
     <div class="loading-container" data-testid="ai-settings-loading">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'admin.aiSettings.loading' | transloco }}</p>
     </div>
   } @else if (error()) {
@@ -45,7 +52,7 @@
         }}</mat-card-title>
       </mat-card-header>
       <mat-card-content>
-        <p>{{ error()?.message }}</p>
+        <p>{{ 'errors.loadFailed' | transloco }}</p>
       </mat-card-content>
       <mat-card-actions>
         <button mat-button color="primary" (click)="loadConfig()">
@@ -69,7 +76,7 @@
       <mat-card-content>
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">{{
+            <span id="ai-settings-enabled-label" class="setting-label">{{
               'admin.aiSettings.enableImageGeneration' | transloco
             }}</span>
             <span class="setting-description">
@@ -77,8 +84,15 @@
             </span>
           </div>
           <mat-slide-toggle
+            aria-labelledby="ai-settings-enabled-label"
             [checked]="imageGenerationEnabled()"
-            (change)="saveGlobalEnabled($event.checked)"
+            (change)="
+              settleToggle(
+                $event.source,
+                saveGlobalEnabled($event.checked),
+                imageGenerationEnabled
+              )
+            "
             [disabled]="isSaving()">
           </mat-slide-toggle>
         </div>
@@ -107,7 +121,9 @@
 
           @if (isLoadingProfiles()) {
             <div class="profiles-loading">
-              <mat-spinner diameter="32"></mat-spinner>
+              <mat-spinner
+                diameter="32"
+                [attr.aria-label]="'loading' | transloco"></mat-spinner>
               <span>{{ 'admin.aiSettings.loadingProfiles' | transloco }}</span>
             </div>
           } @else {
@@ -190,7 +206,14 @@
                     <div class="profile-actions">
                       <mat-slide-toggle
                         [checked]="profile.enabled"
-                        (change)="toggleProfileEnabled(profile)"
+                        (change)="
+                          settleToggle(
+                            $event.source,
+                            toggleProfileEnabled(profile),
+                            () => profileEnabled(profile.id)
+                          )
+                        "
+                        [aria-label]="profile.name"
                         [disabled]="isSaving()"
                         [attr.data-testid]="'profile-toggle-' + profile.id"
                         [matTooltip]="

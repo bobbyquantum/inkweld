@@ -16,6 +16,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { DismissableDirective } from '@directives/dismissable.directive';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { formatRelativeDate } from '@utils/date-format';
@@ -40,6 +41,7 @@ interface CommentReplyFormValue {
   selector: 'app-comment-popover',
   standalone: true,
   imports: [
+    DismissableDirective,
     TooltipAriaLabelDirective,
     FormField,
     MatButtonModule,
@@ -171,6 +173,11 @@ export class CommentPopoverComponent {
       this.transloco.translate('editor.comments.unknownAuthor')
     );
   });
+
+  /** Whose picture to show: a display name would give someone else's */
+  threadAuthorUsername = computed(
+    () => this.openThread()?.authorUsername || this.threadAuthor()
+  );
 
   threadDate = computed(() => {
     const t = this.openThread();

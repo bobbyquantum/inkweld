@@ -216,6 +216,7 @@ describe('AutoReviewService', () => {
       );
 
       expect(result.suggestions).toHaveLength(1);
+      expect(result.suggestions[0].severity).toBe('error');
       expect(result.clearedMarks).toBe(0);
 
       const marks = readLintMarks(fragment);
@@ -223,6 +224,47 @@ describe('AutoReviewService', () => {
       expect(marks[0].text).toBe('This');
       expect(marks[0].suggestion).toBe('These');
       expect(marks[0].message).toBe('Subject-verb agreement');
+    });
+
+    it.each([
+      ['Spelling', 'error'],
+      ['typo', 'error'],
+      ['grammatical error', 'error'],
+      ['typography', 'suggestion'],
+      ['tense', 'warning'],
+      ['word choice', 'suggestion'],
+    ] as const)('should mark a "%s" correction as %s', async (category, severity) => {
+      getDocumentSpy = spyOn(yjsService, 'getDocument').mockResolvedValue({
+        name: 'test:doc',
+        doc: makeDocWithParagraph('This are a test.'),
+        awareness: {} as never,
+        conns: new Map(),
+        wsUserIds: new Map(),
+      });
+      processDocSpy = spyOn(openAILintService, 'processDocument').mockResolvedValue({
+        corrections: [
+          {
+            paragraph_index: 0,
+            start_pos: 0,
+            end_pos: 4,
+            original_text: 'This',
+            corrected_text: 'These',
+            error_type: category,
+            recommendation: 'Change it',
+          },
+        ],
+        style_recommendations: [],
+        source: 'openai',
+      } as never);
+
+      const result = await autoReviewService.reviewDocument(
+        fakeDb,
+        'test:doc',
+        'general',
+        'medium'
+      );
+
+      expect(result.suggestions[0].severity).toBe(severity);
     });
 
     it('should clear existing lint marks before applying new ones', async () => {
@@ -624,6 +666,44 @@ describe('AutoReviewService', () => {
 
       const success = await autoReviewService.rejectSuggestion('test:doc', 'nonexistent');
       expect(success).toBe(false);
+    });
+  });
+
+  describe('a suggestion on text that is partly bold', () => {
+    let ytext: Y.XmlText;
+
+    beforeEach(() => {
+      const ydoc = makeDocWithParagraph('See teh sea.');
+      const fragment = ydoc.getXmlFragment('prosemirror');
+      ytext = (fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText;
+      ytext.format(4, 3, {
+        [LINT_MARK]: { id: 'sug-1', message: 'typo', suggestion: 'the', category: 'spelling' },
+      });
+      ytext.format(6, 1, { strong: {} });
+
+      getDocumentSpy = spyOn(yjsService, 'getDocument').mockResolvedValue({
+        name: 'test:doc',
+        doc: ydoc,
+        awareness: {} as never,
+        conns: new Map(),
+        wsUserIds: new Map(),
+      });
+    });
+
+    it('is replaced as a whole when accepted', async () => {
+      expect(await autoReviewService.acceptSuggestion('test:doc', 'sug-1', 'the')).toBe(true);
+      expect(ytext.toDelta()).toEqual([{ insert: 'See the sea.' }]);
+    });
+
+    it('loses its whole mark when rejected', async () => {
+      const info = await autoReviewService.getSuggestionInfo('test:doc', 'sug-1');
+      expect(info?.originalText).toBe('teh');
+      expect(await autoReviewService.rejectSuggestion('test:doc', 'sug-1')).toBe(true);
+      expect(ytext.toDelta()).toEqual([
+        { insert: 'See te' },
+        { insert: 'h', attributes: { strong: {} } },
+        { insert: ' sea.' },
+      ]);
     });
   });
 

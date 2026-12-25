@@ -14,7 +14,9 @@
           (click)="onRereview()"
           data-testid="auto-review-rereview-btn">
           @if (reviewing()) {
-            <mat-spinner diameter="18"></mat-spinner>
+            <mat-spinner
+              diameter="18"
+              [attr.aria-label]="'loading' | transloco"></mat-spinner>
           } @else {
             <mat-icon>autorenew</mat-icon>
           }
@@ -45,7 +47,9 @@
       <div
         class="auto-review-panel__loading"
         data-testid="auto-review-panel-loading">
-        <mat-spinner diameter="24"></mat-spinner>
+        <mat-spinner
+          diameter="24"
+          [attr.aria-label]="'loading' | transloco"></mat-spinner>
         <p>{{ 'editor.autoReview.reviewing' | transloco }}</p>
       </div>
     } @else if (!hasReviewed() && totalCount() === 0) {
@@ -77,8 +81,12 @@
               >block</mat-icon
             >
             <span class="auto-review-panel__rejections-text">
-              {{ rejectionCount() }} rejected suggestion{{
-                rejectionCount() > 1 ? 's' : ''
+              {{ rejectionCount() }}
+              {{
+                (rejectionCount() === 1
+                  ? 'editor.autoReview.rejectedSuggestion'
+                  : 'editor.autoReview.rejectedSuggestions'
+                ) | transloco
               }}
               {{ 'editor.autoReview.onRecord' | transloco }}
             </span>
@@ -90,7 +98,9 @@
                 (click)="onClearRejections()"
                 data-testid="auto-review-reset-rejections-btn">
                 @if (clearingRejections()) {
-                  <mat-spinner diameter="14"></mat-spinner>
+                  <mat-spinner
+                    diameter="14"
+                    [attr.aria-label]="'loading' | transloco"></mat-spinner>
                 } @else {
                   <mat-icon>delete_outline</mat-icon>
                 }
@@ -158,7 +168,8 @@
                   "
                   [class.auto-review-panel__severity-icon--suggestion]="
                     s.severity === 'suggestion'
-                  ">
+                  "
+                  [matTooltip]="getSeverityLabel(s.severity)">
                   @if (s.resolved === 'accepted') {
                     check_circle
                   } @else if (s.resolved === 'rejected') {
@@ -208,7 +219,11 @@
                           (click)="onAccept(s, $event)"
                           data-testid="auto-review-accept-btn">
                           @if (processingId() === s.id) {
-                            <mat-spinner diameter="16"></mat-spinner>
+                            <mat-spinner
+                              diameter="16"
+                              [attr.aria-label]="
+                                'loading' | transloco
+                              "></mat-spinner>
                           } @else {
                             <mat-icon>check</mat-icon>
                           }
@@ -230,11 +245,7 @@
                           [disabled]="processingId() === s.id"
                           (click)="onUndo(s, $event)"
                           data-testid="auto-review-undo-btn">
-                          @if (processingId() === s.id) {
-                            <mat-spinner diameter="16"></mat-spinner>
-                          } @else {
-                            <mat-icon>undo</mat-icon>
-                          }
+                          <mat-icon>undo</mat-icon>
                           {{ 'editor.autoReview.undo' | transloco }}
                         </button>
                       }

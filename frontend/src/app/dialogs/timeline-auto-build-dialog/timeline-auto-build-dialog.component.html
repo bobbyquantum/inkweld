@@ -74,7 +74,7 @@
   <button
     mat-flat-button
     color="primary"
-    [disabled]="selectedCount() === 0 || candidates.length === 0"
+    [disabled]="candidates.length === 0"
     (click)="onBuild()"
     data-testid="auto-build-confirm">
     <mat-icon>auto_awesome</mat-icon>

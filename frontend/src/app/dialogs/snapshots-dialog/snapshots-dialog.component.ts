@@ -215,19 +215,6 @@ export class SnapshotsDialogComponent implements OnInit {
   }
 
   /**
-   * Preview snapshot as HTML in new window/tab
-   * Future work: implement preview by rendering Yjs state to HTML
-   */
-  previewSnapshot(_snapshot: UnifiedSnapshot): void {
-    // For now, show a message that preview is not available
-    this.snackBar.open(
-      this.transloco.translate('dialogs.snapshots.previewComingSoon'),
-      this.transloco.translate('ok'),
-      { duration: 3000 }
-    );
-  }
-
-  /**
    * Delete a snapshot
    */
   async deleteSnapshot(snapshot: UnifiedSnapshot): Promise<void> {
@@ -237,10 +224,12 @@ export class SnapshotsDialogComponent implements OnInit {
       boolean
     >(ConfirmationDialogComponent, {
       data: {
-        title: 'Delete Snapshot',
-        message: `Are you sure you want to delete the snapshot "${snapshot.name}"? This cannot be undone.`,
-        confirmText: 'Delete',
-        cancelText: 'Cancel',
+        title: this.transloco.translate('dialogs.snapshots.deleteTitle'),
+        message: this.transloco.translate('dialogs.snapshots.deleteMessage', {
+          name: snapshot.name,
+        }),
+        confirmText: this.transloco.translate('delete'),
+        cancelText: this.transloco.translate('cancel'),
       },
     });
 

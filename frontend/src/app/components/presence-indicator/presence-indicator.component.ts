@@ -7,7 +7,7 @@ import {
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { type PresenceSession } from '@inkweld/presence';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { PresenceService } from '@services/presence/presence.service';
 
 import { UserAvatarComponent } from '../user-avatar/user-avatar.component';
@@ -32,6 +32,7 @@ import { UserAvatarComponent } from '../user-avatar/user-avatar.component';
 })
 export class PresenceIndicatorComponent {
   private readonly presence = inject(PresenceService);
+  private readonly transloco = inject(TranslocoService);
 
   /** Maximum number of avatars to display before showing overflow */
   private readonly maxDisplayed = 5;
@@ -68,6 +69,10 @@ export class PresenceIndicatorComponent {
   }
 
   protected tooltipFor(user: PresenceSession): string {
-    return `${user.user.username} (${user.status})`;
+    const status = user.status.charAt(0).toUpperCase() + user.status.slice(1);
+    return this.transloco.translate('presenceTooltip', {
+      username: user.user.username,
+      status: this.transloco.translate<string>(`presenceStatus${status}`),
+    });
   }
 }

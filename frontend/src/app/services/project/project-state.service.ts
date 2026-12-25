@@ -8,6 +8,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
 import { type Element, ElementType, type Project } from '@inkweld/index';
@@ -85,7 +86,11 @@ import {
   ElementTreeService,
   type ValidDropLevels,
 } from './element-tree.service';
-import { ProjectRenamedError } from './project.service';
+import {
+  type ProjectAccessUpdate,
+  ProjectRenamedError,
+  ProjectService,
+} from './project.service';
 import { RecentFilesService } from './recent-files.service';
 import { type AppTab, TabManagerService } from './tab-manager.service';
 import {
@@ -163,6 +168,7 @@ export class ProjectStateService implements OnDestroy {
   private readonly projectSyncService = inject(ProjectSyncService);
   private readonly backgroundSyncService = inject(BackgroundSyncService);
   private readonly router = inject(Router);
+  private readonly projectService = inject(ProjectService);
   private readonly renameMigration = inject(ProjectRenameMigrationService);
   private readonly snackBar = inject(MatSnackBar);
 
@@ -480,11 +486,37 @@ export class ProjectStateService implements OnDestroy {
 
   constructor() {
     void this.initializeDocumentCache();
+    this.projectService.accessUpdates$
+      .pipe(takeUntilDestroyed())
+      .subscribe(update => this.applyAccessUpdate(update));
   }
 
   ngOnDestroy(): void {
     this.cleanupProviderSubscriptions();
     this.syncProvider?.disconnect();
+  }
+
+  /**
+   * Put the server's access level on the open project, which may have come
+   * from the cache or been open since before a role change. Only `access` is
+   * taken: the other fields can hold newer local or Yjs changes.
+   */
+  private applyAccessUpdate({
+    username,
+    slug,
+    access,
+  }: ProjectAccessUpdate): void {
+    const current = this.project();
+    if (
+      this.publicContext.active() ||
+      current?.username !== username ||
+      current.slug !== slug
+    ) {
+      return;
+    }
+    // Owners keep their own project even when the server has lost it.
+    if (!access.isOwner && this.isCurrentUserProjectOwner()) return;
+    this.project.set({ ...current, access });
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -861,6 +893,12 @@ export class ProjectStateService implements OnDestroy {
         this.ngZone.run(() => {
           this.docSyncState.set(state);
         });
+      }),
+      // The user's role may have changed, or they were removed
+      this.syncProvider.recheckAccess$.subscribe(() => {
+        const project = this.project();
+        if (!project || this.publicContext.active()) return;
+        void this.projectService.refreshProject(project.username, project.slug);
       }),
       // Last connection error for tooltip display
       this.syncProvider.lastConnectionError$.subscribe(error => {
@@ -1252,10 +1290,15 @@ export class ProjectStateService implements OnDestroy {
       return { status: 'failed' };
     }
     const previous = this.elements();
-    const plan = planMoveToTrash(previous, elementId, {
-      trashedAt: new Date().toISOString(),
-      trashedBy: this.unifiedUserService.currentUser()?.username,
-    });
+    const plan = planMoveToTrash(
+      previous,
+      elementId,
+      {
+        trashedAt: new Date().toISOString(),
+        trashedBy: this.unifiedUserService.currentUser()?.username,
+      },
+      this.trash().find(e => e.id === elementId)
+    );
     if (!plan) return { status: 'nothing' };
 
     this.elements.set(plan.elements);

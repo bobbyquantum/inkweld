@@ -1,3 +1,4 @@
+import { BreakpointObserver, type BreakpointState } from '@angular/cdk/layout';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import {
@@ -7,11 +8,12 @@ import {
   provideZonelessChangeDetection,
   signal,
 } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { type User } from '@inkweld/model/user';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
+import { BehaviorSubject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -38,6 +40,8 @@ const CURRENT_USER: User = {
 
 describe('AdminComponent', () => {
   let component: AdminComponent;
+  let fixture: ComponentFixture<AdminComponent>;
+  let narrow: BehaviorSubject<BreakpointState>;
   let userServiceMock: {
     currentUser: ReturnType<typeof signal<User | null>>;
     getMode: ReturnType<typeof vi.fn>;
@@ -47,6 +51,10 @@ describe('AdminComponent', () => {
   };
 
   beforeEach(async () => {
+    narrow = new BehaviorSubject<BreakpointState>({
+      matches: false,
+      breakpoints: {},
+    });
     userServiceMock = {
       currentUser: signal<User | null>(CURRENT_USER),
       getMode: vi.fn().mockReturnValue('online'),
@@ -69,6 +77,10 @@ describe('AdminComponent', () => {
         ]),
         { provide: UnifiedUserService, useValue: userServiceMock },
         { provide: SystemConfigService, useValue: systemConfigMock },
+        {
+          provide: BreakpointObserver,
+          useValue: { observe: () => narrow.asObservable() },
+        },
       ],
     })
       .overrideComponent(AdminComponent, {
@@ -77,7 +89,7 @@ describe('AdminComponent', () => {
       })
       .compileComponents();
 
-    const fixture = TestBed.createComponent(AdminComponent);
+    fixture = TestBed.createComponent(AdminComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   });
@@ -86,5 +98,35 @@ describe('AdminComponent', () => {
     expect(component.isAiKillSwitchEnabled()).toBe(false);
     systemConfigMock.isAiKillSwitchEnabled.set(true);
     expect(component.isAiKillSwitchEnabled()).toBe(true);
+  });
+
+  describe('navigation', () => {
+    const byTestId = (id: string): HTMLElement | null =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        `[data-testid="${id}"]`
+      );
+    const isOpen = (): boolean =>
+      byTestId('admin-nav-users')!
+        .closest('mat-sidenav')!
+        .classList.contains('mat-drawer-opened');
+
+    it('stays open beside the page on a wide screen', () => {
+      expect(byTestId('admin-nav-toggle')).toBeNull();
+      expect(isOpen()).toBe(true);
+    });
+
+    it('opens from a menu button on a narrow screen and closes on a choice', async () => {
+      narrow.next({ matches: true, breakpoints: {} });
+      await fixture.whenStable();
+      expect(isOpen()).toBe(false);
+
+      byTestId('admin-nav-toggle')!.click();
+      await fixture.whenStable();
+      expect(isOpen()).toBe(true);
+
+      byTestId('admin-nav-settings')!.click();
+      await fixture.whenStable();
+      expect(isOpen()).toBe(false);
+    });
   });
 });

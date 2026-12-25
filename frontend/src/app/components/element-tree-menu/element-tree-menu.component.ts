@@ -94,6 +94,7 @@ interface MenuRow {
             #childMenu="appElementTreeMenu"
             [parentId]="row.element.id"
             [currentBranchId]="nextBranchIdFor(row.element.id)"
+            [currentElementId]="currentElementId()"
             [visited]="visitedWithCurrentParent()" />
         } @else {
           <button
@@ -140,6 +141,12 @@ export class ElementTreeMenuComponent {
    * notion of a current branch at all.
    */
   readonly currentBranchId = input<string | null>(null);
+
+  /**
+   * Id of the currently-open element, however deep it lies. Lets the highlight
+   * go on into the submenus below `currentBranchId`.
+   */
+  readonly currentElementId = input<string | null>(null);
 
   /**
    * Set of ancestor parent ids already visited up the recursion chain.
@@ -202,16 +209,15 @@ export class ElementTreeMenuComponent {
    * follows the user down the tree.
    */
   nextBranchIdFor(elementId: string): string | null {
-    const branch = this.currentBranchId();
-    if (!branch) return null;
-    if (elementId === branch) return null;
+    const target = this.currentElementId() ?? this.currentBranchId();
+    if (!target || elementId === target) return null;
 
     const elements = this.projectState.elements();
     const map = new Map<string, Element>(elements.map(el => [el.id, el]));
 
-    // Walk from branch up to elementId; the child of elementId on that path
+    // Walk from the target up to elementId; the child of elementId on that path
     // is what we want.
-    let cursor: Element | undefined = map.get(branch);
+    let cursor: Element | undefined = map.get(target);
     const guard = new Set<string>();
     while (cursor && !guard.has(cursor.id)) {
       guard.add(cursor.id);

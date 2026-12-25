@@ -34,131 +34,54 @@
     <div class="section-label">
       {{ 'timeline.eventDialog.startSection' | transloco }}
     </div>
-
-    @if (isGregorian()) {
-      <mat-form-field appearance="outline">
-        <mat-label>{{
-          'timeline.eventDialog.dateLabel' | transloco
-        }}</mat-label>
-        <input
-          matInput
-          id="timeline-event-start-date"
-          [attr.aria-label]="'timeline.eventDialog.startDateAria' | transloco"
-          type="date"
-          [value]="startDateValue()"
-          [readOnly]="!!data.readOnly"
-          (change)="onStartDateChange($any($event.target).value)"
-          data-testid="timeline-event-start-date" />
-      </mat-form-field>
-    }
-
-    <div class="units-row">
-      @for (item of form.startUnits; track $index; let i = $index) {
-        @if (inputModeFor(i) === 'dropdown') {
-          <mat-form-field appearance="outline" class="unit-field">
-            <mat-label>{{ data.system.unitLabels[i] }}</mat-label>
-            <mat-select
-              [formField]="item"
-              [attr.data-testid]="'timeline-event-start-unit-' + i">
-              @for (opt of optionsFor(i, model().startUnits); track opt.value) {
-                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-        } @else {
-          <mat-form-field appearance="outline" class="unit-field">
-            <mat-label>{{ data.system.unitLabels[i] }}</mat-label>
-            <input
-              matInput
-              [attr.id]="'timeline-event-start-unit-' + i"
-              type="number"
-              [formField]="item"
-              [attr.data-testid]="'timeline-event-start-unit-' + i" />
-          </mat-form-field>
-        }
-      }
-    </div>
-    @if (startRangeProblem(); as problem) {
-      <div class="field-error" data-testid="timeline-event-start-unit-range">
-        {{ 'timeline.unitRange' | transloco: problem }}
-      </div>
-    }
-    <mat-checkbox [formField]="form.ranged" data-testid="timeline-event-ranged">
+    <app-time-point-input
+      testIdPrefix="timeline-event-start"
+      [system]="data.system"
+      [units]="model().startUnits"
+      [readOnly]="!!data.readOnly"
+      [label]="'timeline.eventDialog.startSection' | transloco"
+      (unitsChange)="setUnits('startUnits', $event)" />
+    <mat-checkbox
+      [checked]="model().ranged"
+      [disabled]="!!data.readOnly"
+      (change)="setRanged($event.checked)"
+      data-testid="timeline-event-ranged">
       {{ 'timeline.eventDialog.rangedEvent' | transloco }}
     </mat-checkbox>
-
     @if (model().ranged) {
       <div class="section-label">
         {{ 'timeline.eventDialog.endSection' | transloco }}
       </div>
-      @if (isGregorian()) {
-        <mat-form-field appearance="outline">
-          <mat-label>{{
-            'timeline.eventDialog.dateLabel' | transloco
-          }}</mat-label>
-          <input
-            matInput
-            id="timeline-event-end-date"
-            [attr.aria-label]="'timeline.eventDialog.endDateAria' | transloco"
-            type="date"
-            [value]="endDateValue()"
-            [readOnly]="!!data.readOnly"
-            (change)="onEndDateChange($any($event.target).value)"
-            data-testid="timeline-event-end-date" />
-        </mat-form-field>
-      }
-      <div class="units-row">
-        @for (item of form.endUnits; track $index; let i = $index) {
-          @if (inputModeFor(i) === 'dropdown') {
-            <mat-form-field appearance="outline" class="unit-field">
-              <mat-label>{{ data.system.unitLabels[i] }}</mat-label>
-              <mat-select
-                [formField]="item"
-                [attr.data-testid]="'timeline-event-end-unit-' + i">
-                @for (opt of optionsFor(i, model().endUnits); track opt.value) {
-                  <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
-          } @else {
-            <mat-form-field appearance="outline" class="unit-field">
-              <mat-label>{{ data.system.unitLabels[i] }}</mat-label>
-              <input
-                matInput
-                [attr.id]="'timeline-event-end-unit-' + i"
-                type="number"
-                [formField]="item"
-                [attr.data-testid]="'timeline-event-end-unit-' + i" />
-            </mat-form-field>
-          }
-        }
-      </div>
-      @if (endRangeProblem(); as problem) {
-        <div class="field-error" data-testid="timeline-event-end-unit-range">
-          {{ 'timeline.unitRange' | transloco: problem }}
-        </div>
-      }
-      @if (
-        form()
-          .errors()
-          .some(e => e.kind === 'endBeforeStart')
-      ) {
-        <div class="field-error" data-testid="timeline-event-range-error">
-          {{ 'timeline.eventDialog.endAfterStart' | transloco }}
-        </div>
-      }
+      <app-time-point-input
+        testIdPrefix="timeline-event-end"
+        [system]="data.system"
+        [units]="model().endUnits"
+        [readOnly]="!!data.readOnly"
+        [label]="'timeline.eventDialog.endSection' | transloco"
+        (unitsChange)="setUnits('endUnits', $event)" />
     }
-    @if (
-      !startRangeProblem() &&
-      !(model().ranged && endRangeProblem()) &&
-      form()
-        .errors()
-        .some(e => e.kind === 'invalidPoint')
-    ) {
-      <div class="field-error" data-testid="timeline-event-invalid-error">
-        {{ 'timeline.eventDialog.invalidForSystem' | transloco }}
+    @if (dateError(); as error) {
+      <div
+        class="field-error"
+        role="alert"
+        [attr.data-testid]="
+          error === 'endBeforeStart'
+            ? 'timeline-event-range-error'
+            : 'timeline-event-invalid-error'
+        ">
+        {{ 'timeline.dateError.' + error | transloco }}
       </div>
     }
+
+    <div class="section-label">
+      {{ 'timeline.eventDialog.colorLabel' | transloco }}
+    </div>
+    <app-timeline-color-picker
+      class="color"
+      [value]="model().color"
+      [inherited]="trackColor()"
+      [disabled]="!!data.readOnly"
+      (valueChange)="setColor($event)" />
 
     <mat-form-field appearance="outline">
       <mat-label>{{
@@ -172,6 +95,39 @@
         [formField]="form.description"
         data-testid="timeline-event-description"></textarea>
     </mat-form-field>
+
+    <div class="section-label">
+      {{ 'timeline.eventDialog.elementLabel' | transloco }}
+    </div>
+    <div class="linked" data-testid="timeline-event-element">
+      @if (linkedElement(); as element) {
+        <span class="linked-name">{{ element.name }}</span>
+      }
+      @if (!linkLocked) {
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="onChooseElement()"
+          data-testid="timeline-event-choose-element">
+          <mat-icon>link</mat-icon>
+          {{
+            (linkedElement()
+              ? 'timeline.eventDialog.changeElement'
+              : 'timeline.eventDialog.chooseElement'
+            ) | transloco
+          }}
+        </button>
+        @if (model().linkedElementId) {
+          <button
+            mat-button
+            type="button"
+            (click)="onUnlinkElement()"
+            data-testid="timeline-event-unlink-element">
+            {{ 'remove' | transloco }}
+          </button>
+        }
+      }
+    </div>
   </form>
 </mat-dialog-content>
 <mat-dialog-actions align="end">
@@ -188,8 +144,7 @@
   <button mat-button (click)="onCancel()">{{ 'cancel' | transloco }}</button>
   @if (!data.readOnly) {
     <button
-      mat-button
-      color="primary"
+      mat-flat-button
       data-testid="timeline-event-save"
       [disabled]="form().invalid()"
       (click)="onSave()">

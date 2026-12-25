@@ -22,6 +22,15 @@ import {
 } from '@services/lint/auto-review.service';
 import type { EditorView } from 'prosemirror-view';
 
+import {
+  type CapturedSuggestion,
+  captureSuggestion,
+  restoreSuggestion,
+} from './auto-review-undo';
+
+/** What the user asked for that the server didn't do. */
+type FailedAction = 'review' | 'accept' | 'reject' | 'dismiss';
+
 /** A suggestion with its computed display position in the gutter. */
 interface PositionedSuggestion extends AutoReviewSuggestion {
   displayTop: number;
@@ -107,6 +116,8 @@ export class AutoReviewPanelComponent {
         suggestion: AutoReviewSuggestion;
         position: number;
         action: 'accepted' | 'rejected';
+        /** What to put back on undo. */
+        captured: CapturedSuggestion | null;
       }
     >
   >(new Map());
@@ -209,11 +220,14 @@ export class AutoReviewPanelComponent {
 
   private static readonly SEVERITY_META: Record<
     string,
-    { icon: string; label: string }
+    { icon: string; labelKey: string }
   > = {
-    error: { icon: 'error', label: 'Error' },
-    warning: { icon: 'warning', label: 'Warning' },
-    suggestion: { icon: 'info', label: 'Suggestion' },
+    error: { icon: 'error', labelKey: 'editor.autoReview.severityError' },
+    warning: { icon: 'warning', labelKey: 'editor.autoReview.severityWarning' },
+    suggestion: {
+      icon: 'info',
+      labelKey: 'editor.autoReview.severitySuggestion',
+    },
   };
 
   getSeverityIcon(severity: string): string {
@@ -221,9 +235,10 @@ export class AutoReviewPanelComponent {
   }
 
   getSeverityLabel(severity: string): string {
-    return (
-      AutoReviewPanelComponent.SEVERITY_META[severity]?.label ?? 'Suggestion'
-    );
+    const meta =
+      AutoReviewPanelComponent.SEVERITY_META[severity] ??
+      AutoReviewPanelComponent.SEVERITY_META['suggestion'];
+    return this.transloco.translate(meta.labelKey);
   }
 
   onSuggestionClick(suggestion: AutoReviewSuggestion): void {
@@ -234,9 +249,13 @@ export class AutoReviewPanelComponent {
   }
 
   /** Surface an API failure to the user via a snackbar. */
-  private showApiError(action: string): void {
+  private showApiError(action: FailedAction): void {
+    this.showMessage(`editor.autoReview.failed.${action}`);
+  }
+
+  private showMessage(key: string): void {
     this.snackBar.open(
-      this.transloco.translate('editor.autoReview.failedAction', { action }),
+      this.transloco.translate(key),
       this.transloco.translate('snackbar.dismiss'),
       { duration: 5000 }
     );
@@ -252,7 +271,7 @@ export class AutoReviewPanelComponent {
       this.hasReviewed.set(true);
       this.resolvedStore.set(new Map());
     } catch {
-      this.showApiError('run review');
+      this.showApiError('review');
     }
   }
 
@@ -301,6 +320,7 @@ export class AutoReviewPanelComponent {
       // Capture the position BEFORE accepting (the mark disappears after).
       const positions = this.suggestionPositions();
       const lastPos = positions[suggestion.id] ?? 0;
+      const captured = this.capture(suggestion.id, suggestion.suggestion);
 
       await this.autoReviewApi.acceptSuggestion(
         username,
@@ -317,11 +337,12 @@ export class AutoReviewPanelComponent {
         suggestion,
         position: lastPos,
         action: 'accepted',
+        captured,
       });
       this.resolvedStore.set(store);
       this.suggestionAccepted.emit(suggestion.id);
     } catch {
-      this.showApiError('accept suggestion');
+      this.showApiError('accept');
     } finally {
       this.processingId.set(null);
     }
@@ -343,6 +364,7 @@ export class AutoReviewPanelComponent {
       // Capture the position BEFORE rejecting.
       const positions = this.suggestionPositions();
       const lastPos = positions[suggestion.id] ?? 0;
+      const captured = this.capture(suggestion.id);
 
       await this.autoReviewApi.rejectSuggestion(
         username,
@@ -357,30 +379,41 @@ export class AutoReviewPanelComponent {
         suggestion,
         position: lastPos,
         action: 'rejected',
+        captured,
       });
       this.resolvedStore.set(store);
       this.suggestionRejected.emit(suggestion.id);
     } catch {
-      this.showApiError('reject suggestion');
+      this.showApiError('reject');
     } finally {
       this.processingId.set(null);
     }
   }
 
+  /** Put the suggestion back in the document, with the text it covered. */
   onUndo(suggestion: AutoReviewSuggestion, event: Event): void {
     event.stopPropagation();
     if (this.processingId() === suggestion.id) return;
-    this.processingId.set(suggestion.id);
-    try {
-      // Restore the dismissed suggestion locally without re-running the
-      // full review (which would clear all marks and regenerate every
-      // suggestion with new ids, reshuffling unrelated entries).
-      const store = new Map(this.resolvedStore());
-      store.delete(suggestion.id);
-      this.resolvedStore.set(store);
-    } finally {
-      this.processingId.set(null);
+    const entry = this.resolvedStore().get(suggestion.id);
+    const view = this.editorView();
+    if (!entry || !view) return;
+
+    const { captured } = entry;
+    const tr = captured && restoreSuggestion(view.state, captured);
+    if (!tr) {
+      this.showMessage('editor.autoReview.undoFailed');
+      return;
     }
+    view.dispatch(tr);
+
+    const store = new Map(this.resolvedStore());
+    store.delete(suggestion.id);
+    this.resolvedStore.set(store);
+  }
+
+  private capture(id: string, replacement?: string): CapturedSuggestion | null {
+    const view = this.editorView();
+    return view ? captureSuggestion(view.state, id, replacement) : null;
   }
 
   async onClearAll(): Promise<void> {
@@ -395,7 +428,7 @@ export class AutoReviewPanelComponent {
       this.resolvedStore.set(new Map());
       this.reviewCleared.emit();
     } catch {
-      this.showApiError('dismiss review');
+      this.showApiError('dismiss');
     }
   }
 
@@ -413,7 +446,7 @@ export class AutoReviewPanelComponent {
       await this.autoReviewApi.reviewDocument(username, slug, docId);
       this.hasReviewed.set(true);
     } catch {
-      this.showApiError('re-review');
+      this.showApiError('review');
     }
   }
 

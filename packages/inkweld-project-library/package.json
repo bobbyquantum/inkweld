@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "//deps": "yjs is only for the tests of rows.ts, which merge real documents. The source never imports it.",
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
@@ -15,6 +16,7 @@
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^5.0.0",
-    "vitest": "^5.0.0"
+    "vitest": "^5.0.0",
+    "yjs": "13.6.33"
   }
 }

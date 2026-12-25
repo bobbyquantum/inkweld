@@ -26,7 +26,7 @@ Each snapshot stores:
 2. Click the **Snapshots** chip (with the history icon) in the status bar at the bottom of the editor
 3. In the **Document Snapshots** dialog, click **New Snapshot**
 4. Give your snapshot a name (e.g., "Before rewrite") and an optional description. If you leave the name blank, the current date and time are used
-5. Click **New Snapshot** again to save it
+5. Click **Create** to save it
 
 Your snapshot appears in the list immediately.
 
@@ -60,7 +60,7 @@ Restoring a snapshot replaces the current content of your document. Consider cre
 Deleted snapshots cannot be recovered.
 
 :::note
-The three-dot menu also has a **Preview HTML** item. It is not available yet: choosing it only shows a "Preview feature coming soon" message. To see an older version, restore it (after taking a snapshot of your current text, as above).
+There is no preview of a snapshot. To see an older version, restore it (after taking a snapshot of your current text, as above).
 :::
 
 ## Auto-Snapshots
@@ -77,7 +77,7 @@ Auto-snapshots are triggered in two situations:
 Additional details:
 
 - Auto-snapshots are named **"Auto-save — name — date"** so you can tell them apart from manual snapshots
-- Your browser keeps the latest **10 auto-snapshots** per document and removes older ones. With a server, the older ones that were already uploaded stay on the server and in the list until you delete them
+- The latest **10 auto-snapshots** per document made in each browser are kept. Older ones are removed from that browser and, with a server, from the server too
 - To prevent excessive snapshots, each document is auto-snapshotted at most **once every 5 minutes**
 
 ### Enabling or Disabling Auto-Snapshots
@@ -94,7 +94,7 @@ Auto-snapshots are **enabled by default**. To toggle them:
 | ---------- | ------------------------- | ------------------------------------------ |
 | Created by | You, on demand            | Automatically on tab close or project exit |
 | Naming     | Custom name & description | Auto-generated name with timestamp         |
-| Pruning    | Never auto-deleted        | Your browser keeps the latest 10           |
+| Pruning    | Never auto-deleted        | Only the latest 10 are kept                |
 | Best for   | Intentional milestones    | Safety net against accidental loss         |
 
 Both types are stored the same way and can be restored identically.

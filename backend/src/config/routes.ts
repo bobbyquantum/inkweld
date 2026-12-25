@@ -117,6 +117,26 @@ export function registerRateLimits(app: {
   }
 }
 
+/** Where the main parts of the API live, as listed at `GET /api` in every runtime. */
+export const API_ENDPOINTS = {
+  openapi: '/api/openapi.json',
+  health: '/api/v1/health',
+  config: '/api/v1/config',
+  auth: '/api/v1/auth',
+  users: '/api/v1/users',
+  projects: '/api/v1/projects',
+  documents: '/api/v1/projects/:username/:slug/docs',
+  elements: '/api/v1/projects/:username/:slug/elements',
+  cover: '/api/v1/projects/:username/:slug/cover',
+  published: '/api/v1/projects/:username/:slug/published',
+  snapshots: '/api/v1/snapshots/:username/:slug',
+  media: '/api/v1/media/:username/:slug',
+  comments: '/api/v1/comments',
+  collaboration: '/api/v1/collaboration',
+  aiImage: '/api/v1/ai/image',
+  mcp: '/api/v1/ai/mcp',
+} as const;
+
 /** Largest request body the sign-in and OAuth endpoints read. */
 const MAX_ANONYMOUS_BODY_BYTES = 256 * 1024;
 

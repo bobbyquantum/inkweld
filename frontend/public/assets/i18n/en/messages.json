@@ -3,6 +3,7 @@
   "title": "Messages",
   "markAllRead": "Mark all as read",
   "loading": "Loading messages...",
+  "loadFailed": "Your messages could not be loaded",
   "noMessages": "No messages",
   "noMessagesHint": "You're all caught up! Check back later for updates.",
   "backToHomeButton": "Back to Home"

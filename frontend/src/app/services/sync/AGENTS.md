@@ -29,6 +29,17 @@ but never resends the token; the server closes that socket as `auth-timeout`
 Worker request, a Durable Object request and an alarm every ~10 s per open
 document until the tab is closed.
 
+## Role changes
+
+A project opens from the cached copy, so `project().access` can be out of
+date. `ProjectService.refreshProject` asks the server and reports the answer on
+`accessUpdates$`, which `ProjectStateService` puts on the open project; a 403
+or 404 from Inkweld itself makes a collaborator's copy read-only (never the
+owner's); a proxy's 404 for a stopped server is an outage. It runs after
+every open from the cache and on the elements provider's `recheckAccess$`: when
+a dropped socket has synced again (the server drops a user's sockets when their
+role changes) and when the server refuses the user.
+
 ## Version gate
 
 An older build that receives Yjs data a newer protocol wrote can delete that
@@ -65,6 +76,35 @@ key and show the default page. A new block type can be added the same way,
 because `parseHomePage()` drops blocks it doesn't know. An older build that
 then edits and saves the page loses those blocks, though, as a save replaces
 the whole page.
+
+## Lists in the elements document
+
+Every top-level array of the elements doc (`elements`, `relationships`,
+`schemas`, `publishPlans`, tags, ...) is read and written through `rows.ts` in
+`@inkweld/project-library`: `readElementRows` / `writeElementRows` for
+`elements`, `readRows` / `writeRows` for the rest. **Never empty an array and
+insert the whole list again**: two devices that do so at the same moment, or
+offline, merge into two copies of everything.
+
+- Writers touch only the rows that changed. A row moved or edited is still
+  deleted and inserted, so two edits of the *same* row leave two copies.
+- Readers settle on one copy of each row, by the same rules on every client
+  and on the server (top of `rows.ts`): the first one, and for `elements` the
+  content of the copy with the highest `version` at the place of the copy with
+  the most `moves`. The next write of the list makes one row of them, which is
+  also how projects duplicated by older builds heal. **Changing these rules
+  needs care**: until everyone has updated, two builds then show two different
+  trees, and each deletes copies the other one counts on.
+- Code that changes a stored element without `writeElementRows` must raise its
+  `version`, or the change loses to any other copy (`mirrorCanvasToElement`).
+- The folder of an element is the one `parentId` names; the array's sequence
+  is the order within a folder. The stored `order` can repeat, and after a
+  merge even decrease: rows whose `order` alone changed are not rewritten.
+  `readElementRows` fills in the index.
+- No sync protocol bump: older builds read what this writes. One that is still
+  open replaces the whole list with each edit, so an edit made at the same
+  moment elsewhere can lose to its copy, but updated clients never show
+  duplicates.
 
 ## Bulk sync fast path (document revision manifest)
 

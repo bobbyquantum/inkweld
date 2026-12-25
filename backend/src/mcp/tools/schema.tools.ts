@@ -16,6 +16,7 @@
  * back as a Yjs update on Workers).
  */
 
+import { uniqueRows } from '@inkweld/project-library';
 import { nanoid } from 'nanoid';
 import type * as Y from 'yjs';
 import type { McpContext, McpToolResult } from '../mcp.types';
@@ -79,7 +80,9 @@ const fieldSchemaProperty = {
     'Relationship fields: targetSchemaId (schema the linked element must use; omit for any), ' +
     "multiple (allow several links), inverseLabel (label on the linked element's backlinks). " +
     'Text and textarea fields: generatorId (a generator id or name, see list_generators) adds a ' +
-    'dice button that fills the field with a roll.',
+    'dice button that fills the field with a roll. ' +
+    'Date fields: timeSystemId (an installed time system id, see list_time_systems) fixes the ' +
+    'calendar of the date picker; omit to choose it automatically.',
   properties: {
     key: { type: 'string' },
     label: { type: 'string' },
@@ -183,13 +186,10 @@ function deleteWhere<T>(array: Y.Array<T>, predicate: (item: T) => boolean): num
 }
 
 function readRelationshipTypes(doc: Y.Doc): RelationshipTypeDef[] {
-  return doc
-    .getArray<unknown>('customRelationshipTypes')
-    .toArray()
-    .filter(
-      (t): t is RelationshipTypeDef =>
-        !!t && typeof t === 'object' && typeof (t as RelationshipTypeDef).id === 'string'
-    );
+  return uniqueRows(doc.getArray<unknown>('customRelationshipTypes').toArray()).filter(
+    (t): t is RelationshipTypeDef =>
+      !!t && typeof t === 'object' && typeof (t as RelationshipTypeDef).id === 'string'
+  );
 }
 
 /**
@@ -665,8 +665,9 @@ registerTool({
       if (!schemaId) throw new SchemaToolError('schemaId is required');
 
       const result = await editProjectDoc(ctx, username, slug, (doc) => {
-        const { index, schema } = findSchema(doc, schemaId);
-        doc.getArray<unknown>('schemas').delete(index, 1);
+        const { schema } = findSchema(doc, schemaId);
+        // Every copy: a merge can leave two, and the other would come back.
+        deleteWhere(doc.getArray<unknown>('schemas'), (s) => isSchema(s) && s.id === schemaId);
         // Every type this schema's fields manage, even ones whose field is gone.
         const ownedTypeIds = readRelationshipTypes(doc)
           .filter((t) => t.fieldSource?.schemaId === schemaId)

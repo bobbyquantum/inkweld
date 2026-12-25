@@ -51,12 +51,12 @@ Click a suggestion in the panel to open it. You will see an explanation and, usu
 | ---------- | ----------------------------------------------------------------------------------- |
 | **Accept** | Replaces the text with the suggestion                                               |
 | **Reject** | Leaves your text as it is and tells Auto-Review not to suggest the same thing again |
-| **Undo**   | Appears once a suggestion is resolved. It only removes the entry from the panel     |
+| **Undo**   | Appears once a suggestion is resolved. Puts the original text and suggestion back   |
 
 Suggestions you resolve in the panel stay there, labelled **Accepted** or **Rejected**, so you can see what you have done.
 
 :::note
-**Undo** in the panel does not change your document or bring a rejected suggestion back. To take back an Accept, edit the text yourself or restore a [snapshot](./snapshots); the editor's own undo does not cover changes made by Accept. To let rejected suggestions appear again, use [Reset](#rejected-suggestions-are-remembered).
+Use **Undo** in the panel to take back an Accept; the editor's own undo does not cover it. If that text has changed since, or its place can't be told apart from other text that reads the same, the panel says it can't be undone: edit the text yourself or restore a [snapshot](./snapshots). To let rejected suggestions appear again in later reviews, use [Reset](#rejected-suggestions-are-remembered).
 :::
 
 ## Panel Buttons

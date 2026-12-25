@@ -133,15 +133,15 @@ Image generation is also gated by the [AI Kill Switch](./ai-kill-switch), which 
 
 ## Image audits
 
-**Admin → Image Audits** (hidden while the AI kill switch is on) lists every image generation in the app that completed or was moderated, newest first. Images an MCP client generates with `apply_image` are not recorded. Each record keeps:
+**Admin → Image Audits** (hidden while the AI kill switch is on) lists every image generation that completed or was moderated, newest first, including images an MCP client generates with `apply_image`. Each record keeps:
 
 - the date and the user who made the request,
 - the profile used and the prompt text,
 - the credits charged (the profile's credit cost, times the number of images returned, and at least one),
 - the status: **success**, or **moderated** when the provider returned a text refusal instead of an image,
-- links to the generated image where one was stored, plus the reference images and any moderation message in the underlying record.
+- links to the generated image where the provider returned one (an image it sends as data, and any image an MCP client saves to a project, has no link), plus the reference images and any moderation message in the underlying record.
 
-The page header shows totals for **Total Requests**, **Total Credits Used**, **Successful** and **Moderated**. Search the prompt text with **Search prompts**, filter by **Status**, and page through the results (10 to 100 per page); the **view generated image** button opens the output. Requests that fail before the provider responds (for example a network error) are not recorded. Reference-image URLs and a moderation message are also stored with each record, and are available through the audits API (`/api/v1/admin/image-audits`).
+The page header shows totals for **Total Requests**, **Total Credits Used**, **Successful** and **Moderated**. Search the prompt text with **Search prompts**, filter by **Status**, and page through the results (10 to 100 per page); the **view generated image** button opens the output. Requests that fail before the provider responds (for example a network error) are not recorded, and neither is a generation whose record the database refuses: the image is still returned, and the server log says so. Reference-image URLs and a moderation message are also stored with each record, and are available through the audits API (`/api/v1/admin/image-audits`).
 
 ## Browser and Cloud Sync profiles
 

@@ -25,6 +25,7 @@ const search = ({ query, matches, current, replaceWith }: SearchState) =>
       find.query.set(query ?? '');
       find.matchCount.set(matches ?? 0);
       find.currentMatchNumber.set(current ?? 0);
+      find.canReplace.set(true);
       find.isReplaceMode.set(replaceWith !== undefined);
       find.replacementText.set(replaceWith ?? '');
     },

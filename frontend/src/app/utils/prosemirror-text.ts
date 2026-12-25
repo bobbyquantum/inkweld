@@ -21,18 +21,16 @@ export interface TextSpan {
   offset: number;
 }
 
-/** Node types that act as block-level containers (add spacing between them) */
-const BLOCK_NODES = new Set([
-  'paragraph',
-  'heading',
-  'blockquote',
-  'list_item',
-  'bullet_list',
-  'ordered_list',
-  'code_block',
-  'horizontal_rule',
-  'doc',
-]);
+/** The text a text node or an inline leaf (reference, line break) reads as. */
+function inlineText(node: ProseMirrorNode): string {
+  if (node.type === 'text') return node.text ?? '';
+  if (node.type === 'hard_break') return ' ';
+  if (node.type === 'elementRef') {
+    const displayText = node.attrs?.['displayText'];
+    return typeof displayText === 'string' ? displayText : '';
+  }
+  return '';
+}
 
 /**
  * Recursively extract text spans from ProseMirror JSON nodes,
@@ -46,20 +44,18 @@ export function extractTextSpans(nodes: unknown[]): TextSpan[] {
   let offset = 0;
 
   function walk(node: ProseMirrorNode): void {
-    if (
-      node.type === 'text' &&
-      typeof node.text === 'string' &&
-      node.text.length > 0
-    ) {
-      spans.push({ text: node.text, offset });
-      offset += node.text.length;
+    const text = inlineText(node);
+    if (text) {
+      spans.push({ text, offset });
+      offset += text.length;
     } else if (Array.isArray(node.content)) {
       const prevOffset = offset;
       for (const child of node.content) {
         walk(child);
       }
-      // Add semantic spacing after block nodes
-      if (BLOCK_NODES.has(node.type) && offset > prevOffset) {
+      // Only block nodes have content (every inline node is a leaf), so any
+      // container, speeches and table cells included, ends with a space
+      if (offset > prevOffset) {
         offset += 1;
       }
     }
@@ -84,15 +80,16 @@ export function flattenToPlainText(nodes: unknown[]): string {
   const parts: string[] = [];
 
   function walk(node: ProseMirrorNode): void {
-    if (node.type === 'text' && typeof node.text === 'string') {
-      parts.push(node.text);
+    const text = inlineText(node);
+    if (text) {
+      parts.push(text);
     } else if (Array.isArray(node.content)) {
       const lengthBefore = parts.length;
       for (const child of node.content) {
         walk(child);
       }
-      // Add a space after block nodes so adjacent words don't merge
-      if (BLOCK_NODES.has(node.type) && parts.length > lengthBefore) {
+      // Only block nodes have content, so adjacent words don't merge
+      if (parts.length > lengthBefore) {
         parts.push(' ');
       }
     }

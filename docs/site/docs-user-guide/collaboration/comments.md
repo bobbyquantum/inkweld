@@ -66,4 +66,4 @@ Deleting your account also deletes every comment you wrote, including comments o
 
 ## Comments and Editing
 
-The highlight is tied to the text, not to a position: it moves as you write above it and stretches or shrinks as you edit inside it. If you delete the whole passage, the comment disappears with it. Undo (`Ctrl/Cmd + Z`) brings the passage and its comment back.
+The highlight is tied to the text, not to a position: it moves as you write above it and stretches or shrinks as you edit inside it. If you delete the whole passage, the highlight goes with it. With a server, the conversation stays in the comment panel, marked **The commented text was removed**. In Browser and Cloud Sync modes the conversation is part of the text, so it's gone once you close the panel. Undo (`Ctrl/Cmd + Z`) brings the passage and its highlight back.

@@ -227,17 +227,20 @@
     "words": " words",
     "actions": "Actions",
     "restore": "Restore",
-    "previewHtml": "Preview HTML",
     "loadFailed": "Failed to load snapshots. Please try again.",
     "created": "Snapshot \"{{name}}\" created successfully",
     "createFailed": "Failed to create snapshot",
     "restored": "Document restored to \"{{name}}\"",
     "restoreFailed": "Failed to restore snapshot",
-    "previewComingSoon": "Preview feature coming soon",
     "deleteTitle": "Delete Snapshot",
     "deleteMessage": "Are you sure you want to delete the snapshot \"{{name}}\"? This cannot be undone.",
     "deleted": "Snapshot deleted successfully",
     "deleteFailed": "Failed to delete snapshot"
+  },
+  "templateSnapshots": {
+    "title": "Template Snapshots",
+    "restoreMessage": "Restore \"{{name}}\"? The template's current fields and settings will be replaced. This cannot be undone.",
+    "restored": "Template restored to \"{{name}}\""
   },
   "restoreSnapshot": {
     "title": "Restore Snapshot?",

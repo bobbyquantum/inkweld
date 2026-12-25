@@ -42,12 +42,10 @@ export class TimelineAutoBuildDialogComponent {
       MatDialogRef<TimelineAutoBuildDialogComponent, AutoBuildDialogResult>
     >(MatDialogRef);
 
+  // Everything starts ticked, also what is on the timeline already: leaving
+  // one of those out removes it.
   private readonly selectedKeys = signal<Set<string>>(
-    new Set(
-      this.data.candidates
-        .filter(c => !c.alreadyOnTimeline)
-        .map(c => candidateKey(c))
-    )
+    new Set(this.data.candidates.map(c => candidateKey(c)))
   );
 
   readonly candidates = this.data.candidates;

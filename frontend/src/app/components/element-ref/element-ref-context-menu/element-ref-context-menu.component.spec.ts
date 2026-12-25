@@ -363,7 +363,10 @@ describe('ElementRefContextMenuComponent', () => {
       component.saveEdit();
 
       // Should emit close but not edit-text
-      expect(actionSpy).toHaveBeenCalledWith({ type: 'close' });
+      expect(actionSpy).toHaveBeenCalledWith({
+        type: 'close',
+        backToText: true,
+      });
       expect(actionSpy).not.toHaveBeenCalledWith(
         expect.objectContaining({ type: 'edit-text' })
       );
@@ -422,7 +425,10 @@ describe('ElementRefContextMenuComponent', () => {
       component.close();
 
       expect(component.isOpen()).toBe(false);
-      expect(actionSpy).toHaveBeenCalledWith({ type: 'close' });
+      expect(actionSpy).toHaveBeenCalledWith({
+        type: 'close',
+        backToText: true,
+      });
     });
 
     it('should reset editing state when closed', () => {
@@ -468,6 +474,40 @@ describe('ElementRefContextMenuComponent', () => {
     });
   });
 
+  describe('Going back to the text', () => {
+    beforeEach(() => {
+      component.contextData = mockContextData;
+      fixture.detectChanges();
+    });
+
+    it('is left out when an element opens', () => {
+      const actionSpy = vi.spyOn(component.action, 'emit');
+
+      component.navigateToElement();
+
+      expect(actionSpy).toHaveBeenLastCalledWith({
+        type: 'close',
+        backToText: false,
+      });
+    });
+
+    it('does not pass the Enter that saves on to the text', () => {
+      component.startEditing();
+      fixture.detectChanges();
+      const enter = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        cancelable: true,
+      });
+
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('[data-testid="context-menu-edit-input"]')!
+        .dispatchEvent(enter);
+
+      expect(enter.defaultPrevented).toBe(true);
+      expect(component.isOpen()).toBe(false);
+    });
+  });
+
   describe('Escape Key Handler', () => {
     it('should close menu on Escape key when open', () => {
       component.contextData = mockContextData;
@@ -501,6 +541,32 @@ describe('ElementRefContextMenuComponent', () => {
       expect(menu.getAttribute('role')).toBe('menu');
     });
 
+    it('should focus the first item and move with the arrow keys', () => {
+      document.body.appendChild(fixture.nativeElement);
+      component.contextData = { ...mockContextData };
+      fixture.detectChanges();
+      TestBed.tick();
+      const focused = () => document.activeElement?.getAttribute('data-testid');
+      const press = (key: string) =>
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true })
+        );
+
+      expect(focused()).toBe('context-menu-navigate');
+      press('ArrowDown');
+      expect(focused()).toBe('context-menu-edit');
+      press('End');
+      expect(focused()).toBe('context-menu-delete');
+      press('ArrowDown');
+      expect(focused()).toBe('context-menu-navigate');
+      press('ArrowUp');
+      expect(focused()).toBe('context-menu-delete');
+      press('Home');
+      expect(focused()).toBe('context-menu-navigate');
+      press('a');
+      expect(focused()).toBe('context-menu-navigate');
+    });
+
     it('should have aria-label on menu', () => {
       const menu = fixture.nativeElement.querySelector(
         '[data-testid="element-ref-context-menu"]'
@@ -517,7 +583,10 @@ describe('ElementRefContextMenuComponent', () => {
       component.navigateToElement();
 
       // Should only emit close, not navigate
-      expect(actionSpy).toHaveBeenCalledWith({ type: 'close' });
+      expect(actionSpy).toHaveBeenCalledWith({
+        type: 'close',
+        backToText: false,
+      });
     });
 
     it('should handle delete when data is null', () => {
@@ -527,7 +596,10 @@ describe('ElementRefContextMenuComponent', () => {
       component.deleteReference();
 
       // Should only emit close
-      expect(actionSpy).toHaveBeenCalledWith({ type: 'close' });
+      expect(actionSpy).toHaveBeenCalledWith({
+        type: 'close',
+        backToText: true,
+      });
     });
 
     it('should handle cancelEditing when data is null', () => {
@@ -554,7 +626,10 @@ describe('ElementRefContextMenuComponent', () => {
       component.saveEdit();
 
       // Should only emit close
-      expect(actionSpy).toHaveBeenCalledWith({ type: 'close' });
+      expect(actionSpy).toHaveBeenCalledWith({
+        type: 'close',
+        backToText: true,
+      });
     });
   });
 

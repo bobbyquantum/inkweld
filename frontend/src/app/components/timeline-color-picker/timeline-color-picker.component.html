@@ -1,0 +1,56 @@
+<fieldset
+  class="swatches"
+  [attr.aria-label]="'timeline.color.label' | transloco">
+  @if (inherited()) {
+    <button
+      type="button"
+      class="swatch"
+      [class.selected]="!value()"
+      [style.--swatch]="inherited()"
+      [attr.aria-pressed]="!value()"
+      [attr.aria-label]="'timeline.color.fromTrack' | transloco"
+      [title]="'timeline.color.fromTrack' | transloco"
+      [disabled]="disabled()"
+      (click)="choose('')"
+      data-testid="timeline-color-inherited">
+      <mat-icon aria-hidden="true">{{ value() ? 'link' : 'check' }}</mat-icon>
+    </button>
+    <span class="divider"></span>
+  }
+  @for (swatch of palette; track swatch.number) {
+    <button
+      type="button"
+      class="swatch"
+      [class.selected]="selectedKey() === swatch.key"
+      [style.--swatch]="swatch.color"
+      [attr.aria-pressed]="selectedKey() === swatch.key"
+      [attr.aria-label]="
+        'timeline.color.swatch' | transloco: { number: swatch.number }
+      "
+      [disabled]="disabled()"
+      (click)="choose(swatch.color)"
+      [attr.data-testid]="'timeline-color-' + swatch.number">
+      @if (selectedKey() === swatch.key) {
+        <mat-icon aria-hidden="true">check</mat-icon>
+      }
+    </button>
+  }
+  <button
+    type="button"
+    class="swatch custom"
+    [class.selected]="isCustom()"
+    [style.--swatch]="isCustom() ? value() : 'transparent'"
+    [attr.aria-expanded]="customOpen()"
+    [attr.aria-label]="'timeline.color.custom' | transloco"
+    [title]="'timeline.color.custom' | transloco"
+    [disabled]="disabled()"
+    (click)="customOpen.set(!customOpen())"
+    data-testid="timeline-color-custom">
+    <mat-icon aria-hidden="true">palette</mat-icon>
+  </button>
+</fieldset>
+@if (customOpen() && !disabled()) {
+  <app-color-picker
+    [value]="isCustom() ? value() : ''"
+    (valueChange)="valueChange.emit($event)" />
+}

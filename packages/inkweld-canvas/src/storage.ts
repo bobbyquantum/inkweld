@@ -221,6 +221,7 @@ export function writeCanvasEdit(
 /** The part of an element this module needs. */
 interface ElementWithMetadata {
   id: string;
+  version?: number;
   metadata?: Record<string, string>;
 }
 
@@ -237,10 +238,19 @@ export function mirrorCanvasToElement(
   if (!contents) return;
 
   const elements = doc.getArray<ElementWithMetadata>('elements');
-  const index = elements.toArray().findIndex((e) => e.id === elementId);
+  const rows = elements.toArray();
+  // Of several copies, the one whose content the app shows, and `version`
+  // counts the change (see rows.ts in @inkweld/project-library).
+  let index = -1;
+  rows.forEach((row, i) => {
+    if (row.id !== elementId) return;
+    if (index === -1 || (row.version ?? 0) > (rows[index].version ?? 0)) {
+      index = i;
+    }
+  });
   if (index === -1) return;
 
-  const element = elements.get(index);
+  const element = rows[index];
   const serialized = JSON.stringify(contents);
   if (element.metadata?.[CANVAS_CONFIG_META_KEY] === serialized) return;
 
@@ -248,6 +258,7 @@ export function mirrorCanvasToElement(
   elements.insert(index, [
     {
       ...element,
+      version: (element.version ?? 0) + 1,
       metadata: { ...element.metadata, [CANVAS_CONFIG_META_KEY]: serialized },
     },
   ]);

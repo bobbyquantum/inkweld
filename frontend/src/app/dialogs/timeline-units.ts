@@ -1,5 +1,7 @@
 import {
+  isValidTimePointFor,
   type TimePoint,
+  timePointToAbsolute,
   type TimeSystem,
   unitDropdownOptions,
   unitMaxValueFor,
@@ -13,7 +15,7 @@ const INT_RE = /^-?\d+$/;
  * that each unit is an integer. Returns `null` if any unit fails the check.
  */
 export function unitsToTimePoint(
-  units: string[],
+  units: readonly string[],
   system: TimeSystem
 ): TimePoint | null {
   if (units.some(u => !INT_RE.test(String(u).trim()))) return null;
@@ -24,10 +26,41 @@ export function unitsToTimePoint(
 }
 
 /**
- * Re-export of {@link timePointToAbsolute} from `@models/time-system` so the
- * timeline dialogs can import both helpers from a single module.
+ * Unit values to start a date editor with: those of `point`, or the first
+ * date of the calendar when there is none (or it is in another calendar).
  */
-export { timePointToAbsolute as timePointToAbsoluteValue } from '@models/time-system';
+export function seedUnits(
+  system: TimeSystem,
+  point: TimePoint | undefined
+): string[] {
+  if (point?.systemId === system.id) {
+    return point.units.slice(0, system.unitLabels.length).map(String);
+  }
+  return system.unitLabels.map((_, i) => String(unitMinValue(system, i)));
+}
+
+/** What is wrong with a date, or a start and end, being entered. */
+export type DateRangeError = 'incomplete' | 'invalidPoint' | 'endBeforeStart';
+
+/** Check a date being entered; `endUnits` is null when it has no end. */
+export function dateRangeError(
+  startUnits: readonly string[],
+  endUnits: readonly string[] | null,
+  system: TimeSystem
+): DateRangeError | null {
+  const start = unitsToTimePoint(startUnits, system);
+  const end = endUnits ? unitsToTimePoint(endUnits, system) : start;
+  if (!start || !end) return 'incomplete';
+  if (
+    !isValidTimePointFor(start, system) ||
+    !isValidTimePointFor(end, system)
+  ) {
+    return 'invalidPoint';
+  }
+  return timePointToAbsolute(end, system) < timePointToAbsolute(start, system)
+    ? 'endBeforeStart'
+    : null;
+}
 
 /**
  * A unit value outside what its parent holds, such as day 31 of a 30-day

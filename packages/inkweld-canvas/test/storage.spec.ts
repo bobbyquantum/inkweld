@@ -342,6 +342,24 @@ describe('mirrorCanvasToElement', () => {
     expect(writes).toBe(0);
   });
 
+  it('changes the copy whose content the app shows, and counts the change', () => {
+    const { doc, elements } = docWithElement();
+    elements.push([{ id: 'c', name: 'Renamed map', version: 1 }]);
+    writeCanvasEdit(Y, doc, 'c', { layers: [LAYER] });
+    mirrorCanvasToElement(doc, 'c');
+
+    expect(elements.get(1)).toEqual({
+      id: 'c',
+      name: 'Map',
+      metadata: { keep: 'me' },
+    });
+    expect(elements.get(2)).toMatchObject({
+      name: 'Renamed map',
+      version: 2,
+      metadata: { canvasConfig: JSON.stringify(readCanvasContents(doc, 'c')) },
+    });
+  });
+
   it('does nothing without a stored canvas, or without the element', () => {
     const { doc, elements } = docWithElement();
     mirrorCanvasToElement(doc, 'c');

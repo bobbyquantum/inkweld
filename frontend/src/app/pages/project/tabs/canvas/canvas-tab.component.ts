@@ -662,8 +662,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       untracked(() => this.activeLayerId.set(this.sortedLayers()[0]?.id ?? ''));
     });
 
-    // Re-render Konva when config changes (local edits OR remote sync).
+    // Re-render Konva when config changes (local edits OR remote sync), or the
+    // user's role does: objects can only be dragged by someone who may edit.
+    // Read before the stage check, or the first run wouldn't depend on it.
     effect(() => {
+      const canWrite = this.projectState.canWrite();
       const config = this.canvasService.activeConfig();
       const container = this.canvasContainer();
       if (config && container && this.stage) {
@@ -679,6 +682,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
           this.canvasSelection.selectNodes(group);
         }
       }
+      if (this.stage) untracked(() => this.updateKeyboardShortcuts(canWrite));
     });
 
     // An image placed before its file reached this browser shows once it does.
@@ -850,7 +854,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       canvasSizeFrame(config.frames)
     );
 
-    this.setupKeyboardShortcuts();
+    this.updateKeyboardShortcuts(this.projectState.canWrite());
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1095,13 +1099,16 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   // Keyboard Shortcuts
   // ─────────────────────────────────────────────────────────────────────────
 
-  private setupKeyboardShortcuts(): void {
-    // `canWrite` is still false while a reloaded project loads, so it is asked
-    // per key rather than once here.
+  /** The shortcuts edit the canvas, so only someone who may edit has them. */
+  private updateKeyboardShortcuts(canWrite: boolean): void {
+    if (!canWrite) {
+      this.canvasKeyboard.detach();
+      this.setSpacePanning(false);
+      return;
+    }
     this.canvasKeyboard.attach(
       {
-        isEnabled: () =>
-          this.projectState.canWrite() && this.dialog.openDialogs.length === 0,
+        isEnabled: () => this.dialog.openDialogs.length === 0,
         onCopy: () => this.onCopy(),
         onCut: () => this.onCut(),
         onPaste: () => {
