@@ -527,8 +527,8 @@ export const backspaceInStory: Command = (state, dispatch) => {
 
 /**
  * Delete at the end of a line never pulls the name of the passage below into
- * it: choices would lose where they lead. A step below goes with all that
- * belongs to it.
+ * it: choices would lose where they lead. A line without words above one goes
+ * itself. A step below goes with all that belongs to it.
  */
 export const deleteInStory: Command = (state, dispatch) => {
   if (deleteSelectedStep(state, dispatch)) return true;
@@ -537,10 +537,22 @@ export const deleteInStory: Command = (state, dispatch) => {
   const after = $from.after(1);
   if (after - $from.pos !== $from.depth) return false;
   const [block, next] = [$from.node(1), state.doc.nodeAt(after)];
-  // An empty line above can go, and so can a passage without a name.
-  if (block.textContent === '') return false;
-  if (isStoryStep(next)) return deleteStoryBlock(after, true)(state, dispatch);
-  return isPassage(next) && next.content.size > 0;
+  // Pictures and mentions have no text, but the line isn't empty with them.
+  const isBlank = block.textBetween(0, block.content.size, '', '*') === '';
+  if (isStoryStep(next)) {
+    return !isBlank && deleteStoryBlock(after, true)(state, dispatch);
+  }
+  // A passage without a name can go, and so can an empty line above one.
+  if (!isPassage(next) || next.content.size === 0) return false;
+  if (!isBlank) return true;
+  // ProseMirror would keep an empty speech and pull the name into it.
+  if (block.content.size === 0) return false;
+  if (dispatch) {
+    const start = $from.before(1);
+    const tr = state.tr.delete(start, after);
+    dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(start))));
+  }
+  return true;
 };
 
 /**

@@ -11,9 +11,11 @@ import {
   PASSAGE_NODE_NAME,
   STORY_STEP_NODE_NAME,
 } from '@inkweld/prosemirror/schema';
+import { isMacPlatform } from '@utils/keyboard-shortcut';
 import { keydownHandler } from 'prosemirror-keymap';
 import { type Node as PMNode } from 'prosemirror-model';
 import {
+  type Command,
   type EditorState,
   Plugin,
   PluginKey,
@@ -106,18 +108,31 @@ export function storyDecorations(
   return DecorationSet.create(doc, decorations);
 }
 
-const storyKeys = keydownHandler({
-  Enter: enterInStory,
-  'Shift-Enter': leaveStep,
-  // With the keys that ProseMirror also gives to Backspace and Delete.
-  Backspace: backspaceInStory,
-  'Mod-Backspace': backspaceInStory,
-  'Shift-Backspace': backspaceInStory,
-  'Alt-Backspace': backspaceInStory,
-  'Ctrl-h': backspaceInStory,
-  Delete: deleteInStory,
-  'Mod-Delete': deleteInStory,
-});
+/**
+ * The keys of the story blocks, with all that ProseMirror gives to Backspace
+ * and Delete. Some do so only on a Mac: elsewhere Ctrl+H means "Replace".
+ */
+export function storyKeymap(isMac: boolean): Record<string, Command> {
+  return {
+    Enter: enterInStory,
+    'Shift-Enter': leaveStep,
+    Backspace: backspaceInStory,
+    'Mod-Backspace': backspaceInStory,
+    'Shift-Backspace': backspaceInStory,
+    Delete: deleteInStory,
+    'Mod-Delete': deleteInStory,
+    ...(isMac && {
+      'Ctrl-h': backspaceInStory,
+      'Alt-Backspace': backspaceInStory,
+      'Ctrl-d': deleteInStory,
+      'Ctrl-Alt-Backspace': deleteInStory,
+      'Alt-Delete': deleteInStory,
+      'Alt-d': deleteInStory,
+    }),
+  };
+}
+
+const storyKeys = keydownHandler(storyKeymap(isMacPlatform()));
 
 /** The story blocks on screen, per editor. */
 const liveViews = new WeakMap<EditorView, Set<StoryBlockView>>();

@@ -13,6 +13,7 @@ import {
   refreshStoryBlocks,
   setEditingStoryBlock,
   storyDecorations,
+  storyKeymap,
 } from './story-plugin';
 
 const text = (words: string) => (words ? schema.text(words) : null);
@@ -228,7 +229,7 @@ describe('story plugin', () => {
     expect(editingStoryBlock(view.state)?.node.attrs['effects']).toBe('x');
   });
 
-  it.each([{ ctrlKey: true }, { shiftKey: true }, { altKey: true }])(
+  it.each([{ ctrlKey: true }, { shiftKey: true }])(
     'keeps the name of a passage apart from the line above with %j',
     modifier => {
       open([p('Hi'), passage('a')]);
@@ -244,6 +245,11 @@ describe('story plugin', () => {
       expect(view.state.doc.childCount).toBe(2);
     }
   );
+
+  it('leaves Ctrl+H alone except on a Mac, where it is Backspace', () => {
+    expect(storyKeymap(false)['Ctrl-h']).toBeUndefined();
+    expect(storyKeymap(true)['Ctrl-h']).toBe(storyKeymap(true)['Backspace']);
+  });
 
   it('pastes words of a choice as words, not as the choice', () => {
     open([choice('Go up', { target: 'a' }), p()]);

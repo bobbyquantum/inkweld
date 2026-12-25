@@ -382,6 +382,25 @@ describe('Delete at the end of a line', () => {
     expect(deleteInStory(state.apply(state.tr.setSelection(end)))).toBe(true);
   });
 
+  it('removes an empty speech above a passage, not the passage', () => {
+    const speech = schema.nodes['speech'].create(null, [
+      schema.nodes['dialogue'].create(),
+    ]);
+    const state = stateOf([p('Hi'), speech, passage('a')]);
+    const inSpeech = state.apply(
+      state.tr.setSelection(TextSelection.create(state.doc, 6))
+    );
+    const next = run(inSpeech, deleteInStory);
+    expect(blocks(next)).toEqual(['p:Hi', 'passage#a:a']);
+    expect(cursorBlock(next)).toBe(1);
+  });
+
+  it('keeps a passage apart from a line that holds only a picture', () => {
+    const picture = schema.nodes['image'].create({ src: 'x' });
+    const line = schema.nodes['paragraph'].create(null, picture);
+    expect(deleteInStory(stateOf([line, passage('a')]))).toBe(true);
+  });
+
   it('deletes a step below, with all that belongs to it', () => {
     const lines = [p('x'), step('if'), p('a'), step('endif')];
     const state = run(stateOf(lines), deleteInStory);
