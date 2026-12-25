@@ -111,7 +111,10 @@ export class CanvasService {
   /** ID of the canvas whose config is mirrored into `activeConfigSignal`. */
   private boundCanvasId: string | null = null;
 
-  /** Contents as last handed to (or received from) the sync provider. */
+  /**
+   * Contents as last handed to (or received from) the sync provider. `null`
+   * while the provider holds none, so that the first edit stores everything.
+   */
   private lastSyncedContents: CanvasContents | null = null;
 
   /** Subscription to the bound canvas's remote changes. */
@@ -247,29 +250,27 @@ export class CanvasService {
     if (!elements.some(e => e.id === elementId)) return;
 
     this.contentsLoaded = true;
-    const { contents, stored } = this.readContents(canvasId);
-    // The first edit of a canvas that nobody stored yet stores all of it.
-    this.lastSyncedContents = stored ? contents : null;
-    this.activeConfigSignal.set(this.toConfig(canvasId, contents));
+    const synced = this.projectState.getCanvasContents(canvasId);
+    const stored =
+      synced && (synced.layers.length > 0 || synced.objects.length > 0)
+        ? synced
+        : null;
+    this.lastSyncedContents = stored;
+    this.activeConfigSignal.set(
+      this.toConfig(canvasId, stored ?? this.readUnstoredContents(canvasId))
+    );
   }
 
   /**
-   * Read the canvas from the sync provider or, when nothing is stored there,
-   * from the element's `canvasConfig` metadata, so a canvas restored from an
-   * archive or template opens with its contents intact.
+   * What to show for a canvas the sync provider holds nothing for: the
+   * element's `canvasConfig` metadata if it came from an archive or template,
+   * otherwise an empty canvas.
    *
-   * Never stores what it read. This device may not have received a newer
-   * drawing yet, and storing the old contents could replace it for everybody.
+   * This must not store anything. The device may only not have received the
+   * canvas yet, and contents written over a newer drawing can win against it
+   * for everybody. The first edit stores the whole canvas.
    */
-  private readContents(canvasId: string): {
-    contents: CanvasContents;
-    stored: boolean;
-  } {
-    const synced = this.projectState.getCanvasContents(canvasId);
-    if (synced && (synced.layers.length > 0 || synced.objects.length > 0)) {
-      return { contents: synced, stored: true };
-    }
-
+  private readUnstoredContents(canvasId: string): CanvasContents {
     const { elementId } = parseCanvasId(canvasId);
     const element = this.projectState.elements().find(e => e.id === elementId);
     const serialized = element?.metadata?.[canvasMetadataKey(canvasId)];
@@ -285,8 +286,7 @@ export class CanvasService {
       inkColor: seed?.inkColor ?? defaults.inkColor,
     };
     if (seed?.frames) contents.frames = seed.frames;
-
-    return { contents, stored: false };
+    return contents;
   }
 
   /** Adopt contents that arrived from another peer. */
@@ -624,6 +624,8 @@ export class CanvasService {
    */
   private unlinkDanglingObjects(elements: Element[]): void {
     if (!this.contentsLoaded || elements.length === 0) return;
+    // Tidying up must not be what stores a canvas; see readUnstoredContents.
+    if (!this.lastSyncedContents) return;
     const config = this.activeConfigSignal();
     if (!config) return;
 
@@ -652,10 +654,7 @@ export class CanvasService {
           } as CanvasObject)
         : o
     );
-    const next = { ...config, objects };
-    // Opening a canvas that isn't stored yet must not store it.
-    if (this.lastSyncedContents === null) this.activeConfigSignal.set(next);
-    else this.saveConfig(next, { skipHistory: true });
+    this.saveConfig({ ...config, objects }, { skipHistory: true });
   }
 
   /** Update an existing canvas object */

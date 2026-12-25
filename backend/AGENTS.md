@@ -247,7 +247,10 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
   `/data/.inkweld-key` when neither variable is set, and sets
   `WEBAUTHN_RP_ID=localhost` (derive from `ALLOWED_ORIGINS`) when that is
   unset, so an install made before the image ran with the production checks
-  still starts after an upgrade.
+  still starts after an upgrade. It also makes sure that `DATA_PATH` and
+  `DB_PATH` are in a volume, because the next update deletes everything else in
+  the container: the image's own path replaces a relative one outside a volume,
+  and with any other path outside a volume the server does not start.
 - Passkey ceremonies must use `rpFromRequest(c)`, not `rpFromContext(c)`, so
   the hosted app's origin is accepted when `ALLOW_INKWELD_APP_CLIENT` is on.
   A new origin check must include `getInkweldAppClientOrigins()` too. Passkey

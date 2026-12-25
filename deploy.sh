@@ -23,6 +23,14 @@ echo "Owner: $GITHUB_REPOSITORY_OWNER"
 echo "Image Tag: $IMAGE_TAG"
 echo "Port: $PORT"
 
+# Up to 1.0.0-beta.11, .env.example made the server keep its texts in the container
+if docker diff inkweld 2>/dev/null | grep '/\.yjs$' >/dev/null; then
+    echo "Error: this server keeps its texts inside the container, and an update deletes them." >&2
+    echo "Move them first: https://inkweld.org/docs/installation/docker#moving-texts-into-the-volume" >&2
+    echo "Then remove the old container with 'docker rm inkweld' and run this script again." >&2
+    exit 1
+fi
+
 # Pull the latest image first (optional, but recommended)
 echo "Pulling latest image..."
 docker pull "ghcr.io/${GITHUB_REPOSITORY_OWNER}/inkweld:${IMAGE_TAG}" || echo "Warning: Could not pull image, continuing with local/cached version"

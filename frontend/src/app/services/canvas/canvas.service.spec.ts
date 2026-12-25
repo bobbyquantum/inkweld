@@ -445,17 +445,14 @@ describe('CanvasService', () => {
       expect(service.activeConfig()!.objects.map(o => o.id)).toEqual(['late']);
     });
 
-    it('shows an imported canvas, and stores all of it with the first edit', () => {
+    it('stores an imported canvas with its first change, not by showing it', () => {
       mockElements.set([
         makeElement({
           id: 'canvas-1',
           metadata: {
             canvasConfig: JSON.stringify({
               layers: [layer('Imported')],
-              objects: [
-                makeTextObject({ id: 'one' }),
-                makePinObject({ id: 'two', linkedElementId: 'gone' }),
-              ],
+              objects: [makeTextObject({ id: 'legacy' })],
             }),
           },
         }),
@@ -464,15 +461,34 @@ describe('CanvasService', () => {
       const config = service.loadConfig('canvas-1');
       TestBed.flushEffects();
       expect(config.layers[0].name).toBe('Imported');
-      const [, pin] = service.activeConfig()!.objects;
-      expect((pin as CanvasPin).linkedElementId).toBeUndefined();
-      // A newer drawing may not have reached this device yet.
-      expect(mockProjectState.applyCanvasEdit).not.toHaveBeenCalled();
+      expect(config.objects.map(o => o.id)).toEqual(['legacy']);
+      expect(canvasStore.has('canvas-1')).toBe(false);
 
-      service.addObject(makeTextObject({ id: 'three' }));
+      service.addObject(makeTextObject({ id: 'first' }));
       const stored = canvasStore.get('canvas-1')!;
       expect(stored.layers[0].name).toBe('Imported');
-      expect(stored.objects.map(o => o.id)).toEqual(['one', 'two', 'three']);
+      expect(stored.objects.map(o => o.id)).toEqual(['legacy', 'first']);
+    });
+
+    it('does not store an imported canvas to tidy up a dangling link', () => {
+      mockElements.set([
+        makeElement({
+          id: 'canvas-1',
+          metadata: {
+            canvasConfig: JSON.stringify({
+              layers: [layer('Imported')],
+              objects: [
+                makePinObject({ id: 'legacy', linkedElementId: 'gone' }),
+              ],
+            }),
+          },
+        }),
+      ]);
+
+      service.loadConfig('canvas-1');
+      TestBed.flushEffects();
+
+      expect(canvasStore.has('canvas-1')).toBe(false);
     });
 
     it('starts a new canvas on the first layer every writer starts it on', () => {
@@ -483,16 +499,13 @@ describe('CanvasService', () => {
       expect(config.layers).toEqual([firstCanvasLayer()]);
     });
 
-    it('stores nothing for an empty canvas until it is drawn on', () => {
+    it('stores an empty canvas with its first change, not by showing it', () => {
       mockElements.set([makeElement({ id: 'canvas-1' })]);
 
       const config = service.loadConfig('canvas-1');
       expect(canvasStore.has('canvas-1')).toBe(false);
 
-      service.saveConfig({
-        ...config,
-        objects: [makeTextObject({ id: 'first' })],
-      });
+      service.addObject(makeTextObject({ id: 'first' }));
       expect(canvasStore.get('canvas-1')).toMatchObject({
         layers: [firstCanvasLayer()],
         objects: [{ id: 'first' }],
@@ -1287,8 +1300,7 @@ describe('CanvasService', () => {
       canvasStore.set('canvas-1', {
         layers: [firstCanvasLayer()],
         objects: [],
-        background: '#FFFFFF',
-        inkColor: '#333333',
+        ...LIGHT_PAGE,
       });
       mockElements.set([makeElement({ id: 'canvas-1' })]);
       service.loadConfig('canvas-1');

@@ -34,6 +34,7 @@ describe('typedNodeAttrs', () => {
   it('leaves out what is not a number, so that the default applies', () => {
     expect(typedNodeAttrs('ordered_list', { order: 'x' })).toEqual({});
     expect(typedNodeAttrs('ordered_list', { order: '' })).toEqual({});
+    expect(typedNodeAttrs('ordered_list', { order: [3] })).toEqual({});
   });
 
   it('leaves out column widths that are not a list of numbers', () => {
