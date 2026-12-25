@@ -38,7 +38,9 @@ cookies). Passkey design, key files, data flow and environment variables:
   profile, another author's sign-in on the same server, or signing in
   again). Set `SKIP_AUTH_TOKEN` in the request's `HttpContext` for a request
   that must never carry the session (the registration form's username
-  check).
+  check). Set `REQUEST_AUTH_TOKEN` for one made for a particular account (the
+  passkey step of a sign-up): tabs share the stored session, so it can belong
+  to somebody else by then.
 - `fetch` calls with a manual `Authorization` header (published files, image
   streaming) and WebSocket sign-in (documents, elements, worldbuilding, and
   their re-authentication after a reconnect) use `getTokenForUrl` with the

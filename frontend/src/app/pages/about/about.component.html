@@ -9,7 +9,7 @@
     </button>
     <h1>{{ 'about.aboutTitle' | transloco: { appName: appName } }}</h1>
     <div class="header-spacer"></div>
-    @if (userService.currentUser()) {
+    @if (userService.isAuthenticated()) {
       <app-user-menu />
     }
   </header>

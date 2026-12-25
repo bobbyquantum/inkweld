@@ -1,6 +1,6 @@
 .account-settings-container {
   min-height: 100vh;
-  background: var(--mat-app-background-color, #fafafa);
+  background: var(--sys-background);
 }
 
 .settings-toolbar {
@@ -33,14 +33,18 @@
     font-weight: 500;
 
     mat-icon {
-      color: var(--mat-primary-color, #3f51b5);
+      color: var(--sys-primary);
     }
   }
 
   .section-description {
-    color: var(--sys-on-surface-variant, #666);
+    color: var(--sys-on-surface-variant);
     margin-bottom: 1.5rem;
   }
+}
+
+.settings-content mat-divider {
+  margin-bottom: 2rem;
 }
 
 @media (max-width: 600px) {

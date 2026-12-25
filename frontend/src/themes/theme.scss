@@ -460,6 +460,14 @@ body {
   background: var(--scrollbar-track-color);
 }
 
+/* The page's own scrollbar belongs to <html>, outside the element that carries
+   the theme class, so it needs the dark colours handed to it. */
+html:has(> body.dark-theme) {
+  --scrollbar-thumb-color: #22bccf;
+  --scrollbar-thumb-hover-color: #00a0b0;
+  --scrollbar-track-color: #2e3132;
+}
+
 /* For Firefox */
 * {
   scrollbar-color: var(--scrollbar-thumb-color) var(--scrollbar-track-color);
@@ -597,7 +605,9 @@ body:not(.dark-theme) .mat-mdc-snack-bar-container .mdc-snackbar__label {
 }
 
 body:not(.dark-theme) .mat-mdc-snack-bar-container .mat-mdc-button {
-  color: var(--sys-primary) !important;
+  // The light theme's snackbar surface is dark, so the action needs the
+  // inverse accent: `--sys-primary` is a dark teal here.
+  color: var(--sys-inverse-primary) !important;
 }
 
 /* Dark theme snackbar */
@@ -616,6 +626,45 @@ body.dark-theme .mat-mdc-snack-bar-container .mdc-snackbar__label {
 
 body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
   color: var(--sys-primary) !important;
+}
+
+/* An outlined field's floating label sits half above the field. Material drops
+   the content's top padding after a title, and the content scrolls, so a field
+   that comes first had the top half of its label cut off. */
+.cdk-overlay-container
+  .mat-mdc-dialog-container
+  .mat-mdc-dialog-title
+  + .mat-mdc-dialog-content {
+  padding-top: 8px;
+}
+
+/* Material spaces a title with an inline-block strut. It sat a word space in
+   front of a title that starts on its own line in the template, which put that
+   title 6px right of the content, and did nothing for flex titles, which then
+   touched the top of the dialog. The padding is set on the container so that a
+   dialog can still choose its own. */
+.cdk-overlay-container {
+  --mat-dialog-headline-padding: 22px 24px 13px;
+
+  .mat-mdc-dialog-title::before {
+    display: none;
+  }
+}
+
+/* The M3 themes give `color="warn"` no style of its own, so buttons that
+   delete things looked like any other. */
+.mat-warn {
+  --mat-button-protected-container-color: var(--sys-error);
+  --mat-button-protected-label-text-color: var(--sys-on-error);
+  --mat-button-filled-container-color: var(--sys-error);
+  --mat-button-filled-label-text-color: var(--sys-on-error);
+  --mat-button-text-label-text-color: var(--sys-error);
+  --mat-button-outlined-label-text-color: var(--sys-error);
+
+  &.mat-icon,
+  &.mat-mdc-icon-button:not(:disabled) {
+    color: var(--sys-error);
+  }
 }
 
 /* Login/Register dialog - allow logo overflow */
@@ -677,13 +726,18 @@ body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
 /* Tutorial step-card dialog - the frosted-glass card inside provides its own
    visuals, so strip the default dialog surface chrome. The pane is positioned
    beside the tour step's anchor by the card component itself. */
-.cdk-overlay-pane.tutorial-card-dialog {
+.cdk-overlay-container .cdk-overlay-pane.tutorial-card-dialog {
   min-width: 0;
   max-width: none;
 
-  .mat-mdc-dialog-surface {
-    background: transparent;
-    box-shadow: none;
+  // Matches the glass rules above on specificity and !important; otherwise a
+  // square pane shows behind the card's rounded corners.
+  .mat-mdc-dialog-container .mat-mdc-dialog-surface {
+    background: transparent !important;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: 0;
+    box-shadow: none !important;
     border-radius: 0;
     overflow: visible;
   }

@@ -1,7 +1,9 @@
 <main id="main-content" class="oauth-consent-container">
   @if (loading()) {
     <div class="dialog-wrapper">
-      <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+      <mat-progress-bar
+        mode="indeterminate"
+        [attr.aria-label]="'loading' | transloco"></mat-progress-bar>
     </div>
   } @else if (error()) {
     <div class="dialog-wrapper">
@@ -85,20 +87,23 @@
           </p>
 
           <div class="project-selection">
-            <div class="selection-actions">
-              <button mat-button type="button" (click)="selectAll()">
-                <mat-icon>select_all</mat-icon>
-                {{ 'auth.oauthConsent.selectAll' | transloco }}
-              </button>
-              <button mat-button type="button" (click)="deselectAll()">
-                <mat-icon>deselect</mat-icon>
-                {{ 'auth.oauthConsent.deselectAll' | transloco }}
-              </button>
-            </div>
+            @if (grantRows().length > 0) {
+              <div class="selection-actions">
+                <button mat-button type="button" (click)="selectAll()">
+                  <mat-icon>select_all</mat-icon>
+                  {{ 'auth.oauthConsent.selectAll' | transloco }}
+                </button>
+                <button mat-button type="button" (click)="deselectAll()">
+                  <mat-icon>deselect</mat-icon>
+                  {{ 'auth.oauthConsent.deselectAll' | transloco }}
+                </button>
+              </div>
+            }
 
             <app-project-grant-list
               [grants]="grantRows()"
               [showSelect]="true"
+              emptyKey="auth.oauthConsent.noProjects"
               [showAllProjects]="true"
               [accessAllProjects]="accessAllProjects()"
               [defaultRole]="defaultRole()"

@@ -17,11 +17,11 @@
           }
           <h1 class="setup-title">
             @if (upgradeSourceName()) {
-              Connect to sync
+              {{ 'app.setup.titleUpgrade' | transloco }}
             } @else if (canReturnToApp()) {
-              Add a profile
+              {{ 'app.setup.titleAdd' | transloco }}
             } @else {
-              Welcome to Inkweld
+              {{ 'app.setup.titleWelcome' | transloco }}
             }
           </h1>
         </mat-card-title>
@@ -30,32 +30,37 @@
             {{ 'loading' | transloco }}
           } @else if (shouldShowModeSelection()) {
             @if (upgradeSourceName(); as source) {
-              Choose where {{ source }}'s writing should sync from now on
+              {{ 'app.setup.subtitleUpgrade' | transloco: { source: source } }}
             } @else if (canReturnToApp()) {
-              Choose where this profile's writing lives
+              {{ 'app.setup.subtitleAdd' | transloco }}
             } @else {
-              Choose where your writing lives
+              {{ 'app.setup.subtitleChoose' | transloco }}
             }
           } @else if (showServerSetup()) {
-            Connect to your Inkweld server
+            {{ 'app.setup.subtitleServer' | transloco }}
           } @else if (showLocalSetup()) {
-            Set up your Browser profile
+            {{ 'app.setup.subtitleLocal' | transloco }}
           } @else if (showCloudSetup()) {
-            Choose your cloud storage
+            {{ 'app.setup.subtitleCloud' | transloco }}
           } @else if (showNextcloudSetup()) {
-            Connect to your Nextcloud
+            {{ 'app.setup.subtitleNextcloud' | transloco }}
           } @else if (showCloudProfileSetup()) {
-            Set up your profile
+            {{ 'app.setup.subtitleProfile' | transloco }}
           } @else if (showCloudChooseProfile()) {
-            Who are you on {{ pendingProviderName() }}?
+            {{
+              'app.setup.subtitleWho'
+                | transloco: { provider: pendingProviderName() }
+            }}
           } @else if (showCloudClash()) {
-            Some project addresses are taken
+            {{ 'app.setup.subtitleClash' | transloco }}
           }
         </mat-card-subtitle>
       </mat-card-header>
 
       @if (isLoading() || configLoading() || isConnectingCloud()) {
-        <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+        <mat-progress-bar
+          mode="indeterminate"
+          [attr.aria-label]="'loading' | transloco"></mat-progress-bar>
       }
 
       <mat-card-content>
@@ -93,13 +98,13 @@
                 (click)="chooseLocalMode()"
                 data-testid="local-mode-button">
                 <mat-icon class="option-icon">computer</mat-icon>
-                <h3>Browser</h3>
+                <h3>{{ 'app.setup.browserTitle' | transloco }}</h3>
                 <p>
-                  Your projects live only in this browser. Nothing leaves your
-                  device and there is nothing to sign up for. Ideal for trying
-                  Inkweld or writing on a single machine.
+                  {{ 'app.setup.browserDesc' | transloco }}
                 </p>
-                <span class="option-button">Start in Browser</span>
+                <span class="option-button">{{
+                  'app.setup.browserAction' | transloco
+                }}</span>
               </button>
             }
 
@@ -109,13 +114,13 @@
                 (click)="chooseCloudMode()"
                 data-testid="cloud-mode-button">
                 <mat-icon class="option-icon">cloud_sync</mat-icon>
-                <h3>Cloud Sync</h3>
+                <h3>{{ 'app.setup.cloudTitle' | transloco }}</h3>
                 <p>
-                  Keep writing across your devices using your own cloud storage.
-                  Inkweld saves into a folder in your account. There is no
-                  Inkweld server and no Inkweld account involved.
+                  {{ 'app.setup.cloudDesc' | transloco }}
                 </p>
-                <span class="option-button">Connect Cloud Storage</span>
+                <span class="option-button">{{
+                  'app.setup.cloudAction' | transloco
+                }}</span>
               </button>
             }
 
@@ -125,19 +130,18 @@
                 (click)="chooseServerMode()"
                 data-testid="server-mode-button">
                 <mat-icon class="option-icon">hub</mat-icon>
-                <h3>Inkweld Server</h3>
+                <h3>{{ 'app.setup.serverTitle' | transloco }}</h3>
                 <p>
-                  Connect to an Inkweld server for live collaboration, shared
-                  projects, and sync that runs even when your browser is closed.
-                  Self-host one or join a server you've been invited to.
+                  {{ 'app.setup.serverDesc' | transloco }}
                 </p>
-                <span class="option-button">Connect to Server</span>
+                <span class="option-button">{{
+                  'app.setup.connectServer' | transloco
+                }}</span>
               </button>
             }
           </div>
           <p class="setup-footnote">
-            Each choice becomes a profile. You can add more later and switch
-            between them from your user menu, and move your projects with you.
+            {{ 'app.setup.footnote' | transloco }}
           </p>
         }
 
@@ -166,8 +170,7 @@
                 <mat-icon matSuffix>link</mat-icon>
               </mat-form-field>
               <p class="field-hint">
-                The address of your Inkweld server for syncing projects and
-                collaboration.
+                {{ 'app.setup.serverUrlHint' | transloco }}
               </p>
             </div>
           </div>
@@ -194,8 +197,7 @@
                 <mat-icon matSuffix>person</mat-icon>
               </mat-form-field>
               <p class="field-hint">
-                Optional. Defaults to "local". Used for project paths and if you
-                later connect to a server. You can change this in settings.
+                {{ 'app.setup.localUsernameHint' | transloco }}
               </p>
             </div>
 
@@ -217,8 +219,7 @@
                 <mat-icon matSuffix>badge</mat-icon>
               </mat-form-field>
               <p class="field-hint">
-                Optional. Defaults to "Local User". How your name appears in the
-                app. Can be changed later in settings.
+                {{ 'app.setup.localDisplayNameHint' | transloco }}
               </p>
             </div>
           </div>
@@ -236,15 +237,14 @@
                 <mat-icon class="provider-icon">{{ provider.icon }}</mat-icon>
                 <div class="provider-text">
                   <h3>{{ provider.name }}</h3>
-                  <p>{{ provider.description }}</p>
+                  <p>{{ provider.descriptionKey | transloco }}</p>
                 </div>
                 <mat-icon class="provider-chevron">chevron_right</mat-icon>
               </button>
             }
           </div>
           <p class="setup-footnote">
-            You'll be sent to your provider to sign in and grant Inkweld access
-            to its own folder. Inkweld never sees your password.
+            {{ 'app.setup.cloudFootnote' | transloco }}
           </p>
         }
 
@@ -252,22 +252,22 @@
           <!-- Nextcloud address + app password form -->
           <div class="setup-form" data-testid="nextcloud-form">
             <p class="field-hint profile-intro">
-              Inkweld talks to your Nextcloud directly from this browser, so the
-              server has to allow it first. Follow the
+              {{ 'app.setup.nextcloudIntroBefore' | transloco }}
               <a
                 [href]="nextcloudGuideUrl"
                 target="_blank"
                 rel="noopener"
                 data-testid="nextcloud-guide-link"
-                >Nextcloud setup guide</a
+                >{{ 'app.setup.nextcloudGuide' | transloco }}</a
               >
-              once per server, then create an app password for Inkweld under
-              Settings, Security.
+              {{ 'app.setup.nextcloudIntroAfter' | transloco }}
             </p>
 
             <div class="field-row">
               <mat-form-field appearance="outline">
-                <mat-label>Nextcloud address</mat-label>
+                <mat-label>{{
+                  'app.setup.nextcloudUrl' | transloco
+                }}</mat-label>
                 <input
                   matInput
                   id="setup-nextcloud-url-input"
@@ -278,17 +278,19 @@
                   required
                   autocomplete="url"
                   data-testid="nextcloud-url-input"
-                  aria-label="Nextcloud address" />
+                  [attr.aria-label]="'app.setup.nextcloudUrl' | transloco" />
                 <mat-icon matSuffix>link</mat-icon>
               </mat-form-field>
               <p class="field-hint">
-                The address you use to open Nextcloud in your browser.
+                {{ 'app.setup.nextcloudUrlHint' | transloco }}
               </p>
             </div>
 
             <div class="field-row">
               <mat-form-field appearance="outline">
-                <mat-label>Nextcloud username</mat-label>
+                <mat-label>{{
+                  'app.setup.nextcloudUser' | transloco
+                }}</mat-label>
                 <input
                   matInput
                   id="setup-nextcloud-user-input"
@@ -297,18 +299,19 @@
                   required
                   autocomplete="username"
                   data-testid="nextcloud-user-input"
-                  aria-label="Nextcloud username" />
+                  [attr.aria-label]="'app.setup.nextcloudUser' | transloco" />
                 <mat-icon matSuffix>person</mat-icon>
               </mat-form-field>
               <p class="field-hint">
-                Your login name on that server, not your email unless you sign
-                in with it.
+                {{ 'app.setup.nextcloudUserHint' | transloco }}
               </p>
             </div>
 
             <div class="field-row">
               <mat-form-field appearance="outline">
-                <mat-label>App password</mat-label>
+                <mat-label>{{
+                  'app.setup.nextcloudPassword' | transloco
+                }}</mat-label>
                 <input
                   matInput
                   id="setup-nextcloud-password-input"
@@ -318,12 +321,13 @@
                   required
                   autocomplete="off"
                   data-testid="nextcloud-password-input"
-                  aria-label="Nextcloud app password" />
+                  [attr.aria-label]="
+                    'app.setup.nextcloudPasswordAria' | transloco
+                  " />
                 <mat-icon matSuffix>key</mat-icon>
               </mat-form-field>
               <p class="field-hint">
-                A password made just for Inkweld, so you can revoke it without
-                touching your account password. Stored only in this browser.
+                {{ 'app.setup.nextcloudPasswordHint' | transloco }}
               </p>
             </div>
           </div>
@@ -335,17 +339,18 @@
             <div class="connected-account">
               <mat-icon>check_circle</mat-icon>
               <span>
-                Connected to {{ pendingProviderName() }}
+                {{
+                  'app.setup.connectedTo'
+                    | transloco: { provider: pendingProviderName() }
+                }}
                 @if (pendingCloudConnection()?.accountLabel) {
-                  as
+                  {{ 'app.setup.connectedAs' | transloco }}
                   <strong>{{ pendingCloudConnection()?.accountLabel }}</strong>
                 }
               </span>
             </div>
             <p class="field-hint profile-intro">
-              This account already holds Inkweld profiles. Continue as one of
-              them to pick up its projects here, or add a new profile that keeps
-              its own projects in the same account.
+              {{ 'app.setup.chooseProfileIntro' | transloco }}
             </p>
             <div class="provider-list">
               @for (
@@ -364,10 +369,14 @@
                     <h3>{{ profile.name }}</h3>
                     <p>
                       &#64;{{ profile.username }} ·
-                      {{ profile.slugs.length }}
-                      {{ profile.slugs.length === 1 ? 'project' : 'projects' }}
+                      {{
+                        (profile.slugs.length === 1
+                          ? 'app.setup.projectCountOne'
+                          : 'app.setup.projectCount'
+                        ) | transloco: { count: profile.slugs.length }
+                      }}
                       @if (linked) {
-                        · already on this device
+                        · {{ 'app.setup.alreadyLinked' | transloco }}
                       }
                     </p>
                   </div>
@@ -385,10 +394,9 @@
                 data-testid="cloud-add-new-profile">
                 <mat-icon class="provider-icon">person_add</mat-icon>
                 <div class="provider-text">
-                  <h3>Add a new profile</h3>
+                  <h3>{{ 'app.setup.addNewProfile' | transloco }}</h3>
                   <p>
-                    Write as another author. Projects stay separate from the
-                    profiles above, inside the same account.
+                    {{ 'app.setup.addNewProfileDesc' | transloco }}
                   </p>
                 </div>
                 <mat-icon class="provider-chevron">chevron_right</mat-icon>
@@ -401,10 +409,14 @@
           <!-- Upgrading into an existing author: rename colliding projects -->
           <div class="setup-form" data-testid="cloud-clash">
             <p class="field-hint profile-intro">
-              {{ upgradeSourceName() }} is already syncing to
-              {{ pendingProviderName() }}, and these projects share an address
-              with ones already there. Give the copies a new address so nothing
-              is overwritten. The originals on this device are not changed.
+              {{
+                'app.setup.clashIntro'
+                  | transloco
+                    : {
+                        source: upgradeSourceName(),
+                        provider: pendingProviderName(),
+                      }
+              }}
             </p>
             @for (clash of clashes(); track clash.slug) {
               <div class="field-row clash-row">
@@ -417,7 +429,10 @@
                       setClashSlug(clash.slug, $any($event.target).value)
                     "
                     [attr.data-testid]="'clash-slug-' + clash.slug"
-                    [attr.aria-label]="'New address for ' + clash.title" />
+                    [attr.aria-label]="
+                      'app.setup.clashNewAddress'
+                        | transloco: { title: clash.title }
+                    " />
                   @if (isValidClashSlug(clash.newSlug)) {
                     <mat-icon matSuffix class="valid-icon"
                       >check_circle</mat-icon
@@ -427,9 +442,9 @@
                   }
                 </mat-form-field>
                 <p class="field-hint">
-                  Currently <code>{{ clash.slug }}</code
-                  >. Lowercase letters, digits and hyphens; must not already
-                  exist in the account.
+                  {{
+                    'app.setup.clashCurrent' | transloco: { slug: clash.slug }
+                  }}
                 </p>
               </div>
             }
@@ -444,9 +459,12 @@
               data-testid="cloud-connected-account">
               <mat-icon>check_circle</mat-icon>
               <span>
-                Connected to {{ pendingProviderName() }}
+                {{
+                  'app.setup.connectedTo'
+                    | transloco: { provider: pendingProviderName() }
+                }}
                 @if (pendingCloudConnection()?.accountLabel) {
-                  as
+                  {{ 'app.setup.connectedAs' | transloco }}
                   <strong>{{ pendingCloudConnection()?.accountLabel }}</strong>
                 }
               </span>
@@ -459,12 +477,9 @@
                       : { source: source, provider: pendingProviderName() }
                 }}
               } @else if (pendingCloudConnection()?.existingProfiles?.length) {
-                This profile will keep its own projects, separate from the other
-                authors in this account.
+                {{ 'app.setup.newProfileIntro' | transloco }}
               } @else {
-                This looks like a new Inkweld folder. Pick how you'd like to
-                appear. Your other devices will pick this up automatically when
-                they connect to the same account.
+                {{ 'app.setup.newFolderIntro' | transloco }}
               }
             </p>
 
@@ -485,8 +500,7 @@
                 <mat-icon matSuffix>badge</mat-icon>
               </mat-form-field>
               <p class="field-hint">
-                How your name appears in the app. Can be changed later in
-                settings.
+                {{ 'app.setup.displayNameHint' | transloco }}
               </p>
             </div>
 
@@ -516,8 +530,7 @@
                       | transloco: { source: upgradeSourceName() }
                   }}
                 } @else {
-                  Used in project addresses, and as your username if you later
-                  move to an Inkweld server.
+                  {{ 'app.setup.usernameHint' | transloco }}
                 }
               </p>
             </div>
@@ -533,7 +546,7 @@
             (click)="setupServerMode()"
             [disabled]="isLoading() || !serverUrl.trim()"
             data-testid="connect-server-button">
-            Connect to Server
+            {{ 'app.setup.connectServer' | transloco }}
           </button>
         </mat-card-actions>
       }
@@ -546,7 +559,7 @@
             (click)="connectNextcloud()"
             [disabled]="isConnectingCloud() || !canConnectNextcloud()"
             data-testid="connect-nextcloud-button">
-            Connect to Nextcloud
+            {{ 'app.setup.connectNextcloud' | transloco }}
           </button>
         </mat-card-actions>
       }
@@ -559,7 +572,7 @@
             (click)="setupLocalMode()"
             [disabled]="isLoading()"
             data-testid="start-local-button">
-            Create Browser profile
+            {{ 'app.setup.createBrowserProfile' | transloco }}
           </button>
         </mat-card-actions>
       }
@@ -572,7 +585,7 @@
             (click)="confirmClashes()"
             [disabled]="isConnectingCloud() || !clashesResolved()"
             data-testid="confirm-clashes-button">
-            Copy with new addresses
+            {{ 'app.setup.copyWithNewAddresses' | transloco }}
           </button>
         </mat-card-actions>
       }
@@ -585,7 +598,7 @@
             (click)="setupCloudProfile()"
             [disabled]="isLoading() || isConnectingCloud()"
             data-testid="finish-cloud-setup-button">
-            Start Syncing
+            {{ 'app.setup.startSyncing' | transloco }}
           </button>
         </mat-card-actions>
       }

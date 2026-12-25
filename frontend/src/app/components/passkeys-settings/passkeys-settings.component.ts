@@ -69,7 +69,12 @@ export class PasskeysSettingsComponent implements OnInit {
       this.passkeys.set(result.passkeys);
       this.rpId.set(result.rpId ?? null);
     } catch (err) {
-      this.error.set(this.toMessage(err, 'Failed to load passkeys.'));
+      this.error.set(
+        this.toMessage(
+          err,
+          this.transloco.translate('auth.passkeys.loadFailed')
+        )
+      );
     } finally {
       this.loading.set(false);
     }

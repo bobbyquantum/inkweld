@@ -107,6 +107,11 @@
 .theme-options mat-icon {
   margin-right: 4px;
   vertical-align: middle;
+
+  // Three labels, their icons and a check mark don't fit across a phone.
+  @media (max-width: 480px) {
+    display: none;
+  }
 }
 
 .editor-appearance {

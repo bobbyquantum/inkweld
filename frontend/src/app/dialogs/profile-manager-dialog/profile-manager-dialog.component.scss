@@ -249,8 +249,9 @@
 
     li {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 8px;
+      gap: 0 8px;
 
       mat-icon {
         font-size: 18px;
@@ -261,7 +262,7 @@
       }
 
       .storage-name {
-        flex: 1;
+        flex: 1 1 7rem;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -325,8 +326,10 @@
   padding-top: 16px;
   flex-wrap: wrap;
 
+  // Grow from the label's own width: Material's buttons have a fixed height, so
+  // a label squeezed into two lines spills out of the pill.
   button {
-    flex: 1 1 140px;
+    flex: 1 0 auto;
   }
 }
 
@@ -360,6 +363,12 @@
 
 .full-width {
   width: 100%;
+}
+
+// The fields here have no form control, so Material would never show a
+// `mat-error` in them.
+.error-hint {
+  color: var(--sys-error);
 }
 
 .success-hint {

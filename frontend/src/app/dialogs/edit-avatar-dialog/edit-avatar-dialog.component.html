@@ -21,7 +21,12 @@
       style="display: none"
       [attr.aria-label]="'settings.avatarDialog.chooseImageAria' | transloco" />
   </div>
-  @if (imageChangedEvent()) {
+  @if (errorKey(); as key) {
+    <p class="avatar-error" role="alert" data-testid="edit-avatar-error">
+      {{ key | transloco }}
+    </p>
+  }
+  @if (imageChangedEvent() && !hasLoadFailed()) {
     <div class="cropper-container">
       <image-cropper
         [imageChangedEvent]="imageChangedEvent()"
@@ -45,7 +50,7 @@
           <div class="avatar-preview-wrapper">
             <img
               [src]="croppedImage()!"
-              alt="Cropped Avatar"
+              [alt]="'settings.avatarDialog.previewAlt' | transloco"
               class="avatar-preview" />
           </div>
         </div>
@@ -61,7 +66,7 @@
     {{ 'cancel' | transloco }}
   </button>
   <button
-    mat-raised-button
+    mat-flat-button
     color="primary"
     (click)="submit()"
     [disabled]="isSubmitting() || !croppedBlob()">

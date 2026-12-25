@@ -21,12 +21,11 @@
       <p class="section-description">
         {{ 'settings.authorizedAppsTab.description' | transloco }}
       </p>
-      <app-authorized-apps></app-authorized-apps>
+      <app-authorized-apps [showHeading]="false"></app-authorized-apps>
     </section>
 
-    <mat-divider></mat-divider>
-
     @if (systemConfig.isPasskeyManagementAvailable()) {
+      <mat-divider></mat-divider>
       <section class="settings-section">
         <app-passkeys-settings></app-passkeys-settings>
       </section>
