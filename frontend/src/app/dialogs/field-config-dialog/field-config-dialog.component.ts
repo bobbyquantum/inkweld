@@ -2,6 +2,7 @@ import {
   type AfterViewInit,
   ChangeDetectionStrategy,
   Component,
+  computed,
   type ElementRef,
   inject,
   signal,
@@ -95,6 +96,14 @@ export class FieldConfigDialogComponent implements AfterViewInit {
   );
   /** Calendars offered for date fields. */
   protected readonly timeSystemOptions = this.timeSystemLibrary.systems;
+  /** Name, or else id, of the field's calendar when the project lacks it. */
+  protected readonly missingTimeSystem = computed(() => {
+    const id = this.timeSystemId();
+    if (!id || this.timeSystemOptions().some(system => system.id === id)) {
+      return '';
+    }
+    return this.timeSystemLibrary.resolveSystem(id)?.name ?? id;
+  });
 
   protected readonly inverseLabel = signal(this.data.field.inverseLabel ?? '');
 

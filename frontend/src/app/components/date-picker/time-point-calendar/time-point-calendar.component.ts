@@ -47,7 +47,7 @@ interface CalendarCell {
   readonly events: number;
 }
 
-/** Top units (years) per page. */
+/** Values per page of a unit with many of them: years, mostly. */
 const TOP_PAGE = 20n;
 /** Most values of any other unit per page. */
 const UNIT_PAGE = 100n;
@@ -121,8 +121,21 @@ export class TimePointCalendarComponent {
     return cells;
   });
 
-  /** The first year. */
-  protected readonly topMin = computed(() => unitMinValue(this.system(), 0));
+  /** Whether there are more values than fit on a page, so one can be typed. */
+  protected readonly canJump = computed(() => {
+    const max = this.maxValue(this.page().prefix);
+    const min = this.minValue(this.page().prefix);
+    return max === null || max - min >= this.pageSize(this.level());
+  });
+
+  /** The values that can be typed. */
+  protected readonly jumpRange = computed(() => {
+    const { prefix } = this.page();
+    return {
+      min: this.minValue(prefix).toString(),
+      max: this.maxValue(prefix)?.toString() ?? null,
+    };
+  });
 
   /** Whether there are dates before this page. */
   protected readonly hasPrevious = computed(() => {
@@ -134,9 +147,13 @@ export class TimePointCalendarComponent {
 
   /** Fewer columns for names, more for long runs of numbers. */
   protected readonly columns = computed(() => {
-    const cells = this.cells();
-    if (this.level() === 0) return 5;
-    if (cells.some(cell => cell.label.length > 5)) return 3;
+    const longest = Math.max(...this.cells().map(cell => cell.label.length));
+    if (this.pageSize(this.level()) === TOP_PAGE) {
+      if (longest <= 7) return 5;
+      if (longest <= 12) return 3;
+      return longest <= 20 ? 2 : 1;
+    }
+    if (longest > 5) return 3;
     if (this.level() < this.system().unitLabels.length - 1) return 4;
     return this.longestPage() > 42 ? 10 : 7;
   });
@@ -145,10 +162,11 @@ export class TimePointCalendarComponent {
   private readonly longestPage = computed(() => {
     const level = this.level();
     const max = unitMaxValue(this.system(), level);
-    if (level === 0) return Number(TOP_PAGE);
+    const size = Number(this.pageSize(level));
+    if (level === 0) return size;
     if (max === null) return this.cells().length;
     const count = max - Number(unitMinValue(this.system(), level)) + 1;
-    return Math.min(count, Number(UNIT_PAGE));
+    return Math.min(count, size);
   });
 
   /**
@@ -184,6 +202,21 @@ export class TimePointCalendarComponent {
       : BigInt(absoluteToTimePoint(middle, system).units[0]);
   }
 
+  /**
+   * Values per page of a unit. The last one, days mostly, shows as many as it
+   * can at once; a longer list above it is paged like years.
+   */
+  private pageSize(level: number): bigint {
+    if (level === 0) return TOP_PAGE;
+    const system = this.system();
+    const max = unitMaxValue(system, level);
+    const isLast = level === system.unitLabels.length - 1;
+    const long =
+      max === null ||
+      BigInt(max) - BigInt(unitMinValue(system, level)) >= UNIT_PAGE;
+    return !isLast && long ? TOP_PAGE : UNIT_PAGE;
+  }
+
   /** The page under `prefix` that shows `value`. */
   private pageWith(prefix: readonly string[], value: bigint): CalendarPage {
     if (prefix.length === 0) {
@@ -191,7 +224,8 @@ export class TimePointCalendarComponent {
       return { prefix, first: value - offset };
     }
     const min = this.minValue(prefix);
-    return { prefix, first: min + ((value - min) / UNIT_PAGE) * UNIT_PAGE };
+    const size = this.pageSize(prefix.length);
+    return { prefix, first: min + ((value - min) / size) * size };
   }
 
   private minValue(prefix: readonly string[]): bigint {
@@ -209,7 +243,7 @@ export class TimePointCalendarComponent {
 
   private lastOnPage(prefix: readonly string[], first: bigint): bigint {
     if (prefix.length === 0) return first + TOP_PAGE - 1n;
-    const last = first + UNIT_PAGE - 1n;
+    const last = first + this.pageSize(prefix.length) - 1n;
     const max = this.maxValue(prefix) ?? last;
     return max < last ? max : last;
   }
@@ -228,7 +262,7 @@ export class TimePointCalendarComponent {
       this.page.set({ prefix, first: first + TOP_PAGE * BigInt(delta) });
       return;
     }
-    const target = first + UNIT_PAGE * BigInt(delta);
+    const target = first + this.pageSize(prefix.length) * BigInt(delta);
     const max = this.maxValue(prefix);
     if (target >= this.minValue(prefix) && (max === null || target <= max)) {
       this.page.set({ prefix, first: target });
@@ -254,17 +288,32 @@ export class TimePointCalendarComponent {
     this.focusActive();
   }
 
-  /** Jump to a typed year. */
+  /** Jump to a typed value, such as a year. */
   protected jumpTo(event: Event): void {
     event.preventDefault();
     const input = event.target as HTMLInputElement;
     const raw = input.value.trim();
-    if (!INT_RE.test(raw) || BigInt(raw) < this.minValue([])) {
+    const { prefix } = this.page();
+    const max = this.maxValue(prefix);
+    if (
+      !INT_RE.test(raw) ||
+      BigInt(raw) < this.minValue(prefix) ||
+      (max !== null && BigInt(raw) > max)
+    ) {
       // The browser says what is wrong, such as a year before the first.
       input.reportValidity();
       return;
     }
-    this.choose(BigInt(raw).toString());
+    const value = BigInt(raw);
+    if (prefix.length < this.system().unitLabels.length - 1) {
+      this.choose(value.toString());
+      return;
+    }
+    // Show the day rather than pick it, which would close the picker.
+    const page = this.pageWith(prefix, value);
+    this.page.set(page);
+    this.activeIndex.set(Number(value - page.first));
+    this.focusActive();
   }
 
   protected onKeydown(event: KeyboardEvent): void {

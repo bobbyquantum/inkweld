@@ -142,7 +142,10 @@
       </mat-form-field>
     }
 
-    @if (type() === 'date' && timeSystemOptions().length > 0) {
+    @if (
+      type() === 'date' &&
+      (timeSystemOptions().length > 0 || missingTimeSystem())
+    ) {
       <mat-form-field
         appearance="outline"
         class="full-width"
@@ -157,6 +160,13 @@
           <mat-option value="" data-testid="fc-time-system-auto">
             {{ 'templates.editor.dateCalendarAuto' | transloco }}
           </mat-option>
+          @if (missingTimeSystem(); as name) {
+            <mat-option
+              [value]="timeSystemId()"
+              data-testid="fc-time-system-missing">
+              {{ 'templates.editor.dateCalendarMissing' | transloco: { name } }}
+            </mat-option>
+          }
           @for (system of timeSystemOptions(); track system.id) {
             <mat-option
               [value]="system.id"

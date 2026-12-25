@@ -60,7 +60,11 @@ describe('FieldConfigDialogComponent', () => {
         { provide: WorldbuildingService, useValue: mockWorldbuildingService },
         {
           provide: TimeSystemLibraryService,
-          useValue: { systems: signal([{ id: 'moon', name: 'Moon Count' }]) },
+          useValue: {
+            systems: signal([{ id: 'moon', name: 'Moon Count' }]),
+            resolveSystem: (id: string) =>
+              id === 'gregorian' ? { id, name: 'Gregorian' } : null,
+          },
         },
       ],
     }).compileComponents();
@@ -189,6 +193,16 @@ describe('FieldConfigDialogComponent', () => {
       expect(dialogRefMock.close).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'date', timeSystemId: 'moon' })
       );
+    });
+
+    it('should say when the calendar is not in the project', () => {
+      component['type'].set('date');
+      component['timeSystemId'].set('moon');
+      expect(component['missingTimeSystem']()).toBe('');
+      component['timeSystemId'].set('gregorian');
+      expect(component['missingTimeSystem']()).toBe('Gregorian');
+      component['timeSystemId'].set('gone');
+      expect(component['missingTimeSystem']()).toBe('gone');
     });
 
     it('should clear the calendar when automatic or no longer a date', () => {

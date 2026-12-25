@@ -79,11 +79,13 @@ function seedProject(
     types?: unknown[];
     relationships?: unknown[];
     generators?: unknown[];
+    timeSystems?: unknown[];
   } = {}
 ) {
   const doc = new Y.Doc();
   doc.getArray('schemas').push(seed.schemas ?? []);
   doc.getArray('generators').push(seed.generators ?? []);
+  doc.getArray('timeSystems').push(seed.timeSystems ?? []);
   doc.getArray('customRelationshipTypes').push(seed.types ?? []);
   doc.getArray('relationships').push(seed.relationships ?? []);
   spies.push(
@@ -476,7 +478,7 @@ describe('date fields', () => {
   it('tells agents about timeSystemId', async () => {
     const json = await rpc(WRITE, 'tools/list');
     const tool = json.result?.tools?.find((t) => t.name === 'create_schema');
-    expect(JSON.stringify(tool)).toContain('timeSystemId (an installed time system id');
+    expect(JSON.stringify(tool)).toContain('timeSystemId (a time system id or name');
   });
 });
 
@@ -561,6 +563,50 @@ describe('generator fields', () => {
     expect(warningsOf(json)).toBeUndefined();
     const field = project.schemas()[0].tabs[0].fields.find((f) => f.key === 'hallName');
     expect(field?.generatorId).toBe('gen-tavern');
+  });
+
+  it('stores the calendar of a date field given by name as its id', async () => {
+    const project = seedProject({ timeSystems: [{ id: 'moon-1', name: 'Moon Count' }] });
+    const json = await call('create_schema', {
+      name: 'Hero',
+      tabs: [
+        {
+          label: 'General',
+          fields: [
+            { label: 'Born', type: 'date', timeSystemId: 'moon count' },
+            // Built in, so it works without being installed.
+            { label: 'Died', type: 'date', timeSystemId: 'Gregorian (simplified)' },
+          ],
+        },
+      ],
+    });
+    expect(json.result?.isError).toBeUndefined();
+    const fields = project.schemas()[0].tabs[0].fields;
+    expect(fields.map((f) => f.timeSystemId)).toEqual(['moon-1', 'gregorian']);
+    expect(warningsOf(json)).toBeUndefined();
+  });
+
+  it('warns about a calendar the project lacks and one on another kind of field', async () => {
+    seedProject({ schemas: [faction], timeSystems: [{ id: 'moon-1', name: 'Moon Count' }] });
+    const json = await call('update_schema', {
+      schemaId: 'faction-1',
+      operations: [
+        {
+          op: 'add_field',
+          tabKey: 'general',
+          field: { label: 'Founded', type: 'date', timeSystemId: 'nope' },
+        },
+        {
+          op: 'add_field',
+          tabKey: 'general',
+          field: { label: 'Rooms', type: 'number', timeSystemId: 'moon-1' },
+        },
+      ],
+    });
+    const warnings = warningsOf(json) ?? [];
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain('field "Founded" (founded) uses time system "nope"');
+    expect(warnings[1]).toContain('field "Rooms" (rooms) is a number field');
   });
 
   it('returns warnings from update_schema too', async () => {
