@@ -27,6 +27,39 @@ if [ -z "${DATABASE_KEY:-}" ] && [ -z "${SESSION_SECRET:-}" ]; then
   export DATABASE_KEY
 fi
 
+# Texts, pictures and published files are kept in DATA_PATH, the accounts in
+# DB_PATH. Both have to be in a volume: anything else the server writes is
+# deleted together with this container, by the next update or changed setting.
+# .env.example used to set DATA_PATH=./data, which is for development, so the
+# image's own path replaces a relative one outside a volume. With any other
+# path outside a volume the server does not start.
+path_in_volume() { # name, value, the image's own path
+  dir="$(realpath -m "$2")"
+  while [ "$dir" != /data ] && [ "$dir" != / ] && ! mountpoint -q "$dir"; do
+    dir="$(dirname "$dir")"
+  done
+  if [ "$dir" != / ]; then
+    printf '%s\n' "$2"
+    return
+  fi
+  problem="Inkweld: $1=$2 is not in a volume, so the next update would delete what is stored there."
+  help="If projects or accounts are missing since an update, see https://inkweld.org/docs/installation/docker#projects-are-empty-after-an-update"
+  case "$2" in
+    /*)
+      echo "$problem Remove $1 to use $3, or mount a volume at that path. $help" >&2
+      exit 1
+      ;;
+  esac
+  echo "$problem Using $3 instead; remove $1 from your .env file. $help" >&2
+  echo "$3"
+}
+DATA_PATH="$(path_in_volume DATA_PATH "${DATA_PATH:-./data}" /data/yjs)"
+export DATA_PATH
+if [ -n "${DB_PATH:-}" ]; then
+  DB_PATH="$(path_in_volume DB_PATH "$DB_PATH" /data/sqlite.db)"
+  export DB_PATH
+fi
+
 # The passkey RP ID is required in production. Without one, earlier images
 # used the host name of the first ALLOWED_ORIGINS entry (or localhost);
 # `localhost` tells the server to keep doing that (resolveRpId in

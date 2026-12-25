@@ -276,6 +276,20 @@ Caddy automatically provisions SSL certificates via Let's Encrypt.
 
 ## Updating
 
+:::danger[Check first where your texts are]
+Up to 1.0.0-beta.11, `.env.example` set `DATA_PATH=./data`. An installation whose `.env` file was copied from it keeps all texts and pictures inside the container instead of the data volume, and an update deletes them. Before you update, run:
+
+```bash
+docker exec inkweld sh -c 'find /app /home /tmp -xdev -name .yjs -o -name \*.db'
+```
+
+- **It prints nothing at all**: everything is in the volume, go on.
+- **It prints paths**: [move the texts into the volume](#moving-texts-into-the-volume) first. Until then don't run `docker compose up`, `docker compose down`, `docker rm`, `deploy.sh` or `deploy.ps1`, and turn off tools that update containers on their own, such as Watchtower. Stopping and starting the container is safe, unless it was started with `--rm`.
+- **It prints an error**: the container has another name (`docker ps` lists it) or is not running. Don't update yet.
+
+A container made by the deployment wizard is called `inkweld-backend`.
+:::
+
 To update to the latest version:
 
 ```bash
@@ -308,39 +322,78 @@ Your data is stored in the `inkweld_data` volume and persists across container u
 
 If the updated container exits at startup, check `docker logs inkweld` (see [Troubleshooting](#container-wont-start)). An install that never set `SESSION_SECRET` or `DATABASE_KEY` gets a generated key in `/data/.inkweld-key` on its first start with 1.0.0-beta.5 or later: everyone signs in again once, and settings stored encrypted move to the new key automatically.
 
+### Moving texts into the volume
+
+Only needed when the check above prints paths. Run the three steps one after another, and stop if one of them prints an error.
+
+1. Stop the container, but don't remove it:
+
+   ```bash
+   docker stop inkweld
+   ```
+
+2. Copy the texts out of the container. `/app/data` is the part before the user names in the paths that the check printed:
+
+   ```bash
+   docker cp inkweld:/app/data/. ./inkweld-rescue
+   ```
+
+3. Copy them into the volume:
+
+   ```bash
+   docker run --rm --volumes-from inkweld -v "$(pwd)/inkweld-rescue:/rescue" alpine sh -c '
+     ls -A /rescue | grep -q . || { echo The folder inkweld-rescue is empty. Nothing was changed.; exit 1; }
+     if [ -e /data/yjs ]; then mv /data/yjs /data/yjs-before-$(date +%Y%m%d-%H%M%S) || exit 1; fi
+     cp -a /rescue /data/yjs && chown -R 1000:1000 /data/yjs || exit 1
+     if [ -e /data/yjs/inkweld.db ] && [ ! -e /data/sqlite.db ]; then mv /data/yjs/inkweld.db /data/sqlite.db; fi
+     echo The texts are in the volume now.'
+   ```
+
+The last line has to be `The texts are in the volume now.` Then delete the lines `DATA_PATH` and `DB_PATH` from your `.env` file and update right away, as described above. Don't start the old container again. If it was started, repeat all three steps, because it writes to the old place.
+
+Keep the `inkweld-rescue` folder until you have opened your projects and seen your texts.
+
 ## Backup and Restore
 
 ### Creating Backups
 
+This stops the container, packs its data volume into a file in the current folder and starts the container again:
+
 ```bash
-# Stop the container first for consistency
 docker stop inkweld
-
-# Backup the data volume
-docker run --rm \
-  -v inkweld_data:/data \
-  -v $(pwd):/backup \
-  alpine tar czf /backup/inkweld-backup-$(date +%Y%m%d).tar.gz /data
-
-# Restart
+docker run --rm --volumes-from inkweld -v "$(pwd):/backup" alpine sh -c '
+  f=/backup/inkweld-backup-$(date +%Y%m%d).tar.gz
+  tar czf $f /data && tar tzf $f | grep -x -e data/sqlite.db -e data/yjs/'
 docker start inkweld
 ```
+
+In between it has to print both `data/sqlite.db` (accounts and projects) and `data/yjs/` (texts and pictures). If `data/yjs/` is missing, your texts are not in the volume: see [Updating](#updating).
+
+`inkweld` is the container's name; the deployment wizard calls it `inkweld-backend`. On Windows, use PowerShell. Keep a copy of your `.env` file with the backups, because it is not in them.
+
+:::warning[Backups made with an older version of this page]
+The command used to name the volume, `-v inkweld_data:/data`. With Docker Compose the volume has a longer name, such as `inkweld_inkweld_data`, so the command packed an empty folder without an error. Look into the backups you have: `tar tzf <file name>` has to list both `data/sqlite.db` and `data/yjs/`.
+:::
 
 ### Restoring from Backup
 
+Run this in the folder of the backup, with its name in the place of `inkweld-backup-YYYYMMDD.tar.gz`. It checks the backup, packs the present data into another file, and only then replaces it:
+
 ```bash
-# Stop the container
 docker stop inkweld
-
-# Restore the backup
-docker run --rm \
-  -v inkweld_data:/data \
-  -v $(pwd):/backup \
-  alpine sh -c "cd / && tar xzf /backup/inkweld-backup-YYYYMMDD.tar.gz"
-
-# Restart
+docker run --rm --volumes-from inkweld -v "$(pwd):/backup" alpine sh -c '
+  tar tzf /backup/$1 >/tmp/list && grep -q ^data/. /tmp/list || { echo $1 is missing, damaged or empty. Nothing was changed.; exit 1; }
+  tar czf /backup/inkweld-before-restore-$(date +%Y%m%d-%H%M%S).tar.gz /data || exit 1
+  rm -rf /data/* /data/.[!.]*
+  tar xzf /backup/$1 -C / && echo $1 is restored.' - inkweld-backup-YYYYMMDD.tar.gz
 docker start inkweld
 ```
+
+The file with the data from before is called `inkweld-before-restore-<date and time>.tar.gz`. On a new machine, first start Inkweld as described above, with your old `.env` file, then restore.
+
+Don't unpack a backup over the present data. The two would mix, and chapters deleted since the backup would stay deleted.
+
+A backup is for a lost disk or a failed update, not for bringing back a single chapter. Browsers keep a copy of each project, and send what is newer in it, deletions included, to the server as soon as they connect again. To bring back a chapter, look into the project's [Trash](/user-guide/organizing/documents#the-trash) or restore one of its [snapshots](/user-guide/writing/snapshots).
 
 ## Troubleshooting
 
@@ -358,6 +411,13 @@ Common issues:
 - **`could not be written`** (from the image's start-up script): `/data` is not writable, so no key could be generated. Mount a writable volume at `/data`, or set `SESSION_SECRET`.
 - **`must be at least 32 characters`**, **`is set to the built-in development key`** or **`is set to a sample value from the Inkweld documentation`**: Add `-e SESSION_SECRET=<output of openssl rand -hex 32>` and keep the value. If you also set `DATABASE_KEY`, it is the one used, so the same applies to it. If the server ran without a secret of its own before, setting one signs everyone out once; settings stored encrypted move to the new key automatically
 - **Passkey sign-in fails with `ALLOWED_ORIGINS contains "*"`**: List the URLs users open Inkweld from in `ALLOWED_ORIGINS` instead of `*`
+- **`is not in a volume`**: `DATA_PATH` or `DB_PATH` names a folder inside the container, which the next update would delete. Remove the setting to use the data volume at `/data`, or mount a volume at that path.
+
+### Projects are empty after an update
+
+The texts were stored inside the old container and were deleted together with it (see the warning under [Updating](#updating)). Versions after 1.0.0-beta.11 keep the texts in the data volume. On an older version, first delete the `DATA_PATH` line from your `.env` file and create the container again, or the next update deletes the texts again.
+
+Every browser that has opened a project still has its own copy. On each of them, open Inkweld's home page, press **Sync All**, and then open each project once. This sends the texts and pictures that the browser still has back to the server. Until then, don't clear the data of those browsers. Published files have to be made again.
 
 ### WebSocket connection fails
 
