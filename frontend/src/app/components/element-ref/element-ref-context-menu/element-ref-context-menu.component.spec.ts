@@ -363,7 +363,10 @@ describe('ElementRefContextMenuComponent', () => {
       component.saveEdit();
 
       // Should emit close but not edit-text
-      expect(actionSpy).toHaveBeenCalledWith({ type: 'close' });
+      expect(actionSpy).toHaveBeenCalledWith({
+        type: 'close',
+        backToText: true,
+      });
       expect(actionSpy).not.toHaveBeenCalledWith(
         expect.objectContaining({ type: 'edit-text' })
       );
@@ -422,7 +425,10 @@ describe('ElementRefContextMenuComponent', () => {
       component.close();
 
       expect(component.isOpen()).toBe(false);
-      expect(actionSpy).toHaveBeenCalledWith({ type: 'close' });
+      expect(actionSpy).toHaveBeenCalledWith({
+        type: 'close',
+        backToText: true,
+      });
     });
 
     it('should reset editing state when closed', () => {
@@ -468,30 +474,37 @@ describe('ElementRefContextMenuComponent', () => {
     });
   });
 
-  describe('Focus', () => {
-    let text: HTMLTextAreaElement;
-
+  describe('Going back to the text', () => {
     beforeEach(() => {
-      text = document.createElement('textarea');
-      document.body.append(text);
-      text.focus();
       component.contextData = mockContextData;
       fixture.detectChanges();
-      expect(document.activeElement).not.toBe(text);
     });
 
-    afterEach(() => text.remove());
+    it('is left out when an element opens', () => {
+      const actionSpy = vi.spyOn(component.action, 'emit');
 
-    it('goes back to the text when the menu is dismissed', () => {
-      component.onEscape();
-
-      expect(document.activeElement).toBe(text);
-    });
-
-    it('is left to the element that opens', () => {
       component.navigateToElement();
 
-      expect(document.activeElement).not.toBe(text);
+      expect(actionSpy).toHaveBeenLastCalledWith({
+        type: 'close',
+        backToText: false,
+      });
+    });
+
+    it('does not pass the Enter that saves on to the text', () => {
+      component.startEditing();
+      fixture.detectChanges();
+      const enter = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        cancelable: true,
+      });
+
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('[data-testid="context-menu-edit-input"]')!
+        .dispatchEvent(enter);
+
+      expect(enter.defaultPrevented).toBe(true);
+      expect(component.isOpen()).toBe(false);
     });
   });
 
@@ -570,7 +583,10 @@ describe('ElementRefContextMenuComponent', () => {
       component.navigateToElement();
 
       // Should only emit close, not navigate
-      expect(actionSpy).toHaveBeenCalledWith({ type: 'close' });
+      expect(actionSpy).toHaveBeenCalledWith({
+        type: 'close',
+        backToText: false,
+      });
     });
 
     it('should handle delete when data is null', () => {
@@ -580,7 +596,10 @@ describe('ElementRefContextMenuComponent', () => {
       component.deleteReference();
 
       // Should only emit close
-      expect(actionSpy).toHaveBeenCalledWith({ type: 'close' });
+      expect(actionSpy).toHaveBeenCalledWith({
+        type: 'close',
+        backToText: true,
+      });
     });
 
     it('should handle cancelEditing when data is null', () => {
@@ -607,7 +626,10 @@ describe('ElementRefContextMenuComponent', () => {
       component.saveEdit();
 
       // Should only emit close
-      expect(actionSpy).toHaveBeenCalledWith({ type: 'close' });
+      expect(actionSpy).toHaveBeenCalledWith({
+        type: 'close',
+        backToText: true,
+      });
     });
   });
 

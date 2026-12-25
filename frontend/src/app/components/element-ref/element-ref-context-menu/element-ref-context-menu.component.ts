@@ -56,7 +56,8 @@ export type ElementRefAction =
   | { type: 'navigate'; elementId: string; elementType: ElementType }
   | { type: 'edit-text'; nodePos: number; newText: string }
   | { type: 'delete'; nodePos: number; elementId: string }
-  | { type: 'close' };
+  /** `backToText`: closed without opening anything, so writing goes on */
+  | { type: 'close'; backToText: boolean };
 
 @Component({
   selector: 'app-element-ref-context-menu',
@@ -76,7 +77,6 @@ export type ElementRefAction =
 export class ElementRefContextMenuComponent {
   /** The element reference data */
   @Input() set contextData(value: ElementRefContextData | null) {
-    if (value && !this._data()) this.returnFocus = document.activeElement;
     this._data.set(value);
     if (value) {
       this.editText.set(value.displayText);
@@ -131,9 +131,6 @@ export class ElementRefContextMenuComponent {
     return { x, y };
   });
 
-  /** What had the focus before the menu took it */
-  private returnFocus: Element | null = null;
-
   private readonly menu = viewChild<ElementRef<HTMLElement>>('menu');
 
   constructor() {
@@ -169,18 +166,15 @@ export class ElementRefContextMenuComponent {
     items[target].focus();
   }
 
-  /** Close the menu and go back to where the focus was, usually the text */
+  /** Close the menu and go back to the text */
   close(): void {
-    const target = this.returnFocus;
-    this.dismiss();
-    if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+    this.dismiss(true);
   }
 
-  private dismiss(): void {
-    this.returnFocus = null;
+  private dismiss(backToText: boolean): void {
     this._data.set(null);
     this._isEditing.set(false);
-    this.action.emit({ type: 'close' });
+    this.action.emit({ type: 'close', backToText });
   }
 
   /** Navigate to the referenced element */
@@ -194,7 +188,7 @@ export class ElementRefContextMenuComponent {
       });
     }
     // The element that opens takes the focus
-    this.dismiss();
+    this.dismiss(false);
   }
 
   /** Start editing the display text */
@@ -226,6 +220,12 @@ export class ElementRefContextMenuComponent {
     if (data) {
       this.editText.set(data.originalName);
     }
+  }
+
+  /** Enter saves. The key itself would go on to split a paragraph of the text */
+  onEnter(event: Event): void {
+    event.preventDefault();
+    this.saveEdit();
   }
 
   /** Save the edited text */

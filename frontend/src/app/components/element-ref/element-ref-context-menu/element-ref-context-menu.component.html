@@ -78,7 +78,7 @@
           class="edit-input"
           [value]="editText()"
           (input)="editText.set($any($event.target).value)"
-          (keydown.enter)="saveEdit()"
+          (keydown.enter)="onEnter($event)"
           (keydown.escape)="cancelEditing()"
           data-testid="context-menu-edit-input" />
         <div class="edit-actions">

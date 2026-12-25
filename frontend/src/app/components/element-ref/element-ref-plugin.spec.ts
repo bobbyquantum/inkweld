@@ -2,9 +2,11 @@
  * Tests for Element Reference ProseMirror Plugin
  */
 import { type ElementRefNodeAttrs } from '@models/element-ref.model';
-import { Schema } from 'prosemirror-model';
+import { type Node, Schema } from 'prosemirror-model';
 import {
   EditorState,
+  NodeSelection,
+  type Selection,
   TextSelection,
   type Transaction,
 } from 'prosemirror-state';
@@ -22,6 +24,7 @@ import {
   insertElementRef,
   isElementRefActive,
   removeElementRefTrigger,
+  resumeAfterElementRef,
   updateElementRefText,
 } from './element-ref-plugin';
 import {
@@ -774,6 +777,61 @@ describe('Plugin Public API', () => {
       const result = updateElementRefText(view, 7, 'New Name');
       expect(result).toBe(true);
       expect(state.doc.nodeAt(7)?.attrs['displayText']).toBe('New Name');
+    });
+  });
+
+  describe('going on writing after the menu of a reference', () => {
+    // "Hi " (1-4), the reference (4-5), " there"
+    function viewWithReference(selection: (doc: Node) => Selection) {
+      const reference = testSchema.nodes[ELEMENT_REF_NODE_NAME].create({
+        elementId: 'test-id',
+        displayText: 'John',
+      });
+      const doc = testSchema.node('doc', null, [
+        testSchema.node('paragraph', null, [
+          testSchema.text('Hi '),
+          reference,
+          testSchema.text(' there'),
+        ]),
+      ]);
+      const view = {
+        state: EditorState.create({ doc, selection: selection(doc) }),
+        dispatch(tr: Transaction) {
+          this.state = this.state.apply(tr);
+        },
+        focus: vi.fn(),
+      };
+      return view as typeof view & EditorView;
+    }
+
+    it('puts the cursor behind a selected reference', () => {
+      const view = viewWithReference(doc => NodeSelection.create(doc, 4));
+
+      resumeAfterElementRef(view);
+
+      expect(view.state.selection).toBeInstanceOf(TextSelection);
+      expect(view.state.selection.from).toBe(5);
+      expect(view.focus).toHaveBeenCalled();
+    });
+
+    it('puts the cursor behind a renamed reference', () => {
+      const view = viewWithReference(doc => NodeSelection.create(doc, 4));
+
+      updateElementRefText(view, 4, 'Johnny');
+      resumeAfterElementRef(view);
+
+      expect(view.state.doc.nodeAt(4)?.attrs['displayText']).toBe('Johnny');
+      expect(view.state.selection.from).toBe(5);
+      expect(view.state.selection.empty).toBe(true);
+    });
+
+    it('leaves a cursor elsewhere in the text alone', () => {
+      const view = viewWithReference(doc => TextSelection.create(doc, 2));
+
+      updateElementRefText(view, 4, 'Johnny');
+      resumeAfterElementRef(view);
+
+      expect(view.state.selection.from).toBe(2);
     });
   });
 

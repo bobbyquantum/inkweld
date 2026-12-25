@@ -110,6 +110,7 @@ import {
   hasElementRef,
   insertElementRef,
   removeElementRefTrigger,
+  resumeAfterElementRef,
   updateElementRefText,
 } from '../element-ref';
 import { FindInDocumentComponent } from '../find-in-document';
@@ -931,6 +932,9 @@ export class DocumentElementEditorComponent
     switch (action.type) {
       case 'close':
         this.contextMenuData.set(null);
+        if (action.backToText && this.editor?.view) {
+          resumeAfterElementRef(this.editor.view);
+        }
         break;
 
       case 'navigate': {

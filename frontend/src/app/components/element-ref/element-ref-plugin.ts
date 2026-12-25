@@ -14,8 +14,10 @@ import {
 } from '@models/element-ref.model';
 import {
   type EditorState,
+  NodeSelection,
   Plugin,
   PluginKey,
+  Selection,
   TextSelection,
   type Transaction,
 } from 'prosemirror-state';
@@ -786,8 +788,36 @@ export function updateElementRefText(
     newNode
   );
 
+  if (selectsElementRef(view.state)) {
+    tr.setSelection(
+      Selection.near(tr.doc.resolve(nodePos + newNode.nodeSize), -1)
+    );
+  }
+
   view.dispatch(tr);
   return true;
+}
+
+/** True when a reference is selected as a whole, as a click on it does */
+function selectsElementRef({ selection }: EditorState): boolean {
+  return (
+    selection instanceof NodeSelection &&
+    selection.node.type.name === ELEMENT_REF_NODE_NAME
+  );
+}
+
+/**
+ * Go back to writing after the menu of a reference. A click on a reference
+ * selects it, and the next letter would replace it, so the cursor goes behind.
+ */
+export function resumeAfterElementRef(view: EditorView): void {
+  const { doc, selection, tr } = view.state;
+  if (selectsElementRef(view.state)) {
+    view.dispatch(
+      tr.setSelection(Selection.near(doc.resolve(selection.to), -1))
+    );
+  }
+  view.focus();
 }
 
 /**

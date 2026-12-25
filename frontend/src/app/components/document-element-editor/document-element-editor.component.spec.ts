@@ -194,6 +194,26 @@ describe('DocumentElementEditorComponent', () => {
       expect(deleteReference()).toHaveBeenCalledWith('invalid', 'el-1');
     });
 
+    it.each([true, false])(
+      'close gives the focus back to the text only when nothing opens (%s)',
+      backToText => {
+        const focus = vi.fn();
+        component.editor = {
+          view: {
+            state: EditorState.create({ schema: extendedSchema }),
+            focus,
+          },
+          destroy: vi.fn(),
+        } as unknown as Editor;
+        component.contextMenuData.set(contextData);
+
+        component.onContextMenuAction({ type: 'close', backToText });
+
+        expect(component.contextMenuData()).toBeNull();
+        expect(focus).toHaveBeenCalledTimes(backToText ? 1 : 0);
+      }
+    );
+
     it('neither edits nor deletes for someone who cannot write', () => {
       (projectStateServiceMock.canWrite as WritableSignal<boolean>).set(false);
       const dispatch = vi.fn();

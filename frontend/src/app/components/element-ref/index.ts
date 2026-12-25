@@ -38,6 +38,7 @@ export {
   insertElementRef,
   isElementRefActive,
   removeElementRefTrigger,
+  resumeAfterElementRef,
   updateElementRefText,
 } from './element-ref-plugin';
 
