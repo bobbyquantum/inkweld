@@ -2945,6 +2945,8 @@ describe('DocumentService', () => {
       ).rejects.toThrow('unreadable');
 
       service.disconnect(tabId);
+      // The document would be destroyed a few promise steps later.
+      await new Promise(resolve => setTimeout(resolve));
       expect(destroyed).not.toHaveBeenCalled();
     });
 

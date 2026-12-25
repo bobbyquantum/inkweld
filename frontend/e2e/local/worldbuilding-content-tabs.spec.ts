@@ -193,7 +193,6 @@ test.describe('Prose and canvas tabs', () => {
 
       // The end of a text that is longer than the screen can be scrolled to.
       await prose(page).click();
-      await page.keyboard.press('ControlOrMeta+End');
       for (let line = 1; line <= 40; line++) {
         await page.keyboard.press('Enter');
         await page.keyboard.insertText(`Line ${line}`);
@@ -201,7 +200,7 @@ test.describe('Prose and canvas tabs', () => {
       await prose(page).blur();
       await prose(page).hover({ position: { x: 20, y: 20 } });
       await page.mouse.wheel(0, 5000);
-      const lastLine = prose(page).getByText('Line 40', { exact: true });
+      const lastLine = prose(page).locator('p').last();
       await expect
         .poll(() =>
           lastLine.evaluate(el => {
