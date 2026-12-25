@@ -156,9 +156,21 @@ test('a changed role reaches the collaborator without a second reload', async ({
       await expect(createButton).toBeHidden();
     });
 
-    await test.step('removal makes the open project read-only', async () => {
+    await test.step("a proxy's 404 for a stopped server changes nothing", async () => {
       await setRole('editor');
       await expect(createButton).toBeVisible();
+      const projectApi = `${url}/api/v1/projects${projectUrl}`;
+      await collaborator.route(projectApi, route =>
+        route.fulfill({ status: 404, body: '404 page not found' })
+      );
+      const answered = collaborator.waitForResponse(projectApi);
+      await collaborator.reload();
+      await answered;
+      await expect(createButton).toBeVisible();
+      await collaborator.unroute(projectApi);
+    });
+
+    await test.step('removal makes the open project read-only', async () => {
       await call('DELETE', memberPath, ownerToken);
       await expect(createButton).toBeHidden();
     });
@@ -166,6 +178,22 @@ test('a changed role reaches the collaborator without a second reload', async ({
     await test.step('and it stays read-only after a reload', async () => {
       await collaborator.reload();
       await expect(tree).toBeVisible();
+      await expect(createButton).toBeHidden();
+    });
+
+    await test.step('so does deleting the project', async () => {
+      await call('POST', collaborators, ownerToken, {
+        username,
+        role: 'editor',
+      });
+      await call(
+        'POST',
+        `/collaboration/invitations/${project.id}/accept`,
+        token
+      );
+      await collaborator.reload();
+      await expect(createButton).toBeVisible();
+      await call('DELETE', `/projects${projectUrl}`, ownerToken);
       await expect(createButton).toBeHidden();
     });
   } finally {

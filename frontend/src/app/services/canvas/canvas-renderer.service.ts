@@ -790,10 +790,10 @@ export class CanvasRendererService {
     const transformer = this._transformer;
     if (!transformer) return;
 
-    if (!selectedObjectId || !this.projectState.canWrite()) return;
+    if (!selectedObjectId) return;
 
     const node = this._konvaNodes.get(selectedObjectId);
-    if (!node) {
+    if (!node || !this.projectState.canWrite()) {
       if (transformer.nodes().length > 0) {
         transformer.nodes([]);
         this._selectionLayer?.batchDraw();
@@ -1143,7 +1143,10 @@ export class CanvasRendererService {
         node = CanvasRendererService.createTextNode(
           obj,
           commonAttrs,
-          this.projectState.canWrite() ? handlers.onDblClickText : undefined
+          // Asked on each click, as the user's role can change meanwhile
+          (...args) => {
+            if (this.projectState.canWrite()) handlers.onDblClickText(...args);
+          }
         );
         break;
       case 'path':

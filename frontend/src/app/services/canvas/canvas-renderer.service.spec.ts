@@ -1639,6 +1639,33 @@ describe('CanvasRendererService', () => {
       expect(service.framesLayer!.listening()).toBe(false);
     });
 
+    it('follows a role change on objects that are already drawn', () => {
+      const handlers = makeHandlers();
+      const text = { ...makeText(), id: 't1' };
+      const sync = () =>
+        service.syncKonvaFromConfig([makeLayer()], [text], 't1', handlers);
+      mockProjectState.canWrite.set(false);
+      service.initStage(container, [makeLayer()], [text], null, handlers);
+      const node = service.konvaNodes.get('t1')!;
+      expect(node.draggable()).toBe(false);
+      node.fire('dblclick');
+      expect(handlers.onDblClickText).not.toHaveBeenCalled();
+
+      mockProjectState.canWrite.set(true);
+      sync();
+      expect(node.draggable()).toBe(true);
+      node.fire('dblclick');
+      expect(handlers.onDblClickText).toHaveBeenCalledTimes(1);
+
+      service.transformer!.nodes([node]);
+      mockProjectState.canWrite.set(false);
+      sync();
+      expect(node.draggable()).toBe(false);
+      expect(service.transformer!.nodes()).toEqual([]);
+      node.fire('dblclick');
+      expect(handlers.onDblClickText).toHaveBeenCalledTimes(1);
+    });
+
     it('opens the linked element on double-click for pins and shapes', () => {
       const handlers = makeHandlers();
       handlers.onOpenLinkedObject = vi.fn();

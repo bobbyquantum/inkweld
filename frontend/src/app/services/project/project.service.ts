@@ -8,7 +8,15 @@ import {
   ProjectsService,
 } from '@inkweld/index';
 import { encodePathSegment } from '@utils/url-path';
-import { catchError, firstValueFrom, retry, Subject, throwError } from 'rxjs';
+import {
+  catchError,
+  firstValueFrom,
+  type Observable,
+  retry,
+  Subject,
+  throwError,
+  timer,
+} from 'rxjs';
 
 import { PublicProjectContextService } from '../core/public-project-context.service';
 import { SetupService } from '../core/setup.service';
@@ -120,10 +128,43 @@ const NO_ACCESS: Readonly<ProjectAccess> = {
   role: null,
 };
 
+/**
+ * Whether the server itself refused a request: its errors are JSON with an
+ * `error` text. A proxy may answer 404 as well, with a page of its own, while
+ * the server behind it is stopped; that is an outage like any other.
+ */
+function isRefusal(error: unknown): boolean {
+  if (!(error instanceof HttpErrorResponse)) return false;
+  const body = error.error as { error?: unknown } | null | undefined;
+  return (
+    (error.status === 403 || error.status === 404) &&
+    typeof body?.error === 'string'
+  );
+}
+
+/**
+ * Wait longer before each new try, so a refresh outlasts a short outage: 1 s,
+ * 2 s, up to 16 s. An answer that trying again can't change ends it.
+ */
+function refreshRetryDelay(
+  error: unknown,
+  retryCount: number
+): Observable<number> {
+  const mayRecover =
+    error instanceof HttpErrorResponse &&
+    error.status !== 401 &&
+    !isRefusal(error);
+  return mayRecover
+    ? timer(1000 * 2 ** (retryCount - 1))
+    : throwError(() => error);
+}
+
 const PROJECT_CACHE_DB_BASE_NAME = 'projectCache';
 
 const PROJECTS_LIST_CACHE_KEY = 'allProjects';
 const MAX_RETRIES = 3;
+/** Tries after the first one of a background refresh. */
+const REFRESH_RETRIES = 5;
 
 @Injectable({
   providedIn: 'root',
@@ -333,7 +374,7 @@ export class ProjectService {
     try {
       const project = await firstValueFrom(
         this.projectApi.getProject(username, slug).pipe(
-          retry(MAX_RETRIES),
+          retry({ count: REFRESH_RETRIES, delay: refreshRetryDelay }),
           catchError((error: unknown) => {
             console.warn(
               `Background refresh failed for project ${cacheKey}:`,
@@ -372,11 +413,7 @@ export class ProjectService {
     } catch (error: unknown) {
       // Just log errors for background operations
       console.warn(`Background refresh failed for project ${cacheKey}:`, error);
-      if (
-        error instanceof HttpErrorResponse &&
-        (error.status === 403 || error.status === 404) &&
-        this.isLatestAnswer(cacheKey, refresh)
-      ) {
+      if (isRefusal(error) && this.isLatestAnswer(cacheKey, refresh)) {
         await this.recordAccessLost(username, slug);
       }
     }

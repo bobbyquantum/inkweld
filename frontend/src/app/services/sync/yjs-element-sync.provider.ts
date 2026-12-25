@@ -62,6 +62,7 @@ import { StorageContextService } from '../core/storage-context.service';
 import { VersionCompatibilityService } from '../core/version-compatibility.service';
 import {
   HARD_DENIAL_REASONS,
+  isAccessLoss,
   LONG_BACKOFF_DENIAL_REASONS,
   parseAccessDeniedReason,
   rateLimitBackoff,
@@ -1501,7 +1502,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     this.terminalDenialReason = reason;
     this.syncStateSubject.next(DocumentSyncState.Unavailable);
     // Refused on a retry: the check made on opening had failed too
-    if (reason === 'forbidden' && this.accessUnverified) {
+    if (isAccessLoss(reason) && this.accessUnverified) {
       this.accessUnverified = false;
       this.recheckAccessSubject.next();
     }
@@ -1799,7 +1800,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
         `Access denied (${reason}) for ${this.docId}; not retrying`
       );
       this.stopProvider();
-      if (reason === 'forbidden') {
+      if (isAccessLoss(reason)) {
         this.recheckAccessSubject.next();
       }
       if (this.publicContext.active()) {

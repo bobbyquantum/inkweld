@@ -14,10 +14,11 @@ import {
   type ProjectAccess,
   ProjectAccessRole,
 } from '@inkweld/model/project-access';
-import { type Observable, Subject } from 'rxjs';
+import { defer, type Observable, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
 
+import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { apiErr, apiOk } from '../../../testing/utils';
 import { SetupService } from '../core/setup.service';
@@ -351,10 +352,17 @@ describe('ProjectService', () => {
         canAdmin: false,
         role: null,
       };
+      /** What Inkweld itself answers (error-handler.ts of the backend). */
+      const refusal = (status: number) =>
+        new HttpErrorResponse({
+          status,
+          error: { error: 'Refused', message: 'Project not found' },
+        });
       let updates: ProjectAccessUpdate[];
 
       beforeEach(() => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
+        skipTimerWaits();
         updates = [];
         service.accessUpdates$.subscribe(update => updates.push(update));
       });
@@ -385,9 +393,7 @@ describe('ProjectService', () => {
               (storeName === 'projects' ? shared : [shared]) as any
             )
           );
-          api.getProject.mockReturnValue(
-            apiErr(new HttpErrorResponse({ status }))
-          );
+          api.getProject.mockReturnValue(apiErr(refusal(status)));
 
           await service.refreshProject('alice', 'project-1');
 
@@ -420,15 +426,63 @@ describe('ProjectService', () => {
         }
       );
 
+      it.each([
+        ['text', '404 page not found\n'],
+        ['JSON', { status: 'error', message: 'Application not found' }],
+      ])(
+        'keeps the known access when a proxy answers 404 for a stopped server (%s)',
+        async (_kind, error) => {
+          store.get.mockResolvedValue({ ...BASE[0], access: editor });
+          api.getProject.mockReturnValue(
+            apiErr(new HttpErrorResponse({ status: 404, error }))
+          );
+
+          await service.refreshProject('alice', 'project-1');
+
+          expect(updates).toEqual([]);
+          expect(store.put).not.toHaveBeenCalled();
+        }
+      );
+
+      it('gets the new role after a short outage', async () => {
+        store.get.mockResolvedValue({ ...BASE[0], access: editor });
+        const outage = new HttpErrorResponse({ status: 503 });
+        let tries = 0;
+        api.getProject.mockReturnValue(
+          defer(() =>
+            ++tries < 4
+              ? throwError(() => outage)
+              : of({ ...BASE[0], access: viewer })
+          ) as unknown as Observable<HttpResponse<Project>>
+        );
+
+        await service.refreshProject('alice', 'project-1');
+
+        expect(updates.map(update => update.access)).toEqual([viewer]);
+      });
+
+      it.each([401, 403, 404])('asks only once after a %i', async status => {
+        store.get.mockResolvedValue(undefined);
+        let tries = 0;
+        api.getProject.mockReturnValue(
+          defer(() => {
+            tries++;
+            return throwError(() => refusal(status));
+          })
+        );
+
+        await service.refreshProject('alice', 'project-1');
+
+        expect(tries).toBe(1);
+      });
+
       it("leaves a copy without access info alone, as it may be the owner's", async () => {
         store.get.mockImplementation((_db, storeName) =>
           Promise.resolve(
             (storeName === 'projects' ? BASE[0] : [BASE[0]]) as any
           )
         );
-        api.getProject.mockReturnValue(
-          apiErr(new HttpErrorResponse({ status: 404 }))
-        );
+        api.getProject.mockReturnValue(apiErr(refusal(404)));
 
         await service.refreshProject('alice', 'project-1');
 
@@ -463,9 +517,7 @@ describe('ProjectService', () => {
           ...BASE[0],
           access: { ...editor, isOwner: true, canAdmin: true, role: null },
         });
-        api.getProject.mockReturnValue(
-          apiErr(new HttpErrorResponse({ status: 404 }))
-        );
+        api.getProject.mockReturnValue(apiErr(refusal(404)));
 
         await service.refreshProject('alice', 'project-1');
 

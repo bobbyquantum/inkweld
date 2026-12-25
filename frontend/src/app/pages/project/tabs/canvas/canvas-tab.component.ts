@@ -651,8 +651,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       untracked(() => this.activeLayerId.set(this.sortedLayers()[0]?.id ?? ''));
     });
 
-    // Re-render Konva when config changes (local edits OR remote sync).
+    // Re-render Konva when config changes (local edits OR remote sync), or the
+    // user's role does: objects can only be dragged by someone who may edit.
+    // Read before the stage check, or the first run wouldn't depend on it.
     effect(() => {
+      this.projectState.canWrite();
       const config = this.canvasService.activeConfig();
       const container = this.canvasContainer();
       if (config && container && this.stage) {

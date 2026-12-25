@@ -962,6 +962,18 @@ describe('CanvasTabComponent', () => {
       expect(() => fixture.destroy).not.toThrow();
     });
 
+    it('redraws the objects when the role of the user changes', () => {
+      fixture.detectChanges();
+      mockCanvasRenderer.stage = createStageStub({ on: vi.fn() }) as never;
+      vi.mocked(mockCanvasRenderer.syncKonvaFromConfig).mockClear();
+
+      mockProjectState.canWrite.set(false);
+      fixture.detectChanges();
+      mockProjectState.canWrite.set(true);
+
+      expect(mockCanvasRenderer.syncKonvaFromConfig).toHaveBeenCalledTimes(1);
+    });
+
     it('should save viewport on destroy when stage is set', () => {
       const stage = createStageStub({ on: vi.fn() }) as never;
 
