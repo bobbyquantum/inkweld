@@ -172,6 +172,7 @@ describe('ProjectComponent', () => {
   const openTabsSignal = signal<any[]>([]);
   const selectedTabIndexSignal = signal(0);
   const isLoadingSignal = signal(false);
+  const localMode = signal(false);
   const restoredTabsProjectKeySignal = signal<string | null>(null);
   const errorSignal = signal<string | undefined>(undefined);
   const openDocumentsSignal = signal<Element[]>([]);
@@ -188,6 +189,7 @@ describe('ProjectComponent', () => {
     openTabsSignal.set([]);
     selectedTabIndexSignal.set(0);
     isLoadingSignal.set(false);
+    localMode.set(false);
     restoredTabsProjectKeySignal.set(null);
     errorSignal.set(undefined);
     openDocumentsSignal.set([]);
@@ -269,7 +271,7 @@ describe('ProjectComponent', () => {
     };
 
     exportService = {
-      exportProject: vi.fn().mockResolvedValue(undefined),
+      exportProject: vi.fn().mockResolvedValue({ mediaIncomplete: false }),
     };
 
     projectService = {};
@@ -340,7 +342,7 @@ describe('ProjectComponent', () => {
         {
           provide: StorageContextService,
           useValue: {
-            isLocalMode: signal(false),
+            isLocalMode: localMode,
             isCloudMode: cloudMode,
             prefixDbName: vi.fn((name: string) => name),
             getActiveConfig: vi.fn(() => ({ id: 'test-config' })),
@@ -776,6 +778,17 @@ describe('ProjectComponent', () => {
       localStorage.removeItem('sidebarWidth');
     });
 
+    it('resizes with the arrow keys', () => {
+      component['isMobile'].set(false);
+      component['sidebarWidth'].set(470);
+
+      // The arrow keys move the native range input
+      component['onSidebarWidthInput'](460);
+      expect(component['sidebarWidth']()).toBe(460);
+      expect(localStorage.getItem('sidebarWidth')).toBe('460');
+      localStorage.removeItem('sidebarWidth');
+    });
+
     it('should not resize on mobile', () => {
       component['isMobile'].set(true);
       localStorage.removeItem('sidebarWidth');
@@ -841,6 +854,20 @@ describe('ProjectComponent', () => {
         'Project exported successfully',
         'Close',
         { duration: 3000 }
+      );
+    });
+
+    it('says so when some media could not be downloaded', async () => {
+      vi.mocked(exportService.exportProject!).mockResolvedValue({
+        mediaIncomplete: true,
+      });
+
+      await component.onExportClicked();
+
+      expect(snackBar.open).toHaveBeenCalledWith(
+        expect.stringContaining('some media files could not be downloaded'),
+        'Close',
+        { duration: 8000 }
       );
     });
 
@@ -1246,6 +1273,70 @@ describe('ProjectComponent', () => {
         );
       });
       expect(router.navigate).not.toHaveBeenCalledWith(['/']);
+    });
+  });
+
+  describe('a URL naming an element that is gone', () => {
+    const notice = () =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="missing-element"]'
+      );
+    const visit = (url: string) => {
+      routerUrl = url;
+      routerEvents.next(new NavigationEnd(1, url, url));
+      fixture.detectChanges();
+    };
+
+    beforeEach(() => {
+      elementsSignal.set([mockElement, mockFolderElement]);
+      fixture.detectChanges();
+    });
+
+    it.each(['document', 'folder', 'canvas', 'worldbuilding'])(
+      'says so instead of opening an empty %s',
+      kind => {
+        visit(`/testuser/test-project/${kind}/gone`);
+        expect(notice()).not.toBeNull();
+      }
+    );
+
+    it('stays out of the way for elements that exist and other tabs', () => {
+      visit('/testuser/test-project/document/elem-1');
+      expect(notice()).toBeNull();
+      visit('/testuser/test-project/publish-plan/gone');
+      expect(notice()).toBeNull();
+    });
+
+    it('says so in an empty local project once it has loaded', () => {
+      localMode.set(true);
+      elementsSignal.set([]);
+      isLoadingSignal.set(true);
+      visit('/testuser/test-project/document/gone');
+      expect(notice()).toBeNull();
+
+      isLoadingSignal.set(false);
+      fixture.detectChanges();
+      expect(notice()).not.toBeNull();
+    });
+
+    it('waits for the elements of a server project that only just connected', () => {
+      elementsSignal.set([]);
+      visit('/testuser/test-project/document/gone');
+      expect(notice()).toBeNull();
+    });
+
+    it('waits until the element list is up to date', () => {
+      syncStateSignal.set(DocumentSyncState.Syncing);
+      visit('/testuser/test-project/document/gone');
+      expect(notice()).toBeNull();
+
+      syncStateSignal.set(DocumentSyncState.Synced);
+      fixture.detectChanges();
+      expect(notice()).not.toBeNull();
+
+      elementsSignal.update(list => [...list, { ...mockElement, id: 'gone' }]);
+      fixture.detectChanges();
+      expect(notice()).toBeNull();
     });
   });
 

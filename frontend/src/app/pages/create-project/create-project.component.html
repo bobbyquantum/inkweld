@@ -165,7 +165,10 @@
               }
             </mat-form-field>
 
-            <mat-form-field appearance="outline" floatLabel="always">
+            <mat-form-field
+              appearance="outline"
+              floatLabel="always"
+              subscriptSizing="dynamic">
               <mat-label>{{
                 'home.createProjectPage.slugLabel' | transloco
               }}</mat-label>
@@ -212,7 +215,9 @@
             }
 
             @if (isSaving()) {
-              <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+              <mat-progress-bar
+                mode="indeterminate"
+                [attr.aria-label]="'loading' | transloco"></mat-progress-bar>
             }
           </mat-card-content>
 

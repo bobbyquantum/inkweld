@@ -86,6 +86,37 @@ describe('describeActivityEvent', () => {
     expect(out).toBe('MCP Key');
   });
 
+  it('tells a move to or from the Trash apart from delete and create', () => {
+    const describeWith = (overrides: Partial<ProjectActivityEvent>) =>
+      describeActivityEvent(makeEvent(overrides), fakeT);
+
+    expect(
+      describeWith({
+        eventType: 'element_deleted',
+        metadata: { trashed: true },
+      })
+    ).toBe('project.activity.events.element_trashed');
+    expect(
+      describeWith({
+        eventType: 'element_created',
+        metadata: { restored: true },
+      })
+    ).toBe('project.activity.events.element_restored');
+    expect(
+      describeWith({
+        eventType: 'element_created',
+        entityName: null,
+        metadata: { restored: true },
+      })
+    ).toBe('project.activity.events.element_restored_generic');
+    expect(
+      describeWith({
+        eventType: 'element_deleted',
+        metadata: { elementType: 'ITEM' },
+      })
+    ).toBe('project.activity.events.element_deleted');
+  });
+
   it('handles every known event type with a name (named variant)', () => {
     const types: ProjectActivityEvent['eventType'][] = [
       'document_edit',

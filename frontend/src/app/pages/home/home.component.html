@@ -4,7 +4,9 @@
     <div class="splash-content">
       <img class="splash-logo" src="logo.png" alt="InkWeld logo" />
       <span class="splash-app-name">Inkweld</span>
-      <mat-spinner diameter="32"></mat-spinner>
+      <mat-spinner
+        diameter="32"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   </div>
 } @else {
@@ -132,6 +134,7 @@
                     (click)="syncAllProjects()"
                     [disabled]="!syncAllEnabled()"
                     [matTooltip]="syncAllTooltip()"
+                    [attr.aria-label]="'home.syncAll' | transloco"
                     class="sync-btn"
                     data-testid="sync-all-btn">
                     <mat-icon>sync</mat-icon>
@@ -242,7 +245,9 @@
             data-testid="pull-to-refresh-indicator">
             <div class="pull-to-refresh-circle">
               @if (pullToRefresh.state() === 'refreshing') {
-                <mat-spinner diameter="24" />
+                <mat-spinner
+                  diameter="24"
+                  [attr.aria-label]="'loading' | transloco" />
               } @else {
                 <mat-icon>arrow_downward</mat-icon>
               }
@@ -302,7 +307,9 @@
           <!-- Content for authenticated users - responsive cover grid -->
           @if (isLoading() && pullToRefresh.state() !== 'refreshing') {
             <div class="loading-state" data-testid="loading-projects">
-              <mat-spinner diameter="40" />
+              <mat-spinner
+                diameter="40"
+                [attr.aria-label]="'loading' | transloco" />
               <p>{{ 'home.loadingProjects' | transloco }}</p>
             </div>
           } @else if (loadError) {
@@ -347,7 +354,8 @@
                                 | transloco: { owner: invitation.ownerUsername }
                             }}</span>
                             <span class="role-badge">{{
-                              invitation.role
+                              'settings.collaboration.roles.' + invitation.role
+                                | transloco
                             }}</span>
                           </div>
                           <div class="invitation-actions">
@@ -383,7 +391,9 @@
               cloudSyncing()
             ) {
               <div class="loading-state" data-testid="cloud-syncing-state">
-                <mat-spinner diameter="40" />
+                <mat-spinner
+                  diameter="40"
+                  [attr.aria-label]="'loading' | transloco" />
                 <p>{{ 'home.cloudSyncing' | transloco }}</p>
               </div>
             } @else if (

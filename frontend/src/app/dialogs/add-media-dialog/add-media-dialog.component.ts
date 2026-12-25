@@ -11,7 +11,7 @@ import { TranslocoModule } from '@jsverse/transloco';
 export interface AddMediaDialogData {
   /** Whether AI generation is available */
   canGenerate: boolean;
-  /** Tooltip explaining why generation is disabled (if applicable) */
+  /** Why generation is unavailable, shown in the card */
   generateTooltip?: string;
 }
 

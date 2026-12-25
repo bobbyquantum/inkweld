@@ -110,7 +110,10 @@
       data-testid="sync-overlay">
       <div class="sync-content">
         @if (isSyncing()) {
-          <mat-spinner diameter="32" strokeWidth="3"></mat-spinner>
+          <mat-spinner
+            diameter="32"
+            strokeWidth="3"
+            [attr.aria-label]="'loading' | transloco"></mat-spinner>
         } @else if (isQueued()) {
           <mat-icon class="sync-icon queued-icon">schedule</mat-icon>
         } @else if (isSynced()) {

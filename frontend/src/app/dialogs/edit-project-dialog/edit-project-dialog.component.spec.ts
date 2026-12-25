@@ -68,6 +68,7 @@ describe('EditProjectDialogComponent', () => {
     createdDate: '2025-02-12T15:30:00.000Z',
     updatedDate: '2025-02-12T15:30:00.000Z',
     username: mockUser.username,
+    coverImage: 'cover-1.png',
   };
 
   const mockCoverBlob = new Blob(['mock image data'], { type: 'image/png' });
@@ -202,12 +203,22 @@ describe('EditProjectDialogComponent', () => {
 
   describe('loadCoverImage on init', () => {
     it('should call getProjectCover on init', () => {
-      // No coverImage on the mock project → no cache id to pass along.
       expect(projectService.getProjectCover).toHaveBeenCalledWith(
         mockProject.username,
         mockProject.slug,
-        undefined
+        'cover-1'
       );
+    });
+
+    it('asks the server even when no cover is known on this device', async () => {
+      projectService.getProjectCover.mockClear();
+      component.project = { ...mockProject, coverImage: undefined };
+      component['currentCoverMediaId'] = undefined;
+
+      await component.loadCoverImage();
+
+      expect(projectService.getProjectCover).toHaveBeenCalledOnce();
+      expect(component.coverImage).toBe(mockCoverBlob);
     });
 
     // Testing loadCoverImage directly for more predictable behavior
