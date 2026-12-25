@@ -447,6 +447,39 @@ describe('ProjectExportService', () => {
       expect(mediaBlob).not.toBeNull();
     });
 
+    it('packs the project it started with when another is opened meanwhile', async () => {
+      const lists = {
+        'schemas.json': localElements.schemas,
+        'time-systems.json': localElements.timeSystems,
+        'generators.json': localElements.generators,
+        'relationships.json': localElements.relationships,
+        'relationship-types.json': localElements.customRelationshipTypes,
+        'tags.json': localElements.customTags,
+        'element-tags.json': localElements.elementTags,
+        'media-tags.json': localElements.mediaTags,
+        'publish-plans.json': localElements.publishPlans,
+      };
+      const open = (id: string) => {
+        for (const list of Object.values(lists))
+          list.mockReturnValue([{ id }] as never);
+        projectState.homePage.mockReturnValue({ id } as never);
+      };
+      open('mine');
+      documentService.getDocumentContent.mockImplementation(() => {
+        open('other');
+        return Promise.resolve(null);
+      });
+
+      await service.exportProject();
+
+      for (const file of Object.keys(lists)) {
+        expect(await readJsonFromZip(file), file).toEqual([{ id: 'mine' }]);
+      }
+      expect(
+        await readJsonFromZip<ArchiveProject>('project.json')
+      ).toMatchObject({ homePage: { id: 'mine' } });
+    });
+
     it('should set error on failure', async () => {
       localElements.loadElements.mockRejectedValue(new Error('Storage error'));
 

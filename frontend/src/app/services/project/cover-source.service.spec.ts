@@ -87,6 +87,12 @@ describe('CoverSourceService', () => {
       username: 'alice',
       slug: 'novel',
     }),
+    connectionSession: signal(1),
+    openProjectKey: (): string | null => projectState.projectKey(),
+    projectKey: (): string | null => {
+      const project = projectState.project();
+      return project ? `${project.username}/${project.slug}` : null;
+    },
     getCanvasContents: vi.fn<(id: string) => CanvasContents | null>(() => null),
     setCoverSource: vi.fn((source: CoverSource | undefined) => {
       projectState.coverSource.set(source);
@@ -116,6 +122,7 @@ describe('CoverSourceService', () => {
     projectState.coverSource.set(undefined);
     projectState.coverMediaId.set(undefined);
     projectState.elements.set([{ id: 'canvas-1' }]);
+    projectState.project.set({ username: 'alice', slug: 'novel' });
     projectState.getCanvasContents.mockReturnValue(null);
     rasterizer.renderRegion.mockResolvedValue(blob);
 
@@ -206,6 +213,76 @@ describe('CoverSourceService', () => {
       expect(service.status()).toBe('error');
       expect(service.lastError()).toBe('render-failed');
       expect(projectService.uploadProjectCover).not.toHaveBeenCalled();
+    });
+
+    it('leaves a project opened during the upload its own cover', async () => {
+      projectState.getCanvasContents.mockReturnValue(contents());
+      projectService.uploadProjectCover.mockImplementationOnce(() => {
+        projectState.project.set({ username: 'alice', slug: 'diary' });
+        projectState.connectionSession.update(n => n + 1);
+        return Promise.resolve('cover-42.jpg');
+      });
+
+      await service.link('canvas-1', 'F1');
+
+      expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+      expect(projectState.setRenderedCover).not.toHaveBeenCalled();
+      expect(service.status()).toBe('idle');
+    });
+
+    describe('and another project', () => {
+      const open = (
+        slug: string,
+        source: CoverSource | undefined,
+        ids: string[]
+      ): void => {
+        projectState.connectionSession.update(n => n + 1);
+        projectState.project.set({ username: 'alice', slug });
+        projectState.coverSource.set(source);
+        projectState.elements.set(ids.map(id => ({ id })));
+        TestBed.tick();
+      };
+      const stale: CoverSource = { ...linked, renderedHash: 'old' };
+
+      it('renders the first one again on its next visit', async () => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        let endUpload!: (name: string) => void;
+        projectService.uploadProjectCover.mockReturnValueOnce(
+          new Promise(resolve => (endUpload = resolve))
+        );
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+        open('diary', undefined, []);
+        endUpload('cover-1.jpg');
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(projectState.setRenderedCover).not.toHaveBeenCalled();
+
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(projectService.uploadProjectCover).toHaveBeenCalledTimes(2);
+        expect(projectState.setRenderedCover).toHaveBeenCalledOnce();
+      });
+
+      it('does not hand the picture of the first one to a book of the next', async () => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        let paint!: (picture: Blob) => void;
+        rasterizer.renderRegion.mockReturnValueOnce(
+          new Promise(resolve => (paint = resolve))
+        );
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        // An imported copy: the same element and frame ids.
+        open('novel-copy', stale, ['canvas-1']);
+        const cover = service.freshCoverBlob();
+        paint(new Blob(['the first one']));
+
+        expect(await cover).toBe(blob);
+        expect(projectService.uploadProjectCover.mock.calls).toEqual([
+          ['alice', 'novel-copy', blob],
+        ]);
+      });
     });
 
     it('reports an upload failure without leaving the pipeline stuck', async () => {

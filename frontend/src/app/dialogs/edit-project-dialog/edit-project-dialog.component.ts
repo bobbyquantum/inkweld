@@ -473,9 +473,10 @@ export class EditProjectDialogComponent implements OnInit {
       this.hasCoverImage = false;
       this.currentCoverMediaId = undefined;
 
-      // Update project state to clear coverMediaId via Yjs
+      // Update project state to clear coverMediaId via Yjs, unless another
+      // project was opened meanwhile
       const currentProject = this.projectState.project();
-      if (currentProject) {
+      if (currentProject && this.projectState.projectKey() === projectKey) {
         this.projectState.updateProject(currentProject, '');
       }
 
@@ -520,6 +521,9 @@ export class EditProjectDialogComponent implements OnInit {
         throw new Error('Project slug is required');
       }
 
+      // Title and description first: a big cover can upload for so long that
+      // the user goes on to another project before the state update below.
+      this.projectState.updateProject(updatedProject);
       const newCoverMediaId = await this.uploadPickedCover(updatedProject);
 
       // Use UnifiedProjectService for update - handles both online and offline modes.
@@ -556,12 +560,18 @@ export class EditProjectDialogComponent implements OnInit {
       const keepLiveCover =
         this.liveCoverSource() !== undefined &&
         !(this.coverImage instanceof File);
-      this.projectState.updateProject(
+      const stillOpen = this.projectState.updateProject(
         response,
         keepLiveCover ? undefined : newCoverMediaId
       );
 
-      if (recordUpdateError) {
+      if (!stillOpen && this.coverImage instanceof File) {
+        this.showError(
+          this.transloco.translate('dialogs.editProject.coverNotSet', {
+            title: response.title,
+          })
+        );
+      } else if (recordUpdateError) {
         this.showError(
           this.transloco.translate('dialogs.editProject.savedLocallyOnly', {
             error: recordUpdateError,

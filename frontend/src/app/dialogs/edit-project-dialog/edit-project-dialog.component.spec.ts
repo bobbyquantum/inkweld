@@ -125,7 +125,10 @@ describe('EditProjectDialogComponent', () => {
       coverSource: signal(undefined),
       elements: signal([]),
       project: vi.fn().mockReturnValue(mockProject),
-      updateProject: vi.fn(),
+      projectKey: vi
+        .fn()
+        .mockReturnValue(`${mockProject.username}/${mockProject.slug}`),
+      updateProject: vi.fn().mockReturnValue(true),
       openDocument: vi.fn(),
       createCoverCanvas: vi.fn(),
       getSyncState: vi.fn().mockReturnValue('synced'),
@@ -599,6 +602,27 @@ describe('EditProjectDialogComponent', () => {
       expect(component.isLoadingCover()).toBe(false);
     });
 
+    it('leaves a project opened during the removal its own cover', async () => {
+      await component.removeCoverImage();
+      expect(projectStateService.updateProject).toHaveBeenCalledWith(
+        mockProject,
+        ''
+      );
+      projectStateService.updateProject.mockClear();
+
+      projectService.deleteProjectCover.mockImplementation(() => {
+        projectStateService.projectKey.mockReturnValue('testuser/other');
+        projectStateService.project.mockReturnValue({
+          ...mockProject,
+          slug: 'other',
+        });
+        return Promise.resolve();
+      });
+      await component.removeCoverImage();
+
+      expect(projectStateService.updateProject).not.toHaveBeenCalled();
+    });
+
     it('should not call deleteProjectCover if username or slug is missing', async () => {
       component.project = { ...mockProject, username: undefined } as any; // Missing username
       await component.removeCoverImage();
@@ -695,6 +719,42 @@ describe('EditProjectDialogComponent', () => {
         expect.any(Object)
       );
       expect(dialogRef.close).toHaveBeenCalledWith(mockProject);
+    });
+
+    it('saves title and description before a cover that uploads slowly', async () => {
+      component.coverImage = mockCoverFile;
+      component.model.set({ title: 'New title', description: 'New text' });
+      let savedBefore: Project | undefined;
+      projectService.uploadProjectCover.mockImplementation(() => {
+        savedBefore = projectStateService.updateProject.mock.lastCall?.[0];
+        return Promise.resolve('cover-1.jpg');
+      });
+
+      await component.onSave();
+
+      expect(savedBefore).toMatchObject({
+        slug: mockProject.slug,
+        title: 'New title',
+        description: 'New text',
+      });
+      expect(projectStateService.updateProject).toHaveBeenLastCalledWith(
+        mockProject,
+        'cover-1'
+      );
+    });
+
+    it('says that the cover was not set when the project was closed meanwhile', async () => {
+      component.coverImage = mockCoverFile;
+      projectStateService.updateProject
+        .mockReturnValueOnce(true)
+        .mockReturnValueOnce(false);
+
+      await component.onSave();
+
+      expect(snackBar.open).toHaveBeenCalledOnce();
+      expect(snackBar.open.mock.lastCall?.[0]).toContain(
+        'pick the cover again'
+      );
     });
 
     it('should NOT call uploadProjectCover if no new cover image was selected', async () => {

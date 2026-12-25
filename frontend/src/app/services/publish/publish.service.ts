@@ -11,7 +11,7 @@
  * status updates for user feedback.
  */
 
-import { inject, Injectable } from '@angular/core';
+import { effect, inject, Injectable, untracked } from '@angular/core';
 import {
   BehaviorSubject,
   type Observable,
@@ -48,6 +48,7 @@ import { PdfGeneratorService, PdfPhase } from './pdf-generator.service';
 import { ProjectSyncService, SyncPhase } from './project-sync.service';
 import { PublishPlanService } from './publish-plan.service';
 import { PublishedFilesService } from './published-files.service';
+import { WorldbuildingPublishRendererService } from './worldbuilding-publish-renderer.service';
 
 /**
  * Overall publishing phase
@@ -158,6 +159,9 @@ export class PublishService {
   private readonly markdownGenerator = inject(MarkdownGeneratorService);
   private readonly publishedFilesService = inject(PublishedFilesService);
   private readonly projectState = inject(ProjectStateService);
+  private readonly worldbuildingRenderer = inject(
+    WorldbuildingPublishRendererService
+  );
 
   // Progress tracking
   private readonly _progress$ = new BehaviorSubject<PublishingProgress>({
@@ -173,6 +177,31 @@ export class PublishService {
   // Cancellation
   private readonly _cancel$ = new Subject<void>();
   private isPublishing = false;
+
+  /** The project of the running publish, as it was when the run started. */
+  private runProject: { key: string | null; hadElements: boolean } = {
+    key: null,
+    hadElements: false,
+  };
+  private projectClosed = false;
+
+  constructor() {
+    // Every step looks its chapters up in the project that is open. Once that
+    // is another one the book would miss them and be stored in the wrong
+    // place, so the run stops. Just leaving the project doesn't end it.
+    effect(() => {
+      const openKey = this.projectState.projectKey();
+      const emptied = this.projectState.elements().length === 0;
+      untracked(() => {
+        const { key, hadElements } = this.runProject;
+        // Being opened again counts too: the elements are gone until it is done.
+        if (!this.isPublishing) return;
+        if (openKey === key && !(hadElements && emptied)) return;
+        this.projectClosed = true;
+        this._cancel$.next();
+      });
+    });
+  }
 
   /**
    * Get current progress state
@@ -214,6 +243,12 @@ export class PublishService {
 
     const startTime = Date.now();
     this.isPublishing = true;
+    this.projectClosed = false;
+    this.runProject = {
+      key: this.projectState.projectKey(),
+      hadElements: this.projectState.elements().length > 0,
+    };
+    this.worldbuildingRenderer.holdRelationships();
 
     try {
       // Initialize
@@ -232,6 +267,7 @@ export class PublishService {
 
       // Execute the publishing workflow
       const result = await this.executePublishWorkflow(plan, options);
+      this.assertProjectOpen(plan);
 
       const duration = Date.now() - startTime;
 
@@ -305,6 +341,7 @@ export class PublishService {
       };
     } finally {
       this.isPublishing = false;
+      this.worldbuildingRenderer.releaseRelationships();
     }
   }
 
@@ -420,6 +457,7 @@ export class PublishService {
         return { success: false, cancelled: true };
       }
     }
+    this.assertProjectOpen(plan);
 
     // Phase 2: Generate output
     const generateResult = await this.executeGeneratePhase(plan, cancelled$);
@@ -428,6 +466,24 @@ export class PublishService {
     }
 
     return generateResult;
+  }
+
+  /**
+   * Throws when the project being published was closed for another one, or is
+   * being opened again: until that is done it has no elements, and the book
+   * would have no chapters.
+   */
+  private assertProjectOpen(plan: PublishPlan): void {
+    const { key, hadElements } = this.runProject;
+    if (
+      this.projectClosed ||
+      this.projectState.projectKey() !== key ||
+      (hadElements && this.projectState.elements().length === 0)
+    ) {
+      throw new Error(
+        `The project was closed before "${plan.name}" was finished`
+      );
+    }
   }
 
   /**
@@ -493,19 +549,22 @@ export class PublishService {
           }
         });
 
+      // Start sync AFTER setting up subscription
+      const sync = this.projectSyncService.syncDocuments(elementIds);
+
       // Handle cancellation
       cancelled$.subscribe(() => {
         progressSub.unsubscribe();
-        resolve({ success: false, cancelled: true });
+        this.projectSyncService.cancel();
+        void sync.finally(() => resolve({ success: false, cancelled: true }));
       });
-
-      // Start sync AFTER setting up subscription
-      void this.projectSyncService.syncDocuments(elementIds);
     });
   }
 
   /**
-   * Execute the generate phase
+   * Execute the generate phase. A cancelled generator is asked to stop, and
+   * the phase ends once it has: the next run uses the same generator, which
+   * keeps its images and warnings between items.
    */
   private executeGeneratePhase(
     plan: PublishPlan,
@@ -632,7 +691,7 @@ export class PublishService {
     // Handle cancellation
     cancelled$.subscribe(() => {
       progressSub.unsubscribe();
-      resolve({ success: false, cancelled: true });
+      this.epubGenerator.cancel();
     });
   }
 
@@ -713,7 +772,6 @@ export class PublishService {
     cancelled$.subscribe(() => {
       progressSub.unsubscribe();
       this.pdfGenerator.cancel();
-      resolve({ success: false, cancelled: true });
     });
   }
 
@@ -791,7 +849,7 @@ export class PublishService {
     // Handle cancellation
     cancelled$.subscribe(() => {
       progressSub.unsubscribe();
-      resolve({ success: false, cancelled: true });
+      this.htmlGenerator.cancel();
     });
   }
 
@@ -955,7 +1013,7 @@ export class PublishService {
     // Handle cancellation
     cancelled$.subscribe(() => {
       progressSub.unsubscribe();
-      resolve({ success: false, cancelled: true });
+      this.markdownGenerator.cancel();
     });
   }
 

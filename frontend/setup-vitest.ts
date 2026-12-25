@@ -245,6 +245,10 @@ vi.mock('y-indexeddb', () => {
         Set<(...args: any[]) => void>
       >();
 
+      get _db(): Promise<unknown> {
+        return Promise.resolve({});
+      }
+
       on(event: string, callback: (...args: any[]) => void): void {
         if (!this._listeners.has(event)) {
           this._listeners.set(event, new Set());

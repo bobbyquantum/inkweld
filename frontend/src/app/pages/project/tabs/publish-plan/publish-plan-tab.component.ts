@@ -954,6 +954,8 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     // Prevent double-click
     if (this.isGenerating()) return;
     this.isGenerating.set(true);
+    // Another project can be open once the book is made and uploaded.
+    const projectKey = this.projectState.projectKey();
 
     try {
       // Show starting message
@@ -973,7 +975,7 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
         }
       );
 
-      this.handlePublishResult(result, plan);
+      this.handlePublishResult(result, plan, projectKey);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       this.snackBar.open(
@@ -990,13 +992,14 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
 
   private handlePublishResult(
     result: PublishingResult,
-    plan: Pick<PublishPlan, 'format' | 'id'>
+    plan: Pick<PublishPlan, 'format' | 'id'>,
+    projectKey: string | null
   ): void {
     const savedFile: PublishedFile | undefined = result.savedFile;
     const blob: Blob | undefined = result.blob;
 
-    if (result.success && savedFile && blob) {
-      this.showPublishDialog(savedFile, blob);
+    if (result.success && savedFile && blob && projectKey) {
+      this.showPublishDialog(savedFile, blob, projectKey);
     } else if (result.success) {
       const stats = result.stats;
       let message: string;
@@ -1041,13 +1044,11 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     }
   }
 
-  private showPublishDialog(savedFile: PublishedFile, blob: Blob): void {
-    const currentProject = this.projectState.project();
-    if (!currentProject) {
-      throw new Error('No active project');
-    }
-    const projectKey = `${currentProject.username}/${currentProject.slug}`;
-
+  private showPublishDialog(
+    savedFile: PublishedFile,
+    blob: Blob,
+    projectKey: string
+  ): void {
     const dialogData: PublishCompleteDialogData = {
       file: savedFile,
       projectKey,

@@ -4,6 +4,7 @@ import {
   type Element,
   ElementType,
   ImagesService,
+  type Project,
   SnapshotsService,
 } from '@inkweld/index';
 import { type ElementAppearance } from '@models/element-appearance';
@@ -127,28 +128,45 @@ export class ProjectExportService {
       const projectKey = `${username}/${slug}`;
 
       // Phase 1: In server mode, ensure everything is synced
-      if (!isOffline) {
-        this.ensureDocumentsSynced(username, slug);
-        await this.ensureMediaDownloaded(username, slug, projectKey);
-      }
+      if (!isOffline) this.ensureDocumentsSynced(username, slug);
 
-      // Phase 2: Gather all project data
+      // Phase 2: Gather all project data. What is held for the open project is
+      // read before the slow steps: another one may be open by their end.
       this.updateProgress(
         ExportPhase.PackagingElements,
         20,
         'Packaging elements...'
       );
+      const homePage = this.projectState.homePage();
+      const trashedIds = [...this.projectState.trashedElementIds()];
       const elements = await this.getElements(username, slug);
+      const schemas = await this.getSchemas();
+      const timeSystems = await this.getTimeSystems(username, slug);
+      const generators = await this.getGenerators(username, slug);
       // Elements in the Trash are not exported, so links and tags of theirs
-      // are left out too. Read now, before the awaits below, and without
-      // any element that is in the export (an entry an older build's
-      // restore left behind).
+      // are left out too, but not those of any element that is in the export
+      // (an entry an older build's restore left behind).
       const exportedIds = new Set(elements.map(e => e.id));
-      const trashed = new Set(
-        [...this.projectState.trashedElementIds()].filter(
-          id => !exportedIds.has(id)
-        )
+      const trashed = new Set(trashedIds.filter(id => !exportedIds.has(id)));
+      const relationships = (
+        await this.getRelationships(username, slug)
+      ).filter(
+        r => !trashed.has(r.sourceElementId) && !trashed.has(r.targetElementId)
       );
+      const customRelationshipTypes = await this.getCustomRelationshipTypes(
+        username,
+        slug
+      );
+      const tags = await this.getTags(username, slug);
+      const elementTags = (await this.getElementTags(username, slug)).filter(
+        t => !trashed.has(t.elementId)
+      );
+      const mediaTags = (await this.getMediaTags(username, slug)).filter(
+        t => !trashed.has(t.elementId)
+      );
+      const publishPlans = await this.getPublishPlans(username, slug);
+
+      if (!isOffline) await this.ensureMediaDownloaded(project, projectKey);
 
       this.updateProgress(
         ExportPhase.PackagingDocuments,
@@ -167,28 +185,6 @@ export class ProjectExportService {
         username,
         slug
       );
-
-      // Get additional project data
-      const schemas = await this.getSchemas();
-      const timeSystems = await this.getTimeSystems(username, slug);
-      const generators = await this.getGenerators(username, slug);
-      const relationships = (
-        await this.getRelationships(username, slug)
-      ).filter(
-        r => !trashed.has(r.sourceElementId) && !trashed.has(r.targetElementId)
-      );
-      const customRelationshipTypes = await this.getCustomRelationshipTypes(
-        username,
-        slug
-      );
-      const tags = await this.getTags(username, slug);
-      const elementTags = (await this.getElementTags(username, slug)).filter(
-        t => !trashed.has(t.elementId)
-      );
-      const mediaTags = (await this.getMediaTags(username, slug)).filter(
-        t => !trashed.has(t.elementId)
-      );
-      const publishPlans = await this.getPublishPlans(username, slug);
 
       // Phase 3: Get snapshots
       this.updateProgress(
@@ -221,7 +217,7 @@ export class ProjectExportService {
           description: project.description ?? undefined,
           slug: slug,
           hasCover: mediaManifest.some(m => m.mediaId.startsWith('cover')),
-          homePage: this.projectState.homePage(),
+          homePage,
         },
         elements: elements.map(e => this.elementToArchive(e)),
         documents,
@@ -318,15 +314,13 @@ export class ProjectExportService {
    * Downloads cover image if not already cached locally.
    */
   private async ensureMediaDownloaded(
-    username: string,
-    slug: string,
+    project: Project,
     projectKey: string
   ): Promise<void> {
-    this.updateProgress(ExportPhase.DownloadingMedia, 10, 'Checking media...');
+    this.updateProgress(ExportPhase.DownloadingMedia, 25, 'Checking media...');
 
     // Determine cover media ID from the project's coverImage field
-    const project = this.projectState.project();
-    const coverFilename = project?.coverImage;
+    const coverFilename = project.coverImage;
     if (!coverFilename) return;
     const coverMediaId = coverFilename.replace(/\.[^.]+$/, '');
 
@@ -335,13 +329,13 @@ export class ProjectExportService {
     if (!hasCover) {
       this.updateProgress(
         ExportPhase.DownloadingMedia,
-        12,
+        27,
         'Downloading cover image...'
       );
       try {
         // Download cover from server
         const coverBlob = await firstValueFrom(
-          this.imagesService.getProjectCover(username, slug)
+          this.imagesService.getProjectCover(project.username, project.slug)
         );
         if (coverBlob) {
           await this.localStorage.saveMedia(

@@ -2,8 +2,10 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ElementType } from '@inkweld/index';
 import { type Element } from '@inkweld/index';
+import { type TrashEntry } from '@models/trash';
 import { IDBFactory } from 'fake-indexeddb';
 import { vi } from 'vitest';
+import { type IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -564,6 +566,209 @@ describe('LocalProjectElementsService', () => {
       // Load project 2
       await service.loadElements('user2', 'project2');
       expect(service.elements()).toHaveLength(project2Elements.length);
+    });
+
+    describe('while another project is worked on', () => {
+      const element = (id: string): Element => ({
+        id,
+        name: id,
+        type: ElementType.Item,
+        parentId: null,
+        level: 0,
+        expandable: false,
+        order: 0,
+        version: 0,
+        metadata: {},
+      });
+      const trashed = (id: string): TrashEntry => ({
+        id,
+        trashedAt: '2026-01-01T00:00:00.000Z',
+        elements: [element(id)],
+        parentId: null,
+        previousSiblingId: null,
+        siblingIndex: 0,
+      });
+      /** Everything the open project's provider passes on as its own. */
+      const shown = () => ({
+        elements: service.elements(),
+        publishPlans: service.publishPlans(),
+        relationships: service.relationships(),
+        customRelationshipTypes: service.customRelationshipTypes(),
+        schemas: service.schemas(),
+        timeSystems: service.timeSystems(),
+        generators: service.generators(),
+        elementTags: service.elementTags(),
+        customTags: service.customTags(),
+        mediaTags: service.mediaTags(),
+        mediaProjectTags: service.mediaProjectTags(),
+        trash: service.trash(),
+        projectMeta: service.projectMeta(),
+      });
+
+      beforeEach(async () => {
+        await service.saveElements(TEST_USERNAME, TEST_SLUG, [
+          element('chapter-1'),
+        ]);
+        await service.loadElements(TEST_USERNAME, TEST_SLUG);
+      });
+
+      afterEach(async () => {
+        vi.restoreAllMocks();
+        await service.closeConnection(TEST_USERNAME, 'other');
+      });
+
+      /** Lets the test decide when, or whether, the next database opens. */
+      const holdNextDatabase = (db = Promise.resolve({} as IDBDatabase)) => {
+        let open!: () => void;
+        let fail!: (error: Error) => void;
+        const whenSynced = new Promise<never>((resolve, reject) => {
+          open = resolve as () => void;
+          fail = reject;
+        });
+        // Taken from an open database: test files share the service, so the
+        // class it uses need not be the one an import gives here.
+        const { provider } = service['yjsConnections'].get(
+          `${TEST_USERNAME}:${TEST_SLUG}`
+        )!;
+        vi.spyOn(
+          Object.getPrototypeOf(provider) as IndexeddbPersistence,
+          '_db',
+          'get'
+        ).mockImplementationOnce(function (this: IndexeddbPersistence) {
+          this.whenSynced = whenSynced;
+          return db;
+        });
+        return { open, fail };
+      };
+
+      it('keeps showing the open one when another is saved, as an import does', async () => {
+        const before = shown();
+        const row = { id: 'x' } as never;
+
+        await service.saveElements(TEST_USERNAME, 'other', [element('story')]);
+        await service.savePublishPlans(TEST_USERNAME, 'other', [row]);
+        await service.saveRelationships(TEST_USERNAME, 'other', [row]);
+        await service.saveCustomRelationshipTypes(TEST_USERNAME, 'other', [
+          row,
+        ]);
+        await service.saveSchemas(TEST_USERNAME, 'other', [row]);
+        await service.saveTimeSystems(TEST_USERNAME, 'other', [row]);
+        await service.saveGenerators(TEST_USERNAME, 'other', [row]);
+        await service.saveElementTags(TEST_USERNAME, 'other', [row]);
+        await service.saveCustomTags(TEST_USERNAME, 'other', [row]);
+        await service.saveMediaTags(TEST_USERNAME, 'other', [row]);
+        await service.saveMediaProjectTags(TEST_USERNAME, 'other', [row]);
+        await service.saveTrash(TEST_USERNAME, 'other', {
+          put: [trashed('old')],
+        });
+        await service.saveProjectMeta(TEST_USERNAME, 'other', {
+          name: 'Other',
+        });
+
+        expect(shown()).toEqual(before);
+
+        // All of it was stored in the other project.
+        await service.loadElements(TEST_USERNAME, 'other');
+        const { elements, projectMeta, trash, ...rows } = shown();
+        expect(elements.map(e => e.id)).toEqual(['story']);
+        expect(projectMeta?.name).toBe('Other');
+        for (const list of Object.values(rows)) expect(list).toHaveLength(1);
+        expect(trash).toHaveLength(1);
+      });
+
+      it('keeps showing the open one when a sync changes another', async () => {
+        const doc = await service.getYjsDocument(TEST_USERNAME, 'other');
+        const before = shown();
+
+        doc.transact(() => {
+          for (const name of [
+            'elements',
+            'publishPlans',
+            'relationships',
+            'customRelationshipTypes',
+            'schemas',
+            'timeSystems',
+            'generators',
+            'elementTags',
+            'customTags',
+            'mediaTags',
+            'mediaProjectTags',
+          ]) {
+            doc.getArray(name).push([{ id: 'x' }]);
+          }
+          doc.getMap('trash').set('old', trashed('old'));
+          doc.getMap('projectMeta').set('name', 'Other');
+        });
+
+        expect(shown()).toEqual(before);
+      });
+
+      it('shows the project asked for last when an earlier one loads late', async () => {
+        const late = service.loadElements(TEST_USERNAME, 'other');
+        await service.loadElements(TEST_USERNAME, TEST_SLUG);
+        await late;
+
+        expect(service.elements().map(e => e.id)).toEqual(['chapter-1']);
+        expect(service.isLoading()).toBe(false);
+      });
+
+      it('ignores that an earlier one could not be loaded', async () => {
+        const earlier = holdNextDatabase();
+        const late = service.loadElements(TEST_USERNAME, 'other');
+        await service.loadElements(TEST_USERNAME, TEST_SLUG);
+        earlier.fail(new Error('Storage failed'));
+        await late;
+
+        expect(service.elements().map(e => e.id)).toEqual(['chapter-1']);
+      });
+
+      it('goes on loading when an earlier one ends', async () => {
+        const earlier = holdNextDatabase();
+        const late = service.loadElements(TEST_USERNAME, 'other');
+        const next = holdNextDatabase();
+        const load = service.loadElements(TEST_USERNAME, 'next');
+        earlier.open();
+        await late;
+        expect(service.isLoading()).toBe(true);
+
+        next.open();
+        await load;
+        expect(service.isLoading()).toBe(false);
+        await service.closeConnection(TEST_USERNAME, 'next');
+      });
+
+      it('tries again after a database could not be opened', async () => {
+        holdNextDatabase(Promise.reject(new Error('Disk full')));
+        void service.loadElements(TEST_USERNAME, 'other');
+        await Promise.resolve();
+
+        await service.loadElements(TEST_USERNAME, 'other');
+
+        expect(
+          service.getOpenYjsDocument(TEST_USERNAME, 'other')
+        ).not.toBeNull();
+        expect(service.isLoading()).toBe(false);
+      });
+
+      it('opens a project afresh for whoever comes while it is being closed', async () => {
+        const last = service.getOpenYjsDocument(TEST_USERNAME, TEST_SLUG);
+        const closing = service.closeConnection(TEST_USERNAME, TEST_SLUG);
+
+        const doc = await service.getYjsDocument(TEST_USERNAME, TEST_SLUG);
+        await closing;
+
+        expect(doc).not.toBe(last);
+        expect(service.getOpenYjsDocument(TEST_USERNAME, TEST_SLUG)).toBe(doc);
+      });
+
+      it('opens a project once for two that ask at the same time', async () => {
+        const [first, second] = await Promise.all([
+          service.getYjsDocument(TEST_USERNAME, 'other'),
+          service.getYjsDocument(TEST_USERNAME, 'other'),
+        ]);
+
+        expect(first).toBe(second);
+      });
     });
   });
 

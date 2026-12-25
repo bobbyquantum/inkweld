@@ -104,9 +104,12 @@ export class CoverSourceService {
   private staleTimer: ReturnType<typeof setTimeout> | null = null;
   /** Latest contents seen from the open canvas tab, awaiting the debounce. */
   private pendingContents: CanvasContents | null = null;
-  /** Hash most recently attempted, so a failing render doesn't loop. */
-  private lastAttemptedHash: string | null = null;
-  private inFlight: Promise<Blob | null> | null = null;
+  /**
+   * Visit and hash most recently attempted, so a failing render doesn't loop.
+   * Opening the project again gives it another try.
+   */
+  private lastAttempt: string | null = null;
+  private inFlight: { visit: number; run: Promise<Blob | null> } | null = null;
 
   constructor() {
     // Staleness check: whenever the link, the element's presence or the
@@ -144,7 +147,7 @@ export class CoverSourceService {
    */
   async link(elementId: string, frameId: string): Promise<boolean> {
     this.clearDebounce();
-    this.lastAttemptedHash = null;
+    this.lastAttempt = null;
     this.lastError.set(null);
     this.projectState.setCoverSource({ type: 'canvas', elementId, frameId });
     const blob = await this.renderCurrent({ force: true });
@@ -220,15 +223,17 @@ export class CoverSourceService {
    * blob, or null when nothing could be rendered.
    */
   private renderCurrent(options?: { force?: boolean }): Promise<Blob | null> {
-    if (this.inFlight) return this.inFlight;
-    const run = this.doRender(options?.force ?? false).finally(() => {
-      this.inFlight = null;
+    // A run of the project that was open before has its picture, not this one's.
+    const visit = this.projectState.connectionSession();
+    if (this.inFlight?.visit === visit) return this.inFlight.run;
+    const run = this.doRender(options?.force ?? false, visit).finally(() => {
+      if (this.inFlight?.run === run) this.inFlight = null;
     });
-    this.inFlight = run;
+    this.inFlight = { visit, run };
     return run;
   }
 
-  private async doRender(force: boolean): Promise<Blob | null> {
+  private async doRender(force: boolean, visit: number): Promise<Blob | null> {
     const input = this.resolveInput();
     this.pendingContents = null;
     if (!input) {
@@ -241,11 +246,12 @@ export class CoverSourceService {
       this.status.set('idle');
       return null;
     }
-    if (!force && this.lastAttemptedHash === input.hash) {
+    const attempt = `${visit}:${input.hash}`;
+    if (!force && this.lastAttempt === attempt) {
       // Already tried (and failed) this exact state; don't hammer.
       return null;
     }
-    this.lastAttemptedHash = input.hash;
+    this.lastAttempt = attempt;
 
     // Nothing visible yet (a freshly created cover canvas): keep whatever
     // cover the project has rather than replacing it with a blank page.
@@ -278,8 +284,11 @@ export class CoverSourceService {
 
       // The user may have unlinked, or linked a different frame, while the
       // render was running. Don't overwrite a cover that is no longer ours.
+      // The same goes for a project that was left: an imported copy has the
+      // same ids, so the frame alone doesn't tell.
       const current = this.source();
       if (
+        this.projectState.connectionSession() !== visit ||
         current?.elementId !== input.source.elementId ||
         current.frameId !== input.source.frameId
       ) {
@@ -287,8 +296,10 @@ export class CoverSourceService {
         return blob;
       }
 
-      if (!upToDate) {
-        await this.upload(blob, input);
+      // Without a connection the new id could not be stored, and the upload
+      // deletes the picture that the stored one stands for.
+      if (!upToDate && this.projectState.openProjectKey()) {
+        await this.upload(blob, input, visit);
       }
       this.status.set('idle');
       return blob;
@@ -299,7 +310,11 @@ export class CoverSourceService {
     }
   }
 
-  private async upload(blob: Blob, input: RenderInput): Promise<void> {
+  private async upload(
+    blob: Blob,
+    input: RenderInput,
+    visit: number
+  ): Promise<void> {
     const project = this.projectState.project();
     if (!project) throw new Error('No project loaded');
 
@@ -308,6 +323,9 @@ export class CoverSourceService {
       project.slug,
       blob
     );
+    // The project was left during the upload. It catches up when it is opened
+    // again, as its stored hash is still the old one.
+    if (this.projectState.connectionSession() !== visit) return;
     const coverMediaId = filename.replace(/\.[^.]+$/, '');
     this.projectState.setRenderedCover(coverMediaId, {
       ...input.source,

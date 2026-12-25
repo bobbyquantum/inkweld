@@ -105,17 +105,36 @@ export class LocalProjectElementsService {
   readonly projectMeta = signal<ProjectMeta | undefined>(undefined);
   readonly isLoading = signal(false);
 
+  /**
+   * The project the signals above show: the one loadElements() was last asked
+   * for. Other projects are open here too, after an import or a sync pass, and
+   * what changes in them must stay out of the signals. The open project's
+   * provider passes those on as its own, and the next save would write them
+   * over it. Undefined until the first load.
+   */
+  private shownProject?: string;
+
   // Yjs connections per project (username:slug -> connection)
   private readonly yjsConnections = new Map<string, YjsProjectConnection>();
+
+  // Connections that are still being opened, so nobody opens a second one
+  private readonly openingConnections = new Map<
+    string,
+    Promise<YjsProjectConnection>
+  >();
 
   /**
    * Load elements for a specific project using Yjs + IndexedDB.
    * Also sets up observers for all project data arrays.
    */
   async loadElements(username: string, slug: string): Promise<void> {
+    const projectKey = `${username}:${slug}`;
+    this.shownProject = projectKey;
     this.isLoading.set(true);
     try {
       const connection = await this.getOrCreateConnection(username, slug);
+      // Another project was asked for meanwhile; the signals are its now.
+      if (this.shownProject !== projectKey) return;
 
       // Load all data from the unified Yjs document
       this.elements.set(connection.elementsArray.toArray());
@@ -152,6 +171,7 @@ export class LocalProjectElementsService {
         'Failed to load elements',
         error
       );
+      if (this.shownProject !== projectKey) return;
       // Fall back to empty arrays on error
       this.elements.set([]);
       this.publishPlans.set([]);
@@ -167,8 +187,13 @@ export class LocalProjectElementsService {
       this.trash.set([]);
       this.projectMeta.set(undefined);
     } finally {
-      this.isLoading.set(false);
+      if (this.shownProject === projectKey) this.isLoading.set(false);
     }
+  }
+
+  /** Whether the signals show this project, or no project yet. */
+  private isShown(username: string, slug: string): boolean {
+    return !this.shownProject || this.shownProject === `${username}:${slug}`;
   }
 
   /**
@@ -188,7 +213,7 @@ export class LocalProjectElementsService {
         connection.elementsArray.insert(0, elements);
       });
 
-      this.elements.set(elements);
+      if (this.isShown(username, slug)) this.elements.set(elements);
       this.logger.debug(
         'LocalProjectElements',
         `Saved ${elements.length} elements for ${username}/${slug}`
@@ -223,6 +248,7 @@ export class LocalProjectElementsService {
         connection.trashMap.set(entry.id, entry);
       }
     });
+    if (!this.isShown(username, slug)) return;
     if (change.elements) this.elements.set(change.elements);
     this.trash.set(readTrashEntries(connection.trashMap.values()));
   }
@@ -250,7 +276,7 @@ export class LocalProjectElementsService {
         connection.publishPlansArray.insert(0, plans);
       });
 
-      this.publishPlans.set(plans);
+      if (this.isShown(username, slug)) this.publishPlans.set(plans);
       this.logger.debug(
         'LocalProjectElements',
         `Saved ${plans.length} publish plans for ${username}/${slug}`
@@ -288,7 +314,7 @@ export class LocalProjectElementsService {
         connection.relationshipsArray.insert(0, relationships);
       });
 
-      this.relationships.set(relationships);
+      if (this.isShown(username, slug)) this.relationships.set(relationships);
       this.logger.debug(
         'LocalProjectElements',
         `Saved ${relationships.length} relationships for ${username}/${slug}`
@@ -326,7 +352,7 @@ export class LocalProjectElementsService {
         connection.customTypesArray.insert(0, types);
       });
 
-      this.customRelationshipTypes.set(types);
+      if (this.isShown(username, slug)) this.customRelationshipTypes.set(types);
       this.logger.debug(
         'LocalProjectElements',
         `Saved ${types.length} custom relationship types for ${username}/${slug}`
@@ -361,7 +387,7 @@ export class LocalProjectElementsService {
         connection.schemasArray.insert(0, schemas);
       });
 
-      this.schemas.set(schemas);
+      if (this.isShown(username, slug)) this.schemas.set(schemas);
       this.logger.debug(
         'LocalProjectElements',
         `Saved ${schemas.length} schemas for ${username}/${slug}`
@@ -399,7 +425,7 @@ export class LocalProjectElementsService {
         connection.timeSystemsArray.insert(0, systems);
       });
 
-      this.timeSystems.set(systems);
+      if (this.isShown(username, slug)) this.timeSystems.set(systems);
       this.logger.debug(
         'LocalProjectElements',
         `Saved ${systems.length} time systems for ${username}/${slug}`
@@ -434,7 +460,7 @@ export class LocalProjectElementsService {
         connection.generatorsArray.insert(0, generators);
       });
 
-      this.generators.set(generators);
+      if (this.isShown(username, slug)) this.generators.set(generators);
       this.logger.debug(
         'LocalProjectElements',
         `Saved ${generators.length} generators for ${username}/${slug}`
@@ -472,7 +498,7 @@ export class LocalProjectElementsService {
         connection.elementTagsArray.insert(0, tags);
       });
 
-      this.elementTags.set(tags);
+      if (this.isShown(username, slug)) this.elementTags.set(tags);
       this.logger.debug(
         'LocalProjectElements',
         `Saved ${tags.length} element tags for ${username}/${slug}`
@@ -503,7 +529,7 @@ export class LocalProjectElementsService {
         connection.customTagsArray.insert(0, tags);
       });
 
-      this.customTags.set(tags);
+      if (this.isShown(username, slug)) this.customTags.set(tags);
       this.logger.debug(
         'LocalProjectElements',
         `Saved ${tags.length} custom tag definitions for ${username}/${slug}`
@@ -538,7 +564,7 @@ export class LocalProjectElementsService {
         connection.mediaTagsArray.insert(0, tags);
       });
 
-      this.mediaTags.set(tags);
+      if (this.isShown(username, slug)) this.mediaTags.set(tags);
       this.logger.debug(
         'LocalProjectElements',
         `Saved ${tags.length} media tags for ${username}/${slug}`
@@ -576,7 +602,7 @@ export class LocalProjectElementsService {
         connection.mediaProjectTagsArray.insert(0, tags);
       });
 
-      this.mediaProjectTags.set(tags);
+      if (this.isShown(username, slug)) this.mediaProjectTags.set(tags);
       this.logger.debug(
         'LocalProjectElements',
         `Saved ${tags.length} media project tags for ${username}/${slug}`
@@ -646,7 +672,10 @@ export class LocalProjectElementsService {
       });
 
       // Update signal with current values
-      this.projectMeta.set(this.extractProjectMeta(connection.projectMetaMap));
+      if (this.isShown(username, slug))
+        this.projectMeta.set(
+          this.extractProjectMeta(connection.projectMetaMap)
+        );
       this.logger.debug(
         'LocalProjectElements',
         `Saved project meta for ${username}/${slug}`,
@@ -692,7 +721,27 @@ export class LocalProjectElementsService {
    * Get or create a Yjs connection for a project.
    * Creates a single Yjs document with all project metadata arrays.
    */
-  private async getOrCreateConnection(
+  private getOrCreateConnection(
+    username: string,
+    slug: string
+  ): Promise<YjsProjectConnection> {
+    const projectKey = `${username}:${slug}`;
+
+    // Return existing connection if available
+    const existing = this.yjsConnections.get(projectKey);
+    if (existing) return Promise.resolve(existing);
+
+    let opening = this.openingConnections.get(projectKey);
+    if (!opening) {
+      opening = this.openConnection(username, slug).finally(() =>
+        this.openingConnections.delete(projectKey)
+      );
+      this.openingConnections.set(projectKey, opening);
+    }
+    return opening;
+  }
+
+  private async openConnection(
     username: string,
     slug: string
   ): Promise<YjsProjectConnection> {
@@ -701,17 +750,13 @@ export class LocalProjectElementsService {
     // Prefix the document ID with the storage context for isolation
     const docId = this.storageContext.prefixDocumentId(baseDocId);
 
-    // Return existing connection if available
-    const existing = this.yjsConnections.get(projectKey);
-    if (existing) {
-      return existing;
-    }
-
     // Create new Yjs document and IndexedDB provider
     const doc = new Y.Doc();
     const provider = new IndexeddbPersistence(docId, doc);
 
-    // Wait for IndexedDB to sync before proceeding
+    // Wait for IndexedDB to sync before proceeding. That never ends when the
+    // database can't be opened: let the next caller try again.
+    provider._db.catch(() => this.openingConnections.delete(projectKey));
     await provider.whenSynced;
 
     // Get all arrays from the unified document
@@ -734,56 +779,61 @@ export class LocalProjectElementsService {
     const projectMetaMap = doc.getMap<string>('projectMeta');
 
     // Set up observers for all arrays
+    const isShown = () => this.isShown(username, slug);
     elementsArray.observe(() => {
-      this.elements.set(elementsArray.toArray());
+      if (isShown()) this.elements.set(elementsArray.toArray());
     });
 
     publishPlansArray.observe(() => {
-      this.publishPlans.set(publishPlansArray.toArray());
+      if (isShown()) this.publishPlans.set(publishPlansArray.toArray());
     });
 
     relationshipsArray.observe(() => {
-      this.relationships.set(relationshipsArray.toArray());
+      if (isShown()) this.relationships.set(relationshipsArray.toArray());
     });
 
     customTypesArray.observe(() => {
-      this.customRelationshipTypes.set(customTypesArray.toArray());
+      if (isShown())
+        this.customRelationshipTypes.set(customTypesArray.toArray());
     });
 
     schemasArray.observe(() => {
-      this.schemas.set(schemasArray.toArray());
+      if (isShown()) this.schemas.set(schemasArray.toArray());
     });
 
     timeSystemsArray.observe(() => {
-      this.timeSystems.set(timeSystemsArray.toArray());
+      if (isShown()) this.timeSystems.set(timeSystemsArray.toArray());
     });
 
     generatorsArray.observe(() => {
-      this.generators.set(generatorsArray.toArray());
+      if (isShown()) this.generators.set(generatorsArray.toArray());
     });
 
     elementTagsArray.observe(() => {
-      this.elementTags.set(uniqueElementTags(elementTagsArray.toArray()));
+      if (isShown())
+        this.elementTags.set(uniqueElementTags(elementTagsArray.toArray()));
     });
 
     customTagsArray.observe(() => {
-      this.customTags.set(uniqueTagDefinitions(customTagsArray.toArray()));
+      if (isShown())
+        this.customTags.set(uniqueTagDefinitions(customTagsArray.toArray()));
     });
 
     mediaTagsArray.observe(() => {
-      this.mediaTags.set(mediaTagsArray.toArray());
+      if (isShown()) this.mediaTags.set(mediaTagsArray.toArray());
     });
 
     mediaProjectTagsArray.observe(() => {
-      this.mediaProjectTags.set(mediaProjectTagsArray.toArray());
+      if (isShown()) this.mediaProjectTags.set(mediaProjectTagsArray.toArray());
     });
 
     trashMap.observe(() => {
-      this.trash.set(readTrashEntries(trashMap.values()));
+      if (isShown()) this.trash.set(readTrashEntries(trashMap.values()));
     });
 
     projectMetaMap.observe(() => {
-      this.projectMeta.set(this.extractProjectMeta(projectMetaMap));
+      if (isShown())
+        this.projectMeta.set(this.extractProjectMeta(projectMetaMap));
     });
 
     const connection: YjsProjectConnection = {
@@ -933,10 +983,12 @@ export class LocalProjectElementsService {
 
     if (connection) {
       try {
+        // Forget it first: whoever opens the project again meanwhile must not
+        // get a connection that no longer stores anything.
+        this.yjsConnections.delete(projectKey);
         connection.broadcastProvider.destroy();
         await connection.provider.destroy();
         connection.doc.destroy();
-        this.yjsConnections.delete(projectKey);
         this.logger.debug(
           'LocalProjectElements',
           `Closed connection for ${projectKey}`

@@ -195,7 +195,8 @@ export class PublishedFilesService {
         const files = await this.fetchFromServer(projectKey);
         if (!files)
           throw new Error('Public published files could not be loaded');
-        this.filesSubject.next(files);
+        if (this.currentProjectKey === projectKey)
+          this.filesSubject.next(files);
         return files;
       }
       // Load from offline storage first (fast, always available)
@@ -207,13 +208,13 @@ export class PublishedFilesService {
         const serverFiles = await this.fetchFromServer(projectKey);
         if (serverFiles) {
           // Merge: server is source of truth for synced files
-          const merged = this.mergeFiles(offlineFiles, serverFiles);
-          this.filesSubject.next(merged);
-          this.saveOfflineMetadata(projectKey, merged);
+          return this.changeFiles(projectKey, files =>
+            this.mergeFiles(files, serverFiles)
+          );
         }
       }
 
-      return this.filesSubject.value;
+      return offlineFiles;
     } catch (err) {
       this.logger.error('Failed to load published files', String(err));
       this.error.set('Failed to load published files');
@@ -263,9 +264,7 @@ export class PublishedFilesService {
     );
 
     // Update metadata list
-    const files = [...this.filesSubject.value, file];
-    this.saveOfflineMetadata(projectKey, files);
-    this.filesSubject.next(files);
+    this.changeFiles(projectKey, files => [...files, file]);
 
     // Upload to server if online
     this.lastUploadRefusedForQuota.set(false);
@@ -352,11 +351,9 @@ export class PublishedFilesService {
       }
     }
 
-    const updated = this.filesSubject.value.map(f =>
-      f.id === localId ? serverFile : f
+    this.changeFiles(projectKey, files =>
+      files.map(f => (f.id === localId ? serverFile : f))
     );
-    this.saveOfflineMetadata(projectKey, updated);
-    this.filesSubject.next(updated);
     return serverFile;
   }
 
@@ -388,7 +385,7 @@ export class PublishedFilesService {
    * Download a published file (triggers browser download)
    */
   async downloadFile(projectKey: string, fileId: string): Promise<void> {
-    const file = this.filesSubject.value.find(f => f.id === fileId);
+    const file = this.findFile(projectKey, fileId);
     if (!file) {
       throw new Error('File not found');
     }
@@ -422,7 +419,7 @@ export class PublishedFilesService {
     fileId: string,
     permission: SharePermission
   ): Promise<PublishedFile | null> {
-    const file = this.filesSubject.value.find(f => f.id === fileId);
+    const file = this.findFile(projectKey, fileId);
     if (!file) {
       return null;
     }
@@ -439,11 +436,9 @@ export class PublishedFilesService {
           shareToken: undefined,
         };
 
-    const newFiles = this.filesSubject.value.map(f =>
-      f.id === fileId ? updated : f
+    this.changeFiles(projectKey, files =>
+      files.map(f => (f.id === fileId ? updated : f))
     );
-    this.saveOfflineMetadata(projectKey, newFiles);
-    this.filesSubject.next(newFiles);
 
     return updated;
   }
@@ -481,9 +476,7 @@ export class PublishedFilesService {
       `${PUBLISHED_BLOB_PREFIX}${fileId}`
     );
 
-    const files = this.filesSubject.value.filter(f => f.id !== fileId);
-    this.saveOfflineMetadata(projectKey, files);
-    this.filesSubject.next(files);
+    this.changeFiles(projectKey, files => files.filter(f => f.id !== fileId));
   }
 
   // ============================================
@@ -506,6 +499,40 @@ export class PublishedFilesService {
       );
     }
     return [];
+  }
+
+  /**
+   * Change the stored list of `projectKey`. The list on screen can be that of
+   * another project by now (an upload takes a while), so it is neither the
+   * source of the change nor replaced by it then.
+   *
+   * @returns The project's new list
+   */
+  private changeFiles(
+    projectKey: string,
+    change: (files: PublishedFile[]) => PublishedFile[]
+  ): PublishedFile[] {
+    const files = change(this.loadOfflineMetadata(projectKey));
+    this.saveOfflineMetadata(projectKey, files);
+    if ((this.currentProjectKey ?? projectKey) === projectKey) {
+      this.filesSubject.next(files);
+    }
+    return files;
+  }
+
+  /**
+   * Find a file of `projectKey`, also when the list on screen is that of
+   * another project by now.
+   */
+  private findFile(
+    projectKey: string,
+    fileId: string
+  ): PublishedFile | undefined {
+    const wanted = (f: PublishedFile) => f.id === fileId;
+    return (
+      this.filesSubject.value.find(wanted) ??
+      this.loadOfflineMetadata(projectKey).find(wanted)
+    );
   }
 
   private saveOfflineMetadata(
