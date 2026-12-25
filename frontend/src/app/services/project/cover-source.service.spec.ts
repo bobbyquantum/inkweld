@@ -238,7 +238,7 @@ describe('CoverSourceService', () => {
       ): void => {
         projectState.connectionSession.update(n => n + 1);
         projectState.project.set({ username: 'alice', slug });
-        projectState.coverSource.set(source);
+        projectState.coverSource.set(source && { ...source });
         projectState.elements.set(ids.map(id => ({ id })));
         TestBed.tick();
       };
@@ -263,6 +263,86 @@ describe('CoverSourceService', () => {
 
         expect(projectService.uploadProjectCover).toHaveBeenCalledTimes(2);
         expect(projectState.setRenderedCover).toHaveBeenCalledOnce();
+      });
+
+      it('waits for an upload of an earlier visit before it sends the next picture', async () => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        let endUpload!: (name: string) => void;
+        projectService.uploadProjectCover.mockReturnValueOnce(
+          new Promise(resolve => (endUpload = resolve))
+        );
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(rasterizer.renderRegion).toHaveBeenCalledTimes(2);
+        expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+
+        endUpload('cover-1.jpg');
+        await settle();
+
+        expect(projectService.uploadProjectCover).toHaveBeenCalledTimes(2);
+        expect(projectState.coverMediaId()).toBe('cover-42');
+      });
+
+      it('sends no picture for a project that was left while it waited', async () => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        let failUpload!: (error: Error) => void;
+        projectService.uploadProjectCover.mockReturnValueOnce(
+          new Promise((_, reject) => (failUpload = reject))
+        );
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        open('diary', undefined, []);
+
+        failUpload(new Error('offline'));
+        await settle();
+
+        expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+      });
+
+      it('says nothing about the first one while the next is open', async () => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        let failUpload!: (error: Error) => void;
+        projectService.uploadProjectCover.mockReturnValueOnce(
+          new Promise((_, reject) => (failUpload = reject))
+        );
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(service.status()).toBe('rendering');
+
+        open('diary', stale, ['canvas-1']);
+        expect(service.status()).toBe('idle');
+        rasterizer.renderRegion.mockResolvedValueOnce(null);
+        await vi.advanceTimersByTimeAsync(5_000);
+        failUpload(new Error('offline'));
+        await settle();
+
+        expect(service.status()).toBe('error');
+        expect(service.lastError()).toBe('render-failed');
+      });
+
+      it('does not paint the last edits of the first one on the next', async () => {
+        const drawing = (x: number) => contents([shape({ x })]);
+        projectState.getCanvasContents.mockReturnValue(drawing(1));
+        open('novel', stale, ['canvas-1']);
+        rasterizer.renderRegion.mockReturnValueOnce(new Promise(() => {}));
+        await vi.advanceTimersByTimeAsync(5_000);
+        // Drawn while the cover is rendered, so not taken up any more.
+        service.notifyCanvasChanged('canvas-1', drawing(2));
+        void service.flush();
+        projectState.getCanvasContents.mockReturnValue(drawing(3));
+
+        open('novel-copy', stale, ['canvas-1']);
+        await service.freshCoverBlob();
+
+        expect(rasterizer.renderRegion).toHaveBeenLastCalledWith(
+          drawing(3),
+          frame,
+          expect.anything()
+        );
       });
 
       it('does not hand the picture of the first one to a book of the next', async () => {

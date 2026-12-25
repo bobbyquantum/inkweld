@@ -6,6 +6,7 @@ import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { PublishFormat } from '../../models/publish-plan';
 import {
+  type CreatePublishedFileRequest,
   type PublishedFile,
   type PublishedFileMetadata,
   SharePermission,
@@ -51,6 +52,14 @@ describe('PublishedFilesService', () => {
     sharePermission: SharePermission.Private,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
+    metadata: mockMetadata,
+  };
+
+  const newBook: CreatePublishedFileRequest = {
+    filename: 'a.epub',
+    format: PublishFormat.EPUB,
+    mimeType: 'application/epub+zip',
+    planName: 'Default Export',
     metadata: mockMetadata,
   };
 
@@ -262,6 +271,30 @@ describe('PublishedFilesService', () => {
       expect(files).toHaveLength(0);
     });
 
+    it('returns a book that was finished while the server did not answer', async () => {
+      setupService.getMode.mockReturnValue('server');
+      let failList!: (error: Error) => void;
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockImplementationOnce(
+            () => new Promise((_, reject) => (failList = reject))
+          )
+          .mockRejectedValue(new Error('offline'))
+      );
+
+      const loading = service.loadFiles(mockProjectKey);
+      const { id } = await service.savePublishedFile(
+        mockProjectKey,
+        mockBlob,
+        newBook
+      );
+      failList(new Error('offline'));
+
+      expect((await loading).map(f => f.id)).toEqual([id]);
+    });
+
     it('keeps the open project on screen when an earlier one answers late', async () => {
       setupService.getMode.mockReturnValue('server');
       const answer = (id: string) =>
@@ -326,13 +359,11 @@ describe('PublishedFilesService', () => {
       );
       await service.loadFiles(mockProjectKey);
 
-      const saving = service.savePublishedFile(mockProjectKey, mockBlob, {
-        filename: 'a.epub',
-        format: PublishFormat.EPUB,
-        mimeType: 'application/epub+zip',
-        planName: 'Default Export',
-        metadata: mockMetadata,
-      });
+      const saving = service.savePublishedFile(
+        mockProjectKey,
+        mockBlob,
+        newBook
+      );
       await vi.waitFor(() => expect(endUpload).toBeDefined());
       const shown = await service.loadFiles('testuser/other');
       endUpload();
@@ -341,6 +372,32 @@ describe('PublishedFilesService', () => {
       expect(stored(mockProjectKey)).toEqual(['a-local', 'a-new']);
       expect(stored('testuser/other')).toEqual(['b']);
       expect(shown.map(f => f.id)).toEqual(['b']);
+    });
+
+    it('keeps a book in the list when the browser has no room to store it', async () => {
+      const full = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+        throw new DOMException('No room', 'QuotaExceededError');
+      });
+      const first = await service.savePublishedFile(
+        mockProjectKey,
+        mockBlob,
+        newBook
+      );
+      const listed = await service.loadFiles(mockProjectKey);
+      full.mockRestore();
+      const second = await service.savePublishedFile(
+        mockProjectKey,
+        mockBlob,
+        newBook
+      );
+
+      expect(listed.map(f => f.id)).toEqual([first.id]);
+      // Stored with the next one, once there is room again.
+      expect(
+        JSON.parse(
+          localStorage.getItem(`${mockProjectKey}:published-files`) ?? '[]'
+        )
+      ).toEqual([first, second]);
     });
 
     it('should save file to offline storage', async () => {

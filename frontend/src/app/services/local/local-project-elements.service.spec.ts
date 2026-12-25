@@ -705,9 +705,9 @@ describe('LocalProjectElementsService', () => {
 
       it('shows the project asked for last when an earlier one loads late', async () => {
         const late = service.loadElements(TEST_USERNAME, 'other');
-        await service.loadElements(TEST_USERNAME, TEST_SLUG);
-        await late;
+        const shows = await service.loadElements(TEST_USERNAME, TEST_SLUG);
 
+        expect([await late, shows]).toEqual([false, true]);
         expect(service.elements().map(e => e.id)).toEqual(['chapter-1']);
         expect(service.isLoading()).toBe(false);
       });
@@ -717,9 +717,19 @@ describe('LocalProjectElementsService', () => {
         const late = service.loadElements(TEST_USERNAME, 'other');
         await service.loadElements(TEST_USERNAME, TEST_SLUG);
         earlier.fail(new Error('Storage failed'));
-        await late;
 
+        expect(await late).toBe(false);
         expect(service.elements().map(e => e.id)).toEqual(['chapter-1']);
+      });
+
+      it('shows nothing, and says so, when the project could not be loaded', async () => {
+        const next = holdNextDatabase();
+        const load = service.loadElements(TEST_USERNAME, 'other');
+        next.fail(new Error('Storage failed'));
+
+        expect(await load).toBe(false);
+        expect(service.elements()).toEqual([]);
+        expect(service.isLoading()).toBe(false);
       });
 
       it('goes on loading when an earlier one ends', async () => {

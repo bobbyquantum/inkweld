@@ -85,10 +85,24 @@ export class CoverSourceService {
   private readonly logger = inject(LoggerService);
   private readonly destroyRef = inject(DestroyRef);
 
+  /** How far the last render got, and on which visit to a project. */
+  private readonly progress = signal<{
+    visit: number;
+    status: CoverSourceStatus;
+    error: string | null;
+  }>({ visit: 0, status: 'idle', error: null });
+  /** The same, or null when it is about a project that was left. */
+  private readonly ownProgress = computed(() => {
+    const progress = this.progress();
+    return progress.visit === this.projectState.connectionSession()
+      ? progress
+      : null;
+  });
+
   /** What the render pipeline is doing, for the frames panel and dialog. */
-  readonly status = signal<CoverSourceStatus>('idle');
+  readonly status = computed(() => this.ownProgress()?.status ?? 'idle');
   /** Why the last render failed, when `status` is `error`. */
-  readonly lastError = signal<string | null>(null);
+  readonly lastError = computed(() => this.ownProgress()?.error ?? null);
 
   /** The linked source, mirrored from project state. */
   readonly source = this.projectState.coverSource;
@@ -103,13 +117,16 @@ export class CoverSourceService {
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private staleTimer: ReturnType<typeof setTimeout> | null = null;
   /** Latest contents seen from the open canvas tab, awaiting the debounce. */
-  private pendingContents: CanvasContents | null = null;
+  private pendingContents: { visit: number; contents: CanvasContents } | null =
+    null;
   /**
    * Visit and hash most recently attempted, so a failing render doesn't loop.
    * Opening the project again gives it another try.
    */
   private lastAttempt: string | null = null;
   private inFlight: { visit: number; run: Promise<Blob | null> } | null = null;
+  /** The upload of each project that has to end before its next one starts. */
+  private readonly uploads = new Map<string, Promise<void>>();
 
   constructor() {
     // Staleness check: whenever the link, the element's presence or the
@@ -148,7 +165,6 @@ export class CoverSourceService {
   async link(elementId: string, frameId: string): Promise<boolean> {
     this.clearDebounce();
     this.lastAttempt = null;
-    this.lastError.set(null);
     this.projectState.setCoverSource({ type: 'canvas', elementId, frameId });
     const blob = await this.renderCurrent({ force: true });
     return blob !== null;
@@ -159,7 +175,7 @@ export class CoverSourceService {
     this.clearDebounce();
     this.clearStaleTimer();
     this.pendingContents = null;
-    this.status.set('idle');
+    this.show('idle');
     this.projectState.setCoverSource(undefined);
   }
 
@@ -185,12 +201,13 @@ export class CoverSourceService {
     if (hash === source.renderedHash) {
       this.clearDebounce();
       this.pendingContents = null;
-      if (this.status() === 'pending') this.status.set('idle');
+      if (this.status() === 'pending') this.show('idle');
       return;
     }
 
-    this.pendingContents = contents;
-    this.status.set('pending');
+    const visit = this.projectState.connectionSession();
+    this.pendingContents = { visit, contents };
+    this.show('pending');
     this.clearDebounce();
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
@@ -234,16 +251,16 @@ export class CoverSourceService {
   }
 
   private async doRender(force: boolean, visit: number): Promise<Blob | null> {
-    const input = this.resolveInput();
+    const input = this.resolveInput(visit);
     this.pendingContents = null;
     if (!input) {
-      if (this.status() !== 'idle') this.status.set('idle');
+      this.show('idle');
       return null;
     }
 
     const upToDate = input.hash === input.source.renderedHash;
     if (upToDate && !force) {
-      this.status.set('idle');
+      this.show('idle');
       return null;
     }
     const attempt = `${visit}:${input.hash}`;
@@ -257,12 +274,11 @@ export class CoverSourceService {
     // cover the project has rather than replacing it with a blank page.
     const hasContent = input.contents.objects.some(o => o.visible);
     if (!hasContent) {
-      this.status.set('idle');
+      this.show('idle');
       return null;
     }
 
-    this.status.set('rendering');
-    this.lastError.set(null);
+    this.show('rendering');
     try {
       const pixelRatio = clampPixelRatio(
         input.frame,
@@ -278,7 +294,7 @@ export class CoverSourceService {
         }
       );
       if (!blob) {
-        this.fail('render-failed');
+        this.show('error', 'render-failed', visit);
         return null;
       }
 
@@ -292,7 +308,7 @@ export class CoverSourceService {
         current?.elementId !== input.source.elementId ||
         current.frameId !== input.source.frameId
       ) {
-        this.status.set('idle');
+        this.show('idle', null, visit);
         return blob;
       }
 
@@ -301,11 +317,15 @@ export class CoverSourceService {
       if (!upToDate && this.projectState.openProjectKey()) {
         await this.upload(blob, input, visit);
       }
-      this.status.set('idle');
+      this.show('idle', null, visit);
       return blob;
     } catch (error) {
       this.logger.warn('CoverSource', 'Cover render failed', error);
-      this.fail(error instanceof Error ? error.message : 'render-failed');
+      this.show(
+        'error',
+        error instanceof Error ? error.message : 'render-failed',
+        visit
+      );
       return null;
     }
   }
@@ -318,11 +338,23 @@ export class CoverSourceService {
     const project = this.projectState.project();
     if (!project) throw new Error('No project loaded');
 
-    const filename = await this.projectService.uploadProjectCover(
+    // Each upload replaces the picture on the server. One from an earlier visit
+    // to this project that is still running must not arrive after this one.
+    const projectKey = `${project.username}/${project.slug}`;
+    await this.uploads.get(projectKey);
+    if (this.projectState.connectionSession() !== visit) return;
+
+    const uploading = this.projectService.uploadProjectCover(
       project.username,
       project.slug,
       blob
     );
+    const ended = uploading.then(
+      () => undefined,
+      () => undefined
+    );
+    this.uploads.set(projectKey, ended);
+    const filename = await uploading;
     // The project was left during the upload. It catches up when it is opened
     // again, as its stored hash is still the old one.
     if (this.projectState.connectionSession() !== visit) return;
@@ -338,18 +370,29 @@ export class CoverSourceService {
     );
   }
 
-  private fail(message: string): void {
-    this.status.set('error');
-    this.lastError.set(message);
+  /**
+   * Show how far a render is. The run of a project that was left has nothing to
+   * say about the open one, which may be rendering its own cover by now.
+   */
+  private show(
+    status: CoverSourceStatus,
+    error: string | null = null,
+    visit = this.projectState.connectionSession()
+  ): void {
+    if (visit !== this.projectState.connectionSession()) return;
+    this.progress.set({ visit, status, error });
   }
 
   /** The current source with the contents and frame it points at. */
-  private resolveInput(): RenderInput | null {
+  private resolveInput(visit: number): RenderInput | null {
     const source = this.source();
     if (!source) return null;
 
+    const pending = this.pendingContents;
     const contents =
-      this.pendingContents ?? this.readContents(source.elementId);
+      pending?.visit === visit
+        ? pending.contents
+        : this.readContents(source.elementId);
     if (!contents) return null;
 
     const frame = coverSourceFrame(source, contents);

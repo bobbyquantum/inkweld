@@ -137,6 +137,12 @@ export class PublishedFilesService {
   private currentProjectKey: string | null = null;
 
   /**
+   * Lists that could not be stored (the browser's storage is full), by storage
+   * key. They stand in for the stored ones until a later write succeeds.
+   */
+  private readonly unstoredFiles = new Map<string, PublishedFile[]>();
+
+  /**
    * Check if we're in online (server) mode
    */
   private isOnline(): boolean {
@@ -200,8 +206,7 @@ export class PublishedFilesService {
         return files;
       }
       // Load from offline storage first (fast, always available)
-      const offlineFiles = this.loadOfflineMetadata(projectKey);
-      this.filesSubject.next(offlineFiles);
+      this.filesSubject.next(this.loadOfflineMetadata(projectKey));
 
       // If online, fetch from server and merge
       if (this.isOnline()) {
@@ -214,7 +219,8 @@ export class PublishedFilesService {
         }
       }
 
-      return offlineFiles;
+      // Not the list from before the request: a book may be finished since.
+      return this.loadOfflineMetadata(projectKey);
     } catch (err) {
       this.logger.error('Failed to load published files', String(err));
       this.error.set('Failed to load published files');
@@ -484,10 +490,12 @@ export class PublishedFilesService {
   // ============================================
 
   private loadOfflineMetadata(projectKey: string): PublishedFile[] {
+    const key = this.storageContext.prefixKey(
+      `${projectKey}:${PUBLISHED_FILES_KEY}`
+    );
+    const unstored = this.unstoredFiles.get(key);
+    if (unstored) return unstored;
     try {
-      const key = this.storageContext.prefixKey(
-        `${projectKey}:${PUBLISHED_FILES_KEY}`
-      );
       const stored = localStorage.getItem(key);
       if (stored) {
         return JSON.parse(stored) as PublishedFile[];
@@ -539,12 +547,14 @@ export class PublishedFilesService {
     projectKey: string,
     files: PublishedFile[]
   ): void {
+    const key = this.storageContext.prefixKey(
+      `${projectKey}:${PUBLISHED_FILES_KEY}`
+    );
     try {
-      const key = this.storageContext.prefixKey(
-        `${projectKey}:${PUBLISHED_FILES_KEY}`
-      );
       localStorage.setItem(key, JSON.stringify(files));
+      this.unstoredFiles.delete(key);
     } catch (err) {
+      this.unstoredFiles.set(key, files);
       this.logger.warn(
         'Failed to save offline published files metadata',
         String(err)

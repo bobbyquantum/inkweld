@@ -126,15 +126,18 @@ export class LocalProjectElementsService {
   /**
    * Load elements for a specific project using Yjs + IndexedDB.
    * Also sets up observers for all project data arrays.
+   *
+   * @returns Whether the signals show this project now. They don't when it
+   * could not be opened, or when another one was asked for meanwhile.
    */
-  async loadElements(username: string, slug: string): Promise<void> {
+  async loadElements(username: string, slug: string): Promise<boolean> {
     const projectKey = `${username}:${slug}`;
     this.shownProject = projectKey;
     this.isLoading.set(true);
     try {
       const connection = await this.getOrCreateConnection(username, slug);
       // Another project was asked for meanwhile; the signals are its now.
-      if (this.shownProject !== projectKey) return;
+      if (this.shownProject !== projectKey) return false;
 
       // Load all data from the unified Yjs document
       this.elements.set(connection.elementsArray.toArray());
@@ -165,13 +168,14 @@ export class LocalProjectElementsService {
           `${connection.mediaTagsArray.length} media tags ` +
           `for ${username}/${slug}`
       );
+      return true;
     } catch (error) {
       this.logger.error(
         'LocalProjectElements',
         'Failed to load elements',
         error
       );
-      if (this.shownProject !== projectKey) return;
+      if (this.shownProject !== projectKey) return false;
       // Fall back to empty arrays on error
       this.elements.set([]);
       this.publishPlans.set([]);
@@ -186,6 +190,7 @@ export class LocalProjectElementsService {
       this.mediaProjectTags.set([]);
       this.trash.set([]);
       this.projectMeta.set(undefined);
+      return false;
     } finally {
       if (this.shownProject === projectKey) this.isLoading.set(false);
     }
