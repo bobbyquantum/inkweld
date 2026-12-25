@@ -30,6 +30,7 @@ const speech = (speakerId: string, speakerName: string, text: string) => ({
 describe('NovelBuildService', () => {
   let project: FakeProjectState;
   let documents: Record<string, unknown>;
+  let notFetched: Set<string>;
   let sync: MockProxy<ProjectSyncService>;
   let worldbuilding: MockProxy<WorldbuildingService>;
   let logger: MockProxy<LoggerService>;
@@ -50,6 +51,7 @@ describe('NovelBuildService', () => {
       novelElement('juno', ElementType.Worldbuilding, 'Juno'),
       novelWith({ chapters: ['c1', 'c2'] }),
     ]);
+    notFetched = new Set();
     documents = {
       'mira:harbour:c1': [
         speech('mara', 'Mara', 'You made it.'),
@@ -75,6 +77,7 @@ describe('NovelBuildService', () => {
         {
           provide: DocumentService,
           useValue: {
+            isKnownHere: (id: string) => Promise.resolve(!notFetched.has(id)),
             getDocumentContent: (id: string) =>
               id in documents
                 ? Promise.resolve(documents[id])
@@ -141,6 +144,28 @@ describe('NovelBuildService', () => {
     expect(issues).toContainEqual(
       expect.objectContaining({ code: 'brokenLink', chapterId: 'c1' })
     );
+  });
+
+  it('does not take a chapter that was never fetched for an empty one', async () => {
+    notFetched.add('mira:harbour:c2');
+    documents['mira:harbour:c2'] = null;
+    expect(await service.readChapter('c2')).toEqual({
+      id: 'c2',
+      title: 'The Ship',
+      content: null,
+    });
+    const { issues } = await build();
+    expect(issues.map(({ code }) => code)).toContain('missingChapter');
+    expect(issues.map(({ code }) => code)).not.toContain('emptyChapter');
+    expect((await service.readPassages(['c2'])).has('c2')).toBe(false);
+  });
+
+  it('keeps the reader’s place apart from the same novel in another project', async () => {
+    const { story } = await build();
+    project.project.set({ username: 'mira', slug: 'harbour-two' });
+    const other = await build();
+    expect(other.story.id).not.toBe(story.id);
+    expect(story.id).not.toContain('mira');
   });
 
   it('reads no chapter that was deleted or is not a document', async () => {

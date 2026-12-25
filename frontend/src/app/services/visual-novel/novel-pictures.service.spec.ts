@@ -3,6 +3,7 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { LoggerService } from '@services/core/logger.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectStateService } from '@services/project/project-state.service';
+import { IdentityImageService } from '@services/worldbuilding/identity-image.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 
@@ -19,6 +20,7 @@ describe('NovelPicturesService', () => {
   let story: MockProxy<StoryEditorService>;
   let dialogs: MockProxy<DialogGatewayService>;
   let localStorage: MockProxy<LocalStorageService>;
+  let identityImages: MockProxy<IdentityImageService>;
   let logger: MockProxy<LoggerService>;
   let service: NovelPicturesService;
 
@@ -33,6 +35,7 @@ describe('NovelPicturesService', () => {
     );
     dialogs = mock<DialogGatewayService>();
     localStorage = mock<LocalStorageService>();
+    identityImages = mock<IdentityImageService>();
     logger = mock<LoggerService>();
     TestBed.configureTestingModule({
       providers: [
@@ -40,6 +43,7 @@ describe('NovelPicturesService', () => {
         { provide: StoryEditorService, useValue: story },
         { provide: DialogGatewayService, useValue: dialogs },
         { provide: LocalStorageService, useValue: localStorage },
+        { provide: IdentityImageService, useValue: identityImages },
         { provide: LoggerService, useValue: logger },
       ],
     });
@@ -51,23 +55,28 @@ describe('NovelPicturesService', () => {
   describe('choosing', () => {
     const selected = { mediaId: 'sky', filename: 'sky.png' };
 
-    it('gives the reference of the picture and keeps its data', async () => {
-      const blob = picture('sky');
+    it('gives the reference of the picture as the server names it', async () => {
       dialogs.openMediaSelectorDialog.mockResolvedValue({
-        selected,
-        blob,
+        selected: { mediaId: 'sky', filename: 'Sky at night.JPEG' },
+        blob: picture('sky', 'image/jpeg'),
       } as never);
-      const reference = await service.pick('A picture');
-      expect(reference).toMatch(/^media:\/\//);
+      identityImages.referenceExisting.mockResolvedValue('media://sky.jpg');
+      expect(await service.pick('A picture')).toBe('media://sky.jpg');
+      expect(identityImages.referenceExisting).toHaveBeenCalledWith(
+        'mira/harbour',
+        'sky'
+      );
       expect(dialogs.openMediaSelectorDialog).toHaveBeenCalledWith(
         expect.objectContaining({ filterType: 'image', title: 'A picture' })
       );
-      expect(localStorage.saveMedia).toHaveBeenCalledWith(
-        'mira/harbour',
-        expect.any(String),
-        blob,
-        'sky.png'
-      );
+      // It is stored already, with what is known about it.
+      expect(localStorage.saveMedia).not.toHaveBeenCalled();
+    });
+
+    it('makes a reference when the library does not list the picture', async () => {
+      dialogs.openMediaSelectorDialog.mockResolvedValue({ selected } as never);
+      identityImages.referenceExisting.mockResolvedValue(null);
+      expect(await service.pick('A picture')).toBe('media://sky.png');
     });
 
     it('gives nothing when none is chosen or no project is open', async () => {

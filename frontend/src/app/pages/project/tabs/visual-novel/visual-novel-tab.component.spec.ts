@@ -24,7 +24,7 @@ import { NovelPicturesService } from '@services/visual-novel/novel-pictures.serv
 import { VisualNovelService } from '@services/visual-novel/visual-novel.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { BehaviorSubject } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
@@ -75,6 +75,7 @@ describe('VisualNovelTabComponent', () => {
   let fixture: ComponentFixture<VisualNovelTabComponent>;
   let project: FakeProjectState;
   let documents: Record<string, unknown>;
+  let notFetched: Set<string>;
   let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let exporter: MockProxy<NovelExportService>;
   let pictures: MockProxy<NovelPicturesService>;
@@ -151,6 +152,7 @@ describe('VisualNovelTabComponent', () => {
     Element.prototype.scrollIntoView ??= () => undefined;
     project = new FakeProjectState();
     documents = { ...CHAPTERS };
+    notFetched = new Set();
     params = new BehaviorSubject(convertToParamMap({ tabId: 'novel' }));
     exporter = mock<NovelExportService>();
     exporter.playerStrings.mockReturnValue(STRINGS);
@@ -173,6 +175,8 @@ describe('VisualNovelTabComponent', () => {
         {
           provide: DocumentService,
           useValue: {
+            isKnownHere: (id: string) =>
+              Promise.resolve(!notFetched.has(id.split(':')[2])),
             getDocumentContent: (id: string) =>
               Promise.resolve(documents[id.split(':')[2]] ?? []),
           },
@@ -276,6 +280,59 @@ describe('VisualNovelTabComponent', () => {
       expect(textOf('novel-card')[0]).toContain('Newer');
     });
 
+    it('waits for text that has not been fetched yet, then says it is missing', async () => {
+      notFetched.add('c2');
+      let give: () => void = () => {};
+      sync.syncDocuments.mockImplementation(
+        () =>
+          new Promise(
+            (_resolve, reject) => (give = () => reject(new Error('offline')))
+          )
+      );
+      await open();
+      expect(all('novel-issues-toggle')).toHaveLength(0);
+      give();
+      await settle();
+      expect(textOf('novel-open-chapter')).toEqual(['Arrival', 'Morning']);
+      await click('novel-issues-toggle');
+      expect(textOf('novel-issue').join()).toContain('isn’t on this device');
+    });
+
+    it('asks again for pictures that were not there yet', async () => {
+      pictures.urls.mockResolvedValue({});
+      documents['c1'] = [
+        step('background', { src: 'media://sky.png' }).toJSON(),
+      ];
+      await open();
+      pictures.urls.mockClear();
+      await click('novel-refresh');
+      expect(pictures.urls).toHaveBeenCalledWith(['media://sky.png']);
+    });
+
+    it('stores the field being typed in when the page goes away', async () => {
+      await open({}, 'look');
+      const field = element().querySelector<HTMLInputElement>('input')!;
+      field.focus();
+      field.value = 'Low Water';
+      const state = vi.spyOn(document, 'visibilityState', 'get');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(config().title).toBe('');
+      state.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      state.mockRestore();
+      expect(config().title).toBe('Low Water');
+    });
+
+    it('comes back to the view it was left on', async () => {
+      await open({}, 'cast');
+      fixture.destroy();
+      element().remove();
+      fixture = TestBed.createComponent(VisualNovelTabComponent);
+      document.body.append(element());
+      await settle();
+      expect(get('novel-view-cast').ariaSelected).toBe('true');
+    });
+
     it('does not read again for changes that are not its own', async () => {
       await open();
       documents['c1'] = [paragraph('Changed.').toJSON()];
@@ -339,6 +396,7 @@ describe('VisualNovelTabComponent', () => {
       ({
         file: new File([''], 'harbour.html'),
         missingPictures: [],
+        novel: { issues: [] },
         warnings: [],
         ...part,
       }) as unknown as ExportedNovel;
@@ -360,6 +418,22 @@ describe('VisualNovelTabComponent', () => {
       );
       await click('novel-export');
       expect(said()).toContain('2');
+
+      // Everything that is not as it should be, not only the first thing.
+      exporter.export.mockResolvedValue(
+        exported({
+          missingPictures: ['media://a'],
+          warnings: ['offline'],
+          novel: {
+            issues: [
+              { code: 'missingChapter', chapterId: 'c2', detail: 'Morning' },
+              { code: 'missingChapter', chapterId: 'gone', detail: '' },
+            ],
+          } as unknown as ExportedNovel['novel'],
+        })
+      );
+      await click('novel-export');
+      expect(said()).toMatch(/Morning\..*loaded: 1.*newest text/);
     });
 
     it('owns up to a failure and can be tried again', async () => {

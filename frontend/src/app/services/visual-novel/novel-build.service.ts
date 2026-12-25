@@ -18,6 +18,7 @@ import { DocumentService } from '@services/project/document.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { ProjectSyncService } from '@services/publish/project-sync.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
+import { djb2Hex } from '@utils/schema-hash';
 
 import { type ProjectNovel } from './visual-novel.service';
 
@@ -38,18 +39,22 @@ export class NovelBuildService {
   private readonly worldbuilding = inject(WorldbuildingService);
   private readonly logger = inject(LoggerService);
 
-  /** The top-level blocks of a document; null when it can't be read. */
+  /**
+   * The top-level blocks of a document; null when it can't be read, or its
+   * text has not been fetched to this device.
+   */
   async readChapter(elementId: string): Promise<ChapterSource> {
     const project = this.projectState.project();
     const element = this.projectState.elements().find(e => e.id === elementId);
     if (!project || element?.type !== ElementType.Item) {
       return { id: elementId, title: element?.name ?? '', content: null };
     }
+    const documentId = `${project.username}:${project.slug}:${elementId}`;
     try {
-      const content = await this.documents.getDocumentContent(
-        `${project.username}:${project.slug}:${elementId}`
-      );
-      return { id: elementId, title: element.name, content: blocksOf(content) };
+      const content = (await this.documents.isKnownHere(documentId))
+        ? blocksOf(await this.documents.getDocumentContent(documentId))
+        : null;
+      return { id: elementId, title: element.name, content };
     } catch (error) {
       this.logger.warn('VisualNovel', `Could not read ${elementId}`, error);
       return { id: elementId, title: element.name, content: null };
@@ -67,7 +72,7 @@ export class NovelBuildService {
     );
     const pictures = await this.speakerPictures(chapters, config);
     const compiled = compileNovel({
-      id: element.id,
+      id: this.storyId(element.id),
       name: element.name,
       config,
       chapters,
@@ -80,6 +85,17 @@ export class NovelBuildService {
       graph,
       issues: checkNovel(compiled, graph),
     };
+  }
+
+  /**
+   * What a browser keeps the reader's place in the story under. Projects made
+   * from one template or archive share their element ids, so the project is
+   * part of it: hashed, as it is written into the file for readers.
+   */
+  private storyId(elementId: string): string {
+    const project = this.projectState.project();
+    const projectHash = djb2Hex(`${project?.username}/${project?.slug}`);
+    return `${projectHash}-${elementId}`;
   }
 
   /** Fetch the newest text of the chapters from the server, when there is one. */

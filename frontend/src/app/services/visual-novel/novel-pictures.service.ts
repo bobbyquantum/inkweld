@@ -5,6 +5,7 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { LoggerService } from '@services/core/logger.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectStateService } from '@services/project/project-state.service';
+import { IdentityImageService } from '@services/worldbuilding/identity-image.service';
 import {
   buildMediaReference,
   mediaIdFromReference,
@@ -24,6 +25,7 @@ export class NovelPicturesService {
   private readonly projectState = inject(ProjectStateService);
   private readonly dialogs = inject(DialogGatewayService);
   private readonly localStorage = inject(LocalStorageService);
+  private readonly identityImages = inject(IdentityImageService);
   private readonly logger = inject(LoggerService);
 
   /**
@@ -42,16 +44,12 @@ export class NovelPicturesService {
       allowUpload: true,
     });
     if (!result?.selected) return null;
-    const reference = buildMediaReference(result.selected);
-    if (result.blob) {
-      await this.localStorage.saveMedia(
+    return (
+      (await this.identityImages.referenceExisting(
         `${username}/${slug}`,
-        mediaIdFromReference(reference),
-        result.blob,
-        result.selected.filename
-      );
-    }
-    return reference;
+        result.selected.mediaId
+      )) ?? buildMediaReference(result.selected)
+    );
   }
 
   /** References → URLs that work in the app. Leaves out what can't be found. */

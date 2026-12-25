@@ -55,23 +55,40 @@
           </div>
         </div>
         <section>
-          <h2 class="novel-label">
+          <h2 class="novel-label play__heading">
             {{ 'visualNovel.play.state' | transloco }}
           </h2>
-          @if (rows().length > 0) {
-            <dl class="play__state" data-testid="novel-live-state">
-              @for (row of rows(); track row.name) {
-                <div [class.is-changed]="row.changed">
-                  <dt>{{ row.label }}</dt>
-                  <dd>{{ row.value }}</dd>
-                </div>
-              }
-            </dl>
-          } @else {
-            <p class="novel-hint">
-              {{ 'visualNovel.play.noState' | transloco }}
-            </p>
-          }
+          <button
+            type="button"
+            class="novel-button play__toggle"
+            aria-controls="novel-play-state"
+            [attr.aria-expanded]="showsState()"
+            (click)="showsState.set(!showsState())"
+            data-testid="novel-toggle-state">
+            <mat-icon aria-hidden="true">{{
+              showsState() ? 'expand_more' : 'chevron_right'
+            }}</mat-icon>
+            {{ 'visualNovel.play.state' | transloco }}
+          </button>
+          <div
+            id="novel-play-state"
+            class="play__values"
+            [class.is-open]="showsState()">
+            @if (rows().length > 0) {
+              <dl class="play__state" data-testid="novel-live-state">
+                @for (row of rows(); track row.name) {
+                  <div [class.is-changed]="row.changed">
+                    <dt>{{ row.label }}</dt>
+                    <dd>{{ row.value }}</dd>
+                  </div>
+                }
+              </dl>
+            } @else {
+              <p class="novel-hint">
+                {{ 'visualNovel.play.noState' | transloco }}
+              </p>
+            }
+          </div>
         </section>
       </aside>
     </div>

@@ -26,6 +26,8 @@ export class NovelPlayComponent {
   private readonly transloco = inject(TranslocoService);
 
   protected readonly run = signal(0);
+  /** On narrow windows the state stays closed, to leave room for the story. */
+  protected readonly showsState = signal(false);
   private readonly state = signal<StoryState | null>(null);
 
   protected readonly story = this.store.playable;

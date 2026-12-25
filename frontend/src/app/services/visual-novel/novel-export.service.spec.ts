@@ -8,11 +8,8 @@ import {
   compileNovel,
   type DocNode,
 } from '@inkweld/visual-novel';
-import { PublishFormat } from '@models/publish-plan';
-import { SharePermission } from '@models/published-file';
 import { LoggerService } from '@services/core/logger.service';
 import { ProjectStateService } from '@services/project/project-state.service';
-import { PublishedFilesService } from '@services/publish/published-files.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 
@@ -34,7 +31,6 @@ describe('NovelExportService', () => {
   let project: FakeProjectState;
   let builder: MockProxy<NovelBuildService>;
   let pictures: MockProxy<NovelPicturesService>;
-  let published: MockProxy<PublishedFilesService>;
   let http: HttpTestingController;
   let service: NovelExportService;
   let novel: ProjectNovel;
@@ -75,7 +71,6 @@ describe('NovelExportService', () => {
     pictures.dataUris.mockResolvedValue({
       'media://sky.png': 'data:image/png;base64,c2t5',
     });
-    published = mock<PublishedFilesService>();
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
       providers: [
@@ -83,7 +78,6 @@ describe('NovelExportService', () => {
         { provide: ProjectStateService, useValue: project },
         { provide: NovelBuildService, useValue: builder },
         { provide: NovelPicturesService, useValue: pictures },
-        { provide: PublishedFilesService, useValue: published },
         { provide: LoggerService, useValue: mock<LoggerService>() },
       ],
     });
@@ -129,37 +123,5 @@ describe('NovelExportService', () => {
   it('says which pictures are missing', async () => {
     pictures.dataUris.mockResolvedValue({});
     expect((await run()).missingPictures).toEqual(['media://sky.png']);
-  });
-
-  it('keeps a private copy with the published files', async () => {
-    const { file } = await run();
-    expect(published.savePublishedFile).toHaveBeenCalledWith(
-      'mira/harbour',
-      file,
-      expect.objectContaining({
-        filename: 'the-harbour.html',
-        format: PublishFormat.HTML,
-        planId: 'novel',
-        sharePermission: SharePermission.Private,
-        metadata: expect.objectContaining({
-          title: 'The Harbour',
-          author: 'Mira',
-          itemCount: 1,
-        }) as unknown,
-      })
-    );
-  });
-
-  it('is done even when the copy cannot be kept', async () => {
-    published.savePublishedFile.mockRejectedValue(new Error('full'));
-    await run();
-    expect(downloads).toHaveLength(1);
-  });
-
-  it('keeps no copy for someone who may only read', async () => {
-    project.canWrite.set(false);
-    await run();
-    expect(downloads).toHaveLength(1);
-    expect(published.savePublishedFile).not.toHaveBeenCalled();
   });
 });

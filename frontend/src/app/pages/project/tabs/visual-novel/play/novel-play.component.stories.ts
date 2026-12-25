@@ -26,10 +26,16 @@ export const Demo: Story = {
   },
 };
 
-/** Playing on a phone. */
+/** Playing on a phone, where the state opens when it is asked for. */
 export const Phone: Story = {
   ...Demo,
   globals: { viewport: { value: 'mobile2', isRotated: false } },
+  play: async ({ canvas, userEvent }) => {
+    const state = await canvas.findByTestId('novel-live-state');
+    await expect(state).not.toBeVisible();
+    await userEvent.click(canvas.getByTestId('novel-toggle-state'));
+    await expect(state).toBeVisible();
+  },
 };
 
 /** There is nothing to play before the first chapter. */

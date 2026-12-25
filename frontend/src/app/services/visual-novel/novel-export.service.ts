@@ -2,11 +2,6 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { picturesIn, type Story } from '@inkweld/visual-novel';
 import { TranslocoService } from '@jsverse/transloco';
-import { PublishFormat } from '@models/publish-plan';
-import { SharePermission } from '@models/published-file';
-import { LoggerService } from '@services/core/logger.service';
-import { ProjectStateService } from '@services/project/project-state.service';
-import { PublishedFilesService } from '@services/publish/published-files.service';
 import { slugify } from '@utils/string-utils';
 import { firstValueFrom } from 'rxjs';
 
@@ -36,11 +31,8 @@ export interface ExportedNovel extends NovelPageFile {
 export class NovelExportService {
   private readonly builder = inject(NovelBuildService);
   private readonly pictures = inject(NovelPicturesService);
-  private readonly publishedFiles = inject(PublishedFilesService);
-  private readonly projectState = inject(ProjectStateService);
   private readonly transloco = inject(TranslocoService);
   private readonly http = inject(HttpClient);
-  private readonly logger = inject(LoggerService);
 
   /** The words of the player itself, in the language of the app. */
   playerStrings(): PlayerStrings {
@@ -53,7 +45,6 @@ export class NovelExportService {
     const built = await this.builder.build(novel);
     const page = await this.page(built.story);
     download(page.file);
-    await this.keep(page.file, novel, built.story);
     return { ...page, novel: built, warnings };
   }
 
@@ -78,38 +69,6 @@ export class NovelExportService {
       }),
       missingPictures: references.filter(r => !Object.hasOwn(images, r)),
     };
-  }
-
-  /** List it with the project's published files, from where it can be shared. */
-  private async keep(
-    file: File,
-    { element, config }: ProjectNovel,
-    story: Story
-  ): Promise<void> {
-    const project = this.projectState.project();
-    if (!project || !this.projectState.canWrite()) return;
-    try {
-      await this.publishedFiles.savePublishedFile(
-        `${project.username}/${project.slug}`,
-        file,
-        {
-          filename: file.name,
-          format: PublishFormat.HTML,
-          mimeType: file.type,
-          planName: element.name,
-          planId: element.id,
-          sharePermission: SharePermission.Private,
-          metadata: {
-            title: story.title,
-            author: story.author,
-            subtitle: story.subtitle,
-            itemCount: config.chapters.length,
-          },
-        }
-      );
-    } catch (error) {
-      this.logger.warn('VisualNovel', 'Could not keep the export', error);
-    }
   }
 }
 

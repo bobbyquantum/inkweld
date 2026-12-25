@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   effect,
+  ElementRef,
   inject,
   type OnDestroy,
   signal,
@@ -54,11 +55,14 @@ import { NovelStateComponent } from './state/novel-state.component';
   providers: [NovelDesignerStore],
   templateUrl: './visual-novel-tab.component.html',
   styleUrls: ['./novel-form.scss', './visual-novel-tab.component.scss'],
+  host: { '(document:visibilitychange)': 'storeFocusedField()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class VisualNovelTabComponent implements OnDestroy {
   protected readonly store = inject(NovelDesignerStore);
   private readonly exporter = inject(NovelExportService);
+  private readonly host =
+    inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly presence = inject(PresenceService);
   private readonly snackBar = inject(MatSnackBar);
   private readonly transloco = inject(TranslocoService);
@@ -92,7 +96,10 @@ export class VisualNovelTabComponent implements OnDestroy {
       text: this.transloco.translate(`visualNovel.issues.${issue.code}`, {
         detail: issue.detail ?? '',
       }),
-      chapter: chapters.find(({ id }) => id === issue.chapterId)?.title ?? '',
+      // A chapter that is missing is not in the story; its name is the detail.
+      chapter:
+        chapters.find(({ id }) => id === issue.chapterId)?.title ??
+        (issue.code === 'missingChapter' ? (issue.detail ?? '') : ''),
     }));
   });
   protected readonly hasErrors = computed(() =>
@@ -108,6 +115,18 @@ export class VisualNovelTabComponent implements OnDestroy {
 
   ngOnDestroy(): void {
     this.presence.setActiveLocation(null);
+  }
+
+  /**
+   * Fields store what was typed when they lose the focus, which doesn't happen
+   * when the page is closed, reloaded or put away by a phone.
+   */
+  protected storeFocusedField(): void {
+    const field = document.activeElement;
+    if (document.visibilityState !== 'hidden') return;
+    if (field instanceof HTMLInputElement && this.host.contains(field)) {
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    }
   }
 
   /** Arrow keys move between the views, as in any row of tabs. */
@@ -127,8 +146,10 @@ export class VisualNovelTabComponent implements OnDestroy {
     }
   }
 
-  /** Make a variable of a name that the story already uses. */
-  /** `wording` is a name, or a label that the text uses in braces. */
+  /**
+   * Make a variable the story already uses. `wording` is its name, or a label
+   * that the text has in braces.
+   */
   protected define(wording: string): void {
     const name = toVariableName(wording);
     this.store.update(config => ({
@@ -156,27 +177,39 @@ export class VisualNovelTabComponent implements OnDestroy {
       this.announce(await this.exporter.export(novel));
     } catch (error) {
       this.logger.error('VisualNovel', 'Export failed', error);
-      this.say('failed');
+      this.say(this.exportText('failed'));
     } finally {
       this.exporting.set(false);
     }
   }
 
   private announce(exported: ExportedNovel): void {
-    const { file, missingPictures, warnings } = exported;
-    const params = { name: file.name, count: missingPictures.length };
-    if (missingPictures.length > 0) this.say('donePictures', params);
-    else this.say(warnings.length > 0 ? 'doneOffline' : 'done', params);
+    const { file, missingPictures, novel, warnings } = exported;
+    const chapters = novel.issues
+      .filter(({ code, detail }) => code === 'missingChapter' && detail)
+      .map(({ detail }) => detail)
+      .join(', ');
+    const count = missingPictures.length;
+    const flaws = [
+      chapters ? this.exportText('withoutText', { chapters }) : '',
+      count > 0 ? this.exportText('withoutPictures', { count }) : '',
+      warnings.length > 0 ? this.exportText('offline') : '',
+    ].filter(Boolean);
+    const { name } = file;
+    this.say(
+      flaws.length > 0
+        ? [this.exportText('doneBut', { name }), ...flaws].join(' ')
+        : this.exportText('done', { name }),
+      flaws.length > 0 ? 15000 : 7000
+    );
   }
 
-  private say(key: string, params?: Record<string, unknown>): void {
-    this.snackBar.open(
-      this.transloco.translate(`visualNovel.export.${key}`, params),
-      undefined,
-      {
-        duration: 7000,
-      }
-    );
+  private exportText(key: string, params?: Record<string, unknown>): string {
+    return this.transloco.translate(`visualNovel.export.${key}`, params);
+  }
+
+  private say(text: string, duration = 7000): void {
+    this.snackBar.open(text, undefined, { duration });
   }
 
   /** `key` names the singular; its plural is the key with an "s". */

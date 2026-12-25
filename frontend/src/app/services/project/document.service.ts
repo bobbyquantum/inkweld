@@ -306,31 +306,7 @@ export class DocumentService {
   private async guardAgainstEmptyDocumentCreation(
     documentId: string
   ): Promise<void> {
-    if (this.publicContext.active()) return;
-    // Only guard in server mode - local mode always allows creation
-    if (this.setupService.getMode() !== 'server') {
-      return;
-    }
-
-    // Extract element ID from documentId (username:slug:elementId)
-    const parts = documentId.split(':');
-    const elementId = parts.at(-1);
-    if (!elementId) return;
-
-    // Check if this element was created locally during this session
-    // Locally created elements are always safe to open
-    if (this.projectStateService.isLocallyCreatedElement(elementId)) {
-      return;
-    }
-
-    // Check if the document already has content in IndexedDB (abort-on-upgrade
-    // probe, see LiveDocumentRegistryService.hasLocalContent). A live
-    // connection cannot exist yet at this point, so this is purely the
-    // IndexedDB check.
-    const hasContent = await this.liveDocs.hasLocalContent(documentId);
-    if (hasContent) {
-      return;
-    }
+    if (await this.isKnownHere(documentId)) return;
 
     // Document doesn't exist locally and wasn't created locally
     // Refuse to create it to prevent conflicts with server content
@@ -344,6 +320,24 @@ export class DocumentService {
       `Document unavailable: "${documentId}" has not been synced to this device yet. ` +
         `Please sync the project first.`
     );
+  }
+
+  /**
+   * Whether an empty document `documentId` really is empty: false when its
+   * text is on the server and has not been fetched to this device.
+   */
+  async isKnownHere(documentId: string): Promise<boolean> {
+    if (this.publicContext.active()) return true;
+    // Without a server there is nowhere else the text could be.
+    if (this.setupService.getMode() !== 'server') return true;
+
+    const elementId = documentId.split(':').at(-1);
+    if (!elementId) return true;
+    // Created in this session, so there is nothing to fetch.
+    if (this.projectStateService.isLocallyCreatedElement(elementId)) {
+      return true;
+    }
+    return this.liveDocs.hasLocalContent(documentId);
   }
 
   /**
@@ -1513,7 +1507,8 @@ export class DocumentService {
         `Sync blocked due to version incompatibility for document ${documentId} - working in local mode only`
       );
       this.updateSyncStatus(documentId, DocumentSyncState.Local);
-      return 'stop';
+      // Until the server has been updated.
+      return 'retry';
     }
 
     const wsUrl = `${websocketUrl}/api/v1/ws/yjs?documentId=${formattedDocId}`;

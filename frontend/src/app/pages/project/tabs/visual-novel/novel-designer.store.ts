@@ -33,6 +33,13 @@ export const DESIGNER_VIEWS = ['map', 'state', 'cast', 'look', 'play'] as const;
 export type DesignerView = (typeof DESIGNER_VIEWS)[number];
 
 /**
+ * The view each novel was left on. The project page makes its tabs anew when
+ * a window becomes narrow or wide, such as a phone that is turned.
+ */
+@Injectable({ providedIn: 'root' })
+class LastViews extends Map<string, DesignerView> {}
+
+/**
  * What the views of the designer share: the novel, the story made of it, and
  * the changes they can make. Provided by the tab, so each has its own.
  */
@@ -45,6 +52,7 @@ export class NovelDesignerStore {
   private readonly projectState = inject(ProjectStateService);
   private readonly transloco = inject(TranslocoService);
   private readonly logger = inject(LoggerService);
+  private readonly lastViews = inject(LastViews);
 
   readonly elementId = signal('');
   readonly view = signal<DesignerView>('map');
@@ -101,16 +109,22 @@ export class NovelDesignerStore {
   private generation = 0;
   /** Chapters whose newest text has been asked for. */
   private readonly fetched = new Set<string>();
+  /** Those of them that have not arrived yet. */
+  private readonly arriving = new Set<string>();
 
   constructor() {
     effect(() => {
       if (this.ingredients()) untracked(() => void this.refresh());
     });
     effect(() => {
-      this.elementId();
+      const id = this.elementId();
+      this.view.set(untracked(() => this.lastViews.get(id)) ?? 'map');
       this.built.set(undefined);
       this.playable.set(undefined);
       this.startAt.set(null);
+    });
+    effect(() => {
+      this.lastViews.set(untracked(this.elementId), this.view());
     });
   }
 
@@ -121,18 +135,18 @@ export class NovelDesignerStore {
   async refresh(all = false): Promise<void> {
     const novel = this.novel();
     if (!novel) return;
+    const chapters = novel.config.chapters.filter(
+      id => all || !this.fetched.has(id)
+    );
+    for (const id of chapters) {
+      this.fetched.add(id);
+      this.arriving.add(id);
+    }
     this.reading.update(n => n + 1);
     try {
       await this.read(novel);
-      const chapters = novel.config.chapters.filter(
-        id => all || !this.fetched.has(id)
-      );
       if (chapters.length === 0) return;
-      for (const id of chapters) this.fetched.add(id);
-      await this.builder.syncChapters({
-        ...novel,
-        config: { ...novel.config, chapters },
-      });
+      await this.fetch(novel, chapters);
       // Meanwhile the writer may have changed the novel, or left it.
       const now = this.novel();
       if (now?.element.id === novel.element.id) await this.read(now);
@@ -143,17 +157,41 @@ export class NovelDesignerStore {
     }
   }
 
+  /** Without a server the chapters stay as they are on this device. */
+  private async fetch(novel: ProjectNovel, chapters: string[]): Promise<void> {
+    try {
+      const config = { ...novel.config, chapters };
+      await this.builder.syncChapters({ ...novel, config });
+    } catch (error) {
+      this.logger.warn('VisualNovel', 'Could not fetch the chapters', error);
+    } finally {
+      for (const id of chapters) this.arriving.delete(id);
+    }
+  }
+
   private async read(novel: ProjectNovel): Promise<void> {
     const generation = ++this.generation;
     const built = await this.builder.build(novel);
-    if (generation === this.generation) this.show(built);
+    if (generation !== this.generation || this.isIncomplete(built)) return;
+    this.show(built);
+  }
+
+  /** Text that is still on its way is not missing: wait for it. */
+  private isIncomplete({ issues }: BuiltNovel): boolean {
+    return issues.some(
+      ({ code, chapterId = '' }) =>
+        code === 'missingChapter' && this.arriving.has(chapterId)
+    );
   }
 
   private show(built: BuiltNovel): void {
     // The same story again must not start what is playing from the top.
-    if (JSON.stringify(built) === JSON.stringify(this.built())) return;
-    this.built.set(built);
-    void this.loadPictures(built);
+    const shown = this.built();
+    if (!shown || JSON.stringify(built) !== JSON.stringify(shown)) {
+      this.built.set(built);
+    }
+    // Its pictures may have arrived since, though.
+    void this.loadPictures(this.built() ?? built);
   }
 
   private async loadPictures({ story }: BuiltNovel): Promise<void> {

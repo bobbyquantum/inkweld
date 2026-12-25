@@ -144,8 +144,8 @@ function heightOf(cards: { height: number }[]): number {
 }
 
 /**
- * Lines the reader follows back and forth say no more than the way there.
- * Of two jumps, the one listed first is the way there.
+ * Lines the reader follows back and forth say no more than the way there,
+ * which is the one that comes first in the story.
  */
 function isWayBack(link: StoryLink, links: StoryLink[]): boolean {
   return (
@@ -155,7 +155,7 @@ function isWayBack(link: StoryLink, links: StoryLink[]): boolean {
         (l, index) =>
           l.from === link.to &&
           l.to === link.from &&
-          (l.kind === 'choice' || index < links.indexOf(link))
+          index < links.indexOf(link)
       ))
   );
 }

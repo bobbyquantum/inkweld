@@ -60,14 +60,29 @@
   }
 }
 
+.play__toggle {
+  display: none;
+}
+
 @container (max-width: 720px) {
+  .play__heading,
+  .play__values:not(.is-open) {
+    display: none;
+  }
+
+  .play__toggle {
+    display: inline-flex;
+  }
+
   .play {
     grid-template-columns: none;
     grid-template-rows: minmax(0, 1fr) auto;
   }
 
   .play__side {
+    gap: 8px;
     max-height: 34vh;
+    padding-block: 10px;
     border-top: 1px solid var(--sys-outline-variant);
     border-left: 0;
   }

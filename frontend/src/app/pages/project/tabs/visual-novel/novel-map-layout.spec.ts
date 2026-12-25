@@ -148,6 +148,19 @@ describe('layOutNovel', () => {
     expect(cards['a#hub'].returns).toBe(false);
   });
 
+  it('draws the way there when the next passage offers a way back', () => {
+    const map = mapOf({
+      a: [
+        passage('hall'),
+        jump('cellar'),
+        passage('cellar'),
+        choice('Back up', { target: 'hall' }),
+      ],
+    });
+    expect(linksOf(map)).toContain('a#hall>a#cellar');
+    expect(cardsOf(map)['a#hall'].returns).toBe(false);
+  });
+
   it('draws one of two jumps back and forth', () => {
     const map = mapOf({ a: [p('One')], b: [p('Two'), jump('chapter:a')] });
     expect(linksOf(map)).toEqual(['a>b']);
