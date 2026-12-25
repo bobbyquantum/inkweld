@@ -19,6 +19,7 @@ import {
   AdminConfigService,
   type ConfigValue,
 } from '@services/admin/admin-config.service';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import {
   AdminImageModelProfileProvider,
@@ -26,7 +27,7 @@ import {
   AIImageGenerationService,
   AIProvidersService,
 } from 'api-client';
-import { type Observable, of, Subject } from 'rxjs';
+import { type Observable, of, Subject, throwError } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
@@ -400,6 +401,17 @@ describe('AdminAiSettingsComponent', () => {
 
       expect(component.error()).toBeInstanceOf(Error);
       expect(component.isLoading()).toBe(false);
+    });
+
+    it('shows an error when the custom sizes cannot be read', async () => {
+      mockImageService.getCustomImageSizes.mockReturnValue(
+        throwError(() => new Error('down'))
+      );
+
+      component.ngOnInit();
+      await flushPromises();
+
+      expect(component.error()).toBeInstanceOf(Error);
     });
 
     it('should convert non-Error exceptions to Error objects', async () => {
@@ -1158,7 +1170,10 @@ describe('AdminAiSettingsComponent', () => {
 
     describe('deleteImageProfile', () => {
       it('should not delete if user cancels confirmation', async () => {
-        vi.spyOn(window, 'confirm').mockReturnValue(false);
+        vi.spyOn(
+          TestBed.inject(DialogGatewayService),
+          'openConfirmationDialog'
+        ).mockResolvedValue(false);
 
         const profile = {
           id: 'profile-1',
@@ -1187,7 +1202,10 @@ describe('AdminAiSettingsComponent', () => {
       });
 
       it('should delete profile when confirmed', async () => {
-        vi.spyOn(window, 'confirm').mockReturnValue(true);
+        vi.spyOn(
+          TestBed.inject(DialogGatewayService),
+          'openConfirmationDialog'
+        ).mockResolvedValue(true);
 
         const profile = {
           id: 'profile-1',

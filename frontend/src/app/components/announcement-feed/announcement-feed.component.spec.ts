@@ -110,6 +110,17 @@ describe('AnnouncementFeedComponent', () => {
     });
   });
 
+  it('names the spinner while the announcements load', () => {
+    announcementServiceMock.isLoading.set(true);
+    fixture.detectChanges();
+
+    expect(
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('mat-spinner')
+        ?.getAttribute('aria-label')
+    ).toBe('Loading...');
+  });
+
   describe('hasAnnouncements', () => {
     it('should return false when no announcements', () => {
       fixture.detectChanges();

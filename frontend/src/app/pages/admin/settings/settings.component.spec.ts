@@ -764,18 +764,16 @@ describe('AdminSettingsComponent', () => {
       expect(component.inkweldAppClientEnabled()).toBe(true);
     });
 
-    it('leaves the setting off and resets the toggle when cancelled', async () => {
+    it('leaves the setting off when cancelled', async () => {
       fixture.detectChanges();
       flushAllConfigRequests(httpMock);
       await flushMicrotasks();
       mockDialog.open.mockClear();
       mockDialog.open.mockReturnValueOnce({ afterClosed: () => of(false) });
-      const toggle = { checked: true };
 
-      await component.toggleInkweldAppClient(true, toggle);
+      await component.toggleInkweldAppClient(true);
 
       httpMock.expectNone('/api/v1/admin/config/ALLOW_INKWELD_APP_CLIENT');
-      expect(toggle.checked).toBe(false);
       expect(component.inkweldAppClientEnabled()).toBe(false);
     });
 
@@ -903,10 +901,6 @@ describe('AdminSettingsComponent', () => {
         .spyOn(console, 'error')
         .mockImplementation(() => {});
 
-      // adminConfigService.getConfig() swallows HTTP errors and returns null,
-      // so the only way the catch in loadConfig() runs is if something inside
-      // the try-block throws. Stub the systemConfig signal to throw to simulate
-      // that — this exercises the error/isLoading state cleanup branch.
       mockSystemConfigService.isAiKillSwitchLockedByEnv.mockImplementation(
         () => {
           throw new Error('boom');
@@ -921,6 +915,25 @@ describe('AdminSettingsComponent', () => {
       expect(component.isLoading()).toBe(false);
       expect(component.error()).toBeInstanceOf(Error);
       expect(consoleErrorSpy).toHaveBeenCalled();
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('shows an error instead of defaults when the server fails', async () => {
+      const consoleErrorSpy = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+
+      fixture.detectChanges();
+      for (const req of httpMock.match(() => true)) {
+        req.flush('Boom', { status: 500, statusText: 'Boom' });
+      }
+      await flushMicrotasks();
+      await flushMicrotasks();
+      fixture.detectChanges();
+
+      const root = fixture.nativeElement as HTMLElement;
+      expect(root.querySelector('.error-card')).not.toBeNull();
+      expect(root.querySelector('.setting-card')).toBeNull();
       consoleErrorSpy.mockRestore();
     });
   });
