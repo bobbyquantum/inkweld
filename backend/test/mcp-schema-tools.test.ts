@@ -460,6 +460,26 @@ describe('delete_schema', () => {
   });
 });
 
+describe('date fields', () => {
+  it('stores the calendar a date field uses', async () => {
+    const project = seedProject({});
+    const json = await call('create_schema', {
+      name: 'Event',
+      tabs: [
+        { label: 'General', fields: [{ label: 'When', type: 'date', timeSystemId: 'moonveil' }] },
+      ],
+    });
+    expect(json.result?.isError).toBeUndefined();
+    expect(project.schemas()[0].tabs[0].fields[0].timeSystemId).toBe('moonveil');
+  });
+
+  it('tells agents about timeSystemId', async () => {
+    const json = await rpc(WRITE, 'tools/list');
+    const tool = json.result?.tools?.find((t) => t.name === 'create_schema');
+    expect(JSON.stringify(tool)).toContain('timeSystemId (an installed time system id');
+  });
+});
+
 describe('generator fields', () => {
   const tavernNames = { id: 'gen-tavern', name: 'Tavern names' };
 

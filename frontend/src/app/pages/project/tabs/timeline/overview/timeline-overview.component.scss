@@ -1,0 +1,48 @@
+:host {
+  display: block;
+  height: 40px;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.strip {
+  position: relative;
+  height: 100%;
+  cursor: grab;
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.era,
+.event,
+.window {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.era {
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--item-color) 18%, transparent);
+}
+
+.events {
+  position: absolute;
+  inset: 10px 0;
+}
+
+.event {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--item-color);
+}
+
+.window {
+  top: 2px;
+  bottom: 2px;
+  border: 2px solid var(--sys-primary);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--sys-primary) 10%, transparent);
+}

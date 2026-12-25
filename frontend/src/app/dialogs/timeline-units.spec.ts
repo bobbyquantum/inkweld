@@ -2,6 +2,8 @@ import { GREGORIAN_SYSTEM, type TimeSystem } from '@models/time-system';
 import { describe, expect, it } from 'vitest';
 
 import {
+  dateRangeError,
+  seedUnits,
   unitOptionsFor,
   unitRangeProblem,
   unitsToTimePoint,
@@ -73,6 +75,41 @@ describe('timeline-units', () => {
       expect(unitOptionsFor(GREGORIAN_SYSTEM, 1, ['2024', '1', '1'])).toEqual(
         expect.arrayContaining([{ value: '3', label: 'Mar' }])
       );
+    });
+  });
+
+  describe('seedUnits', () => {
+    it('starts from the given date, or the first of the calendar', () => {
+      const date = { systemId: 'long-month', units: ['5', '6', '7'] };
+      expect(seedUnits(LONG_MONTH, date)).toEqual(['5', '6', '7']);
+      expect(seedUnits(LONG_MONTH, undefined)).toEqual(['1', '1', '1']);
+      expect(seedUnits(LONG_MONTH, { ...date, systemId: 'other' })).toEqual([
+        '1',
+        '1',
+        '1',
+      ]);
+    });
+  });
+
+  describe('dateRangeError', () => {
+    const check = (start: string, end: string | null) =>
+      dateRangeError(
+        start.split('-'),
+        end === null ? null : end.split('-'),
+        LONG_MONTH
+      );
+
+    it('accepts a date and a range that ends the day it starts', () => {
+      expect(check('5-6-7', null)).toBeNull();
+      expect(check('5-6-7', '5-6-7')).toBeNull();
+    });
+
+    it('says what is wrong', () => {
+      expect(check('5--7', null)).toBe('incomplete');
+      expect(check('5-6-7', '5-6-')).toBe('incomplete');
+      expect(check('5-2-31', null)).toBe('invalidPoint');
+      expect(check('5-6-7', '5-2-31')).toBe('invalidPoint');
+      expect(check('5-6-7', '5-6-6')).toBe('endBeforeStart');
     });
   });
 });

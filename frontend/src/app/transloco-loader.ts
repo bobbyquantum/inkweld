@@ -15,6 +15,7 @@ const SCOPES = [
   'auth',
   'canvas',
   'timeline',
+  'datePicker',
   'media',
   'worldbuilding',
   'publish',

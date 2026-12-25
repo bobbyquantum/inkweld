@@ -728,6 +728,60 @@ describe('TimelineService', () => {
       expect(candidates![0].alreadyOnTimeline).toBe(false);
     });
 
+    it('skips dates written in another calendar', async () => {
+      const charEl = makeWorldbuildingElement('char-1', 'Alice', 'schema-char');
+      mockElements.set([makeTimelineElement(), charEl]);
+      service.loadConfig('timeline-1');
+      service.setTimeSystem(GREGORIAN_SYSTEM.id);
+      const inCalendar = (timeSystemId: string): ElementTypeSchema => {
+        const [tab] = schemaWithDateField.tabs;
+        const fields = tab.fields.map(field => ({ ...field, timeSystemId }));
+        return { ...schemaWithDateField, tabs: [{ ...tab, fields }] };
+      };
+      mockWorldbuilding.getWorldbuildingData.mockResolvedValue({
+        birthDate: '1999-3-15',
+      });
+      const count = async (timeSystemId: string) => {
+        mockWorldbuilding.getSchemaForElement.mockResolvedValue(
+          inCalendar(timeSystemId)
+        );
+        const found = await service.scanAutoBuildCandidates('user', 'slug');
+        return found?.length;
+      };
+      expect(await count(RELATIVE_YEARS_SYSTEM.id)).toBe(0);
+      expect(await count(GREGORIAN_SYSTEM.id)).toBe(1);
+      expect(await count('not-installed')).toBe(0);
+    });
+
+    it('keeps an event whose field moved to another calendar', async () => {
+      const charEl = makeWorldbuildingElement('char-1', 'Alice', 'schema-char');
+      mockElements.set([makeTimelineElement(), charEl]);
+      service.loadConfig('timeline-1');
+      service.setTimeSystem(GREGORIAN_SYSTEM.id);
+      mockWorldbuilding.getSchemaForElement.mockResolvedValue(
+        schemaWithDateField
+      );
+      mockWorldbuilding.getWorldbuildingData.mockResolvedValue({
+        birthDate: '1999-3-15',
+      });
+      const first = await service.scanAutoBuildCandidates('user', 'slug');
+      service.applyAutoBuild(first!);
+
+      const [tab] = schemaWithDateField.tabs;
+      const fields = tab.fields.map(field => ({
+        ...field,
+        timeSystemId: RELATIVE_YEARS_SYSTEM.id,
+      }));
+      mockWorldbuilding.getSchemaForElement.mockResolvedValue({
+        ...schemaWithDateField,
+        tabs: [{ ...tab, fields }],
+      });
+      const second = await service.scanAutoBuildCandidates('user', 'slug');
+      expect(second).toEqual([]);
+      expect(service.applyAutoBuild(second!)?.removed).toBe(0);
+      expect(service.activeConfig()?.events).toHaveLength(1);
+    });
+
     it('skips elements with no date fields', async () => {
       const timelineEl = makeTimelineElement();
       const placeEl = makeWorldbuildingElement(
@@ -1059,6 +1113,112 @@ describe('TimelineService', () => {
         null as unknown as readonly AutoBuildCandidate[]
       );
       expect(result).toBeNull();
+    });
+  });
+
+  describe('undo and redo', () => {
+    const titles = () => service.activeConfig()?.events.map(e => e.title);
+    const add = (title: string) =>
+      service.addEvent({
+        trackId: service.activeConfig()?.tracks[0].id ?? '',
+        title,
+        start: { systemId: RELATIVE_YEARS_SYSTEM.id, units: ['1'] },
+      });
+
+    beforeEach(() => {
+      mockElements.set([
+        makeTimelineElement(),
+        { ...makeTimelineElement(), id: 'timeline-2' },
+      ]);
+      service.loadConfig('timeline-1');
+      service.setTimeSystem(RELATIVE_YEARS_SYSTEM.id);
+    });
+
+    it('steps back and forward through edits', () => {
+      expect(service.canUndo()).toBe(false);
+      const id = add('One');
+      service.updateEvent(id, { title: 'Uno' });
+      service.undo();
+      expect(titles()).toEqual(['One']);
+      service.undo();
+      expect(titles()).toEqual([]);
+      expect(service.canUndo()).toBe(false);
+      service.redo();
+      service.redo();
+      expect(titles()).toEqual(['Uno']);
+      expect(service.canRedo()).toBe(false);
+    });
+
+    it('brings back the events of a deleted track', () => {
+      const track = service.addTrack('Second');
+      service.updateEvent(add('One'), { trackId: track });
+      service.removeTrack(track);
+      expect(titles()).toEqual([]);
+      service.undo();
+      expect(titles()).toEqual(['One']);
+      expect(service.activeConfig()?.tracks.map(t => t.id)).toContain(track);
+    });
+
+    it('forgets what was undone once something else is edited', () => {
+      add('One');
+      service.undo();
+      add('Two');
+      expect(service.canRedo()).toBe(false);
+      service.redo();
+      expect(titles()).toEqual(['Two']);
+    });
+
+    it('starts afresh on another timeline', () => {
+      add('One');
+      service.loadConfig('timeline-2');
+      expect(service.canUndo()).toBe(false);
+    });
+
+    it('passes over an edit that a collaborator has replaced', () => {
+      const id = add('One');
+      add('Two');
+      service.updateEvent(id, { title: 'Uno' });
+      const config = service.activeConfig()!;
+      const events = config.events.map(event =>
+        event.id === id ? { ...event, title: 'Theirs' } : event
+      );
+      mockElements.set([
+        {
+          ...makeTimelineElement(),
+          metadata: { timelineConfig: JSON.stringify({ ...config, events }) },
+        },
+      ]);
+      service.loadConfig('timeline-1');
+      service.undo();
+      expect(titles()).toEqual(['Theirs']);
+      expect(service.canUndo()).toBe(true);
+    });
+
+    it('does nothing without write access', () => {
+      add('One');
+      mockProjectState.canWrite.mockReturnValue(false);
+      service.undo();
+      expect(titles()).toEqual(['One']);
+      expect(service.canUndo()).toBe(true);
+    });
+  });
+
+  describe('moveTrack', () => {
+    it('swaps a track with its neighbour, within the list', () => {
+      mockElements.set([makeTimelineElement()]);
+      service.loadConfig('timeline-1');
+      service.addTrack('B');
+      const c = service.addTrack('C');
+      const names = () => service.getSortedTracks().map(t => t.name);
+      const [first] = names();
+      service.moveTrack(c, 1);
+      expect(names()).toEqual([first, 'B', 'C']);
+      service.moveTrack(c, -1);
+      service.moveTrack(c, -1);
+      service.moveTrack(c, -1);
+      expect(names()).toEqual(['C', first, 'B']);
+      service.moveTrack('nope', 1);
+      expect(names()).toEqual(['C', first, 'B']);
     });
   });
 });
