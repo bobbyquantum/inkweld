@@ -18,6 +18,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { AdminConfigService } from '@services/admin/admin-config.service';
 import { AdminEmailService } from '@services/admin/admin-email.service';
 import { SystemConfigService } from '@services/core/system-config.service';
+import { settleToggle } from '@utils/settle-toggle';
 
 @Component({
   selector: 'app-admin-email-settings',
@@ -38,6 +39,7 @@ import { SystemConfigService } from '@services/core/system-config.service';
   styleUrl: './email-settings.component.scss',
 })
 export class AdminEmailSettingsComponent implements OnInit {
+  protected readonly settleToggle = settleToggle;
   private readonly configService = inject(AdminConfigService);
   private readonly systemConfigService = inject(SystemConfigService);
   private readonly emailApiService = inject(AdminEmailService);
@@ -59,13 +61,15 @@ export class AdminEmailSettingsComponent implements OnInit {
   readonly encryption = signal('starttls');
   readonly username = signal('');
   readonly password = signal('');
+  /** A password is already saved, so leaving the field blank keeps it */
+  readonly hasPassword = signal(false);
   readonly fromAddress = signal('');
   readonly fromName = signal('Inkweld');
 
   readonly encryptionOptions = [
-    { value: 'starttls', label: 'STARTTLS (port 587)' },
-    { value: 'tls', label: 'TLS/SSL (port 465)' },
-    { value: 'none', label: 'None (port 25)' },
+    { value: 'starttls', labelKey: 'admin.email.encryptionStarttls' },
+    { value: 'tls', labelKey: 'admin.email.encryptionTls' },
+    { value: 'none', labelKey: 'admin.email.encryptionNone' },
   ];
 
   ngOnInit(): void {
@@ -77,16 +81,25 @@ export class AdminEmailSettingsComponent implements OnInit {
     this.error.set(null);
 
     try {
-      const [enabled, host, port, encryption, username, fromAddress, fromName] =
-        await Promise.all([
-          this.configService.getConfig('EMAIL_ENABLED'),
-          this.configService.getConfig('EMAIL_HOST'),
-          this.configService.getConfig('EMAIL_PORT'),
-          this.configService.getConfig('EMAIL_ENCRYPTION'),
-          this.configService.getConfig('EMAIL_USERNAME'),
-          this.configService.getConfig('EMAIL_FROM'),
-          this.configService.getConfig('EMAIL_FROM_NAME'),
-        ]);
+      const [
+        enabled,
+        host,
+        port,
+        encryption,
+        username,
+        fromAddress,
+        fromName,
+        password,
+      ] = await Promise.all([
+        this.configService.getConfig('EMAIL_ENABLED'),
+        this.configService.getConfig('EMAIL_HOST'),
+        this.configService.getConfig('EMAIL_PORT'),
+        this.configService.getConfig('EMAIL_ENCRYPTION'),
+        this.configService.getConfig('EMAIL_USERNAME'),
+        this.configService.getConfig('EMAIL_FROM'),
+        this.configService.getConfig('EMAIL_FROM_NAME'),
+        this.configService.getConfig('EMAIL_PASSWORD'),
+      ]);
 
       this.emailEnabled.set(enabled?.value === 'true');
       this.host.set(host?.value || '');
@@ -95,7 +108,8 @@ export class AdminEmailSettingsComponent implements OnInit {
       this.username.set(username?.value || '');
       this.fromAddress.set(fromAddress?.value || '');
       this.fromName.set(fromName?.value || 'Inkweld');
-      // Password is not loaded (it's encrypted); field stays blank
+      // The server only sends a mask for the password; the field stays blank
+      this.hasPassword.set(!!password?.value);
     } catch (err) {
       console.error('Failed to load email config:', err);
       this.error.set(
@@ -116,15 +130,21 @@ export class AdminEmailSettingsComponent implements OnInit {
       this.emailEnabled.set(enabled);
       this.systemConfigService.refreshSystemFeatures();
       this.snackBar.open(
-        enabled ? 'Email enabled' : 'Email disabled',
-        'Close',
+        enabled
+          ? this.transloco.translate('admin.email.emailTurnedOn')
+          : this.transloco.translate('admin.email.emailTurnedOff'),
+        this.transloco.translate('close'),
         { duration: 2000 }
       );
     } catch (err) {
       console.error('Failed to toggle email:', err);
-      this.snackBar.open('Failed to save setting', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.email.settingSaveFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
       this.emailEnabled.set(!enabled);
     } finally {
       this.isSaving.set(false);
@@ -151,13 +171,22 @@ export class AdminEmailSettingsComponent implements OnInit {
       }
 
       await Promise.all(saves);
+      if (this.password()) this.hasPassword.set(true);
       this.password.set(''); // Clear password field after save
-      this.snackBar.open('SMTP settings saved', 'Close', { duration: 2000 });
+      this.snackBar.open(
+        this.transloco.translate('admin.email.smtpSaved'),
+        this.transloco.translate('close'),
+        { duration: 2000 }
+      );
     } catch (err) {
       console.error('Failed to save SMTP config:', err);
-      this.snackBar.open('Failed to save SMTP settings', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.email.smtpSaveFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     } finally {
       this.isSaving.set(false);
     }
@@ -172,7 +201,9 @@ export class AdminEmailSettingsComponent implements OnInit {
       this.testResult.set(result);
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Failed to send test email';
+        err instanceof Error
+          ? err.message
+          : this.transloco.translate('admin.email.testFailed');
       this.testResult.set({ success: false, message });
     } finally {
       this.isSendingTest.set(false);

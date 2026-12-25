@@ -315,7 +315,8 @@ vi.mock('y-websocket', () => {
 });
 
 // Mock prosemirror-commands for components that use it
-vi.mock('prosemirror-commands', () => ({
+vi.mock('prosemirror-commands', async importOriginal => ({
+  ...(await importOriginal<typeof import('prosemirror-commands')>()),
   toggleMark:
     () =>
     (_state: unknown, dispatch?: (tr: unknown) => void): boolean => {

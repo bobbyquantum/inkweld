@@ -19,6 +19,7 @@ export interface SchemaLike {
   defaultValues?: unknown;
   defaultAppearance?: unknown;
   defaultImage?: unknown;
+  nameGeneratorId?: unknown;
   [key: string]: unknown;
 }
 

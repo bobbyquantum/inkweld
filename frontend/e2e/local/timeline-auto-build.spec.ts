@@ -13,7 +13,7 @@ import { type Page } from '@playwright/test';
 import { createProjectWithTwoSteps } from '../common/test-helpers';
 import { expect, test } from './fixtures';
 
-async function createTimelineAndCommit(page: Page): Promise<string> {
+async function createTimelineAndCommit(page: Page): Promise<void> {
   await page.getByTestId('create-new-element').click();
   await page.getByTestId('element-type-timeline').click();
 
@@ -25,25 +25,10 @@ async function createTimelineAndCommit(page: Page): Promise<string> {
   await expect(page.getByTestId('element-Auto Build Timeline')).toBeVisible();
 
   await expect(page.getByTestId('timeline-setup')).toBeVisible();
-
-  const timelineUrl = page.url();
-  const settingsUrl = timelineUrl.replace(
-    /\/timeline\/.*$/,
-    '/settings?section=time-systems'
-  );
-  await page.goto(settingsUrl);
-
-  await page.getByTestId('time-systems-install-template').click();
-  await page.getByTestId('time-systems-template-gregorian').click();
-  await expect(page.getByTestId('time-systems-row-gregorian')).toBeVisible();
-
-  await page.goto(timelineUrl);
-  await expect(page.getByTestId('timeline-setup')).toBeVisible();
+  // The demo project's own calendar, which its elements' dates are in, comes
+  // first and is already chosen.
   await page.getByTestId('timeline-setup-commit').click();
-
   await expect(page.getByTestId('timeline-canvas')).toBeVisible();
-
-  return timelineUrl;
 }
 
 test.describe('Timeline Auto-Build from Elements', () => {
@@ -96,7 +81,7 @@ test.describe('Timeline Auto-Build from Elements', () => {
 
       await page.reload();
       await page.waitForLoadState('domcontentloaded');
-      await expect(page.getByTestId('timeline-svg-top')).toBeVisible();
+      await expect(page.getByTestId('timeline-canvas')).toBeVisible();
 
       await expect(async () => {
         const afterCount = await page
@@ -116,8 +101,6 @@ test.describe('Timeline Auto-Build from Elements', () => {
         timeout: 10000,
       });
 
-      // Re-check all candidates (already-on-timeline ones are unchecked by default)
-      await page.getByTestId('auto-build-select-all').click();
       await page.getByTestId('auto-build-confirm').click();
 
       await expect(async () => {

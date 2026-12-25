@@ -13,8 +13,27 @@
 
   @if (isLoading()) {
     <div class="loading-container">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'admin.announcements.loading' | transloco }}</p>
+    </div>
+  } @else if (loadFailed()) {
+    <div
+      class="empty-state"
+      data-testid="announcements-error-state"
+      role="alert">
+      <mat-icon class="empty-icon">error_outline</mat-icon>
+      <h2>{{ 'admin.announcements.loadFailed' | transloco }}</h2>
+      <p>{{ 'errors.unknown' | transloco }}</p>
+      <button
+        mat-stroked-button
+        color="primary"
+        (click)="loadAnnouncements()"
+        data-testid="announcements-retry">
+        <mat-icon>refresh</mat-icon>
+        {{ 'retry' | transloco }}
+      </button>
     </div>
   } @else if (announcements().length === 0) {
     <div class="empty-state" data-testid="announcements-empty-state">
@@ -69,7 +88,13 @@
               {{ 'admin.announcements.created' | transloco }}
               {{ announcement.createdAt | date: 'medium' }}
               @if (announcement.publishedAt) {
-                • {{ 'admin.announcements.published' | transloco }}
+                •
+                {{
+                  (getStatusKey(announcement) === 'scheduled'
+                    ? 'admin.announcements.scheduledFor'
+                    : 'admin.announcements.published'
+                  ) | transloco
+                }}
                 {{ announcement.publishedAt | date: 'medium' }}
               }
             </mat-card-subtitle>

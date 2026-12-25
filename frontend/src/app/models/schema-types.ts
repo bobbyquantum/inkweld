@@ -62,6 +62,12 @@ export interface FieldSchema {
    * ignored and the button is not shown.
    */
   generatorId?: string;
+  /**
+   * Date fields only: id of the time system (calendar) its dates are written
+   * in. Unset, or an id that isn't installed, means the picker works it out
+   * from the value and the project's timelines.
+   */
+  timeSystemId?: string;
 }
 
 export interface TabSchema {

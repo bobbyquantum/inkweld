@@ -114,17 +114,30 @@ export class AnnouncementEditorDialogComponent implements OnInit {
   });
 
   readonly form = form(this.model, schemaPath => {
-    required(schemaPath.title, { message: 'Title is required' });
+    required(schemaPath.title, {
+      message: () => this.message('admin.announcementEditor.titleRequired'),
+    });
     maxLength(schemaPath.title, 200, {
-      message: 'Title must be 200 characters or less',
+      message: () => this.message('admin.announcementEditor.titleMaxLength'),
     });
-    required(schemaPath.content, { message: 'Content is required' });
+    required(schemaPath.content, {
+      message: () => this.message('admin.announcementEditor.contentRequired'),
+    });
     maxLength(schemaPath.content, 10000, {
-      message: 'Content must be 10,000 characters or less',
+      message: () => this.message('admin.announcementEditor.contentMaxLength'),
     });
-    required(schemaPath.type, { message: 'Type is required' });
-    required(schemaPath.priority, { message: 'Priority is required' });
+    required(schemaPath.type, {
+      message: () => this.message('admin.announcementEditor.typeRequired'),
+    });
+    required(schemaPath.priority, {
+      message: () => this.message('admin.announcementEditor.priorityRequired'),
+    });
   });
+
+  /** The current language's text for a validation message. */
+  private message(key: string): string {
+    return this.transloco.translate(key);
+  }
 
   ngOnInit(): void {
     const announcement = this.data.announcement;

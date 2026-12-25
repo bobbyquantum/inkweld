@@ -5,6 +5,7 @@ import {
 } from '@models/element-ref.model';
 import type { Generator } from '@models/generator';
 import { rollGenerator, validateGenerator } from '@utils/generator-engine';
+import iconVersions from 'material-icons/_data/versions.json';
 import { describe, expect, it } from 'vitest';
 
 import novelDemoRelationshipTypes from '../../../../public/assets/project-templates/novel-demo/relationship-types.json';
@@ -317,6 +318,16 @@ describe('relationship type labels in every template', () => {
       for (const type of types) {
         expect(categories, type.id).toContain(type.category);
       }
+    }
+  );
+
+  it.each(Object.entries(catalogues))(
+    '%s uses only icons the bundled icon font has',
+    (_name, types) => {
+      const missing = types.filter(
+        type => type.icon && !(type.icon in iconVersions)
+      );
+      expect(missing.map(type => type.icon)).toEqual([]);
     }
   );
 

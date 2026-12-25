@@ -78,5 +78,8 @@ describe('schema-hash', () => {
    */
   it('matches the frontend golden hash for a fixed schema', () => {
     expect(schemaContentHash(makeSchema({ description: 'golden' }))).toBe('1226fc60');
+    expect(
+      schemaContentHash(makeSchema({ description: 'golden', nameGeneratorId: 'elven-names' }))
+    ).toBe('397a976e');
   });
 });

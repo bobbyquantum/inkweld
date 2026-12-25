@@ -87,6 +87,22 @@ describe('AdminEmailSettingsComponent', () => {
     expect(component.isLoading()).toBe(false);
   });
 
+  it('only offers to keep the password when one is saved', async () => {
+    const hint = 'Leave blank to keep the current password';
+    const text = () => (fixture.nativeElement as HTMLElement).textContent;
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(text()).not.toContain(hint);
+
+    mockConfigService.getConfig.mockImplementation((key: string): unknown =>
+      Promise.resolve(key === 'EMAIL_PASSWORD' ? { value: '********' } : null)
+    );
+    await component.loadConfig();
+    fixture.detectChanges();
+    expect(text()).toContain(hint);
+    expect(component.password()).toBe('');
+  });
+
   it('should handle config load failure', async () => {
     mockConfigService.getConfig.mockRejectedValue(new Error('DB error'));
 
@@ -159,6 +175,19 @@ describe('AdminEmailSettingsComponent', () => {
     await component.saveSmtpConfig();
 
     expect(component.isSaving()).toBe(false);
+  });
+
+  it('shows a spinner on the test button only while sending', async () => {
+    const button = (): HTMLElement =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        '[data-testid="send-test-email-button"]'
+      )!;
+    await fixture.whenStable();
+    expect(button().querySelector('mat-spinner')).toBeNull();
+
+    component.isSendingTest.set(true);
+    await fixture.whenStable();
+    expect(button().querySelector('mat-spinner')).not.toBeNull();
   });
 
   it('should send test email', async () => {

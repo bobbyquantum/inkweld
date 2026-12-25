@@ -121,7 +121,9 @@
     [disabled]="form().invalid() || isSubmitting"
     data-testid="announcement-submit-btn">
     @if (isSubmitting) {
-      <mat-spinner diameter="20"></mat-spinner>
+      <mat-spinner
+        diameter="20"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     } @else {
       {{ isEditMode ? ('update' | transloco) : ('create' | transloco) }}
     }

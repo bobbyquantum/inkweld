@@ -4,7 +4,9 @@
 <mat-dialog-content>
   @if (isLoading()) {
     <div class="loading-state" data-testid="admin-user-projects-loading">
-      <mat-spinner diameter="32"></mat-spinner>
+      <mat-spinner
+        diameter="32"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'admin.projects.loading' | transloco }}</p>
     </div>
   } @else if (error()) {
@@ -61,7 +63,6 @@
               [value]="quotaMb() ?? ''"
               (input)="onQuotaMbInput($any($event.target).value)"
               data-testid="admin-quota-input" />
-            <mat-hint>MB</mat-hint>
           </mat-form-field>
         }
 
@@ -72,7 +73,9 @@
           [disabled]="isSavingQuota()"
           data-testid="admin-quota-save">
           @if (isSavingQuota()) {
-            <mat-spinner diameter="18"></mat-spinner>
+            <mat-spinner
+              diameter="18"
+              [attr.aria-label]="'loading' | transloco"></mat-spinner>
           } @else {
             {{ 'admin.users.setQuota' | transloco }}
           }

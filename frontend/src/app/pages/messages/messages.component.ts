@@ -3,6 +3,7 @@ import {
   Component,
   inject,
   type OnInit,
+  signal,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -31,15 +32,19 @@ import { AnnouncementService } from '@services/announcement/announcement.service
 export class MessagesComponent implements OnInit {
   protected readonly announcementService = inject(AnnouncementService);
 
+  protected readonly loadFailed = signal(false);
+
   ngOnInit(): void {
     void this.loadMessages();
   }
 
   async loadMessages(): Promise<void> {
+    this.loadFailed.set(false);
     try {
       await this.announcementService.loadAnnouncements();
     } catch (error) {
       console.error('Failed to load messages', error);
+      this.loadFailed.set(true);
     }
   }
 

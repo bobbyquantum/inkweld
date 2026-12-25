@@ -59,6 +59,9 @@ export class ProjectGrantListComponent {
   /** Show a selectable checkbox on each row (consent mode). */
   readonly showSelect = input(false);
 
+  /** Message shown when there are no projects to list */
+  readonly emptyKey = input('settings.authorizedAppsTab.noGrants');
+
   /** Show a remove button on each row (management mode). */
   readonly showRemove = input(false);
 

@@ -1,0 +1,53 @@
+<button
+  mat-icon-button
+  type="button"
+  cdkOverlayOrigin
+  #origin="cdkOverlayOrigin"
+  appTooltipAriaLabel
+  aria-haspopup="dialog"
+  [attr.aria-expanded]="open()"
+  [matTooltip]="label()"
+  [disabled]="disabled()"
+  (click)="toggle($event)"
+  [attr.data-testid]="testId()">
+  <mat-icon>calendar_month</mat-icon>
+</button>
+
+<ng-template
+  cdkConnectedOverlay
+  [cdkConnectedOverlayOrigin]="origin"
+  [cdkConnectedOverlayOpen]="open()"
+  [cdkConnectedOverlayPositions]="[
+    {
+      originX: 'end',
+      originY: 'bottom',
+      overlayX: 'end',
+      overlayY: 'top',
+      offsetY: 4,
+    },
+    {
+      originX: 'end',
+      originY: 'top',
+      overlayX: 'end',
+      overlayY: 'bottom',
+      offsetY: -4,
+    },
+  ]"
+  [cdkConnectedOverlayViewportMargin]="8"
+  [cdkConnectedOverlayPush]="true"
+  cdkConnectedOverlayHasBackdrop
+  cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
+  (backdropClick)="close()"
+  (detach)="close()">
+  <app-time-point-picker-panel
+    [systems]="systems()"
+    [systemId]="systemId()"
+    [value]="value()"
+    [allowCirca]="allowCirca()"
+    [allowClear]="allowClear()"
+    [label]="label()"
+    (picked)="picked.emit($event)"
+    (cleared)="cleared.emit()"
+    (resized)="reposition()"
+    (done)="close()" />
+</ng-template>

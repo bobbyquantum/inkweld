@@ -120,6 +120,18 @@
     margin: 0;
     max-width: 400px;
   }
+
+  .retry-button {
+    margin-top: 24px;
+
+    mat-icon {
+      width: 18px;
+      height: 18px;
+      margin-bottom: 0;
+      font-size: 18px;
+      opacity: 1;
+    }
+  }
 }
 
 ::ng-deep .wide-tooltip {

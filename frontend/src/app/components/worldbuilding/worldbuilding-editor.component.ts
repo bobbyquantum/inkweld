@@ -34,6 +34,7 @@ import { MatListModule } from '@angular/material/list';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { DateFieldComponent } from '@components/date-picker/date-field/date-field.component';
 import { DocumentElementEditorComponent } from '@components/document-element-editor/document-element-editor.component';
 import {
   ElementRefTooltipComponent,
@@ -213,6 +214,7 @@ const CANVAS_TAB_ICON = 'dashboard';
     RelationshipFieldComponent,
     ElementRefTooltipComponent,
     GeneratorDiceComponent,
+    DateFieldComponent,
     TranslocoModule,
     DocumentElementEditorComponent,
     CanvasTabComponent,

@@ -118,6 +118,11 @@ describe('schema-hash utils', () => {
       expect(
         schemaContentHash(makeSchema({ description: 'golden', id: 'x' }))
       ).toBe('1226fc60');
+      expect(
+        schemaContentHash(
+          makeSchema({ description: 'golden', nameGeneratorId: 'elven-names' })
+        )
+      ).toBe('397a976e');
     });
 
     it('changes when field order changes', () => {
