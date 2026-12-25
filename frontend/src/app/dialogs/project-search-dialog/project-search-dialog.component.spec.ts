@@ -519,7 +519,7 @@ describe('ProjectSearchDialogComponent', () => {
       expect(component.getIcon(result)).toBe('theater_comedy');
       expect(component.elementTypeOptions).toContainEqual({
         type: ElementType.VisualNovel,
-        label: 'Visual novels',
+        labelKey: 'visualNovels',
         icon: 'theater_comedy',
       });
     });
