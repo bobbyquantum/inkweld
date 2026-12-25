@@ -78,6 +78,8 @@ describe('UpdateService', () => {
         data: expect.objectContaining({
           title: 'Update Available',
         }),
+        // Not on a button, or a space typed into the text presses it.
+        autoFocus: 'dialog',
       })
     );
   });

@@ -258,6 +258,8 @@ main[tabindex='-1']:focus {
   --app-bg-filter: none;
 
   // Static fallback heights (using vh/dvh)
+  // The whole window; --app-height is what the app's warning bars leave of it.
+  --app-window-height: 100vh;
   --app-height: 100vh;
   --app-height-offset-48: calc(100vh - 48px);
   --app-height-offset-50: calc(100vh - 50px);
@@ -265,12 +267,17 @@ main[tabindex='-1']:focus {
   --app-height-offset-130: calc(100vh - 130px);
 
   @supports (height: 100dvh) {
+    --app-window-height: 100dvh;
     --app-height: 100dvh;
     --app-height-offset-48: calc(100dvh - 48px);
     --app-height-offset-50: calc(100dvh - 50px);
     --app-height-offset-82: calc(100dvh - 82px);
     --app-height-offset-130: calc(100dvh - 130px);
   }
+
+  // The app's own warning bars (app.component.html) take rows above the page.
+  // A page fixed to the window uses this as its `top`.
+  --app-bar-height: 0px;
 
   // Dynamic viewport heights (set by ViewportService via JavaScript)
   // These are initialized to match --app-height and will be updated
@@ -291,6 +298,23 @@ main[tabindex='-1']:focus {
     --visual-viewport-height-50: calc(100dvh - 50px);
     --visual-viewport-height-82: calc(100dvh - 82px);
     --visual-viewport-height-130: calc(100dvh - 130px);
+  }
+
+  &:has(app-root > .version-warning-bar, app-root > .auth-error-bar) {
+    --app-bar-height: 48px;
+    --app-height: calc(var(--app-window-height) - var(--app-bar-height));
+    --app-height-offset-48: calc(var(--app-height) - 48px);
+    --app-height-offset-50: calc(var(--app-height) - 50px);
+    --app-height-offset-82: calc(var(--app-height) - 82px);
+    --app-height-offset-130: calc(var(--app-height) - 130px);
+    // ViewportService sets this one on the element, hence !important.
+    --visual-viewport-height-48: calc(
+      var(--visual-viewport-height) - var(--app-bar-height) - 48px
+    ) !important;
+  }
+
+  &:has(app-root > .version-warning-bar):has(app-root > .auth-error-bar) {
+    --app-bar-height: 96px;
   }
 
   /* Scrollbar styles for light theme */
@@ -351,8 +375,8 @@ main[tabindex='-1']:focus {
 // Override CDK overlay to use dynamic viewport height for mobile keyboard support
 .cdk-overlay-container,
 .cdk-global-overlay-wrapper {
-  height: var(--app-height);
-  max-height: var(--app-height);
+  height: var(--app-window-height);
+  max-height: var(--app-window-height);
 }
 
 // A lifted project cover plays across two pages, so it sits above the whole
@@ -496,6 +520,12 @@ mat-toolbar.mat-toolbar {
   background: rgba(30, 33, 34, 0.75) !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+/* The app's warning bars must not pass for part of the page. */
+mat-toolbar.mat-toolbar.version-warning-bar,
+mat-toolbar.mat-toolbar.auth-error-bar {
+  background: var(--sys-error-container) !important;
 }
 
 /* Frosted glass effect for mat-card */

@@ -229,7 +229,13 @@ both sides use (SemVer compare, bump classification, changelog parsing) live
 in `utils/release-notes.ts`, which must stay free of Angular imports because
 Bun loads it in that script. `appData` is untrusted input from another build:
 read it through `readUpdateAppData()`, and fall back to the generic prompt
-when it's missing or isn't newer than `environment.version`.
+when it's missing or isn't newer than `environment.version`. The dialog opens
+with the focus on itself, not on a button: people are typing when it appears,
+and a space would press "Later".
+
+The app's own warning bars (`app.component.html`) take a row above the page.
+Anything `position: fixed` at the top of the window needs
+`top: var(--app-bar-height, 0px)`, or it covers them.
 
 `WhatsNewService` keeps the last announced version in `localStorage`
 (`inkweld-last-seen-version`, per browser, not per profile). It shows a
