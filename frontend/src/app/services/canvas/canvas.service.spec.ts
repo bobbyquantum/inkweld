@@ -141,9 +141,6 @@ describe('CanvasService', () => {
         )
       );
     }),
-    seedCanvasContents: vi.fn((elementId: string, contents: CanvasContents) => {
-      if (!canvasStore.has(elementId)) canvasStore.set(elementId, contents);
-    }),
   };
 
   const mockLogger = {
@@ -430,9 +427,8 @@ describe('CanvasService', () => {
       mockElements.set([]);
       const config = service.loadConfig('canvas-1');
       expect(config.objects).toHaveLength(0);
-      expect(mockProjectState.seedCanvasContents).not.toHaveBeenCalled();
 
-      // Elements arrive; only now is the canvas read (and seeded if needed).
+      // Elements arrive; only now is the canvas read.
       mockElements.set([
         makeElement({
           id: 'canvas-1',
@@ -447,30 +443,36 @@ describe('CanvasService', () => {
       TestBed.flushEffects();
 
       expect(service.activeConfig()!.objects.map(o => o.id)).toEqual(['late']);
-      expect(mockProjectState.seedCanvasContents).toHaveBeenCalled();
     });
 
-    it('seeds a canvas from the legacy metadata blob on first open', () => {
+    it('shows an imported canvas, and stores all of it with the first edit', () => {
       mockElements.set([
         makeElement({
           id: 'canvas-1',
           metadata: {
             canvasConfig: JSON.stringify({
               layers: [layer('Imported')],
-              objects: [makeTextObject({ id: 'legacy' })],
+              objects: [
+                makeTextObject({ id: 'one' }),
+                makePinObject({ id: 'two', linkedElementId: 'gone' }),
+              ],
             }),
           },
         }),
       ]);
 
       const config = service.loadConfig('canvas-1');
-
+      TestBed.flushEffects();
       expect(config.layers[0].name).toBe('Imported');
-      expect(config.objects.map(o => o.id)).toEqual(['legacy']);
-      expect(mockProjectState.seedCanvasContents).toHaveBeenCalledWith(
-        'canvas-1',
-        expect.objectContaining({ objects: expect.any(Array) })
-      );
+      const [, pin] = service.activeConfig()!.objects;
+      expect((pin as CanvasPin).linkedElementId).toBeUndefined();
+      // A newer drawing may not have reached this device yet.
+      expect(mockProjectState.applyCanvasEdit).not.toHaveBeenCalled();
+
+      service.addObject(makeTextObject({ id: 'three' }));
+      const stored = canvasStore.get('canvas-1')!;
+      expect(stored.layers[0].name).toBe('Imported');
+      expect(stored.objects.map(o => o.id)).toEqual(['one', 'two', 'three']);
     });
 
     it('starts a new canvas on the first layer every writer starts it on', () => {
@@ -485,7 +487,6 @@ describe('CanvasService', () => {
       mockElements.set([makeElement({ id: 'canvas-1' })]);
 
       const config = service.loadConfig('canvas-1');
-      expect(mockProjectState.seedCanvasContents).not.toHaveBeenCalled();
       expect(canvasStore.has('canvas-1')).toBe(false);
 
       service.saveConfig({
@@ -498,24 +499,6 @@ describe('CanvasService', () => {
         background: config.background,
         inkColor: config.inkColor,
       });
-    });
-
-    it('shows a viewer the imported canvas without storing it', () => {
-      mockProjectState.canWrite.mockReturnValue(false);
-      mockElements.set([
-        makeElement({
-          id: 'canvas-1',
-          metadata: {
-            canvasConfig: JSON.stringify({
-              layers: [layer('Imported')],
-              objects: [],
-            }),
-          },
-        }),
-      ]);
-
-      expect(service.loadConfig('canvas-1').layers[0].name).toBe('Imported');
-      expect(mockProjectState.seedCanvasContents).not.toHaveBeenCalled();
     });
 
     it('prefers synced contents over the legacy blob', () => {
@@ -536,7 +519,6 @@ describe('CanvasService', () => {
       ]);
 
       expect(service.loadConfig('canvas-1').layers[0].name).toBe('Synced');
-      expect(mockProjectState.seedCanvasContents).not.toHaveBeenCalled();
     });
   });
 

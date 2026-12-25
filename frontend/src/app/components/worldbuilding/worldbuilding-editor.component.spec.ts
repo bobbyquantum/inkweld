@@ -249,7 +249,6 @@ describe('WorldbuildingEditorComponent', () => {
       getCanvasContents: vi.fn(() => null),
       canvasContents$: vi.fn(() => EMPTY),
       applyCanvasEdit: vi.fn(),
-      seedCanvasContents: vi.fn(),
     };
     const syncFactoryMock = {
       getProvider: vi.fn().mockReturnValue(provider),

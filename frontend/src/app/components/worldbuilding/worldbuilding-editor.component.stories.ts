@@ -1,5 +1,9 @@
 import { inject } from '@angular/core';
-import { tabCanvasId } from '@inkweld/canvas';
+import {
+  type CanvasContents,
+  seedCanvasEdit,
+  tabCanvasId,
+} from '@inkweld/canvas';
 import { type Element, ElementType } from '@inkweld/index';
 import { createDefaultLayer, LIGHT_PAGE } from '@models/canvas.model';
 import { type ElementTypeSchema } from '@models/schema-types';
@@ -78,7 +82,7 @@ const harbour = (options: Pick<StoryAppOptions, 'readOnly'> = {}) =>
       );
 
       const layer = createDefaultLayer('Chart', 0);
-      state.seedCanvasContents(tabCanvasId(HARBOUR, 'chart'), {
+      const chart = {
         layers: [layer],
         objects: [
           {
@@ -98,7 +102,11 @@ const harbour = (options: Pick<StoryAppOptions, 'readOnly'> = {}) =>
           },
         ],
         ...LIGHT_PAGE,
-      });
+      } satisfies CanvasContents;
+      state.applyCanvasEdit(
+        tabCanvasId(HARBOUR, 'chart'),
+        seedCanvasEdit(chart)
+      );
 
       const open = await worldbuilding.openElementDocument(
         HARBOUR,

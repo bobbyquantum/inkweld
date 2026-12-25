@@ -1113,12 +1113,6 @@ export class ProjectStateService implements OnDestroy {
     this.syncProvider.applyCanvasEdit(canvasId, edit, options);
   }
 
-  /** Seed a canvas that has no synced contents yet (e.g. from an archive). */
-  seedCanvasContents(canvasId: string, contents: CanvasContents): void {
-    if (!this.canWrite()) return;
-    this.syncProvider?.seedCanvasContents(canvasId, contents);
-  }
-
   // ─────────────────────────────────────────────────────────────────────────────
   // Element Operations
   // ─────────────────────────────────────────────────────────────────────────────

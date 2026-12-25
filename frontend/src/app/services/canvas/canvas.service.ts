@@ -247,19 +247,21 @@ export class CanvasService {
     if (!elements.some(e => e.id === elementId)) return;
 
     this.contentsLoaded = true;
-    const { contents, stored } = this.readOrSeedContents(canvasId);
+    const { contents, stored } = this.readContents(canvasId);
     // The first edit of a canvas that nobody stored yet stores all of it.
     this.lastSyncedContents = stored ? contents : null;
     this.activeConfigSignal.set(this.toConfig(canvasId, contents));
   }
 
   /**
-   * Read the canvas from the sync provider, seeding it the first time from the
-   * element's `canvasConfig` metadata so a canvas restored from an archive or
-   * template opens with its contents intact. An empty canvas is only shown:
-   * looking at one must not change the project.
+   * Read the canvas from the sync provider or, when nothing is stored there,
+   * from the element's `canvasConfig` metadata, so a canvas restored from an
+   * archive or template opens with its contents intact.
+   *
+   * Never stores what it read. This device may not have received a newer
+   * drawing yet, and storing the old contents could replace it for everybody.
    */
-  private readOrSeedContents(canvasId: string): {
+  private readContents(canvasId: string): {
     contents: CanvasContents;
     stored: boolean;
   } {
@@ -284,11 +286,7 @@ export class CanvasService {
     };
     if (seed?.frames) contents.frames = seed.frames;
 
-    const hasSeed =
-      !!seed && (seed.layers.length > 0 || seed.objects.length > 0);
-    const stored = hasSeed && this.projectState.canWrite();
-    if (stored) this.projectState.seedCanvasContents(canvasId, contents);
-    return { contents, stored };
+    return { contents, stored: false };
   }
 
   /** Adopt contents that arrived from another peer. */
@@ -654,7 +652,10 @@ export class CanvasService {
           } as CanvasObject)
         : o
     );
-    this.saveConfig({ ...config, objects }, { skipHistory: true });
+    const next = { ...config, objects };
+    // Opening a canvas that isn't stored yet must not store it.
+    if (this.lastSyncedContents === null) this.activeConfigSignal.set(next);
+    else this.saveConfig(next, { skipHistory: true });
   }
 
   /** Update an existing canvas object */
