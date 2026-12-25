@@ -49,6 +49,15 @@
       "resources": {
         "files": ["/assets/i18n/**/*.json"]
       }
+    },
+    {
+      "name": "project-templates",
+      "installMode": "prefetch",
+      "updateMode": "prefetch",
+      "cacheQueryOptions": { "ignoreSearch": true },
+      "resources": {
+        "files": ["/assets/project-templates/**/*.json"]
+      }
     }
   ],
   "dataGroups": [
