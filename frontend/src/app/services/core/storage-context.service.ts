@@ -663,12 +663,14 @@ export class StorageContextService {
    * Load configuration from localStorage
    */
   private loadConfig(): void {
+    this.configSignal.set(this.readStoredConfig());
+  }
+
+  /** The configuration as it is stored now, or null without a usable one. */
+  private readStoredConfig(): AppConfigV2 | null {
     try {
       const stored = localStorage.getItem(APP_CONFIG_STORAGE_KEY);
-      if (!stored) {
-        this.configSignal.set(null);
-        return;
-      }
+      if (!stored) return null;
 
       const parsed: unknown = JSON.parse(stored);
 
@@ -679,16 +681,15 @@ export class StorageContextService {
         'version' in parsed &&
         parsed.version === 2
       ) {
-        this.configSignal.set(parsed as AppConfigV2);
-        return;
+        return parsed as AppConfigV2;
       }
 
       // Unknown config format, reset
       console.warn('[StorageContext] Unknown config format, resetting');
-      this.configSignal.set(null);
+      return null;
     } catch (error) {
       console.error('[StorageContext] Failed to load config:', error);
-      this.configSignal.set(null);
+      return null;
     }
   }
 
@@ -1348,18 +1349,18 @@ export class StorageContextService {
     configId: string,
     versionInfo: ServerVersionInfo
   ): void {
-    const currentConfig = this.configSignal();
-    if (!currentConfig) return;
-
-    const updated: AppConfigV2 = {
-      ...currentConfig,
-      configurations: currentConfig.configurations.map(c =>
+    const withVersion = (config: AppConfigV2): AppConfigV2 => ({
+      ...config,
+      configurations: config.configurations.map(c =>
         c.id === configId ? { ...c, versionInfo } : c
       ),
-    };
+    });
 
-    this.saveConfig(updated);
-    this.configSignal.set(updated);
+    // Nobody asks for this write: a window left open repeats it on its own.
+    // It must keep profiles that another tab has added or switched to since.
+    const stored = this.readStoredConfig();
+    if (stored) this.saveConfig(withVersion(stored));
+    this.configSignal.update(config => config && withVersion(config));
   }
 
   /**
