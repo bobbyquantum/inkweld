@@ -16,6 +16,10 @@ the `schemaChange` output.
 - **Schema Details** is the top tab/section in edit mode (schema name, icon,
   description, name generator); tabs follow, then the fixed Identity/Relationships/Media/Styling
   sections. Two responsive layouts: sidenav (wide) and accordion (narrow).
+- The accordion has its own **Add tab** button and a **Remove tab** button in
+  each panel (`tabPropsEditor`); a change to the sidenav's needs making there too.
+- In the accordion the menu background belongs to `.wb-content`
+  (`areaBackground`), not to the panels, which would stretch it as they open.
 - Tab and schema icon pickers come from `getAvailableIcons()` in
   `worldbuilding-editor.component.ts` — it must keep covering every built-in
   element-type icon, so an existing schema's icon is always selectable.
@@ -35,7 +39,7 @@ Read it with `worldbuildingTabType()` from `@inkweld/project-library`.
   `prose:<tabKey>` of the element's own Yjs doc, opened by its address
   `proseTabDocumentId('user:slug:elementId', tabKey)`. A canvas tab's drawing
   is an entry of the project's `canvases` map under `tabCanvasId(elementId,
-  tabKey)`. Both ids contain `#`: get the element from them with
+tabKey)`. Both ids contain `#`: get the element from them with
   `parseProseAddress` / `parseCanvasId`, never by comparing them to an
   element id.
 - **The connection of a prose tab belongs to `WorldbuildingService`**
@@ -52,3 +56,6 @@ Read it with `worldbuildingTabType()` from `@inkweld/project-library`.
   hold the contents, so a note is shown.
 - `embedded` on the document editor and `embeddedCanvasId` on the canvas tab
   make them fill their container and leave out what the page already has.
+- The project templates' maps and texts are in `canvasConfig#<tabKey>` of
+  `elements.json` and `prose` of `worldbuilding.json`;
+  `template-content-tabs.spec.ts` checks them against the schemas.

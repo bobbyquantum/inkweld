@@ -430,6 +430,17 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   });
 
   /**
+   * Background of the scrolling area. In the accordion that is the menu's,
+   * because its panels are the menu; it belongs to the area and not to the
+   * panels, which would stretch it with every panel that is opened.
+   */
+  protected readonly areaBackground = computed(() =>
+    this.useSidenav()
+      ? this.contentBackground()
+      : (this.menuBackground() ?? this.contentBackground())
+  );
+
+  /**
    * Cache of resolved blob URLs for `media://` background image references,
    * keyed by the raw reference. Populated asynchronously by {@link resolveBgImage}.
    */
@@ -500,6 +511,19 @@ export class WorldbuildingEditorComponent implements OnDestroy {
    * because their editors share shortcuts and dialogs meant for a single one.
    */
   protected readonly expandedContentTab = signal<string | null>(null);
+
+  /** The tabs there were when a tab was last added, to tell which is new. */
+  private readonly tabsBeforeAdding = signal<{
+    elementId: string;
+    keys: Set<string>;
+  } | null>(null);
+
+  /** Accordion layout: the tab that was just added, which opens by itself. */
+  protected readonly addedTabKey = computed(() => {
+    const before = this.tabsBeforeAdding();
+    if (before?.elementId !== this.elementId()) return null;
+    return this.getTabs().find(tab => !before.keys.has(tab.key))?.key ?? null;
+  });
 
   /** The prose or canvas tab on screen, if one is. */
   private readonly openContentTab = computed<OpenContentTab | null>(
@@ -1366,7 +1390,24 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     }
   }
 
+  /**
+   * Bring a prose or canvas panel to the top once it has opened, because its
+   * editor is about as tall as the screen. Listens for the transition itself:
+   * the panel's own `afterExpand` comes too early under reduced motion.
+   */
+  protected onContentPanelTransition(event: TransitionEvent): void {
+    if (event.propertyName !== 'grid-template-rows') return;
+    const panel = event.currentTarget as HTMLElement;
+    if (panel.classList.contains('mat-expanded')) {
+      panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+  }
+
   protected onAddTab(): void {
+    this.tabsBeforeAdding.set({
+      elementId: this.elementId(),
+      keys: new Set(this.getTabs().map(tab => tab.key)),
+    });
     this.emitSchemaEdit({ type: 'add-tab' });
   }
 

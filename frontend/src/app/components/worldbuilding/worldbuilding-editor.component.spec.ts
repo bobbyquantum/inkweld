@@ -1090,6 +1090,70 @@ describe('WorldbuildingEditorComponent', () => {
           expect(accordion).toBeTruthy();
           expect(accordion.classList).toContain('has-custom-background');
         });
+        // The picture is on the area that scrolls. On the panels themselves it
+        // would be stretched over all of them, further with each one opened.
+        const query = (id: string): HTMLElement =>
+          fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+        expect(query('wb-content').style.getPropertyValue('--wb-bg')).toBe(
+          component['backgroundCss'](component.menuBackground())
+        );
+        expect(query('wb-accordion').style.getPropertyValue('--wb-bg')).toBe(
+          ''
+        );
+      });
+
+      it('should add and remove tabs in accordion mode', async () => {
+        await recreateComponentForViewport(390, false);
+        fixture.componentRef.setInput('previewSchema', mockCharacterSchema);
+        fixture.componentRef.setInput('editMode', true);
+        const emit = vi.fn();
+        component.schemaEdit.subscribe(emit);
+        fixture.detectChanges();
+
+        const query = (id: string): HTMLElement =>
+          fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+        query('add-tab-button').click();
+        expect(emit).toHaveBeenCalledWith({ type: 'add-tab' });
+
+        // The page answers with the new schema, and the new tab opens.
+        fixture.componentRef.setInput('previewSchema', {
+          ...mockCharacterSchema,
+          tabs: [
+            ...mockCharacterSchema.tabs,
+            { key: 'tab_new', label: 'New Tab', fields: [] },
+          ],
+        });
+        fixture.detectChanges();
+        expect(query('accordion-tab_new').classList).toContain('mat-expanded');
+        expect(query('accordion-basic').classList).not.toContain(
+          'mat-expanded'
+        );
+
+        query('remove-tab-button-tab_new').click();
+        await vi.waitFor(() =>
+          expect(emit).toHaveBeenCalledWith({
+            type: 'remove-tab',
+            tabKey: 'tab_new',
+          })
+        );
+      });
+
+      it('should bring a prose or canvas panel to the top once it has opened', () => {
+        const panel = document.createElement('div');
+        panel.scrollIntoView = vi.fn();
+        const finish = (propertyName: string) =>
+          component['onContentPanelTransition']({
+            propertyName,
+            currentTarget: panel,
+          } as unknown as TransitionEvent);
+
+        finish('grid-template-rows');
+        expect(panel.scrollIntoView).not.toHaveBeenCalled();
+        panel.classList.add('mat-expanded');
+        finish('opacity');
+        expect(panel.scrollIntoView).not.toHaveBeenCalled();
+        finish('grid-template-rows');
+        expect(panel.scrollIntoView).toHaveBeenCalledOnce();
       });
     });
 

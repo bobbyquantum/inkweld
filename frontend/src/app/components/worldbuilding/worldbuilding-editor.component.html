@@ -183,11 +183,11 @@
     <div
       class="wb-content"
       data-testid="wb-content"
-      [class.has-custom-background]="!!contentBackground()"
-      [style.--wb-bg]="backgroundCss(contentBackground())"
-      [style.--wb-overlay]="contentBackground()?.overlayAlpha ?? null"
-      [class.wb-bg-overlay-dark]="contentBackground()?.overlay === 'dark'"
-      [class.wb-bg-overlay-light]="contentBackground()?.overlay === 'light'">
+      [class.has-custom-background]="!!areaBackground()"
+      [style.--wb-bg]="backgroundCss(areaBackground())"
+      [style.--wb-overlay]="areaBackground()?.overlayAlpha ?? null"
+      [class.wb-bg-overlay-dark]="areaBackground()?.overlay === 'dark'"
+      [class.wb-bg-overlay-light]="areaBackground()?.overlay === 'light'">
       <!-- Inline tab property editor (label + icon), shared by both layouts -->
       <ng-template #tabPropsEditor let-tab>
         @if (schemaEditingEnabled()) {
@@ -253,6 +253,17 @@
                 }}</mat-hint>
               }
             </mat-form-field>
+            @if (!useSidenav()) {
+              <button
+                mat-stroked-button
+                type="button"
+                class="tab-remove"
+                (click)="onRemoveTab(tab.key)"
+                [attr.data-testid]="'remove-tab-button-' + tab.key">
+                <mat-icon>delete</mat-icon>
+                {{ 'worldbuilding.schemaEdit.removeTab' | transloco }}
+              </button>
+            }
           </div>
         }
       </ng-template>
@@ -536,11 +547,7 @@
         <mat-accordion
           multi
           data-testid="wb-accordion"
-          [class.has-custom-background]="!!menuBackground()"
-          [style.--wb-bg]="backgroundCss(menuBackground())"
-          [style.--wb-overlay]="menuBackground()?.overlayAlpha ?? null"
-          [class.wb-bg-overlay-dark]="menuBackground()?.overlay === 'dark'"
-          [class.wb-bg-overlay-light]="menuBackground()?.overlay === 'light'">
+          [class.has-custom-background]="!!menuBackground()">
           <!-- Schema Details panel (template editor only) -->
           @if (templateEditingEnabled()) {
             <mat-expansion-panel
@@ -588,7 +595,9 @@
                 <mat-expansion-panel
                   [attr.data-testid]="'accordion-' + tab.key"
                   [expanded]="expandedContentTab() === tab.key"
+                  class="content-tab-panel"
                   (opened)="expandedContentTab.set(tab.key)"
+                  (transitionend)="onContentPanelTransition($event)"
                   (closed)="onContentPanelClosed(tab.key)">
                   <mat-expansion-panel-header>
                     <mat-panel-title>
@@ -613,7 +622,8 @@
                 </mat-expansion-panel>
               } @else {
                 <mat-expansion-panel
-                  [attr.data-testid]="'accordion-' + tab.key">
+                  [attr.data-testid]="'accordion-' + tab.key"
+                  [expanded]="addedTabKey() === tab.key">
                   <mat-expansion-panel-header>
                     <mat-panel-title>
                       <mat-icon class="panel-title-icon">{{
@@ -640,6 +650,17 @@
                 </mat-expansion-panel>
               }
             }
+            @if (schemaEditingEnabled()) {
+              <button
+                mat-flat-button
+                type="button"
+                class="schema-add-tab"
+                (click)="onAddTab()"
+                data-testid="add-tab-button">
+                <mat-icon>add</mat-icon>
+                {{ 'worldbuilding.schemaEdit.addTab' | transloco }}
+              </button>
+            }
           } @else {
             <mat-expansion-panel [expanded]="false" [disabled]="true">
               <mat-expansion-panel-header>
@@ -656,7 +677,7 @@
             <mat-expansion-panel-header>
               <mat-panel-title>
                 <mat-icon class="panel-title-icon">link</mat-icon>
-                Relationships
+                {{ 'worldbuilding.editor.relationships' | transloco }}
               </mat-panel-title>
             </mat-expansion-panel-header>
             <div class="relationships-inline">
@@ -673,7 +694,7 @@
             <mat-expansion-panel-header>
               <mat-panel-title>
                 <mat-icon class="panel-title-icon">perm_media</mat-icon>
-                Media
+                {{ 'worldbuilding.editor.media' | transloco }}
               </mat-panel-title>
             </mat-expansion-panel-header>
             <div class="media-inline">

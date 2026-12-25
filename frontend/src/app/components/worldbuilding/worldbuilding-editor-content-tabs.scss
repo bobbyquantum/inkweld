@@ -36,3 +36,27 @@
     max-width: 48ch;
   }
 }
+
+// Readable over an element's own background, like the fields below it.
+.tab-props-editor {
+  padding: 1rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sys-surface) 85%, transparent);
+}
+
+// Schema editing on narrow screens, where the tabs are panels.
+.tab-props-editor .tab-remove {
+  color: var(--sys-error);
+}
+
+// A narrow screen has no room for wide margins in the panels, least of all
+// around an editor.
+.content-tab-panel ::ng-deep .mat-expansion-panel-body {
+  padding: 0;
+}
+
+@media (max-width: 599px) {
+  mat-accordion ::ng-deep .mat-expansion-panel-body {
+    padding: 0 8px 8px;
+  }
+}
