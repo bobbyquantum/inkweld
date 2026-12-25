@@ -120,6 +120,30 @@ test.describe('Template Worldbuilding Import', () => {
       await expect(page.getByLabel('Population')).toHaveValue('~3,000');
     });
 
+    await test.step('Silverhollow has a map with its pins', async () => {
+      await page.getByTestId('nav-map').click();
+      await expect(page.getByTestId('canvas-tab-editor')).toBeVisible();
+      await expect(
+        page.getByTestId('layer-item').filter({ hasText: 'Places' })
+      ).toBeVisible();
+      await expect(page.getByTestId('wb-content')).toContainText(
+        'Stonehart Forge'
+      );
+    });
+
+    await test.step('Elara has a backstory that links to places', async () => {
+      await openTreeElement(page, 'Elara Nightwhisper');
+      await page.getByTestId('nav-backstory').click();
+      const prose = page
+        .getByTestId('prose-tab-editor')
+        .locator('.ProseMirror');
+      await expect(prose).toContainText('Library of Moonveil');
+      await expect(
+        prose.getByText('Cloudspire Academy', { exact: true })
+      ).toBeVisible();
+      await page.getByTestId('nav-identity').click();
+    });
+
     await test.step('Elara identity panel has imported description and tags', async () => {
       await openTreeElement(page, 'Elara Nightwhisper');
 

@@ -190,7 +190,7 @@
           "content": [
             {
               "type": "text",
-              "text": "Right-click the Characters or Locations folder, choose New Element and pick Character or Location. Characters have fields for appearance, personality, goals and history; locations for atmosphere, landmarks and background. More built-in types (Organization, Event, Item and others) are there when the story needs them."
+              "text": "Right-click the Characters or Locations folder, choose New Element and pick Character or Location. Characters have fields for appearance, personality and goals, and a Backstory tab to write in; locations have fields for atmosphere, landmarks and history, and a Map tab to draw on. More built-in types (Organization, Event, Item and others) are there when the story needs them."
             }
           ]
         },

@@ -157,6 +157,8 @@ A tab doesn't have to hold fields. When you add a tab to a template, choose what
 | **Prose**  | A document of its own with the full writing toolbar, `@` references, images and comments. Good for a backstory or a history.         |
 | **Canvas** | A [canvas](./canvas) of its own with layers, drawing, images, pins and frames. Good for a family tree, a floor plan or a mood board. |
 
+Some built-in templates come with them: Character has a **Backstory** and Myth a **The Story** tab to write in, Location, Settlement, Region and Country have a **Map**, and Building has a **Floor Plan**. The demo projects show them filled in: open Silverhollow or Eldoria in the Worldbuilding demo to see a map whose pins open other elements. Projects made before these tabs were added keep the templates they have.
+
 A template can have as many of each as you like. In the template editor these tabs only show a note; open an element of that type to write or draw in them.
 
 Good to know:
@@ -195,7 +197,8 @@ In each tab you can:
 - **Rename the tab** and **pick its icon** from a picker dialog at the top of the
   tab
 - **Choose what the tab holds** (fields, prose or a canvas) while it has no fields
-- **Add or remove tabs** from the navigation
+- **Add or remove tabs** from the navigation. On narrow screens, **Add tab** is
+  below the last tab's panel, and **Remove tab** is inside each panel
 
 **Column Span** controls how wide a field is across the tab's 12-column grid —
 pick it in the field settings dialog, and the preview reflects it.
