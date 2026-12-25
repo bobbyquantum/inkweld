@@ -373,18 +373,9 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
         return { success: true };
       }
 
-      // Check version compatibility before connecting to WebSocket
-      // If sync is blocked due to version mismatch, stay in local mode
-      if (
-        !this.publicContext.active() &&
-        this.versionCompatibility.syncBlocked()
-      ) {
-        this.logger.warn(
-          'YjsSync',
-          'Sync blocked due to version incompatibility - working in local mode only'
-        );
-        this.syncStateSubject.next(DocumentSyncState.Local);
-        return { success: true };
+      // A server whose version was incompatible may have been updated since.
+      if (!this.publicContext.active()) {
+        await this.versionCompatibility.recheckIfBlocked();
       }
 
       // Now set up authenticated WebSocket connection for server sync
@@ -1414,14 +1405,23 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const authToken = this.publicContext.active()
       ? 'public-view'
       : this.authTokenService.getTokenForUrl(wsUrl);
-    if (
-      !authToken ||
-      (!this.publicContext.active() && this.versionCompatibility.syncBlocked())
-    ) {
-      // Signed out, switched to another server's profile or blocked since
-      // the last attempt: stay local.
+    if (!authToken) {
+      // Signed out or switched to another server's profile since the last
+      // attempt: stay local.
       this.syncStateSubject.next(DocumentSyncState.Local);
       return 'stop';
+    }
+    if (
+      !this.publicContext.active() &&
+      this.versionCompatibility.syncBlocked()
+    ) {
+      this.logger.warn(
+        'YjsSync',
+        'Sync blocked due to version incompatibility - working in local mode only'
+      );
+      this.syncStateSubject.next(DocumentSyncState.Local);
+      // Until the server has been updated.
+      return 'retry';
     }
 
     let provider: WebsocketProvider;

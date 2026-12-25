@@ -135,7 +135,10 @@ export class VersionCompatibilityService {
    */
   readonly lastResult = signal<CompatibilityResult | null>(null);
 
-  /** Re-runs a check the server did not answer, until it does. */
+  /**
+   * Re-runs a check the server did not answer, or that found the server
+   * older than this app, until it does or has been updated.
+   */
   private recheck: ReconnectScheduler | null = null;
 
   /** The `/health` check in flight, if any. */
@@ -214,7 +217,17 @@ export class VersionCompatibilityService {
   });
 
   /**
-   * User-friendly message explaining why sync is blocked.
+   * Whether sync is blocked because the server is older than this app, which
+   * updating or reloading the app does not change.
+   */
+  readonly serverOlder = computed(() => {
+    const result = this.lastResult();
+    return !!result && this.isServerOlder(result);
+  });
+
+  /**
+   * User-friendly message explaining why sync is blocked, unless
+   * {@link serverOlder}.
    */
   readonly syncBlockedMessage = computed(() => {
     const result = this.lastResult();
@@ -255,9 +268,30 @@ export class VersionCompatibilityService {
 
     // Check compatibility with the active server
     const result = await this.checkAndUpdateProfileCompatibility(activeConfig);
-    if (!result.serverInfo && activeConfig.serverUrl) {
+    if (this.shouldRecheck(result) && activeConfig.serverUrl) {
       this.startRecheck(activeConfig);
     }
+  }
+
+  /**
+   * Ask the active server again when it was found incompatible, since it may
+   * have been updated. Whether sync is still blocked afterwards.
+   */
+  async recheckIfBlocked(): Promise<boolean> {
+    const activeConfig = this.storageContext.activeConfig();
+    if (this.syncBlocked() && activeConfig) {
+      await this.checkAndUpdateProfileCompatibility(activeConfig);
+    }
+    return this.syncBlocked();
+  }
+
+  /** A server that is older can be updated while this app stays open. */
+  private isServerOlder({ serverInfo }: CompatibilityResult): boolean {
+    return !!serverInfo && serverInfo.protocolVersion < CLIENT_PROTOCOL_VERSION;
+  }
+
+  private shouldRecheck(result: CompatibilityResult): boolean {
+    return !result.serverInfo || this.isServerOlder(result);
   }
 
   private startRecheck(profile: ServerConfig): void {
@@ -267,7 +301,7 @@ export class VersionCompatibilityService {
     this.recheck = new ReconnectScheduler({
       attempt: async () => {
         const result = await this.checkAndUpdateProfileCompatibility(profile);
-        return result.serverInfo ? 'connected' : 'retry';
+        return this.shouldRecheck(result) ? 'retry' : 'connected';
       },
     });
     this.recheck.start();

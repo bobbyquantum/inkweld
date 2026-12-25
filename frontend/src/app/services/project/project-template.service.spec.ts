@@ -4,6 +4,7 @@ import {
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { versionedAsset } from '@utils/versioned-asset';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -79,15 +80,21 @@ describe('ProjectTemplateService', () => {
   describe('getCatalog', () => {
     it('returns the declared groups with their templates', async () => {
       const promise = service.getCatalog();
-      httpMock.expectOne('assets/project-templates/index.json').flush({
-        version: 2,
-        groups: [
-          { id: 'rpg', name: 'RPG', description: 'Play', icon: 'casino' },
-        ],
-        templates: [
-          { ...mockTemplateIndex.templates[1], group: 'rpg', variant: 'demo' },
-        ],
-      });
+      httpMock
+        .expectOne(versionedAsset('assets/project-templates/index.json'))
+        .flush({
+          version: 2,
+          groups: [
+            { id: 'rpg', name: 'RPG', description: 'Play', icon: 'casino' },
+          ],
+          templates: [
+            {
+              ...mockTemplateIndex.templates[1],
+              group: 'rpg',
+              variant: 'demo',
+            },
+          ],
+        });
 
       const catalog = await promise;
 
@@ -100,13 +107,15 @@ describe('ProjectTemplateService', () => {
 
     it('gives a template with no group, or an unknown one, a group of its own', async () => {
       const promise = service.getCatalog();
-      httpMock.expectOne('assets/project-templates/index.json').flush({
-        version: 1,
-        templates: [
-          mockTemplateIndex.templates[0],
-          { ...mockTemplateIndex.templates[1], group: 'missing' },
-        ],
-      });
+      httpMock
+        .expectOne(versionedAsset('assets/project-templates/index.json'))
+        .flush({
+          version: 1,
+          templates: [
+            mockTemplateIndex.templates[0],
+            { ...mockTemplateIndex.templates[1], group: 'missing' },
+          ],
+        });
 
       const catalog = await promise;
 
@@ -129,7 +138,9 @@ describe('ProjectTemplateService', () => {
     it('should load and return templates from index.json', async () => {
       const promise = service.getTemplates();
 
-      const req = httpMock.expectOne('assets/project-templates/index.json');
+      const req = httpMock.expectOne(
+        versionedAsset('assets/project-templates/index.json')
+      );
       expect(req.request.method).toBe('GET');
       req.flush(mockTemplateIndex);
 
@@ -142,13 +153,17 @@ describe('ProjectTemplateService', () => {
     it('should cache templates after first load', async () => {
       // First call
       const promise1 = service.getTemplates();
-      const req = httpMock.expectOne('assets/project-templates/index.json');
+      const req = httpMock.expectOne(
+        versionedAsset('assets/project-templates/index.json')
+      );
       req.flush(mockTemplateIndex);
       await promise1;
 
       // Second call should use cache (no HTTP request)
       const promise2 = service.getTemplates();
-      httpMock.expectNone('assets/project-templates/index.json');
+      httpMock.expectNone(
+        versionedAsset('assets/project-templates/index.json')
+      );
       const templates = await promise2;
 
       expect(templates).toHaveLength(2);
@@ -157,7 +172,9 @@ describe('ProjectTemplateService', () => {
     it('should throw error when loading fails', async () => {
       const promise = service.getTemplates();
 
-      const req = httpMock.expectOne('assets/project-templates/index.json');
+      const req = httpMock.expectOne(
+        versionedAsset('assets/project-templates/index.json')
+      );
       req.error(new ProgressEvent('error'));
 
       await expect(promise).rejects.toThrow();
@@ -171,7 +188,7 @@ describe('ProjectTemplateService', () => {
 
       // Index request - cache will be empty so this happens first
       const indexReq = httpMock.expectOne(
-        'assets/project-templates/index.json'
+        versionedAsset('assets/project-templates/index.json')
       );
       indexReq.flush(mockTemplateIndex);
 
@@ -209,7 +226,7 @@ describe('ProjectTemplateService', () => {
       const promise = service.loadTemplate('nonexistent');
 
       const indexReq = httpMock.expectOne(
-        'assets/project-templates/index.json'
+        versionedAsset('assets/project-templates/index.json')
       );
       indexReq.flush(mockTemplateIndex);
 
@@ -229,7 +246,7 @@ describe('ProjectTemplateService', () => {
       const promise = service.loadTemplate('empty');
 
       const indexReq = httpMock.expectOne(
-        'assets/project-templates/index.json'
+        versionedAsset('assets/project-templates/index.json')
       );
       indexReq.flush(mockTemplateIndex);
 
@@ -272,7 +289,7 @@ describe('ProjectTemplateService', () => {
       const promise = service.loadTemplate('empty');
 
       const indexReq = httpMock.expectOne(
-        'assets/project-templates/index.json'
+        versionedAsset('assets/project-templates/index.json')
       );
       indexReq.flush(mockTemplateIndex);
 
@@ -303,7 +320,7 @@ describe('ProjectTemplateService', () => {
       const promise = service.loadTemplate('empty');
 
       const indexReq = httpMock.expectOne(
-        'assets/project-templates/index.json'
+        versionedAsset('assets/project-templates/index.json')
       );
       indexReq.flush(mockTemplateIndex);
 
@@ -335,7 +352,7 @@ describe('ProjectTemplateService', () => {
       const promise = service.loadTemplate('empty');
 
       const indexReq = httpMock.expectOne(
-        'assets/project-templates/index.json'
+        versionedAsset('assets/project-templates/index.json')
       );
       indexReq.flush(mockTemplateIndex);
 
@@ -368,7 +385,9 @@ describe('ProjectTemplateService', () => {
     it('should return template info by ID', async () => {
       const promise = service.getTemplateInfo('empty');
 
-      const req = httpMock.expectOne('assets/project-templates/index.json');
+      const req = httpMock.expectOne(
+        versionedAsset('assets/project-templates/index.json')
+      );
       req.flush(mockTemplateIndex);
 
       const info = await promise;
@@ -379,7 +398,9 @@ describe('ProjectTemplateService', () => {
     it('should return undefined for unknown template', async () => {
       const promise = service.getTemplateInfo('nonexistent');
 
-      const req = httpMock.expectOne('assets/project-templates/index.json');
+      const req = httpMock.expectOne(
+        versionedAsset('assets/project-templates/index.json')
+      );
       req.flush(mockTemplateIndex);
 
       const info = await promise;
@@ -391,7 +412,9 @@ describe('ProjectTemplateService', () => {
     it('should clear cached templates', async () => {
       // Load templates
       const promise1 = service.getTemplates();
-      const req1 = httpMock.expectOne('assets/project-templates/index.json');
+      const req1 = httpMock.expectOne(
+        versionedAsset('assets/project-templates/index.json')
+      );
       req1.flush(mockTemplateIndex);
       const templates1 = await promise1;
 
@@ -400,7 +423,9 @@ describe('ProjectTemplateService', () => {
 
       // Next call should make HTTP request again
       const promise2 = service.getTemplates();
-      const req2 = httpMock.expectOne('assets/project-templates/index.json');
+      const req2 = httpMock.expectOne(
+        versionedAsset('assets/project-templates/index.json')
+      );
       req2.flush(mockTemplateIndex);
       const templates2 = await promise2;
 
@@ -447,7 +472,7 @@ describe('ProjectTemplateService', () => {
       const promise = service.loadTemplate('with-media');
 
       const indexReq = httpMock.expectOne(
-        'assets/project-templates/index.json'
+        versionedAsset('assets/project-templates/index.json')
       );
       indexReq.flush(worldbuildingTemplate);
 
@@ -521,7 +546,7 @@ describe('ProjectTemplateService', () => {
       const promise = service.loadTemplate('broken-media');
 
       const indexReq = httpMock.expectOne(
-        'assets/project-templates/index.json'
+        versionedAsset('assets/project-templates/index.json')
       );
       indexReq.flush(indexWithMedia);
 
@@ -596,7 +621,7 @@ describe('ProjectTemplateService', () => {
       const promise = service.loadTemplate('dupe-media');
 
       const indexReq = httpMock.expectOne(
-        'assets/project-templates/index.json'
+        versionedAsset('assets/project-templates/index.json')
       );
       indexReq.flush(indexWithDupes);
 

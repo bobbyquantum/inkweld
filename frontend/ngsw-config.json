@@ -21,7 +21,8 @@
           "/index.html",
           "/manifest.webmanifest",
           "/*.css",
-          "/*.js"
+          "/*.js",
+          "/assets/visual-novel/*.js"
         ]
       }
     },
@@ -37,16 +38,14 @@
       "installMode": "lazy",
       "updateMode": "prefetch",
       "resources": {
-        "files": [
-          "/**/*.(svg|cur|jpg|jpeg|png|apng|webp|avif|gif|wasm)",
-          "/assets/visual-novel/*.js"
-        ]
+        "files": ["/**/*.(svg|cur|jpg|jpeg|png|apng|webp|avif|gif|wasm)"]
       }
     },
     {
       "name": "i18n",
       "installMode": "prefetch",
       "updateMode": "prefetch",
+      "cacheQueryOptions": { "ignoreSearch": true },
       "resources": {
         "files": ["/assets/i18n/**/*.json"]
       }

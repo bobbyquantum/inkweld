@@ -421,6 +421,43 @@ describe('VersionCompatibilityService', () => {
       expect(service.syncBlocked()).toBe(true);
     });
 
+    it('asks an older server again until it has been updated', async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ version: '1.0.0', protocolVersion: 1 }),
+      });
+      globalThis.fetch = fetchMock;
+
+      await service.initialize();
+      expect(service.syncBlocked()).toBe(true);
+      expect(service.serverOlder()).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(service.syncBlocked()).toBe(true);
+      fetchMock.mockResolvedValue(healthy);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(service.syncBlocked()).toBe(false);
+      expect(service.serverOlder()).toBe(false);
+      const { length } = fetchMock.mock.calls;
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(length);
+    });
+
+    it('asks a server that blocks sync again when told to', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(healthy);
+      globalThis.fetch = fetchMock;
+      expect(await service.recheckIfBlocked()).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      service.lastResult.set({
+        compatible: false,
+        protocolCompatible: false,
+        clientVersionCompatible: true,
+      });
+      expect(await service.recheckIfBlocked()).toBe(false);
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
     it('ignores an answer for a profile that is no longer active', async () => {
       let answer: (value: unknown) => void = () => {};
       globalThis.fetch = vi.fn().mockReturnValue(

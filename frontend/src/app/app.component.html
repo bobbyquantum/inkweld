@@ -5,7 +5,13 @@
 <!-- Version Compatibility Warning Bar -->
 @if (versionCompatibility.syncBlocked()) {
   <mat-toolbar class="version-warning-bar" color="warn">
-    <span>{{ versionCompatibility.syncBlockedMessage() }}</span>
+    <span>
+      @if (versionCompatibility.serverOlder()) {
+        {{ 'app.serverOlder' | transloco }}
+      } @else {
+        {{ versionCompatibility.syncBlockedMessage() }}
+      }
+    </span>
     <div class="version-warning-actions">
       @if (updateService.updateAvailable()) {
         <button

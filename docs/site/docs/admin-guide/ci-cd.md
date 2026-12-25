@@ -165,6 +165,13 @@ deployment rollback (Workers & Pages → Deployments) is the emergency option,
 but D1 migrations are forward-only, so a rolled-back Worker must still work
 with the newer schema.
 
+Don't roll back across a change of the sync protocol (`PROTOCOL_VERSION` in
+`backend/src/config/protocol.ts`). It is raised when older apps can't read what
+newer ones write: the editor of 1.0.0-beta.11 and earlier, which has protocol
+1, deletes the choices, passages and story steps of a visual novel from every
+chapter that is opened. To take such a feature back, keep the document schema
+and the protocol version, and only remove the ways to use it.
+
 ### Manual Docker Publish (`.github/workflows/docker-publish.yml`)
 
 **Use it when** you need a hotfix image or want to test a custom tag without merging to `main`.

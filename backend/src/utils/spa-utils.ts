@@ -230,14 +230,20 @@ export async function wasmContentEncoding(file: Blob | SliceableFile): Promise<'
  * Files that change with every release under a fixed name, so browsers must
  * revalidate them (frontend/public/_headers does the same on Cloudflare).
  */
-const REVALIDATED_ASSETS = new Set(['index.html', 'assets/CHANGELOG.md', 'assets/version.txt']);
+const REVALIDATED_ASSETS = new Set([
+  'index.html',
+  'manifest.webmanifest',
+  'assets/CHANGELOG.md',
+  'assets/version.txt',
+]);
 
 /**
  * Folders whose files keep their names from release to release. A cached
- * translation file would show raw text keys after an update, and a cached
- * player would be built into exported visual novels.
+ * translation file would show raw text keys after an update, a cached list of
+ * project templates would lack the new ones, and a cached player would be
+ * built into exported visual novels.
  */
-const REVALIDATED_FOLDERS = ['assets/i18n/', 'assets/visual-novel/'];
+const REVALIDATED_FOLDERS = ['assets/i18n/', 'assets/project-templates/', 'assets/visual-novel/'];
 
 function mustRevalidate(relativePath: string): boolean {
   return (
