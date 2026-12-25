@@ -391,6 +391,44 @@ describe('a tree with folders', () => {
     expect(deep.at(-1)).toMatchObject({ level: 19_999, parentId: 'r19998' });
   });
 
+  describe('in a project that an older build doubled', () => {
+    const doubled = (first: string, second: string): Y.Doc => {
+      const doc = new Y.Doc();
+      // Without a right `parentId`, like projects from before May 2026.
+      elementsOf(doc).insert(0, [...outline(first), ...outline(second)]);
+      return doc;
+    };
+    for (const [what, first, second, expected] of [
+      [
+        'a scene that only the first copy of the list has',
+        'c1 >a >new c2 >b last >z',
+        'c1 >a c2 >b last >z',
+        'c1 >a >new c2 >b last >z',
+      ],
+      [
+        'a scene that only the second copy of the list has',
+        'c1 >a c2 >b last >z',
+        'c1 >a >new c2 >b last >z',
+        'c1 >a >new c2 >b last >z',
+      ],
+      [
+        'a chapter whose first copy was deleted by hand',
+        'book >c2 >>b last >z',
+        'book >c1 >>a >c2 >>b last >z',
+        'book >c2 >>b >c1 >>a last >z',
+      ],
+    ]) {
+      it(`leaves ${what} in its folder`, () => {
+        const doc = doubled(first, second);
+        expect(outlineOf(read(doc))).toBe(expected);
+        // And the first write stores it like that.
+        write(doc, change(read(doc), 'z', { name: 'Z' }));
+        expect(outlineOf(read(doc))).toBe(expected);
+        expect(elementsOf(doc)).toHaveLength(expected.split(' ').length);
+      });
+    }
+  });
+
   it('counts changes itself, and hands out no counter of moves', () => {
     const [doc] = devices('p1 >a >b', [1]);
     write(doc, change(read(doc), 'a', { name: 'A', version: 70 }));
@@ -489,21 +527,38 @@ describe('writeElementRows', () => {
 });
 
 describe('writeRows and readRows', () => {
-  it('writes a row again that has copies which differ', () => {
-    // Deleting the second copy alone could meet a device that keeps it.
-    const doc = new Y.Doc();
-    const array = doc.getArray<Item>('schemas');
-    array.insert(0, [item('a'), item('a', 0, { name: 'other' }), item('b')]);
-    let inserted = 0;
-    array.observe((event) => {
-      for (const { insert } of event.changes.delta) {
-        inserted += insert?.length ?? 0;
-      }
+  for (const clients of [
+    [1, 2],
+    [2, 1],
+  ]) {
+    it(`keeps a change to a row with two copies while another row is changed, with client ids ${clients.join(' and ')}`, () => {
+      const [a, b] = clients.map((clientID) => {
+        const doc = new Y.Doc();
+        doc.clientID = clientID;
+        return doc;
+      });
+      const schemas = (doc: Y.Doc) => doc.getArray<Item>('schemas');
+      const rename = (doc: Y.Doc, id: string, name: string) =>
+        doc.transact(() =>
+          writeRows(
+            schemas(doc),
+            change(readRows(schemas(doc)), id, { name }),
+          ),
+        );
+      schemas(a).insert(0, tree('xy'));
+      sync(a, b);
+      rename(a, 'x', 'from a');
+      rename(b, 'x', 'from b');
+      sync(a, b);
+      expect(schemas(a)).toHaveLength(3);
+
+      rename(a, 'x', 'later');
+      rename(b, 'y', 'Y');
+      sync(a, b);
+      expect(readRows(schemas(a)).map((r) => r.name)).toEqual(['later', 'Y']);
+      expect(readRows(schemas(b))).toEqual(readRows(schemas(a)));
     });
-    writeRows(array, readRows(array));
-    expect(array.map((r) => r.name)).toEqual(['a', 'b']);
-    expect(inserted).toBe(1);
-  });
+  }
 
   it('sees a change made in place to a row that was read', () => {
     const doc = new Y.Doc();

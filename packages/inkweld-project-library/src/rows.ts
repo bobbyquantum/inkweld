@@ -14,9 +14,6 @@
  *   of each row. Two edits to the *same* row still leave two copies, as do
  *   builds from before this module; every client and the server must settle
  *   on the same one. The next write makes one row of them.
- * - Whoever deletes a copy that differs from the one that counts also writes
- *   the row again. Two devices may not have the same copies yet, and could
- *   otherwise each delete the one that counts for the other.
  *
  * In most lists the first copy counts. Not in `elements`: a drag also writes
  * rows that nobody changed, and the copy of such a row that somebody else did
@@ -32,6 +29,12 @@
  * - `parentId` decides the folder, wherever in the array the row is. Builds
  *   from before May 2026 didn't keep it up to date, so it only counts once a
  *   row has `moves`: the first write puts right those that are wrong.
+ *
+ * Whoever deletes a copy of an element that differs from the one that counts
+ * also writes the element again. Two devices may not have the same copies yet,
+ * and could otherwise each delete the one that counts for the other. The other
+ * lists don't need that, as their rows are not moved, and shouldn't do it:
+ * nothing there tells such a copy from a change somebody made.
  *
  * No dependencies: the array is described structurally, and a `Y.Array` fits.
  */
@@ -100,10 +103,12 @@ export function readRows<T>(
 export function readElementRows<T extends OrderedRow>(
   array: Pick<RowArray<T>, 'toArray'>,
 ): T[] {
-  const rows = settle(array.toArray()).map((entry) => entry.row);
+  const stored = array.toArray() as unknown as StoredElement[];
+  const entries = settle(stored);
+  const rows = entries.map((entry) => entry.row);
   const tree = rows.some((row) => row.moves !== undefined)
     ? byParent(rows)
-    : bySequence(rows);
+    : byParent(foldersAbove(stored, entries));
   return tree.map((row, order) => {
     const element = copyPlain({ ...row, order });
     delete element.moves;
@@ -130,24 +135,13 @@ export function writeRows<T>(
   const stored = array.toArray();
   const next = uniqueRows(rows, key);
   const first = new Map<string | undefined, number>();
-  /** Keys of the rows with copies that differ. */
-  const differing = new Set<string | undefined>();
   stored.forEach((row, index) => {
     const k = key(row);
-    if (k === undefined) return;
-    const known = first.get(k);
-    if (known === undefined) first.set(k, index);
-    else if (!sameContent(stored[known], row)) differing.add(k);
+    if (k !== undefined && !first.has(k)) first.set(k, index);
   });
   const kept = matchInPlace(next.map((row) => first.get(key(row)) ?? -1));
-  applyRows(
-    array,
-    stored.length,
-    next,
-    kept,
-    (index) =>
-      !differing.has(key(next[index])) &&
-      sameContent(stored[kept[index]], next[index]),
+  applyRows(array, stored.length, next, kept, (index) =>
+    sameContent(stored[kept[index]], next[index]),
   );
 }
 
@@ -233,6 +227,27 @@ export function writeElementRows<T extends OrderedRow>(
     kept,
     (index) => untouched[index],
   );
+}
+
+/**
+ * The rows with the folder that stands above them in the stored array. A list
+ * that an earlier build doubled holds what only one side had added in the
+ * second copy of the list, below the second copy of its folder.
+ */
+function foldersAbove(
+  stored: readonly StoredElement[],
+  entries: readonly SettledElement[],
+): StoredElement[] {
+  const above: (string | null)[] = [];
+  const path: { level: number; id: string | null }[] = [];
+  stored.forEach((row, index) => {
+    if (typeof row !== 'object' || row === null) return;
+    const level = countOf(row.level);
+    while ((path.at(-1)?.level ?? -1) >= level) path.pop();
+    above[index] = path.at(-1)?.id ?? null;
+    path.push({ level, id: rowId(row) ?? null });
+  });
+  return entries.map(({ row, index }) => ({ ...row, parentId: above[index] }));
 }
 
 /** What the stored copies of one element say together. */
