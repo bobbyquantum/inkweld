@@ -549,7 +549,6 @@ export const deleteInStory: Command = (state, dispatch) => {
  */
 export function setLineType(type: NodeType, attrs: Attrs = {}): Command {
   return (state, dispatch) => {
-    if (!dispatch) return true;
     const { $from, $to } = state.selection;
     const tr = state.tr;
     state.doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
@@ -557,7 +556,7 @@ export function setLineType(type: NodeType, attrs: Attrs = {}): Command {
       const start = tr.mapping.map(pos + 1);
       tr.setBlockType(start, start + node.content.size, type, attrs);
     });
-    dispatch(tr);
+    dispatch?.(tr);
     return true;
   };
 }

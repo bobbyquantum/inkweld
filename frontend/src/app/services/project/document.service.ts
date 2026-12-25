@@ -337,7 +337,7 @@ export class DocumentService {
     if (this.projectStateService.isLocallyCreatedElement(elementId)) {
       return true;
     }
-    return this.liveDocs.hasLocalContent(documentId);
+    return await this.liveDocs.hasLocalContent(documentId);
   }
 
   /**
