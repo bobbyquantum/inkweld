@@ -1252,10 +1252,15 @@ export class ProjectStateService implements OnDestroy {
       return { status: 'failed' };
     }
     const previous = this.elements();
-    const plan = planMoveToTrash(previous, elementId, {
-      trashedAt: new Date().toISOString(),
-      trashedBy: this.unifiedUserService.currentUser()?.username,
-    });
+    const plan = planMoveToTrash(
+      previous,
+      elementId,
+      {
+        trashedAt: new Date().toISOString(),
+        trashedBy: this.unifiedUserService.currentUser()?.username,
+      },
+      this.trash().find(e => e.id === elementId)
+    );
     if (!plan) return { status: 'nothing' };
 
     this.elements.set(plan.elements);

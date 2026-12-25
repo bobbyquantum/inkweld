@@ -11,6 +11,7 @@
 import { type SchemaLike } from '../../utils/schema-hash';
 import type { McpContext } from '../mcp.types';
 import { type Element } from '../../schemas/element.schemas';
+import { uniqueRows, writeElementRows, writeRows } from '@inkweld/project-library';
 import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
 import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
 import { YjsWorkerService, type YjsWorkerContext } from '../../services/yjs-worker.service';
@@ -89,7 +90,7 @@ export async function replaceAllElements(
     const { yjsService } = await import('../../services/yjs.service');
     const docId = `${username}:${slug}:elements/`;
     const sharedDoc = await yjsService.getDocument(docId);
-    const elementsArray = sharedDoc.doc.getArray('elements');
+    const elementsArray = sharedDoc.doc.getArray<Element>('elements');
 
     if (!options?.allowEmpty && elementsArray.length > 0 && elements.length === 0) {
       yjsRuntimeLog.error(
@@ -102,8 +103,7 @@ export async function replaceAllElements(
     }
 
     sharedDoc.doc.transact(() => {
-      elementsArray.delete(0, elementsArray.length);
-      elementsArray.insert(0, elements);
+      writeElementRows(elementsArray, elements);
     });
   }
 }
@@ -395,7 +395,7 @@ export async function getSchemas(
     array.forEach((value) => {
       if (isSchemaLike(value)) schemas.push(value);
     });
-    return schemas;
+    return uniqueRows(schemas);
   };
 
   if (isCloudflareWorkers(ctx)) {
@@ -472,13 +472,13 @@ export async function getRelationships(
         relationships.push(value as Relationship);
       }
     });
-    return relationships;
+    return uniqueRows(relationships);
   } else {
     // Bun: use LevelDB service
     const { yjsService } = await import('../../services/yjs.service');
     const sharedDoc = await yjsService.getDocument(docId);
     const relationshipsArray = sharedDoc.doc.getArray('relationships');
-    return relationshipsArray.toJSON() as Relationship[];
+    return uniqueRows(relationshipsArray.toJSON() as Relationship[]);
   }
 }
 
@@ -505,10 +505,9 @@ export async function replaceAllRelationships(
     // Bun: use LevelDB service
     const { yjsService } = await import('../../services/yjs.service');
     const sharedDoc = await yjsService.getDocument(docId);
-    const relationshipsArray = sharedDoc.doc.getArray('relationships');
+    const relationshipsArray = sharedDoc.doc.getArray<Relationship>('relationships');
     sharedDoc.doc.transact(() => {
-      relationshipsArray.delete(0, relationshipsArray.length);
-      relationshipsArray.insert(0, relationships);
+      writeRows(relationshipsArray, relationships);
     });
   }
 }

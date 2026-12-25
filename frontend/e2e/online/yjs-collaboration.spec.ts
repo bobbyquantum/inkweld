@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 
-import { expect, test } from './fixtures';
+import { expect, openProjectFromGrid, test } from './fixtures';
 
 async function createProject(page: Page, slug: string): Promise<string> {
   await page.goto('/create-project');
@@ -16,6 +16,50 @@ async function createProject(page: Page, slug: string): Promise<string> {
     throw new Error(`Unexpected project URL: ${page.url()}`);
   }
   return `/${pathParts[0]}/${pathParts[1]}`;
+}
+
+/**
+ * Holds back everything the page and the server send each other over the Yjs
+ * sockets, so edits in two browsers are made without either having seen the
+ * other's, as when they happen at the same moment.
+ */
+async function controlSync(page: Page) {
+  let held = false;
+  const waiting: Array<() => void> = [];
+  const pass = (send: () => void) => {
+    if (held) waiting.push(send);
+    else send();
+  };
+  await page.routeWebSocket(/\/api\/v1\/ws\/yjs/, ws => {
+    const server = ws.connectToServer();
+    ws.onMessage(message => pass(() => server.send(message)));
+    server.onMessage(message => pass(() => ws.send(message)));
+  });
+  return {
+    hold: () => {
+      held = true;
+    },
+    release: () => {
+      held = false;
+      waiting.splice(0).forEach(send => send());
+    },
+  };
+}
+
+async function createDocument(page: Page, name: string): Promise<void> {
+  await page.getByTestId('create-new-element').click();
+  await page.getByTestId('element-type-item').click();
+  await page.getByTestId('element-name-input').fill(name);
+  await page.getByTestId('create-element-button').click();
+  await expect(page.getByTestId(`element-${name}`)).toHaveCount(1);
+}
+
+/** The names in the project tree, top to bottom. */
+function treeNames(page: Page): Promise<Array<string | null>> {
+  return page
+    .getByTestId('project-tree')
+    .getByRole('treeitem')
+    .evaluateAll(rows => rows.map(row => row.getAttribute('aria-label')));
 }
 
 async function createCanvasAndOpen(
@@ -95,6 +139,59 @@ test.describe('Yjs Collaboration Regressions', () => {
         .toBe(2);
     } finally {
       await pageB.close();
+    }
+  });
+
+  test('merges simultaneous changes to the tree without duplicating it', async ({
+    authenticatedPage: pageA,
+    browser,
+  }) => {
+    const syncA = await controlSync(pageA);
+    const slug = `yjs-tree-${Date.now()}`;
+    await createProject(pageA, slug);
+    await createDocument(pageA, 'Shared');
+
+    // The same account in another browser, with storage of its own.
+    const context = await browser.newContext({
+      storageState: await pageA.context().storageState(),
+    });
+    try {
+      const pageB = await context.newPage();
+      const syncB = await controlSync(pageB);
+      // On a new device the button downloads the project first, then opens it.
+      await pageB.goto('/');
+      await openProjectFromGrid(pageB);
+      const begin = pageB.getByTestId('cover-open-begin');
+      await expect(begin).toHaveText('Begin');
+      await begin.click();
+      await expect(pageB.getByTestId('element-Shared')).toBeVisible();
+      const before = await treeNames(pageA);
+      await expect.poll(() => treeNames(pageB)).toEqual(before);
+
+      syncA.hold();
+      syncB.hold();
+      await createDocument(pageA, 'From A');
+      await createDocument(pageB, 'From B');
+      expect(await treeNames(pageA)).not.toContain('From B');
+      expect(await treeNames(pageB)).not.toContain('From A');
+      syncA.release();
+      syncB.release();
+
+      const expected = [...before, 'From A', 'From B'].sort();
+      for (const page of [pageA, pageB]) {
+        await expect
+          .poll(async () => (await treeNames(page)).sort())
+          .toEqual(expected);
+      }
+      expect(await treeNames(pageB)).toEqual(await treeNames(pageA));
+
+      // And from what was stored, not just what was on screen.
+      await pageB.reload();
+      await expect
+        .poll(async () => (await treeNames(pageB)).sort())
+        .toEqual(expected);
+    } finally {
+      await context.close();
     }
   });
 });

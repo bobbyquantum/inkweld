@@ -25,6 +25,12 @@ import {
   writeUpdate,
   Y_MESSAGE_PRESENCE,
 } from '@inkweld/presence';
+import {
+  readElementRows,
+  readRows,
+  writeElementRows,
+  writeRows,
+} from '@inkweld/project-library';
 import { parseCoverSource, serializeCoverSource } from '@models/cover-source';
 import {
   type ElementRelationship,
@@ -40,7 +46,11 @@ import {
   type TrashChange,
   type TrashEntry,
 } from '@models/trash';
-import { uniqueElementTags, uniqueTagDefinitions } from '@utils/unique-tags';
+import {
+  elementTagKey,
+  uniqueElementTags,
+  uniqueTagDefinitions,
+} from '@utils/unique-tags';
 import type * as decoding from 'lib0/decoding';
 import type * as encoding from 'lib0/encoding';
 import { nanoid } from 'nanoid';
@@ -568,8 +578,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const elementsArray = this.doc.getArray<Element>('elements');
 
     this.doc.transact(() => {
-      elementsArray.delete(0, elementsArray.length);
-      elementsArray.insert(0, elements);
+      writeElementRows(elementsArray, elements);
     });
 
     this.logger.debug(
@@ -611,8 +620,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const plansArray = this.doc.getArray<PublishPlan>('publishPlans');
 
     this.doc.transact(() => {
-      plansArray.delete(0, plansArray.length);
-      plansArray.insert(0, plans);
+      writeRows(plansArray, plans);
     });
 
     this.logger.debug(
@@ -655,8 +663,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       this.doc.getArray<ElementRelationship>('relationships');
 
     this.doc.transact(() => {
-      relationshipsArray.delete(0, relationshipsArray.length);
-      relationshipsArray.insert(0, relationships);
+      writeRows(relationshipsArray, relationships);
     });
 
     this.logger.debug(
@@ -700,8 +707,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     );
 
     this.doc.transact(() => {
-      typesArray.delete(0, typesArray.length);
-      typesArray.insert(0, types);
+      writeRows(typesArray, types);
     });
 
     this.logger.debug(
@@ -737,8 +743,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const schemasArray = this.doc.getArray<ElementTypeSchema>('schemas');
 
     this.doc.transact(() => {
-      schemasArray.delete(0, schemasArray.length);
-      schemasArray.insert(0, schemas);
+      writeRows(schemasArray, schemas);
     });
 
     this.logger.debug(
@@ -777,8 +782,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const timeSystemsArray = this.doc.getArray<TimeSystem>('timeSystems');
 
     this.doc.transact(() => {
-      timeSystemsArray.delete(0, timeSystemsArray.length);
-      timeSystemsArray.insert(0, systems);
+      writeRows(timeSystemsArray, systems);
     });
 
     this.logger.debug(
@@ -817,8 +821,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const generatorsArray = this.doc.getArray<Generator>('generators');
 
     this.doc.transact(() => {
-      generatorsArray.delete(0, generatorsArray.length);
-      generatorsArray.insert(0, generators);
+      writeRows(generatorsArray, generators);
     });
 
     this.logger.debug(
@@ -854,8 +857,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const tagsArray = this.doc.getArray<ElementTag>('elementTags');
 
     this.doc.transact(() => {
-      tagsArray.delete(0, tagsArray.length);
-      tagsArray.insert(0, tags);
+      writeRows(tagsArray, tags, elementTagKey);
     });
 
     this.logger.debug(
@@ -894,8 +896,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const tagsArray = this.doc.getArray<TagDefinition>('customTags');
 
     this.doc.transact(() => {
-      tagsArray.delete(0, tagsArray.length);
-      tagsArray.insert(0, tags);
+      writeRows(tagsArray, tags);
     });
 
     this.logger.debug(
@@ -931,8 +932,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const mediaTagsArray = this.doc.getArray<MediaTag>('mediaTags');
 
     this.doc.transact(() => {
-      mediaTagsArray.delete(0, mediaTagsArray.length);
-      mediaTagsArray.insert(0, tags);
+      writeRows(mediaTagsArray, tags);
     });
 
     this.logger.debug(
@@ -975,8 +975,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       this.doc.getArray<MediaProjectTag>('mediaProjectTags');
 
     this.doc.transact(() => {
-      mediaProjectTagsArray.delete(0, mediaProjectTagsArray.length);
-      mediaProjectTagsArray.insert(0, tags);
+      writeRows(mediaProjectTagsArray, tags);
     });
 
     this.logger.debug(
@@ -1014,8 +1013,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const trash = this.doc.getMap<TrashEntry>(TRASH_MAP_KEY);
     this.doc.transact(() => {
       if (change.elements) {
-        elementsArray.delete(0, elementsArray.length);
-        elementsArray.insert(0, change.elements);
+        writeElementRows(elementsArray, change.elements);
       }
       for (const id of change.remove ?? []) trash.delete(id);
       for (const entry of change.put ?? []) trash.set(entry.id, entry);
@@ -1863,7 +1861,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       if (transaction.changed.has(trashMap as unknown as ChangedYType)) {
         this.trashSubject.next(readTrashEntries(trashMap.values()));
       }
-      const elements = elementsArray.toArray();
+      const elements = readElementRows(elementsArray);
       this.logger.debug('YjsSync', `Elements changed: ${elements.length}`);
       this.elementsSubject.next(elements);
     });
@@ -1871,7 +1869,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     // Publish plans observer
     const plansArray = this.doc.getArray<PublishPlan>('publishPlans');
     plansArray.observe(() => {
-      const plans = plansArray.toArray();
+      const plans = readRows(plansArray);
       this.logger.debug('YjsSync', `Publish plans changed: ${plans.length}`);
       this.publishPlansSubject.next(plans);
     });
@@ -1880,7 +1878,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const relationshipsArray =
       this.doc.getArray<ElementRelationship>('relationships');
     relationshipsArray.observe(() => {
-      const relationships = relationshipsArray.toArray();
+      const relationships = readRows(relationshipsArray);
       this.logger.debug(
         'YjsSync',
         `Relationships changed: ${relationships.length}`
@@ -1893,7 +1891,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       'customRelationshipTypes'
     );
     typesArray.observe(() => {
-      const types = typesArray.toArray();
+      const types = readRows(typesArray);
       this.logger.debug(
         'YjsSync',
         `Custom relationship types changed: ${types.length}`
@@ -1904,7 +1902,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     // Schemas observer
     const schemasArray = this.doc.getArray<ElementTypeSchema>('schemas');
     schemasArray.observe(() => {
-      const schemas = schemasArray.toArray();
+      const schemas = readRows(schemasArray);
       this.logger.debug('YjsSync', `Schemas changed: ${schemas.length}`);
       this.schemasSubject.next(schemas);
     });
@@ -1912,7 +1910,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     // Time systems observer
     const timeSystemsArray = this.doc.getArray<TimeSystem>('timeSystems');
     timeSystemsArray.observe(() => {
-      const systems = timeSystemsArray.toArray();
+      const systems = readRows(timeSystemsArray);
       this.logger.debug('YjsSync', `Time systems changed: ${systems.length}`);
       this.timeSystemsSubject.next(systems);
     });
@@ -1920,7 +1918,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     // Generators observer
     const generatorsArray = this.doc.getArray<Generator>('generators');
     generatorsArray.observe(() => {
-      const generators = generatorsArray.toArray();
+      const generators = readRows(generatorsArray);
       this.logger.debug('YjsSync', `Generators changed: ${generators.length}`);
       this.generatorsSubject.next(generators);
     });
@@ -1929,7 +1927,9 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     // device or an MCP agent must show up without a reconnect.
     const elementTagsArray = this.doc.getArray<ElementTag>('elementTags');
     elementTagsArray.observe(() => {
-      const elementTags = uniqueElementTags(elementTagsArray.toArray());
+      const elementTags = uniqueElementTags(
+        readRows(elementTagsArray, elementTagKey)
+      );
       this.logger.debug(
         'YjsSync',
         `Element tags changed: ${elementTags.length}`
@@ -1939,7 +1939,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
     const customTagsArray = this.doc.getArray<TagDefinition>('customTags');
     customTagsArray.observe(() => {
-      const customTags = uniqueTagDefinitions(customTagsArray.toArray());
+      const customTags = uniqueTagDefinitions(readRows(customTagsArray));
       this.logger.debug('YjsSync', `Custom tags changed: ${customTags.length}`);
       this.customTagsSubject.next(customTags);
     });
@@ -1947,7 +1947,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     // Media tags observer
     const mediaTagsArray = this.doc.getArray<MediaTag>('mediaTags');
     mediaTagsArray.observe(() => {
-      const mediaTags = mediaTagsArray.toArray();
+      const mediaTags = readRows(mediaTagsArray);
       this.logger.debug('YjsSync', `Media tags changed: ${mediaTags.length}`);
       this.mediaTagsSubject.next(mediaTags);
     });
@@ -1956,7 +1956,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const mediaProjectTagsArray =
       this.doc.getArray<MediaProjectTag>('mediaProjectTags');
     mediaProjectTagsArray.observe(() => {
-      const mediaProjectTags = mediaProjectTagsArray.toArray();
+      const mediaProjectTags = readRows(mediaProjectTagsArray);
       this.logger.debug(
         'YjsSync',
         `Media project tags changed: ${mediaProjectTags.length}`
@@ -2063,14 +2063,14 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
     // Load elements
     const elementsArray = this.doc.getArray<Element>('elements');
-    const elements = elementsArray.toArray();
+    const elements = readElementRows(elementsArray);
 
     this.logger.debug('YjsSync', `Loaded ${elements.length} elements from Yjs`);
     this.elementsSubject.next(elements);
 
     // Load publish plans
     const plansArray = this.doc.getArray<PublishPlan>('publishPlans');
-    const plans = plansArray.toArray();
+    const plans = readRows(plansArray);
     this.logger.debug(
       'YjsSync',
       `Loaded ${plans.length} publish plans from Yjs`
@@ -2080,7 +2080,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     // Load relationships
     const relationshipsArray =
       this.doc.getArray<ElementRelationship>('relationships');
-    const relationships = relationshipsArray.toArray();
+    const relationships = readRows(relationshipsArray);
     this.logger.debug(
       'YjsSync',
       `Loaded ${relationships.length} relationships from Yjs`
@@ -2091,7 +2091,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     const typesArray = this.doc.getArray<RelationshipTypeDefinition>(
       'customRelationshipTypes'
     );
-    const types = typesArray.toArray();
+    const types = readRows(typesArray);
 
     this.logger.debug(
       'YjsSync',
@@ -2101,13 +2101,13 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
     // Load schemas
     const schemasArray = this.doc.getArray<ElementTypeSchema>('schemas');
-    const schemas = schemasArray.toArray();
+    const schemas = readRows(schemasArray);
     this.logger.debug('YjsSync', `Loaded ${schemas.length} schemas from Yjs`);
     this.schemasSubject.next(schemas);
 
     // Load time systems
     const timeSystemsArray = this.doc.getArray<TimeSystem>('timeSystems');
-    const timeSystems = timeSystemsArray.toArray();
+    const timeSystems = readRows(timeSystemsArray);
     this.logger.debug(
       'YjsSync',
       `Loaded ${timeSystems.length} time systems from Yjs`
@@ -2116,7 +2116,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
     // Load generators
     const generatorsArray = this.doc.getArray<Generator>('generators');
-    const generators = generatorsArray.toArray();
+    const generators = readRows(generatorsArray);
     this.logger.debug(
       'YjsSync',
       `Loaded ${generators.length} generators from Yjs`
@@ -2125,7 +2125,9 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
     // Load element tags
     const elementTagsArray = this.doc.getArray<ElementTag>('elementTags');
-    const elementTags = uniqueElementTags(elementTagsArray.toArray());
+    const elementTags = uniqueElementTags(
+      readRows(elementTagsArray, elementTagKey)
+    );
     this.logger.debug(
       'YjsSync',
       `Loaded ${elementTags.length} element tags from Yjs`
@@ -2134,7 +2136,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
     // Load custom tag definitions
     const customTagsArray = this.doc.getArray<TagDefinition>('customTags');
-    const customTags = uniqueTagDefinitions(customTagsArray.toArray());
+    const customTags = uniqueTagDefinitions(readRows(customTagsArray));
 
     this.logger.debug(
       'YjsSync',
@@ -2144,7 +2146,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
     // Load media tags
     const mediaTagsArray = this.doc.getArray<MediaTag>('mediaTags');
-    const mediaTags = mediaTagsArray.toArray();
+    const mediaTags = readRows(mediaTagsArray);
     this.logger.debug(
       'YjsSync',
       `Loaded ${mediaTags.length} media tags from Yjs`
@@ -2154,7 +2156,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     // Load media project tags
     const mediaProjectTagsArray =
       this.doc.getArray<MediaProjectTag>('mediaProjectTags');
-    const mediaProjectTags = mediaProjectTagsArray.toArray();
+    const mediaProjectTags = readRows(mediaProjectTagsArray);
     this.logger.debug(
       'YjsSync',
       `Loaded ${mediaProjectTags.length} media project tags from Yjs`

@@ -24,6 +24,11 @@ the project elements Yjs document, next to schemas and tags.
   of the elements document holding deleted subtrees until they are restored
   or deleted for good (`TrashEntryRecord`, `isTrashEntryRecord`,
   `trashedElementIds`).
+- **Rows** (`rows.ts`): how every list in the elements document (`elements`,
+  `relationships`, `schemas`, `publishPlans`, tags, ...) is read and written.
+  `writeRows` / `writeElementRows` write only the rows that changed, so
+  simultaneous edits merge instead of duplicating the list, and `readRows` /
+  `readElementRows` keep one row per id.
 
 The app's Settings → Time Systems and Settings → Generators pages and the MCP
 time system and generator tools (`backend/src/mcp/tools/`) both use these, so
@@ -32,7 +37,8 @@ app would. Likewise the app's relationship field, the WebMCP and the server
 MCP `update_worldbuilding` tools link elements through the same relationship
 field helpers.
 
-No dependencies; nothing here touches Yjs, Angular or the DOM.
+No runtime dependencies; nothing here imports Yjs, Angular or the DOM (`yjs` is
+a dev dependency, for the tests that merge documents).
 
 ```bash
 bun run test           # vitest
