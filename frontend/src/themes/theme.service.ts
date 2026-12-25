@@ -80,6 +80,8 @@ export class ThemeService implements OnDestroy {
   private readonly systemThemeChanged = () => {
     if (this.colorTheme.value === 'system') {
       this.updateBodyClass();
+      // Still 'system', but what it stands for has changed
+      this.colorTheme.next('system');
     }
   };
 

@@ -144,15 +144,39 @@ export class RelationshipFieldService {
     return removed;
   }
 
+  /** How many links in the project a field holds; 0 for any other field. */
+  countLinks(field: FieldSchema): number {
+    if (!this.isRelationshipField(field) || !field.relationshipTypeId) return 0;
+    return this.relationshipService
+      .getAllRelationships()
+      .filter(r => r.relationshipTypeId === field.relationshipTypeId).length;
+  }
+
+  /** The auto-managed relationship types a schema owns. */
+  private typesForSchema(schemaId: string): RelationshipTypeDefinition[] {
+    return this.relationshipService
+      .getAllTypes()
+      .filter(t => t.fieldSource?.schemaId === schemaId);
+  }
+
+  /**
+   * How many links {@link removeTypesForSchema} would delete. That includes
+   * links of fields that exist only in an element's own copy of the schema.
+   */
+  countLinksForSchema(schemaId: string): number {
+    const typeIds = new Set(this.typesForSchema(schemaId).map(t => t.id));
+    return this.relationshipService
+      .getAllRelationships()
+      .filter(r => typeIds.has(r.relationshipTypeId)).length;
+  }
+
   /**
    * Removes every auto-managed relationship type owned by a schema, along
    * with all of their relationship instances. Used when a template is
    * deleted. Returns the number of types removed.
    */
   removeTypesForSchema(schemaId: string): number {
-    const managedTypes = this.relationshipService
-      .getAllTypes()
-      .filter(t => t.fieldSource?.schemaId === schemaId);
+    const managedTypes = this.typesForSchema(schemaId);
 
     for (const type of managedTypes) {
       this.removeRelationshipsOfType(type.id);

@@ -10,6 +10,14 @@
     display: block;
     width: 100%;
   }
+
+  // The picker only knows a `.dark` class; give it the app's own theme. The
+  // inner panels set these again, so they need reaching too.
+  ngx-input-gradient,
+  ngx-input-gradient ::ng-deep * {
+    --ngx-color-bg: var(--sys-surface-container-low);
+    --ngx-color-text: var(--sys-on-surface);
+  }
 }
 
 :host.disabled {

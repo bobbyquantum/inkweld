@@ -1,5 +1,15 @@
+// Only the list scrolls: the search field and the count stay in view.
+mat-dialog-content {
+  display: flex;
+  flex-direction: column;
+
+  > * {
+    flex-shrink: 0;
+  }
+}
+
 .dialog-subtitle {
-  color: var(--text-secondary);
+  color: var(--sys-on-surface-variant);
   margin: 0 0 16px 0;
 }
 
@@ -10,12 +20,14 @@
 }
 
 .item-list {
+  flex: 0 1 auto;
+  min-height: 160px;
   max-height: 350px;
   overflow-y: auto;
   list-style: none;
   padding: 0;
   margin: 0;
-  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+  border: 1px solid var(--sys-outline-variant);
   border-radius: 8px;
   margin-bottom: 12px;
 }
@@ -27,31 +39,28 @@
   padding: 12px 16px;
   cursor: pointer;
   transition: background-color 0.15s ease;
-  border-bottom: 1px solid var(--border-color, rgba(0, 0, 0, 0.06));
+  border-bottom: 1px solid var(--sys-outline-variant);
 
   &:last-child {
     border-bottom: none;
   }
 
   &:hover {
-    background-color: var(--hover-bg, rgba(0, 0, 0, 0.04));
+    background-color: var(--sys-surface-container-high);
   }
 
   &:focus-visible {
-    outline: 2px solid var(--primary-color, #673ab7);
+    outline: 2px solid var(--sys-primary);
     outline-offset: -2px;
   }
 
   &.selected {
-    background-color: var(
-      --selected-bg,
-      rgba(var(--primary-rgb, 103, 58, 183), 0.08)
-    );
+    background-color: color-mix(in srgb, var(--sys-primary) 12%, transparent);
   }
 
   .item-icon {
     font-size: 20px;
-    color: var(--text-secondary);
+    color: var(--sys-on-surface-variant);
     flex-shrink: 0;
   }
 
@@ -74,7 +83,7 @@
 
     .item-type {
       font-size: 0.75rem;
-      color: var(--text-secondary);
+      color: var(--sys-on-surface-variant);
       text-transform: capitalize;
     }
   }
@@ -86,7 +95,7 @@
   align-items: center;
   justify-content: center;
   padding: 48px 24px;
-  color: var(--text-secondary);
+  color: var(--sys-on-surface-variant);
 
   mat-icon {
     font-size: 48px;
@@ -107,5 +116,5 @@
   align-items: center;
   gap: 8px;
   font-size: 0.875rem;
-  color: var(--text-secondary);
+  color: var(--sys-on-surface-variant);
 }

@@ -117,6 +117,30 @@
   }
 }
 
+// Phones: tighter cells, so the Data and remove columns stay on screen
+@media (max-width: 599px) {
+  .element-grid {
+    thead th,
+    tbody td {
+      padding: 8px 4px;
+      overflow-wrap: anywhere;
+
+      &.col-toggle {
+        width: 64px;
+        font-size: 0.75rem;
+      }
+
+      &.col-actions {
+        width: 36px;
+      }
+    }
+
+    .toggle-cell {
+      flex-direction: column;
+    }
+  }
+}
+
 // Header with checkbox
 .header-with-checkbox {
   display: flex;

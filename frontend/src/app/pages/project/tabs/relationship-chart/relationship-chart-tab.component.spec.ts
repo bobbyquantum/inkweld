@@ -1,7 +1,10 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
-import { of } from 'rxjs';
+import { ThemeService } from '@themes/theme.service';
+import cytoscape from 'cytoscape';
+import { BehaviorSubject, of } from 'rxjs';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Element, ElementType } from '../../../../../api-client';
@@ -35,6 +38,8 @@ vi.mock('cytoscape', () => {
     on: vi.fn(),
     one: vi.fn(),
     fit: vi.fn(),
+    maxZoom: vi.fn(),
+    style: vi.fn(),
     layout: vi.fn(() => ({ run: vi.fn(), on: vi.fn() })),
     destroy: vi.fn(),
     add: vi.fn(),
@@ -67,6 +72,7 @@ describe('RelationshipChartTabComponent', () => {
     }
   });
 
+  const theme$ = new BehaviorSubject('light-theme');
   const graphDataSignal = signal<ChartGraphData | null>(null);
 
   const mockChartService = {
@@ -176,6 +182,10 @@ describe('RelationshipChartTabComponent', () => {
         { provide: SetupService, useValue: mockSetupService },
         { provide: RelationshipService, useValue: mockRelationshipService },
         { provide: WorldbuildingService, useValue: mockWorldbuildingService },
+        {
+          provide: ThemeService,
+          useValue: { getCurrentTheme: () => theme$ },
+        },
       ],
     })
       // RelationshipChartService is now a component-level provider; override it
@@ -279,6 +289,14 @@ describe('RelationshipChartTabComponent', () => {
   // Sidebar & Element Management
   // ─────────────────────────────────────────────────────────────────────────
 
+  it('starts with the sidebar tucked away on a phone', () => {
+    vi.spyOn(TestBed.inject(BreakpointObserver), 'isMatched').mockReturnValue(
+      true
+    );
+    const phone = TestBed.createComponent(RelationshipChartTabComponent);
+    expect(phone.componentInstance['sidebarOpen']()).toBe(false);
+  });
+
   it('should toggle sidebar visibility', () => {
     fixture.detectChanges();
     expect(component['sidebarOpen']()).toBe(true);
@@ -348,6 +366,9 @@ describe('RelationshipChartTabComponent', () => {
   });
 
   it('should return empty types when curated mode has no elements', () => {
+    const config = createDefaultChartConfig('test-chart');
+    config.filters.mode = 'curated';
+    mockChartService.activeConfig.set(config);
     fixture.detectChanges();
     const types = component['allRelationshipTypes']();
     expect(types).toHaveLength(0);
@@ -409,6 +430,7 @@ describe('RelationshipChartTabComponent', () => {
     const mockPng = vi.fn(() => 'data:image/png;base64,abc');
     component['cy'] = {
       png: mockPng,
+      style: vi.fn(),
       destroy: vi.fn(),
       nodes: vi.fn(() => ({ forEach: vi.fn() })),
     } as any;
@@ -418,11 +440,32 @@ describe('RelationshipChartTabComponent', () => {
     );
   });
 
+  it('recolours the labels when the theme changes', () => {
+    vi.useFakeTimers();
+    fixture.detectChanges();
+    const style = vi.fn();
+    component['cy'] = {
+      style,
+      destroy: vi.fn(),
+      nodes: vi.fn(() => ({ forEach: vi.fn() })),
+    } as any;
+    vi.spyOn(component as any, 'chartContainer').mockReturnValue({
+      nativeElement: document.createElement('div'),
+    });
+
+    theme$.next('dark-theme');
+    vi.runAllTimers();
+    vi.useRealTimers();
+
+    expect(style).toHaveBeenCalledTimes(1);
+  });
+
   it('should export high-res PNG when cytoscape instance is available', () => {
     fixture.detectChanges();
     const mockPng = vi.fn(() => 'data:image/png;base64,abc');
     component['cy'] = {
       png: mockPng,
+      style: vi.fn(),
       destroy: vi.fn(),
       nodes: vi.fn(() => ({ forEach: vi.fn() })),
     } as any;
@@ -491,6 +534,11 @@ describe('RelationshipChartTabComponent', () => {
     const registered = cy.on.mock.calls.map((call: unknown[]) => call[0]);
     expect(registered).toContain('layoutstart');
     expect(registered).toContain('layoutstop');
+
+    // Fitting stops at a readable size, and the user can zoom on from there.
+    expect(vi.mocked(cytoscape)).toHaveBeenLastCalledWith(
+      expect.objectContaining({ maxZoom: 1.5 })
+    );
   });
 
   it('should track layout activity in the layoutRunning signal', () => {
@@ -524,12 +572,12 @@ describe('RelationshipChartTabComponent', () => {
 
   it('should compute mode from active config', () => {
     fixture.detectChanges();
-    expect(component['mode']()).toBe('curated');
+    expect(component['mode']()).toBe('all');
 
     const config = createDefaultChartConfig('test-chart');
-    config.filters.mode = 'all';
+    config.filters.mode = 'curated';
     mockChartService.activeConfig.set(config);
-    expect(component['mode']()).toBe('all');
+    expect(component['mode']()).toBe('curated');
   });
 
   // ─────────────────────────────────────────────────────────────────────────

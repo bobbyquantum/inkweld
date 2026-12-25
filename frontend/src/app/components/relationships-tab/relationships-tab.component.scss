@@ -67,6 +67,7 @@
 
 .type-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   color: var(--sys-on-surface-variant);

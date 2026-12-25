@@ -38,6 +38,7 @@ describe('FieldConfigDialogComponent', () => {
       layout: { span: 6 },
     },
     fieldTypes,
+    otherFieldKeys: ['name', 'looks.height'],
   };
 
   /** Set a DOM input's value and fire an input event (like user typing). */
@@ -282,6 +283,42 @@ describe('FieldConfigDialogComponent', () => {
       );
       expect(component['schemaOptions']()).toHaveLength(2);
       expect(options).toBeDefined();
+    });
+  });
+
+  describe('keys and cleared values', () => {
+    const saveButton = () =>
+      fixture.nativeElement.querySelector(
+        '[data-testid="fc-save"]'
+      ) as HTMLButtonElement;
+
+    it.each(['name', ' name ', 'looks', 'name.first'])(
+      'refuses the key "%s" while another field is in the way',
+      async key => {
+        setInput('fc-key', key);
+        await fixture.whenStable();
+
+        expect(
+          fixture.nativeElement.querySelector('[data-testid="fc-key-taken"]')
+        ).toBeTruthy();
+        expect(saveButton().disabled).toBe(true);
+        component.onSave();
+        expect(dialogRefMock.close).not.toHaveBeenCalled();
+      }
+    );
+
+    it('needs a label', async () => {
+      setInput('fc-label', '  ');
+      await fixture.whenStable();
+      expect(saveButton().disabled).toBe(true);
+    });
+
+    it('states cleared values, so they replace the old ones', () => {
+      component.onSave();
+      const [result] = dialogRefMock.close.mock.lastCall as [object];
+      expect(Object.keys(result)).toEqual(
+        expect.arrayContaining(['placeholder', 'description', 'validation'])
+      );
     });
   });
 });

@@ -44,13 +44,20 @@
       step="1"
       [value]="wordTarget()"
       (input)="wordTarget.set($any($event.target).value)"
+      [attr.aria-invalid]="!wordTargetValid()"
       data-testid="scene-details-word-target" />
-    @if (!wordTargetValid()) {
-      <mat-error>{{
-        'dialogs.sceneDetails.wordTargetInvalid' | transloco
-      }}</mat-error>
+    @if (wordTargetValid()) {
+      <mat-hint>{{
+        'dialogs.sceneDetails.wordTargetHint' | transloco
+      }}</mat-hint>
+    } @else {
+      <mat-hint
+        class="error-hint"
+        role="alert"
+        data-testid="scene-details-word-target-invalid"
+        >{{ 'dialogs.sceneDetails.wordTargetInvalid' | transloco }}</mat-hint
+      >
     }
-    <mat-hint>{{ 'dialogs.sceneDetails.wordTargetHint' | transloco }}</mat-hint>
   </mat-form-field>
 
   <div class="section-label">

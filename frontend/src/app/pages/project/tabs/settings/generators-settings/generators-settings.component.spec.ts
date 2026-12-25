@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { type Generator } from '@models/generator';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { GeneratorLibraryService } from '@services/generator/generator-library.service';
+import { ProjectStateService } from '@services/project/project-state.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../../../testing/transloco-test-provider';
@@ -23,7 +24,8 @@ function makeGenerator(overrides: Partial<Generator> = {}): Generator {
 
 async function createComponent(
   generators: Generator[] = [],
-  dialogResult = true
+  dialogResult = true,
+  canWrite = true
 ) {
   const generatorsSignal = signal<Generator[]>(generators);
   const libraryMock = {
@@ -45,6 +47,10 @@ async function createComponent(
     providers: [
       { provide: GeneratorLibraryService, useValue: libraryMock },
       { provide: DialogGatewayService, useValue: dialogsMock },
+      {
+        provide: ProjectStateService,
+        useValue: { canWrite: signal(canWrite) },
+      },
     ],
   }).compileComponents();
   const fixture = TestBed.createComponent(GeneratorsSettingsComponent);
@@ -67,6 +73,13 @@ describe('GeneratorsSettingsComponent', () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
     vi.clearAllMocks();
+  });
+
+  it('shows read-only members the list without any actions', async () => {
+    const { fixture } = await createComponent([makeGenerator()], true, false);
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.textContent).toContain('Character names');
+    expect(host.querySelector('button')).toBeNull();
   });
 
   it('shows the empty state when the project has no generators', async () => {

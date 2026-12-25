@@ -343,6 +343,9 @@ describe('RelationshipFieldService', () => {
         },
       ]);
 
+      expect(service.countLinksForSchema(schemaId)).toBe(1);
+      expect(service.countLinksForSchema('other-schema')).toBe(0);
+
       service.removeTypesForSchema(schemaId);
 
       expect(relationshipService.removeRelationship).toHaveBeenCalledWith('r1');
@@ -390,6 +393,18 @@ describe('RelationshipFieldService', () => {
         makeField({ relationshipTypeId: undefined })
       );
       expect(result).toEqual([]);
+    });
+  });
+
+  describe('countLinks', () => {
+    it("counts only the links of the field's own type", () => {
+      relationshipService.getAllRelationships.mockReturnValue([
+        { relationshipTypeId: 'fieldrel-abc123' },
+        { relationshipTypeId: 'fieldrel-abc123' },
+        { relationshipTypeId: 'friend' },
+      ]);
+      expect(service.countLinks(makeField())).toBe(2);
+      expect(service.countLinks(makeField({ type: FieldType.TEXT }))).toBe(0);
     });
   });
 });

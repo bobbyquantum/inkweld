@@ -11,6 +11,12 @@ import {
   type EditRelationshipTypeDialogData,
 } from './edit-relationship-type-dialog.component';
 
+function inputWith(value: string): HTMLInputElement {
+  const input = document.createElement('input');
+  input.value = value;
+  return input;
+}
+
 const MOCK_SCHEMAS: ElementTypeSchema[] = [
   {
     id: 'character-v1',
@@ -281,6 +287,8 @@ describe('EditRelationshipTypeDialogComponent', () => {
       { input: '0', expected: null },
       { input: '3', expected: 3 },
       { input: 'abc', expected: null },
+      { input: '-5', expected: null },
+      { input: '2.7', expected: 2 },
     ])('should parse "$input" as $expected', ({ input, expected }) => {
       const { component } = createComponent({
         isNew: true,
@@ -294,16 +302,46 @@ describe('EditRelationshipTypeDialogComponent', () => {
         isNew: true,
         availableSchemas: [],
       });
-      component.onSourceMaxCountChange('5');
+      component.onSourceMaxCountChange(inputWith('5'));
       expect(component.sourceMaxCount()).toBe(5);
     });
+
+    it('empties the box for a count that is not one', () => {
+      const { component } = createComponent({
+        isNew: true,
+        availableSchemas: [],
+      });
+      const input = inputWith('-5');
+      component.onSourceMaxCountChange(input);
+      expect(component.sourceMaxCount()).toBeNull();
+      expect(input.value).toBe('');
+    });
+
+    it.each(['source', 'target'] as const)(
+      'needs a %s type once "any type" is off',
+      side => {
+        const { component } = createComponent({
+          isNew: true,
+          availableSchemas: MOCK_SCHEMAS,
+        });
+        component.name.set('Owns');
+        component.inverseLabel.set('Owned by');
+        expect(component.isFormValid()).toBe(true);
+
+        component[`${side}AnyType`].set(false);
+        expect(component.isFormValid()).toBe(false);
+
+        component[`${side}Schemas`].set(['character-v1']);
+        expect(component.isFormValid()).toBe(true);
+      }
+    );
 
     it('onTargetMaxCountChange should update targetMaxCount signal', () => {
       const { component } = createComponent({
         isNew: true,
         availableSchemas: [],
       });
-      component.onTargetMaxCountChange('2');
+      component.onTargetMaxCountChange(inputWith('2'));
       expect(component.targetMaxCount()).toBe(2);
     });
 

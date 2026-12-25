@@ -22,6 +22,7 @@
     "updateFailed": "Failed to update relationship type",
     "deleteTitle": "Delete Relationship Type",
     "deleteMessage": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
+    "deleteInUse": "Links of this type that will no longer be shown: {{count}}",
     "deleted": "✓ Deleted relationship type: {{name}}",
     "deleteFailed": "Failed to delete relationship type",
     "duplicateFailed": "Failed to duplicate relationship type",
@@ -48,6 +49,7 @@
     "addRelationship": "Add Relationship"
   },
   "editDialog": {
+    "pickType": "Pick at least one type, or allow any element type.",
     "newTitle": "New Relationship Type",
     "editTitle": "Edit Relationship Type",
     "nameFallback": "Relationship Name",
@@ -68,7 +70,8 @@
     "iconPrefix": "Icon {{icon}}",
     "sourceTypes": "Source — allowed element types",
     "anyElementType": "Any element type",
-    "maxRelationships": "Max relationships (blank = unlimited)",
+    "maxRelationships": "Max relationships",
+    "maxRelationshipsHint": "Leave blank for no limit",
     "maxRelationshipsAria": "Max relationships (blank = unlimited)",
     "unlimited": "Unlimited",
     "targetTypes": "Target — allowed element types",
@@ -111,6 +114,7 @@
     "addRelationshipButton": "Add Relationship",
     "goToElement": "Go to element",
     "removeRelationship": "Remove relationship",
+    "alreadyLinked": "These elements already have that relationship.",
     "unknownElement": "Unknown",
     "backlink": "(backlink)",
     "andMore": "...and {{count}} more",

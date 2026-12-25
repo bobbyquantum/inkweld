@@ -1,5 +1,6 @@
 {
   "editor": {
+    "renameElement": "Rename Element",
     "viewFullSize": "View full size identity image",
     "viewFullSizeTooltip": "View full size",
     "setIdentityImage": "Set identity image",
@@ -21,7 +22,8 @@
     "syncUnavailable": "Unable to connect to server",
     "addItem": "Add item",
     "removeItem": "Remove {{label}} item {{index}}",
-    "addLabel": "Add {{label}}"
+    "addLabel": "Add {{label}}",
+    "selectNone": "None"
   },
   "identityPanel": {
     "collapse": "Collapse",
@@ -42,6 +44,7 @@
     "clearImage": "Clear image"
   },
   "mediaPanel": {
+    "selectTitle": "Select media to tag",
     "empty": "No media tagged with this element yet.",
     "tagMedia": "Tag Media",
     "taggedCount": "{{count}} tagged media",
@@ -52,6 +55,7 @@
   },
   "elementSelector": {
     "addElement": "Add Element",
+    "pickerTitle": "Add Worldbuilding Elements",
     "elements": "elements",
     "elementHeader": "Element",
     "referenceHeader": "Reference",
@@ -143,7 +147,13 @@
     "snapshots": "Template snapshots",
     "editingHint": "Editing schema — changes save automatically.",
     "tabLabel": "Tab label",
-    "tabIcon": "Tab icon"
+    "tabIcon": "Tab icon",
+    "relationshipsInPreview": "Relationships are added on each element, not on the template.",
+    "mediaInPreview": "Media is tagged on each element, not on the template.",
+    "removeLinksTitle": "Delete the field's links?",
+    "removeLinksConfirm": "\"{{field}}\" links elements to each other, and those links are deleted with it.",
+    "linksLostOne": "{{count}} link will be deleted. This can't be undone.",
+    "linksLost": "{{count}} links will be deleted. This can't be undone."
   },
   "schemaSource": {
     "shared": "Shared schema",
@@ -170,6 +180,8 @@
     "title": "Generators",
     "hint": "Random generators for names, places and prompts. Bind one to an element template to roll names as you create.",
     "create": "Create generator",
+    "removeTitle": "Remove generator",
+    "removeMessage": "Remove generator \"{{name}}\"?",
     "none": "No generators yet.",
     "noneHint": "Create one to roll character names, place names or writing prompts.",
     "edit": "Edit",
@@ -185,6 +197,9 @@
     "noGenerator": "None"
   },
   "generatorEdit": {
+    "discardTitle": "Discard changes?",
+    "discardMessage": "This generator has changes that aren't saved.",
+    "discard": "Discard",
     "back": "Back to generators",
     "createTitle": "Create generator",
     "editTitle": "Edit generator",

@@ -3,6 +3,7 @@ import { type ElementTypeSchema, FieldType } from '@models/schema-types';
 import { RelationshipFieldService } from '@services/relationship/relationship-field.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { SchemaEditService } from './schema-edit.service';
 
 function makeSchema(): ElementTypeSchema {
@@ -54,6 +55,7 @@ describe('SchemaEditService', () => {
       removeTypeForField: vi.fn(),
     };
     TestBed.configureTestingModule({
+      imports: [translocoTestProvider()],
       providers: [
         SchemaEditService,
         {

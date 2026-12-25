@@ -12,6 +12,7 @@
           [removable]="!readonly()"
           (removed)="removeTag(tag)"
           [style.--chip-color]="tag.definition.color"
+          [style.--chip-text-color]="contrastText(tag.definition.color)"
           class="tag-chip"
           [matTooltip]="tag.definition.description || ''">
           <mat-icon matChipAvatar>{{ tag.definition.icon }}</mat-icon>
@@ -33,10 +34,11 @@
           [matAutocomplete]="auto"
           [matChipInputFor]="chipGrid"
           [matChipInputSeparatorKeyCodes]="separatorKeyCodes"
+          (keydown)="onKeydown($event)"
           (matChipInputTokenEnd)="addTagFromInput($event)"
           [value]="tagInputValue()"
           (input)="tagInputValue.set($any($event.target).value)"
-          id="tag-chip-input" />
+          data-testid="tag-chip-input" />
       }
     </mat-chip-grid>
     <mat-autocomplete
@@ -51,12 +53,10 @@
           }
         </mat-option>
       }
-      @if (
-        tagInputValue() && filteredTags().length === 0 && allowCustomTags()
-      ) {
-        <mat-option [value]="{ name: tagInputValue(), isNew: true }">
+      @if (newTagName(); as name) {
+        <mat-option [value]="{ name, isNew: true }">
           <mat-icon>add</mat-icon>
-          Create "{{ tagInputValue() }}"
+          {{ 'tags.chipList.createTag' | transloco: { name } }}
         </mat-option>
       }
     </mat-autocomplete>

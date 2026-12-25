@@ -1,3 +1,4 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -24,6 +25,7 @@ import { ActivatedRoute } from '@angular/router';
 import { TranslocoModule } from '@jsverse/transloco';
 import { PublicProjectContextService } from '@services/core/public-project-context.service';
 import { isLocalOrCloudMode } from '@services/core/storage-context.service';
+import { ThemeService } from '@themes/theme.service';
 import cytoscape from 'cytoscape';
 import dagre from 'cytoscape-dagre';
 import fcose from 'cytoscape-fcose';
@@ -78,6 +80,99 @@ const AUTO_LABEL_EDGE_THRESHOLD = 30;
 /** Delay (ms) after sidebar toggle before telling Cytoscape to resize */
 const SIDEBAR_RESIZE_DELAY_MS = 250;
 
+/** Zoom limit when fitting, so a chart of two or three elements isn't huge */
+const FIT_MAX_ZOOM = 1.5;
+
+/** Zoom limit for the user */
+const MAX_ZOOM = 5;
+
+/** Colours of the chart's labels, which sit directly on its background. */
+interface ChartColors {
+  text: string;
+  background: string;
+}
+
+/** An exported image has a white background whatever the theme. */
+const EXPORT_COLORS: ChartColors = { text: '#333', background: '#fff' };
+
+/** The chart's stylesheet, with its labels shown or not. */
+function chartStyle(
+  labels: { nodes: boolean; edges: boolean },
+  colors: ChartColors
+): cytoscape.StylesheetStyle[] {
+  return [
+    {
+      selector: 'node',
+      style: {
+        'background-color': 'data(color)',
+        width: 'data(size)',
+        height: 'data(size)',
+        label: labels.nodes ? 'data(label)' : '',
+        'font-size': '11px',
+        'text-valign': 'bottom',
+        'text-halign': 'center',
+        'text-margin-y': 6,
+        color: colors.text,
+        'text-outline-color': colors.background,
+        'text-outline-width': 2,
+        'text-max-width': '100px',
+        'text-wrap': 'ellipsis',
+        'border-width': 0,
+        'overlay-padding': '4px',
+      },
+    },
+    {
+      selector: 'node[imageUrl]',
+      style: {
+        'background-image': 'data(imageUrl)',
+        'background-fit': 'cover',
+        'background-clip': 'node',
+        'border-width': 2,
+        'border-color': 'data(color)',
+      },
+    },
+    {
+      selector: 'edge',
+      style: {
+        width: 1.5,
+        'line-color': 'data(color)',
+        'target-arrow-color': 'data(color)',
+        'target-arrow-shape': 'triangle',
+        'curve-style': 'bezier',
+        'arrow-scale': 0.8,
+        label: labels.edges ? 'data(label)' : '',
+        'font-size': '10px',
+        'text-rotation': 'autorotate',
+        color: colors.text,
+        'text-outline-color': colors.background,
+        'text-outline-width': 2,
+        opacity: 0.7,
+      },
+    },
+    {
+      selector: 'node:active, node:selected',
+      style: {
+        'border-width': 3,
+        'border-color': colors.text,
+        'overlay-opacity': 0.1,
+      },
+    },
+    {
+      selector: '.dimmed',
+      style: {
+        opacity: 0.15,
+      },
+    },
+    {
+      selector: '.highlighted',
+      style: {
+        opacity: 1,
+        'z-index': 10,
+      },
+    },
+  ];
+}
+
 @Component({
   selector: 'app-relationship-chart-tab',
   templateUrl: './relationship-chart-tab.component.html',
@@ -115,6 +210,7 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
   private readonly setupService = inject(SetupService);
   private readonly logger = inject(LoggerService);
   private readonly worldbuildingService = inject(WorldbuildingService);
+  private readonly themeService = inject(ThemeService);
 
   /** Reference to the chart container <div> */
   private readonly chartContainer =
@@ -135,15 +231,22 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
   /** Incremented on each loadNodeImages call; stale async results are discarded */
   private imageLoadGeneration = 0;
 
+  /** Which labels the rendered chart shows */
+  private labelOptions = { nodes: true, edges: true };
+
   /** Whether the chart has any data to show */
   protected readonly hasData = computed(() => {
     const data = this.chartService.graphData();
     return data !== null && data.nodes.length > 0;
   });
 
-  /** Whether the sidebar panel is open (persisted in localStorage) */
+  /**
+   * Whether the sidebar panel is open (persisted in localStorage). Phones
+   * start with it tucked away, as it would cover most of the graph.
+   */
   protected readonly sidebarOpen = signal(
-    this.readLocalStorage('chartSidebarOpen') !== 'false'
+    !inject(BreakpointObserver).isMatched('(max-width: 759px)') &&
+      this.readLocalStorage('chartSidebarOpen') !== 'false'
   );
 
   /** Current chart mode */
@@ -355,6 +458,13 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
         void this.loadNodeImages(graphData);
       }
     });
+
+    // Labels are painted on a <canvas>, so a theme change has to recolour them.
+    // Wait for the theme's class to reach the page.
+    this.themeService
+      .getCurrentTheme()
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => setTimeout(() => this.applyThemeColors()));
 
     // Blob URLs returned by LocalStorageService.getMediaUrl are owned by that
     // service's shared cache (revoked on project close via revokeProjectUrls).
@@ -653,14 +763,36 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** The whole chart as a PNG data URL, dark on white in either theme. */
+  private renderPng(cy: cytoscape.Core, scale: number): string {
+    cy.style(chartStyle(this.labelOptions, EXPORT_COLORS));
+    try {
+      return cy.png({ full: true, scale, bg: EXPORT_COLORS.background });
+    } finally {
+      this.applyThemeColors();
+    }
+  }
+
+  /** Recolour the labels for the current theme. */
+  private applyThemeColors(): void {
+    const container = this.chartContainer()?.nativeElement;
+    if (!this.cy || !container) return;
+    this.cy.style(chartStyle(this.labelOptions, this.themeColors(container)));
+  }
+
+  /** The theme's colours as the browser resolves them on the chart area. */
+  private themeColors(container: HTMLElement): ChartColors {
+    const style = getComputedStyle(container);
+    return {
+      text: style.color || EXPORT_COLORS.text,
+      background: style.backgroundColor || EXPORT_COLORS.background,
+    };
+  }
+
   /** Export chart as PNG */
   protected exportAsPng(): void {
     if (!this.cy) return;
-    const dataUrl = this.cy.png({
-      full: true,
-      scale: 2,
-      bg: '#fff',
-    });
+    const dataUrl = this.renderPng(this.cy, 2);
     const link = document.createElement('a');
     link.download = `${this.elementName()}.png`;
     link.href = dataUrl;
@@ -670,11 +802,7 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
   /** Export chart as high-resolution PNG (3x scale) */
   protected exportAsHighResPng(): void {
     if (!this.cy) return;
-    const dataUrl = this.cy.png({
-      full: true,
-      scale: 3,
-      bg: '#fff',
-    });
+    const dataUrl = this.renderPng(this.cy, 3);
     const link = document.createElement('a');
     link.download = `${this.elementName()}-highres.png`;
     link.href = dataUrl;
@@ -742,78 +870,7 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
       },
     }));
 
-    // Stylesheet
-    const style: cytoscape.StylesheetStyle[] = [
-      {
-        selector: 'node',
-        style: {
-          'background-color': 'data(color)',
-          width: 'data(size)',
-          height: 'data(size)',
-          label: showLabels ? 'data(label)' : '',
-          'font-size': '11px',
-          'text-valign': 'bottom',
-          'text-halign': 'center',
-          'text-margin-y': 6,
-          color: '#333',
-          'text-outline-color': '#fff',
-          'text-outline-width': 2,
-          'text-max-width': '100px',
-          'text-wrap': 'ellipsis',
-          'border-width': 0,
-          'overlay-padding': '4px',
-        },
-      },
-      {
-        selector: 'node[imageUrl]',
-        style: {
-          'background-image': 'data(imageUrl)',
-          'background-fit': 'cover',
-          'background-clip': 'node',
-          'border-width': 2,
-          'border-color': 'data(color)',
-        },
-      },
-      {
-        selector: 'edge',
-        style: {
-          width: 1.5,
-          'line-color': 'data(color)',
-          'target-arrow-color': 'data(color)',
-          'target-arrow-shape': 'triangle',
-          'curve-style': 'bezier',
-          'arrow-scale': 0.8,
-          label: showEdgeLabels ? 'data(label)' : '',
-          'font-size': '10px',
-          'text-rotation': 'autorotate',
-          color: '#666',
-          'text-outline-color': '#fff',
-          'text-outline-width': 2,
-          opacity: 0.7,
-        },
-      },
-      {
-        selector: 'node:active, node:selected',
-        style: {
-          'border-width': 3,
-          'border-color': '#333',
-          'overlay-opacity': 0.1,
-        },
-      },
-      {
-        selector: '.dimmed',
-        style: {
-          opacity: 0.15,
-        },
-      },
-      {
-        selector: '.highlighted',
-        style: {
-          opacity: 1,
-          'z-index': 10,
-        },
-      },
-    ];
+    this.labelOptions = { nodes: showLabels, edges: showEdgeLabels };
 
     // Destroy old instance and create fresh
     this.destroyCytoscape();
@@ -822,10 +879,11 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
       this.cy = cytoscape({
         container,
         elements: [...cyNodes, ...cyEdges],
-        style,
+        style: chartStyle(this.labelOptions, this.themeColors(container)),
         layout: { name: 'preset' },
         minZoom: 0.1,
-        maxZoom: 5,
+        // Raised once the chart has been fitted
+        maxZoom: FIT_MAX_ZOOM,
       });
     } catch (e) {
       // Cytoscape requires a real canvas renderer; degrade gracefully in
@@ -852,7 +910,9 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
     // Run layout (unless restoring saved positions)
     if (hasSavedPositions) {
       this.cy.fit(undefined, 40);
+      this.cy.maxZoom(MAX_ZOOM);
     } else {
+      this.cy.one('layoutstop', event => event.cy.maxZoom(MAX_ZOOM));
       const layoutOpts = this.getLayoutOptions(layout, data.nodes.length);
       this.cy.layout(layoutOpts).run();
     }
