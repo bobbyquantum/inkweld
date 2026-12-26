@@ -5,7 +5,9 @@ import { firstValueFrom } from 'rxjs';
 import {
   BACKGROUND_PRESETS,
   findBackgroundPreset,
+  sceneForImage,
 } from '../../config/background-presets';
+import { BackgroundSceneService } from './background-scene.service';
 import { LoggerService } from './logger.service';
 import { SetupService } from './setup.service';
 import {
@@ -85,6 +87,7 @@ export class BackgroundService {
   private readonly storageContext = inject(StorageContextService);
   private readonly logger = inject(LoggerService);
   private readonly document = inject(DOCUMENT);
+  private readonly scenes = inject(BackgroundSceneService);
 
   /** Live appearance config, or null in local mode / before the first fetch. */
   readonly appearance = signal<AppearanceConfig | null>(null);
@@ -193,8 +196,8 @@ export class BackgroundService {
 
   /** Re-read the appearance config (and preference, when signed in). */
   async refresh(options?: { authenticated?: boolean }): Promise<void> {
-    // LOCAL mode has no server to ask. Presets still work — they are pure CSS
-    // and the choice lives in localStorage — but uploads cannot.
+    // LOCAL mode has no server to ask. Presets still work — they ship with
+    // the app and the choice lives in localStorage — but uploads cannot.
     if (this.isLocalMode) {
       this.userBackgroundEnabled.set(true);
       this.userBackgroundUploadEnabled.set(false);
@@ -361,6 +364,7 @@ export class BackgroundService {
 
     root.style.setProperty('--app-bg-image', resolved.image);
     root.style.setProperty('--app-bg-color', resolved.color);
+    this.scenes.url.set(sceneForImage(resolved.image));
 
     if (resolved.blur > 0) {
       root.style.setProperty('--app-bg-filter', `blur(${resolved.blur}px)`);
@@ -465,6 +469,7 @@ export class BackgroundService {
     const root = this.document.documentElement;
     root.style.setProperty('--app-bg-image', cached.image);
     root.style.setProperty('--app-bg-color', cached.color);
+    this.scenes.url.set(sceneForImage(cached.image));
     if (cached.blur > 0) {
       root.style.setProperty('--app-bg-filter', `blur(${cached.blur}px)`);
       root.style.setProperty('--app-bg-blur-fn', `blur(${cached.blur}px)`);
@@ -606,8 +611,8 @@ function isSafeCssImageValue(value: string, serverBase: string): boolean {
     return isSafeUrlToken(url);
   }
 
-  // Gradients only ever come from the built-in preset table, so compare
-  // against it rather than trying to validate gradient syntax.
+  // Gradients and scenes only ever come from the built-in preset table, so
+  // compare against it rather than trying to validate their syntax.
   return BACKGROUND_PRESETS.some(preset => preset.image === value);
 }
 

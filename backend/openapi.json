@@ -678,6 +678,11 @@
             "type": "string",
             "enum": [
               "bundled",
+              "foundry",
+              "lighthouse",
+              "orrery",
+              "highlands",
+              "ink",
               "midnight",
               "dusk",
               "forest",
@@ -2305,6 +2310,11 @@
             "type": "string",
             "enum": [
               "bundled",
+              "foundry",
+              "lighthouse",
+              "orrery",
+              "highlands",
+              "ink",
               "midnight",
               "dusk",
               "forest",

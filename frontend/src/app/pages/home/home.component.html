@@ -14,6 +14,7 @@
     class="content-container"
     [class.is-mobile]="isMobile()"
     data-testid="home-content-container">
+    <app-animated-backdrop />
     <!-- Header section with logo and search bar (always visible) -->
     @if (isAuthenticated()) {
       <div class="header-section" data-testid="header-section">

@@ -8,6 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AppearanceConfig, BackgroundService } from './background.service';
+import { BackgroundSceneService } from './background-scene.service';
 import { LoggerService } from './logger.service';
 import { SetupService } from './setup.service';
 import { StorageContextService } from './storage-context.service';
@@ -499,6 +500,38 @@ describe('BackgroundService', () => {
   });
 
   describe('first-paint cache', () => {
+    it('has a scene to play only while an animated preset is applied', async () => {
+      mode = 'local';
+      service.setSurface('app');
+      const scenes = TestBed.inject(BackgroundSceneService);
+
+      await service.setPreference({ kind: 'preset', presetId: 'foundry' });
+      expect(cssVar('--app-bg-image')).toContain('foundry.svg#still');
+      expect(scenes.url()).toBe('assets/backgrounds/foundry.svg');
+
+      await service.setPreference({ kind: 'preset', presetId: 'dusk' });
+      expect(scenes.url()).toBeNull();
+    });
+
+    it('replays a cached scene before the config arrives', () => {
+      store['appearance.background.app'] = JSON.stringify({
+        image: "url('assets/backgrounds/ink.svg#still')",
+        color: '#1b1646',
+        blur: 0,
+        overlayOpacity: null,
+      });
+
+      service.setSurface('app');
+
+      expect(TestBed.inject(BackgroundSceneService).url()).toBe(
+        'assets/backgrounds/ink.svg'
+      );
+      http.expectOne(PREFERENCE_URL).flush({
+        background: { kind: 'default' },
+        hasUpload: false,
+      });
+    });
+
     it('writes what it resolved so the next boot can replay it', async () => {
       const refresh = service.refresh();
       http.expectOne(CONFIG_URL).flush(

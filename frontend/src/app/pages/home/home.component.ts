@@ -24,6 +24,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { AnimatedBackdropComponent } from '@components/animated-backdrop/animated-backdrop.component';
 import { AnnouncementFeedComponent } from '@components/announcement-feed/announcement-feed.component';
 import { InstallAppBannerComponent } from '@components/install-app-banner/install-app-banner.component';
 import { LegalLinksComponent } from '@components/legal-links/legal-links.component';
@@ -98,6 +99,7 @@ const VISIBLE_REFRESH_MIN_INTERVAL_MS = 60_000;
 @Component({
   selector: 'app-home',
   imports: [
+    AnimatedBackdropComponent,
     TooltipAriaLabelDirective,
     LegalLinksComponent,
     FormField,

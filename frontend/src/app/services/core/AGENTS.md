@@ -227,10 +227,21 @@ mixins in `frontend/src/themes/_app-background.scss`:
   before anyone can sign in — which also makes branding images world-readable.
   `/appearance/user-background` is authenticated and self-only; there is no
   `/:username/` form of it.
-- Background presets are CSS gradients, not image files. The visuals live in
+- Background presets are CSS gradients or animated SVG scenes
+  (`public/assets/backgrounds/<id>.svg`). The list lives in
   `frontend/src/app/config/background-presets.ts`; the ids are mirrored in
   `BACKGROUND_PRESET_IDS` in `backend/src/services/appearance.service.ts` for
   server-side validation. **Keep the two lists in step.**
+- **An animated scene is two layers.** `--app-bg-image` is the file with
+  `#still`, which holds its first frame, so anything that paints a preset
+  (swatches, the first paint) needs no special case. `<app-animated-backdrop />`
+  plays the moving version over it, inline in a shadow root. Put it first inside
+  every element that uses the `surface` mixin. Don't animate through the CSS
+  background instead: browsers redraw the whole image for each frame, and
+  `prefers-reduced-motion` doesn't reach into it. In a scene, animate only
+  `transform` and `opacity`, start every animation at once (negative delays
+  are fine) so that the first frame matches the still one, and keep `#still`
+  working.
 - Values reaching a CSS `url()` token are validated on both sides
   (`isSafeExternalImageUrl` in the backend, `isSafeUrlToken` in the service) so a
   stored value cannot break out of the token. The localStorage first-paint cache

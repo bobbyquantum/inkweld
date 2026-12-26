@@ -31,6 +31,11 @@ export function isBackgroundSurface(value: string): value is BackgroundSurface {
  */
 export const BACKGROUND_PRESET_IDS = [
   'bundled',
+  'foundry',
+  'lighthouse',
+  'orrery',
+  'highlands',
+  'ink',
   'midnight',
   'dusk',
   'forest',
