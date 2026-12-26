@@ -30,7 +30,7 @@ export async function applyColorScheme(
   page: Page,
   scheme: ColorScheme
 ): Promise<void> {
-  await page.evaluate(mode => {
+  await page.evaluate(async mode => {
     const themeClass = mode === 'dark' ? 'dark-theme' : 'light-theme';
     const oppositeClass = mode === 'dark' ? 'light-theme' : 'dark-theme';
 
@@ -42,15 +42,48 @@ export async function applyColorScheme(
       /* localStorage may be unavailable in some contexts */
     }
 
+    // Switch without transitions, or a screenshot taken straight afterwards
+    // can catch the colors of the previous theme.
+    const noTransitions = document.createElement('style');
+    noTransitions.textContent =
+      '*, *::before, *::after { transition: none !important; }';
+    document.head.append(noTransitions);
+
     // Apply the canonical theme class on <body>.
     document.body.classList.remove(oppositeClass);
     document.body.classList.add(themeClass);
+
+    // Reading a style applies the new colors before transitions come back.
+    void getComputedStyle(document.body).color;
+    noTransitions.remove();
 
     // Clear any stale legacy classes that an older test helper may
     // have left on <html> or <body>. These are not used by the app
     // and would otherwise confuse a human reviewer of the DOM.
     document.documentElement.classList.remove('light-mode', 'dark-mode');
     document.body.classList.remove('light-mode', 'dark-mode');
+
+    // The app background is a large image; without waiting for it, a
+    // screenshot can show a plain page instead.
+    const background = new Set(
+      [...document.querySelectorAll('*')].flatMap(element =>
+        [null, '::before'].flatMap(pseudo =>
+          Array.from(
+            getComputedStyle(element, pseudo).backgroundImage.matchAll(
+              /url\("([^"]+)"\)/g
+            ),
+            match => match[1]
+          )
+        )
+      )
+    );
+    await Promise.all(
+      [...background].map(src => {
+        const image = new Image();
+        image.src = src;
+        return image.decode().catch(() => {});
+      })
+    );
   }, scheme);
 }
 

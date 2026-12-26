@@ -79,6 +79,39 @@ async function initializeServerFixturePage(
     // Keep the guided tour from auto-starting during screenshot capture
     localStorage.setItem('inkweld-tutorial-autostart', 'off');
   });
+
+  if (includeDemoProjects) {
+    await activateDemoProjects(page);
+  }
+}
+
+/**
+ * Mark the demo projects as downloaded to this device. A server profile
+ * starts with every project deactivated, which shows the covers greyed out.
+ *
+ * The records go in while the database is being created: the app's own open
+ * waits for that, so it can't read the activations before they are there.
+ */
+async function activateDemoProjects(page: Page): Promise<void> {
+  await page.addInitScript(
+    projectKeys => {
+      const open = indexedDB.open(
+        'srv:screenshot-server:inkweld-activations',
+        1
+      );
+      open.onupgradeneeded = () => {
+        const store = open.result.createObjectStore('activations', {
+          keyPath: 'projectKey',
+        });
+        const activatedAt = new Date().toISOString();
+        for (const projectKey of projectKeys) {
+          store.put({ projectKey, activatedAt });
+        }
+      };
+      open.onsuccess = () => open.result.close();
+    },
+    demoProjects.map(({ username, slug }) => `${username}/${slug}`)
+  );
 }
 
 // Initialize handlers before each test
