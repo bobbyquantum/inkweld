@@ -559,8 +559,9 @@ mat-accordion {
     min-width: 0;
   }
 
+  // Centres the 32px button on the 48px box.
   button {
-    margin-top: 4px;
+    margin-top: 8px;
   }
 }
 
