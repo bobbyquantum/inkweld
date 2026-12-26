@@ -1601,7 +1601,10 @@ export class CanvasRendererService {
     this._failedImages.clear();
   }
 
-  async resolveImageSrc(src: string): Promise<string> {
+  async resolveImageSrc(
+    src: string,
+    project = this.projectState.project()
+  ): Promise<string> {
     if (!isMediaUrl(src)) return src;
     // A `media://` filename that is not one plain path segment shows no image.
     if (src.startsWith('media://') && !safeMediaReferenceFilename(src)) {
@@ -1611,7 +1614,6 @@ export class CanvasRendererService {
     const mediaId = extractMediaId(src);
     if (!mediaId) return src;
 
-    const project = this.projectState.project();
     if (!project) {
       this.logger.warn(
         '[Canvas]',

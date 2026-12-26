@@ -29,6 +29,7 @@
               class="plan-name-input"
               [value]="plan.name"
               (input)="updateName($event)"
+              (blur)="restoreBlankName($event)"
               [attr.aria-label]="'publish.planEditor.planName' | transloco"
               data-testid="plan-name-input" />
           </div>
@@ -63,7 +64,7 @@
                   </dd>
                 </div>
                 <div>
-                  <dt>{{ 'words' | transloco }}</dt>
+                  <dt>{{ 'publish.planEditor.stats.words' | transloco }}</dt>
                   <dd data-testid="sidenav-summary-words">
                     {{ summary.words | number }}
                   </dd>
@@ -164,6 +165,7 @@
               class="plan-name-input"
               [value]="plan.name"
               (input)="updateName($event)"
+              (blur)="restoreBlankName($event)"
               [attr.aria-label]="'publish.planEditor.planName' | transloco"
               data-testid="plan-name-input" />
           </div>
@@ -255,6 +257,18 @@
       </div>
     </div>
   </div>
+} @else if (planMissing()) {
+  <div class="publish-plan-editor loading" data-testid="plan-not-found">
+    <mat-icon>search_off</mat-icon>
+    <p>{{ 'publish.planEditor.planNotFound' | transloco }}</p>
+    @if (projectState.project(); as project) {
+      <a
+        mat-stroked-button
+        [routerLink]="['/', project.username, project.slug, 'publish-plans']">
+        {{ 'publish.planEditor.backToPlans' | transloco }}
+      </a>
+    }
+  </div>
 } @else {
   <div class="publish-plan-editor loading">
     <mat-icon>hourglass_empty</mat-icon>
@@ -276,6 +290,7 @@
             id="publish-plan-name-field"
             [value]="plan.name"
             (input)="updateName($event)"
+            (blur)="restoreBlankName($event)"
             data-testid="plan-name-field" />
           <mat-hint>{{
             'publish.planEditor.planNameHint' | transloco
@@ -512,7 +527,7 @@
               mat-menu-item
               (click)="addFrontmatter(type)"
               [attr.data-testid]="'menu-add-frontmatter-' + type">
-              {{ formatEnumLabel(type) }}
+              {{ matterLabel(type) }}
             </button>
           }
         </mat-menu>
@@ -522,7 +537,7 @@
               mat-menu-item
               (click)="addBackmatter(type)"
               [attr.data-testid]="'menu-add-backmatter-' + type">
-              {{ formatEnumLabel(type) }}
+              {{ matterLabel(type) }}
             </button>
           }
         </mat-menu>
@@ -659,7 +674,77 @@
                 </div>
               }
             }
+            @if (hasMatterText(item)) {
+              @if (isMatterEmpty(item) && editingItemId() !== item.id) {
+                <div class="item-footer">
+                  <button
+                    type="button"
+                    class="item-skipped-notes"
+                    (click)="toggleItemEditor(item.id)"
+                    data-testid="item-no-text">
+                    <mat-icon>edit</mat-icon>
+                    {{ 'publish.planEditor.matter.empty' | transloco }}
+                  </button>
+                </div>
+              }
+              @if (editingItemId() === item.id) {
+                <div class="item-editor" data-testid="item-editor">
+                  <mat-form-field
+                    appearance="outline"
+                    floatLabel="always"
+                    subscriptSizing="dynamic">
+                    <mat-label>{{
+                      'publish.planEditor.matter.title' | transloco
+                    }}</mat-label>
+                    <input
+                      matInput
+                      [id]="'publish-item-title-' + item.id"
+                      [value]="item.customTitle ?? ''"
+                      [placeholder]="
+                        item.type === 'backmatter'
+                          ? matterLabel(item.contentType)
+                          : ('publish.planEditor.matter.noTitle' | transloco)
+                      "
+                      (input)="updateMatter(item.id, 'customTitle', $event)"
+                      data-testid="item-title-input" />
+                  </mat-form-field>
+                  <mat-form-field
+                    appearance="outline"
+                    floatLabel="always"
+                    subscriptSizing="dynamic">
+                    <mat-label>{{
+                      'publish.planEditor.matter.text' | transloco
+                    }}</mat-label>
+                    <textarea
+                      matInput
+                      cdkTextareaAutosize
+                      cdkAutosizeMinRows="3"
+                      cdkAutosizeMaxRows="16"
+                      [id]="'publish-item-text-' + item.id"
+                      [value]="item.customContent ?? ''"
+                      (input)="updateMatter(item.id, 'customContent', $event)"
+                      data-testid="item-text-input"></textarea>
+                    <mat-hint>{{
+                      'publish.planEditor.matter.textHint' | transloco
+                    }}</mat-hint>
+                  </mat-form-field>
+                </div>
+              }
+            }
             <div class="item-actions">
+              @if (hasMatterText(item)) {
+                <button
+                  mat-icon-button
+                  appTooltipAriaLabel
+                  (click)="toggleItemEditor(item.id)"
+                  [attr.aria-expanded]="editingItemId() === item.id"
+                  [matTooltip]="'publish.planEditor.matter.edit' | transloco"
+                  data-testid="edit-item-button">
+                  <mat-icon>{{
+                    editingItemId() === item.id ? 'expand_less' : 'edit'
+                  }}</mat-icon>
+                </button>
+              }
               <button
                 mat-icon-button
                 appTooltipAriaLabel
@@ -898,7 +983,9 @@
                 getPublishedFormatIcon(file.format)
               }}</mat-icon>
               <div class="published-info">
-                <span class="published-filename">{{ file.filename }}</span>
+                <span class="published-filename" [matTooltip]="file.filename">{{
+                  file.filename
+                }}</span>
                 <span class="published-meta">
                   {{ file.createdAt | date: 'medium' }} &middot;
                   {{ file.size | fileSize }}
@@ -916,8 +1003,16 @@
                 <button
                   mat-icon-button
                   appTooltipAriaLabel
+                  (click)="openPublishedFile(file)"
+                  [matTooltip]="'publish.planEditor.shareVersion' | transloco"
+                  data-testid="share-published-button">
+                  <mat-icon>share</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  appTooltipAriaLabel
                   color="warn"
-                  (click)="deletePublishedFile(file.id)"
+                  (click)="deletePublishedFile(file)"
                   [disabled]="!projectState.canWrite()"
                   [matTooltip]="'delete' | transloco"
                   data-testid="delete-published-button">

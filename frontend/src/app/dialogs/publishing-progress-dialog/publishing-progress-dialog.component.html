@@ -3,7 +3,9 @@
     <mat-icon [class]="'phase-icon phase-' + progress.phase">
       {{ getPhaseIcon(progress.phase) }}
     </mat-icon>
-    <span data-testid="phase-name">{{ getPhaseName(progress.phase) }}</span>
+    <span data-testid="phase-name">{{
+      phaseKey(progress.phase) | transloco
+    }}</span>
   } @else {
     <mat-icon class="phase-icon">hourglass_empty</mat-icon>
     <span>{{ 'publish.progress.publishing' | transloco }}</span>
@@ -19,9 +21,8 @@
         [mode]="isFinalPhase(progress.phase) ? 'determinate' : 'buffer'"
         [value]="progress.overallProgress"
         [bufferValue]="progress.overallProgress + 5"
-        [color]="
-          progress.phase === PublishingPhase.ERROR ? 'warn' : 'primary'
-        "></mat-progress-bar>
+        [color]="progress.phase === PublishingPhase.ERROR ? 'warn' : 'primary'"
+        [attr.aria-label]="'loading' | transloco"></mat-progress-bar>
 
       <div class="progress-info">
         <span class="progress-message" data-testid="progress-message">{{
@@ -90,7 +91,7 @@
   @if (progress$ | async; as progress) {
     @if (isFinalPhase(progress.phase)) {
       <button
-        mat-button
+        mat-flat-button
         color="primary"
         (click)="onClose()"
         data-testid="close-button">

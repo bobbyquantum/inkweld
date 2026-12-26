@@ -86,15 +86,15 @@ Objects on hidden layers are not exported. Pins are the exception: they live on 
 
 ### Navigation Tools
 
-| Tool                 | Shortcut | Description                         |
-| -------------------- | -------- | ----------------------------------- |
-| **Select**           | `V`      | Click to select and move objects    |
-| **Rectangle Select** | `R`      | Drag to select multiple objects     |
-| **Pan**              | `H`      | Click and drag to scroll the canvas |
+| Tool                 | Shortcut | Description                                                                            |
+| -------------------- | -------- | -------------------------------------------------------------------------------------- |
+| **Select**           | `V`      | Click to select and move objects                                                       |
+| **Rectangle Select** | `R`      | Drag to select multiple objects, then move them with the Select tool, which takes over |
+| **Pan**              | `H`      | Click and drag to scroll the canvas                                                    |
 
 ### Creation Tools
 
-Creation tools are enabled when a layer is active. Objects are added to whichever layer is currently selected.
+Creation tools are enabled when a layer is active. Objects are added to whichever layer is currently selected. If that layer is locked or hidden, a message says so and nothing is drawn.
 
 | Tool              | Shortcut | Description                                                                |
 | ----------------- | -------- | -------------------------------------------------------------------------- |
@@ -265,7 +265,7 @@ Right-click anywhere on the canvas (or on a selected object) to open the context
 | **Edit pin…**                                      | Change a pin's label, colour, or linked element                             |
 | **Open linked element**                            | Open the element a pin or region points at                                  |
 
-Standard keyboard shortcuts also work: `Ctrl+C` / `Cmd+C` to copy, `Ctrl+X` / `Cmd+X` to cut, `Ctrl+V` / `Cmd+V` to paste, `Ctrl+D` / `Cmd+D` to duplicate, and `Delete` or `Backspace` to remove. These commands and the context menu act on a single selected object. With several objects selected by **Rectangle Select**, you can move them together but not copy or delete them.
+Standard keyboard shortcuts also work: `Ctrl+C` / `Cmd+C` to copy, `Ctrl+X` / `Cmd+X` to cut, `Ctrl+V` / `Cmd+V` to paste, `Ctrl+D` / `Cmd+D` to duplicate, and `Delete` or `Backspace` to remove. With several objects selected by **Rectangle Select**, these commands, **Send to Layer** and dragging act on all of them, and one undo takes the whole action back. The other context menu actions need a single selected object.
 
 ## Text
 
@@ -301,10 +301,10 @@ A change made by someone else clears your undo history for that canvas, because 
 
 Click the **download** button in the sidebar header (or the collapsed sidebar strip) and choose what to export:
 
-- **Whole canvas** — fitted around all visible content, with a small margin. It ignores the canvas size, so to export exactly the page, export the canvas-size frame from the list below instead:
+- **Whole canvas** — the canvas size when one is set, otherwise fitted around all visible content, with a small margin:
   - **Export as PNG** — standard 2× resolution raster image
   - **Export as PNG (High-res)** — 3× resolution for print or high-DPI displays
-  - **Export as SVG** — scalable vector format; ideal for further editing in tools like Inkscape or Illustrator (images from the media library are replaced with a placeholder, and text needs its font installed where you open the file)
+  - **Export as SVG** — scalable vector format; ideal for further editing in tools like Inkscape or Illustrator (images are embedded in the file; text needs its font installed where you open it)
 - **A frame** — each frame in the list has its own **Export PNG**, **Export PNG (2x)**, and **Export SVG**, cropped exactly to the frame's rectangle. The same options are available from the frame's **⋮** menu.
 
 Only visible layers are included. Visible pins are always included, and frame outlines and selection handles never are. Shape gradients are preserved in SVG.

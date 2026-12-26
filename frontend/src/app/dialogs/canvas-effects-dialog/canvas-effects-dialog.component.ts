@@ -11,6 +11,7 @@ import {
   max,
   min,
   required,
+  type SchemaPath,
 } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import {
@@ -31,7 +32,7 @@ import type {
   CanvasPin,
   CanvasText,
 } from '@inkweld/canvas';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 
 export interface CanvasEffectsDialogData {
   /** Pins draw their own shadow and take no blend mode. */
@@ -123,6 +124,8 @@ export class CanvasEffectsDialogComponent {
       MatDialogRef
     );
 
+  private readonly transloco = inject(TranslocoService);
+
   protected readonly blendModes = BLEND_MODES;
   protected readonly imageFits = IMAGE_FITS;
 
@@ -153,25 +156,24 @@ export class CanvasEffectsDialogComponent {
       hidden(number, ({ valueOf }) => !valueOf(schemaPath.shadowOn));
     }
 
-    required(schemaPath.shadowBlur);
-    min(schemaPath.shadowBlur, 0);
-    max(schemaPath.shadowBlur, 1000);
-    required(schemaPath.shadowOffsetX);
-    min(schemaPath.shadowOffsetX, -MAX_DISTANCE);
-    max(schemaPath.shadowOffsetX, MAX_DISTANCE);
-    required(schemaPath.shadowOffsetY);
-    min(schemaPath.shadowOffsetY, -MAX_DISTANCE);
-    max(schemaPath.shadowOffsetY, MAX_DISTANCE);
-    required(schemaPath.shadowOpacityPercent);
-    min(schemaPath.shadowOpacityPercent, 0);
-    max(schemaPath.shadowOpacityPercent, 100);
-    required(schemaPath.cornerRadius);
-    min(schemaPath.cornerRadius, 0);
-    max(schemaPath.cornerRadius, MAX_DISTANCE);
-    required(schemaPath.outlineWidth);
-    min(schemaPath.outlineWidth, 0);
-    max(schemaPath.outlineWidth, 1000);
+    this.range(schemaPath.shadowBlur, 0, 1000);
+    this.range(schemaPath.shadowOffsetX, -MAX_DISTANCE, MAX_DISTANCE);
+    this.range(schemaPath.shadowOffsetY, -MAX_DISTANCE, MAX_DISTANCE);
+    this.range(schemaPath.shadowOpacityPercent, 0, 100);
+    this.range(schemaPath.cornerRadius, 0, MAX_DISTANCE);
+    this.range(schemaPath.outlineWidth, 0, 1000);
   });
+
+  /** Require a number from `from` to `to`, saying so when it is not. */
+  private range(path: SchemaPath<number>, from: number, to: number): void {
+    const message = this.transloco.translate('canvas.effectsDialog.range', {
+      min: from,
+      max: to,
+    });
+    required(path, { message });
+    min(path, from, { message });
+    max(path, to, { message });
+  }
 
   private initialValue(): CanvasEffectsFormValue {
     const { object } = this;

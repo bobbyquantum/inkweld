@@ -164,6 +164,7 @@
     "coverRemoved": "Cover image removed successfully",
     "coverRemoveFailed": "Failed to remove cover image: {{error}}",
     "projectUpdated": "Project updated successfully",
+    "coverNotSet": "“{{title}}” was closed before its new cover was uploaded. Title and description are saved; please pick the cover again.",
     "savedLocallyOnly": "Changes saved locally, but updating the project record failed: {{error}}",
     "updateFailed": "Failed to update project: {{error}}",
     "unknownError": "Unknown error",

@@ -11,10 +11,12 @@
  * status updates for user feedback.
  */
 
-import { inject, Injectable } from '@angular/core';
+import { effect, inject, Injectable, untracked } from '@angular/core';
+import { TranslocoService } from '@jsverse/transloco';
 import {
   BehaviorSubject,
   type Observable,
+  skip,
   Subject,
   take,
   takeUntil,
@@ -48,6 +50,7 @@ import { PdfGeneratorService, PdfPhase } from './pdf-generator.service';
 import { ProjectSyncService, SyncPhase } from './project-sync.service';
 import { PublishPlanService } from './publish-plan.service';
 import { PublishedFilesService } from './published-files.service';
+import { WorldbuildingPublishRendererService } from './worldbuilding-publish-renderer.service';
 
 /**
  * Overall publishing phase
@@ -132,6 +135,9 @@ export interface PublishingResult {
   /** Saved published file record (if saveFile option was true) */
   savedFile?: PublishedFile;
 
+  /** What was left out of the output or could not be loaded for it. */
+  warnings?: string[];
+
   /** Error message if failed */
   error?: string;
 
@@ -158,6 +164,10 @@ export class PublishService {
   private readonly markdownGenerator = inject(MarkdownGeneratorService);
   private readonly publishedFilesService = inject(PublishedFilesService);
   private readonly projectState = inject(ProjectStateService);
+  private readonly worldbuildingRenderer = inject(
+    WorldbuildingPublishRendererService
+  );
+  private readonly transloco = inject(TranslocoService);
 
   // Progress tracking
   private readonly _progress$ = new BehaviorSubject<PublishingProgress>({
@@ -172,7 +182,34 @@ export class PublishService {
 
   // Cancellation
   private readonly _cancel$ = new Subject<void>();
+  /** A run is over. The next cancel is not for the generator it used. */
+  private readonly _ended$ = new Subject<void>();
   private isPublishing = false;
+
+  /** The project of the running publish, as it was when the run started. */
+  private runProject: { key: string | null; hadElements: boolean } = {
+    key: null,
+    hadElements: false,
+  };
+  private projectClosed = false;
+
+  constructor() {
+    // Every step looks its chapters up in the project that is open. Once that
+    // is another one the book would miss them and be stored in the wrong
+    // place, so the run stops. Just leaving the project doesn't end it.
+    effect(() => {
+      const openKey = this.projectState.projectKey();
+      const emptied = this.projectState.elements().length === 0;
+      untracked(() => {
+        const { key, hadElements } = this.runProject;
+        // Being opened again counts too: the elements are gone until it is done.
+        if (!this.isPublishing) return;
+        if (openKey === key && !(hadElements && emptied)) return;
+        this.projectClosed = true;
+        this._cancel$.next();
+      });
+    });
+  }
 
   /**
    * Get current progress state
@@ -214,6 +251,12 @@ export class PublishService {
 
     const startTime = Date.now();
     this.isPublishing = true;
+    this.projectClosed = false;
+    this.runProject = {
+      key: this.projectState.projectKey(),
+      hadElements: this.projectState.elements().length > 0,
+    };
+    this.worldbuildingRenderer.holdRelationships();
 
     try {
       // Initialize
@@ -232,6 +275,7 @@ export class PublishService {
 
       // Execute the publishing workflow
       const result = await this.executePublishWorkflow(plan, options);
+      this.assertProjectOpen(plan);
 
       const duration = Date.now() - startTime;
 
@@ -280,6 +324,7 @@ export class PublishService {
           result: result.result,
           blob,
           savedFile,
+          warnings: result.warnings,
           stats: result.stats,
           duration,
         };
@@ -305,6 +350,8 @@ export class PublishService {
       };
     } finally {
       this.isPublishing = false;
+      this._ended$.next();
+      this.worldbuildingRenderer.releaseRelationships();
     }
   }
 
@@ -402,7 +449,7 @@ export class PublishService {
     plan: PublishPlan,
     options: PublishOptions
   ): Promise<PublishingResult> {
-    const cancelled$ = this._cancel$.pipe(take(1));
+    const cancelled$ = this._cancel$.pipe(take(1), takeUntil(this._ended$));
     let wasCancelled = false;
 
     // Set up cancellation listener
@@ -411,15 +458,18 @@ export class PublishService {
     });
 
     // Phase 1: Sync documents (unless skipped)
+    let syncWarnings: string[] = [];
     if (!options.skipSync) {
       const syncResult = await this.executeSyncPhase(plan, cancelled$);
       if (!syncResult.success) {
         return syncResult;
       }
+      syncWarnings = syncResult.warnings ?? [];
       if (wasCancelled) {
         return { success: false, cancelled: true };
       }
     }
+    this.assertProjectOpen(plan);
 
     // Phase 2: Generate output
     const generateResult = await this.executeGeneratePhase(plan, cancelled$);
@@ -427,7 +477,31 @@ export class PublishService {
       return { success: false, cancelled: true };
     }
 
-    return generateResult;
+    // What the book is missing, from both phases, each reason once.
+    const warnings = [
+      ...new Set([...syncWarnings, ...(generateResult.result?.warnings ?? [])]),
+    ];
+    return { ...generateResult, warnings };
+  }
+
+  /**
+   * Throws when the project being published was closed for another one, or is
+   * being opened again: until that is done it has no elements, and the book
+   * would have no chapters.
+   */
+  private assertProjectOpen(plan: PublishPlan): void {
+    const { key, hadElements } = this.runProject;
+    if (
+      this.projectClosed ||
+      this.projectState.projectKey() !== key ||
+      (hadElements && this.projectState.elements().length === 0)
+    ) {
+      throw new Error(
+        this.transloco.translate('publish.progress.projectClosed', {
+          name: plan.name,
+        })
+      );
+    }
   }
 
   /**
@@ -458,9 +532,11 @@ export class PublishService {
           return elementItem.elementId;
         });
 
-      // Set up progress subscription BEFORE starting sync to avoid race condition
+      // Set up progress subscription BEFORE starting sync to avoid race
+      // condition. The first value is replayed from the previous run (often its
+      // Complete), so it is skipped here and in every generate step.
       const progressSub = this.projectSyncService.progress$
-        .pipe(takeUntil(cancelled$))
+        .pipe(skip(1), takeUntil(cancelled$))
         .subscribe(syncProgress => {
           // Map sync progress to overall progress (5-45%)
           const syncOverall = 5 + syncProgress.overallProgress * 0.4;
@@ -483,7 +559,7 @@ export class PublishService {
           // Check for completion
           if (syncProgress.phase === SyncPhase.Complete) {
             progressSub.unsubscribe();
-            resolve({ success: true });
+            resolve({ success: true, warnings: syncProgress.warnings });
           } else if (syncProgress.phase === SyncPhase.Error) {
             progressSub.unsubscribe();
             resolve({
@@ -493,19 +569,22 @@ export class PublishService {
           }
         });
 
+      // Start sync AFTER setting up subscription
+      const sync = this.projectSyncService.syncDocuments(elementIds);
+
       // Handle cancellation
       cancelled$.subscribe(() => {
         progressSub.unsubscribe();
-        resolve({ success: false, cancelled: true });
+        this.projectSyncService.cancel();
+        void sync.finally(() => resolve({ success: false, cancelled: true }));
       });
-
-      // Start sync AFTER setting up subscription
-      void this.projectSyncService.syncDocuments(elementIds);
     });
   }
 
   /**
-   * Execute the generate phase
+   * Execute the generate phase. A cancelled generator is asked to stop, and
+   * the phase ends once it has: the next run uses the same generator, which
+   * keeps its images and warnings between items.
    */
   private executeGeneratePhase(
     plan: PublishPlan,
@@ -562,7 +641,7 @@ export class PublishService {
   ): void {
     // Monitor progress
     const progressSub = this.epubGenerator.progress$
-      .pipe(takeUntil(cancelled$))
+      .pipe(skip(1), takeUntil(cancelled$))
       .subscribe(epubProgress => {
         // Map epub progress to overall progress (45-95%)
         const epubOverall = 45 + epubProgress.overallProgress * 0.5;
@@ -632,7 +711,7 @@ export class PublishService {
     // Handle cancellation
     cancelled$.subscribe(() => {
       progressSub.unsubscribe();
-      resolve({ success: false, cancelled: true });
+      this.epubGenerator.cancel();
     });
   }
 
@@ -646,7 +725,7 @@ export class PublishService {
   ): void {
     // Monitor progress
     const progressSub = this.pdfGenerator.progress$
-      .pipe(takeUntil(cancelled$))
+      .pipe(skip(1), takeUntil(cancelled$))
       .subscribe(pdfProgress => {
         const pdfOverall = 45 + pdfProgress.overallProgress * 0.5;
 
@@ -713,7 +792,6 @@ export class PublishService {
     cancelled$.subscribe(() => {
       progressSub.unsubscribe();
       this.pdfGenerator.cancel();
-      resolve({ success: false, cancelled: true });
     });
   }
 
@@ -727,7 +805,7 @@ export class PublishService {
   ): void {
     // Monitor progress
     const progressSub = this.htmlGenerator.progress$
-      .pipe(takeUntil(cancelled$))
+      .pipe(skip(1), takeUntil(cancelled$))
       .subscribe(htmlProgress => {
         const htmlOverall = 45 + htmlProgress.overallProgress * 0.5;
 
@@ -791,7 +869,7 @@ export class PublishService {
     // Handle cancellation
     cancelled$.subscribe(() => {
       progressSub.unsubscribe();
-      resolve({ success: false, cancelled: true });
+      this.htmlGenerator.cancel();
     });
   }
 
@@ -804,7 +882,7 @@ export class PublishService {
     resolve: (result: PublishingResult) => void
   ): void {
     const progressSub = this.htmlSiteGenerator.progress$
-      .pipe(takeUntil(cancelled$))
+      .pipe(skip(1), takeUntil(cancelled$))
       .subscribe(siteProgress => {
         const siteOverall = 45 + siteProgress.overallProgress * 0.5;
 
@@ -889,7 +967,7 @@ export class PublishService {
   ): void {
     // Monitor progress
     const progressSub = this.markdownGenerator.progress$
-      .pipe(takeUntil(cancelled$))
+      .pipe(skip(1), takeUntil(cancelled$))
       .subscribe(mdProgress => {
         const mdOverall = 45 + mdProgress.overallProgress * 0.5;
 
@@ -955,7 +1033,7 @@ export class PublishService {
     // Handle cancellation
     cancelled$.subscribe(() => {
       progressSub.unsubscribe();
-      resolve({ success: false, cancelled: true });
+      this.markdownGenerator.cancel();
     });
   }
 
@@ -1070,7 +1148,9 @@ export class PublishService {
       return await this.publishedFilesService.savePublishedFile(
         projectKey,
         blob,
-        request
+        request,
+        // Only the project's owner can put published files on the server.
+        { upload: this.projectState.isOwner() }
       );
     } catch (error) {
       // Don't fail the publish if saving fails

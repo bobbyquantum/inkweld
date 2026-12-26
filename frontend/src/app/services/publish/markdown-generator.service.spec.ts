@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
+  BackmatterType,
   ChapterHeadingStyle,
   ChapterNumbering,
   FrontmatterType,
@@ -19,6 +20,7 @@ import { LocalStorageService } from '../local/local-storage.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import { MarkdownGeneratorService } from './markdown-generator.service';
+import { WorldbuildingPublishRendererService } from './worldbuilding-publish-renderer.service';
 
 describe('MarkdownGeneratorService', () => {
   let service: MarkdownGeneratorService;
@@ -210,6 +212,61 @@ describe('MarkdownGeneratorService', () => {
       expect(result.error).toBeDefined();
     });
 
+    it('stops within a folder when cancelled', async () => {
+      projectStateMock.elements.set([
+        {
+          ...mockElements[0],
+          id: 'folder',
+          type: ElementType.Folder,
+          expandable: true,
+        },
+        { ...mockElements[0], id: 'a', parentId: 'folder', level: 1 },
+        { ...mockElements[0], id: 'b', parentId: 'folder', level: 1 },
+      ]);
+      documentServiceMock.getDocumentContent.mockImplementationOnce(() => {
+        service.cancel();
+        return [];
+      });
+
+      const result = await service.generateMarkdown({
+        ...mockPlan,
+        items: [
+          {
+            id: '1',
+            type: PublishPlanItemType.Element,
+            elementId: 'folder',
+            includeChildren: true,
+            isChapter: false,
+          },
+        ],
+      });
+
+      expect(result.success).toBe(false);
+      expect(documentServiceMock.getDocumentContent).toHaveBeenCalledOnce();
+    });
+
+    it('stops before the next chapter when cancelled, and works again after', async () => {
+      const chapter = (id: string) => ({
+        id,
+        type: PublishPlanItemType.Element as const,
+        elementId: 'doc-1',
+        includeChildren: false,
+        isChapter: true,
+      });
+      const plan = { ...mockPlan, items: [chapter('1'), chapter('2')] };
+      documentServiceMock.getDocumentContent.mockImplementationOnce(() => {
+        service.cancel();
+        return [];
+      });
+
+      const cancelled = await service.generateMarkdown(plan);
+      expect(cancelled.success).toBe(false);
+      expect(cancelled.file).toBeUndefined();
+      expect(documentServiceMock.getDocumentContent).toHaveBeenCalledOnce();
+
+      expect((await service.generateMarkdown(plan)).success).toBe(true);
+    });
+
     it('should process element with document content', async () => {
       const planWithElement: PublishPlan = {
         ...mockPlan,
@@ -228,6 +285,35 @@ describe('MarkdownGeneratorService', () => {
 
       expect(result.success).toBe(true);
       expect(result.stats!.documentCount).toBe(1);
+    });
+
+    it('sets curly quotes in documents only when asked to', async () => {
+      const mocked = vi.mocked(TestBed.inject(DocumentService));
+      mocked.getDocumentContent.mockResolvedValue({
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: '"Hi"' }] },
+        ],
+      });
+      const textWith = async (typographicQuotes?: boolean) => {
+        const result = await service.generateMarkdown({
+          ...mockPlan,
+          options: { ...mockPlan.options, typographicQuotes },
+          items: [
+            {
+              id: 'item-1',
+              type: PublishPlanItemType.Element,
+              elementId: 'doc-1',
+              includeChildren: false,
+              isChapter: true,
+            },
+          ],
+        });
+        return result.file!.text();
+      };
+
+      expect(await textWith()).toContain('"Hi"');
+      expect(await textWith(true)).toContain('“Hi”');
     });
 
     it('should omit the Table of Contents item when includeToc is off', async () => {
@@ -325,6 +411,59 @@ describe('MarkdownGeneratorService', () => {
       expect(text).toContain('**Part One**');
     });
 
+    it('should list the worldbuilding entries of a folder in the contents', async () => {
+      const base = {
+        parentId: null,
+        order: 0,
+        level: 0,
+        expandable: false,
+        version: 1,
+        metadata: {},
+      };
+      projectStateMock.elements = signal<Element[]>([
+        { ...base, id: 'f', name: 'Cast', type: ElementType.Folder },
+        {
+          ...base,
+          id: 'wb-1',
+          name: 'Aria Voss',
+          type: ElementType.Worldbuilding,
+          parentId: 'f',
+          order: 1,
+          level: 1,
+        },
+      ]);
+      vi.spyOn(
+        TestBed.inject(WorldbuildingPublishRendererService),
+        'renderItem'
+      ).mockResolvedValue([
+        { elementId: 'wb-1', title: 'Aria Voss', layout: 'card', tabs: [] },
+      ] as never);
+
+      const result = await service.generateMarkdown({
+        ...mockPlan,
+        items: [
+          {
+            id: 'toc-1',
+            type: PublishPlanItemType.TableOfContents,
+            title: 'Contents',
+            depth: 2,
+            includePageNumbers: false,
+          },
+          {
+            id: 'item-1',
+            type: PublishPlanItemType.Element,
+            elementId: 'f',
+            includeChildren: true,
+            isChapter: false,
+          },
+        ],
+      });
+      const text = await result.file!.text();
+
+      expect(text).toContain('  - [Aria Voss](#aria-voss)');
+      expect(text).toContain('### Aria Voss');
+    });
+
     it('should handle copyright frontmatter', async () => {
       const planWithCopyright: PublishPlan = {
         ...mockPlan,
@@ -364,6 +503,67 @@ describe('MarkdownGeneratorService', () => {
       const text = await result.file!.text();
       expect(text).toContain('Acknowledgements');
       expect(text).toContain('Thank you all');
+    });
+
+    it('prints typed front and back matter and leaves empty pages out', async () => {
+      const result = await service.generateMarkdown({
+        ...mockPlan,
+        items: [
+          {
+            id: 'fm-1',
+            type: PublishPlanItemType.Frontmatter,
+            contentType: FrontmatterType.Epigraph,
+            customContent: 'All happy families',
+          },
+          ...mockPlan.items,
+          {
+            id: 'bm-1',
+            type: PublishPlanItemType.Backmatter,
+            contentType: BackmatterType.Acknowledgments,
+            customContent: 'Thanks, Ann.',
+          },
+          {
+            id: 'bm-2',
+            type: PublishPlanItemType.Backmatter,
+            contentType: BackmatterType.Glossary,
+          },
+        ],
+      });
+
+      const text = await result.file!.text();
+      expect(text).toContain('All happy families');
+      expect(text).toMatch(/# Acknowledgments\n+Thanks, Ann\./);
+      expect(text).not.toContain('Glossary');
+      expect(result.warnings).toContain(
+        '“Glossary” has no text, so it was left out'
+      );
+    });
+
+    it('prints typed text as it was typed, whatever it looks like', async () => {
+      const result = await service.generateMarkdown({
+        ...mockPlan,
+        items: [
+          {
+            id: 'fm-1',
+            type: PublishPlanItemType.Frontmatter,
+            contentType: FrontmatterType.Custom,
+            customTitle: 'A <b>note</b>',
+            customContent: '# 1 *fan*\n- to [you]\n\n1. <script>\nsnake_case',
+          },
+        ],
+      });
+
+      const text = await result.file!.text();
+      expect(text).toContain(String.raw`## A \<b>note\</b>`);
+      expect(text).toContain(
+        [
+          String.raw`\# 1 \*fan\*  `,
+          String.raw`\- to \[you\]`,
+          '',
+          String.raw`1\. \<script>  `,
+          String.raw`snake\_case`,
+        ].join('\n')
+      );
     });
 
     it.each([

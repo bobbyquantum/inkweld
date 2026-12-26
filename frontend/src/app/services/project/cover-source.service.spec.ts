@@ -87,14 +87,22 @@ describe('CoverSourceService', () => {
       username: 'alice',
       slug: 'novel',
     }),
+    connectionSession: signal(1),
+    openProjectKey: (): string | null => projectState.projectKey(),
+    projectKey: (): string | null => {
+      const project = projectState.project();
+      return project ? `${project.username}/${project.slug}` : null;
+    },
     getCanvasContents: vi.fn<(id: string) => CanvasContents | null>(() => null),
     setCoverSource: vi.fn((source: CoverSource | undefined) => {
       projectState.coverSource.set(source);
     }),
-    setRenderedCover: vi.fn((mediaId: string, source: CoverSource) => {
-      projectState.coverMediaId.set(mediaId);
-      projectState.coverSource.set(source);
-    }),
+    setRenderedCover: vi.fn(
+      (mediaId: string, source: CoverSource | undefined) => {
+        projectState.coverMediaId.set(mediaId);
+        projectState.coverSource.set(source);
+      }
+    ),
   };
   const projectService = {
     uploadProjectCover: vi.fn(() => Promise.resolve('cover-42.jpg')),
@@ -116,6 +124,7 @@ describe('CoverSourceService', () => {
     projectState.coverSource.set(undefined);
     projectState.coverMediaId.set(undefined);
     projectState.elements.set([{ id: 'canvas-1' }]);
+    projectState.project.set({ username: 'alice', slug: 'novel' });
     projectState.getCanvasContents.mockReturnValue(null);
     rasterizer.renderRegion.mockResolvedValue(blob);
 
@@ -206,6 +215,175 @@ describe('CoverSourceService', () => {
       expect(service.status()).toBe('error');
       expect(service.lastError()).toBe('render-failed');
       expect(projectService.uploadProjectCover).not.toHaveBeenCalled();
+    });
+
+    it('leaves a project opened during the upload its own cover', async () => {
+      projectState.getCanvasContents.mockReturnValue(contents());
+      projectService.uploadProjectCover.mockImplementationOnce(() => {
+        projectState.project.set({ username: 'alice', slug: 'diary' });
+        projectState.connectionSession.update(n => n + 1);
+        return Promise.resolve('cover-42.jpg');
+      });
+
+      await service.link('canvas-1', 'F1');
+
+      expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+      expect(projectState.setRenderedCover).not.toHaveBeenCalled();
+      expect(service.status()).toBe('idle');
+    });
+
+    describe('and another project', () => {
+      const open = (
+        slug: string,
+        source: CoverSource | undefined,
+        ids: string[]
+      ): void => {
+        projectState.connectionSession.update(n => n + 1);
+        projectState.project.set({ username: 'alice', slug });
+        projectState.coverSource.set(source && { ...source });
+        projectState.elements.set(ids.map(id => ({ id })));
+        TestBed.tick();
+      };
+      const stale: CoverSource = { ...linked, renderedHash: 'old' };
+
+      it('renders the first one again on its next visit', async () => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        let endUpload!: (name: string) => void;
+        projectService.uploadProjectCover.mockReturnValueOnce(
+          new Promise(resolve => (endUpload = resolve))
+        );
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+        open('diary', undefined, []);
+        endUpload('cover-1.jpg');
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(projectState.setRenderedCover).not.toHaveBeenCalled();
+
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(projectService.uploadProjectCover).toHaveBeenCalledTimes(2);
+        expect(projectState.setRenderedCover).toHaveBeenCalledOnce();
+      });
+
+      it('waits for an upload of an earlier visit before it sends the next picture', async () => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        let endUpload!: (name: string) => void;
+        projectService.uploadProjectCover.mockReturnValueOnce(
+          new Promise(resolve => (endUpload = resolve))
+        );
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(rasterizer.renderRegion).toHaveBeenCalledTimes(2);
+        expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+
+        endUpload('cover-1.jpg');
+        await settle();
+
+        expect(projectService.uploadProjectCover).toHaveBeenCalledTimes(2);
+        expect(projectState.coverMediaId()).toBe('cover-42');
+      });
+
+      it('sends no picture for a project that was left while it waited', async () => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        let failUpload!: (error: Error) => void;
+        projectService.uploadProjectCover.mockReturnValueOnce(
+          new Promise((_, reject) => (failUpload = reject))
+        );
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        open('diary', undefined, []);
+
+        failUpload(new Error('offline'));
+        await settle();
+
+        expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+      });
+
+      it('sends no picture of a frame that was unlinked while it waited', async () => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        let endUpload!: (name: string) => void;
+        projectService.uploadProjectCover.mockReturnValueOnce(
+          new Promise(resolve => (endUpload = resolve))
+        );
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        service.unlink();
+
+        endUpload('cover-1.jpg');
+        await settle();
+
+        expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+        expect(projectState.coverSource()).toBeUndefined();
+      });
+
+      it('says nothing about the first one while the next is open', async () => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        let failUpload!: (error: Error) => void;
+        projectService.uploadProjectCover.mockReturnValueOnce(
+          new Promise((_, reject) => (failUpload = reject))
+        );
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(service.status()).toBe('rendering');
+
+        open('diary', stale, ['canvas-1']);
+        expect(service.status()).toBe('idle');
+        rasterizer.renderRegion.mockResolvedValueOnce(null);
+        await vi.advanceTimersByTimeAsync(5_000);
+        failUpload(new Error('offline'));
+        await settle();
+
+        expect(service.status()).toBe('error');
+        expect(service.lastError()).toBe('render-failed');
+      });
+
+      it('does not paint the last edits of the first one on the next', async () => {
+        const drawing = (x: number) => contents([shape({ x })]);
+        projectState.getCanvasContents.mockReturnValue(drawing(1));
+        open('novel', stale, ['canvas-1']);
+        rasterizer.renderRegion.mockReturnValueOnce(new Promise(() => {}));
+        await vi.advanceTimersByTimeAsync(5_000);
+        // Drawn while the cover is rendered, so not taken up any more.
+        service.notifyCanvasChanged('canvas-1', drawing(2));
+        void service.flush();
+        projectState.getCanvasContents.mockReturnValue(drawing(3));
+
+        open('novel-copy', stale, ['canvas-1']);
+        await service.freshCoverBlob();
+
+        expect(rasterizer.renderRegion).toHaveBeenLastCalledWith(
+          drawing(3),
+          frame,
+          expect.anything()
+        );
+      });
+
+      it('does not hand the picture of the first one to a book of the next', async () => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        let paint!: (picture: Blob) => void;
+        rasterizer.renderRegion.mockReturnValueOnce(
+          new Promise(resolve => (paint = resolve))
+        );
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        // An imported copy: the same element and frame ids.
+        open('novel-copy', stale, ['canvas-1']);
+        const cover = service.freshCoverBlob();
+        paint(new Blob(['the first one']));
+
+        expect(await cover).toBe(blob);
+        expect(projectService.uploadProjectCover.mock.calls).toEqual([
+          ['alice', 'novel-copy', blob],
+        ]);
+      });
     });
 
     it('reports an upload failure without leaving the pipeline stuck', async () => {
@@ -449,6 +627,42 @@ describe('CoverSourceService', () => {
 
       expect(projectService.uploadProjectCover).not.toHaveBeenCalled();
       expect(projectState.setRenderedCover).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, CoverSource | undefined]>([
+      ['removed', undefined],
+      ['moved to another frame', { ...linked, frameId: 'F2' }],
+    ])(
+      'does not bring back a link that was %s during the upload',
+      async (_name, link) => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        projectState.coverMediaId.set('cover-1');
+        projectService.uploadProjectCover.mockImplementationOnce(() => {
+          projectState.coverSource.set(link);
+          return Promise.resolve('cover-42.jpg');
+        });
+
+        await service.link('canvas-1', 'F1');
+
+        expect(projectState.coverSource()).toEqual(link);
+        // The upload has replaced the picture on the server.
+        expect(projectState.coverMediaId()).toBe('cover-42');
+      }
+    );
+
+    it('keeps a picture that was chosen during the upload', async () => {
+      projectState.getCanvasContents.mockReturnValue(contents());
+      projectState.coverMediaId.set('cover-1');
+      projectService.uploadProjectCover.mockImplementationOnce(() => {
+        projectState.coverSource.set(undefined);
+        projectState.coverMediaId.set('cover-photo');
+        return Promise.resolve('cover-42.jpg');
+      });
+
+      await service.link('canvas-1', 'F1');
+
+      expect(projectState.coverMediaId()).toBe('cover-photo');
+      expect(projectState.coverSource()).toBeUndefined();
     });
   });
 });

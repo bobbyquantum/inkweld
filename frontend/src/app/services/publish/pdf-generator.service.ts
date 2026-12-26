@@ -1,6 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { firstResultSequential, forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
+import { TranslocoService } from '@jsverse/transloco';
 import { type PublishStyles } from '@models/publish-style';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import { $typst, TypstSnippet } from '@myriaddreamin/typst.ts/contrib/snippet';
@@ -9,6 +10,7 @@ import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
 
 import {
+  type BackmatterItem,
   ChapterNumbering,
   type ElementItem,
   type FrontmatterItem,
@@ -29,6 +31,7 @@ import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import { chapterHeadingFor } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
+import { emptyMatterWarning, matterContent } from './matter-content';
 import {
   collectImageSources,
   type PdfImageAsset,
@@ -47,7 +50,12 @@ import {
   PublishTypstEmitterService,
   typstColor,
 } from './publish-typst-emitter.service';
-import { smartenDocument, typographyLanguageFor } from './typography';
+import {
+  smartenDocument,
+  typesetElements,
+  typesetPlan,
+  typographyLanguageFor,
+} from './typography';
 import {
   type RenderedWorldbuildingEntry,
   type RenderedWorldbuildingField,
@@ -86,6 +94,19 @@ export interface PdfResult {
 }
 
 /**
+ * How long the font downloads may stand still before going without the rest.
+ * They share the connection: on a slow one each can take a minute, and some
+ * don't start until others are done.
+ */
+const FONT_STALL_MS = 10_000;
+
+/**
+ * Letters the bundled fonts don't have: anything past Western European, but
+ * for a few that they do.
+ */
+const EXTRA_FONT_LETTER = /(?![ıŒœŌōŪū\u0080-\u00FF])[^\P{L}\p{ASCII}]/u;
+
+/**
  * Internal context for PDF generation state
  */
 /**
@@ -94,6 +115,20 @@ export interface PdfResult {
  * path would resolve under `/tmp` and never find the shadow file.
  */
 const COVER_SHADOW_PATH = '/cover.jpg';
+
+/** Read a response to its end, reporting every piece that arrives. */
+function readAll(
+  response: Response,
+  onProgress: () => void
+): Promise<ArrayBuffer> {
+  const reporter = new TransformStream<Uint8Array, Uint8Array>({
+    transform: (piece, controller) => {
+      onProgress();
+      controller.enqueue(piece);
+    },
+  });
+  return new Response(response.body?.pipeThrough(reporter)).arrayBuffer();
+}
 
 interface PdfContext {
   markup: string;
@@ -106,6 +141,8 @@ interface PdfContext {
    * and table-of-contents pages are still set full width.
    */
   twoColumns: boolean;
+  /** Things left out of the book, shown to the user after publishing. */
+  warnings: string[];
 }
 
 interface CoverImageData {
@@ -183,6 +220,7 @@ export const BUNDLED_TYPST_FONT_URLS: readonly string[] = [
 })
 export class PdfGeneratorService {
   private readonly logger = inject(LoggerService);
+  private readonly transloco = inject(TranslocoService);
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
   private readonly localStorage = inject(LocalStorageService);
@@ -232,7 +270,17 @@ export class PdfGeneratorService {
       // Files are copied to /assets/fonts/ at build time (see angular.json).
       // The PWA service worker prefetches them like any other asset, so
       // subsequent visits and offline use both work.
-      $typst.use(TypstSnippet.preloadFonts([...BUNDLED_TYPST_FONT_URLS]));
+      $typst.use(
+        // Typst's own fonts cover scripts the bundled Latin files don't, but
+        // come from a CDN. They are a bonus: without this the compiler loads
+        // them itself and fails when offline or when the CDN is blocked.
+        // The fetcher is used for the bundled fonts below as well.
+        TypstSnippet.preloadFontAssets({
+          assets: ['text'],
+          fetcher: input => this.fetchFont(input),
+        }),
+        TypstSnippet.preloadFonts([...BUNDLED_TYPST_FONT_URLS])
+      );
       this.isInitialized = true;
     } catch (error: unknown) {
       const errorMessage =
@@ -243,6 +291,50 @@ export class PdfGeneratorService {
       }
       this.logger.error('PdfGenerator', 'Failed to initialize Typst', error);
       throw error;
+    }
+  }
+
+  /** Font files that arrived, and those that did not. */
+  private readonly fonts = { loaded: 0, missing: 0 };
+
+  /** When a piece of any font last arrived. */
+  private lastFontProgress = 0;
+
+  /** Fetch a font for the compiler, or an empty file when it can't be had. */
+  private async fetchFont(input: string | URL | Request): Promise<Response> {
+    const stalled = new AbortController();
+    const onProgress = (): void => {
+      this.lastFontProgress = Date.now();
+    };
+    onProgress();
+    const watch = setInterval(() => {
+      if (Date.now() - this.lastFontProgress >= FONT_STALL_MS) stalled.abort();
+    }, 1000);
+    try {
+      const response = await fetch(input, { signal: stalled.signal });
+      // A server may answer a missing file with the app's own page.
+      const type = response.headers.get('content-type') ?? '';
+      if (response.ok && !type.startsWith('text/html')) {
+        // Read it here: a font that breaks off part-way did not arrive.
+        const font = await readAll(response, onProgress);
+        this.fonts.loaded++;
+        return new Response(font);
+      }
+    } catch {
+      // Offline or blocked; the other fonts may be enough.
+    } finally {
+      clearInterval(watch);
+    }
+    this.fonts.missing++;
+    return new Response(new Uint8Array());
+  }
+
+  /** The compiler sets a book without any fonts as blank pages. */
+  private assertFontsLoaded(): void {
+    if (this.fonts.missing > 0 && this.fonts.loaded === 0) {
+      throw new Error(
+        'No fonts could be loaded, so the PDF would have no text. Check your connection, then reload the page.'
+      );
     }
   }
 
@@ -257,7 +349,8 @@ export class PdfGeneratorService {
   /** Language to typeset quotes/dashes for, or null to leave text as typed. */
   private typography: string | null = null;
 
-  async generatePdf(plan: PublishPlan): Promise<PdfResult> {
+  async generatePdf(sourcePlan: PublishPlan): Promise<PdfResult> {
+    const plan = typesetPlan(sourcePlan);
     this.isCancelled = false;
     this.coverImageData = null;
     this.resetImages();
@@ -321,6 +414,17 @@ export class PdfGeneratorService {
         'Compiling Typst markup:\n' + ctx.markup
       );
       const pdfData = await $typst.pdf({ mainContent: ctx.markup });
+      if (this.isCancelled) {
+        result.error = 'Generation cancelled';
+        this.completeSubject.next(result);
+        return result;
+      }
+      this.assertFontsLoaded();
+      if (this.fonts.missing > 0 && EXTRA_FONT_LETTER.test(ctx.markup)) {
+        result.warnings.push(
+          this.transloco.translate('publish.complete.missingFonts')
+        );
+      }
       if (!pdfData) {
         throw new Error('Typst compilation failed to produce PDF data');
       }
@@ -380,6 +484,7 @@ export class PdfGeneratorService {
       wordCount: 0,
       chapterCount: 0,
       twoColumns: this.styleResolver.resolvePage(plan.styles).columns === 2,
+      warnings: [],
     };
   }
 
@@ -465,7 +570,10 @@ export class PdfGeneratorService {
     ctx: PdfContext,
     result: PdfResult
   ): Promise<void> {
-    const elements = this.projectStateService.elements();
+    const elements = typesetElements(
+      this.projectStateService.elements(),
+      this.typography
+    );
     let chapterNumber = 0;
     let processedCount = 0;
 
@@ -507,6 +615,7 @@ export class PdfGeneratorService {
         message: `Processing content (${processedCount}/${plan.items.length})...`,
       });
     });
+    result.warnings.push(...ctx.warnings);
   }
 
   private async processItem(
@@ -527,6 +636,10 @@ export class PdfGeneratorService {
 
       case PublishPlanItemType.Frontmatter:
         this.processFrontmatter(item, plan.metadata, ctx);
+        break;
+
+      case PublishPlanItemType.Backmatter:
+        this.addMatterPage(item, plan.metadata, ctx);
         break;
 
       case PublishPlanItemType.TableOfContents:
@@ -740,6 +853,7 @@ export class PdfGeneratorService {
 
       // Sequential: markup is appended in reading order.
       await forEachSequential(children, async child => {
+        if (this.isCancelled) return;
         if (
           child.type === ElementType.Item &&
           isPublishableByDefault(child.metadata)
@@ -790,23 +904,53 @@ export class PdfGeneratorService {
         this.generateCopyrightPage(metadata, ctx);
         break;
 
-      case FrontmatterType.Dedication:
-        this.beginFrontPage(ctx);
-        ctx.markup += '#v(8em)\n';
-        ctx.markup += `#align(center)[#emph[${this.escapeTypst(
-          item.customContent || ''
-        )}]]\n\n`;
-        this.endFrontPage(ctx);
-        break;
-
-      case FrontmatterType.Custom:
-        ctx.markup += '#pagebreak(weak: true)\n';
-        if (item.customTitle) {
-          ctx.markup += `= ${item.customTitle}\n\n`;
-        }
-        ctx.markup += `${this.escapeTypst(item.customContent || '')}\n\n`;
-        break;
+      default:
+        this.addMatterPage(item, metadata, ctx);
     }
+  }
+
+  /** A page of typed text: a dedication, an epigraph, acknowledgments… */
+  private addMatterPage(
+    item: FrontmatterItem | BackmatterItem,
+    metadata: PublishMetadata,
+    ctx: PdfContext
+  ): void {
+    const content = matterContent(item, metadata);
+    if (!content) {
+      ctx.warnings.push(emptyMatterWarning(item, this.transloco));
+      return;
+    }
+    const heading = content.heading
+      ? `= ${this.escapeTypst(content.heading)}\n\n`
+      : '';
+    const text = this.plainTextTypst(content.text);
+
+    if (
+      item.contentType === FrontmatterType.Dedication ||
+      item.contentType === FrontmatterType.Epigraph
+    ) {
+      this.beginFrontPage(ctx);
+      ctx.markup += `${heading}#v(8em)\n`;
+      ctx.markup += `#align(center)[#emph[${text}]]\n\n`;
+      this.endFrontPage(ctx);
+      return;
+    }
+    ctx.markup += `#pagebreak(weak: true)\n${heading}${text}\n\n`;
+  }
+
+  /** Typed text as Typst paragraphs; single line breaks are kept. */
+  private plainTextTypst(text: string): string {
+    return text
+      .replaceAll('\r\n', '\n')
+      .split(/\n\s*\n/)
+      .map(paragraph =>
+        paragraph
+          .trim()
+          .split('\n')
+          .map(line => this.escapeTypst(line))
+          .join(' \\\n')
+      )
+      .join('\n\n');
   }
 
   /**
@@ -1515,7 +1659,9 @@ export class PdfGeneratorService {
    * Render a preview of the plan as inline SVG using Typst WASM.
    * Returns an SVG markup string suitable for direct DOM injection.
    */
-  async renderSvgPreview(plan: PublishPlan): Promise<string> {
+  async renderSvgPreview(sourcePlan: PublishPlan): Promise<string> {
+    const plan = typesetPlan(sourcePlan);
+    this.typography = typographyLanguageFor(plan);
     this.isCancelled = false;
     this.initTypst();
     this.coverImageData = null;
@@ -1538,7 +1684,9 @@ export class PdfGeneratorService {
       await $typst.mapShadow(COVER_SHADOW_PATH, new Uint8Array(buffer));
     }
 
-    return await $typst.svg({ mainContent: ctx.markup });
+    const svg = await $typst.svg({ mainContent: ctx.markup });
+    this.assertFontsLoaded();
+    return svg;
   }
 
   private generateFilename(title: string): string {

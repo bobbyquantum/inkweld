@@ -340,30 +340,40 @@ export class PublishStyleEditorComponent {
       this.updateNodeText(nodeKey, key, value);
   }
 
-  /** Coerce an `<input type="number">` value to a finite number or undefined. */
-  parseNumber(event: Event): number | undefined {
-    const raw = (event.target as HTMLInputElement).value;
-    if (raw === '' || raw == null) return undefined;
-    const n = Number(raw);
-    return Number.isFinite(n) ? n : undefined;
+  /**
+   * Coerce an `<input type="number">` value to a finite number, or
+   * `undefined` for blank. An entry that isn't a number or is below the
+   * input's `min` is refused: the field goes back to `previous`.
+   */
+  parseNumber(event: Event, previous?: number): number | undefined {
+    const input = event.target as HTMLInputElement;
+    if (!input.value && !input.validity?.badInput) return undefined;
+    const n = input.value ? Number(input.value) : Number.NaN;
+    const min = input.min ? Number(input.min) : -Infinity;
+    if (Number.isFinite(n) && n >= min) return n;
+    input.value = previous?.toString() ?? '';
+    return previous;
+  }
+
+  /** As {@link parseNumber}, for page sizes, which can't be left blank. */
+  parsePositiveNumber(event: Event, previous: number): number {
+    const n = this.parseNumber(event, previous);
+    if (n !== undefined && n >= 0) return n;
+    (event.target as HTMLInputElement).value = previous.toString();
+    return previous;
   }
 
   /**
-   * Coerce a numeric input to a finite, non-negative number. Returns
-   * `undefined` for blank, invalid, or negative input so the caller can
-   * fall back to the previous value rather than persisting `0` (which
-   * would silently break page-margin or font-size styling).
+   * Coerce a colour field to a string, or `undefined` for blank. Text that
+   * isn't a CSS colour is refused: the field goes back to `previous`.
    */
-  parsePositiveNumber(event: Event): number | undefined {
-    const n = this.parseNumber(event);
-    if (n === undefined || n < 0) return undefined;
-    return n;
-  }
-
-  /** Coerce an `<input type="text">` color value to a string or undefined. */
-  parseColor(event: Event): string | undefined {
-    const raw = (event.target as HTMLInputElement).value.trim();
-    return raw || undefined;
+  parseColor(event: Event, previous?: string): string | undefined {
+    const input = event.target as HTMLInputElement;
+    const raw = input.value.trim();
+    if (!raw) return undefined;
+    if (globalThis.CSS?.supports?.('color', raw) ?? true) return raw;
+    input.value = previous ?? '';
+    return previous;
   }
 
   private emit(next: PublishStyles): void {

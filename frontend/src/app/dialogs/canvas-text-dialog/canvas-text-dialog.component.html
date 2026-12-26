@@ -1,6 +1,9 @@
 <h2 mat-dialog-title>{{ data.title }}</h2>
 <mat-dialog-content>
-  <mat-form-field appearance="outline" class="full-width">
+  <mat-form-field
+    appearance="outline"
+    class="full-width"
+    subscriptSizing="dynamic">
     <mat-label>{{ 'canvas.textDialog.textLabel' | transloco }}</mat-label>
     <textarea
       matInput
@@ -93,7 +96,7 @@
 <mat-dialog-actions align="end">
   <button mat-button (click)="onCancel()">{{ 'cancel' | transloco }}</button>
   <button
-    mat-button
+    mat-flat-button
     color="primary"
     [disabled]="form().invalid()"
     data-testid="canvas-text-confirm"

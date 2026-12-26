@@ -59,6 +59,11 @@
           </mat-form-field>
         </div>
       }
+      @if (customInvalid()) {
+        <p class="hint warning" role="alert" data-testid="canvas-size-error">
+          {{ 'canvas.frames.sizeTooSmall' | transloco: { min: minSize } }}
+        </p>
+      }
       <p class="hint">{{ 'canvas.page.sizeHint' | transloco }}</p>
     </section>
   }
@@ -69,6 +74,8 @@
         mat-stroked-button
         type="button"
         data-testid="page-preset-light"
+        [class.selected]="isLightPage()"
+        [attr.aria-pressed]="isLightPage()"
         (click)="usePreset(false)">
         <mat-icon>light_mode</mat-icon>
         {{ 'canvas.page.presetLight' | transloco }}
@@ -77,6 +84,8 @@
         mat-stroked-button
         type="button"
         data-testid="page-preset-dark"
+        [class.selected]="isDarkPage()"
+        [attr.aria-pressed]="isDarkPage()"
         (click)="usePreset(true)">
         <mat-icon>dark_mode</mat-icon>
         {{ 'canvas.page.presetDark' | transloco }}
@@ -122,7 +131,7 @@
 <mat-dialog-actions align="end">
   <button mat-button (click)="onCancel()">{{ 'cancel' | transloco }}</button>
   <button
-    mat-button
+    mat-flat-button
     color="primary"
     [disabled]="customInvalid()"
     data-testid="canvas-setup-confirm"
