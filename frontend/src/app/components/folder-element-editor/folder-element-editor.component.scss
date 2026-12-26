@@ -1,9 +1,11 @@
 .folder-editor-container {
   display: flex;
   flex-direction: column;
-  height: var(--app-height);
+  height: 100%;
+  box-sizing: border-box;
   position: relative;
-  padding: 16px;
+  // Room at the end for the last row to scroll clear of the add button
+  padding: 16px 16px 96px;
   overflow: auto;
 }
 
@@ -178,6 +180,10 @@
     background-color: var(--sys-surface-container, #f5f5f5);
     font-weight: 500;
     border-bottom: 1px solid var(--sys-outline-variant, #e0e0e0);
+
+    &:last-child {
+      text-align: right;
+    }
   }
 
   td {
@@ -194,7 +200,7 @@
     }
   }
 
-  .element-name-cell {
+  .element-name-content {
     display: flex;
     align-items: center;
 

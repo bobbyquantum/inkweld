@@ -1,0 +1,647 @@
+// The timeline itself: ruler, eras, tracks and events.
+
+:host {
+  --gutter: 176px;
+
+  @media (max-width: 759px) {
+    --gutter: 108px;
+  }
+}
+
+.body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.canvas {
+  position: relative;
+  // For the eras, which may take a share of its height.
+  container-type: size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  user-select: none;
+
+  &.dragging,
+  &.dragging * {
+    cursor: grabbing;
+  }
+}
+
+// With reduced motion the theme gives everything a very short transition, which
+// would start again on each of these with every step while panning.
+.era,
+.era-tint,
+.span,
+.tick,
+.grid-line,
+.event,
+.cluster {
+  transition-property: none;
+}
+
+// Lies over everything so its focus ring shows, and lets the mouse through.
+.keys {
+  position: absolute;
+  z-index: 10;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  pointer-events: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--sys-primary);
+    outline-offset: -2px;
+  }
+}
+
+.gutter {
+  box-sizing: border-box;
+  flex: none;
+  width: var(--gutter);
+  border-inline-end: 1px solid var(--sys-outline-variant);
+  background: var(--sys-surface-container-low);
+}
+
+// ── Eras and ruler ─────────────────────────────────────────────────────────
+
+.head-row {
+  display: flex;
+  flex: none;
+  border-bottom: 1px solid var(--sys-outline-variant);
+  background: var(--sys-surface-container-low);
+}
+
+.corner {
+  display: flex;
+  align-items: flex-end;
+  padding: 0 12px 28px;
+  color: var(--sys-on-surface-variant);
+  font-size: 0.75rem;
+}
+
+.head {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: clip;
+  cursor: grab;
+  touch-action: none;
+}
+
+// Leaves room for the tracks, however many eras overlap; the rest scrolls.
+.eras {
+  max-height: max(40px, 33cqh);
+  margin-top: 4px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  touch-action: pan-y;
+}
+
+.era-rows {
+  position: relative;
+  // An era that runs out of view must not make the eras scroll sideways.
+  overflow: clip;
+}
+
+.era {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 37px;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--item-color) 65%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--item-color) 24%, var(--sys-surface));
+  color: var(--sys-on-surface);
+  font: inherit;
+  line-height: 1.25;
+  cursor: pointer;
+
+  &.selected,
+  &:focus-visible {
+    outline: 2px solid var(--sys-primary);
+    outline-offset: -2px;
+  }
+
+  // As for events below.
+  &.selected {
+    touch-action: none;
+  }
+
+  img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  // Keeps the name readable whatever the picture behind it.
+  &.has-image::after {
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--sys-surface) 72%, transparent);
+    content: '';
+  }
+}
+
+.era-name,
+.era-date {
+  position: relative;
+  z-index: 1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.era-name {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.era-date {
+  color: var(--sys-on-surface-variant);
+  font-size: 0.6875rem;
+}
+
+.ruler {
+  position: relative;
+  height: 52px;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.span {
+  position: absolute;
+  top: 4px;
+  height: 20px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  overflow: hidden;
+  border-inline-start: 1px solid var(--sys-outline-variant);
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tick {
+  position: absolute;
+  top: 28px;
+  bottom: 0;
+  padding-inline-start: 5px;
+  border-inline-start: 1px solid var(--sys-outline);
+  color: var(--sys-on-surface-variant);
+  line-height: 18px;
+  white-space: nowrap;
+
+  &.minor {
+    top: 45px;
+    padding: 0;
+    border-color: var(--sys-outline-variant);
+  }
+}
+
+.hover-date {
+  position: absolute;
+  z-index: 2;
+  bottom: 0;
+  padding: 2px 8px;
+  border-radius: 4px 4px 4px 0;
+  background: var(--sys-inverse-surface);
+  color: var(--sys-inverse-on-surface);
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+
+  &.flip {
+    border-radius: 4px 4px 0;
+    transform: translateX(-100%);
+  }
+}
+
+// ── Tracks ─────────────────────────────────────────────────────────────────
+
+.scroll {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  // The ruler above has no scrollbar, so one here must not take width.
+  scrollbar-width: none;
+  background: var(--sys-surface-container-lowest);
+}
+
+.tracks {
+  height: max-content;
+  min-height: 100%;
+}
+
+.track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  padding-inline-start: 12px;
+  border-bottom: 1px solid var(--sys-outline-variant);
+
+  &.collapsed {
+    opacity: 0.7;
+  }
+}
+
+.dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--item-color);
+}
+
+.track-name {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 2px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &:not(:disabled) {
+    cursor: pointer;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--sys-primary);
+  }
+}
+
+.count {
+  color: var(--sys-on-surface-variant);
+  font-size: 0.75rem;
+}
+
+.track-button {
+  --mdc-icon-button-state-layer-size: 30px;
+  --mat-icon-button-state-layer-size: 30px;
+
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 5px;
+
+  mat-icon {
+    width: 20px;
+    height: 20px;
+    font-size: 20px;
+  }
+}
+
+.add-track {
+  max-width: calc(100% - 8px);
+  margin: 4px;
+  white-space: nowrap;
+}
+
+.lanes {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  // Not hidden, which the browser would still scroll sideways to bring a
+  // focused event into view, out of line with the ruler.
+  overflow: clip;
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.era-tint,
+.grid-line,
+.row-line,
+.hover-line {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.era-tint {
+  top: 0;
+  bottom: 0;
+  border-inline: 1px solid
+    color-mix(in srgb, var(--item-color) 40%, transparent);
+  background: color-mix(in srgb, var(--item-color) 8%, transparent);
+}
+
+.grid-line {
+  top: 0;
+  bottom: 0;
+  border-inline-start: 1px solid
+    color-mix(in srgb, var(--sys-outline-variant) 60%, transparent);
+}
+
+.row-line {
+  right: 0;
+  left: 0;
+  border-bottom: 1px solid var(--sys-outline-variant);
+
+  &.collapsed {
+    background: color-mix(in srgb, var(--sys-on-surface) 5%, transparent);
+  }
+
+  &.target {
+    background: color-mix(in srgb, var(--sys-primary) 8%, transparent);
+  }
+}
+
+.hover-line {
+  top: 0;
+  bottom: 0;
+  border-inline-start: 1px dashed var(--sys-outline);
+}
+
+// ── Events ─────────────────────────────────────────────────────────────────
+
+.event {
+  position: absolute;
+  display: block;
+  height: 26px;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sys-on-surface);
+  font:
+    500 13px Roboto,
+    sans-serif;
+  text-align: start;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: none;
+  }
+
+  // A finger drags only the selected event, up and down as well.
+  &.selected {
+    touch-action: none;
+  }
+
+  &.moving {
+    z-index: 3;
+    opacity: 0.92;
+  }
+}
+
+.mark {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--item-color) 75%, transparent);
+  border-inline-start: 4px solid var(--item-color);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--item-color) 26%, var(--sys-surface));
+
+  .event:hover & {
+    background: color-mix(in srgb, var(--item-color) 40%, var(--sys-surface));
+  }
+
+  .event.selected &,
+  .event:focus-visible & {
+    outline: 2px solid var(--sys-primary);
+    outline-offset: 1px;
+  }
+}
+
+.label {
+  position: absolute;
+  top: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  line-height: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// A label that fits in its bar...
+.inside .label {
+  right: 0;
+  left: 0;
+  padding: 0 8px 0 12px;
+}
+
+.inside.cut .label {
+  padding-left: 34px;
+}
+
+// ...and one that has to go beside it.
+.event:not(.inside, .moment) .label {
+  left: 100%;
+  width: var(--label-width);
+  padding-inline-start: 6px;
+}
+
+// A moment is a pill whose dot sits on the date.
+.moment {
+  width: calc(var(--label-width) - 4px);
+  margin-left: -11px;
+
+  .mark {
+    border-inline-start-width: 1px;
+    border-radius: 13px;
+
+    &::before {
+      position: absolute;
+      top: 7px;
+      left: 5px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--item-color);
+      content: '';
+    }
+  }
+
+  .label {
+    right: 0;
+    left: 0;
+    padding: 0 8px 0 22px;
+  }
+}
+
+.handle {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+
+  &.start {
+    left: -3px;
+  }
+
+  &.end {
+    right: -3px;
+  }
+
+  &:hover {
+    background: color-mix(in srgb, var(--sys-on-surface) 30%, transparent);
+  }
+
+  // A finger can't aim at these; the dialog sets exact dates.
+  @media (pointer: coarse) {
+    display: none;
+  }
+}
+
+.drag-date {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: 4px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--sys-inverse-surface);
+  color: var(--sys-inverse-on-surface);
+  font-size: 0.75rem;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.cluster {
+  position: absolute;
+  height: 24px;
+  min-width: 40px;
+  margin-top: 4px;
+  padding: 0 8px;
+  border: 1px dashed var(--item-color);
+  border-radius: 12px;
+  background: var(--sys-surface);
+  color: var(--sys-on-surface);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: zoom-in;
+
+  &:hover {
+    background: color-mix(in srgb, var(--item-color) 25%, var(--sys-surface));
+  }
+}
+
+// ── Around the tracks ──────────────────────────────────────────────────────
+
+.overview-row {
+  display: flex;
+  flex: none;
+  border-top: 1px solid var(--sys-outline-variant);
+  background: var(--sys-surface-container-low);
+
+  app-timeline-overview {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.empty {
+  position: absolute;
+  top: 55%;
+  left: calc(50% + var(--gutter) / 2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(400px, calc(100% - var(--gutter) - 24px));
+  text-align: center;
+  transform: translate(-50%, -50%);
+
+  mat-icon {
+    width: 40px;
+    height: 40px;
+    color: var(--sys-primary);
+    font-size: 40px;
+  }
+
+  h2 {
+    margin: 8px 0 4px;
+    font-size: 1.125rem;
+    font-weight: 500;
+  }
+
+  p {
+    margin: 0 0 16px;
+    color: var(--sys-on-surface-variant);
+    line-height: 1.45;
+  }
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+app-timeline-item-card {
+  position: absolute;
+  z-index: 5;
+  top: var(--card-top);
+  bottom: var(--card-bottom);
+  left: var(--card-left);
+  max-height: calc(100% - var(--card-edge) - 8px);
+}
+
+app-timeline-event-list {
+  flex: none;
+  width: 300px;
+  border-inline-start: 1px solid var(--sys-outline-variant);
+}
+
+@media (max-width: 759px) {
+  app-timeline-item-card {
+    inset: auto 8px 8px;
+    width: auto;
+    max-height: calc(100% - 16px);
+  }
+
+  app-timeline-event-list {
+    position: absolute;
+    z-index: 4;
+    inset: 0;
+    width: auto;
+  }
+
+  .add-track {
+    padding: 0 8px;
+    font-size: 0.75rem;
+  }
+
+  .count {
+    display: none;
+  }
+
+  .track {
+    gap: 4px;
+    padding-inline-start: 8px;
+  }
+
+  .track:not(.collapsed) .track-name {
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}

@@ -82,7 +82,7 @@ export class CreateSnapshotDialogComponent {
 
   /**
    * Handle form submission
-   * If name is left blank, auto-generates an ISO date-time name
+   * If name is left blank, uses the date and time, as the reader writes them
    */
   onSubmit() {
     if (this.form().valid()) {
@@ -90,8 +90,12 @@ export class CreateSnapshotDialogComponent {
       const trimmedName = name.trim();
 
       const result: CreateSnapshotDialogResult = {
-        // If name is blank, use ISO date-time format
-        name: trimmedName || new Date().toISOString(),
+        name:
+          trimmedName ||
+          new Date().toLocaleString(undefined, {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+          }),
         description: description.trim() || undefined,
       };
       this.dialogRef.close(result);

@@ -20,7 +20,6 @@ import {
   type RegistrationResult,
 } from '@components/registration-form/registration-form.component';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { AuthTokenService } from '@services/auth/auth-token.service';
 import { PasskeyError, PasskeyService } from '@services/auth/passkey.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { Subject } from 'rxjs';
@@ -46,12 +45,17 @@ export class RegisterDialogComponent implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
   private readonly passkeyService = inject(PasskeyService);
-  private readonly authTokenService = inject(AuthTokenService);
   readonly systemConfig = inject(SystemConfigService);
   private readonly transloco = inject(TranslocoService);
 
   readonly isPasswordLoginEnabled = this.systemConfig.isPasswordLoginEnabled;
   readonly isEnrollingPasskey = signal(false);
+  /**
+   * An account that was created but has no passkey, because its setup failed or
+   * was cancelled. The form can't be sent again (the name is taken now), so the
+   * dialog offers the passkey step on its own.
+   */
+  readonly pendingEnrolment = signal<RegistrationResult | null>(null);
 
   @ViewChild(RegistrationFormComponent)
   registrationForm?: RegistrationFormComponent;
@@ -88,15 +92,13 @@ export class RegisterDialogComponent implements OnInit, OnDestroy {
       // locked out — admin approval would unlock an account they can't
       // sign into. Block dialog closure until enrolment succeeds.
       if (!this.isPasswordLoginEnabled() && result.enrolmentToken) {
-        const enrolled = await this.enrollPasskeyAfterRegistration(
-          result,
-          result.enrolmentToken
-        );
+        const enrolled = await this.enrollPasskeyAfterRegistration(result);
         if (!enrolled) {
           // Keep the dialog open so the user can retry. The 15-minute
           // window on the enrolment token is generous; cancel/error here
           // is recoverable. Closing without a passkey AND without a
           // password would leave the account unreachable.
+          this.pendingEnrolment.set(result);
           return;
         }
       }
@@ -128,6 +130,7 @@ export class RegisterDialogComponent implements OnInit, OnDestroy {
         // User cancelled or hit a hard error — keep them in the dialog so
         // they can retry. Their account exists and they're authenticated;
         // closing without a passkey would leave them locked out next session.
+        this.pendingEnrolment.set(result);
         return;
       }
     }
@@ -149,42 +152,36 @@ export class RegisterDialogComponent implements OnInit, OnDestroy {
    * Returns true on success, false on user cancellation or recoverable error
    * (so the caller can keep the dialog open for a retry).
    *
-   * Two call sites:
-   * 1. No-approval mode: the user is fully authenticated (RegistrationForm
-   *    persisted the full-scope JWT and called userService.setCurrentUser),
-   *    so passkeyService.register can call the authenticated WebAuthn
-   *    endpoints directly. Pass `enrolmentToken=undefined`.
-   * 2. Approval-required mode: the user is NOT authenticated for general
-   *    use; the backend issued a short-lived enrolment-scope token. We
-   *    apply it to AuthTokenService transiently — set BEFORE the ceremony,
-   *    cleared in `finally` regardless of outcome — so the auto-generated
-   *    PasskeysService picks it up via the auth interceptor. Leaving an
-   *    enrolment token in storage is harmless (every other middleware
-   *    rejects it) but tidiness helps debugging.
+   * The ceremony runs with the token this registration was given: the
+   * short-lived enrolment-scope one when the account waits for approval, the
+   * session one otherwise. Tabs share the stored session, and somebody else
+   * can have signed in there before a retry, so it is neither used nor
+   * changed here.
    */
   private async enrollPasskeyAfterRegistration(
-    result: RegistrationResult,
-    enrolmentToken?: string
+    result: RegistrationResult
   ): Promise<boolean> {
     this.isEnrollingPasskey.set(true);
-    if (enrolmentToken) {
-      this.authTokenService.setToken(enrolmentToken);
-    }
     try {
       // Default credential name uses the device hint; users can rename later
       // from account settings.
-      await this.passkeyService.register('Primary passkey');
+      await this.passkeyService.register(
+        this.transloco.translate('auth.registerDialog.primaryPasskey'),
+        { token: result.enrolmentToken ?? result.token }
+      );
       return true;
     } catch (err) {
       const message =
         err instanceof PasskeyError
           ? err.message
-          : 'Could not set up your passkey. Please try again.';
+          : this.transloco.translate('auth.registerDialog.passkeySetupFailed');
       // No action button: the user can simply trigger the passkey flow
       // again from the dialog's "Set up passkey" button. A "Retry" snackbar
       // action with no handler would silently dismiss the toast and confuse
       // users who tapped it expecting it to do something.
-      this.snackBar.open(message, 'Dismiss', { duration: 6000 });
+      this.snackBar.open(message, this.transloco.translate('dismiss'), {
+        duration: 6000,
+      });
       // Surface the username so the user knows their account exists even
       // though enrolment failed — important context if they close the dialog.
       console.error(
@@ -193,21 +190,15 @@ export class RegisterDialogComponent implements OnInit, OnDestroy {
       );
       return false;
     } finally {
-      // Always clear the enrolment-scope token, success or failure. On
-      // success the user proceeds to /approval-pending where they shouldn't
-      // carry a session of any kind; on failure they'll retry, which calls
-      // this method again and re-applies the same token. The token itself
-      // remains valid server-side until its 15-minute TTL expires.
-      if (enrolmentToken) {
-        this.authTokenService.clearToken();
-      }
       this.isEnrollingPasskey.set(false);
     }
   }
 
   // Handle registration error
   onRegistrationError(error: Error): void {
-    this.snackBar.open(error.message, 'Close', { duration: 5000 });
+    this.snackBar.open(error.message, this.transloco.translate('close'), {
+      duration: 5000,
+    });
   }
 
   onLoginClick(): void {

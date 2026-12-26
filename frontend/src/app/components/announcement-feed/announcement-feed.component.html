@@ -1,6 +1,8 @@
 @if (announcementService.isLoading()) {
   <div class="loading-container">
-    <mat-spinner diameter="32"></mat-spinner>
+    <mat-spinner
+      diameter="32"
+      [attr.aria-label]="'loading' | transloco"></mat-spinner>
   </div>
 } @else if (hasAnnouncements) {
   <div class="announcement-feed" data-testid="announcement-feed">

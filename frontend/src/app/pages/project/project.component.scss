@@ -2,7 +2,7 @@
 .main-container {
   height: var(--app-height);
   position: fixed;
-  inset: 0; // Shorthand for top, right, bottom, left: 0
+  inset: var(--app-bar-height, 0px) 0 0;
 }
 
 // Loading indicator
@@ -46,8 +46,8 @@
   // Every routed tab sizes itself against this global offset, which bakes in
   // the old fixed 49px tab bar (plus its 1px separator). Re-derive it from the
   // density token, or a dense tab bar leaves a gap under each tab's content.
-  // Its `-82` sibling is only read below the 759px breakpoint, where this
-  // layout is replaced by the mobile one, so it needs no counterpart here.
+  // Its `-48` sibling is what the tabs read below the 759px breakpoint, where
+  // this layout is replaced by the mobile one and its 48px toolbar.
   --app-height-offset-50: calc(
     var(--app-height) - var(--app-tab-bar-height) - 1px
   );
@@ -76,14 +76,31 @@
 
 // Drag handle between sidebar and content
 .sidebar-resize-gutter {
+  position: relative;
   width: 4px;
   flex-shrink: 0;
   cursor: col-resize;
   background-color: var(--scrollbar-track-color);
   transition: background-color 0.2s ease;
 
-  &:hover {
+  &:hover,
+  &:has(:focus-visible) {
     background-color: var(--scrollbar-thumb-color);
+  }
+
+  &:has(:focus-visible) {
+    outline: 2px solid var(--sys-primary);
+  }
+
+  // Focused with the keyboard only; the pointer drags the gutter itself
+  input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
   }
 }
 
@@ -453,7 +470,7 @@
 // Mobile toolbar - hidden on desktop when tabs are enabled
 .mobile-toolbar {
   position: fixed;
-  top: 0;
+  top: var(--app-bar-height, 0px);
   left: 0;
   right: 0;
   height: 48px;
@@ -513,6 +530,47 @@ mat-sidenav-content {
   position: relative;
 }
 
+// Covers the routed tab, which has nothing to show.
+.missing-element {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  background-color: var(--sys-surface);
+  color: var(--sys-on-surface-variant);
+  // Trashing the open element removes it a moment before the page moves on.
+  animation: missing-element-in 0.15s ease-out 0.25s both;
+
+  mat-icon {
+    width: 48px;
+    height: 48px;
+    font-size: 48px;
+  }
+
+  h2,
+  p {
+    margin: 0;
+  }
+
+  h2 {
+    font-size: 1.25rem;
+    color: var(--sys-on-surface);
+  }
+}
+
+@keyframes missing-element-in {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
 // Component styling
 app-document-element-editor,
 app-folder-element-editor,
@@ -545,7 +603,7 @@ app-templates-tab {
 // User menu on desktop
 .desktop-user-menu {
   position: fixed;
-  top: 0;
+  top: var(--app-bar-height, 0px);
   right: 0;
   z-index: 12;
   height: 40px;

@@ -73,9 +73,14 @@ export function sameOverflow(
   return a.size === b.size && [...a].every(name => b.has(name));
 }
 
-/** An element's laid-out width including horizontal margins. */
+/**
+ * An element's laid-out width including horizontal margins, or 0 when it isn't
+ * laid out. A `display: none` element still computes its margins; counting
+ * them replaced a hidden group's cached width with a few pixels, so every
+ * group seemed to fit and the row ran off the edge.
+ */
 export function measuredWidth(element: HTMLElement | null): number {
-  if (!element) return 0;
+  if (!element || element.offsetWidth === 0) return 0;
   const style = getComputedStyle(element);
   const margins =
     (Number.parseFloat(style.marginLeft) || 0) +

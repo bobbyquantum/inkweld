@@ -21,6 +21,7 @@ describe('TemplatesTabComponent', () => {
   let mockProjectState: {
     project: ReturnType<typeof signal<Project | null>>;
     elements: ReturnType<typeof signal<any[]>>;
+    trash: ReturnType<typeof signal<any[]>>;
     canWrite: ReturnType<typeof signal<boolean>>;
     openSchemaEditor: ReturnType<typeof vi.fn>;
     closeSchemaEditor: ReturnType<typeof vi.fn>;
@@ -32,6 +33,7 @@ describe('TemplatesTabComponent', () => {
     removeTypesForSchema: ReturnType<typeof vi.fn>;
     ensureTypeForField: ReturnType<typeof vi.fn>;
     isRelationshipField: ReturnType<typeof vi.fn>;
+    countLinksForSchema: ReturnType<typeof vi.fn>;
   };
 
   const mockProject: Project = {
@@ -64,6 +66,7 @@ describe('TemplatesTabComponent', () => {
     mockProjectState = {
       project: signal<Project | null>(null),
       elements: signal([]),
+      trash: signal([]),
       canWrite: signal(true),
       openSchemaEditor: vi.fn(),
       closeSchemaEditor: vi.fn(),
@@ -99,6 +102,7 @@ describe('TemplatesTabComponent', () => {
     mockRelationshipFieldService = {
       removeTypesForSchema: vi.fn(),
       ensureTypeForField: vi.fn(),
+      countLinksForSchema: vi.fn().mockReturnValue(0),
       isRelationshipField: vi
         .fn()
         .mockImplementation(
@@ -348,6 +352,64 @@ describe('TemplatesTabComponent', () => {
       expect(
         mockRelationshipFieldService.removeTypesForSchema
       ).toHaveBeenCalledWith('custom-1');
+    });
+
+    it('says how many elements and links are affected', async () => {
+      mockProjectState.project.set(mockProject);
+      mockProjectState.elements.set([
+        { id: 'a', schemaId: 'custom-1' },
+        { id: 'b', schemaId: 'other' },
+      ]);
+      mockRelationshipFieldService.countLinksForSchema.mockReturnValue(4);
+      mockDialogGateway.openConfirmationDialog.mockResolvedValue(false);
+
+      await component.deleteTemplate(mockCustomTemplate);
+
+      const [{ details }] = mockDialogGateway.openConfirmationDialog.mock
+        .lastCall as [{ details: string[] }];
+      expect(details).toEqual([
+        expect.stringContaining('1'),
+        expect.stringContaining('4'),
+      ]);
+    });
+
+    it('counts elements in the Trash too, each once', async () => {
+      mockProjectState.project.set(mockProject);
+      mockProjectState.elements.set([{ id: 'a', schemaId: 'custom-1' }]);
+      mockProjectState.trash.set([
+        {
+          elements: [
+            { id: 'a', schemaId: 'custom-1' },
+            { id: 'b', schemaId: 'custom-1' },
+            { id: 'c', schemaId: 'other' },
+          ],
+        },
+      ]);
+      mockRelationshipFieldService.countLinksForSchema.mockReturnValue(0);
+      mockDialogGateway.openConfirmationDialog.mockResolvedValue(false);
+
+      await component.deleteTemplate(mockCustomTemplate);
+
+      const [{ details }] = mockDialogGateway.openConfirmationDialog.mock
+        .lastCall as [{ details: string[] }];
+      expect(details).toEqual([expect.stringContaining(': 2.')]);
+    });
+
+    it('asks again when links were added while the question was open', async () => {
+      mockProjectState.project.set(mockProject);
+      mockRelationshipFieldService.countLinksForSchema
+        .mockReturnValueOnce(4)
+        .mockReturnValue(5);
+      mockDialogGateway.openConfirmationDialog
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+
+      await component.deleteTemplate(mockCustomTemplate);
+
+      const [{ details }] = mockDialogGateway.openConfirmationDialog.mock
+        .lastCall as [{ details: string[] }];
+      expect(details.at(-1)).toContain('5');
+      expect(mockWorldbuildingService.deleteTemplate).not.toHaveBeenCalled();
     });
 
     it('should keep relationship data when template deletion fails', async () => {

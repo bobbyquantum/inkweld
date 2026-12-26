@@ -12,14 +12,18 @@
 <mat-dialog-content class="dialog-content">
   @if (isSyncing()) {
     <div class="sync-progress">
-      <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+      <mat-progress-bar
+        mode="indeterminate"
+        [attr.aria-label]="'loading' | transloco"></mat-progress-bar>
       <p>{{ 'media.mediaSelector.syncingFromServer' | transloco }}</p>
     </div>
   }
 
   @if (isLoading()) {
     <div class="loading-container">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'media.mediaSelector.loadingMedia' | transloco }}</p>
     </div>
   } @else if (error()) {
@@ -93,7 +97,10 @@
                 class="thumbnail" />
             } @else if (isDownloading(item)) {
               <div class="download-spinner">
-                <mat-progress-spinner diameter="32" mode="indeterminate" />
+                <mat-progress-spinner
+                  diameter="32"
+                  mode="indeterminate"
+                  [attr.aria-label]="'loading' | transloco" />
               </div>
             } @else {
               <mat-icon class="placeholder-icon">
@@ -124,7 +131,7 @@
     <button
       mat-button
       (click)="syncFromServer()"
-      [disabled]="isSyncing()"
+      [disabled]="isSyncing() || downloadingItemIds().size > 0"
       [matTooltip]="'media.mediaSelector.downloadAllTooltip' | transloco">
       <mat-icon>cloud_download</mat-icon>
       {{ 'media.mediaSelector.syncAll' | transloco }}
@@ -132,7 +139,7 @@
   }
   <button mat-button (click)="cancel()">{{ 'cancel' | transloco }}</button>
   <button
-    mat-raised-button
+    mat-flat-button
     color="primary"
     [disabled]="!hasSelection()"
     data-testid="media-selector-confirm"

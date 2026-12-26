@@ -9,7 +9,7 @@
 
   @if (model().shadowOn) {
     <div class="field-row">
-      <mat-form-field appearance="outline">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>{{ 'canvas.effectsDialog.blur' | transloco }}</mat-label>
         <input
           matInput
@@ -17,8 +17,11 @@
           step="1"
           data-testid="canvas-effects-shadow-blur"
           [formField]="form.shadowBlur" />
+        @if (form.shadowBlur().invalid()) {
+          <mat-error>{{ form.shadowBlur().errors()[0]?.message }}</mat-error>
+        }
       </mat-form-field>
-      <mat-form-field appearance="outline">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>{{ 'canvas.effectsDialog.offsetX' | transloco }}</mat-label>
         <input
           matInput
@@ -26,8 +29,11 @@
           step="1"
           data-testid="canvas-effects-shadow-offset-x"
           [formField]="form.shadowOffsetX" />
+        @if (form.shadowOffsetX().invalid()) {
+          <mat-error>{{ form.shadowOffsetX().errors()[0]?.message }}</mat-error>
+        }
       </mat-form-field>
-      <mat-form-field appearance="outline">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>{{ 'canvas.effectsDialog.offsetY' | transloco }}</mat-label>
         <input
           matInput
@@ -35,8 +41,11 @@
           step="1"
           data-testid="canvas-effects-shadow-offset-y"
           [formField]="form.shadowOffsetY" />
+        @if (form.shadowOffsetY().invalid()) {
+          <mat-error>{{ form.shadowOffsetY().errors()[0]?.message }}</mat-error>
+        }
       </mat-form-field>
-      <mat-form-field appearance="outline">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>{{ 'canvas.effectsDialog.opacity' | transloco }}</mat-label>
         <input
           matInput
@@ -44,6 +53,11 @@
           step="5"
           data-testid="canvas-effects-shadow-opacity"
           [formField]="form.shadowOpacityPercent" />
+        @if (form.shadowOpacityPercent().invalid()) {
+          <mat-error>{{
+            form.shadowOpacityPercent().errors()[0]?.message
+          }}</mat-error>
+        }
       </mat-form-field>
     </div>
     <div class="color-section">
@@ -93,6 +107,9 @@
         step="1"
         data-testid="canvas-effects-corner-radius"
         [formField]="form.cornerRadius" />
+      @if (form.cornerRadius().invalid()) {
+        <mat-error>{{ form.cornerRadius().errors()[0]?.message }}</mat-error>
+      }
     </mat-form-field>
   }
 
@@ -107,6 +124,9 @@
         step="0.5"
         data-testid="canvas-effects-outline-width"
         [formField]="form.outlineWidth" />
+      @if (form.outlineWidth().invalid()) {
+        <mat-error>{{ form.outlineWidth().errors()[0]?.message }}</mat-error>
+      }
     </mat-form-field>
     @if (model().outlineWidth > 0) {
       <div class="color-section">
@@ -123,7 +143,7 @@
 <mat-dialog-actions align="end">
   <button mat-button (click)="onCancel()">{{ 'cancel' | transloco }}</button>
   <button
-    mat-button
+    mat-flat-button
     color="primary"
     data-testid="canvas-effects-apply"
     [disabled]="form().invalid()"

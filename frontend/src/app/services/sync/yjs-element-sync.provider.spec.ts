@@ -268,7 +268,10 @@ describe('YjsElementSyncProvider', () => {
       description: 'Project Description',
       coverMediaId: 'cover-1',
     });
-    expect(doc.getArray('elements').toArray()).toEqual(sampleElements);
+    // Stored elements also count their moves
+    expect(doc.getArray('elements').toArray()).toEqual(
+      sampleElements.map(element => ({ ...element, moves: 0 }))
+    );
     expect(doc.getArray('publishPlans').toArray()).toEqual(samplePlans);
     expect(doc.getArray('relationships').toArray()).toEqual(
       sampleRelationships
@@ -406,6 +409,117 @@ describe('YjsElementSyncProvider', () => {
     expect(provider.getProjectMeta()).toMatchObject({
       name: 'Observed Project',
     });
+  });
+
+  it('merges simultaneous edits to every list without duplicating it', () => {
+    const doc = attachDoc();
+    (
+      provider as unknown as { setupDocumentObserver: () => void }
+    ).setupDocumentObserver();
+
+    interface Row {
+      id: string;
+      name: string;
+    }
+    const lists: Array<{
+      name: string;
+      get: () => unknown[];
+      update: (rows: Row[]) => void;
+    }> = [
+      {
+        name: 'elements',
+        get: () => provider.getElements(),
+        update: rows => provider.updateElements(rows as unknown as Element[]),
+      },
+      {
+        name: 'publishPlans',
+        get: () => provider.getPublishPlans(),
+        update: rows =>
+          provider.updatePublishPlans(rows as unknown as PublishPlan[]),
+      },
+      {
+        name: 'relationships',
+        get: () => provider.getRelationships(),
+        update: rows =>
+          provider.updateRelationships(
+            rows as unknown as ElementRelationship[]
+          ),
+      },
+      {
+        name: 'schemas',
+        get: () => provider.getSchemas(),
+        update: rows =>
+          provider.updateSchemas(rows as unknown as ElementTypeSchema[]),
+      },
+      {
+        name: 'timeSystems',
+        get: () => provider.getTimeSystems(),
+        update: rows =>
+          provider.updateTimeSystems(rows as unknown as TimeSystem[]),
+      },
+      {
+        name: 'customTags',
+        get: () => provider.getCustomTags(),
+        update: rows =>
+          provider.updateCustomTags(rows as unknown as TagDefinition[]),
+      },
+      {
+        name: 'mediaTags',
+        get: () => provider.getMediaTags(),
+        update: rows => provider.updateMediaTags(rows as unknown as MediaTag[]),
+      },
+      {
+        name: 'mediaProjectTags',
+        get: () => provider.getMediaProjectTags(),
+        update: rows =>
+          provider.updateMediaProjectTags(rows as unknown as MediaProjectTag[]),
+      },
+    ];
+
+    for (const list of lists) {
+      const rows = ['a', 'b', 'c'].map(id => ({ id, name: id }));
+      list.update(rows);
+
+      // Someone else renames the last row while we rename the first.
+      const other = new Y.Doc();
+      Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+      const array = other.getArray<Row>(list.name);
+      const last = { ...array.get(2), name: 'theirs' };
+      array.delete(2, 1);
+      array.push([last]);
+
+      list.update(
+        (list.get() as Row[]).map(row =>
+          row.id === 'a' ? { ...row, name: 'ours' } : row
+        )
+      );
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+
+      expect(
+        (list.get() as Row[]).map(row => row.name),
+        list.name
+      ).toEqual(['ours', 'b', 'theirs']);
+      expect(doc.getArray(list.name).length, list.name).toBe(3);
+    }
+  });
+
+  it('shows a project that is already duplicated once, and heals it on the next edit', () => {
+    const doc = attachDoc();
+    const array = doc.getArray<Element>('elements');
+    const second = { ...sampleElements[0], id: 'element-2', order: 1 };
+    const elements = [sampleElements[0], second];
+    array.insert(0, [...elements, ...elements]);
+
+    (
+      provider as unknown as { loadElementsFromDoc: () => void }
+    ).loadElementsFromDoc();
+    expect(provider.getElements()).toEqual(elements);
+
+    provider.updateElements([
+      { ...sampleElements[0], name: 'Renamed' },
+      second,
+    ]);
+    expect(array.map(e => e.name)).toEqual(['Renamed', 'Chapter 1']);
   });
 
   it('shows tags written elsewhere without a reconnect', () => {
@@ -1256,14 +1370,14 @@ describe('YjsElementSyncProvider', () => {
         .canvasContents$('canvas-1')
         .subscribe(contents => seen.push(contents.objects.length));
 
-      // Initial value from the BehaviorSubject only.
-      expect(seen).toEqual([0]);
+      // Nothing to report about a canvas that nobody has drawn on.
+      expect(seen).toEqual([]);
 
       provider.applyCanvasEdit('canvas-1', {
         layers,
         upserts: [makePath('a')],
       });
-      expect(seen).toEqual([0]);
+      expect(seen).toEqual([]);
 
       // A change from elsewhere in the document does reach subscribers.
       const canvas = doc
@@ -1276,6 +1390,30 @@ describe('YjsElementSyncProvider', () => {
         );
       });
       expect(seen.at(-1)).toBe(2);
+    });
+
+    it('gives a canvas that is opened again its current contents', () => {
+      attachDoc();
+      (
+        provider as unknown as { setupDocumentObserver: () => void }
+      ).setupDocumentObserver();
+      provider.applyCanvasEdit('canvas-1', {
+        layers,
+        upserts: [makePath('a')],
+      });
+      provider.canvasContents$('canvas-1').subscribe().unsubscribe();
+
+      const added = { ...layers[0], id: 'cities', name: 'Cities', order: 1 };
+      provider.applyCanvasEdit('canvas-1', {
+        layers: [...layers, added],
+        upserts: [{ ...makePath('b'), layerId: 'cities' }],
+      });
+
+      const seen: CanvasContents[] = [];
+      provider.canvasContents$('canvas-1').subscribe(c => seen.push(c));
+      expect(seen).toHaveLength(1);
+      expect(seen[0].layers.map(l => l.id)).toEqual([layers[0].id, 'cities']);
+      expect(seen[0].objects.map(o => o.id)).toEqual(['a', 'b']);
     });
 
     it('seeds a canvas only when it has no contents yet', () => {
@@ -1792,6 +1930,53 @@ describe('YjsElementSyncProvider', () => {
       expect(provider.getSyncState()).toBe(DocumentSyncState.Unavailable);
     });
 
+    it('reports lost access, but not other denials', () => {
+      setWsStub();
+      const recheck = vi.fn();
+      provider.recheckAccess$.subscribe(recheck);
+
+      privateProvider().handleAccessDenied('rate-limited');
+      privateProvider().handleAccessDenied('invalid-token');
+      expect(recheck).not.toHaveBeenCalled();
+
+      privateProvider().handleAccessDenied('forbidden');
+      expect(recheck).toHaveBeenCalledTimes(1);
+
+      // The owner deleted the project
+      privateProvider().handleAccessDenied('project-not-found');
+      expect(recheck).toHaveBeenCalledTimes(2);
+    });
+
+    it('has the access checked again each time the connection is back', () => {
+      const listeners = new Map<string, (event: unknown) => void>();
+      const priv = provider as unknown as {
+        wsProvider: unknown;
+        setupWebSocketHandlers: () => void;
+      };
+      priv.wsProvider = {
+        shouldConnect: true,
+        on: (name: string, listener: (event: unknown) => void) =>
+          listeners.set(name, listener),
+        disconnect: vi.fn(),
+        destroy: vi.fn(),
+      };
+      const recheck = vi.fn();
+      provider.recheckAccess$.subscribe(recheck);
+      priv.setupWebSocketHandlers();
+      const status = (value: string) =>
+        listeners.get('status')?.({ status: value });
+
+      // The first connection follows a load, which has just asked
+      listeners.get('sync')?.(true);
+      expect(recheck).not.toHaveBeenCalled();
+
+      status('disconnected');
+      status('connected');
+      expect(recheck).not.toHaveBeenCalled();
+      listeners.get('sync')?.(true);
+      expect(recheck).toHaveBeenCalledTimes(1);
+    });
+
     it('rate-limited is not terminal and stops the internal reconnect loop', () => {
       const stub = setWsStub();
       const priv = privateProvider();
@@ -1994,6 +2179,43 @@ describe('YjsElementSyncProvider', () => {
       globalThis.dispatchEvent(new Event('focus'));
       await vi.advanceTimersByTimeAsync(10 * 60_000);
       expect(createWs).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['forbidden', 'project-not-found'])(
+      'has the access checked again when the first contact after going online is refused (%s)',
+      async reason => {
+        setOnline(false);
+        createWs
+          .mockRejectedValueOnce(offlineError)
+          .mockRejectedValue(
+            new Error(`WebSocket authentication denied: ${reason}`)
+          );
+        const recheck = vi.fn();
+        provider.recheckAccess$.subscribe(recheck);
+        await provider.connect(config);
+        expect(recheck).not.toHaveBeenCalled();
+
+        setOnline(true);
+        globalThis.dispatchEvent(new Event('online'));
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(provider.getSyncState()).toBe(DocumentSyncState.Unavailable);
+        expect(recheck).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    it('has the access checked again when the very first contact is refused', async () => {
+      // Removed just after the check made on opening was answered
+      createWs.mockRejectedValue(
+        new Error('WebSocket authentication denied: forbidden')
+      );
+      const recheck = vi.fn();
+      provider.recheckAccess$.subscribe(recheck);
+
+      await provider.connect(config);
+
+      expect(provider.getSyncState()).toBe(DocumentSyncState.Unavailable);
+      expect(recheck).toHaveBeenCalledTimes(1);
     });
 
     it('stays local when the token is not for the server it connects to', async () => {

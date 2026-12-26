@@ -239,7 +239,10 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
   `/data/.inkweld-key` when neither variable is set, and sets
   `WEBAUTHN_RP_ID=localhost` (derive from `ALLOWED_ORIGINS`) when that is
   unset, so an install made before the image ran with the production checks
-  still starts after an upgrade.
+  still starts after an upgrade. It also makes sure that `DATA_PATH` and
+  `DB_PATH` are in a volume, because the next update deletes everything else in
+  the container: the image's own path replaces a relative one outside a volume,
+  and with any other path outside a volume the server does not start.
 - Passkey ceremonies must use `rpFromRequest(c)`, not `rpFromContext(c)`, so
   the hosted app's origin is accepted when `ALLOW_INKWELD_APP_CLIENT` is on.
   A new origin check must include `getInkweldAppClientOrigins()` too. Passkey
@@ -344,6 +347,13 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
   match `frontend/src/app/config/background-presets.ts`, and `TAG_ICONS` /
   `TAG_COLORS` in `mcp/tools/tag-store.ts` must match the tag editor's
   `ICON_OPTIONS` / `COLOR_OPTIONS` (`mcp-tag-tools.test.ts` compares them).
+- **Replacing a list of the elements doc** (`elements`, `relationships`) goes
+  through `writeElementRows` / `writeRows` from `@inkweld/project-library`,
+  which write only the rows that changed, and reads keep one row per id
+  (`uniqueRows`). Emptying the array and inserting the list again duplicates
+  it when someone edits in the app at the same moment
+  (`frontend/src/app/services/sync/AGENTS.md`, "Lists in the elements
+  document").
 - **MCP tag tools** (`mcp/tools/tag.tools.ts`) write the elements doc's
   `customTags` and `elementTags` arrays, the ones the app's `TagService`
   reads. Never store tags in element metadata: the app doesn't read it.

@@ -47,6 +47,7 @@
               <button
                 type="button"
                 class="title-button"
+                [title]="row.element.name"
                 (click)="overview.open(row.element)"
                 [attr.data-testid]="'outline-open-' + row.element.id">
                 {{ row.element.name }}

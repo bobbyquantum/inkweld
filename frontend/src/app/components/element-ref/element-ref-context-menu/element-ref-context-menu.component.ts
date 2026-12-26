@@ -10,14 +10,17 @@
 
 import { CommonModule } from '@angular/common';
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
+  type ElementRef,
   EventEmitter,
   HostListener,
   Input,
   Output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDividerModule } from '@angular/material/divider';
@@ -53,7 +56,8 @@ export type ElementRefAction =
   | { type: 'navigate'; elementId: string; elementType: ElementType }
   | { type: 'edit-text'; nodePos: number; newText: string }
   | { type: 'delete'; nodePos: number; elementId: string }
-  | { type: 'close' };
+  /** `backToText`: closed without opening anything, so writing goes on */
+  | { type: 'close'; backToText: boolean };
 
 @Component({
   selector: 'app-element-ref-context-menu',
@@ -127,11 +131,50 @@ export class ElementRefContextMenuComponent {
     return { x, y };
   });
 
-  /** Close the menu */
+  private readonly menu = viewChild<ElementRef<HTMLElement>>('menu');
+
+  constructor() {
+    // The arrow keys work from the first item on, as in any menu
+    afterRenderEffect(() => {
+      if (this.data() && !this.isEditing()) {
+        this.menuItems()[0]?.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  private menuItems(): HTMLElement[] {
+    const menu = this.menu()?.nativeElement;
+    return Array.from(
+      menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []
+    );
+  }
+
+  /** Move between the items with the arrow keys, Home and End */
+  onMenuKeydown(event: KeyboardEvent): void {
+    const items = this.menuItems();
+    if (items.length === 0) return;
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const targets: Record<string, number> = {
+      ArrowDown: (current + 1) % items.length,
+      ArrowUp: (Math.max(current, 0) - 1 + items.length) % items.length,
+      Home: 0,
+      End: items.length - 1,
+    };
+    const target = targets[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    items[target].focus();
+  }
+
+  /** Close the menu and go back to the text */
   close(): void {
+    this.dismiss(true);
+  }
+
+  private dismiss(backToText: boolean): void {
     this._data.set(null);
     this._isEditing.set(false);
-    this.action.emit({ type: 'close' });
+    this.action.emit({ type: 'close', backToText });
   }
 
   /** Navigate to the referenced element */
@@ -144,7 +187,8 @@ export class ElementRefContextMenuComponent {
         elementType: data.elementType,
       });
     }
-    this.close();
+    // The element that opens takes the focus
+    this.dismiss(false);
   }
 
   /** Start editing the display text */
@@ -176,6 +220,12 @@ export class ElementRefContextMenuComponent {
     if (data) {
       this.editText.set(data.originalName);
     }
+  }
+
+  /** Enter saves. The key itself would go on to split a paragraph of the text */
+  onEnter(event: Event): void {
+    event.preventDefault();
+    this.saveEdit();
   }
 
   /** Save the edited text */

@@ -222,13 +222,13 @@ mat-dialog-content.dialog-body {
     line-height: 1.3;
     color: var(--sys-on-surface-variant);
     display: -webkit-box;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 4;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
 
   &.selected .type-description {
-    color: color-mix(in srgb, var(--sys-on-primary-container) 78%, transparent);
+    color: var(--sys-on-primary-container);
   }
 
   .type-check {

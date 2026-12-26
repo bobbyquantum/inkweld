@@ -270,4 +270,53 @@ describe('YjsProject DO re-attaches hibernated sockets on wake', () => {
 
     expect(ws.closes).toEqual([{ code: 4500, reason: 'Document not attached' }]);
   });
+
+  it('replace_all writes only what changed, and reads show each element once', async () => {
+    const { doInstance } = wakeWithSocket();
+    const act = (n: number, name = `Act ${n}`) => ({
+      id: `act-${n}`,
+      name,
+      type: 'FOLDER',
+      level: 0,
+      order: n - 1,
+    });
+    await replaceAll(doInstance, [act(1), act(2), act(3)]);
+
+    // A client renames one act while an agent renames another.
+    const doc = (await doInstance.documents.get(DOC_ID))!;
+    const client = new Y.Doc();
+    Y.applyUpdate(client, Y.encodeStateAsUpdate(doc));
+    client.transact(() => {
+      client.getArray('elements').delete(2, 1);
+      client.getArray('elements').push([act(3, 'Theirs')]);
+    });
+    await replaceAll(doInstance, [act(1, 'Ours'), act(2), act(3)]);
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(client));
+
+    const names = () => doc.getArray('elements').map((e) => (e as { name: string }).name);
+    expect(names()).toEqual(['Ours', 'Act 2', 'Theirs']);
+
+    // A second copy that differs, as an older build's merge leaves it.
+    doc.getArray('elements').push([act(1, 'Old')]);
+    const token = await signJwt({
+      userId: 'owner-1',
+      username: 'alice',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    const res = await doInstance.fetch(
+      new Request(`https://yjs-do/api/elements?documentId=${encodeURIComponent(DOC_ID)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    );
+    const body = (await res.json()) as {
+      elements: { name: string; order: number }[];
+      duplicateIds?: string[];
+    };
+    expect(body.elements.map((e) => [e.name, e.order])).toEqual([
+      ['Ours', 0],
+      ['Act 2', 1],
+      ['Theirs', 2],
+    ]);
+    expect(body.duplicateIds).toEqual(['act-1']);
+  });
 });

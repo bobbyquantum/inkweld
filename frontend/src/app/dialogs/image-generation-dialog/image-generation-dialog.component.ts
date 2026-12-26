@@ -57,6 +57,7 @@ import {
 } from '../../services/ai/image-generation.service';
 import { LoggerService } from '../../services/core/logger.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
+import { AppearanceService } from '../../services/worldbuilding/appearance.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 
 export interface ImageGenerationDialogData {
@@ -124,6 +125,7 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   private readonly generationService = inject(ImageGenerationService);
   private readonly projectState = inject(ProjectStateService);
   private readonly worldbuildingService = inject(WorldbuildingService);
+  private readonly appearanceService = inject(AppearanceService);
   private readonly snackBar = inject(MatSnackBar);
   private readonly logger = inject(LoggerService);
   private readonly transloco = inject(TranslocoService);
@@ -191,6 +193,9 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     WorldbuildingElementSelection[]
   >([]);
 
+  /** Loadable address of each selected element's picture, by its reference. */
+  readonly referencePreviews = signal<Record<string, string | null>>({});
+
   // Auto-generated prompt based on selections
   readonly autoPrompt = computed(() => this.buildAutoPrompt());
 
@@ -213,6 +218,10 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   // Custom sizes loaded from backend
   readonly customSizes = signal<CustomImageSize[]>([]);
 
+  private sizeName(key: string): string {
+    return this.transloco.translate(`media.imageGeneration.sizes.${key}`);
+  }
+
   // Default size options based on OpenRouter/Gemini supported aspect ratios
   readonly defaultSizeOptions: {
     value: string;
@@ -222,73 +231,73 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   }[] = [
     {
       value: '1024x1024',
-      label: '1024×1024 (1:1 Square)',
+      label: this.sizeName('square'),
       megapixels: '1.05',
     },
     {
       value: '832x1248',
-      label: '832×1248 (2:3 Portrait)',
+      label: this.sizeName('portrait23'),
       megapixels: '1.04',
     },
     {
       value: '1248x832',
-      label: '1248×832 (3:2 Landscape)',
+      label: this.sizeName('landscape32'),
       megapixels: '1.04',
     },
     {
       value: '864x1184',
-      label: '864×1184 (3:4 Portrait)',
+      label: this.sizeName('portrait34'),
       megapixels: '1.02',
     },
     {
       value: '1184x864',
-      label: '1184×864 (4:3 Landscape)',
+      label: this.sizeName('landscape43'),
       megapixels: '1.02',
     },
     {
       value: '896x1152',
-      label: '896×1152 (4:5 Portrait)',
+      label: this.sizeName('portrait45'),
       megapixels: '1.03',
     },
     {
       value: '1152x896',
-      label: '1152×896 (5:4 Landscape)',
+      label: this.sizeName('landscape54'),
       megapixels: '1.03',
     },
     {
       value: '768x1344',
-      label: '768×1344 (9:16 Tall)',
+      label: this.sizeName('tall916'),
       megapixels: '1.03',
     },
     {
       value: '1344x768',
-      label: '1344×768 (16:9 Wide)',
+      label: this.sizeName('wide169'),
       megapixels: '1.03',
     },
     {
       value: '1536x672',
-      label: '1536×672 (21:9 Ultra-wide)',
+      label: this.sizeName('ultrawide219'),
       megapixels: '1.03',
     },
     // Fal.ai extended sizes
     {
       value: '1920x1080',
-      label: '1920×1080 (HD Landscape)',
+      label: this.sizeName('hdLandscape'),
       megapixels: '2.07',
     },
     {
       value: '1080x1920',
-      label: '1080×1920 (HD Portrait)',
+      label: this.sizeName('hdPortrait'),
       megapixels: '2.07',
     },
     {
       value: '1600x2560',
-      label: '1600×2560 (Ebook Cover)',
+      label: this.sizeName('ebookCover'),
       megapixels: '4.10',
     },
     {
       value: '2560x1600',
-      label: '2560×1600 (Wide Ebook)',
+      label: this.sizeName('wideEbook'),
       megapixels: '4.10',
     },
   ];
@@ -622,7 +631,9 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
       this.status.set(status);
     } catch (err) {
       console.error('Failed to load image generation status:', err);
-      this.error.set('Failed to load image generation configuration');
+      this.error.set(
+        this.transloco.translate('media.imageGeneration.configLoadFailed')
+      );
     } finally {
       this.isLoadingStatus.set(false);
     }
@@ -633,6 +644,33 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
    */
   onWorldbuildingSelectionChange(event: SelectionChangeEvent): void {
     this.selectedWorldbuildingElements.set(event.elements);
+    void this.loadReferencePreviews(event.elements);
+  }
+
+  /** Resolve the elements' `media://` pictures to addresses an img can load. */
+  private async loadReferencePreviews(
+    elements: WorldbuildingElementSelection[]
+  ): Promise<void> {
+    const project = this.projectState.project();
+    if (!project) return;
+    const known = this.referencePreviews();
+    const loaded = await Promise.all(
+      elements
+        .filter(el => el.imageUrl && !known[el.imageUrl])
+        .map(async el => ({
+          reference: el.imageUrl!,
+          url: await this.appearanceService.resolveImageReference(
+            el.imageUrl!,
+            project.username,
+            project.slug
+          ),
+        }))
+    );
+    this.referencePreviews.update(previews => {
+      const next = { ...previews };
+      for (const { reference, url } of loaded) next[reference] = url;
+      return next;
+    });
   }
 
   /**
@@ -689,6 +727,9 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   onStepChange(event: { selectedIndex: number }): void {
     const targetIndex = event.selectedIndex;
     const currentIndex = this.stepperIndex();
+
+    // The stepper also reports the steps this dialog moves to by itself
+    if (targetIndex === currentIndex) return;
 
     // Don't allow navigation during active generation
     if (this.isGenerationActive()) {
@@ -1146,21 +1187,8 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   /**
    * Get the appropriate icon for a worldbuilding element type
    */
-  getElementIcon(type: string): string {
-    const iconMap: Record<string, string> = {
-      character: 'person',
-      location: 'place',
-      item: 'inventory_2',
-      event: 'event',
-      organization: 'groups',
-      concept: 'lightbulb',
-      creature: 'pets',
-      faction: 'flag',
-    };
-
-    // Type may be like "worldbuilding/character" or just "character"
-    const normalizedType = type.replaceAll('worldbuilding/', '').toLowerCase();
-    return iconMap[normalizedType] || 'category';
+  getElementIcon(schemaId: string): string {
+    return this.worldbuildingService.getSchemaIcon(schemaId);
   }
 
   /**

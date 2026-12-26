@@ -1,5 +1,6 @@
 import type { AnnouncementWithReadStatus } from '@services/announcement/announcement.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
+import { expect } from 'storybook/test';
 
 import { AnnouncementCardComponent } from './announcement-card.component';
 
@@ -61,6 +62,28 @@ export const HighPriorityMaintenance: Story = {
       type: 'maintenance',
       priority: 'high',
     },
+  },
+};
+
+/** Typed as plain text: its lines stay apart and a long address wraps. */
+export const PlainText: Story = {
+  args: {
+    announcement: {
+      ...update,
+      id: 'ann-plain-text',
+      title: 'Writing sprint on Saturday',
+      content:
+        'We start at 10:00.\nBring a scene to finish.\n' +
+        `https://sprints.example/${'saturday-'.repeat(30)}`,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const content = canvasElement.querySelector('.announcement-content')!;
+    const lines = document.createRange();
+    lines.selectNodeContents(content);
+    const tops = new Set([...lines.getClientRects()].map(line => line.top));
+    await expect(tops.size).toBeGreaterThan(3);
+    await expect(content.scrollWidth).toBeLessThanOrEqual(content.clientWidth);
   },
 };
 

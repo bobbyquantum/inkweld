@@ -184,6 +184,22 @@ describe('RegistrationFormComponent', () => {
       ).toBe(true);
     });
 
+    it("follows the server's minimum password length", () => {
+      systemConfigService.passwordPolicy.mockReturnValue({
+        ...DEFAULT_POLICY,
+        minLength: 12,
+      });
+      fixture = TestBed.createComponent(RegistrationFormComponent);
+      component = fixture.componentInstance;
+      fixture.detectChanges();
+
+      component.form.password().value.set(VALID_PASSWORD.slice(0, 11));
+      component.form.password().markAsTouched();
+      expect(component.getPasswordErrorMessage()).toContain('12');
+      component.form.password().value.set(VALID_PASSWORD);
+      expect(component.form.password().valid()).toBe(true);
+    });
+
     it('should update password requirements on password change', async () => {
       component.form.password().value.set('Test123!@');
       await fixture.whenStable();
@@ -930,6 +946,33 @@ describe('RegistrationFormComponent', () => {
       });
       expect(component['usernameServerInvalid']()).toBe(true);
       expect(component['passwordServerInvalid']()).toBe(true);
+
+      // They stay after the form's effects have run, until the field is edited
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(component.form.username().invalid()).toBe(true);
+      expect(component.form.password().invalid()).toBe(true);
+
+      component.form.username().value.set('testuser2');
+      fixture.detectChanges();
+      expect(component.form.username().invalid()).toBe(false);
+      expect(component.form.password().invalid()).toBe(true);
+    });
+
+    it('keeps a general server error on screen until something is edited', () => {
+      const banner = () =>
+        fixture.nativeElement.querySelector(
+          '[data-testid="registration-error-banner"]'
+        );
+      component.setError('Registration is closed');
+      fixture.detectChanges();
+      fixture.detectChanges();
+      expect(banner()?.textContent).toContain('Registration is closed');
+
+      component.form.username().value.set('someone');
+      fixture.detectChanges();
+      fixture.detectChanges();
+      expect(banner()).toBeNull();
     });
 
     it('flags the username when the server says an account has it', async () => {

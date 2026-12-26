@@ -424,6 +424,22 @@ describe('RelationshipChartService', () => {
       expect(docNode?.category).toBe('Document');
     });
 
+    it('leaves out links whose type was deleted', () => {
+      const elements = [makeElement({ id: 'a' }), makeElement({ id: 'b' })];
+      const relationships = [
+        makeRelationship({ sourceElementId: 'a', targetElementId: 'b' }),
+      ];
+      const result = service.buildGraph(elements, relationships, [], {
+        mode: 'all',
+        includedElementIds: [],
+        relationshipTypeIds: [],
+        schemaIds: [],
+        elementTypes: [],
+        showOrphans: false,
+      });
+      expect(result).toEqual({ nodes: [], edges: [] });
+    });
+
     it('should populate edge data from relationship types', () => {
       const elements = [
         makeElement({ id: 'a', name: 'Alice' }),
@@ -467,7 +483,7 @@ describe('RelationshipChartService', () => {
       const config = service.loadConfig('chart-1');
       expect(config.elementId).toBe('chart-1');
       expect(config.layout).toBe('force');
-      expect(config.filters.mode).toBe('curated');
+      expect(config.filters.mode).toBe('all');
       expect(config.filters.includedElementIds).toEqual([]);
       expect(config.filters.showOrphans).toBe(true);
       expect(config.filters.relationshipTypeIds).toEqual([]);
@@ -677,6 +693,31 @@ describe('RelationshipChartService', () => {
       );
     });
 
+    it('should show everything in a stored chart without any picks', () => {
+      const stored = { filters: { mode: 'curated', includedElementIds: [] } };
+      mockElements.set([
+        makeElement({
+          id: 'chart-1',
+          metadata: { chartConfig: JSON.stringify(stored) },
+        }),
+      ]);
+
+      expect(service.loadConfig('chart-1').filters.mode).toBe('all');
+    });
+
+    it('should keep a chart empty that was switched to curated without picks', () => {
+      mockElements.set([makeElement({ id: 'chart-1' })]);
+      service.loadConfig('chart-1');
+      service.setMode('curated');
+      const [, metadata] = mockProjectState.updateElementMetadata.mock
+        .lastCall as [string, Record<string, string>];
+
+      service.clearActiveConfig();
+      mockElements.set([makeElement({ id: 'chart-1', metadata })]);
+
+      expect(service.loadConfig('chart-1').filters.mode).toBe('curated');
+    });
+
     it('should persist and restore curated elements across load cycles', () => {
       mockElements.set([
         makeElement({ id: 'chart-1', type: ElementType.RelationshipChart }),
@@ -740,7 +781,7 @@ describe('RelationshipChartService', () => {
       mockElements.set([]);
       const config = service.loadConfig('chart-1');
 
-      expect(config.filters.mode).toBe('curated');
+      expect(config.filters.mode).toBe('all');
       expect(config.filters.includedElementIds).toEqual([]);
       expect(config.layout).toBe('force');
     });
@@ -756,7 +797,7 @@ describe('RelationshipChartService', () => {
 
       const config = service.loadConfig('chart-1');
       expect(config.layout).toBe('force');
-      expect(config.filters.mode).toBe('curated');
+      expect(config.filters.mode).toBe('all');
       expect(mockLogger.warn).toHaveBeenCalledWith(
         'RelationshipChart',
         'Failed to parse chart config from metadata'
@@ -779,7 +820,7 @@ describe('RelationshipChartService', () => {
       const config = service.loadConfig('chart-1');
       expect(config.layout).toBe('circular');
       // Should use default filters since none were saved
-      expect(config.filters.mode).toBe('curated');
+      expect(config.filters.mode).toBe('all');
       expect(config.filters.includedElementIds).toEqual([]);
       expect(config.filters.showOrphans).toBe(true);
     });
@@ -927,13 +968,14 @@ describe('RelationshipChartService', () => {
     it('should return empty graph in curated mode with no element IDs', () => {
       const elements = [makeElement({ id: 'a', name: 'Alice' })];
 
+      // Orphans are shown, so nothing but the empty selection leaves it out
       const result = service.buildGraph(elements, [], [], {
         mode: 'curated',
         includedElementIds: [],
         relationshipTypeIds: [],
         schemaIds: [],
         elementTypes: [],
-        showOrphans: false,
+        showOrphans: true,
       });
 
       expect(result.nodes).toHaveLength(0);

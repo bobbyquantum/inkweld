@@ -42,15 +42,18 @@
   .project-card {
     mat-card-content {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 8px 16px;
       padding: 12px 16px;
 
       .project-info {
         display: flex;
         flex-direction: column;
         gap: 2px;
+        // Fills the row on a phone, so the sizes move below it.
+        flex: 1 1 200px;
         min-width: 0;
 
         .title {
@@ -63,14 +66,15 @@
         .slug {
           font-size: 12px;
           color: var(--sys-on-surface-variant);
+          overflow-wrap: anywhere;
         }
       }
 
       .project-sizes {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 8px;
-        flex-shrink: 0;
 
         .size-chip {
           font-size: 12px;
@@ -135,5 +139,5 @@ mat-spinner {
 .quota-unenforced {
   margin: 0;
   font-size: 0.85rem;
-  color: var(--mat-sys-on-surface-variant);
+  color: var(--sys-on-surface-variant);
 }

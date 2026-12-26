@@ -40,6 +40,11 @@
     "title": "Title (A–Z)"
   },
   "announcements": {
+    "type": {
+      "maintenance": "Maintenance",
+      "update": "Update",
+      "announcement": "Announcement"
+    },
     "title": "Announcements"
   },
   "tooltips": {
@@ -84,6 +89,8 @@
   },
   "writingStats": {
     "title": "Writing Stats",
+    "window": "Last {{ days }} days",
+    "activeDay": "active day",
     "activeDays": "active days",
     "projects": "projects",
     "bestDay": "best day",

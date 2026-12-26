@@ -43,6 +43,11 @@ export interface ProjectSyncState {
   lastError?: string;
 }
 
+/** Whether a pending upload is a project cover, which has its own upload. */
+export function isCoverMediaId(mediaId: string): boolean {
+  return mediaId.startsWith('cover');
+}
+
 const SYNC_DB_BASE_NAME = 'inkweld-sync';
 
 const STORE_NAME = 'sync-state';
@@ -369,17 +374,19 @@ export class ProjectSyncService {
   }
 
   /**
-   * Mark all pending uploads as completed.
+   * Mark all pending uploads as completed, except covers: a media sync stores
+   * their files, but only the cover upload sets one as the project's cover.
    * Call this after a successful full sync.
    */
   async markSynced(projectKey: string): Promise<void> {
     const state = this.getSyncState(projectKey);
+    const pendingCovers = state().pendingUploads.filter(isCoverMediaId);
 
     const updated: ProjectSyncState = {
       ...state(),
       lastSync: new Date().toISOString(),
-      pendingUploads: [],
-      status: 'synced',
+      pendingUploads: pendingCovers,
+      status: pendingCovers.length > 0 ? 'pending' : 'synced',
       lastError: undefined,
     };
     state.set(updated);

@@ -15,7 +15,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import {
   ConfirmationDialogComponent,
@@ -26,6 +26,7 @@ import { AdminConfigService } from '@services/admin/admin-config.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { firstValueFrom } from 'rxjs';
 
+import { injectSettingSaver } from '../setting-saver';
 import { AiKillSwitchDialogComponent } from './ai-kill-switch-dialog/ai-kill-switch-dialog.component';
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -40,6 +41,8 @@ type CspMode = 'enforce' | 'report-only' | 'off';
 function parseCspMode(value: string | undefined): CspMode {
   return value === 'report-only' || value === 'off' ? value : 'enforce';
 }
+
+import { settleToggle } from '@utils/settle-toggle';
 
 @Component({
   selector: 'app-admin-settings',
@@ -62,14 +65,15 @@ function parseCspMode(value: string | undefined): CspMode {
   styleUrl: './settings.component.scss',
 })
 export class AdminSettingsComponent implements OnInit {
+  protected readonly settleToggle = settleToggle;
   private readonly configService = inject(AdminConfigService);
   private readonly systemConfigService = inject(SystemConfigService);
-  private readonly snackBar = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
   private readonly transloco = inject(TranslocoService);
 
   readonly isLoading = signal(true);
   readonly isSaving = signal(false);
+  private readonly saver = injectSettingSaver(this.isSaving);
   readonly error = signal<Error | null>(null);
   readonly userApprovalRequired = signal(false);
   readonly requireEmailEnabled = signal(false);
@@ -283,60 +287,58 @@ export class AdminSettingsComponent implements OnInit {
   }
 
   async toggleUserApproval(enabled: boolean): Promise<void> {
-    this.isSaving.set(true);
-
-    try {
-      await this.configService.setConfig(
-        'USER_APPROVAL_REQUIRED',
-        enabled ? 'true' : 'false'
-      );
-      this.userApprovalRequired.set(enabled);
-      this.snackBar.open('Setting saved', 'Close', { duration: 2000 });
-    } catch (err) {
-      console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
-      // Revert toggle on failure
-      this.userApprovalRequired.set(!enabled);
-    } finally {
-      this.isSaving.set(false);
-    }
+    await this.saver.save(
+      async () => {
+        await this.configService.setConfig(
+          'USER_APPROVAL_REQUIRED',
+          enabled ? 'true' : 'false'
+        );
+        this.userApprovalRequired.set(enabled);
+      },
+      {
+        saved: 'admin.settings.settingSaved',
+        failed: 'admin.settings.saveFailed',
+      },
+      () => {
+        // Revert toggle on failure
+        this.userApprovalRequired.set(!enabled);
+      }
+    );
   }
 
   async toggleRequireEmail(enabled: boolean): Promise<void> {
-    this.isSaving.set(true);
-
-    try {
-      await this.configService.setConfig(
-        'REQUIRE_EMAIL',
-        enabled ? 'true' : 'false'
-      );
-      this.requireEmailEnabled.set(enabled);
-      this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open('Setting saved', 'Close', { duration: 2000 });
-    } catch (err) {
-      console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
-      this.requireEmailEnabled.set(!enabled);
-    } finally {
-      this.isSaving.set(false);
-    }
+    await this.saver.save(
+      async () => {
+        await this.configService.setConfig(
+          'REQUIRE_EMAIL',
+          enabled ? 'true' : 'false'
+        );
+        this.requireEmailEnabled.set(enabled);
+        this.systemConfigService.refreshSystemFeatures();
+      },
+      {
+        saved: 'admin.settings.settingSaved',
+        failed: 'admin.settings.saveFailed',
+      },
+      () => {
+        this.requireEmailEnabled.set(!enabled);
+      }
+    );
   }
 
   async savePasswordMinLength(value: string): Promise<void> {
     const num = Math.max(1, Number.parseInt(value, 10) || 8);
-    this.isSaving.set(true);
-
-    try {
-      await this.configService.setConfig('PASSWORD_MIN_LENGTH', String(num));
-      this.passwordMinLength.set(num);
-      this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open('Setting saved', 'Close', { duration: 2000 });
-    } catch (err) {
-      console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
-    } finally {
-      this.isSaving.set(false);
-    }
+    await this.saver.save(
+      async () => {
+        await this.configService.setConfig('PASSWORD_MIN_LENGTH', String(num));
+        this.passwordMinLength.set(num);
+        this.systemConfigService.refreshSystemFeatures();
+      },
+      {
+        saved: 'admin.settings.settingSaved',
+        failed: 'admin.settings.saveFailed',
+      }
+    );
   }
 
   async togglePasswordPolicy(
@@ -347,8 +349,6 @@ export class AdminSettingsComponent implements OnInit {
       | 'PASSWORD_REQUIRE_SYMBOL',
     enabled: boolean
   ): Promise<void> {
-    this.isSaving.set(true);
-
     const signalMap = {
       PASSWORD_REQUIRE_UPPERCASE: this.passwordRequireUppercase,
       PASSWORD_REQUIRE_LOWERCASE: this.passwordRequireLowercase,
@@ -356,58 +356,41 @@ export class AdminSettingsComponent implements OnInit {
       PASSWORD_REQUIRE_SYMBOL: this.passwordRequireSymbol,
     } as const;
 
-    try {
-      await this.configService.setConfig(key, enabled ? 'true' : 'false');
-      signalMap[key].set(enabled);
-      this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open('Setting saved', 'Close', { duration: 2000 });
-    } catch (err) {
-      console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
-      signalMap[key].set(!enabled);
-    } finally {
-      this.isSaving.set(false);
-    }
+    await this.saver.save(
+      async () => {
+        await this.configService.setConfig(key, enabled ? 'true' : 'false');
+        signalMap[key].set(enabled);
+        this.systemConfigService.refreshSystemFeatures();
+      },
+      {
+        saved: 'admin.settings.settingSaved',
+        failed: 'admin.settings.saveFailed',
+      },
+      () => {
+        signalMap[key].set(!enabled);
+      }
+    );
   }
 
   async saveSiteUrl(value: string): Promise<void> {
-    this.isSaving.set(true);
-
-    try {
-      await this.configService.setConfig('SITE_URL', value.trim());
-      this.siteUrl.set(value.trim());
-      this.snackBar.open('Setting saved', 'Close', { duration: 2000 });
-    } catch (err) {
-      console.error('Failed to save setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
-    } finally {
-      this.isSaving.set(false);
-    }
+    await this.saver.save(
+      async () => {
+        await this.configService.setConfig('SITE_URL', value.trim());
+        this.siteUrl.set(value.trim());
+      },
+      {
+        saved: 'admin.settings.settingSaved',
+        failed: 'admin.settings.saveFailed',
+      }
+    );
   }
 
   /** Shared saver for free-form string config values. Returns success. */
-  private async saveStringConfig(key: string, value: string): Promise<boolean> {
-    this.isSaving.set(true);
-
-    try {
-      await this.configService.setConfig(key, value);
-      this.snackBar.open(
-        this.transloco.translate('admin.settings.settingSaved'),
-        this.transloco.translate('close'),
-        { duration: 2000 }
-      );
-      return true;
-    } catch (err) {
-      console.error(`Failed to save ${key}:`, err);
-      this.snackBar.open(
-        this.transloco.translate('admin.settings.saveFailed'),
-        this.transloco.translate('close'),
-        { duration: 3000 }
-      );
-      return false;
-    } finally {
-      this.isSaving.set(false);
-    }
+  private saveStringConfig(key: string, value: string): Promise<boolean> {
+    return this.saver.save(() => this.configService.setConfig(key, value), {
+      saved: 'admin.settings.settingSaved',
+      failed: 'admin.settings.saveFailed',
+    });
   }
 
   async savePrivacyPolicyUrl(value: string): Promise<void> {
@@ -470,11 +453,7 @@ export class AdminSettingsComponent implements OnInit {
     const mb = Number.parseInt(input.value, 10);
     if (!Number.isFinite(mb) || mb <= 0 || mb > MAX_SYNC_QUOTA_MB) {
       input.value = String(this.syncQuotaDefaultMb());
-      this.snackBar.open(
-        this.transloco.translate('admin.settings.syncQuotaDefaultInvalid'),
-        this.transloco.translate('close'),
-        { duration: 4000 }
-      );
+      this.saver.notify('admin.settings.syncQuotaDefaultInvalid', 4000);
       return;
     }
     if (
@@ -572,28 +551,24 @@ export class AdminSettingsComponent implements OnInit {
       }
     }
 
-    this.isSaving.set(true);
+    await this.saver.save(
+      async () => {
+        await this.configService.setConfig(
+          'AI_KILL_SWITCH',
+          enabled ? 'true' : 'false'
+        );
+        this.aiKillSwitchEnabled.set(enabled);
 
-    try {
-      await this.configService.setConfig(
-        'AI_KILL_SWITCH',
-        enabled ? 'true' : 'false'
-      );
-      this.aiKillSwitchEnabled.set(enabled);
-
-      // Refresh system config to update all AI-related features
-      this.systemConfigService.refreshSystemFeatures();
-
-      const message = enabled
-        ? 'AI features disabled'
-        : 'AI features enabled (warning: data may be sent to third parties)';
-      this.snackBar.open(message, 'Close', { duration: 3000 });
-    } catch (err) {
-      console.error('Failed to save AI kill switch setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
-    } finally {
-      this.isSaving.set(false);
-    }
+        // Refresh system config to update all AI-related features
+        this.systemConfigService.refreshSystemFeatures();
+      },
+      {
+        saved: enabled
+          ? 'admin.settings.aiTurnedOff'
+          : 'admin.settings.aiTurnedOn',
+        failed: 'admin.settings.saveFailed',
+      }
+    );
   }
 
   async togglePasskeys(enabled: boolean): Promise<void> {
@@ -602,38 +577,29 @@ export class AdminSettingsComponent implements OnInit {
     // (including admins). The flag toggles aren't reversible from outside
     // the app, so this guard avoids a hard-to-recover support situation.
     if (!enabled && !this.passwordLoginEnabled()) {
-      this.snackBar.open(
-        'Cannot disable passkeys while password login is also disabled — ' +
-          'enable password login first or no one will be able to sign in.',
-        'Close',
-        { duration: 5000 }
-      );
+      this.saver.notify('admin.settings.passkeysNeeded', 5000);
       return;
     }
 
-    this.isSaving.set(true);
-
-    try {
-      await this.configService.setConfig(
-        'PASSKEYS_ENABLED',
-        enabled ? 'true' : 'false'
-      );
-      this.passkeysEnabled.set(enabled);
-      this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open(
-        enabled
-          ? 'Passkey authentication enabled'
-          : 'Passkey authentication disabled',
-        'Close',
-        { duration: 2000 }
-      );
-    } catch (err) {
-      console.error('Failed to save passkeys setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
-      this.passkeysEnabled.set(!enabled);
-    } finally {
-      this.isSaving.set(false);
-    }
+    await this.saver.save(
+      async () => {
+        await this.configService.setConfig(
+          'PASSKEYS_ENABLED',
+          enabled ? 'true' : 'false'
+        );
+        this.passkeysEnabled.set(enabled);
+        this.systemConfigService.refreshSystemFeatures();
+      },
+      {
+        saved: enabled
+          ? 'admin.settings.passkeysTurnedOn'
+          : 'admin.settings.passkeysTurnedOff',
+        failed: 'admin.settings.saveFailed',
+      },
+      () => {
+        this.passkeysEnabled.set(!enabled);
+      }
+    );
   }
 
   /**
@@ -645,30 +611,24 @@ export class AdminSettingsComponent implements OnInit {
   async togglePasswordLogin(enabled: boolean): Promise<void> {
     // Symmetric guard to togglePasskeys — never allow both to be off.
     if (!enabled && !this.passkeysEnabled()) {
-      this.snackBar.open(
-        'Cannot disable password login while passkeys are also disabled — ' +
-          'enable passkeys first or no one will be able to sign in.',
-        'Close',
-        { duration: 5000 }
-      );
+      this.saver.notify('admin.settings.passwordLoginNeeded', 5000);
       return;
     }
 
     if (!enabled) {
       const data: ConfirmationDialogData = {
-        title: 'Disable Password Login?',
-        message:
-          'Disabling password login will switch this server to ' +
-          'passkey-only authentication. Existing users WITHOUT a registered ' +
-          'passkey will be locked out and must use the "Lost your passkey?" ' +
-          'recovery flow (which requires email to be configured) to enrol one.',
+        title: this.transloco.translate('admin.settings.passwordLoginOffTitle'),
+        message: this.transloco.translate(
+          'admin.settings.passwordLoginOffMessage'
+        ),
         details: [
-          'New registrations will require enrolling a passkey.',
-          'The /login endpoint will return 403 for password attempts.',
-          'Password reset emails will be disabled.',
+          this.transloco.translate('admin.settings.passwordLoginOffDetail1'),
+          this.transloco.translate('admin.settings.passwordLoginOffDetail2'),
+          this.transloco.translate('admin.settings.passwordLoginOffDetail3'),
         ],
-        cancelText: 'Cancel',
-        confirmText: 'Disable Password Login',
+        confirmText: this.transloco.translate(
+          'admin.settings.passwordLoginOffConfirm'
+        ),
         requireConfirmationText: 'disable password login',
       };
       const dialogRef = this.dialog.open<
@@ -686,27 +646,25 @@ export class AdminSettingsComponent implements OnInit {
       }
     }
 
-    this.isSaving.set(true);
-
-    try {
-      await this.configService.setConfig(
-        'PASSWORD_LOGIN_ENABLED',
-        enabled ? 'true' : 'false'
-      );
-      this.passwordLoginEnabled.set(enabled);
-      this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open(
-        enabled ? 'Password login enabled' : 'Password login disabled',
-        'Close',
-        { duration: 2500 }
-      );
-    } catch (err) {
-      console.error('Failed to save password login setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
-      this.passwordLoginEnabled.set(!enabled);
-    } finally {
-      this.isSaving.set(false);
-    }
+    await this.saver.save(
+      async () => {
+        await this.configService.setConfig(
+          'PASSWORD_LOGIN_ENABLED',
+          enabled ? 'true' : 'false'
+        );
+        this.passwordLoginEnabled.set(enabled);
+        this.systemConfigService.refreshSystemFeatures();
+      },
+      {
+        saved: enabled
+          ? 'admin.settings.passwordLoginTurnedOn'
+          : 'admin.settings.passwordLoginTurnedOff',
+        failed: 'admin.settings.saveFailed',
+      },
+      () => {
+        this.passwordLoginEnabled.set(!enabled);
+      }
+    );
   }
 
   /**
@@ -722,18 +680,17 @@ export class AdminSettingsComponent implements OnInit {
     // mirroring the symmetric guard on togglePasswordLogin.
     if (!enabled && !this.passwordLoginEnabled()) {
       const data: ConfirmationDialogData = {
-        title: 'Disable Email Recovery?',
-        message:
-          'Password login is currently disabled, which means email-based ' +
-          'magic-link recovery is the only way for users to regain access ' +
-          'if they lose their passkey. Disabling it now will permanently ' +
-          'lock out anyone who loses their device.',
+        title: this.transloco.translate('admin.settings.emailRecoveryOffTitle'),
+        message: this.transloco.translate(
+          'admin.settings.emailRecoveryOffMessage'
+        ),
         details: [
-          'No fallback recovery path will exist.',
-          'Affected users would need an admin to manually intervene.',
+          this.transloco.translate('admin.settings.emailRecoveryOffDetail1'),
+          this.transloco.translate('admin.settings.emailRecoveryOffDetail2'),
         ],
-        cancelText: 'Cancel',
-        confirmText: 'Disable Email Recovery',
+        confirmText: this.transloco.translate(
+          'admin.settings.emailRecoveryOffConfirm'
+        ),
         requireConfirmationText: 'disable email recovery',
       };
       const dialogRef = this.dialog.open<
@@ -751,27 +708,25 @@ export class AdminSettingsComponent implements OnInit {
       }
     }
 
-    this.isSaving.set(true);
-
-    try {
-      await this.configService.setConfig(
-        'EMAIL_RECOVERY_ENABLED',
-        enabled ? 'true' : 'false'
-      );
-      this.emailRecoveryEnabled.set(enabled);
-      this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open(
-        enabled ? 'Email recovery enabled' : 'Email recovery disabled',
-        'Close',
-        { duration: 2500 }
-      );
-    } catch (err) {
-      console.error('Failed to save email recovery setting:', err);
-      this.snackBar.open('Failed to save setting', 'Close', { duration: 3000 });
-      this.emailRecoveryEnabled.set(!enabled);
-    } finally {
-      this.isSaving.set(false);
-    }
+    await this.saver.save(
+      async () => {
+        await this.configService.setConfig(
+          'EMAIL_RECOVERY_ENABLED',
+          enabled ? 'true' : 'false'
+        );
+        this.emailRecoveryEnabled.set(enabled);
+        this.systemConfigService.refreshSystemFeatures();
+      },
+      {
+        saved: enabled
+          ? 'admin.settings.emailRecoveryTurnedOn'
+          : 'admin.settings.emailRecoveryTurnedOff',
+        failed: 'admin.settings.saveFailed',
+      },
+      () => {
+        this.emailRecoveryEnabled.set(!enabled);
+      }
+    );
   }
 
   /**
@@ -784,10 +739,7 @@ export class AdminSettingsComponent implements OnInit {
    * for confirmation: the server then trusts code it doesn't serve, and has
    * to keep up with the hosted app's releases.
    */
-  async toggleInkweldAppClient(
-    enabled: boolean,
-    toggle?: { checked: boolean }
-  ): Promise<void> {
+  async toggleInkweldAppClient(enabled: boolean): Promise<void> {
     if (enabled) {
       const t = (key: string) =>
         this.transloco.translate(`admin.settings.${key}`);
@@ -799,7 +751,6 @@ export class AdminSettingsComponent implements OnInit {
           t('inkweldAppClientConfirmUpdates'),
           t('inkweldAppClientConfirmPasskeys'),
         ],
-        cancelText: this.transloco.translate('cancel'),
         confirmText: t('inkweldAppClientConfirm'),
       };
       const dialogRef = this.dialog.open<
@@ -808,75 +759,48 @@ export class AdminSettingsComponent implements OnInit {
         boolean
       >(ConfirmationDialogComponent, { width: '500px', data });
       const confirmed = await firstValueFrom(dialogRef.afterClosed());
-      if (!confirmed) {
-        // The slide toggle already moved and its binding hasn't changed, so
-        // move it back directly
-        if (toggle) toggle.checked = false;
-        return;
+      if (!confirmed) return;
+    }
+
+    await this.saver.save(
+      async () => {
+        await this.configService.setConfig(
+          'ALLOW_INKWELD_APP_CLIENT',
+          enabled ? 'true' : 'false'
+        );
+        this.inkweldAppClientEnabled.set(enabled);
+      },
+      {
+        saved: enabled
+          ? 'admin.settings.inkweldAppClientEnabledMsg'
+          : 'admin.settings.inkweldAppClientDisabledMsg',
+        failed: 'admin.settings.saveFailed',
+      },
+      () => {
+        this.inkweldAppClientEnabled.set(!enabled);
       }
-    }
-
-    this.isSaving.set(true);
-
-    try {
-      await this.configService.setConfig(
-        'ALLOW_INKWELD_APP_CLIENT',
-        enabled ? 'true' : 'false'
-      );
-      this.inkweldAppClientEnabled.set(enabled);
-      this.snackBar.open(
-        this.transloco.translate(
-          enabled
-            ? 'admin.settings.inkweldAppClientEnabledMsg'
-            : 'admin.settings.inkweldAppClientDisabledMsg'
-        ),
-        this.transloco.translate('close'),
-        { duration: 2500 }
-      );
-    } catch (err) {
-      console.error('Failed to save inkweld.app client setting:', err);
-      this.snackBar.open(
-        this.transloco.translate('admin.settings.saveFailed'),
-        this.transloco.translate('close'),
-        { duration: 3000 }
-      );
-      this.inkweldAppClientEnabled.set(!enabled);
-    } finally {
-      this.isSaving.set(false);
-    }
+    );
   }
 
   async toggleMcp(enabled: boolean): Promise<void> {
-    this.isSaving.set(true);
-
-    try {
-      await this.configService.setConfig(
-        'MCP_ENABLED',
-        enabled ? 'true' : 'false'
-      );
-      this.mcpEnabled.set(enabled);
-      this.systemConfigService.refreshSystemFeatures();
-      this.snackBar.open(
-        this.transloco.translate(
-          enabled
-            ? 'admin.settings.mcpEnabledMsg'
-            : 'admin.settings.mcpDisabledMsg'
-        ),
-        this.transloco.translate('close'),
-        { duration: 2500 }
-      );
-    } catch (err) {
-      console.error('Failed to save MCP setting:', err);
-      this.snackBar.open(
-        this.transloco.translate('admin.settings.saveFailed'),
-        this.transloco.translate('close'),
-        {
-          duration: 3000,
-        }
-      );
-      this.mcpEnabled.set(!enabled);
-    } finally {
-      this.isSaving.set(false);
-    }
+    await this.saver.save(
+      async () => {
+        await this.configService.setConfig(
+          'MCP_ENABLED',
+          enabled ? 'true' : 'false'
+        );
+        this.mcpEnabled.set(enabled);
+        this.systemConfigService.refreshSystemFeatures();
+      },
+      {
+        saved: enabled
+          ? 'admin.settings.mcpEnabledMsg'
+          : 'admin.settings.mcpDisabledMsg',
+        failed: 'admin.settings.saveFailed',
+      },
+      () => {
+        this.mcpEnabled.set(!enabled);
+      }
+    );
   }
 }

@@ -8,6 +8,11 @@
   position: relative;
   box-sizing: border-box; /* Important to include border in size calculation */
 
+  &.xsmall {
+    width: 20px;
+    height: 20px;
+  }
+
   &.small {
     width: 32px;
     height: 32px;

@@ -6,7 +6,9 @@
   <!-- Loading overlay -->
   @if (isLoading()) {
     <div class="loading-overlay">
-      <mat-spinner diameter="40"></mat-spinner>
+      <mat-spinner
+        diameter="40"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   }
 

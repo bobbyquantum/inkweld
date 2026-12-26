@@ -1,6 +1,10 @@
 :host {
   display: block;
-  padding: 0 24px;
+}
+
+// Inside the banner's own condition, so that a hidden one leaves no gap
+.install-banner-area {
+  padding: 16px 24px 0;
 }
 
 .install-banner {
@@ -61,13 +65,18 @@
 }
 
 @media (max-width: 600px) {
-  :host {
-    padding: 0 16px;
+  .install-banner-area {
+    padding: 12px 16px 0;
   }
 
   .install-banner {
     flex-wrap: wrap;
     margin-bottom: 16px;
+  }
+
+  // Its full width would push it onto a line below the icon
+  .install-text {
+    flex-basis: 0;
   }
 
   .install-actions {

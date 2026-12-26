@@ -64,47 +64,9 @@ test.describe('Timeline Tab Screenshots', () => {
 
     await page.getByTestId('create-element-button').click();
 
-    // When a timeline is first created, it enters a "choose a time system"
-    // setup state — the canvas is hidden until the user commits a system
-    // (lock-in is intentional so events/eras can't silently disappear when
-    // the system changes). The default `worldbuilding-empty` template
-    // ships with no time systems installed, so we install Gregorian first.
-    await page.getByTestId('timeline-setup').waitFor({ state: 'visible' });
-
-    // Install a time system via the settings page. The setup overlay offers
-    // a shortcut button for this when the project has no systems yet.
-    const timelineUrl = page.url();
-    const settingsUrl = timelineUrl.replace(
-      /\/(timeline|documents|canvas|worldbuilding)\/.*$/,
-      '/settings?section=time-systems'
-    );
-    await page.goto(settingsUrl);
-
-    const installTemplate = page.getByTestId('time-systems-install-template');
-    await installTemplate.waitFor({ state: 'visible' });
-    await installTemplate.click();
-
-    const gregorianItem = page.getByTestId('time-systems-template-gregorian');
-    await gregorianItem.waitFor({ state: 'visible' });
-    await gregorianItem.click();
-
-    // Confirm the install persisted by waiting for the list row to appear.
-    await page
-      .getByTestId('time-systems-row-gregorian')
-      .waitFor({ state: 'visible' });
-
-    // Navigate back to the timeline tab. The setup overlay should now offer
-    // Gregorian in its picker (it's pre-selected as the first installed
-    // system by the setup effect).
-    await page.goto(timelineUrl);
-    await page.getByTestId('timeline-setup').waitFor({ state: 'visible' });
-
-    // Commit Gregorian — this is the lock-in step. Afterwards the timeline
-    // canvas is rendered and the toolbar exposes the add-event/add-era
-    // buttons.
-    const commit = page.getByTestId('timeline-setup-commit');
-    await expect(commit).toBeEnabled();
-    await commit.click();
+    // A new timeline first asks for its calendar.
+    await page.getByTestId('timeline-setup-system-gregorian').check();
+    await page.getByTestId('timeline-setup-commit').click();
 
     await page.waitForSelector('[data-testid="timeline-canvas"]', {
       state: 'visible',
@@ -134,19 +96,43 @@ test.describe('Timeline Tab Screenshots', () => {
       await expect(input).toBeHidden();
     }
 
-    // Add three events across different tracks. Dates use yyyy-mm-dd format
-    // since the Gregorian event dialog exposes a native HTML `type="date"` input.
-    const events: { title: string; start: string; trackIdx: number }[] = [
+    const fillDate = async (prefix: string, date: string) => {
+      const [year, month, day] = date.split('-').map(Number);
+      await page.getByTestId(`${prefix}-unit-0`).fill(String(year));
+      await page.getByTestId(`${prefix}-unit-1`).fill(String(month));
+      await page.getByTestId(`${prefix}-unit-2`).fill(String(day));
+    };
+
+    const events: {
+      title: string;
+      start: string;
+      end?: string;
+      trackIdx: number;
+    }[] = [
       { title: 'Founding of the realm', start: '2020-03-01', trackIdx: 2 },
-      { title: 'The great war', start: '2023-06-15', trackIdx: 1 },
+      { title: 'A comet is seen', start: '2022-11-05', trackIdx: 2 },
+      {
+        title: 'The great war',
+        start: '2021-06-15',
+        end: '2023-06-20',
+        trackIdx: 1,
+      },
+      { title: 'The usurper is crowned', start: '2023-10-02', trackIdx: 1 },
+      {
+        title: 'Childhood',
+        start: '2020-08-01',
+        end: '2022-04-30',
+        trackIdx: 0,
+      },
       { title: 'Hero departs homeland', start: '2024-01-10', trackIdx: 0 },
+      { title: 'The oath', start: '2024-05-10', trackIdx: 0 },
     ];
 
     for (const ev of events) {
       await page.getByTestId('timeline-add-event').click();
       const titleInput = page.getByTestId('timeline-event-title');
       await titleInput.waitFor({ state: 'visible' });
-      await titleInput.click();
+      await expect(titleInput).toBeFocused();
       await titleInput.fill(ev.title);
       await expect(titleInput).toHaveValue(ev.title);
 
@@ -157,7 +143,14 @@ test.describe('Timeline Tab Screenshots', () => {
         .nth(ev.trackIdx)
         .click();
 
-      await page.getByTestId('timeline-event-start-date').fill(ev.start);
+      await fillDate('timeline-event-start', ev.start);
+      if (ev.end) {
+        await page
+          .getByTestId('timeline-event-ranged')
+          .locator('input')
+          .check();
+        await fillDate('timeline-event-end', ev.end);
+      }
 
       const save = page.getByTestId('timeline-event-save');
       await expect(save).toBeEnabled();
@@ -167,27 +160,40 @@ test.describe('Timeline Tab Screenshots', () => {
       await titleInput.waitFor({ state: 'detached' });
     }
 
-    // Add an era spanning part of the timeline.
-    await page.getByTestId('timeline-add-era').click();
-    const eraName = page.getByTestId('timeline-era-name');
-    await eraName.waitFor({ state: 'visible' });
-    await eraName.click();
-    await eraName.fill('Age of Heroes');
-    await expect(eraName).toHaveValue('Age of Heroes');
-    await page.getByTestId('timeline-era-start-date').fill('2020-01-01');
-    await page.getByTestId('timeline-era-end-date').fill('2025-12-30');
-    await page.getByTestId('timeline-era-color').fill('#8b5cf6');
-    const eraSave = page.getByTestId('timeline-era-save');
-    await expect(eraSave).toBeEnabled();
-    await eraSave.click();
-    await eraName.waitFor({ state: 'detached' });
+    // Two eras, one after the other.
+    const eras = [
+      {
+        name: 'Age of Founding',
+        start: '2020-01-01',
+        end: '2021-05-30',
+        color: 7,
+      },
+      {
+        name: 'Age of Heroes',
+        start: '2021-06-01',
+        end: '2025-06-30',
+        color: 4,
+      },
+    ];
+    for (const era of eras) {
+      await page.getByTestId('timeline-add-era').click();
+      const eraName = page.getByTestId('timeline-era-name');
+      await expect(eraName).toBeFocused();
+      await eraName.fill(era.name);
+      await expect(eraName).toHaveValue(era.name);
+      await fillDate('timeline-era-start', era.start);
+      await fillDate('timeline-era-end', era.end);
+      await page.getByTestId(`timeline-color-${era.color}`).click();
+      await page.getByTestId('timeline-era-save').click();
+      await eraName.waitFor({ state: 'detached' });
+    }
 
     // Fit so the composition is framed nicely.
     await page.getByTestId('timeline-fit').click();
     await page.mouse.move(0, 0);
-    // The fit re-computes the view bounds synchronously; wait for the
-    // seeded era to be rendered in the SVG before capturing screenshots.
-    await expect(page.getByTestId('timeline-era-header').first()).toBeVisible();
+    await expect(
+      page.locator('[data-testid^="timeline-era-header-chip-"]')
+    ).toHaveCount(2);
   }
 
   test('timeline screenshots — light mode', async ({ offlinePage: page }) => {

@@ -186,6 +186,13 @@ export interface IElementSyncProvider {
    */
   lastConnectionError$: Observable<string | null>;
 
+  /**
+   * Emits when the user's access to the project may have changed: the
+   * connection is back after a drop (the server drops it when their role
+   * changes), or the server refused them.
+   */
+  recheckAccess$: Observable<void>;
+
   // ─────────────────────────────────────────────────────────────────────────────
   // Publish Plans
   // ─────────────────────────────────────────────────────────────────────────────
@@ -477,14 +484,15 @@ export interface IElementSyncProvider {
    *
    * Returns `null` when the provider holds no state for that canvas yet —
    * a brand-new canvas, or one whose contents still only exist in the
-   * element's `canvasConfig` metadata (after an import) and need seeding.
+   * element's `canvasConfig` metadata (after an import).
    */
   getCanvasContents(elementId: string): CanvasContents | null;
 
   /**
-   * Observable of one canvas's contents, emitting when another peer changes
-   * it. Local edits are not echoed back unless marked `external`: otherwise
-   * the caller already has that state.
+   * Observable of one canvas's contents: the current ones, if it has any, and
+   * then again whenever another peer changes it. Local edits are not echoed
+   * back unless marked `external`: otherwise the caller already has that
+   * state.
    */
   canvasContents$(elementId: string): Observable<CanvasContents>;
 
@@ -502,8 +510,9 @@ export interface IElementSyncProvider {
   ): void;
 
   /**
-   * Populate a canvas that has no synced contents yet, e.g. from its
-   * `canvasConfig` metadata when it is first opened. Does nothing when contents exist.
+   * Populate a canvas that has no synced contents yet, when it is created.
+   * Does nothing when contents exist. Not for a canvas that is only opened:
+   * its contents may exist and not have arrived on this device.
    */
   seedCanvasContents(elementId: string, contents: CanvasContents): void;
 

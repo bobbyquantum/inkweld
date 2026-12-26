@@ -16,7 +16,9 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SystemConfigService } from '@services/core/system-config.service';
+import { settleToggle } from '@utils/settle-toggle';
 import { AIProvidersService, type ProviderStatus } from 'api-client';
 import { firstValueFrom } from 'rxjs';
 
@@ -54,6 +56,8 @@ export class AdminAiProvidersComponent implements OnInit {
   private readonly snackBar = inject(MatSnackBar);
   private readonly systemConfigService = inject(SystemConfigService);
   private readonly transloco = inject(TranslocoService);
+  private readonly dialogGateway = inject(DialogGatewayService);
+  protected readonly settleToggle = settleToggle;
 
   readonly isLoading = signal(true);
   readonly error = signal<Error | null>(null);
@@ -169,15 +173,14 @@ export class AdminAiProvidersComponent implements OnInit {
   }
 
   async deleteApiKey(provider: ProviderUIState): Promise<void> {
-    if (
-      !confirm(
-        this.transloco.translate('admin.aiProviders.deleteKeyConfirm', {
-          provider: provider.name,
-        })
-      )
-    ) {
-      return;
-    }
+    const confirmed = await this.dialogGateway.openConfirmationDialog({
+      title: this.transloco.translate('admin.aiProviders.deleteKey'),
+      message: this.transloco.translate('admin.aiProviders.deleteKeyConfirm', {
+        provider: provider.name,
+      }),
+      confirmText: this.transloco.translate('delete'),
+    });
+    if (!confirmed) return;
 
     this.updateProvider(provider.id, { isSaving: true });
 
@@ -199,7 +202,7 @@ export class AdminAiProvidersComponent implements OnInit {
     } catch (err) {
       console.error(`Failed to delete ${provider.name} API key:`, err);
       this.snackBar.open(
-        this.transloco.translate('admin.aiProviders.apiKeySaveFailed', {
+        this.transloco.translate('admin.aiProviders.apiKeyDeleteFailed', {
           provider: provider.name,
         }),
         this.transloco.translate('dismiss'),
@@ -348,23 +351,42 @@ export class AdminAiProvidersComponent implements OnInit {
 
       this.systemConfigService.refreshSystemFeatures();
       this.snackBar.open(
-        `${provider.name} ${newEnabled ? 'enabled' : 'disabled'}`,
-        'Close',
+        this.transloco.translate(
+          newEnabled
+            ? 'admin.aiProviders.turnedOn'
+            : 'admin.aiProviders.turnedOff',
+          { provider: provider.name }
+        ),
+        this.transloco.translate('close'),
         { duration: 2000 }
       );
     } catch (err) {
       console.error(`Failed to toggle ${provider.name}:`, err);
       this.updateProvider(provider.id, { isSaving: false });
-      this.snackBar.open(`Failed to update ${provider.name}`, 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('admin.aiProviders.updateFailed', {
+          provider: provider.name,
+        }),
+        this.transloco.translate('close'),
+        { duration: 3000 }
+      );
     }
+  }
+
+  /** Whether a provider is on now, for a toggle that has just been moved. */
+  protected providerEnabled(id: string): boolean {
+    return this.providers().find(p => p.id === id)?.imageEnabled ?? false;
   }
 
   getCapabilityLabel(provider: ProviderStatus): string {
     const capabilities: string[] = [];
-    if (provider.supportsImages) capabilities.push('Images');
-    if (provider.supportsText) capabilities.push('Text');
-    return capabilities.join(', ') || 'None';
+    if (provider.supportsImages)
+      capabilities.push(this.transloco.translate('admin.aiProviders.images'));
+    if (provider.supportsText)
+      capabilities.push(this.transloco.translate('admin.aiProviders.text'));
+    return (
+      capabilities.join(', ') ||
+      this.transloco.translate('admin.aiProviders.noCapabilities')
+    );
   }
 }

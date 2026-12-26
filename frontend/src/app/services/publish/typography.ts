@@ -6,7 +6,11 @@
  * generators run the content tree through {@link smartenDocument} on the way
  * out. Kept free of Angular so it can be tested directly.
  */
-import { PublishFormat, type PublishPlan } from '@models/publish-plan';
+import {
+  PublishFormat,
+  type PublishPlan,
+  PublishPlanItemType,
+} from '@models/publish-plan';
 
 /** Quote marks for one language. */
 export interface QuoteStyle {
@@ -406,4 +410,57 @@ export function typographyLanguageFor(plan: PublishPlan): string | null {
   const enabled =
     plan.options.typographicQuotes ?? plan.format !== PublishFormat.MARKDOWN;
   return enabled ? plan.metadata.language || 'en' : null;
+}
+
+/**
+ * The plan with the text it prints itself (book details, headings, front and
+ * back matter) typeset like the documents, so a chapter title in the contents
+ * has the same quotes as the one above the chapter. Returns the plan as it is
+ * when typographic conversion is off.
+ */
+export function typesetPlan(plan: PublishPlan): PublishPlan {
+  const language = typographyLanguageFor(plan);
+  if (language === null) return plan;
+  const smart = <T extends string | undefined>(text: T): T =>
+    (text ? smartenText(text, language) : text) as T;
+  return {
+    ...plan,
+    metadata: {
+      ...plan.metadata,
+      title: smart(plan.metadata.title),
+      subtitle: smart(plan.metadata.subtitle),
+      author: smart(plan.metadata.author),
+      series: smart(plan.metadata.series),
+    },
+    items: plan.items.map(item => {
+      switch (item.type) {
+        case PublishPlanItemType.Element:
+          return { ...item, titleOverride: smart(item.titleOverride) };
+        case PublishPlanItemType.TableOfContents:
+        case PublishPlanItemType.Worldbuilding:
+          return { ...item, title: smart(item.title) };
+        case PublishPlanItemType.Frontmatter:
+        case PublishPlanItemType.Backmatter:
+          return {
+            ...item,
+            customTitle: smart(item.customTitle),
+            customContent: smart(item.customContent),
+          };
+        default:
+          return item;
+      }
+    }),
+  };
+}
+
+/** Elements with their names typeset; see {@link typesetPlan}. */
+export function typesetElements<T extends { name: string }>(
+  elements: readonly T[],
+  language: string | null
+): T[] {
+  if (language === null) return [...elements];
+  return elements.map(element => ({
+    ...element,
+    name: smartenText(element.name, language),
+  }));
 }

@@ -11,6 +11,7 @@ import {
 } from '@models/element-ref.model';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship';
+import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { describe, expect, it, vi } from 'vitest';
 
 import { type Element, ElementType } from '../../../api-client';
@@ -150,6 +151,13 @@ describe('AddRelationshipDialogComponent', () => {
         { provide: MAT_DIALOG_DATA, useValue: mockDialogData },
         { provide: RelationshipService, useValue: relationshipServiceMock },
         { provide: ProjectStateService, useValue: projectStateMock },
+        {
+          provide: WorldbuildingService,
+          useValue: {
+            getSchema: (id: string) =>
+              id === 'character-v1' ? { icon: 'person' } : null,
+          },
+        },
       ],
     }).compileComponents();
 
@@ -197,6 +205,13 @@ describe('AddRelationshipDialogComponent', () => {
           { provide: MAT_DIALOG_DATA, useValue: characterData },
           { provide: RelationshipService, useValue: relationshipServiceMock },
           { provide: ProjectStateService, useValue: projectStateMock },
+          {
+            provide: WorldbuildingService,
+            useValue: {
+              getSchema: (id: string) =>
+                id === 'character-v1' ? { icon: 'person' } : null,
+            },
+          },
         ],
       }).compileComponents();
 
@@ -367,8 +382,8 @@ describe('AddRelationshipDialogComponent', () => {
 
     it('should get correct icon for element types', () => {
       expect(component.getElementIcon(mockElements[0])).toBe('description'); // Item
-      expect(component.getElementIcon(mockElements[1])).toBe('auto_awesome'); // Worldbuilding (character)
-      expect(component.getElementIcon(mockElements[3])).toBe('auto_awesome'); // Worldbuilding (location)
+      expect(component.getElementIcon(mockElements[1])).toBe('person'); // its template's icon
+      expect(component.getElementIcon(mockElements[3])).toBe('category'); // template gone
     });
   });
 

@@ -669,6 +669,44 @@ describe('AutoReviewService', () => {
     });
   });
 
+  describe('a suggestion on text that is partly bold', () => {
+    let ytext: Y.XmlText;
+
+    beforeEach(() => {
+      const ydoc = makeDocWithParagraph('See teh sea.');
+      const fragment = ydoc.getXmlFragment('prosemirror');
+      ytext = (fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText;
+      ytext.format(4, 3, {
+        [LINT_MARK]: { id: 'sug-1', message: 'typo', suggestion: 'the', category: 'spelling' },
+      });
+      ytext.format(6, 1, { strong: {} });
+
+      getDocumentSpy = spyOn(yjsService, 'getDocument').mockResolvedValue({
+        name: 'test:doc',
+        doc: ydoc,
+        awareness: {} as never,
+        conns: new Map(),
+        wsUserIds: new Map(),
+      });
+    });
+
+    it('is replaced as a whole when accepted', async () => {
+      expect(await autoReviewService.acceptSuggestion('test:doc', 'sug-1', 'the')).toBe(true);
+      expect(ytext.toDelta()).toEqual([{ insert: 'See the sea.' }]);
+    });
+
+    it('loses its whole mark when rejected', async () => {
+      const info = await autoReviewService.getSuggestionInfo('test:doc', 'sug-1');
+      expect(info?.originalText).toBe('teh');
+      expect(await autoReviewService.rejectSuggestion('test:doc', 'sug-1')).toBe(true);
+      expect(ytext.toDelta()).toEqual([
+        { insert: 'See te' },
+        { insert: 'h', attributes: { strong: {} } },
+        { insert: ' sea.' },
+      ]);
+    });
+  });
+
   describe('acceptSuggestion', () => {
     it('should replace the marked text and remove the mark', async () => {
       const ydoc = makeDocWithParagraph('This are bad.');

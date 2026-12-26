@@ -8,7 +8,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { forEachSequential } from '@inkweld/async';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 
@@ -26,6 +26,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
     MatButtonModule,
     MatIconModule,
     MatProgressSpinnerModule,
+    RouterLink,
     TranslocoModule,
   ],
 })

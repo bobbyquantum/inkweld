@@ -236,12 +236,15 @@ export class PublishedFilesService {
    * @param projectKey - "username/slug" format
    * @param blob - The generated file blob
    * @param request - File metadata
+   * @param options - `upload: false` keeps the file on this device, for
+   *   collaborators: the server takes published files from the owner only.
    * @returns The created PublishedFile record
    */
   async savePublishedFile(
     projectKey: string,
     blob: Blob,
-    request: CreatePublishedFileRequest
+    request: CreatePublishedFileRequest,
+    options: { upload?: boolean } = {}
   ): Promise<PublishedFile> {
     const id = nanoid(12);
     const now = new Date().toISOString();
@@ -269,13 +272,13 @@ export class PublishedFilesService {
       request.filename
     );
 
-    // Update metadata list
-    this.changeFiles(projectKey, files => [...files, file]);
+    // Update metadata list, newest first like the server's
+    this.changeFiles(projectKey, files => [file, ...files]);
 
     // Upload to server if online
     this.lastUploadRefusedForQuota.set(false);
     this.lastUploadError.set(null);
-    if (this.isOnline()) {
+    if (this.isOnline() && options.upload !== false) {
       try {
         const serverFile = await this.uploadToServer(projectKey, blob, request);
         if (serverFile) {
@@ -413,6 +416,15 @@ export class PublishedFilesService {
   }
 
   /**
+   * Whether the file was never stored on the server: its upload failed, or a
+   * collaborator generated it. The server's records carry the project's id;
+   * a local one has the project key in its place until it is uploaded.
+   */
+  isDeviceOnly(projectKey: string, file: PublishedFile): boolean {
+    return this.isOnline() && file.projectId === projectKey;
+  }
+
+  /**
    * Update file sharing permissions.
    *
    * In server mode the server's answer is stored, because the share token
@@ -473,7 +485,8 @@ export class PublishedFilesService {
    * error is thrown for the caller to report.
    */
   async deleteFile(projectKey: string, fileId: string): Promise<void> {
-    if (this.isOnline()) {
+    const file = this.filesSubject.value.find(f => f.id === fileId);
+    if (this.isOnline() && !(file && this.isDeviceOnly(projectKey, file))) {
       await this.deleteOnServer(projectKey, fileId);
     }
 
@@ -691,6 +704,8 @@ export class PublishedFilesService {
     // Offline-only files (not yet synced) are kept
     const serverIds = new Set(server.map(f => f.id));
     const offlineOnly = offline.filter(f => !serverIds.has(f.id));
-    return [...server, ...offlineOnly];
+    return [...server, ...offlineOnly].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
   }
 }

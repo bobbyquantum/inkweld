@@ -51,6 +51,9 @@ export class FindInDocumentService {
   /** Current replacement text */
   readonly replacementText = signal('');
 
+  /** Whether the document can be edited, so replacing is on offer */
+  readonly canReplace = signal(false);
+
   /** Reference to the current editor */
   private currentEditor: Editor | null = null;
 
@@ -67,6 +70,11 @@ export class FindInDocumentService {
     }
   }
 
+  /** Offer replacing or not, after the editor became editable or read-only. */
+  refreshEditable(): void {
+    this.canReplace.set(!!this.currentEditor?.view?.editable);
+  }
+
   /**
    * Open the find bar and focus the search input.
    */
@@ -79,6 +87,7 @@ export class FindInDocumentService {
       return;
     }
 
+    this.canReplace.set(this.currentEditor.view.editable);
     this.isOpen.set(true);
     this.logger.debug('FindInDocumentService', 'Find bar opened');
   }
@@ -98,6 +107,11 @@ export class FindInDocumentService {
     this.isReplaceMode.set(false);
     this.replacementText.set('');
     this.logger.debug('FindInDocumentService', 'Find bar closed');
+  }
+
+  /** Put the cursor back in the document, after the find bar is dismissed. */
+  focusEditor(): void {
+    this.currentEditor?.view?.focus();
   }
 
   /**
@@ -134,9 +148,9 @@ export class FindInDocumentService {
 
     if (result) {
       this.logger.debug('FindInDocumentService', 'Replaced current match');
-      // Update match info after replacement
-      setTimeout(() => this.updateMatchInfo(), 0);
     }
+    // A mention is stepped over, which moves the current match as well
+    setTimeout(() => this.updateMatchInfo(), 0);
 
     return result;
   }
@@ -229,6 +243,7 @@ export class FindInDocumentService {
       this.currentMatchNumber.set(0);
       return;
     }
+    this.canReplace.set(this.currentEditor.view.editable);
 
     const state = getFindState(this.currentEditor.view);
     if (state) {

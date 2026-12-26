@@ -1,5 +1,11 @@
 import { inject, Injectable, signal } from '@angular/core';
 import { type Element, ElementType } from '@inkweld/index';
+import {
+  readElementRows,
+  readRows,
+  writeElementRows,
+  writeRows,
+} from '@inkweld/project-library';
 import { parseCoverSource, serializeCoverSource } from '@models/cover-source';
 import {
   type ElementRelationship,
@@ -14,7 +20,11 @@ import {
   type TrashChange,
   type TrashEntry,
 } from '@models/trash';
-import { uniqueElementTags, uniqueTagDefinitions } from '@utils/unique-tags';
+import {
+  elementTagKey,
+  uniqueElementTags,
+  uniqueTagDefinitions,
+} from '@utils/unique-tags';
 import { nanoid } from 'nanoid';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
@@ -140,21 +150,21 @@ export class LocalProjectElementsService {
       if (this.shownProject !== projectKey) return false;
 
       // Load all data from the unified Yjs document
-      this.elements.set(connection.elementsArray.toArray());
-      this.publishPlans.set(connection.publishPlansArray.toArray());
-      this.relationships.set(connection.relationshipsArray.toArray());
-      this.customRelationshipTypes.set(connection.customTypesArray.toArray());
-      this.schemas.set(connection.schemasArray.toArray());
-      this.timeSystems.set(connection.timeSystemsArray.toArray());
-      this.generators.set(connection.generatorsArray.toArray());
+      this.elements.set(readElementRows(connection.elementsArray));
+      this.publishPlans.set(readRows(connection.publishPlansArray));
+      this.relationships.set(readRows(connection.relationshipsArray));
+      this.customRelationshipTypes.set(readRows(connection.customTypesArray));
+      this.schemas.set(readRows(connection.schemasArray));
+      this.timeSystems.set(readRows(connection.timeSystemsArray));
+      this.generators.set(readRows(connection.generatorsArray));
       this.elementTags.set(
-        uniqueElementTags(connection.elementTagsArray.toArray())
+        uniqueElementTags(readRows(connection.elementTagsArray, elementTagKey))
       );
       this.customTags.set(
-        uniqueTagDefinitions(connection.customTagsArray.toArray())
+        uniqueTagDefinitions(readRows(connection.customTagsArray))
       );
-      this.mediaTags.set(connection.mediaTagsArray.toArray());
-      this.mediaProjectTags.set(connection.mediaProjectTagsArray.toArray());
+      this.mediaTags.set(readRows(connection.mediaTagsArray));
+      this.mediaProjectTags.set(readRows(connection.mediaProjectTagsArray));
       this.trash.set(readTrashEntries(connection.trashMap.values()));
       this.projectMeta.set(this.extractProjectMeta(connection.projectMetaMap));
 
@@ -214,8 +224,7 @@ export class LocalProjectElementsService {
 
       // Update Yjs array transactionally
       connection.doc.transact(() => {
-        connection.elementsArray.delete(0, connection.elementsArray.length);
-        connection.elementsArray.insert(0, elements);
+        writeElementRows(connection.elementsArray, elements);
       });
 
       if (this.isShown(username, slug)) this.elements.set(elements);
@@ -245,8 +254,7 @@ export class LocalProjectElementsService {
     const connection = await this.getOrCreateConnection(username, slug);
     connection.doc.transact(() => {
       if (change.elements) {
-        connection.elementsArray.delete(0, connection.elementsArray.length);
-        connection.elementsArray.insert(0, change.elements);
+        writeElementRows(connection.elementsArray, change.elements);
       }
       for (const id of change.remove ?? []) connection.trashMap.delete(id);
       for (const entry of change.put ?? []) {
@@ -274,11 +282,7 @@ export class LocalProjectElementsService {
       const connection = await this.getOrCreateConnection(username, slug);
 
       connection.doc.transact(() => {
-        connection.publishPlansArray.delete(
-          0,
-          connection.publishPlansArray.length
-        );
-        connection.publishPlansArray.insert(0, plans);
+        writeRows(connection.publishPlansArray, plans);
       });
 
       if (this.isShown(username, slug)) this.publishPlans.set(plans);
@@ -312,11 +316,7 @@ export class LocalProjectElementsService {
       const connection = await this.getOrCreateConnection(username, slug);
 
       connection.doc.transact(() => {
-        connection.relationshipsArray.delete(
-          0,
-          connection.relationshipsArray.length
-        );
-        connection.relationshipsArray.insert(0, relationships);
+        writeRows(connection.relationshipsArray, relationships);
       });
 
       if (this.isShown(username, slug)) this.relationships.set(relationships);
@@ -350,11 +350,7 @@ export class LocalProjectElementsService {
       const connection = await this.getOrCreateConnection(username, slug);
 
       connection.doc.transact(() => {
-        connection.customTypesArray.delete(
-          0,
-          connection.customTypesArray.length
-        );
-        connection.customTypesArray.insert(0, types);
+        writeRows(connection.customTypesArray, types);
       });
 
       if (this.isShown(username, slug)) this.customRelationshipTypes.set(types);
@@ -388,8 +384,7 @@ export class LocalProjectElementsService {
       const connection = await this.getOrCreateConnection(username, slug);
 
       connection.doc.transact(() => {
-        connection.schemasArray.delete(0, connection.schemasArray.length);
-        connection.schemasArray.insert(0, schemas);
+        writeRows(connection.schemasArray, schemas);
       });
 
       if (this.isShown(username, slug)) this.schemas.set(schemas);
@@ -423,11 +418,7 @@ export class LocalProjectElementsService {
       const connection = await this.getOrCreateConnection(username, slug);
 
       connection.doc.transact(() => {
-        connection.timeSystemsArray.delete(
-          0,
-          connection.timeSystemsArray.length
-        );
-        connection.timeSystemsArray.insert(0, systems);
+        writeRows(connection.timeSystemsArray, systems);
       });
 
       if (this.isShown(username, slug)) this.timeSystems.set(systems);
@@ -461,8 +452,7 @@ export class LocalProjectElementsService {
       const connection = await this.getOrCreateConnection(username, slug);
 
       connection.doc.transact(() => {
-        connection.generatorsArray.delete(0, connection.generatorsArray.length);
-        connection.generatorsArray.insert(0, generators);
+        writeRows(connection.generatorsArray, generators);
       });
 
       if (this.isShown(username, slug)) this.generators.set(generators);
@@ -496,11 +486,7 @@ export class LocalProjectElementsService {
       const connection = await this.getOrCreateConnection(username, slug);
 
       connection.doc.transact(() => {
-        connection.elementTagsArray.delete(
-          0,
-          connection.elementTagsArray.length
-        );
-        connection.elementTagsArray.insert(0, tags);
+        writeRows(connection.elementTagsArray, tags, elementTagKey);
       });
 
       if (this.isShown(username, slug)) this.elementTags.set(tags);
@@ -530,8 +516,7 @@ export class LocalProjectElementsService {
       const connection = await this.getOrCreateConnection(username, slug);
 
       connection.doc.transact(() => {
-        connection.customTagsArray.delete(0, connection.customTagsArray.length);
-        connection.customTagsArray.insert(0, tags);
+        writeRows(connection.customTagsArray, tags);
       });
 
       if (this.isShown(username, slug)) this.customTags.set(tags);
@@ -565,8 +550,7 @@ export class LocalProjectElementsService {
       const connection = await this.getOrCreateConnection(username, slug);
 
       connection.doc.transact(() => {
-        connection.mediaTagsArray.delete(0, connection.mediaTagsArray.length);
-        connection.mediaTagsArray.insert(0, tags);
+        writeRows(connection.mediaTagsArray, tags);
       });
 
       if (this.isShown(username, slug)) this.mediaTags.set(tags);
@@ -600,11 +584,7 @@ export class LocalProjectElementsService {
       const connection = await this.getOrCreateConnection(username, slug);
 
       connection.doc.transact(() => {
-        connection.mediaProjectTagsArray.delete(
-          0,
-          connection.mediaProjectTagsArray.length
-        );
-        connection.mediaProjectTagsArray.insert(0, tags);
+        writeRows(connection.mediaProjectTagsArray, tags);
       });
 
       if (this.isShown(username, slug)) this.mediaProjectTags.set(tags);
@@ -786,50 +766,52 @@ export class LocalProjectElementsService {
     // Set up observers for all arrays
     const isShown = () => this.isShown(username, slug);
     elementsArray.observe(() => {
-      if (isShown()) this.elements.set(elementsArray.toArray());
+      if (isShown()) this.elements.set(readElementRows(elementsArray));
     });
 
     publishPlansArray.observe(() => {
-      if (isShown()) this.publishPlans.set(publishPlansArray.toArray());
+      if (isShown()) this.publishPlans.set(readRows(publishPlansArray));
     });
 
     relationshipsArray.observe(() => {
-      if (isShown()) this.relationships.set(relationshipsArray.toArray());
+      if (isShown()) this.relationships.set(readRows(relationshipsArray));
     });
 
     customTypesArray.observe(() => {
       if (isShown())
-        this.customRelationshipTypes.set(customTypesArray.toArray());
+        this.customRelationshipTypes.set(readRows(customTypesArray));
     });
 
     schemasArray.observe(() => {
-      if (isShown()) this.schemas.set(schemasArray.toArray());
+      if (isShown()) this.schemas.set(readRows(schemasArray));
     });
 
     timeSystemsArray.observe(() => {
-      if (isShown()) this.timeSystems.set(timeSystemsArray.toArray());
+      if (isShown()) this.timeSystems.set(readRows(timeSystemsArray));
     });
 
     generatorsArray.observe(() => {
-      if (isShown()) this.generators.set(generatorsArray.toArray());
+      if (isShown()) this.generators.set(readRows(generatorsArray));
     });
 
     elementTagsArray.observe(() => {
       if (isShown())
-        this.elementTags.set(uniqueElementTags(elementTagsArray.toArray()));
+        this.elementTags.set(
+          uniqueElementTags(readRows(elementTagsArray, elementTagKey))
+        );
     });
 
     customTagsArray.observe(() => {
       if (isShown())
-        this.customTags.set(uniqueTagDefinitions(customTagsArray.toArray()));
+        this.customTags.set(uniqueTagDefinitions(readRows(customTagsArray)));
     });
 
     mediaTagsArray.observe(() => {
-      if (isShown()) this.mediaTags.set(mediaTagsArray.toArray());
+      if (isShown()) this.mediaTags.set(readRows(mediaTagsArray));
     });
 
     mediaProjectTagsArray.observe(() => {
-      if (isShown()) this.mediaProjectTags.set(mediaProjectTagsArray.toArray());
+      if (isShown()) this.mediaProjectTags.set(readRows(mediaProjectTagsArray));
     });
 
     trashMap.observe(() => {

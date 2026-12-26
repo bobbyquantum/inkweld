@@ -14,6 +14,7 @@ import {
   vi,
 } from 'vitest';
 
+import authEn from '../../../../public/assets/i18n/en/auth.json';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { PasskeysSettingsComponent } from './passkeys-settings.component';
 
@@ -106,6 +107,14 @@ describe('PasskeysSettingsComponent', () => {
 
       expect(component.error()).toBe('Server unavailable');
       expect(component.loading()).toBe(false);
+    });
+
+    it('says the list could not be loaded when the failure has no message', async () => {
+      passkeyService.list.mockRejectedValue('offline');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(component.error()).toBe(authEn.passkeys.loadFailed);
     });
   });
 

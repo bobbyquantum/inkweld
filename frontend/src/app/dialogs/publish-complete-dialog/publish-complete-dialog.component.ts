@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -26,6 +27,7 @@ import {
   SharePermission,
 } from '@models/published-file';
 import { SetupService } from '@services/core/setup.service';
+import { ProjectStateService } from '@services/project/project-state.service';
 import { PublishedFilesService } from '@services/publish/published-files.service';
 
 /**
@@ -36,8 +38,12 @@ export interface PublishCompleteDialogData {
   file: PublishedFile;
   /** Project key (username/slug) */
   projectKey: string;
-  /** The actual blob for download */
-  blob: Blob;
+  /** The generated file; read from storage when it isn't at hand. */
+  blob?: Blob;
+  /** What was left out of the output or could not be loaded for it. */
+  warnings?: string[];
+  /** Opened from the list of versions rather than after publishing. */
+  existing?: boolean;
 }
 
 /**
@@ -98,27 +104,64 @@ export class PublishCompleteDialogComponent {
   /** Whether we're in online mode */
   isOnline = this.setupService.getMode() === 'server';
 
+  /**
+   * The upload result below is about this file: it was just generated, or its
+   * upload was retried here. Otherwise it is about some other file.
+   */
+  private readonly uploadTried = signal(!this.data.existing);
+
   /** The server refused the upload (sync capacity full): saved locally only. */
-  readonly quotaRefused = this.publishedFilesService.lastUploadRefusedForQuota;
+  readonly quotaRefused = computed(
+    () =>
+      this.uploadTried() &&
+      this.publishedFilesService.lastUploadRefusedForQuota()
+  );
 
   /** Why the server upload failed (the file is saved on this device only). */
-  readonly uploadError = this.publishedFilesService.lastUploadError;
+  readonly uploadError = computed(() =>
+    this.uploadTried() ? this.publishedFilesService.lastUploadError() : null
+  );
+
+  /** Opened for a version published earlier. */
+  readonly existing = this.data.existing ?? false;
+
+  /** What was left out of the output or could not be loaded for it. */
+  readonly warnings = this.data.warnings ?? [];
+
+  /** Only the owner can store and share published files on the server. */
+  readonly isOwner = inject(ProjectStateService).isOwner;
+
+  /** The file is on this device but not on the server. */
+  readonly deviceOnly = computed(() =>
+    this.publishedFilesService.isDeviceOnly(this.data.projectKey, this.file())
+  );
 
   /** A retry of the failed upload is in flight. */
   readonly retrying = signal(false);
 
   /** Share permission options */
   readonly shareOptions = [
-    { value: SharePermission.Private, label: 'Only me', icon: 'lock' },
+    {
+      value: SharePermission.Private,
+      labelKey: 'publish.complete.onlyMe',
+      icon: 'lock',
+    },
     {
       value: SharePermission.Collaborators,
-      label: 'Collaborators',
+      labelKey: 'publish.complete.collaborators',
       icon: 'group',
       disabled: true,
-      tooltip: 'Coming soon',
     },
-    { value: SharePermission.Link, label: 'Anyone with link', icon: 'link' },
-    { value: SharePermission.Public, label: 'Anyone', icon: 'public' },
+    {
+      value: SharePermission.Link,
+      labelKey: 'publish.complete.anyoneWithLink',
+      icon: 'link',
+    },
+    {
+      value: SharePermission.Public,
+      labelKey: 'publish.complete.anyone',
+      icon: 'public',
+    },
   ];
 
   /** Format display name */
@@ -156,8 +199,13 @@ export class PublishCompleteDialogComponent {
   /**
    * Download the file
    */
-  download(): void {
-    const url = URL.createObjectURL(this.data.blob);
+  async download(): Promise<void> {
+    const blob = await this.loadBlob();
+    if (!blob) {
+      this.reportMissingContent('publish.planEditor.downloadFailed');
+      return;
+    }
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = this.file().filename;
@@ -170,6 +218,30 @@ export class PublishCompleteDialogComponent {
       this.transloco.translate('publish.complete.fileDownloaded'),
       this.transloco.translate('dismiss'),
       { duration: 2000 }
+    );
+  }
+
+  /**
+   * The file's content: just generated, or stored for an older version. Null
+   * when neither this device nor the server has it.
+   */
+  private async loadBlob(): Promise<Blob | null> {
+    if (this.data.blob) return this.data.blob;
+    try {
+      return await this.publishedFilesService.getFileBlob(
+        this.data.projectKey,
+        this.file().id
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  private reportMissingContent(messageKey: string): void {
+    this.snackBar.open(
+      this.transloco.translate(messageKey),
+      this.transloco.translate('dismiss'),
+      { duration: 5000 }
     );
   }
 
@@ -249,11 +321,17 @@ export class PublishCompleteDialogComponent {
   async retryUpload(): Promise<void> {
     this.retrying.set(true);
     try {
+      const blob = await this.loadBlob();
+      if (!blob) {
+        this.reportMissingContent('publish.complete.contentMissing');
+        return;
+      }
       const updated = await this.publishedFilesService.retryUpload(
         this.data.projectKey,
         this.file(),
-        this.data.blob
+        blob
       );
+      this.uploadTried.set(true);
       if (updated) {
         this.file.set(updated);
         this.sharePermission.set(updated.sharePermission);

@@ -35,10 +35,12 @@ describe('AutoSnapshotService', () => {
     getSetting: ReturnType<typeof vi.fn>;
     setSetting: ReturnType<typeof vi.fn>;
   };
-  let snapshotService: { createSnapshot: ReturnType<typeof vi.fn> };
+  let snapshotService: {
+    createSnapshot: ReturnType<typeof vi.fn>;
+    deleteSnapshot: ReturnType<typeof vi.fn>;
+  };
   let localSnapshots: {
     getSnapshotsForExport: ReturnType<typeof vi.fn>;
-    deleteSnapshotById: ReturnType<typeof vi.fn>;
   };
   let logger: {
     debug: ReturnType<typeof vi.fn>;
@@ -87,11 +89,11 @@ describe('AutoSnapshotService', () => {
 
     snapshotService = {
       createSnapshot: vi.fn().mockResolvedValue({ id: 'snap-1' }),
+      deleteSnapshot: vi.fn().mockResolvedValue(undefined),
     };
 
     localSnapshots = {
       getSnapshotsForExport: vi.fn().mockResolvedValue([]),
-      deleteSnapshotById: vi.fn().mockResolvedValue(undefined),
     };
 
     logger = {
@@ -285,6 +287,7 @@ describe('AutoSnapshotService', () => {
           id: `snap-${i}`,
           documentId: 'doc1',
           name: `${AUTO_SNAPSHOT_NAME_PREFIX} Chapter 1 — Jan ${i + 1}, 2025`,
+          description: 'Automatic snapshot created on tab close',
           createdAt: new Date(2025, 0, i + 1).toISOString(),
         })
       );
@@ -299,10 +302,18 @@ describe('AutoSnapshotService', () => {
       await new Promise(resolve => setTimeout(resolve, 0));
 
       // Should delete the 2 oldest (12 - 10 = 2)
-      expect(localSnapshots.deleteSnapshotById).toHaveBeenCalledTimes(2);
+      expect(snapshotService.deleteSnapshot).toHaveBeenCalledTimes(2);
       // Oldest snapshots (snap-0, snap-1) should be deleted
-      expect(localSnapshots.deleteSnapshotById).toHaveBeenCalledWith('snap-0');
-      expect(localSnapshots.deleteSnapshotById).toHaveBeenCalledWith('snap-1');
+      expect(snapshotService.deleteSnapshot).toHaveBeenCalledWith(
+        'snap-0',
+        mockProject,
+        true
+      );
+      expect(snapshotService.deleteSnapshot).toHaveBeenCalledWith(
+        'snap-1',
+        mockProject,
+        true
+      );
     });
 
     it('should not prune manual snapshots', async () => {
@@ -313,10 +324,24 @@ describe('AutoSnapshotService', () => {
           name: 'My manual save',
           createdAt: new Date(2020, 0, 1).toISOString(),
         },
+        {
+          id: 'manual-2',
+          documentId: 'doc1',
+          name: `${AUTO_SNAPSHOT_NAME_PREFIX} the good ending`,
+          description: 'Named like an auto-save, but mine',
+          createdAt: new Date(2020, 0, 2).toISOString(),
+        },
+        {
+          id: 'manual-3',
+          documentId: 'doc1',
+          name: `${AUTO_SNAPSHOT_NAME_PREFIX} milestone`,
+          createdAt: new Date(2020, 0, 3).toISOString(),
+        },
         ...Array.from({ length: 11 }, (_, i) => ({
           id: `auto-${i}`,
           documentId: 'doc1',
           name: `${AUTO_SNAPSHOT_NAME_PREFIX} Chapter 1 — Jan ${i + 1}, 2025`,
+          description: 'Automatic snapshot created on tab close',
           createdAt: new Date(2025, 0, i + 1).toISOString(),
         })),
       ];
@@ -330,10 +355,12 @@ describe('AutoSnapshotService', () => {
       await new Promise(resolve => setTimeout(resolve, 0));
 
       // Should only delete 1 excess auto-snapshot (11 - 10)
-      expect(localSnapshots.deleteSnapshotById).toHaveBeenCalledTimes(1);
+      expect(snapshotService.deleteSnapshot).toHaveBeenCalledTimes(1);
       // Manual snapshot should NOT be deleted
-      expect(localSnapshots.deleteSnapshotById).not.toHaveBeenCalledWith(
-        'manual-1'
+      expect(snapshotService.deleteSnapshot).not.toHaveBeenCalledWith(
+        'manual-1',
+        expect.anything(),
+        true
       );
     });
   });

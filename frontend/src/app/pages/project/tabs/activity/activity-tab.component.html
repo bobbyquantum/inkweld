@@ -18,7 +18,7 @@
 
   @if (loading()) {
     <div class="loading-state">
-      <mat-spinner diameter="40" />
+      <mat-spinner diameter="40" [attr.aria-label]="'loading' | transloco" />
     </div>
   } @else if (error()) {
     <div class="error-state" data-testid="activity-error-state">
@@ -76,7 +76,9 @@
           [disabled]="loadingMore()"
           (click)="loadMore()">
           @if (loadingMore()) {
-            <mat-spinner diameter="18" />
+            <mat-spinner
+              diameter="18"
+              [attr.aria-label]="'loading' | transloco" />
           } @else {
             <ng-container>{{
               'project.activity.loadMore' | transloco

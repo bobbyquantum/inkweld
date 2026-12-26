@@ -21,6 +21,14 @@ Write-Host "Owner: $GitHubRepositoryOwner"
 Write-Host "Image Tag: $ImageTag"
 Write-Host "Port: $Port"
 
+# Up to 1.0.0-beta.11, .env.example made the server keep its texts in the container
+if (docker diff inkweld 2>$null | Select-String '/\.yjs$') {
+    Write-Host "Error: this server keeps its texts inside the container, and an update deletes them." -ForegroundColor Red
+    Write-Host "Move them first: https://inkweld.org/docs/installation/docker#moving-texts-into-the-volume"
+    Write-Host "Then remove the old container with 'docker rm inkweld' and run this script again."
+    exit 1
+}
+
 # Pull the latest image first (optional, but recommended)
 Write-Host "Pulling latest image..." -ForegroundColor Yellow
 try {

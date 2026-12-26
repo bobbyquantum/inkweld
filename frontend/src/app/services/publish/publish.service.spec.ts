@@ -66,7 +66,7 @@ describe('PublishService', () => {
   let epubGeneratorMock: {
     progress$: BehaviorSubject<EpubProgress>;
     complete$: Subject<EpubResult>;
-    generateEpub: ReturnType<typeof vi.fn>;
+    generateEpub: Mock<() => Promise<unknown>>;
     cancel: ReturnType<typeof vi.fn>;
   };
   let pdfGeneratorMock: {
@@ -839,6 +839,55 @@ describe('PublishService', () => {
       expect(result.error).toBe('Network error');
       expect(epubGeneratorMock.generateEpub).not.toHaveBeenCalled();
     });
+  });
+
+  it('publishes a second time after the first has completed', async () => {
+    // The generators replay their last progress, so the second run starts
+    // out seeing the first one's "complete".
+    const first = await service.publish('plan-1', { skipDownload: true });
+    const second = await service.publish('plan-1', { skipDownload: true });
+    expect(first.success).toBe(true);
+    expect(second.success).toBe(true);
+    expect(epubGeneratorMock.generateEpub).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports what syncing and generating left out, each reason once', async () => {
+    projectSyncServiceMock.syncDocuments.mockImplementation(() => {
+      projectSyncServiceMock.progress$.next({
+        phase: SyncPhase.Complete,
+        overallProgress: 100,
+        message: 'Sync complete',
+        totalItems: 1,
+        completedItems: 1,
+        failedItems: [],
+        warnings: ['"Notes" has no content', 'Shared'],
+      });
+      return Promise.resolve({ success: true });
+    });
+    epubGeneratorMock.generateEpub.mockImplementation(() => {
+      const result = {
+        success: true,
+        file: new Blob(['epub']),
+        filename: 'a.epub',
+        warnings: ['Shared', 'No glossary'],
+      };
+      epubGeneratorMock.progress$.next({
+        phase: EpubPhase.Complete,
+        overallProgress: 100,
+        message: 'Complete',
+        totalItems: 1,
+        completedItems: 1,
+      });
+      return Promise.resolve(result);
+    });
+
+    const result = await service.publish('plan-1', { skipDownload: true });
+
+    expect(result.warnings).toEqual([
+      '"Notes" has no content',
+      'Shared',
+      'No glossary',
+    ]);
   });
 
   describe('progress updates', () => {

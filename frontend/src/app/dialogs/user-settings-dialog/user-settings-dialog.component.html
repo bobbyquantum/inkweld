@@ -103,7 +103,7 @@
             class="tab-panel"
             [animate.enter]="getEnterAnimationClass()"
             [animate.leave]="getLeaveAnimationClass()">
-            <app-account-settings />
+            <app-account-settings (viewProfile)="dialogRef?.close()" />
           </div>
         }
         @case ('general') {

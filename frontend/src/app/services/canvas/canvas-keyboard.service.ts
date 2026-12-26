@@ -1,3 +1,4 @@
+import { InputModalityDetector } from '@angular/cdk/a11y';
 import { DestroyRef, inject, Injectable } from '@angular/core';
 import type { CanvasTool } from '@models/canvas.model';
 
@@ -7,6 +8,11 @@ import type { CanvasTool } from '@models/canvas.model';
  * lifetime; the component owns side-effects on its own state.
  */
 export interface CanvasKeyboardHandlers {
+  /**
+   * Whether shortcuts apply right now: no dialog covers the canvas. Asked on
+   * every key, since that changes while the tab is open.
+   */
+  isEnabled(): boolean;
   onCopy(): void;
   onCut(): void;
   /** Paste from the keyboard (no context-menu position available). */
@@ -28,6 +34,10 @@ export interface CanvasKeyboardHandlers {
   onSpacePanChange(active: boolean): void;
 }
 
+/** Controls that Space activates. */
+const INTERACTIVE_SELECTOR =
+  'button, a, summary, [role="button"], [role="tab"], [role="treeitem"], [role="menuitem"], [role="option"]';
+
 /**
  * Document-level keyboard shortcut dispatcher for the canvas tab.
  *
@@ -38,6 +48,7 @@ export interface CanvasKeyboardHandlers {
 @Injectable()
 export class CanvasKeyboardService {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly inputModality = inject(InputModalityDetector);
 
   private static readonly TOOL_KEY_MAP: Record<string, CanvasTool> = {
     v: 'select',
@@ -52,30 +63,61 @@ export class CanvasKeyboardService {
     g: 'polygon',
   };
 
-  /** Attach the listeners. Subsequent calls are no-ops. */
-  attach(handlers: CanvasKeyboardHandlers): void {
-    if (this.attached) return;
+  /** The canvas tab's element; keys pressed inside it are always the canvas's. */
+  private host: HTMLElement | null = null;
+
+  constructor() {
+    this.destroyRef.onDestroy(() => this.detach());
+  }
+
+  /** Attach the listeners. A no-op while they are attached. */
+  attach(handlers: CanvasKeyboardHandlers, host?: HTMLElement): void {
+    if (this.removeListeners) return;
+    this.host = host ?? null;
     // A fast navigation can destroy the tab before its deferred init runs;
     // attaching then would leak document listeners with nothing to detach them.
     if (this.destroyRef.destroyed) return;
-    this.attached = true;
     const onKeyDown = (e: KeyboardEvent) => this.dispatch(e, handlers);
     const onKeyUp = (e: KeyboardEvent) => this.dispatchKeyUp(e, handlers);
     // Alt-tabbing away while space is held never delivers the keyup, which
     // would otherwise leave the canvas stuck in pan mode.
     const onBlur = () => this.releaseSpacePan(handlers);
+    const onFocusIn = (e: FocusEvent) => this.trackFocus(e.target);
 
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('keyup', onKeyUp);
+    document.addEventListener('focusin', onFocusIn);
     globalThis.addEventListener('blur', onBlur);
-    this.destroyRef.onDestroy(() => {
+    this.removeListeners = () => {
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('keyup', onKeyUp);
+      document.removeEventListener('focusin', onFocusIn);
       globalThis.removeEventListener('blur', onBlur);
-    });
+    };
   }
 
-  private attached = false;
+  /** Stop listening, until {@link attach} is called again. */
+  detach(): void {
+    this.removeListeners?.();
+    this.removeListeners = null;
+    this.spaceHeld = false;
+    this.keyboardFocused = null;
+  }
+
+  /** Set while the listeners are attached. */
+  private removeListeners: (() => void) | null = null;
+
+  /** The focused control, when it was reached with the keyboard. */
+  private keyboardFocused: EventTarget | null = null;
+
+  /**
+   * Note whether focus arrived by keyboard. `:focus-visible` can't tell later:
+   * a clicked button matches it as soon as any key is pressed.
+   */
+  private trackFocus(target: EventTarget | null): void {
+    this.keyboardFocused =
+      this.inputModality.mostRecentModality === 'keyboard' ? target : null;
+  }
 
   /** Whether space is currently held down (temporary pan). */
   private spaceHeld = false;
@@ -83,8 +125,10 @@ export class CanvasKeyboardService {
   /** Exposed for unit tests. */
   dispatch(e: KeyboardEvent, h: CanvasKeyboardHandlers): void {
     if (this.isTypingTarget(e.target)) return;
+    if (!h.isEnabled() || this.isInOverlay(e.target)) return;
 
     const key = e.key.toLowerCase();
+    if (this.belongsToFocusedControl(key, e.target)) return;
     if (this.handleHistoryShortcuts(e, key, h)) return;
     if (this.handleClipboardShortcuts(e, key, h)) return;
     if (this.handleSpacePan(e, key, h)) return;
@@ -176,6 +220,41 @@ export class CanvasKeyboardService {
       );
     }
     return false;
+  }
+
+  /** Keys pressed in an open menu or popover are that overlay's own. */
+  private isInOverlay(target: EventTarget | null): boolean {
+    return (
+      target instanceof Element && !!target.closest('.cdk-overlay-container')
+    );
+  }
+
+  /**
+   * Whether a key acts on the focused control rather than on the canvas.
+   *
+   * The canvas itself never takes focus, so focus often rests elsewhere: on
+   * the toolbar button that was just clicked, or on the project tree. Tool
+   * keys still work from there, but Space must press a button that was reached
+   * with the keyboard or lies outside the canvas tab, and Delete outside the
+   * tab must not remove an object the user isn't looking at.
+   */
+  private belongsToFocusedControl(
+    key: string,
+    target: EventTarget | null
+  ): boolean {
+    if (!(target instanceof HTMLElement) || target === document.body) {
+      return false;
+    }
+    const outside = !!this.host && !this.host.contains(target);
+    if (key === ' ' || key === 'spacebar') {
+      if (!target.closest(INTERACTIVE_SELECTOR)) return false;
+      return (
+        outside ||
+        target === this.keyboardFocused ||
+        !!target.closest('.cdk-keyboard-focused')
+      );
+    }
+    return outside && (key === 'delete' || key === 'backspace');
   }
 
   private handleClipboardShortcuts(

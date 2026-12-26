@@ -17,6 +17,11 @@
           [value]="styles.preset ?? ''"
           (selectionChange)="selectPreset($event.value)"
           data-testid="preset-select">
+          @if (!styles.preset) {
+            <mat-option value="" disabled>{{
+              'publish.styleEditor.customPreset' | transloco
+            }}</mat-option>
+          }
           @for (preset of visiblePresets; track preset.id) {
             <mat-option
               [value]="preset.id"
@@ -128,7 +133,7 @@
                 (change)="
                   updatePage(
                     'columnGap',
-                    parsePositiveNumber($event) ?? pageColumnGap
+                    parsePositiveNumber($event, pageColumnGap)
                   )
                 " />
             </mat-form-field>
@@ -150,7 +155,7 @@
               (change)="
                 updatePage(
                   'marginTop',
-                  parsePositiveNumber($event) ?? styles.page.marginTop
+                  parsePositiveNumber($event, styles.page.marginTop)
                 )
               " />
           </mat-form-field>
@@ -171,7 +176,7 @@
               (change)="
                 updatePage(
                   'marginBottom',
-                  parsePositiveNumber($event) ?? styles.page.marginBottom
+                  parsePositiveNumber($event, styles.page.marginBottom)
                 )
               " />
           </mat-form-field>
@@ -192,7 +197,7 @@
               (change)="
                 updatePage(
                   'marginInside',
-                  parsePositiveNumber($event) ?? styles.page.marginInside
+                  parsePositiveNumber($event, styles.page.marginInside)
                 )
               " />
           </mat-form-field>
@@ -213,7 +218,7 @@
               (change)="
                 updatePage(
                   'marginOutside',
-                  parsePositiveNumber($event) ?? styles.page.marginOutside
+                  parsePositiveNumber($event, styles.page.marginOutside)
                 )
               " />
           </mat-form-field>
@@ -375,7 +380,7 @@
         step="0.5"
         [value]="text.fontSize ?? ''"
         [attr.data-testid]="controlsId ? 'font-size-' + controlsId : null"
-        (change)="onChange('fontSize', parseNumber($event))" />
+        (change)="onChange('fontSize', parseNumber($event, text.fontSize))" />
     </mat-form-field>
     <mat-form-field appearance="outline">
       <mat-label>{{ 'publish.styleEditor.weight' | transloco }}</mat-label>
@@ -388,7 +393,7 @@
           'publish.styleEditor.inherit' | transloco
         }}</mat-option>
         @for (w of weights; track w) {
-          <mat-option [value]="w">{{ w }}</mat-option>
+          <mat-option [value]="w">{{ w | titlecase }}</mat-option>
         }
       </mat-select>
     </mat-form-field>
@@ -403,7 +408,7 @@
           'publish.styleEditor.inherit' | transloco
         }}</mat-option>
         @for (s of fontStyles; track s) {
-          <mat-option [value]="s">{{ s }}</mat-option>
+          <mat-option [value]="s">{{ s | titlecase }}</mat-option>
         }
       </mat-select>
     </mat-form-field>
@@ -417,7 +422,9 @@
         step="0.05"
         [value]="text.lineHeight ?? ''"
         [attr.data-testid]="controlsId ? 'line-height-' + controlsId : null"
-        (change)="onChange('lineHeight', parseNumber($event))" />
+        (change)="
+          onChange('lineHeight', parseNumber($event, text.lineHeight))
+        " />
     </mat-form-field>
     <mat-form-field appearance="outline">
       <mat-label>{{ 'publish.styleEditor.alignment' | transloco }}</mat-label>
@@ -430,7 +437,7 @@
           'publish.styleEditor.inherit' | transloco
         }}</mat-option>
         @for (a of aligns; track a) {
-          <mat-option [value]="a">{{ a }}</mat-option>
+          <mat-option [value]="a">{{ a | titlecase }}</mat-option>
         }
       </mat-select>
     </mat-form-field>
@@ -443,7 +450,7 @@
         placeholder="#111111"
         [value]="text.color ?? ''"
         [attr.data-testid]="controlsId ? 'color-' + controlsId : null"
-        (change)="onChange('color', parseColor($event))" />
+        (change)="onChange('color', parseColor($event, text.color))" />
     </mat-form-field>
     <mat-form-field appearance="outline">
       <mat-label>{{
@@ -459,7 +466,9 @@
         [attr.data-testid]="
           controlsId ? 'first-line-indent-' + controlsId : null
         "
-        (change)="onChange('firstLineIndent', parseNumber($event))" />
+        (change)="
+          onChange('firstLineIndent', parseNumber($event, text.firstLineIndent))
+        " />
     </mat-form-field>
   </div>
 </ng-template>

@@ -231,4 +231,63 @@ describe('TagChipListComponent', () => {
       expect(mockTagService.addTag).toHaveBeenCalledWith('elem1', 'complete');
     });
   });
+
+  describe('existing names', () => {
+    const typed = (value: string) =>
+      ({ value, chipInput: { clear: vi.fn() } }) as unknown as Parameters<
+        TagChipListComponent['addTagFromInput']
+      >[0];
+
+    it('reuses a tag whatever its case', () => {
+      component.addTagFromInput(typed(' COMPLETE '));
+      expect(mockTagService.addTag).toHaveBeenCalledWith('elem1', 'complete');
+      expect(mockTagService.createCustomTag).not.toHaveBeenCalled();
+    });
+
+    it('neither repeats nor recreates a tag the element has', () => {
+      component.addTagFromInput(typed('protagonist'));
+      expect(mockTagService.addTag).not.toHaveBeenCalled();
+      expect(mockTagService.createCustomTag).not.toHaveBeenCalled();
+    });
+
+    it('offers to create a tag only for a new name', () => {
+      component.tagInputValue.set('Protagonist');
+      expect(component.newTagName()).toBe('');
+      component.tagInputValue.set('Prota');
+      expect(component.newTagName()).toBe('Prota');
+    });
+
+    it('leaves Enter to the highlighted suggestion', () => {
+      vi.spyOn(
+        component['autocomplete']()!,
+        'activeOption',
+        'get'
+      ).mockReturnValue({} as never);
+      component.addTagFromInput(typed('com'));
+      expect(mockTagService.createCustomTag).not.toHaveBeenCalled();
+    });
+
+    it('adds the typed name on a comma, even with a suggestion highlighted', () => {
+      vi.spyOn(
+        component['autocomplete']()!,
+        'activeOption',
+        'get'
+      ).mockReturnValue({} as never);
+      const input = (
+        fixture.nativeElement as HTMLElement
+      ).querySelector<HTMLInputElement>('[data-testid="tag-chip-input"]')!;
+      input.value = 'com';
+      const comma = new KeyboardEvent('keydown', {
+        key: ',',
+        cancelable: true,
+      });
+      input.dispatchEvent(comma);
+
+      expect(mockTagService.createCustomTag).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'com' })
+      );
+      expect(input.value).toBe('');
+      expect(comma.defaultPrevented).toBe(true);
+    });
+  });
 });

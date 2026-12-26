@@ -26,6 +26,7 @@ import {
   textEnd,
 } from './scan';
 import { NODE_TAG_ALIASES, TAG_TO_MARK } from './tags';
+import { typedMarkAttrs, typedNodeAttrs } from './typed-attrs';
 
 /** Mark map: `{ markName: markAttrs }`. */
 export type MarkMap = Record<string, Record<string, unknown>>;
@@ -124,7 +125,7 @@ function parseAstElement(xml: string, pos: number, marks: MarkMap): ParseResult 
   if (selfClosing) {
     cursor += 2;
     return {
-      nodes: [{ type: 'element', name: tagName, attrs: parsedAttrs, children: [] }],
+      nodes: [{ type: 'element', name: tagName, attrs: typedNodeAttrs(tagName, parsedAttrs), children: [] }],
       pos: cursor,
     };
   }
@@ -132,7 +133,7 @@ function parseAstElement(xml: string, pos: number, marks: MarkMap): ParseResult 
 
   const { children, cursor: afterChildren } = parseChildren(xml, cursor, rawTagName, marks);
   return {
-    nodes: [{ type: 'element', name: tagName, attrs: parsedAttrs, children }],
+    nodes: [{ type: 'element', name: tagName, attrs: typedNodeAttrs(tagName, parsedAttrs), children }],
     pos: afterChildren,
   };
 }
@@ -172,7 +173,7 @@ function parseGenericMark(
     if (k === 'data-mark') continue;
     markAttrs[k] = parseAttrValue(v);
   }
-  const newMarks: MarkMap = { ...marks, [markName]: markAttrs };
+  const newMarks: MarkMap = { ...marks, [markName]: typedMarkAttrs(markName, markAttrs) };
 
   if (xml[cursor] === '/' && xml[cursor + 1] === '>') {
     return { nodes: [], pos: cursor + 2 };

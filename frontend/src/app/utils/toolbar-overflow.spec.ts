@@ -120,10 +120,20 @@ describe('measuredWidth', () => {
     const el = document.createElement('div');
     el.style.marginLeft = '5px';
     el.style.marginRight = '7px';
+    // jsdom lays nothing out, so the width has to be given.
+    Object.defineProperty(el, 'offsetWidth', { value: 100 });
     document.body.append(el);
 
-    // jsdom reports offsetWidth as 0, so this isolates the margin arithmetic.
-    expect(measuredWidth(el)).toBe(12);
+    expect(measuredWidth(el)).toBe(112);
+    el.remove();
+  });
+
+  it('is zero for an element that is not laid out, margins or not', () => {
+    const el = document.createElement('div');
+    el.style.marginLeft = '5px';
+    document.body.append(el);
+
+    expect(measuredWidth(el)).toBe(0);
     el.remove();
   });
 });

@@ -29,6 +29,7 @@ import {
   type RelationshipTypeDefinition,
 } from '@models/element-ref.model';
 import { type ElementTypeSchema } from '@models/schema-types';
+import { contrastText } from '@utils/color';
 
 // ─── Icon / Color palette (same system as tag editor) ────────────────────────
 
@@ -308,19 +309,24 @@ export class EditRelationshipTypeDialogComponent implements AfterViewInit {
   );
 
   // ── Computed ─────────────────────────────────────────────────────────────────
+  /** "Any type" is off with no type picked, which would mean any after all. */
+  readonly sourceTypeMissing = computed(() =>
+    this.isTypeMissing(this.sourceAnyType(), this.sourceSchemas())
+  );
+  readonly targetTypeMissing = computed(() =>
+    this.isTypeMissing(this.targetAnyType(), this.targetSchemas())
+  );
+
   readonly isFormValid = computed(
-    () => !!this.name().trim() && !!this.inverseLabel().trim()
+    () =>
+      !!this.name().trim() &&
+      !!this.inverseLabel().trim() &&
+      !this.sourceTypeMissing() &&
+      !this.targetTypeMissing()
   );
 
   /** Preview chip text color based on background luminance */
-  getTextColor(bgColor: string): string {
-    const hex = bgColor.replaceAll('#', '');
-    const r = Number.parseInt(hex.substring(0, 2), 16);
-    const g = Number.parseInt(hex.substring(2, 4), 16);
-    const b = Number.parseInt(hex.substring(4, 6), 16);
-    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    return luminance > 0.5 ? '#000000' : '#ffffff';
-  }
+  readonly getTextColor = contrastText;
 
   // ── Schema toggle helpers ─────────────────────────────────────────────────────
 
@@ -350,21 +356,34 @@ export class EditRelationshipTypeDialogComponent implements AfterViewInit {
     }
   }
 
+  private isTypeMissing(anyType: boolean, schemas: string[]): boolean {
+    return (
+      !anyType && schemas.length === 0 && this.data.availableSchemas.length > 0
+    );
+  }
+
   // ── Max count helper ─────────────────────────────────────────────────────────
 
   parseMaxCount(value: string): number | null | undefined {
     const trimmed = value.trim();
     if (trimmed === '' || trimmed === '0') return null;
-    const num = Number(trimmed);
+    const num = Math.floor(Number(trimmed));
     return Number.isFinite(num) && num > 0 ? num : null;
   }
 
-  onSourceMaxCountChange(value: string): void {
-    this.sourceMaxCount.set(this.parseMaxCount(value));
+  onSourceMaxCountChange(input: HTMLInputElement): void {
+    this.sourceMaxCount.set(this.readMaxCount(input));
   }
 
-  onTargetMaxCountChange(value: string): void {
-    this.targetMaxCount.set(this.parseMaxCount(value));
+  onTargetMaxCountChange(input: HTMLInputElement): void {
+    this.targetMaxCount.set(this.readMaxCount(input));
+  }
+
+  /** The count typed, leaving in the box what will be saved for it. */
+  private readMaxCount(input: HTMLInputElement): number | null | undefined {
+    const count = this.parseMaxCount(input.value);
+    input.value = this.maxCountDisplay(count);
+    return count;
   }
 
   maxCountDisplay(val: number | null | undefined): string {
@@ -380,7 +399,7 @@ export class EditRelationshipTypeDialogComponent implements AfterViewInit {
   onSave(): void {
     const name = this.name().trim();
     const inverseLabel = this.inverseLabel().trim();
-    if (!name || !inverseLabel) return;
+    if (!this.isFormValid()) return;
 
     const result: EditRelationshipTypeDialogResult = {
       name,

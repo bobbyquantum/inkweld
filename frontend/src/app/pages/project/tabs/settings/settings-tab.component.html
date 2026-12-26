@@ -26,7 +26,7 @@
                 tabindex="0"
                 [attr.data-testid]="'nav-' + section.key">
                 <mat-icon matListItemIcon>{{ section.icon }}</mat-icon>
-                <span matListItemTitle>{{ section.label }}</span>
+                <span matListItemTitle>{{ section.label | transloco }}</span>
               </a>
             }
           </mat-nav-list>
@@ -140,7 +140,8 @@
               (closed)="actionsExpanded.set(false)">
               <mat-expansion-panel-header>
                 <mat-panel-title>
-                  <mat-icon>build</mat-icon> Actions
+                  <mat-icon>build</mat-icon>
+                  {{ 'settings.sections.actions' | transloco }}
                 </mat-panel-title>
               </mat-expansion-panel-header>
               <ng-container *ngTemplateOutlet="actionsTemplate" />
@@ -153,7 +154,8 @@
                 (closed)="templatesExpanded.set(false)">
                 <mat-expansion-panel-header>
                   <mat-panel-title>
-                    <mat-icon>description</mat-icon> Element Templates
+                    <mat-icon>description</mat-icon>
+                    {{ 'settings.sections.elementTemplates' | transloco }}
                   </mat-panel-title>
                 </mat-expansion-panel-header>
                 <ng-container *ngTemplateOutlet="templatesTemplate" />
@@ -165,7 +167,8 @@
                 (closed)="relationshipsExpanded.set(false)">
                 <mat-expansion-panel-header>
                   <mat-panel-title>
-                    <mat-icon>hub</mat-icon> Relationship Types
+                    <mat-icon>hub</mat-icon>
+                    {{ 'settings.sections.relationshipTypes' | transloco }}
                   </mat-panel-title>
                 </mat-expansion-panel-header>
                 <ng-container *ngTemplateOutlet="relationshipsTemplate" />
@@ -177,7 +180,8 @@
                 (closed)="tagsExpanded.set(false)">
                 <mat-expansion-panel-header>
                   <mat-panel-title>
-                    <mat-icon>local_offer</mat-icon> Tags
+                    <mat-icon>local_offer</mat-icon>
+                    {{ 'settings.sections.tags' | transloco }}
                   </mat-panel-title>
                 </mat-expansion-panel-header>
                 <ng-container *ngTemplateOutlet="tagsTemplate" />
@@ -189,7 +193,8 @@
                 (closed)="timeSystemsExpanded.set(false)">
                 <mat-expansion-panel-header>
                   <mat-panel-title>
-                    <mat-icon>schedule</mat-icon> Time Systems
+                    <mat-icon>schedule</mat-icon>
+                    {{ 'settings.sections.timeSystems' | transloco }}
                   </mat-panel-title>
                 </mat-expansion-panel-header>
                 <app-time-systems-settings />
@@ -201,7 +206,8 @@
                 (closed)="generatorsExpanded.set(false)">
                 <mat-expansion-panel-header>
                   <mat-panel-title>
-                    <mat-icon>casino</mat-icon> Generators
+                    <mat-icon>casino</mat-icon>
+                    {{ 'settings.sections.generators' | transloco }}
                   </mat-panel-title>
                 </mat-expansion-panel-header>
                 <app-generators-settings />
@@ -214,7 +220,8 @@
               (closed)="syncExpanded.set(false)">
               <mat-expansion-panel-header>
                 <mat-panel-title>
-                  <mat-icon>sync</mat-icon> Sync
+                  <mat-icon>sync</mat-icon>
+                  {{ 'settings.sections.sync' | transloco }}
                 </mat-panel-title>
               </mat-expansion-panel-header>
               <ng-container *ngTemplateOutlet="syncTemplate" />
@@ -227,20 +234,22 @@
                 (closed)="collaborationExpanded.set(false)">
                 <mat-expansion-panel-header>
                   <mat-panel-title>
-                    <mat-icon>group</mat-icon> Collaboration
+                    <mat-icon>group</mat-icon>
+                    {{ 'settings.sections.collaboration' | transloco }}
                   </mat-panel-title>
                 </mat-expansion-panel-header>
                 <ng-container *ngTemplateOutlet="collaborationTemplate" />
               </mat-expansion-panel>
 
-              @if (!isAiKillSwitchEnabled()) {
+              @if (!isAiKillSwitchEnabled() && isMcpEnabled()) {
                 <mat-expansion-panel
                   [expanded]="mcpExpanded()"
                   (opened)="mcpExpanded.set(true)"
                   (closed)="mcpExpanded.set(false)">
                   <mat-expansion-panel-header>
                     <mat-panel-title>
-                      <mat-icon>key</mat-icon> MCP
+                      <mat-icon>key</mat-icon>
+                      {{ 'settings.sections.mcp' | transloco }}
                     </mat-panel-title>
                   </mat-expansion-panel-header>
                   <ng-container *ngTemplateOutlet="mcpTemplate" />
@@ -253,7 +262,8 @@
                 (closed)="dangerExpanded.set(false)">
                 <mat-expansion-panel-header>
                   <mat-panel-title class="danger-panel-title">
-                    <mat-icon>warning</mat-icon> Danger Zone
+                    <mat-icon>warning</mat-icon>
+                    {{ 'settings.dangerZone.title' | transloco }}
                   </mat-panel-title>
                 </mat-expansion-panel-header>
                 <ng-container *ngTemplateOutlet="dangerTemplate" />
@@ -274,10 +284,10 @@
     <section class="settings-section" data-testid="actions-section">
       <h3>
         <mat-icon>build</mat-icon>
-        Project Actions
+        {{ 'settings.projectActions.title' | transloco }}
       </h3>
       <p class="section-description">
-        Common project operations like exporting, importing, and more.
+        {{ 'settings.projectActions.description' | transloco }}
       </p>
 
       <!-- Export / Import -->
@@ -285,13 +295,14 @@
         <mat-card-header>
           <mat-card-title>
             <mat-icon>swap_vert</mat-icon>
-            Export &amp; Import
+            {{ 'settings.projectActions.exportImport' | transloco }}
           </mat-card-title>
         </mat-card-header>
         <mat-card-content>
           <p>
-            Export this project as an <code>.inkweld.zip</code> archive, or
-            import a project from an archive file.
+            {{ 'settings.projectActions.exportImportBefore' | transloco }}
+            <code>.inkweld.zip</code>
+            {{ 'settings.projectActions.exportImportAfter' | transloco }}
           </p>
           <div class="action-buttons">
             <button
@@ -299,14 +310,14 @@
               (click)="exportProject()"
               data-testid="export-project-button">
               <mat-icon>download</mat-icon>
-              Export Project
+              {{ 'settings.projectActions.export' | transloco }}
             </button>
             <button
               mat-stroked-button
               (click)="importProject()"
               data-testid="import-project-button">
               <mat-icon>upload</mat-icon>
-              Import Project
+              {{ 'settings.projectActions.import' | transloco }}
             </button>
           </div>
         </mat-card-content>
@@ -339,13 +350,15 @@
           <mat-icon>info</mat-icon>
           <div>
             @if (currentMode === 'cloud') {
-              <strong>Cloud Sync:</strong> Some settings are only available with
-              an Inkweld server. Connect to a server to access MCP API keys and
-              realtime collaboration.
+              <strong>{{
+                'settings.profileLimits.cloudLabel' | transloco
+              }}</strong>
+              {{ 'settings.profileLimits.cloud' | transloco }}
             } @else {
-              <strong>Browser profile:</strong> Some settings need an Inkweld
-              Server. Connect to a server to access MCP API keys and sync
-              features.
+              <strong>{{
+                'settings.profileLimits.browserLabel' | transloco
+              }}</strong>
+              {{ 'settings.profileLimits.browser' | transloco }}
             }
           </div>
         </div>
@@ -365,7 +378,10 @@
         <mat-card-content>
           @if (isLoadingStorageSize()) {
             <div class="loading-state" data-testid="storage-size-loading">
-              <mat-progress-spinner diameter="24" mode="indeterminate">
+              <mat-progress-spinner
+                diameter="24"
+                mode="indeterminate"
+                [attr.aria-label]="'loading' | transloco">
               </mat-progress-spinner>
               <span>{{ 'settings.storageSize.loading' | transloco }}</span>
             </div>
@@ -417,7 +433,7 @@
   <section class="settings-section">
     <h3>
       <mat-icon>perm_media</mat-icon>
-      Media Library Sync
+      {{ 'settings.mediaSync.title' | transloco }}
     </h3>
 
     @if (currentMode === 'server' && projectKey()) {
@@ -426,40 +442,66 @@
           @if (mediaSyncState(); as state) {
             <div class="status-grid">
               <div class="status-item">
-                <span class="label">Server:</span>
+                <span class="label">{{
+                  'settings.mediaSync.server' | transloco
+                }}</span>
                 <span class="value">
-                  {{ getServerFileCount() }} files ({{
-                    formatBytes(getServerTotalSize())
-                  }})
+                  {{
+                    'settings.mediaSync.filesWithSize'
+                      | transloco
+                        : {
+                            count: getServerFileCount(),
+                            size: formatBytes(getServerTotalSize()),
+                          }
+                  }}
                 </span>
               </div>
               <div class="status-item">
-                <span class="label">Local Cache:</span>
+                <span class="label">{{
+                  'settings.mediaSync.localCache' | transloco
+                }}</span>
                 <span class="value">
-                  {{ getLocalFileCount() }} files ({{
-                    formatBytes(getLocalTotalSize())
-                  }})
+                  {{
+                    'settings.mediaSync.filesWithSize'
+                      | transloco
+                        : {
+                            count: getLocalFileCount(),
+                            size: formatBytes(getLocalTotalSize()),
+                          }
+                  }}
                 </span>
               </div>
               <div class="status-item">
-                <span class="label">Needs Download:</span>
+                <span class="label">{{
+                  'settings.mediaSync.needsDownload' | transloco
+                }}</span>
                 <span class="value" [class.warning]="state.needsDownload > 0">
-                  {{ state.needsDownload }} files
+                  {{
+                    'settings.mediaSync.files'
+                      | transloco: { count: state.needsDownload }
+                  }}
                 </span>
               </div>
               <div class="status-item">
-                <span class="label">Needs Upload:</span>
+                <span class="label">{{
+                  'settings.mediaSync.needsUpload' | transloco
+                }}</span>
                 <span class="value" [class.warning]="state.needsUpload > 0">
-                  {{ state.needsUpload }} files
+                  {{
+                    'settings.mediaSync.files'
+                      | transloco: { count: state.needsUpload }
+                  }}
                 </span>
               </div>
               <div class="status-item">
-                <span class="label">Last Checked:</span>
+                <span class="label">{{
+                  'settings.mediaSync.lastChecked' | transloco
+                }}</span>
                 <span class="value">
                   {{
                     state.lastChecked
                       ? (state.lastChecked | date: 'short')
-                      : 'Never'
+                      : ('never' | transloco)
                   }}
                 </span>
               </div>
@@ -468,10 +510,14 @@
             @if (state.isSyncing) {
               <mat-progress-bar
                 mode="determinate"
-                [value]="state.downloadProgress">
+                [value]="state.downloadProgress"
+                [attr.aria-label]="'loading' | transloco">
               </mat-progress-bar>
               <p class="sync-progress-text">
-                Downloading... {{ state.downloadProgress }}%
+                {{
+                  'settings.mediaSync.downloading'
+                    | transloco: { percent: state.downloadProgress }
+                }}
               </p>
             }
 
@@ -490,7 +536,7 @@
                 [disabled]="state.isSyncing"
                 data-testid="media-sync-refresh-button">
                 <mat-icon>refresh</mat-icon>
-                Refresh Status
+                {{ 'settings.mediaSync.refresh' | transloco }}
               </button>
               @if (state.needsDownload > 0) {
                 <button
@@ -500,7 +546,10 @@
                   [disabled]="state.isSyncing"
                   data-testid="media-sync-download-button">
                   <mat-icon>cloud_download</mat-icon>
-                  Download All ({{ state.needsDownload }})
+                  {{
+                    'settings.mediaSync.downloadAll'
+                      | transloco: { count: state.needsDownload }
+                  }}
                 </button>
               }
               @if (state.needsUpload > 0 && projectState.canWrite()) {
@@ -511,15 +560,21 @@
                   [disabled]="state.isSyncing"
                   data-testid="media-sync-upload-button">
                   <mat-icon>cloud_upload</mat-icon>
-                  Upload All ({{ state.needsUpload }})
+                  {{
+                    'settings.mediaSync.uploadAll'
+                      | transloco: { count: state.needsUpload }
+                  }}
                 </button>
               }
             </div>
           } @else {
             <div class="loading-state">
-              <mat-progress-spinner diameter="24" mode="indeterminate">
+              <mat-progress-spinner
+                diameter="24"
+                mode="indeterminate"
+                [attr.aria-label]="'loading' | transloco">
               </mat-progress-spinner>
-              <span>Checking media sync status...</span>
+              <span>{{ 'settings.mediaSync.checking' | transloco }}</span>
             </div>
           }
         </mat-card-content>
@@ -531,9 +586,9 @@
             <mat-icon>info</mat-icon>
             <div>
               @if (currentMode !== 'server') {
-                Media sync requires a server connection.
+                {{ 'settings.mediaSync.needsServer' | transloco }}
               } @else {
-                Open a project to view its media sync status.
+                {{ 'settings.mediaSync.needsProject' | transloco }}
               }
             </div>
           </div>
@@ -542,46 +597,50 @@
     }
   </section>
 
-  <!-- Local Data Reset Section -->
-  <section class="settings-section" data-testid="local-data-section">
-    <h3>
-      <mat-icon>storage</mat-icon>
-      Local Data
-    </h3>
-    <p class="section-description">
-      Manage locally cached project data stored in your browser.
-    </p>
+  <!-- Local Data Reset Section: only a server can hand the project back.
+       In other profiles this device may hold the only copy. -->
+  @if (currentMode === 'server') {
+    <section class="settings-section" data-testid="local-data-section">
+      <h3>
+        <mat-icon>storage</mat-icon>
+        {{ 'settings.resetLocal.heading' | transloco }}
+      </h3>
+      <p class="section-description">
+        {{ 'settings.resetLocal.description' | transloco }}
+      </p>
 
-    <mat-card class="info-card">
-      <mat-card-content>
-        <div class="info-content">
-          <mat-icon>info</mat-icon>
-          <div>
-            Documents and worldbuilding data are cached locally for offline
-            access. If you experience sync issues or corrupted data, you can
-            reset the local cache.
+      <mat-card class="info-card">
+        <mat-card-content>
+          <div class="info-content">
+            <mat-icon>info</mat-icon>
+            <div>
+              {{ 'settings.resetLocal.info' | transloco }}
+            </div>
           </div>
-        </div>
-      </mat-card-content>
-    </mat-card>
+        </mat-card-content>
+      </mat-card>
 
-    <div class="action-buttons" style="margin-top: 16px">
-      <button
-        mat-raised-button
-        color="warn"
-        (click)="resetLocalData()"
-        [disabled]="isResettingLocalData()"
-        data-testid="reset-local-data-button">
-        @if (isResettingLocalData()) {
-          <mat-progress-spinner diameter="20" mode="indeterminate">
-          </mat-progress-spinner>
-        } @else {
-          <mat-icon>delete_sweep</mat-icon>
-        }
-        Reset Local Data
-      </button>
-    </div>
-  </section>
+      <div class="action-buttons" style="margin-top: 16px">
+        <button
+          mat-raised-button
+          color="warn"
+          (click)="resetLocalData()"
+          [disabled]="isResettingLocalData()"
+          data-testid="reset-local-data-button">
+          @if (isResettingLocalData()) {
+            <mat-progress-spinner
+              diameter="20"
+              mode="indeterminate"
+              [attr.aria-label]="'loading' | transloco">
+            </mat-progress-spinner>
+          } @else {
+            <mat-icon>delete_sweep</mat-icon>
+          }
+          {{ 'settings.resetLocal.button' | transloco }}
+        </button>
+      </div>
+    </section>
+  }
 </ng-template>
 
 <!-- Collaboration template -->
@@ -589,10 +648,10 @@
   <section class="settings-section" data-testid="collaboration-section">
     <h3>
       <mat-icon>group</mat-icon>
-      Collaboration
+      {{ 'settings.collaboration.title' | transloco }}
     </h3>
     <p class="section-description">
-      Share your project with other users and collaborate in real-time.
+      {{ 'settings.collaboration.description' | transloco }}
     </p>
 
     @if (currentMode === 'server') {
@@ -627,15 +686,14 @@
               <mat-progress-spinner
                 diameter="20"
                 mode="indeterminate"
-                data-testid="public-sharing-spinner">
+                data-testid="public-sharing-spinner"
+                [attr.aria-label]="'loading' | transloco">
               </mat-progress-spinner>
             }
             <mat-slide-toggle
               [checked]="!!projectState.project()?.isPublic"
               [disabled]="isUpdatingPublicSharing() || !projectState.isOwner()"
-              [attr.aria-label]="
-                'project.publicSharing.toggleLabel' | transloco
-              "
+              [aria-label]="'project.publicSharing.toggleLabel' | transloco"
               (change)="onPublicSharingToggle($event)"
               data-testid="toggle-public-sharing"></mat-slide-toggle>
           </div>
@@ -657,7 +715,7 @@
                   [disabled]="
                     isUpdatingPublicSharing() || !projectState.isOwner()
                   "
-                  [attr.aria-label]="option.label | transloco"
+                  [aria-label]="option.label | transloco"
                   (change)="onPublicSharingOptionToggle(option.key, $event)"
                   [attr.data-testid]="
                     'toggle-' + option.key
@@ -703,9 +761,12 @@
     @if (currentMode === 'server') {
       @if (isLoadingCollaborators()) {
         <div class="loading-state">
-          <mat-progress-spinner diameter="32" mode="indeterminate">
+          <mat-progress-spinner
+            diameter="32"
+            mode="indeterminate"
+            [attr.aria-label]="'loading' | transloco">
           </mat-progress-spinner>
-          <span>Loading collaborators...</span>
+          <span>{{ 'settings.collaboration.loading' | transloco }}</span>
         </div>
       } @else if (collaboratorsError()) {
         <mat-card class="error-card">
@@ -717,7 +778,7 @@
               color="primary"
               (click)="loadCollaborators()"
               data-testid="collaborators-retry-button">
-              Retry
+              {{ 'retry' | transloco }}
             </button>
           </mat-card-content>
         </mat-card>
@@ -962,22 +1023,33 @@
             <mat-card-content>
               <div class="invite-form">
                 <mat-form-field appearance="outline" class="full-width">
-                  <mat-label>Username</mat-label>
+                  <mat-label>{{
+                    'settings.collaboration.usernameLabel' | transloco
+                  }}</mat-label>
                   <input
                     matInput
                     id="settings-invite-username-input"
                     [formField]="inviteForm.inviteUsername"
-                    placeholder="Enter username to invite"
+                    [placeholder]="
+                      'settings.collaboration.usernamePlaceholder' | transloco
+                    "
                     data-testid="invite-username-input"
-                    aria-label="Username" />
+                    [attr.aria-label]="
+                      'settings.collaboration.usernameLabel' | transloco
+                    " />
                   <mat-icon matSuffix>person</mat-icon>
                 </mat-form-field>
 
                 <mat-form-field appearance="outline" class="full-width">
-                  <mat-label>Role</mat-label>
+                  <mat-label>{{
+                    'settings.collaboration.roleLabel' | transloco
+                  }}</mat-label>
                   <mat-select
                     [formField]="inviteForm.inviteRole"
                     data-testid="invite-role-select">
+                    <mat-select-trigger>{{
+                      roleLabel(inviteModel().inviteRole) | transloco
+                    }}</mat-select-trigger>
                     @for (opt of roleOptions; track opt.value) {
                       <mat-option [value]="opt.value">
                         <div class="role-option">
@@ -994,7 +1066,7 @@
                     mat-button
                     (click)="toggleInviteForm()"
                     data-testid="cancel-invite-button">
-                    Cancel
+                    {{ 'cancel' | transloco }}
                   </button>
                   <button
                     mat-raised-button
@@ -1005,14 +1077,15 @@
                     (click)="inviteCollaborator()"
                     data-testid="send-invite-button">
                     @if (isInviting()) {
-                      <mat-progress-spinner diameter="20" mode="indeterminate">
+                      <mat-progress-spinner
+                        diameter="20"
+                        mode="indeterminate"
+                        [attr.aria-label]="'loading' | transloco">
                       </mat-progress-spinner>
                     } @else {
-                      <ng-container>
-                        <mat-icon>send</mat-icon>
-                        Send Invitation
-                      </ng-container>
+                      <mat-icon>send</mat-icon>
                     }
+                    {{ 'settings.collaboration.send' | transloco }}
                   </button>
                 </div>
               </div>
@@ -1025,7 +1098,7 @@
         <mat-card-content>
           <div class="info-content">
             <mat-icon>info</mat-icon>
-            <div>Collaboration requires a server connection.</div>
+            <div>{{ 'settings.collaboration.needsServer' | transloco }}</div>
           </div>
         </mat-card-content>
       </mat-card>
@@ -1088,8 +1161,7 @@
           <div class="info-content">
             <mat-icon>cloud_off</mat-icon>
             <div>
-              MCP access requires a server connection. Switch to server mode in
-              the Connection settings to enable it.
+              {{ 'settings.mcp.needsServer' | transloco }}
             </div>
           </div>
         </mat-card-content>
@@ -1171,9 +1243,18 @@
                   [attr.aria-label]="
                     'settings.dangerZone.rename.slugLabel' | transloco
                   " />
-                <mat-hint>{{
-                  'settings.dangerZone.rename.slugHint' | transloco
-                }}</mat-hint>
+                @if (isSlugMalformed()) {
+                  <mat-hint
+                    class="slug-invalid"
+                    role="alert"
+                    data-testid="slug-invalid">
+                    {{ 'settings.dangerZone.rename.slugInvalid' | transloco }}
+                  </mat-hint>
+                } @else {
+                  <mat-hint>{{
+                    'settings.dangerZone.rename.slugHint' | transloco
+                  }}</mat-hint>
+                }
               </mat-form-field>
 
               @if (renameError()) {
@@ -1199,14 +1280,15 @@
                   (click)="renameProject()"
                   data-testid="confirm-rename-button">
                   @if (isRenaming()) {
-                    <mat-progress-spinner diameter="20" mode="indeterminate">
+                    <mat-progress-spinner
+                      diameter="20"
+                      mode="indeterminate"
+                      [attr.aria-label]="'loading' | transloco">
                     </mat-progress-spinner>
                   } @else {
-                    <ng-container>
-                      <mat-icon>check</mat-icon>
-                      {{ 'settings.dangerZone.rename.button' | transloco }}
-                    </ng-container>
+                    <mat-icon>check</mat-icon>
                   }
+                  {{ 'settings.dangerZone.rename.button' | transloco }}
                 </button>
               </div>
             </div>
@@ -1255,14 +1337,15 @@
             [disabled]="isDeleting()"
             data-testid="delete-project-button">
             @if (isDeleting()) {
-              <mat-progress-spinner diameter="20" mode="indeterminate">
+              <mat-progress-spinner
+                diameter="20"
+                mode="indeterminate"
+                [attr.aria-label]="'loading' | transloco">
               </mat-progress-spinner>
             } @else {
-              <ng-container>
-                <mat-icon>delete_forever</mat-icon>
-                {{ 'settings.dangerZone.delete.button' | transloco }}
-              </ng-container>
+              <mat-icon>delete_forever</mat-icon>
             }
+            {{ 'settings.dangerZone.delete.button' | transloco }}
           </button>
         </div>
       </mat-card-content>

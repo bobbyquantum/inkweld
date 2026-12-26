@@ -1,6 +1,8 @@
 @if (isLoading()) {
   <div class="empty">
-    <mat-spinner diameter="32"></mat-spinner>
+    <mat-spinner
+      diameter="32"
+      [attr.aria-label]="'loading' | transloco"></mat-spinner>
   </div>
 }
 

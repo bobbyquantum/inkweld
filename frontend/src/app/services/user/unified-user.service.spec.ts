@@ -67,6 +67,7 @@ describe('UnifiedUserService', () => {
       logout: vi.fn().mockResolvedValue(undefined),
       setCurrentUser: vi.fn().mockResolvedValue(undefined),
       hasCachedUser: vi.fn().mockResolvedValue(true),
+      getCachedUsername: vi.fn().mockResolvedValue('ana'),
     } as unknown as MockedObject<UserService>;
 
     localUserService = {
@@ -149,6 +150,10 @@ describe('UnifiedUserService', () => {
       expect(hasCached).toBe(true);
       expect(userService.hasCachedUser).toHaveBeenCalled();
     });
+
+    it('should name the cached user', async () => {
+      expect(await service.getCachedUsername()).toBe('ana');
+    });
   });
 
   describe('offline mode', () => {
@@ -194,6 +199,10 @@ describe('UnifiedUserService', () => {
       const hasCached = await service.hasCachedUser();
       expect(hasCached).toBe(true);
       expect(localUserService.hasCachedUser).toHaveBeenCalled();
+    });
+
+    it('should name no cached server user', async () => {
+      expect(await service.getCachedUsername()).toBeNull();
     });
   });
 

@@ -1,0 +1,35 @@
+// Colours for timeline tracks, events and eras. Timelines store
+// `var(--timeline-color-N)`, so these are global: the same colour is used on
+// the timeline, in dialogs and in date pickers. Eight hues, ordered so that
+// neighbours stay apart for colour-blind readers, with their own steps for
+// dark surfaces. Marks are filled with them; text never is.
+
+@mixin palette-light {
+  --timeline-color-1: #257de0;
+  --timeline-color-2: #f47230;
+  --timeline-color-3: #00b894;
+  --timeline-color-4: #f2a600;
+  --timeline-color-5: #ee7fac;
+  --timeline-color-6: #008a17;
+  --timeline-color-7: #6a4ce2;
+  --timeline-color-8: #ec4647;
+}
+
+@mixin palette-dark {
+  --timeline-color-1: #338ced;
+  --timeline-color-2: #e76624;
+  --timeline-color-3: #00a888;
+  --timeline-color-4: #d28e05;
+  --timeline-color-5: #e24d8b;
+  --timeline-color-6: #0aac23;
+  --timeline-color-7: #9887ef;
+  --timeline-color-8: #eb6263;
+}
+
+// Older timelines took any text as a colour. Registered as a colour, a value
+// that isn't one falls back to this grey instead of drawing nothing.
+@property --item-color {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #808080;
+}

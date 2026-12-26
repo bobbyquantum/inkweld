@@ -26,6 +26,7 @@ import {
   writeCanvasLinks,
   type CanvasContents,
 } from '@inkweld/canvas';
+import { readElementRows } from '@inkweld/project-library';
 import { nanoid } from 'nanoid';
 import * as Y from 'yjs';
 import { registerTool } from '../mcp.handler';
@@ -77,7 +78,7 @@ export async function openCanvas(
     env: ctx.env,
     authToken: ctx.authToken,
   });
-  const elements = editable.doc.getArray<Element>('elements').toArray();
+  const elements = readElementRows(editable.doc.getArray<Element>('elements'));
   const element = elements.find((e) => e.id === elementId);
   if (!element) return { error: `element "${elementId}" not found` };
   if (element.type !== 'CANVAS') {

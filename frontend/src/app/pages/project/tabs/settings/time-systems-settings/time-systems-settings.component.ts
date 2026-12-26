@@ -11,9 +11,10 @@ import { MatMenuModule } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TimeSystemEditPageComponent } from '@components/time-system-edit/time-system-edit-page.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import type { TimeSystem } from '@models/time-system';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { ProjectStateService } from '@services/project/project-state.service';
 import { TimeSystemLibraryService } from '@services/timeline/time-system-library.service';
 
 /**
@@ -54,6 +55,8 @@ type EditingState =
 export class TimeSystemsSettingsComponent {
   private readonly library = inject(TimeSystemLibraryService);
   private readonly dialogs = inject(DialogGatewayService);
+  private readonly transloco = inject(TranslocoService);
+  protected readonly canWrite = inject(ProjectStateService).canWrite;
 
   /** Controls whether we show the list or the inline editor. */
   protected readonly editingState = signal<EditingState>({ mode: 'list' });
@@ -72,12 +75,13 @@ export class TimeSystemsSettingsComponent {
   });
 
   protected describeSystem(system: TimeSystem): string {
-    const units = system.unitLabels.join(' / ');
-    const subs =
-      system.subdivisions.length > 0
-        ? ` · [${system.subdivisions.join(', ')}]`
-        : '';
-    return `${units}${subs}`;
+    // Every unit but the largest says how many of it make up the one before
+    return system.unitLabels
+      .map((label, i) => {
+        const count = i > 0 ? system.subdivisions[i - 1] : undefined;
+        return count ? `${label} ×${count}` : label;
+      })
+      .join(' / ');
   }
 
   protected onInstallTemplate(id: string): void {
@@ -102,10 +106,15 @@ export class TimeSystemsSettingsComponent {
 
   private async confirmAndRemove(system: TimeSystem): Promise<void> {
     const ok = await this.dialogs.openConfirmationDialog({
-      title: 'Remove time system',
-      message: `Remove time system "${system.name}"?`,
-      confirmText: 'Remove',
-      cancelText: 'Cancel',
+      title: this.transloco.translate(
+        'timeline.timeSystemSettings.removeTitle'
+      ),
+      message: this.transloco.translate(
+        'timeline.timeSystemSettings.removeMessage',
+        { name: system.name }
+      ),
+      confirmText: this.transloco.translate('remove'),
+      cancelText: this.transloco.translate('cancel'),
     });
     if (!ok) return;
     this.library.removeSystem(system.id);

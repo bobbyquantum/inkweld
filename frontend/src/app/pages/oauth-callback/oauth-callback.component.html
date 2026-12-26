@@ -1,12 +1,14 @@
 <main id="main-content" class="callback-container">
-  @if (errorMessage()) {
+  @if (errorKey()) {
     <div class="error">
       <h2>{{ 'auth.oauthCallback.signInFailed' | transloco }}</h2>
-      <p>{{ errorMessage() }}</p>
-      <a href="/">{{ 'auth.oauthCallback.returnHome' | transloco }}</a>
+      <p data-testid="oauth-callback-error">{{ errorKey() | transloco }}</p>
+      <a routerLink="/">{{ 'auth.oauthCallback.returnHome' | transloco }}</a>
     </div>
   } @else {
-    <mat-spinner diameter="40"></mat-spinner>
+    <mat-spinner
+      diameter="40"
+      [attr.aria-label]="'loading' | transloco"></mat-spinner>
     <p>{{ 'auth.oauthCallback.completing' | transloco }}</p>
   }
 </main>

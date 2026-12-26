@@ -25,7 +25,14 @@
         [attr.placeholder]="'templates.editor.fieldKeyPlaceholder' | transloco"
         (input)="key.set($any($event.target).value)"
         data-testid="fc-key" />
-      @if (key().includes('.')) {
+      @if (keyTaken()) {
+        <mat-hint
+          class="fc-key-taken"
+          role="alert"
+          data-testid="fc-key-taken"
+          >{{ 'templates.editor.fieldKeyTaken' | transloco }}</mat-hint
+        >
+      } @else if (key().includes('.')) {
         <mat-hint>{{
           'templates.editor.fieldKeyNestedHint' | transloco
         }}</mat-hint>
@@ -142,6 +149,45 @@
       </mat-form-field>
     }
 
+    @if (
+      type() === 'date' &&
+      (timeSystemOptions().length > 0 || missingTimeSystem())
+    ) {
+      <mat-form-field
+        appearance="outline"
+        class="full-width"
+        subscriptSizing="dynamic">
+        <mat-label>{{
+          'templates.editor.dateCalendarLabel' | transloco
+        }}</mat-label>
+        <mat-select
+          [value]="timeSystemId()"
+          (selectionChange)="timeSystemId.set($event.value)"
+          data-testid="fc-time-system">
+          <mat-option value="" data-testid="fc-time-system-auto">
+            {{ 'templates.editor.dateCalendarAuto' | transloco }}
+          </mat-option>
+          @if (missingTimeSystem(); as name) {
+            <mat-option
+              [value]="storedTimeSystemId"
+              data-testid="fc-time-system-missing">
+              {{ 'templates.editor.dateCalendarMissing' | transloco: { name } }}
+            </mat-option>
+          }
+          @for (system of timeSystemOptions(); track system.id) {
+            <mat-option
+              [value]="system.id"
+              [attr.data-testid]="'fc-time-system-' + system.id">
+              {{ system.name }}
+            </mat-option>
+          }
+        </mat-select>
+        <mat-hint>{{
+          'templates.editor.dateCalendarHint' | transloco
+        }}</mat-hint>
+      </mat-form-field>
+    }
+
     @if (isRelationshipType()) {
       <div class="fc-relationship" data-testid="fc-relationship">
         <mat-form-field appearance="outline" class="full-width">
@@ -207,7 +253,7 @@
         <span class="fc-options-label">{{
           'templates.editor.layoutSpanLabel' | transloco
         }}</span>
-        <div
+        <fieldset
           class="span-grid"
           [attr.aria-label]="'templates.editor.layoutSpanLabel' | transloco"
           data-testid="fc-span">
@@ -216,6 +262,7 @@
               type="button"
               class="span-cell"
               [class.selected]="$index < span()"
+              [attr.aria-pressed]="$index + 1 === span()"
               (click)="onSpanCell($index)"
               [attr.aria-label]="
                 ('templates.editor.layoutSpanLabel' | transloco) +
@@ -230,11 +277,12 @@
             (pointerdown)="startSpanDrag($event)"
             (pointermove)="updateSpanDrag($event)"
             (pointerup)="endSpanDrag($event)"
-            [attr.aria-label]="'templates.editor.spanDragAria' | transloco"
+            [matTooltip]="'templates.editor.spanDragAria' | transloco"
+            aria-hidden="true"
             data-testid="fc-span-handle">
             <mat-icon aria-hidden="true">drag_indicator</mat-icon>
           </div>
-        </div>
+        </fieldset>
         <span class="fc-span-value" data-testid="fc-span-value"
           >{{ span() }} / 12</span
         >
@@ -267,7 +315,7 @@
     mat-flat-button
     color="primary"
     type="button"
-    [disabled]="!key().trim()"
+    [disabled]="!canSave()"
     (click)="onSave()"
     data-testid="fc-save">
     {{ 'templates.editor.saveChanges' | transloco }}

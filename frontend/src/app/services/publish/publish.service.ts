@@ -15,6 +15,7 @@ import { effect, inject, Injectable, untracked } from '@angular/core';
 import {
   BehaviorSubject,
   type Observable,
+  skip,
   Subject,
   take,
   takeUntil,
@@ -132,6 +133,9 @@ export interface PublishingResult {
 
   /** Saved published file record (if saveFile option was true) */
   savedFile?: PublishedFile;
+
+  /** What was left out of the output or could not be loaded for it. */
+  warnings?: string[];
 
   /** Error message if failed */
   error?: string;
@@ -316,6 +320,7 @@ export class PublishService {
           result: result.result,
           blob,
           savedFile,
+          warnings: result.warnings,
           stats: result.stats,
           duration,
         };
@@ -448,11 +453,13 @@ export class PublishService {
     });
 
     // Phase 1: Sync documents (unless skipped)
+    let syncWarnings: string[] = [];
     if (!options.skipSync) {
       const syncResult = await this.executeSyncPhase(plan, cancelled$);
       if (!syncResult.success) {
         return syncResult;
       }
+      syncWarnings = syncResult.warnings ?? [];
       if (wasCancelled) {
         return { success: false, cancelled: true };
       }
@@ -465,7 +472,11 @@ export class PublishService {
       return { success: false, cancelled: true };
     }
 
-    return generateResult;
+    // What the book is missing, from both phases, each reason once.
+    const warnings = [
+      ...new Set([...syncWarnings, ...(generateResult.result?.warnings ?? [])]),
+    ];
+    return { ...generateResult, warnings };
   }
 
   /**
@@ -514,9 +525,11 @@ export class PublishService {
           return elementItem.elementId;
         });
 
-      // Set up progress subscription BEFORE starting sync to avoid race condition
+      // Set up progress subscription BEFORE starting sync to avoid race
+      // condition. The first value is replayed from the previous run (often its
+      // Complete), so it is skipped here and in every generate step.
       const progressSub = this.projectSyncService.progress$
-        .pipe(takeUntil(cancelled$))
+        .pipe(skip(1), takeUntil(cancelled$))
         .subscribe(syncProgress => {
           // Map sync progress to overall progress (5-45%)
           const syncOverall = 5 + syncProgress.overallProgress * 0.4;
@@ -539,7 +552,7 @@ export class PublishService {
           // Check for completion
           if (syncProgress.phase === SyncPhase.Complete) {
             progressSub.unsubscribe();
-            resolve({ success: true });
+            resolve({ success: true, warnings: syncProgress.warnings });
           } else if (syncProgress.phase === SyncPhase.Error) {
             progressSub.unsubscribe();
             resolve({
@@ -621,7 +634,7 @@ export class PublishService {
   ): void {
     // Monitor progress
     const progressSub = this.epubGenerator.progress$
-      .pipe(takeUntil(cancelled$))
+      .pipe(skip(1), takeUntil(cancelled$))
       .subscribe(epubProgress => {
         // Map epub progress to overall progress (45-95%)
         const epubOverall = 45 + epubProgress.overallProgress * 0.5;
@@ -705,7 +718,7 @@ export class PublishService {
   ): void {
     // Monitor progress
     const progressSub = this.pdfGenerator.progress$
-      .pipe(takeUntil(cancelled$))
+      .pipe(skip(1), takeUntil(cancelled$))
       .subscribe(pdfProgress => {
         const pdfOverall = 45 + pdfProgress.overallProgress * 0.5;
 
@@ -785,7 +798,7 @@ export class PublishService {
   ): void {
     // Monitor progress
     const progressSub = this.htmlGenerator.progress$
-      .pipe(takeUntil(cancelled$))
+      .pipe(skip(1), takeUntil(cancelled$))
       .subscribe(htmlProgress => {
         const htmlOverall = 45 + htmlProgress.overallProgress * 0.5;
 
@@ -862,7 +875,7 @@ export class PublishService {
     resolve: (result: PublishingResult) => void
   ): void {
     const progressSub = this.htmlSiteGenerator.progress$
-      .pipe(takeUntil(cancelled$))
+      .pipe(skip(1), takeUntil(cancelled$))
       .subscribe(siteProgress => {
         const siteOverall = 45 + siteProgress.overallProgress * 0.5;
 
@@ -947,7 +960,7 @@ export class PublishService {
   ): void {
     // Monitor progress
     const progressSub = this.markdownGenerator.progress$
-      .pipe(takeUntil(cancelled$))
+      .pipe(skip(1), takeUntil(cancelled$))
       .subscribe(mdProgress => {
         const mdOverall = 45 + mdProgress.overallProgress * 0.5;
 
@@ -1128,7 +1141,9 @@ export class PublishService {
       return await this.publishedFilesService.savePublishedFile(
         projectKey,
         blob,
-        request
+        request,
+        // Only the project's owner can put published files on the server.
+        { upload: this.projectState.isOwner() }
       );
     } catch (error) {
       // Don't fail the publish if saving fails

@@ -115,9 +115,7 @@ describe('SceneDetailsDialogComponent', () => {
     component.synopsis.set('  Mira arrives.  ');
     component.wordTarget.set('1500');
     component.onSystemChange(GREGORIAN_SYSTEM.id);
-    component.onUnitChange(0, '1999');
-    component.onUnitChange(1, '1');
-    component.onUnitChange(2, '3');
+    component.onUnitsChange(['1999', '1', '3']);
 
     component.onSave();
 
@@ -160,14 +158,13 @@ describe('SceneDetailsDialogComponent', () => {
   it('blocks saving on partial or non-integer units', async () => {
     await setup();
     component.onSystemChange(GREGORIAN_SYSTEM.id);
-    component.onUnitChange(0, '1999');
+    component.onUnitsChange(['1999', '', '']);
     expect(component.unitsValid()).toBe(false);
     expect(component.canSave()).toBe(false);
     component.onSave();
     expect(dialogRef.close).not.toHaveBeenCalled();
 
-    component.onUnitChange(1, '1.5');
-    component.onUnitChange(2, '3');
+    component.onUnitsChange(['1999', '1.5', '3']);
     expect(component.unitsValid()).toBe(false);
   });
 
@@ -197,5 +194,17 @@ describe('SceneDetailsDialogComponent', () => {
     await setup();
     component.onCancel();
     expect(dialogRef.close).toHaveBeenCalledWith();
+  });
+
+  it('says why a word target cannot be saved', async () => {
+    await setup();
+    const message = () =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="scene-details-word-target-invalid"]'
+      );
+    expect(message()).toBeNull();
+    component.wordTarget.set('-5');
+    await fixture.whenStable();
+    expect(message()?.textContent).toContain('whole number');
   });
 });

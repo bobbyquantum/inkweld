@@ -12,12 +12,14 @@
       <span>{{ serverValidationErrors()['general'][0] }}</span>
     </div>
   }
-  <mat-form-field appearance="outline">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
     <mat-label>{{ 'auth.registration.usernameLabel' | transloco }}</mat-label>
     <input
       matInput
       id="registration-username-input"
       type="text"
+      autocomplete="username"
+      autocapitalize="none"
       [formField]="form.username"
       (blur)="checkUsernameAvailability()"
       [attr.aria-label]="'auth.registration.usernameAria' | transloco"
@@ -75,6 +77,7 @@
       matInput
       id="registration-display-name-input"
       type="text"
+      autocomplete="name"
       [formField]="form.displayName"
       [attr.aria-label]="'auth.registration.displayNameAria' | transloco"
       [attr.data-testid]="testIdPrefix + 'display-name-input'" />
@@ -87,6 +90,7 @@
       matInput
       id="registration-email-input"
       type="email"
+      autocomplete="email"
       [formField]="form.email"
       [attr.aria-label]="'auth.registration.emailAria' | transloco"
       [attr.data-testid]="testIdPrefix + 'email-input'" />
@@ -114,6 +118,7 @@
         matInput
         id="registration-password-input"
         type="password"
+        autocomplete="new-password"
         [formField]="form.password"
         (focus)="onPasswordFocus()"
         (blur)="onPasswordBlur()"
@@ -156,6 +161,7 @@
         matInput
         id="registration-confirm-password-input"
         type="password"
+        autocomplete="new-password"
         [formField]="form.confirmPassword"
         [attr.aria-label]="'auth.registration.confirmPasswordAria' | transloco"
         [attr.data-testid]="testIdPrefix + 'confirm-password-input'" />
@@ -219,11 +225,20 @@
       class="submit-button"
       [attr.data-testid]="testIdPrefix + 'register-button'">
       @if (!isRegistering()) {
-        <span>{{ submitButtonText }}</span>
+        <span>{{
+          submitButtonText || ('auth.registration.submitButton' | transloco)
+        }}</span>
       }
       @if (isRegistering()) {
-        <mat-spinner diameter="18"></mat-spinner>
-        <span>{{ registeringText }}</span>
+        <span class="registering">
+          <mat-spinner
+            diameter="18"
+            [attr.aria-label]="'loading' | transloco"></mat-spinner>
+          {{
+            registeringText ||
+              ('auth.registration.registeringButton' | transloco)
+          }}
+        </span>
       }
     </button>
   }
@@ -240,7 +255,7 @@
     </div>
     <ul class="requirements-list">
       @for (
-        requirement of passwordRequirements | keyvalue;
+        requirement of passwordRequirements | keyvalue: null;
         track requirement.key
       ) {
         @if (requirement.value.enabled) {
@@ -249,7 +264,7 @@
               {{ requirement.value.met ? 'check_circle' : 'cancel' }}
             </mat-icon>
             <span class="requirement-text">{{
-              requirement.value.message
+              requirement.value.messageKey | transloco: requirement.value.params
             }}</span>
           </li>
         }

@@ -45,7 +45,7 @@
       height: 64px;
     }
 
-    .mat-panel-title {
+    .mat-expansion-panel-header-title {
       display: flex;
       align-items: center;
       gap: 1rem;
@@ -101,6 +101,10 @@
 
       p {
         margin-bottom: 1rem;
+      }
+
+      a {
+        color: var(--sys-primary);
       }
 
       code {

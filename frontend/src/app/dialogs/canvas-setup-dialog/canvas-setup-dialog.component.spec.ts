@@ -100,6 +100,12 @@ describe('CanvasSetupDialogComponent', () => {
     dialogRef.close.mockClear();
     component['customHeight'].set('2');
     expect(component['customInvalid']()).toBe(true);
+    fixture.detectChanges();
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="canvas-size-error"]'
+      )?.textContent
+    ).toContain('at least 16');
     component['onConfirm']();
     expect(dialogRef.close).not.toHaveBeenCalled();
   });

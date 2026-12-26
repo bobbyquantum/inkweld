@@ -133,8 +133,10 @@ export class TemplateSnapshotsDialogComponent implements OnInit {
 
   async restoreSnapshot(snapshot: SnapshotInfo): Promise<void> {
     const confirmed = await this.openConfirm(
-      this.transloco.translate('dialogs.snapshots.title'),
-      this.transloco.translate('dialogs.snapshots.restore'),
+      this.transloco.translate('dialogs.restoreSnapshot.title'),
+      this.transloco.translate('dialogs.templateSnapshots.restoreMessage', {
+        name: snapshot.name,
+      }),
       this.transloco.translate('dialogs.snapshots.restore')
     );
     if (!confirmed) return;
@@ -146,7 +148,7 @@ export class TemplateSnapshotsDialogComponent implements OnInit {
         snapshot.id
       );
       this.snackBar.open(
-        this.transloco.translate('dialogs.snapshots.restored', {
+        this.transloco.translate('dialogs.templateSnapshots.restored', {
           name: snapshot.name,
         }),
         this.transloco.translate('ok'),
@@ -167,7 +169,9 @@ export class TemplateSnapshotsDialogComponent implements OnInit {
   async deleteSnapshot(snapshot: SnapshotInfo): Promise<void> {
     const confirmed = await this.openConfirm(
       this.transloco.translate('dialogs.snapshots.deleteTitle'),
-      this.transloco.translate('dialogs.snapshots.deleteMessage'),
+      this.transloco.translate('dialogs.snapshots.deleteMessage', {
+        name: snapshot.name,
+      }),
       this.transloco.translate('delete')
     );
     if (!confirmed) return;

@@ -11,6 +11,11 @@
   display: flex;
   gap: 12px;
 
+  /* Room for an error line, which the dense field spacing does not leave. */
+  &:has(mat-error) {
+    margin-bottom: 12px;
+  }
+
   mat-form-field {
     flex: 1;
   }

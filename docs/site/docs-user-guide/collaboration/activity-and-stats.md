@@ -74,7 +74,9 @@ The feed records:
 | File published            | A document was exported / published                                                                                   |
 | Element created           | An item was added to the project: a document, folder, worldbuilding element or canvas, for example                    |
 | Element renamed           | An item was renamed                                                                                                   |
-| Element deleted           | An item was deleted                                                                                                   |
+| Element moved to Trash    | An item was moved to the project's [Trash](../organizing/documents#the-trash)                                         |
+| Element restored          | An item was put back from the Trash                                                                                   |
+| Element deleted           | A connected AI tool deleted an item, which skips the Trash                                                            |
 | Items reorganized         | "reorganized items": elements were moved, reordered or sorted                                                         |
 | Tags updated              | "updated tags on" an element                                                                                          |
 | Worldbuilding updated     | "updated worldbuilding on" an element                                                                                 |

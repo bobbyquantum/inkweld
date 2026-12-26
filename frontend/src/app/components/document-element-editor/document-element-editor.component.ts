@@ -35,6 +35,7 @@ import {
 import { type InsertLinkDialogResult } from '@dialogs/insert-link-dialog/insert-link-dialog.component';
 import { type SnapshotsDialogData } from '@dialogs/snapshots-dialog/snapshots-dialog.component';
 import { type TagEditorDialogData } from '@dialogs/tag-editor-dialog/tag-editor-dialog.component';
+import { DismissableDirective } from '@directives/dismissable.directive';
 import {
   type AutoReviewMarkAttrs,
   type SpeechNodeAttrs,
@@ -65,6 +66,7 @@ import { ZenModeService } from '@services/project/zen-mode.service';
 import { RelationshipService } from '@services/relationship';
 import { DocStatsService } from '@services/sync/doc-stats.service';
 import { TagService } from '@services/tag/tag.service';
+import { replaceTrimmedText } from '@utils/replace-text';
 import { countDocumentWords } from '@utils/word-count';
 import type { MarkType, ResolvedPos } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
@@ -94,6 +96,7 @@ import {
 import { EditorFloatingMenuComponent } from '../editor-floating-menu';
 import { EditorToolbarComponent } from '../editor-toolbar';
 import {
+  cancelElementRef,
   deleteElementRef,
   type ElementRefAction,
   type ElementRefContextData,
@@ -104,7 +107,10 @@ import {
   type ElementRefTooltipData,
   type ElementSearchResult,
   extendedSchema,
+  hasElementRef,
   insertElementRef,
+  removeElementRefTrigger,
+  resumeAfterElementRef,
   updateElementRefText,
 } from '../element-ref';
 import { FindInDocumentComponent } from '../find-in-document';
@@ -123,6 +129,7 @@ import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-over
     MatOptionModule,
     DragDropModule,
     AutoReviewPanelComponent,
+    DismissableDirective,
     ElementRefPopupComponent,
     ElementRefContextMenuComponent,
     ElementRefTooltipComponent,
@@ -243,6 +250,7 @@ export class DocumentElementEditorComponent
   private destroyed = false; // Track if component is destroyed to prevent stale async operations
   private editorScrollCleanup: (() => void) | null = null;
   private editorUpdateSub: Subscription | null = null;
+  private commentRefreshFrame: number | null = null;
   protected editorKey = 0; // Increments when switching tabs to force ngx-editor recreation
 
   /** Auto-Review panel state */
@@ -338,7 +346,8 @@ export class DocumentElementEditorComponent
     const wc = this.wordCount();
     if (wc === 0) return '';
     const minutes = Math.max(1, Math.ceil(wc / 200));
-    return `~${minutes} min read`;
+    void this.transloco.activeLang();
+    return this.transloco.translate('editor.document.readingTime', { minutes });
   });
 
   /** Resolved tags assigned to the current element */
@@ -668,7 +677,15 @@ export class DocumentElementEditorComponent
               if (this.autoReviewPanelOpen()) {
                 this.refreshAutoReviewPanel();
               }
+              this.scheduleCommentRefresh();
             });
+            // A panel opened before that has missed the text arriving
+            this.refreshCommentPanel();
+            this.refreshAutoReviewPanel();
+            // Zen mode is for writing: start right away
+            if (this.zenMode && this.projectState.canWrite()) {
+              this.editor.view.focus();
+            }
           })
           .catch((error: unknown) => {
             console.error(
@@ -751,6 +768,9 @@ export class DocumentElementEditorComponent
     this.teardownEditorScrollListener();
 
     // Clean up editor update subscription
+    if (this.commentRefreshFrame !== null) {
+      cancelAnimationFrame(this.commentRefreshFrame);
+    }
     this.editorUpdateSub?.unsubscribe();
     this.editorUpdateSub = null;
 
@@ -892,6 +912,18 @@ export class DocumentElementEditorComponent
     );
   }
 
+  /** The @ popup was dismissed: carry on typing where the `@` is. */
+  onElementRefPopupClosed(): void {
+    if (this.editor?.view) cancelElementRef(this.editor.view);
+    this.elementRefService.closePopup();
+  }
+
+  /** Backspace in the empty @ popup takes the `@` away with it. */
+  onElementRefTriggerRemoved(): void {
+    if (this.editor?.view) removeElementRefTrigger(this.editor.view);
+    this.elementRefService.closePopup();
+  }
+
   /**
    * Handle actions from the element reference context menu
    * @param action The action object with type and data
@@ -900,6 +932,9 @@ export class DocumentElementEditorComponent
     switch (action.type) {
       case 'close':
         this.contextMenuData.set(null);
+        if (action.backToText && this.editor?.view) {
+          resumeAfterElementRef(this.editor.view);
+        }
         break;
 
       case 'navigate': {
@@ -934,12 +969,14 @@ export class DocumentElementEditorComponent
         if (this.editor?.view) {
           deleteElementRef(this.editor.view, action.nodePos);
         }
-        // Remove the relationship from the centralized store
-        // Only remove if there are no other refs to this element in this document
-        this.relationshipService.removeRelationshipsFromDocument(
-          this.documentId,
-          action.elementId
-        );
+        // The backlink stays while the document still mentions the element
+        const state = this.editor?.view?.state;
+        if (!state || !hasElementRef(state, action.elementId)) {
+          this.relationshipService.removeRelationshipsFromDocument(
+            this.documentId,
+            action.elementId
+          );
+        }
         this.contextMenuData.set(null);
         break;
       }
@@ -964,6 +1001,7 @@ export class DocumentElementEditorComponent
       const { dispatch, state } = this.editor.view;
       const tr = state.tr.setMeta('UPDATE_EDITABLE', canWrite);
       dispatch(tr);
+      this.findService.refreshEditable();
       this.logger.debug(
         'DocumentEditor',
         `Editor set to ${canWrite ? 'editable' : 'read-only'} mode`
@@ -1008,28 +1046,28 @@ export class DocumentElementEditorComponent
     const project = this.projectState.project();
     if (!project) return;
 
-    // Store selection BEFORE opening dialog (dialog will steal focus)
-    const storedPos = this.editor.view.state.selection.from;
-
     const result = await this.dialogGateway.openInsertImageDialog({
       username: project.username,
       slug: project.slug,
     });
 
     if (result?.mediaId && result?.imageBlob) {
-      // Save the image to local storage
+      // Save the image to local storage, unless it came from there
       const projectKey = `${project.username}/${project.slug}`;
-      await this.localStorage.saveMedia(
-        projectKey,
-        result.mediaId,
-        result.imageBlob
-      );
+      if (!result.reused) {
+        await this.localStorage.saveMedia(
+          projectKey,
+          result.mediaId,
+          result.imageBlob
+        );
+      }
 
-      // Insert image at stored position
+      // At the cursor, which moves along with what others write meanwhile
       const imageNode = this.editor.view.state.schema.nodes['image'].create({
         src: createMediaUrl(result.mediaId),
       });
-      const tr = this.editor.view.state.tr.insert(storedPos, imageNode);
+      const { state } = this.editor.view;
+      const tr = state.tr.insert(state.selection.from, imageNode);
       this.editor.view.dispatch(tr);
       this.editor.view.focus();
     }
@@ -1041,40 +1079,50 @@ export class DocumentElementEditorComponent
    *
    * Two modes:
    *  - Text selected: wraps selection with the link mark (URL-only dialog).
-   *  - No selection: shows text+URL fields, inserts a new linked text node at cursor.
+   *  - No selection: shows text+URL fields. Inserts a new linked text node at
+   *    the cursor, or changes the link the cursor is in.
    */
   async openInsertLinkDialog(): Promise<void> {
     const view = this.editor?.view;
     if (!view) return;
     const { state } = view;
-    const { schema, selection } = state;
-    const linkMark = schema.marks['link'];
+    const linkMark = state.schema.marks['link'];
     if (!linkMark) return;
-    let { from, to } = selection;
-    const { empty } = selection;
-    let existingHref = '';
-    if (empty) {
-      const activeLink = linkMark.isInSet(
-        state.storedMarks ?? selection.$from.marks()
-      );
-      if (activeLink) {
-        existingHref = activeLink.attrs['href'] as string;
-        ({ from, to } = this.expandCursorLinkRange(
-          linkMark,
-          selection.$from,
-          existingHref
-        ));
-      }
-    } else {
-      existingHref = this.findHrefInSelection(state, linkMark, from, to);
-    }
-    const selectedText = empty ? '' : this.buildSelectedText(state, from, to);
+    const { empty } = state.selection;
+    const { from, to, href } = this.linkTarget(state, linkMark);
+    const text = from === to ? '' : this.buildSelectedText(state, from, to);
     const result = await this.dialogGateway.openInsertLinkDialog({
-      existingHref: existingHref || undefined,
-      selectedText: selectedText || undefined,
+      existingHref: href || undefined,
+      selectedText: empty ? undefined : text || undefined,
+      linkText: empty ? text || undefined : undefined,
     });
     if (!result || this.destroyed || this.editor?.view !== view) return;
-    this.applyLinkResult(view, result, from, to, empty, linkMark);
+    // Somebody else may have written meanwhile: the selection has moved along
+    const now = this.linkTarget(view.state, linkMark);
+    if (empty && now.href !== href) {
+      // The link is gone, so there is only the place in the text
+      now.from = now.to = view.state.selection.from;
+    }
+    this.applyLinkResult(view, result, now.from, now.to, empty, linkMark);
+  }
+
+  /** The selection, or the whole link the cursor is in, and its address. */
+  private linkTarget(
+    state: EditorState,
+    linkMark: MarkType
+  ): { from: number; to: number; href: string } {
+    const { from, to, empty, $from } = state.selection;
+    if (!empty) {
+      return {
+        from,
+        to,
+        href: this.findHrefInSelection(state, linkMark, from, to),
+      };
+    }
+    const link = linkMark.isInSet(state.storedMarks ?? $from.marks());
+    if (!link) return { from, to, href: '' };
+    const href = link.attrs['href'] as string;
+    return { ...this.expandCursorLinkRange(linkMark, $from, href), href };
   }
 
   private expandCursorLinkRange(
@@ -1149,9 +1197,16 @@ export class DocumentElementEditorComponent
     if (result.href === '') {
       view.dispatch(currentState.tr.removeMark(from, to, linkMark));
     } else if (empty && result.linkText) {
+      const { tr } = currentState;
       const mark = linkMark.create({ href: result.href, target, rel });
-      const textNode = currentState.schema.text(result.linkText, [mark]);
-      view.dispatch(currentState.tr.insert(from, textNode));
+      if (from === to) {
+        tr.insert(from, currentState.schema.text(result.linkText, [mark]));
+      } else {
+        // Editing the link around the cursor: change it in place
+        replaceTrimmedText(tr, from, to, result.linkText);
+        tr.addMark(from, tr.mapping.map(to), mark);
+      }
+      view.dispatch(tr);
     } else {
       view.dispatch(
         currentState.tr.addMark(
@@ -1294,7 +1349,7 @@ export class DocumentElementEditorComponent
       );
       this.computeCommentPositions();
       this.setupEditorScrollListener();
-    } else {
+    } else if (!this.autoReviewPanelOpen()) {
       this.teardownEditorScrollListener();
     }
   }
@@ -1306,6 +1361,31 @@ export class DocumentElementEditorComponent
       );
       this.computeCommentPositions();
     }
+  }
+
+  /**
+   * After an edit, keep the comments beside their text: move the threads in
+   * the panel, and close the popover of a comment that is gone. Once a frame.
+   */
+  private scheduleCommentRefresh(): void {
+    const popoverId = this.commentPopoverAttrs()?.commentId;
+    if (!this.commentPanelOpen() && !popoverId) return;
+    if (this.commentRefreshFrame !== null) return;
+    this.commentRefreshFrame = requestAnimationFrame(() => {
+      this.commentRefreshFrame = null;
+      const view = this.editor?.view;
+      if (!view) return;
+      if (this.commentPanelOpen()) this.computeCommentPositions();
+      const openId = this.commentPopoverAttrs()?.commentId;
+      if (
+        openId &&
+        !this.commentService
+          .getCommentMarks(view)
+          .some(a => a.commentId === openId)
+      ) {
+        this.closeCommentPopover();
+      }
+    });
   }
 
   /** Compute Y offsets of each comment mark relative to the editor content top */
@@ -1379,7 +1459,13 @@ export class DocumentElementEditorComponent
   // ─── Lint Panel ───────────────────────────────────────────────────────
 
   toggleAutoReviewPanel(): void {
-    if (!this.systemConfig.isAiAutoReviewEnabled()) return;
+    // An open panel can always be closed, also after AI was turned off
+    if (
+      !this.autoReviewPanelOpen() &&
+      !this.systemConfig.isAiAutoReviewEnabled()
+    ) {
+      return;
+    }
     this.autoReviewPanelOpen.set(!this.autoReviewPanelOpen());
     if (this.autoReviewPanelOpen() && this.editor?.view) {
       this.autoReviewApi.tickDocVersion();

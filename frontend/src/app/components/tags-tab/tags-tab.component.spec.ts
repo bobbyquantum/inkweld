@@ -1,4 +1,8 @@
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -71,6 +75,7 @@ describe('TagsTabComponent', () => {
         owner: { username: 'testuser' },
       } as never),
       openSystemTab: vi.fn(),
+      canWrite: signal(true),
       elements: signal([
         { id: 'a', name: 'Element A', type: 'ITEM' },
         { id: 'b', name: 'Element B', type: 'ITEM' },
@@ -185,7 +190,7 @@ describe('TagsTabComponent', () => {
 
     it('should return white for dark backgrounds', () => {
       expect(component.getTextColor('#000000')).toBe('#ffffff');
-      expect(component.getTextColor('#1E90FF')).toBe('#ffffff');
+      expect(component.getTextColor('#DC143C')).toBe('#ffffff');
     });
   });
 
@@ -260,6 +265,30 @@ describe('TagsTabComponent', () => {
     });
   });
 
+  describe('read-only members', () => {
+    beforeEach(() => {
+      (mockProjectState.canWrite as WritableSignal<boolean>).set(false);
+      fixture.detectChanges();
+    });
+
+    it('should offer no way to create, edit or delete a tag', () => {
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.textContent).toContain('Protagonist');
+      for (const id of ['new-tag', 'edit-tag', 'delete-tag']) {
+        expect(host.querySelector(`[data-testid="${id}-button"]`)).toBeNull();
+      }
+    });
+
+    it('should refuse the methods too', async () => {
+      const tag = { ...mockTags[0], count: 0, elementIds: [] };
+      await component.createTag();
+      await component.editTag(tag);
+      await component.deleteTag(tag);
+      expect(mockDialog.open).not.toHaveBeenCalled();
+      expect(mockTagService.deleteCustomTag).not.toHaveBeenCalled();
+    });
+  });
+
   describe('createTag', () => {
     it('should create tag on successful dialog', async () => {
       await component.createTag();
@@ -296,6 +325,7 @@ describe('TagsTabComponent', () => {
         expect.objectContaining({
           data: {
             isNew: false,
+            otherNames: ['Complete', 'Protagonist'],
             tag: expect.objectContaining({ id: '1', name: 'Test' }),
           },
         })

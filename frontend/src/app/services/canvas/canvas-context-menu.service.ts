@@ -5,10 +5,10 @@ import { CanvasSelectionService } from '@services/canvas/canvas-selection.servic
 
 /** Callbacks supplied by the host component. */
 export interface ContextMenuCallbacks {
-  /** Currently selected object id (signal-style getter). */
-  getSelectedObjectId: () => string | null;
-  /** Update the selected object id. */
-  setSelectedObjectId: (id: string | null) => void;
+  /** Ids of the selected objects (signal-style getter). */
+  getSelectedIds: () => readonly string[];
+  /** Replace the selection. */
+  setSelectedIds: (ids: readonly string[]) => void;
   /** Resolve (and possibly auto-pick) an active layer id. Returns '' when none. */
   ensureActiveLayer: () => string;
   /** Current viewport-center in canvas coordinates. */
@@ -58,18 +58,18 @@ export class CanvasContextMenuService {
     this.canvasPos = null;
   }
 
-  /** Copy the selected object to the clipboard. */
+  /** Copy the selected objects to the clipboard. */
   copy(callbacks: ContextMenuCallbacks): void {
-    const id = callbacks.getSelectedObjectId();
-    if (id) this.canvasClipboard.copy(id);
+    const ids = callbacks.getSelectedIds();
+    if (ids.length > 0) this.canvasClipboard.copy(ids);
   }
 
-  /** Cut the selected object (copy + remove). */
+  /** Cut the selected objects (copy + remove). */
   cut(callbacks: ContextMenuCallbacks): void {
-    const id = callbacks.getSelectedObjectId();
-    if (!id) return;
-    if (this.canvasClipboard.cutObject(id)) {
-      callbacks.setSelectedObjectId(null);
+    const ids = callbacks.getSelectedIds();
+    if (ids.length === 0) return;
+    if (this.canvasClipboard.cutObjects(ids)) {
+      callbacks.setSelectedIds([]);
       this.canvasSelection.clearSelection();
     }
   }
@@ -80,35 +80,44 @@ export class CanvasContextMenuService {
     const layerId = callbacks.ensureActiveLayer();
     if (!layerId) return;
     const pos = this.canvasPos ?? callbacks.getViewportCenter();
-    const newId = this.canvasClipboard.paste(
+    const newIds = this.canvasClipboard.paste(
       layerId,
       pos,
       callbacks.getElementId()
     );
-    if (newId) callbacks.setSelectedObjectId(newId);
+    if (newIds.length > 0) callbacks.setSelectedIds(newIds);
     this.canvasPos = null;
   }
 
-  /** Duplicate the selected object with a small offset. */
+  /** Duplicate the selected objects with a small offset. */
   duplicate(callbacks: ContextMenuCallbacks): void {
-    const id = callbacks.getSelectedObjectId();
-    if (!id) return;
-    const newId = this.canvasClipboard.duplicate(id, callbacks.getElementId());
-    if (newId) callbacks.setSelectedObjectId(newId);
+    const ids = callbacks.getSelectedIds();
+    if (ids.length === 0) return;
+    const newIds = this.canvasClipboard.duplicate(
+      ids,
+      callbacks.getElementId()
+    );
+    if (newIds.length > 0) callbacks.setSelectedIds(newIds);
   }
 
-  /** Get the layer ID of the currently selected object. */
+  /** The layer every selected object is on, or '' when there isn't one. */
   getSelectedObjectLayerId(callbacks: ContextMenuCallbacks): string {
-    const config = this.canvasService.activeConfig();
-    const id = callbacks.getSelectedObjectId();
-    if (!config || !id) return '';
-    return config.objects.find(o => o.id === id)?.layerId ?? '';
+    const ids = new Set(callbacks.getSelectedIds());
+    const layerIds = new Set(
+      this.canvasService
+        .activeConfig()
+        ?.objects.filter(o => ids.has(o.id))
+        .map(o => o.layerId)
+    );
+    return layerIds.size === 1 ? [...layerIds][0] : '';
   }
 
-  /** Move the selected object to a different layer. */
+  /** Move the selected objects to a different layer. */
   sendToLayer(targetLayerId: string, callbacks: ContextMenuCallbacks): void {
-    const id = callbacks.getSelectedObjectId();
-    if (!id) return;
-    this.canvasService.moveObjectToLayer(id, targetLayerId);
+    this.canvasService.updateObjects(
+      callbacks
+        .getSelectedIds()
+        .map(id => ({ id, updates: { layerId: targetLayerId } }))
+    );
   }
 }

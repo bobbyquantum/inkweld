@@ -1,11 +1,14 @@
 import { DecimalPipe } from '@angular/common';
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
+  type ElementRef,
   input,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -246,6 +249,26 @@ export class ActivityGridComponent {
   } | null>(null);
 
   protected readonly legendLevels: GridCell['level'][] = [0, 1, 2, 3, 4];
+
+  private readonly scroller =
+    viewChild.required<ElementRef<HTMLElement>>('scroller');
+
+  constructor() {
+    // Where the year doesn't fit (a phone), show the latest weeks, not January
+    afterRenderEffect({
+      write: () => {
+        let latest: GridCell | undefined;
+        for (const cell of this.cells()) {
+          if (cell.day) latest = cell;
+        }
+        if (!latest) return;
+        const host = this.scroller().nativeElement;
+        const scale = host.scrollWidth / this.svgWidth();
+        host.scrollLeft =
+          (this.cellX(latest) + STEP) * scale - host.clientWidth;
+      },
+    });
+  }
 
   protected onCellEnter(cell: GridCell, event: MouseEvent): void {
     if (!cell.day) return;

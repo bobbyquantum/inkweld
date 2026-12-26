@@ -10,10 +10,11 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { GeneratorEditPageComponent } from '@components/generator-edit/generator-edit-page.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { type Generator } from '@models/generator';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { GeneratorLibraryService } from '@services/generator/generator-library.service';
+import { ProjectStateService } from '@services/project/project-state.service';
 import { rollGenerator } from '@utils/generator-engine';
 
 /**
@@ -51,6 +52,8 @@ type EditingState =
 export class GeneratorsSettingsComponent {
   private readonly library = inject(GeneratorLibraryService);
   private readonly dialogs = inject(DialogGatewayService);
+  private readonly transloco = inject(TranslocoService);
+  protected readonly canWrite = inject(ProjectStateService).canWrite;
 
   protected readonly editingState = signal<EditingState>({ mode: 'list' });
 
@@ -99,10 +102,13 @@ export class GeneratorsSettingsComponent {
 
   private async confirmAndRemove(generator: Generator): Promise<void> {
     const ok = await this.dialogs.openConfirmationDialog({
-      title: 'Remove generator',
-      message: `Remove generator "${generator.name}"?`,
-      confirmText: 'Remove',
-      cancelText: 'Cancel',
+      title: this.transloco.translate('worldbuilding.generators.removeTitle'),
+      message: this.transloco.translate(
+        'worldbuilding.generators.removeMessage',
+        { name: generator.name }
+      ),
+      confirmText: this.transloco.translate('remove'),
+      cancelText: this.transloco.translate('cancel'),
     });
     if (!ok) return;
     this.library.removeGenerator(generator.id);

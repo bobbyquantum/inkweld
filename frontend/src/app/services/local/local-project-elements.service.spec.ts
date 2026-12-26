@@ -782,6 +782,46 @@ describe('LocalProjectElementsService', () => {
     });
   });
 
+  describe('elements from merged copies', () => {
+    it('merges an edit from another device without duplicating the tree', async () => {
+      await service.saveElements(TEST_USERNAME, TEST_SLUG, []);
+      await service.addElement(
+        TEST_USERNAME,
+        TEST_SLUG,
+        ElementType.Item,
+        'One'
+      );
+      await service.addElement(
+        TEST_USERNAME,
+        TEST_SLUG,
+        ElementType.Item,
+        'Two'
+      );
+      const doc = (
+        service as unknown as {
+          yjsConnections: Map<string, { doc: Y.Doc }>;
+        }
+      ).yjsConnections.get(`${TEST_USERNAME}:${TEST_SLUG}`)!.doc;
+
+      const other = new Y.Doc();
+      Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+      const theirs = other.getArray<Element>('elements');
+      const first = { ...theirs.get(0), name: 'Theirs' };
+      theirs.delete(0, 1);
+      theirs.insert(0, [first]);
+
+      const elements = service.elements();
+      await service.saveElements(TEST_USERNAME, TEST_SLUG, [
+        elements[0],
+        { ...elements[1], name: 'Ours' },
+      ]);
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+
+      expect(service.elements().map(e => e.name)).toEqual(['Theirs', 'Ours']);
+      expect(doc.getArray('elements')).toHaveLength(2);
+    });
+  });
+
   describe('element tags from merged copies', () => {
     it('shows one definition per tag and one assignment per element and tag', async () => {
       await service.loadElements(TEST_USERNAME, TEST_SLUG);

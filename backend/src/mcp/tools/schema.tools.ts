@@ -16,8 +16,10 @@
  * back as a Yjs update on Workers).
  */
 
+import { uniqueRows } from '@inkweld/project-library';
 import { nanoid } from 'nanoid';
 import type * as Y from 'yjs';
+import { TIME_SYSTEM_TEMPLATES } from '@inkweld/project-library';
 import type { McpContext, McpToolResult } from '../mcp.types';
 import { registerTool } from '../mcp.handler';
 import { MCP_PERMISSIONS } from '../mcp-permissions';
@@ -79,7 +81,9 @@ const fieldSchemaProperty = {
     'Relationship fields: targetSchemaId (schema the linked element must use; omit for any), ' +
     "multiple (allow several links), inverseLabel (label on the linked element's backlinks). " +
     'Text and textarea fields: generatorId (a generator id or name, see list_generators) adds a ' +
-    'dice button that fills the field with a roll.',
+    'dice button that fills the field with a roll. ' +
+    'Date fields: timeSystemId (a time system id or name, see list_time_systems) fixes the ' +
+    'calendar of the date picker; omit to choose it automatically.',
   properties: {
     key: { type: 'string' },
     label: { type: 'string' },
@@ -183,13 +187,10 @@ function deleteWhere<T>(array: Y.Array<T>, predicate: (item: T) => boolean): num
 }
 
 function readRelationshipTypes(doc: Y.Doc): RelationshipTypeDef[] {
-  return doc
-    .getArray<unknown>('customRelationshipTypes')
-    .toArray()
-    .filter(
-      (t): t is RelationshipTypeDef =>
-        !!t && typeof t === 'object' && typeof (t as RelationshipTypeDef).id === 'string'
-    );
+  return uniqueRows(doc.getArray<unknown>('customRelationshipTypes').toArray()).filter(
+    (t): t is RelationshipTypeDef =>
+      !!t && typeof t === 'object' && typeof (t as RelationshipTypeDef).id === 'string'
+  );
 }
 
 /**
@@ -227,21 +228,21 @@ function applyRelationshipTypeChanges(
 /** Field types the element editor shows a generator's dice button on. */
 const ROLLABLE_FIELD_TYPES: ReadonlySet<string> = new Set(['text', 'textarea']);
 
-/** The id of the generator `ref` names: its id, or else its name ignoring case when only one has it. */
-function generatorIdFor(ref: string, generators: LibraryRow[]): string {
-  if (generators.some((g) => g.id === ref)) return ref;
+/** The id of the row `ref` names: its id, or else its name ignoring case when only one has it. */
+function rowIdFor(ref: string, rows: LibraryRow[]): string {
+  if (rows.some((row) => row.id === ref)) return ref;
   const name = ref.trim().toLowerCase();
-  const byName = generators.filter(
-    (g) => typeof g.name === 'string' && g.name.trim().toLowerCase() === name
+  const byName = rows.filter(
+    (row) => typeof row.name === 'string' && row.name.trim().toLowerCase() === name
   );
   return byName.length === 1 ? byName[0].id : ref;
 }
 
-/** The generator each field offers before an edit, by field key. */
-function storedGeneratorIds(tabs: readonly SchemaTab[]): Map<string, unknown> {
-  return new Map(
-    tabs.flatMap((tab) => tab.fields ?? []).map((field) => [field.key, field.generatorId])
-  );
+/** The fields of a template before an edit. */
+type StoredFields = ReadonlyArray<SchemaTab['fields'][number]>;
+
+function fieldsOf(tabs: readonly SchemaTab[]): StoredFields {
+  return tabs.flatMap((tab) => tab.fields ?? []);
 }
 
 /**
@@ -252,17 +253,13 @@ function storedGeneratorIds(tabs: readonly SchemaTab[]): Map<string, unknown> {
  * Returns a warning for each field that offers a generator but shows no dice
  * button in the app, which ignores unknown ids.
  */
-function linkFieldGenerators(
-  doc: Y.Doc,
-  tabs: SchemaTab[],
-  stored: ReadonlyMap<string, unknown> = new Map()
-): string[] {
+function linkFieldGenerators(doc: Y.Doc, tabs: SchemaTab[], stored: StoredFields): string[] {
   const generators = readRows(doc, 'generators');
   const warnings: string[] = [];
   for (const field of tabs.flatMap((tab) => tab.fields ?? [])) {
     const ref = field.generatorId;
     if (typeof ref !== 'string' || !ref) continue;
-    const id = stored.get(field.key) === ref ? ref : generatorIdFor(ref, generators);
+    const id = stored.some((f) => f.generatorId === ref) ? ref : rowIdFor(ref, generators);
     field.generatorId = id;
     const which = `field "${field.label}" (${field.key})`;
     if (!generators.some((g) => g.id === id)) {
@@ -277,6 +274,40 @@ function linkFieldGenerators(
     }
   }
   return warnings;
+}
+
+/**
+ * The same for each date field's timeSystemId, which fixes the calendar of its
+ * date picker. The built-in calendars work without being installed.
+ */
+function linkFieldCalendars(doc: Y.Doc, tabs: SchemaTab[], stored: StoredFields): string[] {
+  const installed = readRows(doc, 'timeSystems');
+  const builtIn = TIME_SYSTEM_TEMPLATES.filter((t) => !installed.some((s) => s.id === t.id));
+  const systems: LibraryRow[] = [...installed, ...builtIn.map(({ id, name }) => ({ id, name }))];
+  const warnings: string[] = [];
+  for (const field of tabs.flatMap((tab) => tab.fields ?? [])) {
+    const ref = field.timeSystemId;
+    if (typeof ref !== 'string' || !ref) continue;
+    const id = stored.some((f) => f.timeSystemId === ref) ? ref : rowIdFor(ref, systems);
+    field.timeSystemId = id;
+    const which = `field "${field.label}" (${field.key})`;
+    if (field.type !== 'date') {
+      warnings.push(
+        `The ${which} is a ${field.type} field: timeSystemId only has an effect on date fields.`
+      );
+    } else if (!systems.some((s) => s.id === id)) {
+      warnings.push(
+        `The ${which} uses time system "${ref}", which is not in this project, so it is plain ` +
+          'text without a date picker. See list_time_systems.'
+      );
+    }
+  }
+  return warnings;
+}
+
+/** Link what fields refer to in the project's library; returns warnings. */
+function linkFields(doc: Y.Doc, tabs: SchemaTab[], stored: StoredFields): string[] {
+  return [...linkFieldGenerators(doc, tabs, stored), ...linkFieldCalendars(doc, tabs, stored)];
 }
 
 /** Resolve a `tabs` argument, or an error result. */
@@ -387,7 +418,7 @@ registerTool({
         }
 
         const source = cloneFrom ? findSchema(doc, cloneFrom).schema : null;
-        const stored = source ? storedGeneratorIds(source.tabs) : undefined;
+        const stored = fieldsOf(source?.tabs ?? []);
         let tabs: SchemaTab[];
         if (source) {
           // The clone manages its own relationship types instead of sharing the source's.
@@ -401,7 +432,7 @@ registerTool({
           tabs = tabsOrThrow(createTabs(args.tabs ?? [{ key: 'general', label: 'General' }]));
         }
         stampRelationshipTypeIds(tabs);
-        const warnings = linkFieldGenerators(doc, tabs, stored);
+        const warnings = linkFields(doc, tabs, stored);
 
         const now = new Date().toISOString();
         const schema: StoredSchema = {
@@ -576,7 +607,7 @@ registerTool({
         }
 
         const before = schema.tabs;
-        const stored = storedGeneratorIds(before);
+        const stored = fieldsOf(before);
         let tabs = before;
         if (args.operations !== undefined) {
           tabs = tabsOrThrow(applySchemaOperations(before, args.operations));
@@ -584,7 +615,7 @@ registerTool({
           tabs = tabsOrThrow(createTabs(args.tabs, before));
         }
         stampRelationshipTypeIds(tabs);
-        const warnings = linkFieldGenerators(doc, tabs, stored);
+        const warnings = linkFields(doc, tabs, stored);
 
         const updated: StoredSchema = {
           ...schema,
@@ -665,8 +696,9 @@ registerTool({
       if (!schemaId) throw new SchemaToolError('schemaId is required');
 
       const result = await editProjectDoc(ctx, username, slug, (doc) => {
-        const { index, schema } = findSchema(doc, schemaId);
-        doc.getArray<unknown>('schemas').delete(index, 1);
+        const { schema } = findSchema(doc, schemaId);
+        // Every copy: a merge can leave two, and the other would come back.
+        deleteWhere(doc.getArray<unknown>('schemas'), (s) => isSchema(s) && s.id === schemaId);
         // Every type this schema's fields manage, even ones whose field is gone.
         const ownedTypeIds = readRelationshipTypes(doc)
           .filter((t) => t.fieldSource?.schemaId === schemaId)

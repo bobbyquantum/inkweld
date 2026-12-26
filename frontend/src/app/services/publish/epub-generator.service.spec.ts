@@ -1085,6 +1085,44 @@ describe('EpubGeneratorService', () => {
       expect(opf).toContain('Smith &amp; &lt;Jones&gt;');
     });
 
+    it('prints typed front and back matter and leaves empty pages out', async () => {
+      const { zip, result } = await build({
+        ...mockPlan,
+        items: [
+          {
+            id: 'fm-1',
+            type: PublishPlanItemType.Frontmatter,
+            contentType: FrontmatterType.Epigraph,
+            customContent: 'All happy families',
+          },
+          ...mockPlan.items,
+          {
+            id: 'bm-1',
+            type: PublishPlanItemType.Backmatter,
+            contentType: BackmatterType.Acknowledgments,
+            customContent: 'Thanks, Ann.',
+          },
+          {
+            id: 'bm-2',
+            type: PublishPlanItemType.Backmatter,
+            contentType: BackmatterType.Glossary,
+          },
+        ],
+      });
+
+      const pages = await Promise.all(
+        zip.file(/\.xhtml$/).map(f => f.async('string'))
+      );
+      for (const page of pages) expectWellFormed(page, 'page');
+      const text = pages.join('');
+      expect(text).toContain('All happy families');
+      expect(text).toContain('Thanks, Ann.');
+      expect(text).not.toContain('Glossary');
+      expect(result.warnings).toContain(
+        '“Glossary” has no text, so it was left out'
+      );
+    });
+
     it('writes valid package metadata with a stable identifier', async () => {
       const plan = planWith([chapterItem('i1', 'doc-1')], {
         metadata: {

@@ -1,0 +1,143 @@
+<div class="bar">
+  @if (timelines().length > 1) {
+    <mat-form-field
+      appearance="outline"
+      class="which"
+      subscriptSizing="dynamic">
+      <mat-select
+        [value]="timeline().id"
+        (selectionChange)="timelineId.set($event.value)"
+        [aria-label]="'datePicker.whichTimeline' | transloco"
+        data-testid="date-timeline-select">
+        @for (option of timelines(); track option.id) {
+          <mat-option [value]="option.id">{{ option.name }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+  } @else {
+    <span class="name">{{ timeline().name }}</span>
+  }
+  <button
+    mat-icon-button
+    type="button"
+    appTooltipAriaLabel
+    [matTooltip]="'datePicker.zoomOut' | transloco"
+    (click)="zoom(0.5)"
+    data-testid="date-timeline-zoom-out">
+    <mat-icon>zoom_out</mat-icon>
+  </button>
+  <button
+    mat-icon-button
+    type="button"
+    appTooltipAriaLabel
+    [matTooltip]="'datePicker.zoomIn' | transloco"
+    (click)="zoom(2)"
+    data-testid="date-timeline-zoom-in">
+    <mat-icon>zoom_in</mat-icon>
+  </button>
+</div>
+
+<fieldset
+  #area
+  class="area"
+  [attr.aria-label]="timeline().name"
+  (pointerdown)="onPointerDown($event)"
+  (pointermove)="onPointerMove($event)"
+  (pointerup)="onPointerUp()"
+  (pointerleave)="onPointerLeave()"
+  (pointercancel)="onPointerCancel()"
+  (wheel)="onWheel($event)"
+  data-testid="date-timeline-area">
+  <!-- The surface under everything else. -->
+  <button
+    type="button"
+    class="surface"
+    [attr.aria-label]="
+      'datePicker.timelineArea' | transloco: { name: timeline().name }
+    "
+    (keydown)="onKeydown($event)"
+    (click)="onClick($event)"
+    data-testid="date-timeline-surface"></button>
+  <div class="ruler">
+    @for (span of ruler().spans; track span.tick) {
+      <span
+        class="span"
+        [style.left.px]="span.x > 0 ? span.x : 0"
+        [style.max-width.px]="span.width + (span.x < 0 ? span.x : 0)"
+        >{{ span.label }}</span
+      >
+    }
+    @for (mark of ruler().marks; track mark.tick) {
+      <span class="mark" [style.left.px]="mark.x">{{ mark.label }}</span>
+    }
+    @for (tick of ruler().minor; track tick.tick) {
+      <span class="tick" [style.left.px]="tick.x"></span>
+    }
+  </div>
+
+  <div class="eras" [style.height.px]="erasHeight()">
+    @for (era of eras(); track era.id) {
+      <div
+        class="era"
+        [style.--item-color]="era.color"
+        [style.left.px]="era.left"
+        [style.width.px]="era.width"
+        [style.top.px]="era.top">
+        <span>{{ era.name }}</span>
+      </div>
+    }
+  </div>
+
+  <div class="lanes" [style.height.px]="lanesHeight">
+    @for (mark of ruler().marks; track mark.tick) {
+      <span class="line" [style.left.px]="mark.x"></span>
+    }
+    @for (item of events(); track item.event.id) {
+      <button
+        type="button"
+        class="event"
+        [class.moment]="item.length === 0"
+        [class.inside]="item.labelInside"
+        [style.--item-color]="item.color"
+        [style.--length.px]="item.length"
+        [style.left.px]="item.left"
+        [style.top.px]="item.top"
+        [attr.aria-label]="
+          'datePicker.useEventDate'
+            | transloco: { title: item.event.title, date: item.date }
+        "
+        (click)="onEventClick($event, item.event)"
+        [attr.data-testid]="'date-timeline-event-' + item.event.id">
+        <span class="shape"></span>
+        <span class="label">{{ item.event.title }}</span>
+      </button>
+    }
+    @for (cluster of clusters(); track cluster.id) {
+      <button
+        type="button"
+        class="cluster"
+        [style.left.px]="cluster.left"
+        [style.top.px]="cluster.top"
+        [attr.aria-label]="
+          'datePicker.showMore' | transloco: { count: cluster.ids.length }
+        "
+        (click)="onClusterClick($event, cluster.ids)">
+        +{{ cluster.ids.length }}
+      </button>
+    }
+  </div>
+
+  @if (marker(); as at) {
+    <div
+      class="current"
+      [style.left.px]="at.x"
+      data-testid="date-timeline-marker"></div>
+  }
+  @if (hover(); as at) {
+    <div class="hover" [style.left.px]="at.x"></div>
+  }
+</fieldset>
+
+<div class="readout" aria-live="polite" data-testid="date-timeline-readout">
+  {{ hover()?.label ?? ('datePicker.timelineHint' | transloco) }}
+</div>

@@ -1,0 +1,22 @@
+{
+  "pick": "Pick a date: {{label}}",
+  "pickFrom": "Pick a date from",
+  "calendar": "Calendar",
+  "timeline": "Timeline",
+  "system": "Calendar system",
+  "approximate": "Approximate",
+  "clear": "Clear",
+  "done": "Done",
+  "previous": "Previous",
+  "next": "Next",
+  "goTo": "Go to {{unit}}",
+  "changeUnit": "Change {{unit}} ({{value}})",
+  "cellWithEvents": "{{label}}, events: {{count}}",
+  "whichTimeline": "Timeline to pick from",
+  "zoomIn": "Zoom in",
+  "zoomOut": "Zoom out",
+  "useEventDate": "Use the date of {{title}}, {{date}}",
+  "showMore": "Show {{count}} more events",
+  "timelineArea": "{{name}}: arrow keys move, Enter picks the date",
+  "timelineHint": "Click the timeline or an event to use its date. Drag to move."
+}

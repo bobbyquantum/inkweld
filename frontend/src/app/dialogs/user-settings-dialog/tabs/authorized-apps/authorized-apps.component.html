@@ -1,14 +1,18 @@
 <div class="authorized-apps-container" data-testid="authorized-apps-settings">
-  <h3 class="section-title">
-    {{ 'settings.authorizedAppsTab.title' | transloco }}
-  </h3>
-  <p class="section-description">
-    {{ 'settings.authorizedAppsTab.description' | transloco }}
-  </p>
+  @if (showHeading()) {
+    <h3 class="section-title">
+      {{ 'settings.authorizedAppsTab.title' | transloco }}
+    </h3>
+    <p class="section-description">
+      {{ 'settings.authorizedAppsTab.description' | transloco }}
+    </p>
+  }
 
   @if (isLoading()) {
     <div class="loading-container" data-testid="authorized-apps-loading">
-      <mat-spinner diameter="32"></mat-spinner>
+      <mat-spinner
+        diameter="32"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   } @else if (sessions().length === 0) {
     <div class="empty-state" data-testid="authorized-apps-empty">
@@ -46,12 +50,16 @@
                       | transloco: { date: formatDate(session.createdAt) }
                   }}
                   ·
-                  {{ session.projectCount }}
-                  {{
-                    session.projectCount === 1
-                      ? ('settings.authorizedAppsTab.project' | transloco)
-                      : ('settings.authorizedAppsTab.projects' | transloco)
-                  }}
+                  @if (session.accessAllProjects) {
+                    {{ 'settings.authorizedAppsTab.allProjects' | transloco }}
+                  } @else {
+                    {{ session.projectCount }}
+                    {{
+                      session.projectCount === 1
+                        ? ('settings.authorizedAppsTab.project' | transloco)
+                        : ('settings.authorizedAppsTab.projects' | transloco)
+                    }}
+                  }
                 </span>
               </div>
             </button>
@@ -83,7 +91,9 @@
                 "
                 data-testid="authorized-app-disconnect">
                 @if (revokingSessionId() === session.id) {
-                  <mat-spinner diameter="18"></mat-spinner>
+                  <mat-spinner
+                    diameter="18"
+                    [attr.aria-label]="'loading' | transloco"></mat-spinner>
                 } @else {
                   <mat-icon>link_off</mat-icon>
                 }
@@ -95,7 +105,9 @@
             <div class="session-details" data-testid="authorized-app-details">
               @if (isLoadingDetails()) {
                 <div class="loading-container">
-                  <mat-spinner diameter="24"></mat-spinner>
+                  <mat-spinner
+                    diameter="24"
+                    [attr.aria-label]="'loading' | transloco"></mat-spinner>
                 </div>
               } @else {
                 <div class="grants-header">
@@ -144,7 +156,7 @@
                       data-testid="authorized-app-add-role-select">
                       @for (role of addRoles; track role) {
                         <mat-option [value]="role">
-                          {{ role | titlecase }}
+                          {{ roleLabels[role] | transloco }}
                         </mat-option>
                       }
                     </mat-select>
@@ -159,7 +171,11 @@
                       "
                       data-testid="authorized-app-confirm-add">
                       @if (addingProject()) {
-                        <mat-spinner diameter="18"></mat-spinner>
+                        <mat-spinner
+                          diameter="18"
+                          [attr.aria-label]="
+                            'loading' | transloco
+                          "></mat-spinner>
                       } @else {
                         <mat-icon>check</mat-icon>
                       }

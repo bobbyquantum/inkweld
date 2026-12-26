@@ -15,11 +15,14 @@ import {
   UsersService,
 } from '@inkweld/index';
 import { appUrl, isHomeAssistantIngress } from '@utils/app-base';
+import { takeReturnUrl } from '@utils/return-url';
 import {
   catchError,
   firstValueFrom,
   type Observable,
   retry,
+  shareReplay,
+  tap,
   throwError,
 } from 'rxjs';
 
@@ -53,6 +56,8 @@ const USER_CACHE_DB_BASE_NAME = 'userCache';
 
 const CACHE_KEY = 'currentUser';
 const MAX_RETRIES = 3;
+/** How long someone found to have no picture is not asked about again */
+const MISSING_AVATAR_MS = 5 * 60_000;
 /**
  * Set when someone signs out behind Home Assistant ingress, so the next load
  * doesn't sign them straight back in. Per tab (sessionStorage): opening
@@ -73,6 +78,12 @@ export class UserService {
   private readonly authTokenService = inject(AuthTokenService);
   private readonly storageContext = inject(StorageContextService);
   private readonly destroyRef = inject(DestroyRef);
+
+  /** Avatar requests under way, and the answers for people without one */
+  private readonly avatarRequests = new Map<
+    string,
+    { blob: Observable<Blob>; until: number }
+  >();
 
   /**
    * Re-checks the session once the server is reachable again, after a start
@@ -155,6 +166,13 @@ export class UserService {
     }
     const cachedUser = await this.getCachedUser();
     return !!cachedUser;
+  }
+
+  /** Who was last signed in on this profile, or null */
+  async getCachedUsername(): Promise<string | null> {
+    if (!this.storage.isAvailable()) return null;
+    const username = (await this.getCachedUser())?.username;
+    return username && username !== 'anonymous' ? username : null;
   }
 
   async loadCurrentUser(): Promise<void> {
@@ -406,13 +424,18 @@ export class UserService {
         this.authenticationService.ingressLogin()
       );
       if (this.switchToIngressProfile(response.user)) {
-        // The token belongs to the new profile; the reload picks it up.
+        // The token belongs to the new profile; the reload picks it up. The
+        // page to return to was somebody else's.
+        takeReturnUrl(response.user.username);
         this.authTokenService.setToken(response.token);
         globalThis.location.assign(appUrl('/'));
         return true;
       }
       this.authTokenService.setToken(response.token);
       await this.setCurrentUser(response.user);
+      // The expired session sent the user home: go back to where they were
+      const returnUrl = takeReturnUrl(response.user.username);
+      if (returnUrl) void this.router.navigateByUrl(returnUrl);
       return true;
     } catch (err) {
       this.logger.warn(
@@ -557,8 +580,36 @@ export class UserService {
     }
   }
 
+  /**
+   * A comment thread or a member list shows the same person many times over, so
+   * requests under way are shared, and someone without a picture is not asked
+   * about again for a while.
+   */
   getUserAvatar(username: string): Observable<Blob> {
-    return this.userAPI.getUserAvatar(username);
+    const known = this.avatarRequests.get(username);
+    if (known && Date.now() < known.until) return known.blob;
+
+    const forget = () => this.avatarRequests.delete(username);
+    const blob = this.userAPI.getUserAvatar(username).pipe(
+      tap({
+        // From here on the picture is in the device's own cache
+        complete: forget,
+        error: (error: unknown) => {
+          if (error instanceof HttpErrorResponse && error.status === 404) {
+            // shareReplay asks again after an error, so keep the answer
+            this.avatarRequests.set(username, {
+              blob: throwError(() => error),
+              until: Date.now() + MISSING_AVATAR_MS,
+            });
+          } else {
+            forget();
+          }
+        },
+      }),
+      shareReplay(1)
+    );
+    this.avatarRequests.set(username, { blob, until: Infinity });
+    return blob;
   }
 
   uploadAvatar(file: File): Observable<unknown> {
@@ -566,9 +617,11 @@ export class UserService {
     const formData = new FormData();
     formData.append('avatar', file);
     const url = `${this.userAPI.configuration.basePath}/api/v1/users/avatar`;
-    return this.http.post(url, formData, {
-      withCredentials: true,
-    });
+    return this.http
+      .post(url, formData, {
+        withCredentials: true,
+      })
+      .pipe(tap(() => this.avatarRequests.clear()));
   }
 
   deleteAvatar(): Observable<unknown> {

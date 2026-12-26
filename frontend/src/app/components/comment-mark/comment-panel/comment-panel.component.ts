@@ -1,12 +1,16 @@
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
+  ElementRef,
   inject,
   input,
   output,
   signal,
+  untracked,
+  viewChildren,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -28,6 +32,8 @@ import type { CommentMarkAttrs } from '../comment-mark-schema';
 
 interface PositionedThread extends CommentThreadResponse {
   displayTop: number;
+  /** The commented text is no longer in the document. */
+  detached: boolean;
 }
 
 @Component({
@@ -108,6 +114,7 @@ export class CommentPanelComponent {
   scrollEditor = output<number>();
 
   loading = signal(false);
+  readonly loadFailed = signal(false);
   threads = signal<CommentThreadResponse[]>([]);
   expandedThreadId = signal<string | null>(null);
   /** The message whose delete button was clicked once and awaits a second click. */
@@ -116,20 +123,30 @@ export class CommentPanelComponent {
   /** Whether running without a server (local-only mode) */
   isLocalMode = computed(() => !this.commentService.isServerMode);
 
+  private readonly threadElements = viewChildren<
+    string,
+    ElementRef<HTMLElement>
+  >('threadElement', { read: ElementRef });
+
+  /** Drawn height of each thread, by id */
+  private readonly threadHeights = signal<Readonly<Record<string, number>>>({});
+
   /** Threads sorted and positioned for gutter display */
   positionedThreads = computed<PositionedThread[]>(() => {
     const threads = this.threads();
     const positions = this.threadPositions();
+    const heights = this.threadHeights();
     const expandedId = this.expandedThreadId();
 
     // Sort by document position
     const sorted = [...threads].sort((a, b) => {
-      const posA = positions[a.id] ?? Infinity;
-      const posB = positions[b.id] ?? Infinity;
+      const posA = positions[a.id] ?? Number.MAX_VALUE;
+      const posB = positions[b.id] ?? Number.MAX_VALUE;
       return posA - posB;
     });
 
-    // Collision resolution: ensure threads don't overlap
+    // Collision resolution: ensure threads don't overlap. The heights are for
+    // the first pass, before the threads have been drawn and measured.
     const minGap = 4;
     const collapsedHeight = 52;
     const expandedHeight = 220;
@@ -139,9 +156,10 @@ export class CommentPanelComponent {
       const naturalTop = positions[thread.id] ?? lastBottom;
       const displayTop = Math.max(naturalTop, lastBottom);
       const height =
-        expandedId === thread.id ? expandedHeight : collapsedHeight;
+        heights[thread.id] ||
+        (expandedId === thread.id ? expandedHeight : collapsedHeight);
       lastBottom = displayTop + height + minGap;
-      return { ...thread, displayTop };
+      return { ...thread, displayTop, detached: !(thread.id in positions) };
     });
   });
 
@@ -155,15 +173,39 @@ export class CommentPanelComponent {
         void this.fetchThreads();
       }
     });
+
+    // A long reply or an open conversation takes the room it needs
+    afterRenderEffect({
+      read: () => {
+        this.expandedThreadId();
+        this.threads();
+        this.threadPositions();
+        this.pendingDeleteId();
+        const heights: Record<string, number> = {};
+        for (const { nativeElement } of this.threadElements()) {
+          const id = nativeElement.dataset['threadId'];
+          if (id) heights[id] = nativeElement.offsetHeight;
+        }
+        const known = untracked(this.threadHeights);
+        const ids = Object.keys(heights);
+        if (
+          ids.length !== Object.keys(known).length ||
+          ids.some(id => heights[id] !== known[id])
+        ) {
+          this.threadHeights.set(heights);
+        }
+      },
+    });
   }
 
-  private async fetchThreads(): Promise<void> {
+  protected async fetchThreads(): Promise<void> {
     if (!this.commentService['isServerMode']) {
       this.buildLocalThreads();
       return;
     }
 
     this.loading.set(true);
+    this.loadFailed.set(false);
     try {
       const docId = this.documentId();
       let result: CommentThreadResponse[];
@@ -191,6 +233,7 @@ export class CommentPanelComponent {
       this.threads.set(result);
     } catch {
       this.threads.set([]);
+      this.loadFailed.set(true);
     } finally {
       this.loading.set(false);
     }

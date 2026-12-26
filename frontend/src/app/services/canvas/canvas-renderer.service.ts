@@ -790,10 +790,12 @@ export class CanvasRendererService {
     const transformer = this._transformer;
     if (!transformer) return;
 
-    if (!selectedObjectId || !this.projectState.canWrite()) return;
+    const canWrite = this.projectState.canWrite();
+    // No single object: leave a multi-selection as it is
+    if (canWrite && !selectedObjectId) return;
 
-    const node = this._konvaNodes.get(selectedObjectId);
-    if (!node) {
+    const node = selectedObjectId && this._konvaNodes.get(selectedObjectId);
+    if (!node || !canWrite) {
       if (transformer.nodes().length > 0) {
         transformer.nodes([]);
         this._selectionLayer?.batchDraw();
@@ -1143,7 +1145,10 @@ export class CanvasRendererService {
         node = CanvasRendererService.createTextNode(
           obj,
           commonAttrs,
-          this.projectState.canWrite() ? handlers.onDblClickText : undefined
+          // Asked on each click, as the user's role can change meanwhile
+          (...args) => {
+            if (this.projectState.canWrite()) handlers.onDblClickText(...args);
+          }
         );
         break;
       case 'path':
@@ -1596,7 +1601,10 @@ export class CanvasRendererService {
     this._failedImages.clear();
   }
 
-  async resolveImageSrc(src: string): Promise<string> {
+  async resolveImageSrc(
+    src: string,
+    project = this.projectState.project()
+  ): Promise<string> {
     if (!isMediaUrl(src)) return src;
     // A `media://` filename that is not one plain path segment shows no image.
     if (src.startsWith('media://') && !safeMediaReferenceFilename(src)) {
@@ -1606,7 +1614,6 @@ export class CanvasRendererService {
     const mediaId = extractMediaId(src);
     if (!mediaId) return src;
 
-    const project = this.projectState.project();
     if (!project) {
       this.logger.warn(
         '[Canvas]',

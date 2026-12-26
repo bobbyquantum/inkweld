@@ -71,6 +71,8 @@
 
   @media (max-width: 700px) {
     flex-direction: column;
+    // As wide as the page, so that the grid scrolls inside it
+    align-items: stretch;
   }
 }
 
