@@ -212,6 +212,18 @@ export interface DocumentConnection {
    * then calls this instead of tearing them down.
    */
   detach?: () => void;
+  /**
+   * The editors that show this document: a tab's and, in zen mode, the one
+   * over it. The document closes when the last of them has left.
+   */
+  editors?: Set<Editor>;
+}
+
+/** A document whose local copy is still being read. */
+interface OpeningDocument {
+  /** Who waits for it. It isn't opened when all of them have left. */
+  editors: Set<Editor>;
+  connection: Promise<DocumentConnection | null>;
 }
 
 /**
@@ -272,6 +284,7 @@ export class DocumentService {
   private setupWsReauth = setupReauthentication; // NOSONAR - writable for test overrides
 
   private readonly connections: Map<string, DocumentConnection> = new Map();
+  private readonly openingDocuments = new Map<string, OpeningDocument>();
   private readonly publicDocumentLoads = new Map<string, Promise<Y.Doc>>();
 
   private readonly unsyncedChanges = new Map<string, boolean>();
@@ -1055,116 +1068,163 @@ export class DocumentService {
       return;
     }
 
-    // Guard: Prevent creating empty documents for unsynced remote content.
-    // In server mode, if the document doesn't exist in IndexedDB and wasn't
-    // created locally, refuse to create it. This prevents the "empty doc
-    // conflicts with server content" problem when the server was down.
-    await this.guardAgainstEmptyDocumentCreation(documentId);
+    // The document may be open already, or being opened, in another editor
+    // (e.g. the zen-mode overlay over the document tab). Every editor binds to
+    // the same Yjs type: with one of its own it would render an empty document,
+    // or save and send every change a second time.
+    const connection =
+      this.connections.get(documentId) ??
+      (await this.waitForConnection(documentId, editor));
+    if (!connection || editor.view.isDestroyed) return;
 
-    // Check if we already have a connection for this document
-    let connection = this.connections.get(documentId);
-
-    // If connection exists and editor already has y-sync plugin, don't re-add plugins
-    if (connection && this.hasSyncPlugin(editor)) {
+    // If the editor already has the y-sync plugin, don't re-add plugins
+    if (this.hasSyncPlugin(editor)) {
       this.logger.info(
         'DocumentService',
         `Collaboration already set up for ${documentId}, skipping plugin setup`
       );
       return;
     }
+    this.bindEditor(editor, documentId, connection);
+  }
 
-    if (!connection) {
-      // Ensure sync status signal exists before updates
-      this.initializeSyncStatus(documentId);
-
-      // Create new connection if one doesn't exist
-      const ydoc = new Y.Doc();
-      const type = ydoc.getXmlFragment('prosemirror');
-      // Initialize IndexedDB provider first. The local database is
-      // profile-scoped; the WebSocket document id stays unprefixed.
-      const indexeddbProvider = this.openLocalPersistence(documentId, ydoc);
-      this.logger.debug('DocumentService', 'Waiting for IndexedDB sync...');
-
-      // Set state to Offline while waiting for IndexedDB
-      this.updateSyncStatus(documentId, DocumentSyncState.Local);
-
-      // Wait for initial IndexedDB sync
-      await indexeddbProvider?.whenSynced;
-      this.logger.debug('DocumentService', 'IndexedDB sync complete');
-
-      this.applyImportedContent(ydoc, type, documentId);
-
-      // Try to setup WebSocket provider if URL is available
-      const websocketUrl = this.setupService.getWebSocketUrl();
-
-      // Cross-window sync. Created after the IndexedDB load so the handshake
-      // offers peers the persisted state rather than an empty document.
-      // Scoped like the database, so a tab on another profile with the same
-      // username:slug never exchanges edits with this one.
-      const broadcastProvider = this.openBroadcast(documentId, ydoc);
-
-      // CRITICAL: Create connection and store it BEFORE awaiting WebSocket
-      // This allows us to add Yjs plugins immediately so content appears
-      // WebSocket connection happens in background (non-blocking)
-      connection = {
-        ydoc,
-        provider: null,
-        type,
-        indexeddbProvider,
-        broadcastProvider,
+  /**
+   * Have a document opened for an editor, together with every other editor
+   * that asks for it meanwhile. Null when they have all left again.
+   */
+  private waitForConnection(
+    documentId: string,
+    editor: Editor
+  ): Promise<DocumentConnection | null> {
+    let opening = this.openingDocuments.get(documentId);
+    if (!opening) {
+      const editors = new Set<Editor>();
+      opening = {
+        editors,
+        connection: this.openConnection(documentId, editors).finally(() => {
+          if (this.openingDocuments.get(documentId)?.editors === editors) {
+            this.openingDocuments.delete(documentId);
+          }
+        }),
       };
-      this.connections.set(documentId, connection);
-      this.liveDocs.register(documentId, ydoc);
+      this.openingDocuments.set(documentId, opening);
+    }
+    opening.editors.add(editor);
+    return opening.connection;
+  }
 
-      // Track local edits for auto-snapshots (works in both local and connected modes)
-      const idbProvider = indexeddbProvider;
-      ydoc.on('update', (_update: Uint8Array, origin: unknown) => {
-        // Skip updates that come from IndexedDB (loading persisted state),
-        // from the WebSocket provider (remote edits), or from another window
-        // of this browser (that window already counted the edit as its own —
-        // counting it again would snapshot and re-upload the same change),
-        // or from Cloud Sync (another device's edit, already in the cloud).
-        // Everything else is a local edit (ProseMirror, programmatic, etc.)
-        if (
-          !this.publicContext.active() &&
-          origin !== idbProvider &&
-          origin !== connection?.provider &&
-          origin !== broadcastProvider &&
-          origin !== CLOUD_SYNC_ORIGIN
-        ) {
-          this.localEdit$.next(documentId);
-        }
-      });
+  /**
+   * Load a document's local copy and keep it open and in sync. `editors` are
+   * waiting for it; once all of them have left, nothing would close it again,
+   * so then it isn't opened.
+   */
+  private async openConnection(
+    documentId: string,
+    editors: Set<Editor>
+  ): Promise<DocumentConnection | null> {
+    // Guard: Prevent creating empty documents for unsynced remote content.
+    // In server mode, if the document doesn't exist in IndexedDB and wasn't
+    // created locally, refuse to create it. This prevents the "empty doc
+    // conflicts with server content" problem when the server was down.
+    await this.guardAgainstEmptyDocumentCreation(documentId);
+    if (editors.size === 0) return null;
 
-      // Add Yjs plugins to editor IMMEDIATELY after IndexedDB sync
-      // This makes content appear right away without waiting for WebSocket
-      this.addCorePluginsToEditor(editor, documentId, connection);
+    // Ensure sync status signal exists before updates
+    this.initializeSyncStatus(documentId);
 
-      // Start WebSocket connection in BACKGROUND (fire-and-forget, non-blocking)
-      // This allows the function to return immediately so the editor shows content
-      void this.connectWebSocketInBackground(
-        websocketUrl,
-        documentId,
-        ydoc,
-        editor,
-        connection
-      );
+    const ydoc = new Y.Doc();
+    const type = ydoc.getXmlFragment('prosemirror');
+    // Initialize IndexedDB provider first. The local database is
+    // profile-scoped; the WebSocket document id stays unprefixed.
+    const indexeddbProvider = this.openLocalPersistence(documentId, ydoc);
+    this.logger.debug('DocumentService', 'Waiting for IndexedDB sync...');
 
-      // Connection was already set and stored, WebSocket will update it when connected
-    } else {
-      // The document is already open in another editor (e.g. the zen-mode
-      // overlay over the document tab, or an editor re-created after a
-      // reconnect). Bind this editor to the same Yjs type; without this it
-      // would render an empty document.
-      this.addCorePluginsToEditor(editor, documentId, connection);
-      if (connection.provider) {
-        this.addPresencePluginToEditor(
-          editor,
-          documentId,
-          connection.ydoc,
-          connection.type
-        );
+    // Set state to Offline while waiting for IndexedDB
+    this.updateSyncStatus(documentId, DocumentSyncState.Local);
+
+    // Wait for initial IndexedDB sync
+    await indexeddbProvider?.whenSynced;
+    this.logger.debug('DocumentService', 'IndexedDB sync complete');
+    if (editors.size === 0) {
+      await indexeddbProvider?.destroy();
+      ydoc.destroy();
+      return null;
+    }
+
+    this.applyImportedContent(ydoc, type, documentId);
+
+    // Try to setup WebSocket provider if URL is available
+    const websocketUrl = this.setupService.getWebSocketUrl();
+
+    // Cross-window sync. Created after the IndexedDB load so the handshake
+    // offers peers the persisted state rather than an empty document.
+    // Scoped like the database, so a tab on another profile with the same
+    // username:slug never exchanges edits with this one.
+    const broadcastProvider = this.openBroadcast(documentId, ydoc);
+
+    // CRITICAL: Create connection and store it BEFORE awaiting WebSocket
+    // This allows us to add Yjs plugins immediately so content appears
+    // WebSocket connection happens in background (non-blocking)
+    const connection: DocumentConnection = {
+      ydoc,
+      provider: null,
+      type,
+      indexeddbProvider,
+      broadcastProvider,
+    };
+    this.connections.set(documentId, connection);
+    this.liveDocs.register(documentId, ydoc);
+
+    // Track local edits for auto-snapshots (works in both local and connected modes)
+    const idbProvider = indexeddbProvider;
+    ydoc.on('update', (_update: Uint8Array, origin: unknown) => {
+      // Skip updates that come from IndexedDB (loading persisted state),
+      // from the WebSocket provider (remote edits), or from another window
+      // of this browser (that window already counted the edit as its own —
+      // counting it again would snapshot and re-upload the same change),
+      // or from Cloud Sync (another device's edit, already in the cloud).
+      // Everything else is a local edit (ProseMirror, programmatic, etc.)
+      if (
+        !this.publicContext.active() &&
+        origin !== idbProvider &&
+        origin !== connection.provider &&
+        origin !== broadcastProvider &&
+        origin !== CLOUD_SYNC_ORIGIN
+      ) {
+        this.localEdit$.next(documentId);
       }
+    });
+
+    // Start WebSocket connection in BACKGROUND (fire-and-forget, non-blocking)
+    // The editors show the content right away, without waiting for it
+    void this.connectWebSocketInBackground(
+      websocketUrl,
+      documentId,
+      ydoc,
+      connection
+    );
+    return connection;
+  }
+
+  /**
+   * Show an open document in an editor. Presence follows as soon as the
+   * server is connected.
+   */
+  private bindEditor(
+    editor: Editor,
+    documentId: string,
+    connection: DocumentConnection
+  ): void {
+    connection.editors ??= new Set();
+    connection.editors.add(editor);
+    this.addCorePluginsToEditor(editor, documentId, connection);
+    if (connection.provider) {
+      this.addPresencePluginToEditor(
+        editor,
+        documentId,
+        connection.ydoc,
+        connection.type
+      );
     }
   }
 
@@ -1510,14 +1570,12 @@ export class DocumentService {
     websocketUrl: string | null,
     documentId: string,
     ydoc: Y.Doc,
-    editor: Editor,
     connection: DocumentConnection
   ): Promise<void> {
     const outcome = await this.tryConnectWebSocket(
       websocketUrl,
       documentId,
       ydoc,
-      editor,
       connection
     );
     if (
@@ -1531,13 +1589,7 @@ export class DocumentService {
     const scheduler = new ReconnectScheduler({
       attempt: () =>
         this.connections.get(documentId) === connection
-          ? this.tryConnectWebSocket(
-              websocketUrl,
-              documentId,
-              ydoc,
-              editor,
-              connection
-            )
+          ? this.tryConnectWebSocket(websocketUrl, documentId, ydoc, connection)
           : Promise.resolve('stop'),
       log: message =>
         this.logger.info('DocumentService', `${message} (${documentId})`),
@@ -1555,7 +1607,6 @@ export class DocumentService {
     websocketUrl: string | null,
     documentId: string,
     ydoc: Y.Doc,
-    editor: Editor,
     connection: DocumentConnection
   ): Promise<ReconnectAttemptResult> {
     if (!websocketUrl) {
@@ -1804,15 +1855,20 @@ export class DocumentService {
       // Add presence plugin now that the document editor is live. Presence is
       // project-scoped and travels on the elements WebSocket, not this per-doc
       // provider, so no Yjs awareness wiring is needed here.
-      this.addPresencePluginToEditor(
-        editor,
-        documentId,
-        connection.ydoc,
-        connection.type
-      );
+      for (const editor of connection.editors ?? []) {
+        this.addPresencePluginToEditor(
+          editor,
+          documentId,
+          connection.ydoc,
+          connection.type
+        );
+      }
     } catch (error) {
       // Closed while the handshake ran: nothing left to retry for.
       if (this.connections.get(documentId) !== connection) return 'stop';
+      // Another attempt opens a socket of its own.
+      connection.provider?.destroy();
+      connection.provider = null;
       this.logger.error(
         'DocumentService',
         'Failed to establish authenticated WebSocket connection',
@@ -2415,17 +2471,28 @@ export class DocumentService {
    * Disconnects from a specific document or all documents
    * @param documentId - Optional document ID to disconnect from. If not provided,
    * disconnects from all documents
+   * @param editor - The editor that leaves the document. While another one
+   * shows it (the tab under zen mode), it stays connected.
    */
-  disconnect(documentId?: string) {
-    if (documentId) {
-      this.disconnectSingle(documentId);
-    } else {
+  disconnect(documentId?: string, editor?: Editor) {
+    if (!documentId) {
       this.disconnectAll();
+      return;
     }
+    const { editors } =
+      this.connections.get(documentId) ??
+      this.openingDocuments.get(documentId) ??
+      {};
+    if (editor && editors) {
+      editors.delete(editor);
+      if (editors.size > 0) return;
+    }
+    this.disconnectSingle(documentId);
   }
 
   private disconnectSingle(documentId: string): void {
     this.publicDocumentLoads.delete(documentId);
+    this.stopOpening(documentId);
     const connection = this.connections.get(documentId);
     if (!connection) return;
 
@@ -2467,8 +2534,17 @@ export class DocumentService {
     this.cleanupSyncState(documentId);
   }
 
+  /** Leave a document closed that is just being opened. */
+  private stopOpening(documentId: string): void {
+    this.openingDocuments.get(documentId)?.editors.clear();
+    this.openingDocuments.delete(documentId);
+  }
+
   private disconnectAll(): void {
     this.publicDocumentLoads.clear();
+    for (const documentId of [...this.openingDocuments.keys()]) {
+      this.stopOpening(documentId);
+    }
     this.logger.info('DocumentService', 'Disconnecting from all documents');
 
     // Cancel all pending reconnects
