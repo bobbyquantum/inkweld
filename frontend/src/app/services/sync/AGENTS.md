@@ -160,6 +160,20 @@ The planner is deliberately conservative: a bug can only cause extra syncs,
 never a missed edit. Keep it that way. The priority document is always
 force-synced.
 
+## Before a book or an archive is made
+
+Both are made from the copies on this device, so they call
+`DocumentRefreshService.refresh()` first. It never rejects: each document ends
+up as `current`, `stored` (an older copy may be all there is) or `missing`, and
+the caller has to name those that aren't current.
+
+- **Never open a document's database to find out whether the document is here.**
+  Opening one creates it, and from then on a chapter that never reached this
+  device counts as an empty one. Ask `DocumentService.hasLocalContent()`;
+  `getYDoc()` and `getDocumentContent()` do so themselves and return `null`.
+- `reached: false` means that the server gave nothing at all. Don't ask it for
+  media or snapshots then: each request may take half a minute to fail.
+
 ## Sending a whole project
 
 Design: `docs/site/docs/developer/architecture.md` → "Sending a Whole Project".

@@ -13,6 +13,7 @@ import {
 
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { DocumentSyncState } from '../../models/document-sync-state';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { DocumentService } from '../project/document.service';
@@ -48,6 +49,8 @@ describe('ProjectSyncService', () => {
   let projectStateMock: {
     project: ReturnType<typeof signal<Partial<Project> | undefined>>;
     elements: ReturnType<typeof signal<Element[]>>;
+    getSyncState: ReturnType<typeof signal<DocumentSyncState>>;
+    isLocallyCreatedElement: ReturnType<typeof vi.fn>;
   };
   let indexedDbOpen: ReturnType<typeof vi.fn>;
 
@@ -123,7 +126,7 @@ describe('ProjectSyncService', () => {
 
     plannerMock = {
       plan: vi.fn((_u: string, _s: string, ids: string[]) =>
-        Promise.resolve({ toSync: [...ids], skipped: [], before: null })
+        Promise.resolve({ toSync: [...ids], skipped: [], before: new Map() })
       ),
       record: vi.fn().mockResolvedValue(undefined),
     };
@@ -134,6 +137,8 @@ describe('ProjectSyncService', () => {
         slug: 'novel',
       }),
       elements: signal(mockElements),
+      getSyncState: signal(DocumentSyncState.Synced),
+      isLocallyCreatedElement: vi.fn().mockReturnValue(false),
     };
 
     // Documents must be probed through DocumentService, which knows the
@@ -307,7 +312,6 @@ describe('ProjectSyncService', () => {
   describe('syncDocuments in server mode', () => {
     beforeEach(() => {
       setupServiceMock.isServerMode.mockReturnValue(true);
-      vi.stubGlobal('navigator', { onLine: true });
     });
 
     it('pulls each document from the server by its full id', async () => {
@@ -394,13 +398,18 @@ describe('ProjectSyncService', () => {
       expect(plannerMock.record).toHaveBeenCalledWith(
         'alice',
         'novel',
-        null,
+        new Map(),
         new Map()
       );
     });
 
-    it('checks local copies instead of syncing when offline', async () => {
-      vi.stubGlobal('navigator', { onLine: false });
+    it('names what is not on this device when the server is out of reach', async () => {
+      plannerMock.plan.mockResolvedValue({
+        toSync: [docId('doc-1'), docId('doc-3')],
+        skipped: [],
+        before: null,
+      });
+      projectStateMock.getSyncState.set(DocumentSyncState.Local);
       documentServiceMock.hasLocalContent.mockImplementation(id =>
         Promise.resolve(id === docId('doc-1'))
       );
@@ -410,7 +419,10 @@ describe('ProjectSyncService', () => {
       expect(documentServiceMock.syncDocumentToServer).not.toHaveBeenCalled();
       expect(result.syncedDocuments).toEqual(['doc-1']);
       expect(result.failedDocuments).toEqual(['doc-3']);
-      expect(result.warnings[0]).toContain('Offline');
+      expect(result.warnings).toEqual([
+        'Offline: publishing from the copies saved on this device',
+        '"Standalone Doc" is not available offline',
+      ]);
     });
   });
 

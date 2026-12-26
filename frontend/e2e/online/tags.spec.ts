@@ -10,12 +10,9 @@
  * project-creation setup. Steps are ordered so each one leaves the tag list in
  * a known clean state before the next runs.
  */
-import { readFile } from 'node:fs/promises';
-
-import JSZip from 'jszip';
-
 import {
   createProjectWithTwoSteps,
+  exportProjectArchive,
   fillTagDialog,
   openTagDialog,
 } from '../common/test-helpers';
@@ -71,12 +68,8 @@ async function deleteTag(page: Page, name: string): Promise<void> {
 
 /** Export the project from its settings; returns the names of the tags in it. */
 async function exportedTags(page: Page): Promise<string[]> {
-  await page.getByTestId('nav-actions').click();
-  const downloading = page.waitForEvent('download');
-  await page.getByTestId('export-project-button').click();
-  const path = await (await downloading).path();
-  const zip = await JSZip.loadAsync(await readFile(path));
-  const tags = await zip.file('tags.json')?.async('string');
+  const archive = await exportProjectArchive(page);
+  const tags = await archive.file('tags.json')?.async('string');
   return (JSON.parse(tags ?? '[]') as { name: string }[]).map(tag => tag.name);
 }
 

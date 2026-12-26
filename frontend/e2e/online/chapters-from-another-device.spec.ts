@@ -1,6 +1,9 @@
 import { type Page } from '@playwright/test';
 
-import { waitForElementsDocPersisted } from '../common/test-helpers';
+import {
+  exportProjectArchive,
+  waitForElementsDocPersisted,
+} from '../common/test-helpers';
 import {
   controlServer,
   createProject,
@@ -17,6 +20,7 @@ import {
 
 const ARRIVAL = 'The ferry comes in at dawn.';
 const STORM = 'The mast breaks.';
+const LETTER = 'Ada reads it twice.';
 
 /** Makes a chapter, which opens, and writes into it. */
 async function writeChapter(
@@ -41,6 +45,29 @@ async function writeAtEnd(page: Page, text: string): Promise<void> {
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.insertText(text);
   await expect(prose).toContainText(text);
+}
+
+/** What an export of the open project holds, by the name of the chapter. */
+async function exportChapters(page: Page): Promise<Record<string, string>> {
+  await page.getByTestId('sidebar-settings-button').click();
+  const archive = await exportProjectArchive(page);
+  const read = async (name: string): Promise<unknown> =>
+    JSON.parse((await archive.file(name)?.async('string')) ?? '[]');
+  const elements = (await read('elements.json')) as {
+    id: string;
+    name: string;
+  }[];
+  const documents = (await read('documents.json')) as {
+    elementId: string;
+    content: unknown;
+  }[];
+  const names = new Map(elements.map(({ id, name }) => [id, name]));
+  return Object.fromEntries(
+    documents.map(({ elementId, content }) => [
+      names.get(elementId) ?? elementId,
+      JSON.stringify(content),
+    ])
+  );
 }
 
 interface TwoDevices {
@@ -137,6 +164,39 @@ test.describe('Chapters from another device', () => {
       await devices.restartWithServer();
       await second.getByTestId('element-The storm').click();
       await expect(second.getByTestId('document-editor')).toContainText(STORM);
+    });
+  });
+
+  test('are fetched for a backup, or named if they can not be', async ({
+    devices,
+  }) => {
+    const { first, second } = devices;
+
+    await test.step('with a connection', async () => {
+      const added = ' Nobody waits.';
+      await writeAtEnd(first, added);
+      await devices.writeElsewhere('The storm', STORM);
+
+      // Again and again, because a text can arrive after its chapter's name.
+      await expect
+        .poll(() => exportChapters(second))
+        .toMatchObject({
+          Arrival: expect.stringContaining(added),
+          'The storm': expect.stringContaining(STORM),
+        });
+    });
+
+    await test.step('without a connection', async () => {
+      await devices.writeElsewhere('The letter', LETTER);
+      await devices.restartWithoutServer();
+
+      const chapters = await exportChapters(second);
+
+      expect(chapters['The storm']).toContain(STORM);
+      expect(Object.keys(chapters)).not.toContain('The letter');
+      await expect(second.locator('mat-snack-bar-container')).toContainText(
+        'without the text of The letter'
+      );
     });
   });
 });
