@@ -153,13 +153,19 @@ export function basicAuthHeader(creds: NextcloudCredentials): string {
   return `Basic ${btoa(binary)}`;
 }
 
-/** Strip quotes and the weak-validator prefix so ETags compare as plain strings */
+/**
+ * Strip quotes and the weak-validator prefix so ETags compare as plain strings,
+ * and what a web server in front of Nextcloud adds when it compresses an answer
+ * (`-gzip` by Apache, `-zstd` by Caddy). Nextcloud itself refuses an `If-Match`
+ * with that suffix, and its own ETags never end like this.
+ */
 export function normalizeEtag(raw: string | null | undefined): string {
   if (!raw) return '';
   return raw
     .trim()
     .replace(/^W\//i, '')
-    .replace(/^"(.*)"$/, '$1');
+    .replace(/^"(.*)"$/, '$1')
+    .replace(/-(?:gzip|br|zstd|deflate)$/, '');
 }
 
 function readRetryAfterSeconds(response: Response): number | undefined {
@@ -177,6 +183,9 @@ async function davFetch(
 ): Promise<Response> {
   const response = await fetchFn(url, {
     method,
+    // Nextcloud doesn't say how long a file stays current. The browser would
+    // then hand out its own copy of an old one for hours without asking.
+    cache: 'no-store',
     headers: {
       Authorization: basicAuthHeader(creds),
       // Nextcloud skips the interactive login redirect for requests that

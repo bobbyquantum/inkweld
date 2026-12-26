@@ -39,8 +39,12 @@ provider-neutral so OneDrive and S3-compatible stores can be added as adapters.
   sync pays one failed `PUT` plus one `MKCOL` per ancestor for every file.
   `ETag`/`OC-ETag` on a `PUT` response is only readable when the CORS layer
   exposes it; when it is missing the store falls back to a `PROPFIND` for the
-  version. Expect a first sync of a few hundred files to take minutes on a
-  server with slow round trips.
+  version. A web server that compresses an answer adds a suffix to its `ETag`
+  (`-gzip`, `-zstd`), which `normalizeEtag` takes off again: Nextcloud refuses
+  an `If-Match` that has it. Nextcloud sends no `Cache-Control`, so every
+  request goes out with `cache: 'no-store'`, or the browser would answer with
+  its own old copy for hours. Expect a first sync of a few hundred files to take
+  minutes on a server with slow round trips.
 
 ## Profiles on the device
 
