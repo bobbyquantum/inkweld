@@ -9,6 +9,11 @@ import { logger } from './logger.service';
 import type { SlotNamespace } from './storage.service';
 import { firstResultSequential } from '@inkweld/async';
 
+/** Whether an operation failed because the file or directory isn't there. */
+function isMissing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ENOENT';
+}
+
 export class FileStorageService {
   private readonly basePath: string;
 
@@ -324,45 +329,51 @@ export class FileStorageService {
     prefix?: string
   ): Promise<Array<{ filename: string; size: number; mimeType?: string; uploadedAt?: Date }>> {
     const projectPath = this.getProjectPath(username, projectSlug);
-    const results: Array<{ filename: string; size: number; mimeType?: string; uploadedAt?: Date }> =
-      [];
 
+    let entries;
     try {
-      const entries = await fs.readdir(projectPath, { withFileTypes: true });
-
-      // Skip non-media files and internal files, and apply the prefix filter
-      const files = entries.filter(
-        (entry) =>
-          entry.isFile() &&
-          !entry.name.startsWith('.') &&
-          !entry.name.endsWith('.level') &&
-          (!prefix || entry.name.startsWith(prefix))
-      );
-
-      // Each stat is independent; Promise.all keeps the directory order.
-      const listed = await Promise.all(
-        files.map(async (entry) => {
-          const filePath = path.join(projectPath, entry.name);
-          const stats = await fs.stat(filePath);
-
-          // Determine mime type from extension
-          const mimeType = lookup(entry.name) || undefined;
-
-          return {
-            filename: entry.name,
-            size: stats.size,
-            mimeType: typeof mimeType === 'string' ? mimeType : undefined,
-            uploadedAt: stats.mtime,
-          };
-        })
-      );
-      results.push(...listed);
-    } catch {
-      // Directory might not exist yet, return empty array
-      return [];
+      entries = await fs.readdir(projectPath, { withFileTypes: true });
+    } catch (error) {
+      // A project has no directory before its first file.
+      if (isMissing(error)) return [];
+      throw error;
     }
 
-    return results;
+    // Skip non-media files and internal files, and apply the prefix filter
+    const files = entries.filter(
+      (entry) =>
+        entry.isFile() &&
+        !entry.name.startsWith('.') &&
+        !entry.name.endsWith('.level') &&
+        (!prefix || entry.name.startsWith(prefix))
+    );
+
+    // Each stat is independent; Promise.all keeps the directory order.
+    const listed = await Promise.all(
+      files.map(async (entry) => {
+        const filePath = path.join(projectPath, entry.name);
+        let stats;
+        try {
+          stats = await fs.stat(filePath);
+        } catch (error) {
+          // Deleted since the directory was read. The others are still there,
+          // and a device that is told otherwise uploads all of them again.
+          if (isMissing(error)) return null;
+          throw error;
+        }
+
+        // Determine mime type from extension
+        const mimeType = lookup(entry.name) || undefined;
+
+        return {
+          filename: entry.name,
+          size: stats.size,
+          mimeType: typeof mimeType === 'string' ? mimeType : undefined,
+          uploadedAt: stats.mtime,
+        };
+      })
+    );
+    return listed.filter((file) => file !== null);
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -445,9 +456,7 @@ export class FileStorageService {
           contentType: typeof mimeType === 'string' ? mimeType : 'application/octet-stream',
         };
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-          throw error;
-        }
+        if (!isMissing(error)) throw error;
         return undefined;
       }
     });
@@ -484,9 +493,7 @@ export class FileStorageService {
         try {
           await fs.unlink(this.slotPath(namespace, key, ext));
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-            throw error;
-          }
+          if (!isMissing(error)) throw error;
         }
       })
     );

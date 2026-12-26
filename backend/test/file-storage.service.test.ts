@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { config } from '../src/config/env';
@@ -379,6 +379,34 @@ describe('FileStorageService', () => {
       const filenames = files.map((f) => f.filename);
       expect(filenames).not.toContain('.hidden');
       expect(filenames).toContain('visible.txt');
+    });
+
+    it('lists the others when one is deleted at that moment', async () => {
+      await service.saveProjectFile(testUser, testSlug, 'a.png', 'a');
+      await service.saveProjectFile(testUser, testSlug, 'b.png', 'b');
+      const stat = spyOn(fs, 'stat').mockRejectedValueOnce(
+        Object.assign(new Error('no such file'), { code: 'ENOENT' })
+      );
+      try {
+        expect(await service.listProjectFiles(testUser, testSlug)).toHaveLength(1);
+      } finally {
+        stat.mockRestore();
+      }
+    });
+
+    it('does not pass off a directory it cannot read as an empty one', async () => {
+      await service.saveProjectFile(testUser, testSlug, 'a.png', 'a');
+      const failure = Object.assign(new Error('input/output error'), { code: 'EIO' });
+      for (const method of ['readdir', 'stat'] as const) {
+        const spy = spyOn(fs, method).mockRejectedValueOnce(failure);
+        try {
+          await expect(service.listProjectFiles(testUser, testSlug)).rejects.toThrow(
+            'input/output error'
+          );
+        } finally {
+          spy.mockRestore();
+        }
+      }
     });
 
     it('should return empty array for non-existing directory', async () => {
