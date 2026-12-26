@@ -54,6 +54,7 @@ import {
   uniqueElementTags,
   uniqueTagDefinitions,
 } from '@utils/unique-tags';
+import { waitAtMost } from '@utils/wait-at-most';
 import type * as decoding from 'lib0/decoding';
 import type * as encoding from 'lib0/encoding';
 import { nanoid } from 'nanoid';
@@ -141,6 +142,12 @@ type ChangedYType = Parameters<Y.Transaction['changed']['has']>[0];
  * element as JSON for archives and the media-usage scan.
  */
 const CANVAS_SNAPSHOT_DELAY_MS = 3000;
+
+/**
+ * How long a project whose tree is on this device waits for the server before
+ * it opens without it.
+ */
+const FIRST_SOCKET_WAIT_MS = 3000;
 
 /**
  * Yjs-based implementation of the element sync provider.
@@ -425,20 +432,13 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       this.wsUrl = `${webSocketUrl}/api/v1/ws/yjs?documentId=${this.docId}`;
       this.logger.info('YjsSync', `🌐 WebSocket URL: ${this.wsUrl}`);
 
-      const outcome = await this.openWebSocket(generation);
-      if (outcome === 'connected') {
-        // Don't wait for WebSocket sync - this is local-first
-        // We already have data from IndexedDB, WebSocket syncs in background
-        // The sync state will be updated via the 'sync' event handler
-        this.logger.info(
-          'YjsSync',
-          '🔄 WebSocket connecting in background, local data ready'
-        );
-      } else if (outcome !== 'stop') {
-        // The first handshake failed (typically: the app started offline).
-        // Nothing else retries a socket that never connected, so keep trying
-        // until one attempt gets through.
-        this.startInitialConnectRetry();
+      const opening = this.openFirstWebSocket(generation);
+      if (this.elementsSubject.getValue().length === 0) {
+        await opening;
+      } else {
+        // The tree is on this device, so the project can open. A server out of
+        // reach often gives no answer at all: don't wait for the end of that.
+        await waitAtMost(opening, FIRST_SOCKET_WAIT_MS);
       }
 
       return { success: true };
@@ -1502,6 +1502,25 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     this.setupNetworkHandlers();
     this.setupPresenceHandlers();
     return 'connected';
+  }
+
+  /** The first {@link openWebSocket} of a session. Keeps trying if it fails. */
+  private async openFirstWebSocket(generation: number): Promise<void> {
+    const outcome = await this.openWebSocket(generation);
+    if (outcome === 'connected') {
+      // Don't wait for WebSocket sync - this is local-first
+      // We already have data from IndexedDB, WebSocket syncs in background
+      // The sync state will be updated via the 'sync' event handler
+      this.logger.info(
+        'YjsSync',
+        '🔄 WebSocket connecting in background, local data ready'
+      );
+    } else if (outcome !== 'stop') {
+      // The first handshake failed (typically: the app started offline).
+      // Nothing else retries a socket that never connected, so keep trying
+      // until one attempt gets through.
+      this.startInitialConnectRetry();
+    }
   }
 
   /** Show why a first handshake failed: refused for good, or just offline. */

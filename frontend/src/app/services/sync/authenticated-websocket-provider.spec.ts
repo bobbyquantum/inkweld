@@ -342,6 +342,31 @@ describe('authenticated-websocket-provider', () => {
       expect(mockProvider._destroySpy).toHaveBeenCalledTimes(1);
     });
 
+    it('gives up a server that gives no answer', async () => {
+      vi.useFakeTimers();
+      try {
+        const failed = vi.fn();
+        createAuthenticatedWebsocketProvider(
+          'ws://localhost:8333/api/v1/ws/yjs?documentId=test:doc:id',
+          '',
+          mockDoc,
+          'test-token'
+        ).catch(failed);
+        const mockProvider = mockProviderInstances[0];
+
+        await vi.advanceTimersByTimeAsync(29_000);
+        expect(failed).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(failed).toHaveBeenCalledWith(
+          new Error('WebSocket gave no answer')
+        );
+        expect(mockProvider._destroySpy).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('destroys the provider when the first connection fails, so it stops retrying unauthenticated', async () => {
       const providerPromise = createAuthenticatedWebsocketProvider(
         'ws://localhost:8333/api/v1/ws/yjs?documentId=test:doc:id',

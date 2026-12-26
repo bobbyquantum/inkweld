@@ -19,28 +19,34 @@ import { expect, getApiBaseUrl, test } from './fixtures';
  * then taken offline and back online to fire the real events.
  */
 
-/** Makes the API server unreachable for one page while `down` is true. */
+/** Makes the API server unreachable for one page: refusing, or just silent. */
 async function controlServer(page: Page) {
   const apiRoutes = `${getApiBaseUrl()}/api/**`;
-  let down = false;
+  let state: 'up' | 'down' | 'silent' = 'up';
   const abortApi = (route: { abort: (code: string) => Promise<void> }) =>
     route.abort('connectionfailed');
+  const leaveWaiting = (): void => {};
 
   await page.routeWebSocket(/\/api\/v1\/ws\/yjs/, ws => {
-    if (down) {
-      void ws.close();
-    } else {
+    if (state === 'up') {
       ws.connectToServer();
+    } else if (state === 'down') {
+      void ws.close();
     }
   });
 
   return {
     async takeDown(): Promise<void> {
-      down = true;
+      state = 'down';
       await page.route(apiRoutes, abortApi);
     },
+    /** What an address out of reach is like: no refusal and no answer. */
+    async fallSilent(): Promise<void> {
+      state = 'silent';
+      await page.route(apiRoutes, leaveWaiting);
+    },
     async bringUp(): Promise<void> {
-      down = false;
+      state = 'up';
       await page.unroute(apiRoutes, abortApi);
     },
   };
@@ -197,6 +203,45 @@ test.describe('Reconnect after an offline start', () => {
           timeout: 45_000,
         })
         .toContain('Written offline.');
+    });
+  });
+
+  test('opens what is on this device while the server gives no answer', async ({
+    authenticatedPage: page,
+  }) => {
+    const server = await controlServer(page);
+    const slug = `silent-server-${Date.now()}`;
+    await createProjectAndOpenReadme(page, slug);
+    const prose = page.getByTestId('document-editor').locator('.ProseMirror');
+    await prose.click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(' Written at home.');
+    await waitForIndexedDBPersisted(
+      page,
+      await documentDbName(
+        page,
+        `${page.testCredentials.username}:${slug}:readme-001`
+      ),
+      ['Written at home.']
+    );
+    const readme = page.url();
+    await page.goto('/');
+    await expect(page.getByTestId('project-card').first()).toBeVisible();
+
+    await server.fallSilent();
+
+    await test.step('the bookshelf', async () => {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('project-card').first()).toBeVisible({
+        timeout: 15_000,
+      });
+    });
+
+    await test.step('a text', async () => {
+      await page.goto(readme, { waitUntil: 'domcontentloaded' });
+      await expect(prose).toContainText('Written at home.', {
+        timeout: 20_000,
+      });
     });
   });
 });

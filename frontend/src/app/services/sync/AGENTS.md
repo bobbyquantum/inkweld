@@ -21,6 +21,12 @@ startup the same way, only for server profiles. These three check
 `destroyRef.destroyed` before starting a scheduler: the fetch can fail after
 the service is gone (a spec's TestBed reset), and nothing would ever stop a
 scheduler started then.
+A server out of reach (a home server while away, VPN off) often doesn't
+refuse: requests and sockets just hang, for minutes. So nothing that a page
+waits for may go without a limit. `UserService` waits 4 s when the user is
+remembered, a project whose tree is on the device 3 s, and
+`createAuthenticatedWebsocketProvider` gives a handshake up after 30 s, so that
+the next attempt can start.
 An unreachable `/health` leaves compatibility unknown; never store it as
 incompatible, or `syncBlocked` keeps every connection local after the network
 is back. `createAuthenticatedWebsocketProvider` destroys its provider on any
@@ -102,7 +108,7 @@ insert the whole list again**: two devices that do so at the same moment, or
 offline, merge into two copies of everything.
 
 - Writers touch only the rows that changed. A row moved or edited is still
-  deleted and inserted, so two edits of the *same* row leave two copies.
+  deleted and inserted, so two edits of the _same_ row leave two copies.
 - Readers settle on one copy of each row, by the same rules on every client
   and on the server (top of `rows.ts`): the first one, and for `elements` the
   content of the copy with the highest `version` at the place of the copy with

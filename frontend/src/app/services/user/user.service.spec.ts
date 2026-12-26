@@ -18,7 +18,7 @@ import { UserSettingsDialogComponent } from '@dialogs/user-settings-dialog/user-
 import { AuthenticationService, type User } from '@inkweld/index';
 import { UsersService } from '@inkweld/index';
 import { saveReturnUrl, takeReturnUrl } from '@utils/return-url';
-import { defer, firstValueFrom, of, Subject, throwError } from 'rxjs';
+import { defer, firstValueFrom, NEVER, of, Subject, throwError } from 'rxjs';
 import { type Mock, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -343,6 +343,20 @@ describe('UserService', () => {
         await vi.waitFor(() => expect(service.isAuthenticated()).toBe(false));
       });
 
+      it('says that the session is being re-checked until the server answers', async () => {
+        expect(service.isRecheckingSession()).toBe(false);
+        await startOffline();
+        expect(service.isRecheckingSession()).toBe(true);
+
+        userServiceMock.getCurrentUser.mockReturnValue(of(TEST_USER));
+        globalThis.dispatchEvent(new Event('online'));
+
+        await vi.waitFor(() =>
+          expect(service.isRecheckingSession()).toBe(false)
+        );
+        expect(service.isAuthenticated()).toBe(true);
+      });
+
       it('does not start a re-check when the refresh fails after the service is destroyed', async () => {
         TestBed.inject(AuthTokenService).setToken('cached-token');
         await service.loadCurrentUser();
@@ -365,6 +379,68 @@ describe('UserService', () => {
         globalThis.dispatchEvent(new Event('online'));
         await Promise.resolve();
         expect(userServiceMock.getCurrentUser).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the server gives no answer at all', () => {
+      beforeEach(() => {
+        TestBed.inject(AuthTokenService).setToken('cached-token');
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      /** Load the user and say what it came to after a while. */
+      async function loadFor(ms: number): Promise<string> {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        let outcome = 'waiting';
+        void service.loadCurrentUser().then(
+          () => (outcome = 'done'),
+          () => (outcome = 'failed')
+        );
+        await vi.waitFor(() =>
+          expect(userServiceMock.getCurrentUser).toHaveBeenCalled()
+        );
+        await vi.advanceTimersByTimeAsync(ms);
+        return outcome;
+      }
+
+      it('goes on with the remembered user after a few seconds', async () => {
+        await service.loadCurrentUser();
+        userServiceMock.getCurrentUser.mockClear().mockReturnValue(NEVER);
+
+        expect(await loadFor(5_000)).toBe('done');
+        expect(service.isAuthenticated()).toBe(true);
+        expect(service.error()).toBeUndefined();
+        expect(service.isLoading()).toBe(false);
+      });
+
+      it('shows the sign-in after a while when nobody is remembered', async () => {
+        userServiceMock.getCurrentUser.mockReturnValue(NEVER);
+
+        expect(await loadFor(5_000)).toBe('waiting');
+        await vi.advanceTimersByTimeAsync(11_000);
+
+        expect(service.isAuthenticated()).toBe(false);
+        expect(service.isLoading()).toBe(false);
+        expect(service.error()?.code).toBe('SERVER_ERROR');
+      });
+
+      it('asks again after a re-check without an answer', async () => {
+        await service.loadCurrentUser();
+        userServiceMock.getCurrentUser.mockClear().mockReturnValue(NEVER);
+        expect(await loadFor(5_000)).toBe('done');
+
+        // The first re-check hangs as well, and gives up after half a minute.
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(userServiceMock.getCurrentUser).toHaveBeenCalledTimes(2);
+        userServiceMock.getCurrentUser.mockReturnValue(
+          of({ ...TEST_USER, name: 'Renamed elsewhere' })
+        );
+        await vi.advanceTimersByTimeAsync(40_000);
+
+        expect(service.currentUser().name).toBe('Renamed elsewhere');
       });
     });
 
