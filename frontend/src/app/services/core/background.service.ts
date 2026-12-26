@@ -5,7 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import {
   BACKGROUND_PRESETS,
   findBackgroundPreset,
-  sceneForImage,
+  findPresetByImage,
 } from '../../config/background-presets';
 import { BackgroundSceneService } from './background-scene.service';
 import { LoggerService } from './logger.service';
@@ -364,7 +364,7 @@ export class BackgroundService {
 
     root.style.setProperty('--app-bg-image', resolved.image);
     root.style.setProperty('--app-bg-color', resolved.color);
-    this.scenes.url.set(sceneForImage(resolved.image));
+    this.applyScene(resolved.image);
 
     if (resolved.blur > 0) {
       root.style.setProperty('--app-bg-filter', `blur(${resolved.blur}px)`);
@@ -386,6 +386,20 @@ export class BackgroundService {
     }
 
     this.writeCache(this.surface, resolved);
+  }
+
+  /** Set what an animated preset has besides its image, or clear it. */
+  private applyScene(image: string): void {
+    const preset = findPresetByImage(image);
+    this.scenes.current.set(preset?.scene ?? null);
+
+    const root = this.document.documentElement;
+    if (preset?.tallImage) {
+      root.style.setProperty('--app-bg-image-tall', preset.tallImage);
+    } else {
+      // Tall screens then fall back to --app-bg-image.
+      root.style.removeProperty('--app-bg-image-tall');
+    }
   }
 
   private resolve(): CachedBackground {
@@ -469,7 +483,7 @@ export class BackgroundService {
     const root = this.document.documentElement;
     root.style.setProperty('--app-bg-image', cached.image);
     root.style.setProperty('--app-bg-color', cached.color);
-    this.scenes.url.set(sceneForImage(cached.image));
+    this.applyScene(cached.image);
     if (cached.blur > 0) {
       root.style.setProperty('--app-bg-filter', `blur(${cached.blur}px)`);
       root.style.setProperty('--app-bg-blur-fn', `blur(${cached.blur}px)`);

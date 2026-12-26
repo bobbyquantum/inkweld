@@ -679,7 +679,6 @@
             "enum": [
               "bundled",
               "foundry",
-              "lighthouse",
               "orrery",
               "highlands",
               "ink",
@@ -2311,7 +2310,6 @@
             "enum": [
               "bundled",
               "foundry",
-              "lighthouse",
               "orrery",
               "highlands",
               "ink",

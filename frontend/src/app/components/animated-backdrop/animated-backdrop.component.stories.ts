@@ -5,6 +5,7 @@ import {
 } from '@storybook/angular-vite';
 import { expect, waitFor } from 'storybook/test';
 
+import { findBackgroundPreset } from '../../config/background-presets';
 import { AnimatedBackdropComponent } from './animated-backdrop.component';
 
 const meta: Meta<AnimatedBackdropComponent> = {
@@ -33,14 +34,11 @@ export default meta;
 type Story = StoryObj<AnimatedBackdropComponent>;
 
 const scene = (id: string): Story => ({
-  args: { scene: `assets/backgrounds/${id}.svg` },
+  args: { scene: findBackgroundPreset(id)?.scene },
 });
 
 /** A beam engine and gears that mesh, in front of an ember sky. */
 export const Foundry = scene('foundry');
-
-/** A turning lamp over a rolling sea. */
-export const Lighthouse = scene('lighthouse');
 
 /** Brass planets on a star chart. */
 export const Orrery = scene('orrery');

@@ -94,7 +94,7 @@ Two switches, at the bottom of the page:
 **Let users choose their own background** (default: on) adds a background picker
 to each user's **Settings → Appearance**, offering the bundled image plus a handful of
 built-in presets: plain colour gradients and animated scenes (Foundry,
-Lighthouse, Orrery, Highlands and Ink). They ship with the app, so they cost no
+Orrery, Highlands and Ink). They ship with the app, so they cost no
 storage. A scene stays still for anyone whose device asks for reduced motion.
 
 **Let users upload their own image** (default: off) additionally lets each user

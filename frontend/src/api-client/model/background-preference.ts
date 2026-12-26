@@ -26,7 +26,6 @@ export enum BackgroundPreferenceKind {
 export enum BackgroundPreferencePresetId {
   Bundled = 'bundled',
   Foundry = 'foundry',
-  Lighthouse = 'lighthouse',
   Orrery = 'orrery',
   Highlands = 'highlands',
   Ink = 'ink',

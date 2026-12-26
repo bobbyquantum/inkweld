@@ -21,7 +21,6 @@ export enum ProfileBackgroundPresetKind {
 export enum ProfileBackgroundPresetPresetId {
   Bundled = 'bundled',
   Foundry = 'foundry',
-  Lighthouse = 'lighthouse',
   Orrery = 'orrery',
   Highlands = 'highlands',
   Ink = 'ink',

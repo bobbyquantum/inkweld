@@ -25,20 +25,44 @@ export interface BackgroundPreset {
   image: string;
   /** CSS colour painted behind the image. */
   color: string;
-  /** Relative URL of the SVG to play over the image, for an animated preset. */
-  scene?: string;
+  /**
+   * The {@link BackgroundPreset.image} for screens that match
+   * {@link TALL_SCREEN}, when the preset has one.
+   */
+  tallImage?: string;
+  /** What to play over the image, for an animated preset. */
+  scene?: BackgroundScene;
 }
 
 /**
- * An animated preset, drawn in `public/assets/backgrounds/<id>.svg`. `#still`
- * makes the file hold its first frame.
+ * The two SVG files of an animated preset, as relative URLs. A phone would show
+ * only the middle third of the wide one, so it gets its own drawing.
+ */
+export interface BackgroundScene {
+  wide: string;
+  tall: string;
+}
+
+/**
+ * The screens that get a scene's tall drawing. The `surface` mixin in
+ * `themes/_app-background.scss` has the same query for the still frame.
+ */
+export const TALL_SCREEN = '(max-aspect-ratio: 4/5)';
+
+/**
+ * An animated preset, drawn in `public/assets/backgrounds/<id>.svg` and
+ * `<id>-tall.svg`. `#still` makes a file hold its first frame.
  */
 function animatedPreset(id: string, color: string): BackgroundPreset {
-  const scene = `assets/backgrounds/${id}.svg`;
+  const scene = {
+    wide: `assets/backgrounds/${id}.svg`,
+    tall: `assets/backgrounds/${id}-tall.svg`,
+  };
   return {
     id,
     labelKey: `settings.background.presets.${id}`,
-    image: `url('${scene}#still')`,
+    image: `url('${scene.wide}#still')`,
+    tallImage: `url('${scene.tall}#still')`,
     color,
     scene,
   };
@@ -52,7 +76,6 @@ export const BACKGROUND_PRESETS: readonly BackgroundPreset[] = [
     color: 'transparent',
   },
   animatedPreset('foundry', '#5c1d1c'),
-  animatedPreset('lighthouse', '#13244c'),
   animatedPreset('orrery', '#143541'),
   animatedPreset('highlands', '#c3c9c4'),
   animatedPreset('ink', '#1b1646'),
@@ -100,7 +123,7 @@ export function findBackgroundPreset(id: string): BackgroundPreset | undefined {
   return BACKGROUND_PRESETS.find(preset => preset.id === id);
 }
 
-/** The scene to play over a CSS `background-image` value, if it has one. */
-export function sceneForImage(image: string): string | null {
-  return BACKGROUND_PRESETS.find(p => p.image === image)?.scene ?? null;
+/** The preset that paints a CSS `background-image` value, if one does. */
+export function findPresetByImage(image: string): BackgroundPreset | undefined {
+  return BACKGROUND_PRESETS.find(preset => preset.image === image);
 }

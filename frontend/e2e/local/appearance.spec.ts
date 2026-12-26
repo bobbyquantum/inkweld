@@ -93,6 +93,13 @@ test.describe('Background personalisation (local mode)', () => {
     await test.step('covers a page taller than the window', async () => {
       await page.setViewportSize({ width: 390, height: 600 });
       await page.goto('/create-project');
+      await expect
+        .poll(() =>
+          page
+            .locator('.content-container')
+            .evaluate(element => getComputedStyle(element).backgroundImage)
+        )
+        .toContain('foundry-tall.svg#still');
       const backdrop = page.getByTestId('animated-backdrop');
       await expect(page.locator('main')).toBeVisible();
       await expect

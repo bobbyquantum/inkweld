@@ -123,6 +123,7 @@ export class UserProfileComponent implements OnInit, OnDestroy {
     return preset
       ? {
           image: preset.image,
+          tallImage: preset.tallImage ?? preset.image,
           color: preset.color,
           scene: preset.scene ?? null,
         }

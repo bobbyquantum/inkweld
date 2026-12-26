@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BACKGROUND_PRESETS,
   findBackgroundPreset,
-  sceneForImage,
+  findPresetByImage,
 } from './background-presets';
 
 describe('background presets', () => {
@@ -12,20 +12,20 @@ describe('background presets', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('paint a still frame of the same file as the scene', () => {
+  it('paint still frames of the same files as the scene', () => {
     const animated = BACKGROUND_PRESETS.filter(preset => preset.scene);
     expect(animated).not.toHaveLength(0);
     for (const preset of animated) {
-      expect(preset.image).toBe(`url('${preset.scene}#still')`);
+      expect(preset.image).toBe(`url('${preset.scene?.wide}#still')`);
+      expect(preset.tallImage).toBe(`url('${preset.scene?.tall}#still')`);
     }
   });
 
-  it('find the scene of a background image', () => {
+  it('are found by their background image', () => {
     const foundry = findBackgroundPreset('foundry');
-    expect(sceneForImage(foundry?.image ?? '')).toBe(
-      'assets/backgrounds/foundry.svg'
+    expect(findPresetByImage(foundry?.image ?? '')).toBe(foundry);
+    expect(findPresetByImage('url("https://example.com/a.png")')).toBe(
+      undefined
     );
-    expect(sceneForImage("url('home_background.png')")).toBeNull();
-    expect(sceneForImage('none')).toBeNull();
   });
 });

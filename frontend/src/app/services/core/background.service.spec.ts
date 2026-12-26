@@ -110,6 +110,7 @@ describe('BackgroundService', () => {
     // Leave the root element as we found it so specs cannot leak into each other.
     for (const name of [
       '--app-bg-image',
+      '--app-bg-image-tall',
       '--app-bg-color',
       '--app-bg-filter',
       '--app-bg-blur-fn',
@@ -507,10 +508,12 @@ describe('BackgroundService', () => {
 
       await service.setPreference({ kind: 'preset', presetId: 'foundry' });
       expect(cssVar('--app-bg-image')).toContain('foundry.svg#still');
-      expect(scenes.url()).toBe('assets/backgrounds/foundry.svg');
+      expect(cssVar('--app-bg-image-tall')).toContain('foundry-tall.svg#still');
+      expect(scenes.current()?.wide).toBe('assets/backgrounds/foundry.svg');
 
       await service.setPreference({ kind: 'preset', presetId: 'dusk' });
-      expect(scenes.url()).toBeNull();
+      expect(cssVar('--app-bg-image-tall')).toBe('');
+      expect(scenes.current()).toBeNull();
     });
 
     it('replays a cached scene before the config arrives', () => {
@@ -523,7 +526,7 @@ describe('BackgroundService', () => {
 
       service.setSurface('app');
 
-      expect(TestBed.inject(BackgroundSceneService).url()).toBe(
+      expect(TestBed.inject(BackgroundSceneService).current()?.wide).toBe(
         'assets/backgrounds/ink.svg'
       );
       http.expectOne(PREFERENCE_URL).flush({

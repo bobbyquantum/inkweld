@@ -1,5 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
+import type { BackgroundScene } from '../../config/background-presets';
+
 /**
  * Which animated scene the current background has, if any.
  *
@@ -9,6 +11,6 @@ import { Injectable, signal } from '@angular/core';
  */
 @Injectable({ providedIn: 'root' })
 export class BackgroundSceneService {
-  /** Relative URL of the scene's SVG, or null when the background is still. */
-  readonly url = signal<string | null>(null);
+  /** The scene to play, or null when the background is still. */
+  readonly current = signal<BackgroundScene | null>(null);
 }

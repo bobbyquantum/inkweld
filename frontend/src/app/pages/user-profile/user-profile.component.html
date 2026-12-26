@@ -3,6 +3,7 @@
   [class.is-mobile]="isMobile()"
   [class.plain-backdrop]="!backdrop()"
   [style.--app-bg-image]="backdrop()?.image ?? 'none'"
+  [style.--app-bg-image-tall]="backdrop()?.tallImage ?? 'none'"
   [style.--app-bg-color]="backdrop()?.color ?? null"
   data-testid="profile-page">
   <app-animated-backdrop [scene]="backdrop()?.scene ?? null" />

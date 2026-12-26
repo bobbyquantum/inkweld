@@ -228,7 +228,7 @@ mixins in `frontend/src/themes/_app-background.scss`:
   `/appearance/user-background` is authenticated and self-only; there is no
   `/:username/` form of it.
 - Background presets are CSS gradients or animated SVG scenes
-  (`public/assets/backgrounds/<id>.svg`). The list lives in
+  (`public/assets/backgrounds/<id>.svg`, and `<id>-tall.svg` for phones). The list lives in
   `frontend/src/app/config/background-presets.ts`; the ids are mirrored in
   `BACKGROUND_PRESET_IDS` in `backend/src/services/appearance.service.ts` for
   server-side validation. **Keep the two lists in step.**
@@ -242,6 +242,11 @@ mixins in `frontend/src/themes/_app-background.scss`:
   `transform` and `opacity`, start every animation at once (negative delays
   are fine) so that the first frame matches the still one, and keep `#still`
   working.
+- **Every scene has a tall drawing**, because a phone would show only the middle
+  third of the wide one. CSS picks the still frame (`--app-bg-image-tall` in
+  the `surface` mixin) and the component picks the moving one (`TALL_SCREEN`);
+  the two queries must stay the same. A page that sets its own
+  `--app-bg-image` must set `--app-bg-image-tall` too, or it inherits the app's.
 - Values reaching a CSS `url()` token are validated on both sides
   (`isSafeExternalImageUrl` in the backend, `isSafeUrlToken` in the service) so a
   stored value cannot break out of the token. The localStorage first-paint cache

@@ -332,7 +332,6 @@
     "presets": {
       "bundled": "Inkweld",
       "foundry": "Foundry",
-      "lighthouse": "Lighthouse",
       "orrery": "Orrery",
       "highlands": "Highlands",
       "ink": "Ink",

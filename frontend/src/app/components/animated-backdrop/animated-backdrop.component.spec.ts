@@ -6,7 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AnimatedBackdropComponent } from './animated-backdrop.component';
 
-const SCENE = 'assets/backgrounds/foundry.svg';
+const SCENE = {
+  wide: 'assets/backgrounds/foundry.svg',
+  tall: 'assets/backgrounds/foundry-tall.svg',
+};
+const INK = {
+  wide: 'assets/backgrounds/ink.svg',
+  tall: 'assets/backgrounds/ink-tall.svg',
+};
 const SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g id="cog"/></svg>';
 
@@ -14,7 +21,8 @@ describe('AnimatedBackdropComponent', () => {
   let fixture: ComponentFixture<AnimatedBackdropComponent>;
   let scenes: BackgroundSceneService;
   let reduced: boolean;
-  let motionListeners: Set<() => void>;
+  let tall: boolean;
+  let mediaListeners: Set<() => void>;
   const debug = vi.fn();
   const fetchMock = vi.fn<typeof fetch>();
   const originalMatchMedia = window.matchMedia;
@@ -25,19 +33,20 @@ describe('AnimatedBackdropComponent', () => {
 
   beforeEach(() => {
     reduced = false;
-    motionListeners = new Set();
+    tall = false;
+    mediaListeners = new Set();
     debug.mockReset();
     fetchMock.mockReset();
     fetchMock.mockImplementation(() => Promise.resolve(new Response(SVG)));
     vi.stubGlobal('fetch', fetchMock);
-    window.matchMedia = vi.fn().mockImplementation(() => ({
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       get matches() {
-        return reduced;
+        return query.includes('reduced-motion') ? reduced : tall;
       },
       addEventListener: (_: string, listener: () => void) =>
-        motionListeners.add(listener),
+        mediaListeners.add(listener),
       removeEventListener: (_: string, listener: () => void) =>
-        motionListeners.delete(listener),
+        mediaListeners.delete(listener),
     }));
 
     TestBed.configureTestingModule({
@@ -64,34 +73,34 @@ describe('AnimatedBackdropComponent', () => {
   });
 
   it('plays the scene of the current background, filling the page', async () => {
-    scenes.url.set(SCENE);
+    scenes.current.set(SCENE);
     await fixture.whenStable();
 
     await vi.waitFor(() => expect(shown()).not.toBeNull());
-    expect(fetchMock.mock.calls[0][0]).toBe(SCENE);
+    expect(fetchMock.mock.calls[0][0]).toBe(SCENE.wide);
     expect(shown()?.getAttribute('width')).toBe('100%');
     expect(shown()?.getAttribute('height')).toBe('100%');
   });
 
   it('removes the scene when the background becomes a still one', async () => {
-    scenes.url.set(SCENE);
+    scenes.current.set(SCENE);
     await fixture.whenStable();
     await vi.waitFor(() => expect(shown()).not.toBeNull());
 
-    scenes.url.set(null);
+    scenes.current.set(null);
     await fixture.whenStable();
 
     expect(shown()).toBeNull();
-    expect(motionListeners.size).toBe(0);
+    expect(mediaListeners.size).toBe(0);
   });
 
   it("uses the page's own scene instead of the app's", async () => {
-    scenes.url.set(SCENE);
+    scenes.current.set(SCENE);
     fixture.componentRef.setInput('scene', null);
     await fixture.whenStable();
     expect(fetchMock).not.toHaveBeenCalled();
 
-    fixture.componentRef.setInput('scene', 'assets/backgrounds/ink.svg');
+    fixture.componentRef.setInput('scene', INK);
     await fixture.whenStable();
     expect(fetchMock.mock.calls.map(call => call[0])).toEqual([
       'assets/backgrounds/ink.svg',
@@ -100,17 +109,28 @@ describe('AnimatedBackdropComponent', () => {
 
   it('follows the reduced motion setting, also when it changes', async () => {
     reduced = true;
-    scenes.url.set(SCENE);
+    scenes.current.set(SCENE);
     await fixture.whenStable();
     expect(fetchMock).not.toHaveBeenCalled();
 
     reduced = false;
-    motionListeners.forEach(listener => listener());
+    mediaListeners.forEach(listener => listener());
     await vi.waitFor(() => expect(shown()).not.toBeNull());
 
     reduced = true;
-    motionListeners.forEach(listener => listener());
+    mediaListeners.forEach(listener => listener());
     expect(shown()).toBeNull();
+  });
+
+  it('plays the tall drawing on a tall screen, also after turning it', async () => {
+    tall = true;
+    scenes.current.set(SCENE);
+    await fixture.whenStable();
+    expect(fetchMock.mock.lastCall?.[0]).toBe(SCENE.tall);
+
+    tall = false;
+    mediaListeners.forEach(listener => listener());
+    expect(fetchMock.mock.lastCall?.[0]).toBe(SCENE.wide);
   });
 
   it.each([
@@ -128,7 +148,7 @@ describe('AnimatedBackdropComponent', () => {
     ],
   ])('keeps the still frame after %s', async (_, answer) => {
     fetchMock.mockImplementation(answer);
-    scenes.url.set(SCENE);
+    scenes.current.set(SCENE);
     await fixture.whenStable();
 
     await vi.waitFor(() => expect(debug).toHaveBeenCalledOnce());
@@ -140,9 +160,9 @@ describe('AnimatedBackdropComponent', () => {
     fetchMock.mockImplementationOnce(
       () => new Promise(resolve => (answerFirst = resolve))
     );
-    scenes.url.set(SCENE);
+    scenes.current.set(SCENE);
     await fixture.whenStable();
-    scenes.url.set(null);
+    scenes.current.set(null);
     await fixture.whenStable();
 
     answerFirst(new Response(SVG));

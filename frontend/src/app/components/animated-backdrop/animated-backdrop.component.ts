@@ -11,6 +11,11 @@ import {
 import { BackgroundSceneService } from '@services/core/background-scene.service';
 import { LoggerService } from '@services/core/logger.service';
 
+import {
+  type BackgroundScene,
+  TALL_SCREEN,
+} from '../../config/background-presets';
+
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
 /**
@@ -49,23 +54,24 @@ export class AnimatedBackdropComponent {
    * The scene to play, for a page that paints its own background. Leave it out
    * to follow the app's background.
    */
-  readonly scene = input<string | null>();
+  readonly scene = input<BackgroundScene | null>();
 
-  private readonly url = computed(() => {
+  private readonly current = computed(() => {
     const own = this.scene();
-    return own === undefined ? this.scenes.url() : own;
+    return own === undefined ? this.scenes.current() : own;
   });
 
   constructor() {
     effect(onCleanup => {
-      const url = this.url();
-      if (!url) {
+      const scene = this.current();
+      if (!scene) {
         return;
       }
 
       const motion = this.window?.matchMedia?.(
         '(prefers-reduced-motion: reduce)'
       );
+      const tall = this.window?.matchMedia?.(TALL_SCREEN);
       let request: AbortController | null = null;
       const update = () => {
         request?.abort();
@@ -73,14 +79,19 @@ export class AnimatedBackdropComponent {
         this.root.replaceChildren();
         if (!motion?.matches) {
           request = new AbortController();
-          void this.play(url, request.signal);
+          void this.play(
+            tall?.matches ? scene.tall : scene.wide,
+            request.signal
+          );
         }
       };
 
       update();
       motion?.addEventListener?.('change', update);
+      tall?.addEventListener?.('change', update);
       onCleanup(() => {
         motion?.removeEventListener?.('change', update);
+        tall?.removeEventListener?.('change', update);
         request?.abort();
         this.root.replaceChildren();
       });
