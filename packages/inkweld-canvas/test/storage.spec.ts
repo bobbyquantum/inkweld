@@ -576,6 +576,25 @@ describe('mirrorCanvasToElement', () => {
     );
   });
 
+  it('mirrors a tab canvas beside the others its element holds', () => {
+    const { doc, elements } = docWithElement();
+    writeCanvasEdit(Y, doc, 'c#map', { layers: [LAYER], upserts: [pin('a')] });
+    writeCanvasEdit(Y, doc, 'c#tree', { layers: [LAYER] });
+    mirrorCanvasToElement(doc, 'c#map');
+    mirrorCanvasToElement(doc, 'c#tree');
+
+    const metadata = (elements.get(1) as { metadata: Record<string, string> })
+      .metadata;
+    expect(Object.keys(metadata)).toEqual([
+      'keep',
+      'canvasConfig#map',
+      'canvasConfig#tree',
+    ]);
+    expect(JSON.parse(metadata['canvasConfig#map'])).toEqual(
+      readCanvasContents(doc, 'c#map'),
+    );
+  });
+
   it('does not rewrite an element whose snapshot is unchanged', () => {
     const { doc, elements } = docWithElement();
     writeCanvasEdit(Y, doc, 'c', { layers: [LAYER] });

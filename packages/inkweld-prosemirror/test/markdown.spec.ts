@@ -422,6 +422,7 @@ describe('markdownToXml performance', () => {
     const started = performance.now();
     markdownToXml('<u>'.repeat(40000));
     markdownToXml('['.repeat(40000));
+    markdownToXml('['.repeat(40000) + ']');
     expect(performance.now() - started).toBeLessThan(1500);
   });
 

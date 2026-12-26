@@ -24,6 +24,9 @@ the project elements Yjs document, next to schemas and tags.
   of the elements document holding deleted subtrees until they are restored
   or deleted for good (`TrashEntryRecord`, `isTrashEntryRecord`,
   `trashedElementIds`).
+- **Worldbuilding tabs** (`worldbuilding-tab.ts`): what a template's tab holds
+  (`worldbuildingTabType`: fields, prose or a canvas) and the Yjs fragment a
+  prose tab's text is stored in (`proseTabFragmentName`).
 - **Rows** (`rows.ts`): how every list in the elements document (`elements`,
   `relationships`, `schemas`, `publishPlans`, tags, ...) is read and written.
   `writeRows` / `writeElementRows` write only the rows that changed, so

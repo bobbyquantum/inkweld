@@ -153,6 +153,13 @@ export interface ArchiveWorldbuildingData {
   schema?: ElementTypeSchema;
   /** Content hash of the shared schema this copy was last aligned to */
   schemaBaseHash?: string;
+  /**
+   * Text of the element's prose tabs as Inkweld XML, by tab key. Optional so
+   * that archives written before prose tabs existed still import cleanly,
+   * without needing an archive-version bump. Includes tabs the schema no
+   * longer has, whose text is kept in case the tab comes back.
+   */
+  prose?: Record<string, string>;
 }
 
 /**

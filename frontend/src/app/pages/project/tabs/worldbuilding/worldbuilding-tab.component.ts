@@ -68,6 +68,16 @@ export class WorldbuildingTabComponent implements OnInit, OnDestroy {
     return this.projectState.elements().some(e => e.id === id);
   });
 
+  // Presence follows these instead of the element, which is replaced by every
+  // change to the project: announcing the page again then would take the user
+  // off the prose or canvas tab they have open.
+  private readonly knownElementId = computed(
+    () => this.findElement(this.elementId())?.id
+  );
+  private readonly elementSchemaId = computed(
+    () => this.findElement(this.elementId())?.schemaId
+  );
+
   constructor() {
     // Watch for elements loading and update element type when available
     effect(() => {
@@ -104,20 +114,24 @@ export class WorldbuildingTabComponent implements OnInit, OnDestroy {
       }
     });
 
-    effect(() => {
-      const element = this.findElement(this.elementId());
-      this.presence.setActiveLocation({
-        kind: 'worldbuilding',
-        ...(element?.schemaId && { schemaId: element.schemaId }),
-      });
-      if (element) {
-        this.presence.setSelection({
-          kind: 'worldbuilding',
-          ...(element.schemaId && { schemaId: element.schemaId }),
-          selectedElementId: element.id,
-        });
-      }
+    effect(() => this.announcePresence());
+  }
+
+  /** Tell collaborators that the user is on this element. */
+  protected announcePresence(): void {
+    const elementId = this.knownElementId();
+    const schemaId = this.elementSchemaId();
+    this.presence.setActiveLocation({
+      kind: 'worldbuilding',
+      ...(schemaId && { schemaId }),
     });
+    if (elementId) {
+      this.presence.setSelection({
+        kind: 'worldbuilding',
+        ...(schemaId && { schemaId }),
+        selectedElementId: elementId,
+      });
+    }
   }
 
   protected async triggerSync(): Promise<void> {

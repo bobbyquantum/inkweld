@@ -61,6 +61,6 @@ delta instead of a rewrite of the whole element array.
   attributes in `canvas-renderer.service.ts`, SVG output in `svg.ts`, and a
   control in the text or effects dialog, or an agent can set what a person cannot
   change.
-- `IElementSyncProvider` also exposes `listCanvasElementIds()` and
-  `deleteCanvas(elementId)` so that deleting an element can unlink the
+- `IElementSyncProvider` also exposes `listCanvasIds()` and
+  `deleteCanvas(canvasId)` so that deleting an element can unlink the
   pins/regions that point at it and drop its canvas map.

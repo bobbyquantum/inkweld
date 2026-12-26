@@ -1858,12 +1858,19 @@
               "rows": 3
             }
           ]
+        },
+        {
+          "key": "map",
+          "label": "Map",
+          "icon": "map",
+          "type": "canvas",
+          "fields": []
         }
       ],
       "createdAt": "2026-10-14T00:26:06.034Z",
       "updatedAt": "2026-10-14T00:26:06.034Z"
     },
-    "schemaBaseHash": "6fe405d5"
+    "schemaBaseHash": "f97bf33c"
   },
   {
     "elementId": "MyJqfT29Ukai-WeMmX-8T",
@@ -1960,12 +1967,19 @@
               "rows": 3
             }
           ]
+        },
+        {
+          "key": "map",
+          "label": "Map",
+          "icon": "map",
+          "type": "canvas",
+          "fields": []
         }
       ],
       "createdAt": "2026-10-14T00:26:06.034Z",
       "updatedAt": "2026-10-14T00:26:06.034Z"
     },
-    "schemaBaseHash": "6fe405d5"
+    "schemaBaseHash": "f97bf33c"
   },
   {
     "elementId": "xpESK8Vyznq8ytnCjS0nm",
@@ -2061,12 +2075,19 @@
               "rows": 3
             }
           ]
+        },
+        {
+          "key": "map",
+          "label": "Map",
+          "icon": "map",
+          "type": "canvas",
+          "fields": []
         }
       ],
       "createdAt": "2026-10-14T00:26:06.034Z",
       "updatedAt": "2026-10-14T00:26:06.034Z"
     },
-    "schemaBaseHash": "6fe405d5"
+    "schemaBaseHash": "f97bf33c"
   },
   {
     "elementId": "wI3A6R1MNUauJUEjlp8xL",

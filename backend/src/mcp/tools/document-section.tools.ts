@@ -14,6 +14,7 @@ import * as Y from 'yjs';
 import {
   SECTION_OPERATIONS,
   describeSection,
+  describeUnreadableXml,
   findSection,
   outlineSections,
   parseXmlToYjsNodes,
@@ -40,6 +41,12 @@ import {
   sectionAddressProperties,
   summarizeSection,
 } from './document-sections';
+import {
+  checkReadableProse,
+  checkWritableProse,
+  proseTabKeyProperty,
+  readTabKey,
+} from './element-tabs';
 import { READ_ONLY_TOOL, WRITE_TOOL } from '../tool-annotations';
 import { yjsFragmentToXml, yjsNodeToXml } from '../../utils/xml-utils';
 
@@ -80,7 +87,11 @@ Use it before get_document_content or update_document_section with a section, to
       type: 'object',
       properties: {
         project: projectProperty,
-        elementId: { type: 'string', description: 'The ID of the document element' },
+        elementId: {
+          type: 'string',
+          description: 'The ID of the document element, or of a worldbuilding element with tabKey',
+        },
+        tabKey: proseTabKeyProperty,
       },
       required: ['project', 'elementId'],
     },
@@ -97,21 +108,28 @@ Use it before get_document_content or update_document_section with a section, to
 
     const elementId = (typeof args.elementId === 'string' ? args.elementId : '').trim();
     if (!elementId) return errorResult('elementId is required');
+    const tab = readTabKey(args);
+    if ('error' in tab) return errorResult(tab.error);
+    const { tabKey } = tab;
 
     const elements = await runtimeGetElements(ctx, username, slug);
     const element = elements.find((e) => e.id === elementId);
     if (!element) return errorResult(`element "${elementId}" not found`);
 
     try {
+      const problem = await checkReadableProse(ctx, username, slug, element, tabKey);
+      if (problem) return errorResult(problem);
       const { blocks, sections, fragment } = await openSectionedDocument(
         ctx,
         username,
         slug,
-        elementId
+        elementId,
+        tabKey
       );
       return textResult({
         elementId,
         elementName: element.name,
+        ...(tabKey === null ? {} : { tabKey }),
         blockCount: blocks.length,
         wordCount: countXmlWords(yjsFragmentToXml(fragment)),
         sections: sections.map((section) => summarizeSection(blocks, section)),
@@ -159,7 +177,12 @@ Content uses the same formats as update_document_content: "prosemirror_xml" (def
       type: 'object',
       properties: {
         project: projectProperty,
-        elementId: { type: 'string', description: 'ID of the document element to edit' },
+        elementId: {
+          type: 'string',
+          description:
+            'ID of the document element to edit, or of a worldbuilding element with tabKey',
+        },
+        tabKey: proseTabKeyProperty,
         ...sectionAddressProperties,
         operation: {
           type: 'string',
@@ -193,27 +216,25 @@ Content uses the same formats as update_document_content: "prosemirror_xml" (def
 
     const request = parseSectionEditArgs(args);
     if ('error' in request) return errorResult(request.error);
-    const { elementId, operation, format } = request;
+    const { elementId, tabKey, operation, format } = request;
 
     const elements = await runtimeGetElements(ctx, username, slug);
     const element = elements.find((e) => e.id === elementId);
     if (!element) return errorResult(`element "${elementId}" not found`);
-    if (element.type !== 'ITEM') {
-      return errorResult(
-        `element "${elementId}" is type "${element.type}", not a document (ITEM). Only document elements have prose content.`
-      );
-    }
 
     const parsed = parseSectionContent(request.content, format);
     if ('error' in parsed) return errorResult(parsed.error);
     const nodes = parsed.nodes;
 
     try {
+      const problem = await checkWritableProse(ctx, username, slug, element, tabKey);
+      if (problem) return errorResult(problem);
       const { editable, fragment, sections } = await openSectionedDocument(
         ctx,
         username,
         slug,
-        elementId
+        elementId,
+        tabKey
       );
       const lookup = findSection(sections, request.address);
       if ('error' in lookup) return errorResult(lookup.error);
@@ -239,7 +260,13 @@ Content uses the same formats as update_document_content: "prosemirror_xml" (def
         wordsDelta,
         endWordCount: wordCount,
         durationMs: 0,
-        metadata: { source: 'mcp', format, operation, section: section.heading || null },
+        metadata: {
+          source: 'mcp',
+          format,
+          operation,
+          section: section.heading || null,
+          ...(tabKey === null ? {} : { tabKey }),
+        },
       });
 
       const notes = editNotes(section, operation, nodes, sections.length, sectionCount);
@@ -258,6 +285,7 @@ Content uses the same formats as update_document_content: "prosemirror_xml" (def
           success: true,
           elementId,
           elementName: element.name,
+          ...(tabKey === null ? {} : { tabKey }),
           operation,
           format,
           section: {
@@ -286,6 +314,8 @@ Content uses the same formats as update_document_content: "prosemirror_xml" (def
 
 interface SectionEditArgs {
   elementId: string;
+  /** The prose tab to edit, or `null` for a document element's text. */
+  tabKey: string | null;
   operation: SectionOperation;
   format: 'prosemirror_xml' | 'markdown';
   content: string;
@@ -298,6 +328,8 @@ export function parseSectionEditArgs(
 ): SectionEditArgs | { error: string } {
   const elementId = (typeof args.elementId === 'string' ? args.elementId : '').trim();
   if (!elementId) return { error: 'elementId is required' };
+  const tab = readTabKey(args);
+  if ('error' in tab) return tab;
 
   const operation = args.operation;
   if (!(SECTION_OPERATIONS as readonly unknown[]).includes(operation)) {
@@ -332,6 +364,7 @@ export function parseSectionEditArgs(
 
   return {
     elementId,
+    tabKey: tab.tabKey,
     operation: op,
     format,
     // A delete writes nothing, whatever content came with it.
@@ -341,9 +374,8 @@ export function parseSectionEditArgs(
 }
 
 /**
- * Parse the new blocks. The document's top level holds only block nodes, so
- * bare text there (e.g. XML without a <paragraph>) is refused rather than
- * written as something the editor cannot show.
+ * Parse the new blocks. Content that the editor cannot show, such as bare text
+ * outside a <paragraph>, is refused rather than written.
  */
 function parseSectionContent(
   content: string,
@@ -351,15 +383,10 @@ function parseSectionContent(
 ): { nodes: Y.XmlElement[] } | { error: string } {
   try {
     const xml = format === 'markdown' ? markdownInputToXml(content) : content;
+    const unreadable = describeUnreadableXml(xml);
+    if (unreadable) return { error: unreadable };
     const nodes = parseXmlToYjsNodes(Y, xml);
-    const blocks = nodes.filter((node): node is Y.XmlElement => node instanceof Y.XmlElement);
-    if (blocks.length !== nodes.length) {
-      return {
-        error:
-          'content must be block nodes such as <paragraph>…</paragraph> or <heading level="2">…</heading>; wrap bare text in a <paragraph>',
-      };
-    }
-    return { nodes: blocks };
+    return { nodes: nodes.filter((node) => node instanceof Y.XmlElement) };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { error: `could not parse content: ${message}` };

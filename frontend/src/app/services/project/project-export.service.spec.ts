@@ -13,9 +13,11 @@ import {
 } from '@models/element-ref.model';
 import { createDefaultPublishStyles } from '@models/publish-style';
 import JSZip from '@progress/jszip-esm';
+import { writeProseTabs } from '@utils/prose-tabs';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
+import * as Y from 'yjs';
 
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -185,6 +187,7 @@ describe('ProjectExportService', () => {
     projectState.project.mockReturnValue(mockProject);
     projectState.elements.mockReturnValue(mockElements);
     projectState.pinnedElementIds.mockReturnValue([]);
+    projectState.listCanvasIds.mockReturnValue([]);
     projectState.coverSource.mockReturnValue(undefined);
     syncFactory.isLocalMode.mockReturnValue(true);
     localElements.elements.mockReturnValue(mockElements);
@@ -668,19 +671,28 @@ describe('ProjectExportService', () => {
       projectState.elements.mockReturnValue([
         canvas('drawn'),
         canvas('never-opened'),
+        { ...mockElements[0], id: 'town', type: ElementType.Worldbuilding },
+      ]);
+      projectState.listCanvasIds.mockReturnValue([
+        'drawn',
+        'never-opened',
+        'town#map',
       ]);
       projectState.getCanvasContents.mockImplementation((id: string) =>
-        id === 'drawn'
-          ? ({ layers: [{ id: 'live' }], objects: [] } as never)
-          : null
+        id === 'never-opened'
+          ? null
+          : ({ layers: [{ id: `live ${id}` }], objects: [] } as never)
       );
 
       await service.exportProject();
 
       const elements = await readJsonFromZip<Element[]>('elements.json');
-      expect(elements.map(e => e.metadata?.['canvasConfig'])).toEqual([
-        JSON.stringify({ layers: [{ id: 'live' }], objects: [] }),
-        saved,
+      const live = (id: string) =>
+        JSON.stringify({ layers: [{ id: `live ${id}` }], objects: [] });
+      expect(elements.map(e => e.metadata)).toEqual([
+        { canvasConfig: live('drawn') },
+        { canvasConfig: saved },
+        { 'canvasConfig#map': live('town#map') },
       ]);
     });
 
@@ -1177,6 +1189,59 @@ describe('ProjectExportService', () => {
         >('worldbuilding.json');
       expect(worldbuilding[0].appearance).toEqual(appearance);
       expect(worldbuilding[0].data).not.toHaveProperty('appearance');
+    });
+
+    it('should export the text of prose tabs', async () => {
+      const ydoc = new Y.Doc();
+      const prose = { journal: '<paragraph>Day one</paragraph>' };
+      writeProseTabs(ydoc, prose);
+      worldbuildingService.getWorldbuildingData.mockResolvedValue({
+        name: 'Hero',
+      });
+      worldbuildingService.openElementDocument.mockResolvedValue({
+        ydoc,
+        provider: null,
+        onProvider: () => () => {},
+      });
+
+      await service.exportProject();
+
+      const worldbuilding =
+        await readJsonFromZip<Array<{ prose?: unknown }>>('worldbuilding.json');
+      expect(worldbuilding[0].prose).toEqual(prose);
+    });
+
+    it('should omit the prose key when no prose tab has text', async () => {
+      worldbuildingService.getWorldbuildingData.mockResolvedValue({
+        name: 'Hero',
+      });
+      worldbuildingService.openElementDocument.mockResolvedValue({
+        ydoc: new Y.Doc(),
+        provider: null,
+        onProvider: () => () => {},
+      });
+
+      await service.exportProject();
+
+      const worldbuilding =
+        await readJsonFromZip<Array<Record<string, unknown>>>(
+          'worldbuilding.json'
+        );
+      expect(worldbuilding[0]).not.toHaveProperty('prose');
+    });
+
+    it('should carry tab canvases in the element metadata', async () => {
+      const metadata = { 'canvasConfig#map%20tab': '{"layers":[]}' };
+      localElements.elements.mockReturnValue([
+        { ...mockElements[2], metadata },
+      ]);
+      worldbuildingService.getWorldbuildingData.mockResolvedValue({});
+
+      await service.exportProject();
+
+      const elements =
+        await readJsonFromZip<Array<{ metadata: unknown }>>('elements.json');
+      expect(elements[0].metadata).toEqual(metadata);
     });
 
     it('should omit the appearance key when the element has none', async () => {

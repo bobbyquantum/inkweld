@@ -199,7 +199,6 @@
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
-    background-attachment: local;
   }
 
   // Same auto-adjust overlay behaviour as the sidenav: darken in dark mode,
@@ -261,12 +260,17 @@
   border-bottom: 1px solid var(--sys-outline-variant);
 
   .tab-label-field {
-    flex: 1 1 220px;
+    flex: 1 1 100%;
     min-width: 0;
   }
 
   .tab-icon-field {
-    flex: 0 0 100%;
+    flex: 0 0 auto;
+  }
+
+  .tab-type-field {
+    flex: 1 1 200px;
+    max-width: 420px;
   }
 }
 
@@ -465,16 +469,9 @@
 mat-accordion {
   display: block;
 
-  // In mobile/accordion mode, the accordion carries the element's menu
-  // background (the same colours used by the sidenav). Each panel's header
-  // face is tinted with that background so the section list echoes the
-  // element's side menu styling.
+  // The element's menu background is on the scrolling area behind, and the
+  // panels let it through.
   &.has-custom-background {
-    background: var(--wb-bg);
-    background-size: cover;
-    background-position: center;
-    background-repeat: no-repeat;
-    border-radius: 12px;
     padding: 4px;
 
     ::ng-deep .mat-expansion-panel {
@@ -500,16 +497,6 @@ mat-accordion {
         color: var(--sys-on-secondary-container);
       }
     }
-  }
-
-  &.wb-bg-overlay-light {
-    background-color: rgba(255, 255, 255, var(--wb-overlay, 0.2));
-    background-blend-mode: screen;
-  }
-
-  &.wb-bg-overlay-dark {
-    background-color: rgba(0, 0, 0, var(--wb-overlay, 0.25));
-    background-blend-mode: multiply;
   }
 
   .panel-title-icon {

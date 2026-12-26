@@ -474,6 +474,10 @@ describe('PublishTypstEmitterService', () => {
       expect(out).toContain('fill: white.transparentize(22%)');
     });
 
+    it('drops the image from an entry too long for a page', () => {
+      expect(emit()).toContain('if h > size.height { return inner }');
+    });
+
     it('draws no rule under entry titles when borderWidth is zero/unset', () => {
       const out = emit(s => {
         s.worldbuilding.entryBox = {

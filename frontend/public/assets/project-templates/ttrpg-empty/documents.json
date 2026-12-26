@@ -375,7 +375,7 @@
           "content": [
             {
               "type": "text",
-              "text": "Fields such as Part Of and Encounters link entries together, so a location lists the monsters found there."
+              "text": "Fields such as Part Of and Encounters link entries together, so a location lists the monsters found there. Each location also has a Map tab to draw on, with pins that open other entries."
             }
           ]
         },

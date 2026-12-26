@@ -55,3 +55,9 @@ export {
   type AstText,
 } from './ast';
 export { typedMarkAttrs, typedNodeAttrs } from './typed-attrs';
+export {
+  MARK_NAMES,
+  NODE_CHILDREN,
+  describeUnreadableXml,
+  describeWrongChildren,
+} from './content-check';

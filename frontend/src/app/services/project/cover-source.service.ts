@@ -13,9 +13,10 @@ import {
   LIGHT_PAGE,
 } from '@models/canvas.model';
 import {
-  CANVAS_CONFIG_META_KEY,
   type CanvasContents,
+  canvasMetadataKey,
   parseCanvasContents,
+  parseCanvasId,
 } from '@models/canvas-edit';
 import {
   type CoverSource,
@@ -115,7 +116,8 @@ export class CoverSourceService {
   private readonly sourceElementPresent = computed(() => {
     const source = this.source();
     if (!source) return false;
-    return this.projectState.elements().some(e => e.id === source.elementId);
+    const { elementId } = parseCanvasId(source.elementId);
+    return this.projectState.elements().some(e => e.id === elementId);
   });
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -440,13 +442,16 @@ export class CoverSourceService {
    * `canvasConfig` metadata for canvases that have never been opened since
    * import.
    */
-  private readContents(elementId: string): CanvasContents | null {
-    const synced = this.projectState.getCanvasContents(elementId);
+  private readContents(canvasId: string): CanvasContents | null {
+    const synced = this.projectState.getCanvasContents(canvasId);
     if (synced && (synced.layers.length > 0 || synced.objects.length > 0)) {
       return synced;
     }
+    const { elementId } = parseCanvasId(canvasId);
     const element = this.projectState.elements().find(e => e.id === elementId);
-    return parseCanvasContents(element?.metadata?.[CANVAS_CONFIG_META_KEY]);
+    return parseCanvasContents(
+      element?.metadata?.[canvasMetadataKey(canvasId)]
+    );
   }
 
   private scheduleStaleCheck(): void {

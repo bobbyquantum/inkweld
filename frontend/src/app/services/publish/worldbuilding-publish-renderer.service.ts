@@ -1,6 +1,18 @@
 import { inject, Injectable } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
+import {
+  canvasMetadataKey,
+  LIGHT_PAGE,
+  MAX_RENDER_SIZE,
+  planCanvasRender,
+  resolveCanvasContents,
+  tabCanvasId,
+} from '@inkweld/canvas';
 import { type Element } from '@inkweld/index';
+import {
+  proseTabDocumentId,
+  worldbuildingTabType,
+} from '@inkweld/project-library';
 import { type ElementAppearance } from '@models/element-appearance';
 import { type ElementRelationship } from '@models/element-ref.model';
 import { type WorldbuildingItem } from '@models/publish-plan';
@@ -11,11 +23,19 @@ import {
   type FieldType,
   type TabSchema,
 } from '@models/schema-types';
+import {
+  CanvasRasterizerService,
+  settleCanvasFonts,
+} from '@services/canvas/canvas-rasterizer.service';
 import { LoggerService } from '@services/core/logger.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
+import { blobToDataUrl } from '@utils/base64-utils';
+import { proseTabHasContent } from '@utils/prose-tabs';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
+
+import { browserTextMeasurer } from '../../pages/project/tabs/canvas/canvas-svg-export';
 
 /**
  * Format-agnostic representation of a single rendered worldbuilding entry,
@@ -53,7 +73,15 @@ export interface RenderedWorldbuildingTab {
   label: string;
   /** Material Symbols icon name from the schema tab, when set. */
   icon?: string;
+  /** Empty for a prose or canvas tab. */
   fields: RenderedWorldbuildingField[];
+  /**
+   * Prose tab: the document id its text is read by. Generators render it as
+   * they render any document, with its headings below the tab's own.
+   */
+  proseDocumentId?: string;
+  /** Canvas tab: a picture of the canvas, as a data URL. */
+  canvasImage?: string;
 }
 
 export interface RenderedWorldbuildingField {
@@ -87,6 +115,18 @@ interface FieldRenderContext {
   elementId: string;
 }
 
+/** What the prose and canvas tabs of one entry are read from. */
+interface TabContentContext extends FieldRenderContext {
+  element: Element;
+  username: string;
+  slug: string;
+  /** Publish canvas tabs, which come out as pictures. */
+  includeImages: boolean;
+}
+
+/** Longest side of a published canvas, in pixels: sharp across a page. */
+const CANVAS_IMAGE_SIZE = MAX_RENDER_SIZE;
+
 /**
  * Loads worldbuilding entries for a {@link WorldbuildingItem} and produces a
  * format-agnostic {@link RenderedWorldbuildingEntry} list. The HTML, EPUB,
@@ -99,6 +139,7 @@ export class WorldbuildingPublishRendererService {
   private readonly projectState = inject(ProjectStateService);
   private readonly worldbuilding = inject(WorldbuildingService);
   private readonly relationshipService = inject(RelationshipService);
+  private readonly rasterizer = inject(CanvasRasterizerService);
 
   /** Relationships of the running publish, see {@link holdRelationships}. */
   private heldRelationships: ElementRelationship[] | null = null;
@@ -175,21 +216,25 @@ export class WorldbuildingPublishRendererService {
       ? new Set(item.excludedFieldKeys)
       : null;
 
-    const fieldContext: FieldRenderContext = {
+    const context: TabContentContext = {
       data,
       includeKeys,
       excludeKeys,
       includeEmpty: item.includeEmptyFields ?? false,
       elementId: element.id,
+      element,
+      username,
+      slug,
+      includeImages: item.includeImages !== false,
     };
 
     const tabs = schema
-      ? this.renderTabsFromSchema(schema, fieldContext)
+      ? await this.renderTabsFromSchema(schema, context)
       : this.renderSyntheticTab(
           data,
           includeKeys,
           excludeKeys,
-          fieldContext.includeEmpty
+          context.includeEmpty
         );
 
     return {
@@ -281,25 +326,120 @@ export class WorldbuildingPublishRendererService {
     }
   }
 
-  private renderTabsFromSchema(
+  private async renderTabsFromSchema(
     schema: ElementTypeSchema,
-    ctx: FieldRenderContext
-  ): RenderedWorldbuildingTab[] {
+    ctx: TabContentContext
+  ): Promise<RenderedWorldbuildingTab[]> {
     const tabs: RenderedWorldbuildingTab[] = [];
     const orderedTabs = [...schema.tabs].sort(
       (a, b) => (a.order ?? 0) - (b.order ?? 0)
     );
-    for (const tab of orderedTabs) {
-      const fields = this.collectTabFields(tab, ctx);
-      if (fields.length === 0) continue;
+    // Sequential: canvases are drawn one at a time, and tabs keep their order.
+    await forEachSequential(orderedTabs, async tab => {
+      const content = await this.renderTabContent(tab, ctx);
+      if (!content) return;
       tabs.push({
         key: tab.key,
         label: tab.label,
         icon: tab.icon || 'article',
-        fields,
+        ...content,
       });
-    }
+    });
     return tabs;
+  }
+
+  /** What a tab holds, or null when it has nothing to publish. */
+  private async renderTabContent(
+    tab: TabSchema,
+    ctx: TabContentContext
+  ): Promise<Pick<
+    RenderedWorldbuildingTab,
+    'fields' | 'proseDocumentId' | 'canvasImage'
+  > | null> {
+    const type = worldbuildingTabType(tab);
+    // Fields left over from before a tab changed type are not shown in the
+    // editor either.
+    if (type === 'fields') {
+      const fields = this.collectTabFields(tab, ctx);
+      return fields.length > 0 ? { fields } : null;
+    }
+    if (ctx.includeKeys && !ctx.includeKeys.has(tab.key)) return null;
+    if (ctx.excludeKeys?.has(tab.key)) return null;
+    if (type === 'prose') {
+      const proseDocumentId = await this.findProse(tab, ctx);
+      return proseDocumentId ? { fields: [], proseDocumentId } : null;
+    }
+    const canvasImage = await this.drawCanvas(tab, ctx);
+    return canvasImage ? { fields: [], canvasImage } : null;
+  }
+
+  /** The document id of a prose tab, or null when nothing is written in it. */
+  private async findProse(
+    tab: TabSchema,
+    { elementId, username, slug }: TabContentContext
+  ): Promise<string | null> {
+    try {
+      const doc = await this.worldbuilding.openElementDocument(
+        elementId,
+        username,
+        slug
+      );
+      return doc && proseTabHasContent(doc.ydoc, tab.key)
+        ? proseTabDocumentId(`${username}:${slug}:${elementId}`, tab.key)
+        : null;
+    } catch (err) {
+      this.logger.warn(
+        'WorldbuildingPublishRenderer',
+        `Failed to load tab ${tab.key} of ${elementId}`,
+        err
+      );
+      return null;
+    }
+  }
+
+  /**
+   * A canvas tab as a picture of its page, or of everything on it when it has
+   * no page. Null when it is empty or the browser can't draw it.
+   */
+  private async drawCanvas(
+    tab: TabSchema,
+    { element, includeImages }: TabContentContext
+  ): Promise<string | null> {
+    if (!includeImages) return null;
+    try {
+      const canvasId = tabCanvasId(element.id, tab.key);
+      const { contents } = resolveCanvasContents(
+        this.projectState.getCanvasContents(canvasId),
+        element.metadata?.[canvasMetadataKey(canvasId)]
+      );
+      if (contents.objects.length === 0) return null;
+      // Text is measured in its own font, as it is drawn. An estimate could
+      // crop the text at the edge of a canvas without a page.
+      await settleCanvasFonts(contents);
+      const plan = planCanvasRender(
+        contents,
+        { maxSize: CANVAS_IMAGE_SIZE },
+        browserTextMeasurer()
+      );
+      if ('error' in plan) return null;
+      const image = await this.rasterizer.renderRegion(contents, plan.region, {
+        pixelRatio: plan.scale,
+        mimeType: 'image/png',
+        background: contents.background ?? LIGHT_PAGE.background,
+      });
+      if (image) return await blobToDataUrl(image);
+      this.logger.warn(
+        'WorldbuildingPublishRenderer',
+        `The canvas in tab ${tab.key} of ${element.id} could not be drawn`
+      );
+    } catch (err) {
+      this.logger.warn(
+        'WorldbuildingPublishRenderer',
+        `Failed to draw tab ${tab.key} of ${element.id}`,
+        err
+      );
+    }
+    return null;
   }
 
   private renderSyntheticTab(

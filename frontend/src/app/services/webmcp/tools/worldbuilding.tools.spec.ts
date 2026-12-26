@@ -5,7 +5,9 @@ import { ElementTreeService } from '@services/project/element-tree.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
+import { applyXmlToFragment } from '@utils/yjs-xml-serializer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
 
 import {
   callTool,
@@ -70,6 +72,7 @@ describe('worldbuilding tools', () => {
     getSchemaById: ReturnType<typeof vi.fn>;
     getAllSchemas: ReturnType<typeof vi.fn>;
     getSchemaForElement: ReturnType<typeof vi.fn>;
+    getYDoc: ReturnType<typeof vi.fn>;
     getWorldbuildingData: ReturnType<typeof vi.fn>;
     getIdentityData: ReturnType<typeof vi.fn>;
     saveWorldbuildingData: ReturnType<typeof vi.fn>;
@@ -126,6 +129,7 @@ describe('worldbuilding tools', () => {
       ),
       getAllSchemas: vi.fn(() => [CHARACTER]),
       getSchemaForElement: vi.fn().mockResolvedValue(CHARACTER),
+      getYDoc: vi.fn(() => null),
       getWorldbuildingData: vi
         .fn()
         .mockResolvedValue({ fullName: 'Elena Voss', age: 31 }),
@@ -190,6 +194,89 @@ describe('worldbuilding tools', () => {
       { key: 'age', label: 'Age', type: 'number', value: 31 },
       { key: 'alive', label: 'Alive', type: 'checkbox', value: null },
     ]);
+  });
+
+  describe('with prose and canvas tabs', () => {
+    const WITH_TABS: ElementTypeSchema = {
+      ...CHARACTER,
+      tabs: [
+        ...CHARACTER.tabs,
+        {
+          key: 'backstory',
+          label: 'Backstory',
+          type: 'prose',
+          // Left over from when the tab held fields.
+          fields: [{ key: 'old', label: 'Old', type: FieldType.TEXT }],
+        },
+        { key: 'family', label: 'Family', type: 'canvas', fields: [] },
+      ],
+    };
+
+    beforeEach(() => {
+      wb.getSchemaById.mockReturnValue(WITH_TABS);
+      wb.getAllSchemas.mockReturnValue([WITH_TABS]);
+      wb.getSchemaForElement.mockResolvedValue(WITH_TABS);
+    });
+
+    function setBackstory(xml: string): void {
+      const doc = new Y.Doc();
+      applyXmlToFragment(doc, doc.getXmlFragment('prose:backstory'), xml);
+      wb.getYDoc.mockReturnValue(doc);
+    }
+
+    it('lists what each tab holds', async () => {
+      const { data } = await callTool(tools, 'list_schemas', {
+        schemaId: 'character',
+      });
+      expect(data.tabs[0]).toMatchObject({ key: 'basics', type: 'fields' });
+      expect(data.tabs.slice(1)).toEqual([
+        { key: 'backstory', label: 'Backstory', type: 'prose' },
+        { key: 'family', label: 'Family', type: 'canvas' },
+      ]);
+
+      const all = await callTool(tools, 'list_schemas');
+      expect(all.data.schemas[0].fieldCount).toBe(7);
+    });
+
+    it('reads the text of a prose tab', async () => {
+      setBackstory('<paragraph>Born <strong>at sea</strong>.</paragraph>');
+      const { data } = await callTool(tools, 'get_worldbuilding', {
+        elementId: 'elena',
+      });
+      expect(data.tabs[0].type).toBe('fields');
+      expect(data.tabs[1]).toMatchObject({
+        key: 'backstory',
+        type: 'prose',
+        wordCount: 3,
+      });
+      expect(data.tabs[1].text.trim()).toBe('Born **at sea**.');
+      expect(data.tabs[1]).not.toHaveProperty('truncated');
+      expect(data.tabs[1]).not.toHaveProperty('fields');
+      expect(data.tabs[2]).toEqual({
+        key: 'family',
+        label: 'Family',
+        type: 'canvas',
+      });
+    });
+
+    it('cuts a long text short, and says so', async () => {
+      setBackstory(`<paragraph>${'word '.repeat(2000)}</paragraph>`);
+      const { data } = await callTool(tools, 'get_worldbuilding', {
+        elementId: 'elena',
+      });
+      expect(data.tabs[1].text).toHaveLength(4000);
+      expect(data.tabs[1].truncated).toBe(true);
+      expect(data.tabs[1].wordCount).toBe(2000);
+    });
+
+    it('does not write a field a prose tab hides', async () => {
+      const { error } = await callTool(tools, 'update_worldbuilding', {
+        elementId: 'elena',
+        fields: { old: 'x' },
+      });
+      expect(error).toContain('has no field "old"');
+      expect(wb.saveWorldbuildingData).not.toHaveBeenCalled();
+    });
   });
 
   it('only reads worldbuilding elements', async () => {

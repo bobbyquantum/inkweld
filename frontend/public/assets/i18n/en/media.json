@@ -67,7 +67,9 @@
     "taggedOnElement": "Tagged on element \"{{name}}\"",
     "usedAsIdentityImage": "Image of element \"{{name}}\"",
     "usedAsBackground": "Background of element \"{{name}}\"",
-    "usedOnHomePage": "Shown on the project home page"
+    "usedOnHomePage": "Shown on the project home page",
+    "usedInProseTab": "Embedded in the text of element \"{{name}}\"",
+    "usedOnTabCanvas": "Placed on a canvas of element \"{{name}}\""
   },
   "filterPanel": {
     "title": "Filters",

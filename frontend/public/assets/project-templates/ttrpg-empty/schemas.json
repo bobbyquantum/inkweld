@@ -658,6 +658,13 @@
             "rows": 3
           }
         ]
+      },
+      {
+        "key": "map",
+        "label": "Map",
+        "icon": "map",
+        "type": "canvas",
+        "fields": []
       }
     ],
     "createdAt": "2026-10-14T00:26:06.034Z",
@@ -1169,19 +1176,17 @@
             },
             "rows": 3,
             "placeholder": "Educational background, training..."
-          },
-          {
-            "key": "background.history",
-            "label": "History",
-            "type": "textarea",
-            "layout": {
-              "span": 12
-            },
-            "rows": 6,
-            "placeholder": "Character's backstory and important events..."
           }
         ],
         "order": 4
+      },
+      {
+        "key": "backstory",
+        "label": "Backstory",
+        "icon": "auto_stories",
+        "type": "prose",
+        "fields": [],
+        "order": 5
       },
       {
         "key": "abilities",
@@ -1219,13 +1224,13 @@
             "description": "Important items and equipment"
           }
         ],
-        "order": 5
+        "order": 6
       },
       {
         "key": "family",
         "label": "Family",
         "icon": "family_restroom",
-        "order": 6,
+        "order": 7,
         "fields": [
           {
             "key": "mother",
@@ -1362,6 +1367,14 @@
         "order": 1
       },
       {
+        "key": "map",
+        "label": "Map",
+        "icon": "map",
+        "type": "canvas",
+        "fields": [],
+        "order": 2
+      },
+      {
         "key": "description",
         "label": "Description",
         "icon": "description",
@@ -1397,7 +1410,7 @@
             "placeholder": "What does it feel like to be here?"
           }
         ],
-        "order": 2
+        "order": 3
       },
       {
         "key": "culture",
@@ -1442,7 +1455,7 @@
             "placeholder": "Add a language"
           }
         ],
-        "order": 3
+        "order": 4
       },
       {
         "key": "history",
@@ -1479,7 +1492,7 @@
             "placeholder": "Historical context and background..."
           }
         ],
-        "order": 4
+        "order": 5
       }
     ],
     "defaultValues": {},
@@ -4823,20 +4836,18 @@
         "order": 1
       },
       {
+        "key": "story",
+        "label": "The Story",
+        "icon": "auto_stories",
+        "type": "prose",
+        "fields": [],
+        "order": 2
+      },
+      {
         "key": "narrative",
         "label": "Narrative",
         "icon": "menu_book",
         "fields": [
-          {
-            "key": "narrative.story",
-            "label": "The Story",
-            "type": "textarea",
-            "layout": {
-              "span": 12
-            },
-            "rows": 6,
-            "placeholder": "The tale itself..."
-          },
           {
             "key": "narrative.characters",
             "label": "Characters",
@@ -4857,7 +4868,7 @@
             "description": "Symbols, motifs, themes"
           }
         ],
-        "order": 2
+        "order": 3
       },
       {
         "key": "significance",
@@ -4894,7 +4905,7 @@
             "placeholder": "Any real events or truths behind it..."
           }
         ],
-        "order": 3
+        "order": 4
       }
     ],
     "defaultValues": {},
@@ -5597,6 +5608,14 @@
         "order": 2
       },
       {
+        "key": "floorPlan",
+        "label": "Floor Plan",
+        "icon": "map",
+        "type": "canvas",
+        "fields": [],
+        "order": 3
+      },
+      {
         "key": "occupants",
         "label": "Occupants",
         "icon": "groups",
@@ -5630,7 +5649,7 @@
             "placeholder": "Additional notes..."
           }
         ],
-        "order": 3
+        "order": 4
       },
       {
         "key": "history",
@@ -5657,7 +5676,7 @@
             "placeholder": "Add an event"
           }
         ],
-        "order": 4
+        "order": 5
       }
     ],
     "defaultValues": {},
@@ -5770,6 +5789,14 @@
         "order": 1
       },
       {
+        "key": "map",
+        "label": "Map",
+        "icon": "map",
+        "type": "canvas",
+        "fields": [],
+        "order": 2
+      },
+      {
         "key": "geography",
         "label": "Geography",
         "icon": "map",
@@ -5821,7 +5848,7 @@
             "placeholder": "Add a landmark"
           }
         ],
-        "order": 2
+        "order": 3
       },
       {
         "key": "society",
@@ -5886,7 +5913,7 @@
             "placeholder": "Add a leader"
           }
         ],
-        "order": 3
+        "order": 4
       },
       {
         "key": "history",
@@ -5923,7 +5950,7 @@
             "placeholder": "Additional notes..."
           }
         ],
-        "order": 4
+        "order": 5
       }
     ],
     "defaultValues": {},
@@ -6204,6 +6231,14 @@
         "order": 1
       },
       {
+        "key": "map",
+        "label": "Map",
+        "icon": "map",
+        "type": "canvas",
+        "fields": [],
+        "order": 2
+      },
+      {
         "key": "description",
         "label": "Description",
         "icon": "description",
@@ -6246,7 +6281,7 @@
             "placeholder": "Add a resource"
           }
         ],
-        "order": 2
+        "order": 3
       },
       {
         "key": "politics",
@@ -6284,7 +6319,7 @@
             "placeholder": "Additional notes..."
           }
         ],
-        "order": 3
+        "order": 4
       },
       {
         "key": "history",
@@ -6311,7 +6346,7 @@
             "placeholder": "Add an event"
           }
         ],
-        "order": 4
+        "order": 5
       }
     ],
     "defaultValues": {},
@@ -6423,6 +6458,14 @@
         "order": 1
       },
       {
+        "key": "map",
+        "label": "Map",
+        "icon": "map",
+        "type": "canvas",
+        "fields": [],
+        "order": 2
+      },
+      {
         "key": "geography",
         "label": "Geography",
         "icon": "map",
@@ -6466,7 +6509,7 @@
             "placeholder": "Add a region"
           }
         ],
-        "order": 2
+        "order": 3
       },
       {
         "key": "society",
@@ -6532,7 +6575,7 @@
             "placeholder": "Armed forces, strength..."
           }
         ],
-        "order": 3
+        "order": 4
       },
       {
         "key": "politics",
@@ -6579,7 +6622,7 @@
             "placeholder": "Notable laws..."
           }
         ],
-        "order": 4
+        "order": 5
       },
       {
         "key": "history",
@@ -6616,7 +6659,7 @@
             "placeholder": "Additional notes..."
           }
         ],
-        "order": 5
+        "order": 6
       }
     ],
     "defaultValues": {},
