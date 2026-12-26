@@ -43,6 +43,7 @@ import {
   isKnownEmpty,
   isPrepared,
   noteKnownEmpty,
+  noteReplaced,
   openGroup,
   PREPARED_ORIGIN,
   readingIsOver,
@@ -1474,6 +1475,7 @@ export class WorldbuildingService {
       writePrepared(connection.ydoc, () => {
         this.writeSchemaCopy(connection.schemaMap, shared);
       });
+      noteReplaced(connection.schemaMap, SCHEMA_SNAPSHOT_KEY);
       copy = this.readSchemaCopy(connection.schemaMap)!;
     }
 

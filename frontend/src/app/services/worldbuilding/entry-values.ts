@@ -42,8 +42,8 @@ const SEEN_MAP = 'seen';
 
 /**
  * A value and all those that were replaced on purpose until it was set, newest
- * first. Those that one device set in a row are one entry: its client id with
- * the first and the last clock.
+ * first. There is one entry for each device, its client id with the first and
+ * the last clock: a device knows all that it had set itself.
  */
 type Seen = [device: number, first: number, last: number][];
 
@@ -75,6 +75,7 @@ export function createEntryDoc(
   ydoc.on('afterTransaction', (transaction: Y.Transaction) => {
     // An edit replaces on purpose, and an empty document has nothing to lose.
     if (transaction.local || transaction.beforeState.size === 0) return;
+    const { size } = ydoc.getMap(SEEN_MAP);
     for (const [type, keys] of transaction.changed) {
       if (!(type instanceof Y.Map)) continue;
       if (type === schemaMap) {
@@ -87,8 +88,24 @@ export function createEntryDoc(
         }
       }
     }
+    if (ydoc.getMap(SEEN_MAP).size > size) refreshOpenForms(ydoc);
   });
   return ydoc;
+}
+
+/**
+ * The open form of an earlier version only hears of the outer keys. Without
+ * this it goes on showing fields in groups as empty, and empties them again
+ * with its next save. All devices store the same here, too.
+ */
+function refreshOpenForms(ydoc: Y.Doc): void {
+  const entry = ydoc.getMap('worldbuilding');
+  const present = entry._map.get('lastModified');
+  if (!present || present.deleted) return;
+  const place = stableStringify(['lastModified', present.lastId]);
+  const id = PREPARED_IDS + hash(place, PERSONAL_IDS - PREPARED_IDS);
+  if (Y.getState(ydoc.store, id) > 0) return;
+  writeAs(ydoc, id, () => entry.set('lastModified', entry.get('lastModified')));
 }
 
 /** Whether anything of the entry has reached this document. */
@@ -146,7 +163,11 @@ export function enterValue(
   value: unknown
 ): void {
   if (!isPrepared(map, key)) {
-    map.set(key, value);
+    map.doc!.transact(() => {
+      map.set(key, value);
+      const item = map._map.get(key)!;
+      if (looksPrepared(map, key)) noteSeen(item, seenBy(item));
+    });
     return;
   }
   const { store, clientID } = map.doc!;
@@ -161,9 +182,23 @@ export function enterValue(
   map.doc!.transact(transaction => {
     item.integrate(transaction, 0);
     // What the app had filled in by itself is never put back.
-    if (seen.every(([device]) => device < PREPARED_IDS)) return;
+    const isFirst = seen.every(([device]) => device < PREPARED_IDS);
+    if (isFirst && !looksPrepared(map, key)) return;
     noteSeen(item, [[clientID, clock, clock], ...seen]);
   });
+}
+
+/**
+ * Whether a person's value could be one of the app's own: empty, a default or
+ * the name. A note tells that it was set on purpose, or a device that hasn't
+ * heard of it would put the former value back.
+ */
+function looksPrepared(map: Y.Map<unknown>, key: string): boolean {
+  const value = map.get(key);
+  if (value instanceof Y.Map) return false;
+  const plain = toPlain(value);
+  const given = preparedValues(map.doc!, pathOf(map, key), undefined);
+  return isBlank(plain) || given.some(other => isSame(other, plain));
 }
 
 /**
@@ -400,7 +435,7 @@ function putBack(
   rowName: string | undefined
 ): void {
   const { value, fields } = lost;
-  if (isBlank(value)) return;
+  if (isBlank(value) && !isSetOnPurpose(lost)) return;
   const kept = map.get(key);
   if (fields && (kept === undefined || isRecord(toPlain(kept)))) {
     putFieldsBack(map, key, fields, rowName);
@@ -416,7 +451,7 @@ function putBack(
     writer.id.client >= PREPARED_IDS &&
     !isBlank(candidate) &&
     !prepared.some(given => isSame(given, candidate));
-  if (!isEntered(lost.item, value)) return;
+  if (!isSetOnPurpose(lost) && !isEntered(lost.item, value)) return;
 
   // Someone who had seen the lost value has replaced it since.
   const seen = item && seenBy(item);
@@ -424,7 +459,10 @@ function putBack(
   // Of two entered values the choice of Yjs stays, unless the lost one had
   // been set in place of the kept one.
   const isOutdated = seen && includes(lost.seen, seen);
-  if (isEntered(item, toPlain(kept)) && !isOutdated) return;
+  // The element's name is what a blank sheet fills in as the full name. Its own
+  // copy of that name can be gone by now, so it is compared with the tree's.
+  const isName = path[1] !== 'name' && toPlain(kept) === rowName;
+  if (isEntered(item, toPlain(kept)) && !isName && !isOutdated) return;
   if (fields) {
     putFieldsBack(map, key, fields, rowName);
     return;
@@ -443,6 +481,13 @@ function putBack(
     map.set(key, toFieldValue(value));
     noteSeen(map._map.get(key)!, lost.seen);
   });
+}
+
+/** Whether a note tells that of a value, or of a field in a group. */
+function isSetOnPurpose({ item, fields }: DisplacedValue): boolean {
+  return fields
+    ? Object.values(fields).some(isSetOnPurpose)
+    : seenMapOf(item).has(idKey(item));
 }
 
 /**
@@ -464,26 +509,23 @@ function putFieldsBack(
 /** The value of `item`, and all that were replaced until it was set. */
 function seenBy(item: Y.Item): Seen {
   const notes = seenMapOf(item);
-  const seen: Seen = [];
-  let row: Seen[number] | undefined;
+  const seen = new Map<number, Seen[number]>();
   // Yjs joins values that one device set in a row, and `item` may have been
   // set on top of one that is not the last of them.
   let last: Y.ID | null = item.lastId;
   for (const older of historyOf(item)) {
     const { client, clock } = older.id;
-    const noted = notes.get(idKey(older));
-    if (noted) {
-      seen.push(...noted);
-      row = undefined;
-    } else if (row?.[0] === client) {
-      row[1] = clock;
-    } else {
-      row = [client, clock, last!.clock];
-      seen.push(row);
+    const noted = notes.get(idKey(older)) ?? [[client, clock, last!.clock]];
+    // A note repeats those before it, so without joining them the notes would
+    // double each time a box is ticked and unticked.
+    for (const [device, first, latest] of noted) {
+      const known = seen.get(device);
+      if (known) known[1] = Math.min(known[1], first);
+      else seen.set(device, [device, first, latest]);
     }
     last = older.origin;
   }
-  return seen;
+  return [...seen.values()];
 }
 
 /** Notes what a value had seen: for a copy the same as for its original. */
@@ -555,12 +597,36 @@ function keepChangedSchema(
   const lost = { ...kept };
   for (const key of schemaMap._map.keys()) {
     const [displaced] = displacedValues(transaction, schemaMap, key);
-    if (displaced) lost[key] = displaced.value;
+    if (!displaced) continue;
+    if (isReplacedOnPurpose(schemaMap, key, displaced)) return;
+    lost[key] = displaced.value;
   }
   if (isChanged(kept) || !isChanged(lost)) return;
   schemaMap.doc!.transact(() => {
     for (const [key, value] of Object.entries(lost)) schemaMap.set(key, value);
   }, PREPARED_ORIGIN);
+}
+
+/** Notes that what the app stored under `key` was wanted in place of the former. */
+export function noteReplaced(map: Y.Map<unknown>, key: string): void {
+  const item = map._map.get(key)!;
+  const seen = seenBy(item);
+  if (seen.every(([device]) => device < PREPARED_IDS)) return;
+  map.doc!.transact(() => noteSeen(item, seen), PREPARED_ORIGIN);
+}
+
+/** Whether a value that is gone by now had been set in place of `lost`. */
+function isReplacedOnPurpose(
+  map: Y.Map<unknown>,
+  key: string,
+  lost: DisplacedValue
+): boolean {
+  let item = map._map.get(key) ?? null;
+  for (; item && item !== lost.item; item = item.left) {
+    const seen = seenMapOf(item).get(idKey(item));
+    if (seen && includes(seen, lost.seen)) return true;
+  }
+  return false;
 }
 
 /** Runs `write` under another client id than that of this device. */

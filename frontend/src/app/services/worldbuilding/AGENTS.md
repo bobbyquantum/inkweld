@@ -101,7 +101,12 @@ sheet prepared on one device could erase what was filled in on another.
   sheet displaced, so wherever two copies of an element are merged (its
   socket, "Sync all", Cloud Sync) the document must be one of those, never a
   plain `Y.Doc`. The root map `seen` holds what a value had replaced on
-  purpose, so that an older text doesn't return in place of a newer one. One
+  purpose, so that an older text doesn't return in place of a newer one.
+  `enterValue` adds to it when somebody empties a field or sets it back to the
+  default or the name, because such a value looks like one of the app's own.
+  After a value was put back, `lastModified` is stored again as it is: the open
+  form of an older version hears of the outer keys only, and would save its
+  empty fields over the texts in groups. One
   race stays: where such a sheet meets texts of two people who didn't know of
   each other, an outdated one can remain if one of them was just correcting
   theirs.

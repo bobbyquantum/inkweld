@@ -10,6 +10,7 @@ import {
   hasContent,
   isKnownEmpty,
   noteKnownEmpty,
+  noteReplaced,
   openGroup,
   PREPARED_ORIGIN,
   readingIsOver,
@@ -575,6 +576,82 @@ describe('entry values', () => {
       ]);
     });
 
+    it('notes no more each time a box is ticked and unticked', () => {
+      const here = device({ isAlive: true });
+      const there = device({}, LOWEST_DEVICE + 1);
+      for (let round = 0; round < 10; round++) {
+        storeValue(valuesOf(here), 'isAlive', false);
+        send(here, there);
+        storeValue(valuesOf(there), 'isAlive', true);
+        send(there, here);
+      }
+
+      const notes = Object.values(here.getMap<unknown[]>('seen').toJSON());
+      expect(notes).toHaveLength(10);
+      for (const note of notes) expect(note.length).toBeLessThanOrEqual(2);
+    });
+
+    it.each([
+      ['an emptied text', 'job', 'pilot', ''],
+      ['an emptied list', 'tags', ['pilot'], []],
+      ['an unticked box', 'isAlive', true, false],
+      ['an emptied field of a group', 'looks', { hair: 'red' }, { hair: '' }],
+      ['a value set back to the default', 'status', 'missing', 'alive'],
+      ['a full name set back to the name', 'fullName', 'Mira Voss', 'Mira'],
+    ])(
+      'does not bring back what %s had replaced',
+      (_name, key, former, now) => {
+        const here = device({ name: 'Mira', [key]: former });
+        here.getMap('schema').set(SCHEMA_SNAPSHOT_KEY, TEMPLATE);
+        const away = device({}, LOWEST_DEVICE + 1);
+        send(here, away);
+        storeValue(valuesOf(here), key, now);
+        const server = new Y.Doc();
+        send(here, server);
+
+        const sheet = { status: 'alive', name: 'Mira', fullName: 'Mira' };
+        const blank = olderDevice({ ...BLANK, ...sheet });
+        blank.getMap('schema').set(SCHEMA_SNAPSHOT_KEY, TEMPLATE);
+        send(blank, server);
+        connect(here, server);
+        connect(away, server);
+
+        expect(sharedValues(here, away, server)).toMatchObject({ [key]: now });
+      }
+    );
+
+    it('lets the open form of an older version see a text put back', () => {
+      const filledIn = device({ looks: { hair: 'red' }, lastModified: '1' });
+      const older = olderDevice({ looks: { hair: '' }, lastModified: '2' });
+      // It listens to the outer keys only.
+      let form: unknown;
+      valuesOf(older).observe(() => (form = valuesOf(older).toJSON()));
+
+      connect(filledIn, older);
+
+      expect(form).toEqual({ looks: { hair: 'red' }, lastModified: '2' });
+    });
+
+    it('tells the name of a renamed element from a full name', () => {
+      const first = { name: 'Anna', fullName: 'Anna' };
+      const typing = device();
+      const other = device({}, LOWEST_DEVICE + 1);
+      const older = olderDevice(first, LOWEST_DEVICE + 2);
+      send(older, typing);
+      send(older, other);
+      // Made after the element was renamed. What it brought as the name has
+      // given way to the former one before the typed full name arrives.
+      send(olderDevice({ name: 'Mira', fullName: 'Mira' }), other);
+      expect(valuesOf(other).get('name')).toBe('Anna');
+      storeValue(valuesOf(typing), 'fullName', 'Mira Voss');
+
+      connect(typing, other);
+
+      expect(sharedValues(typing, other)).toMatchObject({
+        fullName: 'Mira Voss',
+      });
+    });
+
     it('notes the same on a device that a replaced text has not reached', () => {
       const writer = device({ age: '41' });
       const corrected = device({}, HIGHEST_DEVICE - 1);
@@ -617,6 +694,39 @@ describe('entry values', () => {
         [SCHEMA_SNAPSHOT_KEY]: changed,
         [SCHEMA_BASE_HASH_KEY]: baseHash,
       });
+    }
+  });
+
+  it('does not bring back a changed template that was given up', () => {
+    const baseHash = schemaContentHash(TEMPLATE);
+    const schemaOf = (ydoc: Y.Doc) => ydoc.getMap('schema');
+    const here = device();
+    const changed = { ...TEMPLATE, name: 'Pilot' };
+    schemaOf(here).set(SCHEMA_SNAPSHOT_KEY, changed);
+    schemaOf(here).set(SCHEMA_BASE_HASH_KEY, baseHash);
+    const away = device({}, LOWEST_DEVICE + 1);
+    send(here, away);
+    schemaOf(here).delete(SCHEMA_SNAPSHOT_KEY);
+    const origins: unknown[] = [];
+    here.on('update', (_update, origin) => origins.push(origin));
+    writePrepared(here, () =>
+      schemaOf(here).set(SCHEMA_SNAPSHOT_KEY, TEMPLATE)
+    );
+    noteReplaced(schemaOf(here), SCHEMA_SNAPSHOT_KEY);
+    // Neither of the two counts as an edit.
+    expect(origins).toEqual([PREPARED_ORIGIN, PREPARED_ORIGIN]);
+
+    const server = new Y.Doc();
+    send(here, server);
+    const blank = olderDevice({});
+    schemaOf(blank).set(SCHEMA_SNAPSHOT_KEY, TEMPLATE);
+    schemaOf(blank).set(SCHEMA_BASE_HASH_KEY, baseHash);
+    send(blank, server);
+    connect(here, server);
+    connect(away, server);
+
+    for (const ydoc of [here, away, server]) {
+      expect(schemaOf(ydoc).get(SCHEMA_SNAPSHOT_KEY)).toEqual(TEMPLATE);
     }
   });
 
