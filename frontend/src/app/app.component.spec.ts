@@ -14,9 +14,11 @@ import { Configuration, UsersService } from '@inkweld/index';
 import { PolicyAcceptanceService } from '@services/auth/policy-acceptance.service';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { BackgroundService } from '@services/core/background.service';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { GlobalCommandsService } from '@services/core/global-commands.service';
 import { GlobalShortcutService } from '@services/core/global-shortcut.service';
 import { SetupService } from '@services/core/setup.service';
+import { StorageContextService } from '@services/core/storage-context.service';
 import { UpdateService } from '@services/core/update.service';
 import { WhatsNewService } from '@services/core/whats-new.service';
 import { AiPreferenceSyncService } from '@services/user/ai-preference-sync.service';
@@ -275,6 +277,60 @@ describe('AppComponent', () => {
       expect(buttons[1]?.nativeElement.textContent.trim()).toBe(
         'Continue Offline'
       );
+    });
+  });
+
+  describe('when another window moved the projects of this profile', () => {
+    async function moveElsewhere(answer: boolean) {
+      const storageContext = TestBed.inject(StorageContextService);
+      const switchToConfig = vi
+        .spyOn(storageContext, 'switchToConfig')
+        .mockReturnValue(undefined);
+      const ask = vi
+        .spyOn(TestBed.inject(DialogGatewayService), 'openConfirmationDialog')
+        .mockResolvedValue(answer);
+      const assign = vi.fn();
+      Object.defineProperty(globalThis, 'location', {
+        value: { assign },
+        writable: true,
+        configurable: true,
+      });
+      await fixture.whenStable();
+      expect(ask).not.toHaveBeenCalled();
+
+      storageContext.movedMeanwhile.set({
+        configId: 'cloud-dropbox-x',
+        displayName: 'Dropbox',
+        projectCount: 2,
+        at: '2026-12-01T12:00:00.000Z',
+      });
+      await fixture.whenStable();
+      return { ask, switchToConfig, assign };
+    }
+
+    it('says so and opens the new profile', async () => {
+      const { ask, switchToConfig, assign } = await moveElsewhere(true);
+
+      expect(ask).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          message:
+            'Projects of this profile were moved to Dropbox in another window. ' +
+            'What you wrote here during the move may be missing in the new profile, ' +
+            "and what you write here from now on doesn't reach it.",
+          confirmText: 'Switch to Dropbox',
+        }),
+        { autoFocus: 'dialog' }
+      );
+      expect(switchToConfig).toHaveBeenCalledWith('cloud-dropbox-x');
+      expect(assign).toHaveBeenCalledWith('/');
+    });
+
+    it('stays in the old profile when asked to', async () => {
+      const { ask, switchToConfig, assign } = await moveElsewhere(false);
+
+      expect(ask).toHaveBeenCalledOnce();
+      expect(switchToConfig).not.toHaveBeenCalled();
+      expect(assign).not.toHaveBeenCalled();
     });
   });
 

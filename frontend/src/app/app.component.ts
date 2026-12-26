@@ -5,6 +5,7 @@ import {
   inject,
   type OnInit,
   signal,
+  untracked,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -12,13 +13,19 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { Router, RouterOutlet } from '@angular/router';
 import { ProjectCoverOpenComponent } from '@components/project-cover-open/project-cover-open.component';
 import { TutorialOverlayComponent } from '@components/tutorial-overlay/tutorial-overlay.component';
-import { TranslocoModule } from '@jsverse/transloco';
-import { isLocalOrCloudMode } from '@services/core/storage-context.service';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import {
+  isLocalOrCloudMode,
+  type MigrationRecord,
+  StorageContextService,
+} from '@services/core/storage-context.service';
+import { appUrl } from '@utils/app-base';
 
 import { ThemeService } from '../themes/theme.service';
 import { PolicyAcceptanceService } from './services/auth/policy-acceptance.service';
 import { CloudSyncEngineService } from './services/cloud-sync/cloud-sync-engine.service';
 import { BackgroundService } from './services/core/background.service';
+import { DialogGatewayService } from './services/core/dialog-gateway.service';
 import { GlobalCommandsService } from './services/core/global-commands.service';
 import { GlobalShortcutService } from './services/core/global-shortcut.service';
 import { LocaleService } from './services/core/locale.service';
@@ -54,6 +61,9 @@ export class AppComponent implements OnInit {
   protected readonly offlineMode = signal(false);
   protected readonly themeService = inject(ThemeService);
   protected readonly setupService = inject(SetupService);
+  private readonly storageContext = inject(StorageContextService);
+  private readonly dialogGateway = inject(DialogGatewayService);
+  private readonly transloco = inject(TranslocoService);
   private readonly localeService = inject(LocaleService);
   protected readonly updateService = inject(UpdateService);
   private readonly whatsNew = inject(WhatsNewService);
@@ -91,6 +101,12 @@ export class AppComponent implements OnInit {
       this.backgroundService.setSurface(
         this.unifiedUserService.isAuthenticated() ? 'app' : 'login'
       );
+    });
+
+    // Another window moved the projects of the profile this one writes in
+    effect(() => {
+      const move = this.storageContext.movedMeanwhile();
+      if (move) untracked(() => void this.offerMovedProfile(move));
     });
   }
 
@@ -154,6 +170,28 @@ export class AppComponent implements OnInit {
 
   protected refreshPage(): void {
     globalThis.location.reload();
+  }
+
+  /** Say that writing here doesn't reach the new profile, and offer that one */
+  private async offerMovedProfile(move: MigrationRecord): Promise<void> {
+    const name = { name: move.displayName };
+    const goThere = await this.dialogGateway.openConfirmationDialog(
+      {
+        title: this.transloco.translate('app.profileMoved.title'),
+        message: this.transloco.translate('app.profileMoved.message', name),
+        cancelText: this.transloco.translate('app.profileMoved.stay'),
+        confirmText: this.transloco.translate(
+          'dialogs.profileManager.switchTo',
+          name
+        ),
+      },
+      // Not on a button: the next space of somebody who is typing would press it
+      { autoFocus: 'dialog' }
+    );
+    if (!goThere) return;
+    this.storageContext.switchToConfig(move.configId);
+    // Home, as for every switch: this address can be another project there
+    globalThis.location.assign(appUrl('/'));
   }
 
   private async initializeApp(): Promise<void> {

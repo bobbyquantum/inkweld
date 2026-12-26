@@ -3,6 +3,7 @@ import { inject, Injectable } from '@angular/core';
 import {
   _closeDialogVia,
   MatDialog,
+  type MatDialogConfig,
   type MatDialogRef,
 } from '@angular/material/dialog';
 import { ElementType, type Project } from '@inkweld/index';
@@ -116,13 +117,17 @@ export class DialogGatewayService {
     return dialogRef;
   }
 
-  async openConfirmationDialog(data: ConfirmationDialogData): Promise<boolean> {
+  async openConfirmationDialog(
+    data: ConfirmationDialogData,
+    options: Pick<MatDialogConfig, 'autoFocus'> = {}
+  ): Promise<boolean> {
     const { ConfirmationDialogComponent } =
       await import('../../dialogs/confirmation-dialog/confirmation-dialog.component');
     const dialogRef = this.closeOnEscape(
       this.dialog.open<unknown, unknown, boolean>(ConfirmationDialogComponent, {
         data,
         disableClose: true,
+        ...options,
       })
     );
     return (await firstValueFrom(dialogRef.afterClosed())) ?? false;

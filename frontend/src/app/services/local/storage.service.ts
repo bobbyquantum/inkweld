@@ -122,7 +122,11 @@ export class StorageService {
     });
   }
 
-  delete(db: IDBDatabase, storeName: string, key: IDBValidKey): Promise<void> {
+  delete(
+    db: IDBDatabase,
+    storeName: string,
+    key: IDBValidKey | IDBKeyRange
+  ): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const transaction = db.transaction(storeName, 'readwrite');
       const store = transaction.objectStore(storeName);

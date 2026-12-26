@@ -84,6 +84,9 @@ const PERIODIC_MS = 60_000;
 /** Ignore a full-pass request if one finished this recently */
 const MIN_FULL_PASS_GAP_MS = 10_000;
 
+/** Another profile became active while this page still syncs the old one */
+class ProfileLeftError extends Error {}
+
 /**
  * Drives Cloud Sync mode: decides *when* to sync and keeps the manifest
  * coherent, delegating the per-project work to {@link CloudProjectMirrorService}.
@@ -170,7 +173,9 @@ export class CloudSyncEngineService {
       return;
     }
     this.configId = config.id;
-    this.store = this.connect.createStore(config.cloudProvider, config.id);
+    this.store = this.whileProfileActive(
+      this.connect.createStore(config.cloudProvider, config.id)
+    );
     this.status.set(navigator.onLine ? 'idle' : 'offline');
 
     this.wireTriggers();
@@ -388,6 +393,37 @@ export class CloudSyncEngineService {
     });
   }
 
+  /**
+   * The deletion records, the project list and the documents a sync works on
+   * are those of the active profile, and that changes before the page loads
+   * again. Going on then would carry one profile's deletions and texts into
+   * another one with books at the same addresses, such as the Browser profile
+   * that this Cloud Sync profile was copied from. So every request to the
+   * cloud checks this first, and again before its answer is used.
+   */
+  private whileProfileActive(store: RemoteStore): RemoteStore {
+    const checked = async <T>(request: () => Promise<T>): Promise<T> => {
+      this.stopIfProfileLeft();
+      const answer = await request();
+      this.stopIfProfileLeft();
+      return answer;
+    };
+    return {
+      list: (path, options) => checked(() => store.list(path, options)),
+      stat: path => checked(() => store.stat(path)),
+      get: path => checked(() => store.get(path)),
+      put: (path, content, options) =>
+        checked(() => store.put(path, content, options)),
+      delete: path => checked(() => store.delete(path)),
+    };
+  }
+
+  private stopIfProfileLeft(): void {
+    if (this.storageContext.getActiveConfig()?.id !== this.configId) {
+      throw new ProfileLeftError();
+    }
+  }
+
   private async runFullPass(): Promise<void> {
     const store = this.store!;
     // Before reading anything: an older build must not pull what a newer
@@ -453,6 +489,8 @@ export class CloudSyncEngineService {
     // Sequential: remote requests are rate limited and local state changes
     // as entries are adopted.
     await forEachSequential(manifest.projects, async entry => {
+      // Removing a project makes no request that would check this
+      this.stopIfProfileLeft();
       const parts = splitProjectKey(entry.key);
       if (!parts) return;
       const local = localProjects.find(
@@ -536,6 +574,8 @@ export class CloudSyncEngineService {
     slug: string
   ): Promise<void> {
     const key = projectKeyOf(username, slug);
+    // Read before the first wait: the active profile may change during it.
+    const prefix = this.storageContext.getPrefix();
     this.logger.info('CloudSync', `Removing project ${key} deleted elsewhere`);
     this.localProjects.deleteProject(username, slug, {
       createTombstone: false,
@@ -544,7 +584,6 @@ export class CloudSyncEngineService {
     await this.activation.deactivate(key);
     await this.forgetProject(username, slug);
     if ('databases' in indexedDB) {
-      const prefix = this.storageContext.getPrefix();
       const all = await indexedDB.databases();
       for (const db of all) {
         const name = db.name ?? '';
@@ -711,6 +750,10 @@ export class CloudSyncEngineService {
   }
 
   private handleError(error: unknown): void {
+    if (error instanceof ProfileLeftError) {
+      this.status.set('disabled');
+      return;
+    }
     if (error instanceof CloudSyncProtocolError) {
       // Edits stay local until the app is updated; look for that update.
       this.status.set('outdated');

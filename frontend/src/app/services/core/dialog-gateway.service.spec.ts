@@ -111,6 +111,18 @@ describe('DialogGatewayService', () => {
     expect(result).toBe(true);
   });
 
+  it('should keep the focus off the buttons when asked to', async () => {
+    const data: ConfirmationDialogData = { title: 'T', message: 'M' };
+
+    await service.openConfirmationDialog(data, { autoFocus: 'dialog' });
+
+    expect(dialogMock.open).toHaveBeenCalledWith(ConfirmationDialogComponent, {
+      data,
+      disableClose: true,
+      autoFocus: 'dialog',
+    });
+  });
+
   it('should open edit project dialog', async () => {
     const project: Project = {
       id: '1',

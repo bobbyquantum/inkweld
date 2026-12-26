@@ -1,10 +1,22 @@
+import { DestroyRef, inject } from '@angular/core';
 import { SystemFeaturesAppMode } from '@inkweld/index';
-import { type PendingCloudConnection } from '@services/cloud-sync/cloud-sync-connect.service';
+import {
+  CloudSyncConnectService,
+  type PendingCloudConnection,
+} from '@services/cloud-sync/cloud-sync-connect.service';
+import {
+  setProfileUpgradeSource,
+  takeProfileUpgradeSource,
+} from '@services/core/profile-manager.service';
+import { StorageContextService } from '@services/core/storage-context.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, userEvent, within } from 'storybook/test';
 
 import { API_PENDING } from '../../../testing/stories/story-api';
-import { storyApp } from '../../../testing/stories/story-app';
+import {
+  storyApp,
+  type StoryAppOptions,
+} from '../../../testing/stories/story-app';
 import { SetupComponent } from './setup.component';
 
 const FEATURES = 'GET /api/v1/config/features';
@@ -22,11 +34,12 @@ const CONNECTION: PendingCloudConnection = {
 
 /** Come back from the provider with `connection` signed in. */
 const signedInTo = (
-  connection: PendingCloudConnection
+  connection: PendingCloudConnection,
+  app: StoryAppOptions = { mode: 'none' }
 ): Pick<Story, 'decorators' | 'beforeEach'> => ({
   decorators: [
     storyApp({
-      mode: 'none',
+      ...app,
       route: { queryParams: { cloud: connection.provider } },
     }),
   ],
@@ -35,6 +48,19 @@ const signedInTo = (
     return () => sessionStorage.removeItem(PENDING_CONNECTION_KEY);
   },
 });
+
+/** The same, to move the projects of a Browser profile ("Connect to sync"). */
+const movingProjects = (
+  setup?: () => void
+): Pick<Story, 'decorators' | 'beforeEach'> =>
+  signedInTo(CONNECTION, {
+    setup: () => {
+      const profile = inject(StorageContextService).getActiveConfig();
+      setProfileUpgradeSource(profile?.id ?? '');
+      inject(DestroyRef).onDestroy(() => void takeProfileUpgradeSource());
+      setup?.();
+    },
+  });
 
 const meta: Meta<SetupComponent> = {
   title: 'Pages/Setup',
@@ -130,6 +156,45 @@ export const CloudChooseProfile: Story = {
       { name: 'A. Q. Thorne', username: 'thorne', slugs: ['night-ferry'] },
     ],
   }),
+};
+
+/** The projects of a Browser profile are to move to a cloud account. */
+export const ConnectToSync: Story = { ...movingProjects() };
+
+/** The projects are being copied, which nothing should interrupt. */
+export const ConnectToSyncCopying: Story = {
+  ...movingProjects(() => {
+    // Listing the author talks to the provider, so it is held here.
+    inject(CloudSyncConnectService).registerAuthor = () =>
+      new Promise(() => undefined);
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByTestId('finish-cloud-setup-button')
+    );
+    await expect(
+      await canvas.findByText(/Copying your projects into Dropbox/)
+    ).toBeVisible();
+    await expect(canvas.queryByTestId('back-button')).toBeNull();
+  },
+};
+
+/** This device has a profile of that author in that account already. */
+export const ConnectToSyncRefused: Story = {
+  ...movingProjects(() => {
+    inject(StorageContextService).addCloudConfig({
+      ...CONNECTION,
+      userProfile: { name: 'Ada Quill', username: 'ada' },
+    });
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId('cloud-refusal')).toHaveTextContent(
+      'already has a Dropbox profile of the same author'
+    );
+    await expect(canvas.queryByTestId('finish-cloud-setup-button')).toBeNull();
+  },
 };
 
 /** Waiting to hear which kinds of profile the server allows. */

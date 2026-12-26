@@ -17,7 +17,10 @@ import {
 } from '@services/core/app-mode-policy.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { ProfileManagerService } from '@services/core/profile-manager.service';
-import { StorageContextService } from '@services/core/storage-context.service';
+import {
+  ProfileNotEmptyError,
+  StorageContextService,
+} from '@services/core/storage-context.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { environment } from '../../../environments/environment';
@@ -85,6 +88,7 @@ describe('SetupComponent', () => {
       clearPendingConnection: vi.fn(),
       abandonPendingConnection: vi.fn(),
       finishNewConnection: vi.fn().mockResolvedValue({ id: 'cloud-dropbox-x' }),
+      registerAuthor: vi.fn().mockResolvedValue([]),
       adoptExistingProfile: vi.fn().mockReturnValue({ id: 'cloud-dropbox-y' }),
     };
 
@@ -98,12 +102,18 @@ describe('SetupComponent', () => {
       describe: vi.fn((config: { userProfile?: { name: string } }) => ({
         name: config.userProfile?.name ?? 'Browser',
       })),
-      upgradeInto: vi.fn().mockResolvedValue({ projectCount: 2 }),
+      upgradeInto: vi.fn((...args: unknown[]) => {
+        (args[4] as () => void)();
+        return Promise.resolve({ projectCount: 2 });
+      }),
       disconnect: vi.fn().mockResolvedValue('home'),
     };
     mockStorageContext = {
       listProjectsForContext: vi.fn().mockReturnValue([]),
       getConfigurations: vi.fn().mockReturnValue([]),
+      resolveCloudConfigId: vi.fn().mockReturnValue('cloud-dropbox-x'),
+      discardUnfinishedCopy: vi.fn().mockResolvedValue(undefined),
+      reloadConfig: vi.fn(),
       getConfigById: vi.fn((id: string) =>
         id === 'local'
           ? {
@@ -1083,7 +1093,7 @@ describe('SetupComponent', () => {
         });
       }
 
-      expect(mockCloudSyncConnect.finishNewConnection).toHaveBeenCalledWith(
+      expect(mockCloudSyncConnect.registerAuthor).toHaveBeenCalledWith(
         pending,
         { username: 'authora', name: 'Author A' }
       );
@@ -1091,10 +1101,9 @@ describe('SetupComponent', () => {
         'local',
         'cloud-dropbox-x',
         'authora',
-        []
+        [],
+        expect.any(Function)
       );
-      // Same author: the Browser copy is removed, not left as a second profile
-      expect(mockProfileManager.disconnect).toHaveBeenCalledWith('local');
     });
 
     it('a plain cloud add leaves the username editable', async () => {
@@ -1140,11 +1149,23 @@ describe('SetupComponent', () => {
         'local',
         'cloud-dropbox-x',
         'authora',
-        []
+        [],
+        expect.any(Function)
+      );
+      expect(mockCloudSyncConnect.adoptExistingProfile).toHaveBeenCalledWith(
+        pending,
+        { username: 'authora', name: 'Author A' }
       );
       expect(
         sessionStorage.getItem('inkweld-profile-upgrade-source')
       ).toBeNull();
+      // The Browser profile is the writer's to remove, once all has arrived
+      expect(mockProfileManager.disconnect).not.toHaveBeenCalled();
+      expect(mockSnackBar.open).toHaveBeenCalledWith(
+        'Moved 2 projects to Dropbox. The Browser profile stays on this device until you remove it. Syncing now.',
+        'Close',
+        expect.anything()
+      );
       expect(assign).toHaveBeenCalledWith('/');
       expect(mockRouter.navigate).not.toHaveBeenCalled();
     });
@@ -1236,9 +1257,10 @@ describe('SetupComponent', () => {
       );
       expect(mockProfileManager.upgradeInto).toHaveBeenCalledWith(
         'local',
-        'cloud-dropbox-y',
+        'cloud-dropbox-x',
         'AuthorA',
-        [{ oldSlug: 'novel', newSlug: 'my-novel' }]
+        [{ oldSlug: 'novel', newSlug: 'my-novel' }],
+        expect.any(Function)
       );
       expect(assign).toHaveBeenCalledWith('/');
     });
@@ -1267,12 +1289,47 @@ describe('SetupComponent', () => {
       expect(component['clashesResolved']()).toBe(true);
     });
 
-    it('keeps the upgrade marker when copying fails so a retry can finish it', async () => {
+    /** Come back from Dropbox while moving the Browser profile */
+    async function returnFromDropbox(
+      existingProfiles?: { name: string; username: string; slugs: string[] }[]
+    ): Promise<void> {
       sessionStorage.setItem('inkweld-profile-upgrade-source', 'local');
-      mockProfileManager.upgradeInto.mockRejectedValue(new Error('idb'));
-      component['pendingCloudConnection'].set(pending);
-      component['displayName'] = 'Author A';
-      component['userName'] = 'authora';
+      enableDropbox();
+      mockSetupService.isConfigured.mockReturnValue(true);
+      routeParams({ cloud: 'dropbox' });
+      mockCloudSyncConnect.getPendingConnection.mockReturnValue({
+        ...pending,
+        existingProfiles,
+      });
+      await init();
+    }
+
+    /** Run with `location.assign` mocked, and return the mock */
+    async function reloadsDuring(
+      run: () => Promise<void>
+    ): Promise<ReturnType<typeof vi.fn>> {
+      const originalLocation = globalThis.location;
+      const assign = vi.fn();
+      Object.defineProperty(globalThis, 'location', {
+        value: { assign },
+        writable: true,
+        configurable: true,
+      });
+      try {
+        await run();
+      } finally {
+        Object.defineProperty(globalThis, 'location', {
+          value: originalLocation,
+          writable: true,
+          configurable: true,
+        });
+      }
+      return assign;
+    }
+
+    it('says that nothing was moved when copying fails, and can try again', async () => {
+      await returnFromDropbox();
+      mockProfileManager.upgradeInto.mockRejectedValueOnce(new Error('idb'));
 
       await component['setupCloudProfile']();
 
@@ -1280,9 +1337,232 @@ describe('SetupComponent', () => {
         'local'
       );
       expect(mockSnackBar.open).toHaveBeenCalledWith(
-        'Failed to set up Dropbox sync. Please try again.',
+        expect.stringContaining('Everything is still in the Browser profile.'),
         'Close',
         expect.anything()
+      );
+      expect(component['showCloudProfileSetup']()).toBe(true);
+
+      const assign = await reloadsDuring(() =>
+        component['setupCloudProfile']()
+      );
+      expect(assign).toHaveBeenCalledWith('/');
+    });
+
+    it('names a full storage as the reason', async () => {
+      await returnFromDropbox();
+      mockProfileManager.upgradeInto.mockRejectedValue(
+        new DOMException('', 'QuotaExceededError')
+      );
+
+      await component['setupCloudProfile']();
+
+      expect(mockSnackBar.open).toHaveBeenCalledWith(
+        expect.stringContaining('enough storage'),
+        'Close',
+        expect.anything()
+      );
+    });
+
+    it('moves on without a question, and leaves a step for the next try', async () => {
+      mockProfileManager.upgradeInto.mockRejectedValue(new Error('idb'));
+
+      await returnFromDropbox([
+        { name: 'Author A.', username: 'AuthorA', slugs: ['other'] },
+      ]);
+      await vi.waitFor(() => expect(mockSnackBar.open).toHaveBeenCalled());
+
+      expect(component['showCloudProfileSetup']()).toBe(true);
+      mockCloudSyncConnect.registerAuthor.mockClear();
+      await fixture.whenStable();
+      card('finish-cloud-setup-button')?.click();
+      expect(mockCloudSyncConnect.registerAuthor).toHaveBeenCalledWith(
+        expect.anything(),
+        { name: 'Author A.', username: 'AuthorA' }
+      );
+      await vi.waitFor(() =>
+        expect(mockSnackBar.open).toHaveBeenCalledTimes(2)
+      );
+    });
+
+    it('forgets the new addresses when another account is connected', async () => {
+      mockStorageContext.listProjectsForContext.mockReturnValue([
+        { username: 'authora', slug: 'novel', title: 'Novel' },
+      ]);
+      await returnFromDropbox([
+        { name: 'Author A', username: 'authora', slugs: ['novel'] },
+      ]);
+      expect(component['showCloudClash']()).toBe(true);
+
+      component['goBack']();
+      component['pendingCloudConnection'].set(pending);
+      await reloadsDuring(() => component['setupCloudProfile']());
+
+      expect(mockProfileManager.upgradeInto.mock.calls[0][3]).toEqual([]);
+    });
+
+    it('shows nothing to press while the projects are copied', async () => {
+      mockProfileManager.upgradeInto.mockReturnValue(new Promise(() => {}));
+
+      await returnFromDropbox([
+        { name: 'Author A', username: 'authora', slugs: [] },
+      ]);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.textContent).toContain(
+        'Copying your projects into Dropbox.'
+      );
+      expect(card('setup-options')).toBeNull();
+      expect(card('back-button')).toBeNull();
+    });
+
+    const linkedProfile = {
+      id: 'cloud-dropbox-x',
+      type: 'cloud',
+      cloudProvider: 'dropbox',
+      cloudAccountId: 'dbid:1',
+      userProfile: { name: 'Author A', username: 'AuthorA' },
+    };
+
+    it('refuses to move into a profile this device has already', async () => {
+      mockStorageContext.getConfigurations.mockReturnValue([linkedProfile]);
+      mockStorageContext.listProjectsForContext.mockReturnValue([
+        { username: 'authora', slug: 'novel', title: 'Novel' },
+      ]);
+
+      await returnFromDropbox([
+        { name: 'Author A', username: 'authora', slugs: ['novel'] },
+      ]);
+
+      // Before it asks for new addresses, which wouldn't help
+      expect(component['showCloudClash']()).toBe(false);
+      expect(card('cloud-refusal')?.textContent).toContain(
+        'already has a Dropbox profile of the same author'
+      );
+      expect(mockCloudSyncConnect.registerAuthor).not.toHaveBeenCalled();
+      expect(mockProfileManager.upgradeInto).not.toHaveBeenCalled();
+
+      card('refusal-manage-profiles-button')?.click();
+      await vi.waitFor(() =>
+        expect(mockDialogGateway.openProfileManagerDialog).toHaveBeenCalled()
+      );
+      expect(mockCloudSyncConnect.abandonPendingConnection).toHaveBeenCalled();
+      expect(
+        sessionStorage.getItem('inkweld-profile-upgrade-source')
+      ).toBeNull();
+    });
+
+    it('back from the refusal returns to the upgrade choices', async () => {
+      await returnFromDropbox();
+      component['upgradeRefusal'].set('linked');
+      component['showCloudProfileSetup'].set(false);
+
+      component['goBack']();
+
+      expect(component['shouldShowModeSelection']()).toBe(true);
+      expect(component['upgradeRefusal']()).toBeNull();
+      expect(sessionStorage.getItem('inkweld-profile-upgrade-source')).toBe(
+        'local'
+      );
+    });
+
+    it('does not mix the projects with what an earlier profile left behind', async () => {
+      await returnFromDropbox();
+      mockProfileManager.upgradeInto.mockRejectedValue(
+        new ProfileNotEmptyError('cloud-dropbox-x')
+      );
+
+      await component['setupCloudProfile']();
+      fixture.detectChanges();
+
+      expect(card('cloud-refusal')?.textContent).toContain(
+        'still holds data of an earlier Dropbox profile'
+      );
+      expect(card('finish-cloud-setup-button')).toBeNull();
+    });
+
+    it('refuses as well when another window added that profile meanwhile', async () => {
+      await returnFromDropbox();
+      mockStorageContext.getConfigurations.mockReturnValue([linkedProfile]);
+      mockProfileManager.upgradeInto.mockRejectedValue(
+        new ProfileNotEmptyError('cloud-dropbox-x')
+      );
+
+      await component['setupCloudProfile']();
+      fixture.detectChanges();
+
+      expect(card('cloud-refusal')?.textContent).toContain(
+        'already has a Dropbox profile of the same author'
+      );
+    });
+
+    it('asks for a new address that another device took meanwhile', async () => {
+      mockStorageContext.listProjectsForContext.mockReturnValue([
+        { username: 'authora', slug: 'novel', title: 'Novel' },
+      ]);
+      await returnFromDropbox();
+      mockCloudSyncConnect.registerAuthor.mockResolvedValue(['Novel']);
+
+      await component['setupCloudProfile']();
+
+      expect(mockProfileManager.upgradeInto).not.toHaveBeenCalled();
+      expect(component['showCloudClash']()).toBe(true);
+      expect(component['showCloudProfileSetup']()).toBe(false);
+
+      await reloadsDuring(() => component['confirmClashes']());
+      expect(mockProfileManager.upgradeInto).toHaveBeenCalledWith(
+        'local',
+        'cloud-dropbox-x',
+        'authora',
+        [{ oldSlug: 'novel', newSlug: 'novel-2' }],
+        expect.any(Function)
+      );
+    });
+
+    it('checks the address of every project, whoever it belongs to here', async () => {
+      mockStorageContext.listProjectsForContext.mockReturnValue([
+        { username: 'someone', slug: 'novel', title: 'Novel' },
+      ]);
+
+      await returnFromDropbox([
+        { name: 'Author A', username: 'authora', slugs: ['novel'] },
+      ]);
+
+      expect(component['clashes']()).toHaveLength(1);
+    });
+
+    it('adds no profile once the page was left or another window was faster', async () => {
+      await returnFromDropbox();
+      await reloadsDuring(() => component['setupCloudProfile']());
+      const addProfile = mockProfileManager.upgradeInto.mock
+        .calls[0][4] as () => void;
+      mockCloudSyncConnect.adoptExistingProfile.mockClear();
+
+      mockStorageContext.resolveCloudConfigId.mockReturnValueOnce('other-id');
+      expect(addProfile).toThrow();
+      // This window learns of the other one's profile by looking once more
+      mockStorageContext.reloadConfig.mockImplementationOnce(() => {
+        mockStorageContext.getConfigById.mockReturnValueOnce({ id: 'same-id' });
+      });
+      expect(addProfile).toThrow();
+      expect(addProfile).not.toThrow();
+      expect(mockCloudSyncConnect.adoptExistingProfile).toHaveBeenCalledOnce();
+
+      fixture.destroy();
+      expect(addProfile).toThrow();
+      expect(mockCloudSyncConnect.adoptExistingProfile).toHaveBeenCalledOnce();
+    });
+
+    it('a plain add never takes over an interrupted move', async () => {
+      component['pendingCloudConnection'].set(pending);
+
+      await reloadsDuring(() => component['setupCloudProfile']());
+
+      expect(
+        mockStorageContext.discardUnfinishedCopy
+      ).toHaveBeenCalledExactlyOnceWith('cloud-dropbox-x');
+      expect(mockStorageContext.discardUnfinishedCopy).toHaveBeenCalledBefore(
+        mockCloudSyncConnect.finishNewConnection as ReturnType<typeof vi.fn>
       );
     });
 
@@ -1536,6 +1816,28 @@ describe('SetupComponent', () => {
         expect(component['userName']).toBe('bob');
         expect(component['pendingProviderName']()).toBe('Nextcloud');
         expect(mockRouter.navigate).not.toHaveBeenCalled();
+      });
+
+      it('moves the projects right away when there is nothing to ask', async () => {
+        sessionStorage.setItem('inkweld-profile-upgrade-source', 'local');
+        mockCloudSyncConnect.connectNextcloud.mockResolvedValue({
+          kind: 'choose-profile',
+          pending: {
+            ...ncPending,
+            existingProfiles: [
+              { name: 'Author A', username: 'authora', slugs: ['other'] },
+            ],
+          },
+        });
+        // Never ends: what follows it reloads the page
+        mockProfileManager.upgradeInto.mockReturnValue(new Promise(() => {}));
+        component['showNextcloudSetup'].set(true);
+
+        await component['connectNextcloud']();
+
+        await vi.waitFor(() =>
+          expect(mockProfileManager.upgradeInto).toHaveBeenCalled()
+        );
       });
 
       it('shows the connect error and stays on the form', async () => {

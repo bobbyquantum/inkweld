@@ -86,29 +86,56 @@ user-menu switcher and the Profile settings tab are thin views over it.
   provider tokens to it, and reloads. Adding an author appends to the
   manifest's `profiles` with optimistic concurrency.
 - **Upgrading into an account that already has this author** compares the
-  source's project slugs with the author's slugs in the manifest. Clashing
-  projects get a new address on the welcome screen before anything is copied;
-  `StorageContextService.renameProjectInContext` then renames the copies
-  (Yjs databases, media/snapshot/activation records and the project list)
-  inside the new profile only. The source profile is never modified.
-- **Upgrade** (Browser to cloud) is `ProfileManagerService.upgradeInto`: after
-  the normal cloud connect flow creates the new profile,
-  `StorageContextService.cloneContextData` copies every localStorage key and
-  IndexedDB database from the source prefix to the target prefix (a generic
-  IndexedDB clone: same version, stores, indexes and keys), the author keeps
+  source's project slugs with the author's slugs in the manifest, when the
+  account is connected and again right before the copy (another device may have
+  added a project meanwhile). Clashing projects get a new address on the
+  welcome screen before anything is copied, and the copies are stored under it.
+  A project that was deleted counts as a clash only if its deletion is dated in
+  the future, by a device whose clock is ahead. The source profile is never
+  modified.
+- **Upgrading an author who already has a profile for this account on the
+  device** is refused, because two profiles can't be merged. So is copying to a
+  storage prefix that holds records no profile owns. The welcome screen says
+  what to do instead, and nothing is changed.
+- **Upgrade** (Browser to cloud) adds the new profile last. The setup page
+  lists the author in the manifest (`CloudSyncConnectService.registerAuthor`);
+  then `ProfileManagerService.upgradeInto` has
+  `StorageContextService.cloneContextData` copy the source to the storage
+  prefix of the profile still to be added and read it back, and only then adds
+  the profile, switches to it and records the move, in one synchronous step.
+  The app reloads into the new profile. Whatever fails before that step, or a
+  closed tab, leaves the app in the untouched Browser profile. The author keeps
   the same username so project paths match (the welcome screen shows it
-  read-only; the copied projects are owned by it, and a different username
-  would leave them under another author), every copied project is activated in
-  the new profile (`activateProjectsInContext`), the setup page removes the
-  Browser profile if both have the same username, and the app reloads into the
-  new profile. A Browser placeholder name (`Local User`) is replaced by the
-  account's name. Because the copies are activated, the engine's first full pass
-  pushes every project to the cloud folder. The pending upgrade is remembered
-  in sessionStorage across the OAuth redirect. The welcome screen honours it
-  only on a visit that names it (`?upgradeFrom=`) or returns from a provider
-  (`?cloud=`); any other visit drops a leftover one. While upgrading, the
-  welcome screen ("Connect to sync") offers only where the profile can move
-  up to (`AppModePolicyService.upgradeTargets`), never a new Browser profile.
+  read-only). A Browser placeholder name (`Local User`) is replaced by the
+  account's name.
+- **What an upgrade copies** is what belongs to the projects on the source's
+  list: their Yjs databases and localStorage keys, their records in the shared
+  databases `inkweld-media`, `inkweld-snapshots` and `documentCache`, the
+  author's picture and the profile's settings. What this device noted about the
+  old profile stays behind: deletion records (one would delete that project
+  from the cloud and from every other device at the first sync), sync marks,
+  activations and caches. So does what a deleted project left in storage, which
+  would be merged into a project with the same address. The copies are dated
+  now, in their old order, so an older deletion in the manifest can't win over
+  them, and they are activated (`activateProjectsInContext`), so the engine's
+  first full pass pushes every project to the cloud folder.
+- **An upgrade that was cut off** starts over. While a copy runs, the key
+  `inkweld-unfinished-copy` stands under the target prefix. The next attempt
+  clears that prefix only if the key is there and no profile has its id
+  (`discardUnfinishedCopy`), and saving the configuration removes the key for
+  every profile in it.
+- **After an upgrade** the Browser profile stays, with a note of the move,
+  until the user removes it. Another window that still has it open goes on
+  writing there. What it wrote during the copy may be missing in the new
+  profile, too, so it says both and asks whether to switch
+  (`StorageContextService.movedMeanwhile`, set from the `storage` event).
+- **The pending upgrade** is remembered in sessionStorage across the OAuth
+  redirect. The welcome screen honours it only on a visit that names it
+  (`?upgradeFrom=`, also in the link back from a cancelled sign-in) or returns
+  from a provider (`?cloud=`); any other visit drops a leftover one. While
+  upgrading, the welcome screen ("Connect to sync") offers only where the
+  profile can move up to (`AppModePolicyService.upgradeTargets`), never a new
+  Browser profile.
 - **Upgrading to a server** is the profile manager's guided move (sign in,
   pick projects, copy, sync), also when it is chosen on the welcome screen:
   that opens the profile manager on its server form

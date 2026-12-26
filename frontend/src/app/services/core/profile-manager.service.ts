@@ -311,51 +311,48 @@ export class ProfileManagerService {
   }
 
   /**
-   * Upgrade a Browser (or cloud) profile into a freshly created profile:
-   * every project, setting and activation is copied into the new profile's
-   * storage, and both profiles record the move. The source keeps working
-   * until the user removes it. Returns how much was carried over.
+   * Upgrade a Browser profile into a new profile: every project and setting
+   * is copied into the new profile's storage and read back, and only then
+   * `addProfile` creates the profile and switches to it. Until that moment a
+   * failure, or a closed window, leaves the app where it was: in the source
+   * profile, with everything in it. Both profiles record the move, and the
+   * source keeps working until the user removes it. Returns how much was
+   * carried over.
    */
   async upgradeInto(
     sourceConfigId: string,
     targetConfigId: string,
-    username?: string,
-    renames: { oldSlug: string; newSlug: string }[] = []
+    username: string,
+    renames: { oldSlug: string; newSlug: string }[],
+    addProfile: () => ServerConfig
   ): Promise<{ projectCount: number }> {
-    const source = this.storageContext.getConfigById(sourceConfigId);
-    const target = this.storageContext.getConfigById(targetConfigId);
-    if (!source || !target || source.id === target.id) {
-      return { projectCount: 0 };
-    }
+    // Projects whose address already exists in the destination were given a
+    // new slug by the user; it applies to the copy only, never to the source.
+    // All of them go to one author: other devices fetch no other's projects.
     const copied = await this.storageContext.cloneContextData(
       sourceConfigId,
-      targetConfigId
+      targetConfigId,
+      ({ slug }) => ({
+        username,
+        slug: renames.find(r => r.oldSlug === slug)?.newSlug ?? slug,
+      })
     );
-    // Projects whose address already exists in the destination were given a
-    // new slug by the user; apply it to the copy only, never to the source
-    const author = username ?? target.userProfile?.username;
-    // Sequential: renames rewrite the same profile's databases and project list.
-    await forEachSequential(renames, async rename => {
-      if (!author || rename.oldSlug === rename.newSlug) return;
-      await this.storageContext.renameProjectInContext(
-        targetConfigId,
-        author,
-        rename.oldSlug,
-        rename.newSlug
-      );
-    });
-    // A Browser profile never records activations; the copies must be live
-    // in the destination or the cards would ask to be downloaded
-    await this.storageContext.activateProjectsInContext(targetConfigId);
     // The token of a server source must not travel; the new profile has its own
     this.authTokens.clearTokenForConfig(targetConfigId);
-    this.storageContext.recordMigration(sourceConfigId, targetConfigId, {
-      username: username ?? target.userProfile?.username,
+    let target: ServerConfig;
+    try {
+      target = addProfile();
+    } catch (error) {
+      await this.storageContext.discardUnfinishedCopy(targetConfigId);
+      throw error;
+    }
+    this.storageContext.recordMigration(sourceConfigId, target.id, {
+      username,
       projectCount: copied.projectCount,
     });
     this.logger.info(
       'Profiles',
-      `Upgraded ${source.type} profile ${sourceConfigId} into ${target.type} profile ${targetConfigId}: ${copied.projectCount} projects, ${copied.databases} databases, ${copied.localStorageKeys} keys`
+      `Upgraded profile ${sourceConfigId} into ${target.type} profile ${target.id}: ${copied.projectCount} projects, ${copied.databases} databases, ${copied.localStorageKeys} keys`
     );
     return { projectCount: copied.projectCount };
   }
