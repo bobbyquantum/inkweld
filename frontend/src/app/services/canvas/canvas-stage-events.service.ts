@@ -1,6 +1,7 @@
 import { DestroyRef, inject, Injectable } from '@angular/core';
 import type { DrawInput } from '@services/canvas/canvas-drawing.service';
 import { CanvasZoomService } from '@services/canvas/canvas-zoom.service';
+import { wheelZoomFactor } from '@utils/wheel-zoom';
 import type Konva from 'konva';
 
 import { isMiddleOrRightButton } from '../../pages/project/tabs/canvas/canvas-utils';
@@ -270,11 +271,10 @@ export class CanvasStageEventsService {
     if (e.evt.ctrlKey || e.evt.metaKey) {
       const pointer = stage.getPointerPosition();
       if (!pointer) return;
-      const factor =
-        e.evt.deltaY > 0
-          ? 1 / CanvasZoomService.ZOOM_STEP
-          : CanvasZoomService.ZOOM_STEP;
-      const newScale = this.canvasZoom.zoomToPoint(pointer, factor);
+      const newScale = this.canvasZoom.zoomToPoint(
+        pointer,
+        wheelZoomFactor(e.evt, CanvasZoomService.ZOOM_STEP)
+      );
       if (newScale !== null) callbacks.onZoomChange(newScale);
       return;
     }
