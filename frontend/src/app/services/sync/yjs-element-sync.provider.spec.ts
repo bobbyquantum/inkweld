@@ -716,6 +716,24 @@ describe('YjsElementSyncProvider', () => {
     expect(connect).toHaveBeenCalledTimes(1);
   });
 
+  it('counts as synced again after a break that the socket outlived', () => {
+    const priv = provider as unknown as {
+      wsProvider: { connect: () => void; wsconnected: boolean };
+      handleWebSocketStatus: (status: string) => void;
+      setupNetworkHandlers: () => void;
+    };
+    priv.wsProvider = { connect: vi.fn(), wsconnected: true };
+    priv.setupNetworkHandlers();
+    priv.handleWebSocketStatus('connected');
+
+    globalThis.dispatchEvent(new Event('offline'));
+    expect(provider.getSyncState()).toBe(DocumentSyncState.Local);
+
+    globalThis.dispatchEvent(new Event('online'));
+    expect(provider.getSyncState()).toBe(DocumentSyncState.Synced);
+    expect(priv.wsProvider.connect).not.toHaveBeenCalled();
+  });
+
   it('disconnects and resets local state', () => {
     const doc = attachDoc();
     const destroy = vi.fn();

@@ -1852,6 +1852,10 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   private setupNetworkHandlers(): void {
     this.onlineHandler = () => {
       this.logger.info('YjsSync', 'Network connection restored');
+      // A socket that outlived a short break reports no new status.
+      if (this.wsProvider?.wsconnected) {
+        this.syncStateSubject.next(DocumentSyncState.Synced);
+      }
       this.resumeConnectionNow('online');
     };
 
