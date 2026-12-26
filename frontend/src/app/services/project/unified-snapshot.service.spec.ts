@@ -1331,6 +1331,26 @@ describe('UnifiedSnapshotService', () => {
       );
     });
 
+    it('should be listed once when it arrives while the list is loaded', async () => {
+      let isSent = false;
+      snapshotsApi.listProjectSnapshots.mockImplementation(() => {
+        isSent = true;
+        return of([mockServerSnapshot]);
+      });
+      const local = (): unknown =>
+        Promise.resolve([
+          isSent
+            ? { ...mockSnapshotInfo, synced: true, serverId: 'server-snap-1' }
+            : mockSnapshotInfo,
+        ]);
+      localSnapshots.listSnapshotsForDocument.mockImplementation(local);
+      localSnapshots.listSnapshotsForProject.mockImplementation(local);
+
+      await expect(service.listSnapshots('doc-123')).resolves.toHaveLength(1);
+      isSent = false;
+      await expect(service.listProjectSnapshots()).resolves.toHaveLength(1);
+    });
+
     it('should only log that it could not be sent', async () => {
       localSnapshots.getUnsyncedSnapshots.mockRejectedValue(
         new Error('closed')

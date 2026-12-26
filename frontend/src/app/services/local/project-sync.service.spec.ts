@@ -324,6 +324,23 @@ describe('ProjectSyncService', () => {
     expect(stored).toMatchObject(expected);
   });
 
+  it('stores a note that could not be stored along with the next one', async () => {
+    await service.setContentPending(TEST_PROJECT_KEY, true);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(storageService, 'update').mockRejectedValueOnce(new Error('full'));
+
+    await service.markPendingUpload(TEST_PROJECT_KEY, 'cover');
+    await service.setContentPending(TEST_PROJECT_KEY, false);
+
+    const expected = { contentPending: false, pendingUploads: ['cover'] };
+    expect(service.getSyncState(TEST_PROJECT_KEY)()).toMatchObject(expected);
+    const [stored] = await storageService.getAll(
+      await service['ensureDb'](),
+      'sync-state'
+    );
+    expect(stored).toMatchObject(expected);
+  });
+
   describe('after a change of profile without a reload', () => {
     let prefix: string;
 

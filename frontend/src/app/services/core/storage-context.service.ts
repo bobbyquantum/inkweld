@@ -496,6 +496,34 @@ async function rekeyProjectRecords(
   }
 }
 
+/** The records of a project in a database keyed like the one above. */
+function recordsOf(projectKey: string): IDBKeyRange {
+  return IDBKeyRange.bound(`${projectKey}:`, `${projectKey}:\uffff`);
+}
+
+async function hasProjectRecords(
+  dbName: string,
+  projectKey: string
+): Promise<boolean> {
+  const db = await openExistingDatabase(dbName);
+  if (!db) return false;
+  try {
+    const counts = await Promise.all(
+      Array.from(db.objectStoreNames, name =>
+        requestToPromise(
+          db
+            .transaction(name, 'readonly')
+            .objectStore(name)
+            .count(recordsOf(projectKey))
+        )
+      )
+    );
+    return counts.some(count => count > 0);
+  } finally {
+    db.close();
+  }
+}
+
 /** Delete a project's records from a database keyed like the one above. */
 async function deleteProjectRecords(
   dbName: string,
@@ -506,10 +534,11 @@ async function deleteProjectRecords(
   try {
     const storeNames = Array.from(db.objectStoreNames);
     if (storeNames.length === 0) return;
-    const range = IDBKeyRange.bound(`${projectKey}:`, `${projectKey}:\uffff`);
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(storeNames, 'readwrite');
-      for (const name of storeNames) tx.objectStore(name).delete(range);
+      for (const name of storeNames) {
+        tx.objectStore(name).delete(recordsOf(projectKey));
+      }
       const fail = () =>
         reject(tx.error ?? new Error('IndexedDB delete failed'));
       tx.oncomplete = () => resolve();
@@ -718,6 +747,9 @@ function deleteDatabase(name: string): Promise<void> {
     };
   });
 }
+
+/** Databases with files and snapshots of all of a profile's projects */
+const PROJECT_CONTENT_DATABASES = ['inkweld-media', 'inkweld-snapshots'];
 
 /** Storage key for app configuration */
 export const APP_CONFIG_STORAGE_KEY = 'inkweld-app-config';
@@ -2058,19 +2090,57 @@ export class StorageContextService implements OnDestroy {
   ): Promise<void> {
     const prefix = this.getPrefixForConfig(configId);
     const projectKey = `${username}/${slug}`;
+    // Sequential: one database deletion at a time.
+    await forEachSequential(
+      await this.listProjectDatabases(configId, username, slug),
+      name => deleteDatabase(name)
+    );
+    await forEachSequential(PROJECT_CONTENT_DATABASES, base =>
+      deleteProjectRecords(`${prefix}${base}`, projectKey)
+    );
+    localStorage.removeItem(`${prefix}${projectKey}:published-files`);
+  }
+
+  /**
+   * Whether a profile stores any of what {@link removeProjectInContext}
+   * removes. Rejects when that can't be found out.
+   */
+  async hasProjectInContext(
+    configId: string,
+    username: string,
+    slug: string
+  ): Promise<boolean> {
+    const prefix = this.getPrefixForConfig(configId);
+    const projectKey = `${username}/${slug}`;
+    const databases = await this.listProjectDatabases(configId, username, slug);
+    if (
+      databases.length > 0 ||
+      localStorage.getItem(`${prefix}${projectKey}:published-files`) !== null
+    ) {
+      return true;
+    }
+    const found = await Promise.all(
+      PROJECT_CONTENT_DATABASES.map(base =>
+        hasProjectRecords(`${prefix}${base}`, projectKey)
+      )
+    );
+    return found.includes(true);
+  }
+
+  /** The databases with a project's tree, chapters and entries */
+  private async listProjectDatabases(
+    configId: string,
+    username: string,
+    slug: string
+  ): Promise<string[]> {
+    const prefix = this.getPrefixForConfig(configId);
     const markers = [
       `${prefix}${username}:${slug}:`,
       `${prefix}worldbuilding:${username}:${slug}:`,
     ];
-    const databases = (await this.listAllDatabaseNames()).filter(name =>
+    return (await this.listDatabasesForContext(configId)).filter(name =>
       markers.some(marker => name.startsWith(marker))
     );
-    // Sequential: one database deletion at a time.
-    await forEachSequential(databases, deleteDatabase);
-    await forEachSequential(['inkweld-media', 'inkweld-snapshots'], base =>
-      deleteProjectRecords(`${prefix}${base}`, projectKey)
-    );
-    localStorage.removeItem(`${prefix}${projectKey}:published-files`);
   }
 
   /**

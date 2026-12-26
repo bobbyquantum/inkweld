@@ -260,12 +260,6 @@ export class UnifiedSnapshotService {
 
     const projectKey = `${project.username}/${project.slug}`;
 
-    // Get local snapshots
-    const localSnapshots = await this.localSnapshots.listSnapshotsForDocument(
-      projectKey,
-      documentId
-    );
-
     // Get server snapshots if online
     let serverSnapshots: DocumentSnapshot[] = [];
     if (!this.syncFactory.isLocalMode()) {
@@ -286,6 +280,13 @@ export class UnifiedSnapshotService {
       }
     }
 
+    // Get local snapshots, after the server's: one that has arrived there
+    // meanwhile must be known here as sent, or it would be listed twice
+    const localSnapshots = await this.localSnapshots.listSnapshotsForDocument(
+      projectKey,
+      documentId
+    );
+
     // Merge local and server snapshots
     return this.mergeSnapshots(localSnapshots, serverSnapshots);
   }
@@ -303,10 +304,6 @@ export class UnifiedSnapshotService {
 
     const projectKey = `${project.username}/${project.slug}`;
 
-    // Get local snapshots
-    const localSnapshots =
-      await this.localSnapshots.listSnapshotsForProject(projectKey);
-
     // Get server snapshots if online
     let serverSnapshots: DocumentSnapshot[] = [];
     if (!this.syncFactory.isLocalMode()) {
@@ -322,6 +319,11 @@ export class UnifiedSnapshotService {
         );
       }
     }
+
+    // Get local snapshots, after the server's: one that has arrived there
+    // meanwhile must be known here as sent, or it would be listed twice
+    const localSnapshots =
+      await this.localSnapshots.listSnapshotsForProject(projectKey);
 
     // Merge local and server snapshots
     return this.mergeSnapshots(localSnapshots, serverSnapshots);

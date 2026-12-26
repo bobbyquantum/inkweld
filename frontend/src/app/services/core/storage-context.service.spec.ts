@@ -1690,10 +1690,17 @@ describe('StorageContextService', () => {
       }
       media.close();
 
+      const has = (slug: string) =>
+        service.hasProjectInContext(LOCAL_CONFIG_ID, 'a', slug);
+      expect(await has('novel')).toBe(true);
+
       await service.removeProjectInContext(LOCAL_CONFIG_ID, 'a', 'novel');
+      expect(await has('novel')).toBe(false);
+      await drop('local:a:novel-two:elements');
+      expect(await has('novel-two')).toBe(true); // The picture
 
       const left = await Promise.all(names.map(dbExists));
-      expect(left).toEqual([false, false, true, true]);
+      expect(left).toEqual([false, false, false, true]);
       expect(await keysOf('local:inkweld-media', 'media')).toEqual([
         'a/novel-two:m1',
       ]);

@@ -5,6 +5,8 @@ import { type Element, ElementType, ProjectsService } from '@inkweld/index';
 import { LoggerService } from '@services/core/logger.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { BackgroundSyncService } from '@services/local/background-sync.service';
+import { LocalSnapshotService } from '@services/local/local-snapshot.service';
+import { LocalStorageService } from '@services/local/local-storage.service';
 import {
   MediaQuotaExceededError,
   MediaSyncService,
@@ -45,6 +47,8 @@ describe('ProjectUploadService', () => {
     sendPendingSnapshots: vi.fn(),
     findUnsentSnapshots: vi.fn(),
   };
+  const localStorage = { listMedia: vi.fn() };
+  const localSnapshots = { listSnapshotsForProject: vi.fn() };
   const manifest = { getManifest: vi.fn() };
   const sendDocuments = vi.fn();
   const readServerCopy = vi.fn();
@@ -100,6 +104,8 @@ describe('ProjectUploadService', () => {
     media.uploadToServer.mockResolvedValue(undefined);
     snapshots.sendPendingSnapshots.mockResolvedValue([]);
     snapshots.findUnsentSnapshots.mockResolvedValue([]);
+    localStorage.listMedia.mockResolvedValue([]);
+    localSnapshots.listSnapshotsForProject.mockResolvedValue([]);
     manifest.getManifest.mockResolvedValue({ documents: [], unsaved: [] });
     sendDocuments.mockImplementation((ids: string[]) => {
       const kept = ids.filter(id => !refused.has(id));
@@ -157,6 +163,8 @@ describe('ProjectUploadService', () => {
         },
         { provide: MediaSyncService, useValue: media },
         { provide: UnifiedSnapshotService, useValue: snapshots },
+        { provide: LocalStorageService, useValue: localStorage },
+        { provide: LocalSnapshotService, useValue: localSnapshots },
         { provide: LoggerService, useValue: { warn: vi.fn() } },
       ],
     });
@@ -580,6 +588,21 @@ describe('ProjectUploadService', () => {
     serverAnswers(404);
 
     expect(await service.send(KEY)).toEqual({ reached: true, missing: [] });
+  });
+
+  it('names what a reset left of a project that is gone', async () => {
+    serverAnswers(404);
+    localStorage.listMedia.mockResolvedValue([
+      { mediaId: 'img-1', mimeType: 'image/png' },
+      { mediaId: 'published-zg94uERvDsg8', mimeType: 'application/pdf' },
+    ]);
+    localSnapshots.listSnapshotsForProject.mockResolvedValue([{}, {}]);
+
+    const { missing } = await service.send(KEY);
+    expect(missing).toEqual(['pictures and files (1)', 'snapshots (2)']);
+
+    const reset = await service.send(KEY, undefined, 'documents');
+    expect(reset.missing).toEqual([]);
   });
 
   it('names details and a cover that are still waiting afterwards', async () => {

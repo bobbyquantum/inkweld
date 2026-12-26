@@ -15,6 +15,8 @@ import {
   StorageContextService,
 } from '@services/core/storage-context.service';
 import { BackgroundSyncService } from '@services/local/background-sync.service';
+import { LocalSnapshotService } from '@services/local/local-snapshot.service';
+import { LocalStorageService } from '@services/local/local-storage.service';
 import {
   MediaQuotaExceededError,
   type MediaSyncItem,
@@ -59,7 +61,10 @@ const MAX_NAMES = 5;
  * the server's UUID in their id. They reach the server on a route of their
  * own, and it refuses most of them as media.
  */
-function isPublishedFile({ mediaId, mimeType = '' }: MediaSyncItem): boolean {
+function isPublishedFile({
+  mediaId,
+  mimeType = '',
+}: Pick<MediaSyncItem, 'mediaId' | 'mimeType'>): boolean {
   return (
     /^published-(?:[\w-]{12}|[\da-f-]{36})$/i.test(mediaId) &&
     // A picture can have such a name, too.
@@ -104,6 +109,8 @@ export class ProjectUploadService {
   private readonly documents = inject(DocumentService);
   private readonly media = inject(MediaSyncService);
   private readonly snapshots = inject(UnifiedSnapshotService);
+  private readonly localStorage = inject(LocalStorageService);
+  private readonly localSnapshots = inject(LocalSnapshotService);
   private readonly transloco = inject(TranslocoService);
   private readonly logger = inject(LoggerService);
 
@@ -278,7 +285,17 @@ export class ProjectUploadService {
   ): Promise<string[]> {
     const stored = await this.storedDocuments(projectKey);
     if (stored.size > 0) return [this.text('wholeProject')];
-    return scope === 'documents' ? [] : this.unsentDetails(projectKey);
+    if (scope === 'documents') return [];
+    // A reset deletes only the documents.
+    const media = await this.localStorage.listMedia(projectKey);
+    const files = media.filter(item => !isPublishedFile(item)).length;
+    const { length: snapshots } =
+      await this.localSnapshots.listSnapshotsForProject(projectKey);
+    return [
+      ...this.unsentDetails(projectKey),
+      ...(files > 0 ? [this.text('files', { count: files })] : []),
+      ...(snapshots > 0 ? [this.text('snapshots', { count: snapshots })] : []),
+    ];
   }
 
   /** Send files and snapshots, and name what is left besides documents. */

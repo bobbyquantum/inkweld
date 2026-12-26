@@ -41,6 +41,7 @@ describe('MigrationService', () => {
     getConfigById: ReturnType<typeof vi.fn>;
     listDatabasesForContext: ReturnType<typeof vi.fn>;
     removeProjectInContext: ReturnType<typeof vi.fn>;
+    hasProjectInContext: ReturnType<typeof vi.fn>;
     storagePrefix: ReturnType<typeof signal>;
   };
   let localProjectService: {
@@ -100,6 +101,7 @@ describe('MigrationService', () => {
     hasRecordInConfig: ReturnType<typeof vi.fn>;
   };
   const removeProjectInContext = vi.fn();
+  const hasProjectInContext = vi.fn();
   const localSnapshotsMock = { copyFromProfile: vi.fn() };
   const projectUploadMock = { sendAll: vi.fn(), describe: vi.fn() };
 
@@ -215,6 +217,9 @@ describe('MigrationService', () => {
         return { id, type: 'server' };
       }),
       listDatabasesForContext: vi.fn().mockResolvedValue([]),
+      hasProjectInContext: hasProjectInContext
+        .mockReset()
+        .mockResolvedValue(false),
       removeProjectInContext: removeProjectInContext
         .mockReset()
         .mockResolvedValue(undefined),
@@ -397,16 +402,12 @@ describe('MigrationService', () => {
     describe('when a copy stops in the middle', () => {
       const migrate = () =>
         service.migrateToServerMode('local', 'config-123', 'testuser');
-      const isStored = vi.fn();
 
       beforeEach(() => {
         setMockProjects([mockProjects[0]]);
         localStorageMock.copyProjectMediaBetweenProfiles.mockRejectedValue(
           new DOMException('full', 'QuotaExceededError')
         );
-        isStored.mockReset().mockResolvedValue(false);
-        (service as unknown as { isStored: typeof isStored }).isStored =
-          isStored;
       });
 
       it('removes what it has copied, which would keep the storage full', async () => {
@@ -425,12 +426,8 @@ describe('MigrationService', () => {
         );
       });
 
-      it('leaves an earlier copy, in which somebody may have written', async () => {
-        isStored.mockImplementation((name: string) =>
-          Promise.resolve(
-            name === 'srv:config-123:testuser:test-project-1:elements'
-          )
-        );
+      it('leaves what was there before, in which somebody may have written', async () => {
+        hasProjectInContext.mockResolvedValue(true);
 
         await migrate();
 

@@ -437,10 +437,10 @@ export class MigrationService {
     let isFirstCopy = false;
     try {
       await this.assertDownloadedHere(project, sourceConfigId);
-      const targetPrefix =
-        this.storageContextService.getPrefixForConfig(targetConfigId);
-      isFirstCopy = !(await this.isStored(
-        `${targetPrefix}${targetUsername}:${targetSlug}:elements`
+      isFirstCopy = !(await this.storageContextService.hasProjectInContext(
+        targetConfigId,
+        targetUsername,
+        targetSlug
       ));
 
       // ═══════════════════════════════════════════════════════════════════════
@@ -636,7 +636,8 @@ export class MigrationService {
         error
       );
 
-      // An earlier copy stays: somebody may have gone on writing in it.
+      // What was there before stays: an earlier copy in which somebody may have
+      // gone on writing, or files and snapshots that a reset left.
       if (isFirstCopy) {
         await this.removeCopy(targetConfigId, targetUsername, targetSlug);
       }

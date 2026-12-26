@@ -122,6 +122,12 @@ export class ProjectSyncService {
     ReturnType<typeof signal<ProjectSyncState>>
   >();
 
+  /** Changes that could not be stored yet, see {@link change} */
+  private readonly unstoredChanges = new Map<
+    string,
+    ((current: ProjectSyncState) => ProjectSyncState)[]
+  >();
+
   /** Reads of the stored states behind {@link syncStates} */
   private readonly loads = new Map<string, Promise<void>>();
 
@@ -568,17 +574,30 @@ export class ProjectSyncService {
     apply: (current: ProjectSyncState) => ProjectSyncState
   ): Promise<void> {
     const state = await this.getLoadedSyncState(projectKey);
+    const key = this.stateKey(projectKey);
+    let changes = [apply];
     try {
       state.set(
         await this.storageService.update<ProjectSyncState>(
           await this.ensureDb(),
           STORE_NAME,
           projectKey,
-          stored => apply(stored ?? state())
+          stored => {
+            // With those that could not be stored before: what is stored
+            // doesn't have them, and it replaces the state here.
+            changes = [...(this.unstoredChanges.get(key) ?? []), apply];
+            this.unstoredChanges.delete(key);
+            return changes.reduce(
+              (current, change) => change(current),
+              stored ?? state()
+            );
+          }
         )
       );
     } catch (error) {
       console.error(`Failed to save sync state for ${projectKey}:`, error);
+      const later = this.unstoredChanges.get(key) ?? [];
+      this.unstoredChanges.set(key, [...later, ...changes]);
       state.update(apply);
     }
   }
