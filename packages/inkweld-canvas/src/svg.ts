@@ -42,9 +42,14 @@ export interface SvgOptions {
    * What an image shows, or null for a placeholder. By default an image from
    * project media is a placeholder, since an exported file cannot reach it.
    */
-  resolveImage?: (src: string) => string | null;
+  resolveImage?: (src: string, image: CanvasImage) => string | SvgImagePart | null;
   /** Whether a pin shows its label. The canvas itself does not. Default true. */
   pinLabels?: boolean;
+}
+
+/** A part of an image, and where it goes in the image's own coordinates. */
+export interface SvgImagePart extends CanvasRect {
+  href: string;
 }
 
 /** What a document is drawn from. */
@@ -579,24 +584,40 @@ export function canvasImageToSvg(
   tf: string,
   options: SvgOptions = {},
 ): string {
-  const href = options.resolveImage
-    ? options.resolveImage(obj.src)
+  const resolved = options.resolveImage
+    ? options.resolveImage(obj.src, obj)
     : defaultImageSource(obj.src);
   const radius = obj.cornerRadius ?? 0;
-  if (!href) {
+  if (!resolved) {
     const rx = radius ? ` rx="${radius}"` : '';
     return `<rect ${tf} width="${obj.width}" height="${obj.height}" fill="#ccc" stroke="#999" stroke-width="1"${rx}/>`;
   }
 
   const size = `width="${obj.width}" height="${obj.height}"`;
-  const fit = IMAGE_FIT[obj.fit ?? 'fill'];
-  const image = (extra: string): string =>
-    `<image ${tf} href="${svgEsc(href)}" ${size} preserveAspectRatio="${fit}"${extra}/>`;
-  if (!radius) return image('');
+  // A part is cut to where it goes, so it is not fitted again.
+  const content =
+    typeof resolved === 'string'
+      ? `href="${svgEsc(resolved)}" ${size} preserveAspectRatio="${IMAGE_FIT[obj.fit ?? 'fill']}"`
+      : `href="${svgEsc(resolved.href)}" x="${resolved.x}" y="${resolved.y}" width="${resolved.width}" height="${resolved.height}" preserveAspectRatio="none"`;
+  const image = (extra: string): string => `<image ${tf} ${content}${extra}/>`;
+  const spills = typeof resolved !== 'string' && isPastBox(resolved, obj);
+  if (!radius && !spills) return image('');
 
   const clip = `image-clip-${++svgIdCounter}`;
+  const corners = radius ? ` rx="${radius}"` : '';
   const clipped = image(` clip-path="url(#${clip})"`);
-  return `<defs><clipPath id="${clip}"><rect ${size} rx="${radius}"/></clipPath></defs>${clipped}`;
+  return `<defs><clipPath id="${clip}"><rect ${size}${corners}/></clipPath></defs>${clipped}`;
+}
+
+/** Whether a part, which ends on whole pixels, reaches past the image's box. */
+function isPastBox(part: CanvasRect, box: { width: number; height: number }): boolean {
+  const slack = 1e-6;
+  return (
+    part.x < -slack ||
+    part.y < -slack ||
+    part.x + part.width > box.width + slack ||
+    part.y + part.height > box.height + slack
+  );
 }
 
 function defaultImageSource(src: string): string | null {

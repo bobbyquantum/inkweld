@@ -14,6 +14,8 @@ MCP tools and the browser's WebMCP tools cannot disagree about a canvas.
 - `agent-*`: what `get_canvas` and `edit_canvas` accept and return, including
   their descriptions. `planCanvasEdit` validates a whole request and returns the
   change to write, so the two sets of tools differ only in how they store it.
+- `image-crop`: which part of an image shows in an exported area, so that an
+  export can leave out the rest.
 - `svg` and `text-layout`: a canvas as an SVG document, used by SVG export and
   the server's renderer. Text is measured by whatever the caller passes, and
   `text-layout` follows Konva's line breaking, so keep it in step with Konva.

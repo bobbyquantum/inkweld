@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { CanvasFrame } from '@models/canvas.model';
 import { ProjectStateService } from '@services/project/project-state.service';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { installCanvas2dStub } from '../../../testing/canvas-2d-stub';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -441,6 +441,134 @@ describe('CanvasExportService', () => {
     expect(svg.match(/href="data:[^"]*base64,/g)).toHaveLength(1);
     expect(svg.match(/fill="#ccc"/g)).toHaveLength(2);
     expect(svg).not.toContain('media:');
+  });
+
+  describe('an image that a frame cuts', () => {
+    const image = {
+      id: 'i1',
+      layerId: 'L1',
+      type: 'image',
+      src: 'data:image/png;base64,V0hPTEU=',
+      x: 0,
+      y: 200,
+      width: 200,
+      height: 100,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      visible: true,
+    };
+    let decode: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      decode = vi.fn(() => Promise.resolve());
+      vi.stubGlobal(
+        'Image',
+        class {
+          src = '';
+          naturalWidth = 200;
+          naturalHeight = 100;
+          decode = decode;
+        }
+      );
+      vi.stubGlobal(
+        'Path2D',
+        class {
+          lineTo = vi.fn();
+          rect = vi.fn();
+          closePath = vi.fn();
+        }
+      );
+      vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(
+        (done, type) => done(new Blob(['part'], { type }))
+      );
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue();
+      vi.spyOn(URL, 'revokeObjectURL').mockReturnValue();
+      renderer.resolveImageSrc = vi.fn((src: string) =>
+        Promise.resolve(src.replace('media', 'blob'))
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    async function exported(...objects: object[]): Promise<string> {
+      canvasService.activeConfig.mockReturnValue({
+        elementId: 'e1',
+        layers: [{ id: 'L1', name: 'L1', visible: true, opacity: 1, order: 0 }],
+        objects,
+        frames: [frame],
+      });
+      let file: Blob | undefined;
+      vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => {
+        file = blob as Blob;
+        return 'blob:x';
+      });
+      await service.exportFrameAsSvg(frame);
+      return file!.text();
+    }
+
+    it('is in the file as only the part that shows', async () => {
+      const svg = await exported(image);
+      expect(svg).toContain(`href="data:image/png;base64,${btoa('part')}"`);
+      // One pixel to spare on the left of the frame
+      expect(svg).toContain('x="99" y="0" width="101" height="100"');
+      expect(svg).not.toContain('V0hPTEU=');
+    });
+
+    it('is left out rather than exported whole when it cannot be cut', async () => {
+      decode.mockRejectedValue(new Error('broken'));
+      const svg = await exported(image);
+      expect(svg).not.toContain('V0hPTEU=');
+      expect(svg).toContain('fill="#ccc"');
+    });
+
+    it('tries a smaller size when the browser refuses a large one', async () => {
+      const toBlob = vi
+        .spyOn(HTMLCanvasElement.prototype, 'toBlob')
+        .mockImplementationOnce(done => done(null));
+      const svg = await exported(image);
+      expect(toBlob).toHaveBeenCalledTimes(2);
+      expect(svg).toContain(btoa('part'));
+    });
+
+    it('is also in the file whole when another object shows all of it', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() =>
+          Promise.resolve({
+            ok: true,
+            blob: () =>
+              Promise.resolve(new Blob(['WHOLE'], { type: 'image/jpeg' })),
+          })
+        )
+      );
+      const stored = { ...image, src: 'media:map' };
+      const svg = await exported(stored, { ...stored, id: 'i2', x: 150 });
+      expect(svg).toContain(`data:image/jpeg;base64,${btoa('part')}`);
+      expect(svg).toContain(`data:image/jpeg;base64,${btoa('WHOLE')}`);
+    });
+
+    it('keeps its outline when it has a shadow', async () => {
+      const shadow = { color: '#000', blur: 4, offsetX: 9, offsetY: 9 };
+      const svg = await exported({ ...image, shadow });
+      expect(svg).toContain('x="0" y="0" width="200" height="100"');
+      expect(svg).toContain(btoa('part'));
+    });
+
+    it('stays sharp when it is a drawing', async () => {
+      const widths: number[] = [];
+      vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(
+        function (this: HTMLCanvasElement, done) {
+          widths.push(this.width);
+          done(new Blob(['part'], { type: 'image/png' }));
+        }
+      );
+      await exported({ ...image, src: 'data:image/svg+xml;base64,V0hPTEU=' });
+      expect(widths).toEqual([202]);
+    });
   });
 
   it('exports a frame region exactly', () => {
