@@ -389,17 +389,10 @@ export class ProjectExportService {
   /**
    * The open project's lists, all read at the same moment: another project can
    * be opened during any wait, and the services show its lists from then on.
-   *
-   * In server mode, too, most of them come from localElements. The provider
-   * stores the same Yjs doc in IndexedDB, so the local mirror is as good.
    */
   private async readLists(username: string, slug: string) {
-    const fromServer = this.syncFactory.isLocalMode()
-      ? undefined
-      : {
-          elements: this.withLiveCanvases(this.projectState.elements()),
-          schemas: this.worldbuildingService.getAllSchemas(),
-        };
+    if (!this.syncFactory.isLocalMode()) return this.readListsFromProvider();
+
     const local = this.localElements;
     if (!(await local.loadElements(username, slug))) {
       throw new ProjectArchiveError(
@@ -408,8 +401,8 @@ export class ProjectExportService {
       );
     }
     return {
-      elements: fromServer?.elements ?? local.elements(),
-      schemas: fromServer?.schemas ?? local.schemas(),
+      elements: local.elements(),
+      schemas: local.schemas(),
       timeSystems: local.timeSystems(),
       generators: local.generators(),
       relationships: local.relationships(),
@@ -418,6 +411,32 @@ export class ProjectExportService {
       elementTags: local.elementTags(),
       mediaTags: local.mediaTags(),
       publishPlans: local.publishPlans(),
+    };
+  }
+
+  /**
+   * In server mode the provider holds the open project. localElements has a
+   * copy of its own then, without what was added since that was opened.
+   */
+  private readListsFromProvider() {
+    if (this.projectState.isLoading()) {
+      throw new ProjectArchiveError(
+        ProjectArchiveErrorType.StorageError,
+        'The project is still loading'
+      );
+    }
+    const open = this.syncFactory.getProvider();
+    return {
+      elements: this.withLiveCanvases(this.projectState.elements()),
+      schemas: open.getSchemas(),
+      timeSystems: open.getTimeSystems(),
+      generators: open.getGenerators(),
+      relationships: open.getRelationships(),
+      customRelationshipTypes: open.getCustomRelationshipTypes(),
+      tags: open.getCustomTags(),
+      elementTags: open.getElementTags(),
+      mediaTags: open.getMediaTags(),
+      publishPlans: open.getPublishPlans(),
     };
   }
 

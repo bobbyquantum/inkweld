@@ -554,6 +554,8 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     this.schemasSubject.next([]);
     this.timeSystemsSubject.next([]);
     this.generatorsSubject.next([]);
+    this.elementTagsSubject.next([]);
+    this.customTagsSubject.next([]);
     this.mediaTagsSubject.next([]);
     this.mediaProjectTagsSubject.next([]);
     this.trashSubject.next([]);

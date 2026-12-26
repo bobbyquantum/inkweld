@@ -41,6 +41,7 @@ import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { MediaSyncService } from '../local/media-sync.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
+import { type IElementSyncProvider } from '../sync/element-sync-provider.interface';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { DocumentService } from './document.service';
 import { ProjectExportService } from './project-export.service';
@@ -62,6 +63,7 @@ describe('ProjectExportService', () => {
   let localStorage: DeepMockProxy<LocalStorageService>;
   let localSnapshots: DeepMockProxy<LocalSnapshotService>;
   let syncFactory: DeepMockProxy<ElementSyncProviderFactory>;
+  let openProject: DeepMockProxy<IElementSyncProvider>;
   let snapshotsApi: DeepMockProxy<SnapshotsService>;
   let imagesService: DeepMockProxy<ImagesService>;
   let mediaSync: DeepMockProxy<MediaSyncService>;
@@ -189,6 +191,11 @@ describe('ProjectExportService', () => {
     projectState.listCanvasIds.mockReturnValue([]);
     projectState.coverSource.mockReturnValue(undefined);
     syncFactory.isLocalMode.mockReturnValue(true);
+    openProject = mockDeep<IElementSyncProvider>();
+    openProject.getRelationships.mockReturnValue([]);
+    openProject.getElementTags.mockReturnValue([]);
+    openProject.getMediaTags.mockReturnValue([]);
+    syncFactory.getProvider.mockReturnValue(openProject);
     localElements.elements.mockReturnValue(mockElements);
     localElements.schemas.mockReturnValue([]);
     localElements.timeSystems.mockReturnValue([]);
@@ -506,28 +513,6 @@ describe('ProjectExportService', () => {
       ).toMatchObject({ homePage: { id: 'mine' } });
     });
 
-    it('packs the elements and schemas it started with when another is opened during the load', async () => {
-      const open = (id: string) => {
-        projectState.elements.mockReturnValue([{ ...mockElements[0], id }]);
-        worldbuildingService.getAllSchemas.mockReturnValue([{ id }] as never);
-      };
-      syncFactory.isLocalMode.mockReturnValue(false);
-      open('mine');
-      localElements.loadElements.mockImplementation(() => {
-        open('other');
-        return Promise.resolve(true);
-      });
-
-      await service.exportProject();
-
-      expect(localElements.loadElements).toHaveBeenCalledOnce();
-      for (const file of ['elements.json', 'schemas.json']) {
-        expect(await readJsonFromZip(file), file).toMatchObject([
-          { id: 'mine' },
-        ]);
-      }
-    });
-
     it('makes no archive of lists that could not be read or are of another project', async () => {
       localElements.loadElements.mockResolvedValue(false);
 
@@ -578,6 +563,42 @@ describe('ProjectExportService', () => {
       await service.exportProject();
 
       expect(documentService.hasUnsyncedChanges).toHaveBeenCalled();
+    });
+
+    it('packs what the open project has, not an earlier copy on this device', async () => {
+      documentService.hasUnsyncedChanges.mockReturnValue(false);
+      const lists = {
+        'schemas.json': openProject.getSchemas,
+        'time-systems.json': openProject.getTimeSystems,
+        'generators.json': openProject.getGenerators,
+        'relationships.json': openProject.getRelationships,
+        'relationship-types.json': openProject.getCustomRelationshipTypes,
+        'tags.json': openProject.getCustomTags,
+        'element-tags.json': openProject.getElementTags,
+        'media-tags.json': openProject.getMediaTags,
+        'publish-plans.json': openProject.getPublishPlans,
+      };
+      for (const list of Object.values(lists))
+        list.mockReturnValue([{ id: 'added just now' }] as never);
+
+      await service.exportProject();
+
+      for (const file of Object.keys(lists)) {
+        expect(await readJsonFromZip(file), file).toEqual([
+          { id: 'added just now' },
+        ]);
+      }
+    });
+
+    it('makes no archive of a project that is still loading', async () => {
+      documentService.hasUnsyncedChanges.mockReturnValue(false);
+      projectState.isLoading.mockReturnValue(true);
+
+      await expect(service.exportProject()).rejects.toMatchObject({
+        type: ProjectArchiveErrorType.StorageError,
+      });
+
+      expect(capturedBlob).toBeNull();
     });
 
     it('should throw error if documents have unsynced changes', async () => {

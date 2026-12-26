@@ -747,6 +747,29 @@ describe('YjsElementSyncProvider', () => {
     expect(provider.getSyncState()).toBe(DocumentSyncState.Unavailable);
   });
 
+  it("keeps none of a project's lists when it is closed", () => {
+    attachDoc();
+    provider.updateElements(sampleElements);
+    provider.updatePublishPlans(samplePlans);
+    provider.updateRelationships(sampleRelationships);
+    provider.updateSchemas(sampleSchemas);
+    provider.updateElementTags(sampleElementTags);
+    provider.updateCustomTags(sampleCustomTags);
+    const lists = () => [
+      provider.getElements(),
+      provider.getPublishPlans(),
+      provider.getRelationships(),
+      provider.getSchemas(),
+      provider.getElementTags(),
+      provider.getCustomTags(),
+    ];
+    expect(lists().map(list => list.length)).toEqual([1, 1, 1, 1, 1, 1]);
+
+    provider.disconnect();
+
+    expect(lists()).toEqual([[], [], [], [], [], []]);
+  });
+
   it('creates a default readme element for new projects', () => {
     const elements = (
       provider as unknown as { createDefaultElements: () => Element[] }
