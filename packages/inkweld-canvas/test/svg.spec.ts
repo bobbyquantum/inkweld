@@ -1106,6 +1106,22 @@ describe('matching the canvas', () => {
       expect(svg).toContain(`preserveAspectRatio="${expected}"`);
     });
 
+    it('puts a part of an image where it belongs, without fitting it again', () => {
+      const part = { href: 'data:image/png;base64,AA', x: 20, y: 10, width: 30, height: 40 };
+      const svg = canvasImageToSvg({ ...image, fit: 'cover' }, tf, {
+        resolveImage: () => part,
+      });
+      expect(svg).toContain('x="20" y="10" width="30" height="40"');
+      expect(svg).toContain('preserveAspectRatio="none"');
+      expect(svg).not.toContain('<clipPath');
+    });
+
+    it('keeps a part that ends past the box inside it', () => {
+      const part = { href: 'data:image/png;base64,AA', x: -1, y: 0, width: 50, height: 50 };
+      const svg = canvasImageToSvg(image, tf, { resolveImage: () => part });
+      expect(svg).toContain('<rect width="100" height="50"/></clipPath>');
+    });
+
     it('clips to rounded corners', () => {
       const svg = canvasImageToSvg({ ...image, cornerRadius: 12 }, tf, {
         resolveImage,

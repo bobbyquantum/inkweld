@@ -5,6 +5,7 @@ export * from './agent-tools';
 export * from './canvas-id';
 export * from './edit';
 export * from './gradient';
+export * from './image-crop';
 export * from './ink-stroke';
 export * from './links';
 export * from './model';

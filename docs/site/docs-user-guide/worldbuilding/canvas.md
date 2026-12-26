@@ -309,6 +309,8 @@ Click the **download** button in the sidebar header (or the collapsed sidebar st
   - **Export as SVG** — scalable vector format; ideal for further editing in tools like Inkscape or Illustrator (images are embedded in the file; text needs its font installed where you open it)
 - **A frame** — each frame in the list has its own **Export PNG**, **Export PNG (2x)**, and **Export SVG**, cropped exactly to the frame's rectangle. The same options are available from the frame's **⋮** menu.
 
+An SVG of a frame, or of a canvas with a set size, holds only the part of each image that shows. The rest is cut out of the file, so nobody can recover it, and a section of a large map makes a smaller file. Cutting saves the image again: a JPEG can lose a little quality, and an SVG drawing becomes pixels. Images that show completely are kept as they are.
+
 Only visible layers are included. Visible pins are always included, and frame outlines and selection handles never are. Shape gradients are preserved in SVG.
 
 ## Tips

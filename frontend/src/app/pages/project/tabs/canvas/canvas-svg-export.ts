@@ -1,9 +1,11 @@
 import {
   buildSvgDocument,
   type CanvasFontSpec,
+  type CanvasImage,
   canvasObjectsShown,
   type MeasuredText,
   type SvgExportRegion,
+  type SvgImagePart,
   type SvgOptions,
   type SvgSource,
   type TextMeasurer,
@@ -52,24 +54,36 @@ export function croppedToRegion<T extends SvgSource>(
   };
 }
 
+/** The images an exported file carries, so it shows them wherever it is opened. */
+export interface EmbeddedImages {
+  /** Whole images as data URLs, by source. */
+  readonly whole: ReadonlyMap<string, string>;
+  /**
+   * What shows of the images that the export cuts, by object. Null when that
+   * could not be made; the whole image is never used instead.
+   */
+  readonly parts: ReadonlyMap<string, SvgImagePart | null>;
+}
+
 /**
  * Export the canvas config as an SVG file download.
  * Handles blob creation and browser download trigger.
  *
- * `embedded` maps image sources to data URLs, so the file shows its images
- * wherever it is opened. A source it lacks falls back to the builder's
- * default.
+ * An image that `embedded` lacks falls back to the builder's default.
  */
 export function downloadSvg(
   config: SvgSource,
   elementName: string,
   region?: SvgExportRegion,
-  embedded: ReadonlyMap<string, string> = new Map()
+  embedded: EmbeddedImages = { whole: new Map(), parts: new Map() }
 ): void {
   const svgContent = buildSvgDocument(config, region, {
     ...browserSvgOptions(),
-    resolveImage: src =>
-      embedded.get(src) ?? (src.startsWith('media:') ? null : src),
+    resolveImage: (src: string, image: CanvasImage) => {
+      const part = embedded.parts.get(image.id);
+      if (part !== undefined) return part;
+      return embedded.whole.get(src) ?? (src.startsWith('media:') ? null : src);
+    },
   });
   const blob = new Blob([svgContent], { type: 'image/svg+xml' });
   const url = URL.createObjectURL(blob);

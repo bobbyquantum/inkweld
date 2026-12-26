@@ -23,6 +23,7 @@
  */
 
 import { type Page } from '@playwright/test';
+import { readFile } from 'fs/promises';
 
 import { openProjectFromGrid } from '../common/test-helpers';
 import { expect, test } from './fixtures';
@@ -914,6 +915,81 @@ test.describe('Canvas Tab', () => {
       await page.getByTestId('frame-unlink-cover').click();
       await expect(page.getByText(/Live cover unlinked/)).toBeVisible();
       await expect(row.getByTestId('frame-cover-badge')).toHaveCount(0);
+    });
+  });
+
+  test('a frame exported as SVG holds only the part of an image it shows', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const sidebar = page.getByTestId('canvas-sidebar');
+
+    await test.step('add a red image with a blue middle', async () => {
+      const base64 = await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1200;
+        canvas.height = 900;
+        const context = canvas.getContext('2d')!;
+        context.fillStyle = '#ff0000';
+        context.fillRect(0, 0, 1200, 900);
+        context.fillStyle = '#0000ff';
+        context.fillRect(300, 150, 600, 600);
+        return canvas.toDataURL('image/png').split(',')[1];
+      });
+      await sidebar.getByTestId('layer-menu-button').first().click();
+      await page.getByTestId('layer-add-background').click();
+      await page.getByTestId('insert-image-file-input').setInputFiles({
+        name: 'map.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(base64, 'base64'),
+      });
+      await page.getByTestId('insert-image-apply').click();
+      await expect(sidebar.getByTestId('object-item')).toHaveCount(1);
+    });
+
+    await test.step('add a small frame in the middle', async () => {
+      await sidebar.getByTestId('add-frame-button').click();
+      await page.getByTestId('frame-preset-custom').click();
+      await page.getByTestId('frame-custom-width').fill('200');
+      await page.getByTestId('frame-custom-height').fill('100');
+      await page.getByTestId('frame-custom-confirm').click();
+      await expect(sidebar.getByTestId('frame-item')).toHaveCount(1);
+    });
+
+    await test.step('its SVG has the blue middle and no red', async () => {
+      await sidebar.getByTestId('frame-menu').click();
+      const downloadPromise = page.waitForEvent('download');
+      await page.getByTestId('frame-export-svg').click();
+      const svg = await readFile(await (await downloadPromise).path(), 'utf8');
+      const hrefs = [...svg.matchAll(/href="(data:image[^"]+)"/g)];
+      expect(hrefs).toHaveLength(1);
+
+      const embedded = await page.evaluate(async href => {
+        const picture = new Image();
+        picture.src = href;
+        await picture.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = picture.naturalWidth;
+        canvas.height = picture.naturalHeight;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(picture, 0, 0);
+        const { data } = context.getImageData(
+          0,
+          0,
+          canvas.width,
+          canvas.height
+        );
+        let red = 0;
+        let blue = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i] > 128) red++;
+          if (data[i + 2] > 128) blue++;
+        }
+        return { red, blue, width: canvas.width };
+      }, hrefs[0][1]);
+      expect(embedded.red).toBe(0);
+      expect(embedded.blue).toBeGreaterThan(0);
+      expect(embedded.width).toBeLessThan(600);
     });
   });
 
