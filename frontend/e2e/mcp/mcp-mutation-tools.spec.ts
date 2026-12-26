@@ -135,21 +135,28 @@ test.describe('tree tools', () => {
     expect(await treePaths(target)).toContain('Basket/Mango');
   });
 
-  test('replaces all elements with a new set', async ({
+  test('replaces the whole tree, and names the elements that are gone', async ({
     mcpContext,
     apiRequest,
   }) => {
     const target = { mcpContext, apiRequest };
-    await createElement(target, 'Old Element', 'ITEM');
+    const oldId = await createElement(target, 'Old Element', 'ITEM');
+    const sceneId = await createElement(target, 'Scene', 'ITEM');
 
-    await callOk(target, 'replace_all_elements', {
+    const { kept, added, deleted } = await callOk<{
+      kept: number;
+      added: number;
+      deleted: Array<{ id: string; name: string }>;
+    }>(target, 'replace_all_elements', {
       elements: [
         { id: 'new-1', name: 'Act 1', type: 'FOLDER', level: 0 },
-        { id: 'new-2', name: 'Scene 1', type: 'ITEM', level: 1 },
+        { id: sceneId, name: 'Scene 1', type: 'ITEM', level: 1 },
         { id: 'new-3', name: 'Act 2', type: 'FOLDER', level: 0 },
         { id: 'new-4', name: 'Scene 2', type: 'ITEM', level: 1 },
       ],
     });
+    expect({ kept, added }).toEqual({ kept: 1, added: 3 });
+    expect(deleted).toContainEqual({ id: oldId, name: 'Old Element' });
 
     expect(await treePaths(target)).toEqual([
       'Act 1',

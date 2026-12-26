@@ -8,6 +8,7 @@ import { describe, it, expect, afterEach, beforeEach, spyOn } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as Y from 'yjs';
+import { type OrderedRow, readElementRows } from '@inkweld/project-library';
 import { yjsService } from '../src/services/yjs.service';
 import { activityService } from '../src/services/activity.service';
 import { YjsWorkerService } from '../src/services/yjs-worker.service';
@@ -476,6 +477,96 @@ describe('replace_all_elements', () => {
     });
     expect(json.result?.isError).toBeUndefined();
     expect(project.assignments().map((a) => a.elementId)).toEqual(['el-2']);
+  });
+
+  /** The elements a client reads back, by id. */
+  function rows(project: ReturnType<typeof seedProject>): Record<string, Row> {
+    const elements = readElementRows(project.doc.getArray<OrderedRow>('elements'));
+    return Object.fromEntries(elements.map((e) => [e.id, e as unknown as Row]));
+  }
+
+  it('keeps what the elements hold that stay, and says what became of all of them', async () => {
+    const project = seedProject();
+    const timeline = { timelineConfig: '{"events":[{"id":"e1","title":"The flood"}]}' };
+    project.doc.getArray('elements').push([
+      {
+        id: 'el-3',
+        name: 'Chronicle',
+        type: 'TIMELINE',
+        parentId: null,
+        level: 0,
+        order: 2,
+        expandable: false,
+        version: 4,
+        metadata: timeline,
+      },
+      {
+        id: 'el-4',
+        name: 'Elara',
+        type: 'WORLDBUILDING',
+        schemaId: 'character-v1',
+        parentId: null,
+        level: 0,
+        order: 3,
+        version: 1,
+        metadata: { icon: 'person' },
+      },
+    ]);
+
+    const json = await call('replace_all_elements', {
+      elements: [
+        { id: 'new-1', name: 'World', type: 'FOLDER', level: 0 },
+        { id: 'el-4', name: 'Elara Nightwhisper', type: 'WORLDBUILDING', level: 1 },
+        // Metadata isn't something this tool takes; the tree it read doesn't show it
+        { id: 'el-3', name: 'Chronicle', type: 'TIMELINE', level: 0, metadata: {} },
+        { id: 'el-1', name: 'Mara', type: 'WORLDBUILDING', level: 0 },
+      ],
+    });
+
+    expect(json.result?.isError).toBeUndefined();
+    expect(textOf(json)).toBe(
+      'Replaced the element tree: 3 elements kept their contents, 1 added, 1 deleted\n' +
+        '- "Chapter 1" (el-2)'
+    );
+    expect(json.result?.structuredContent).toEqual({
+      success: true,
+      count: 4,
+      kept: 3,
+      added: 1,
+      deleted: [{ id: 'el-2', name: 'Chapter 1' }],
+    });
+    const after = rows(project);
+    expect(Object.keys(after)).toEqual(['new-1', 'el-4', 'el-3', 'el-1']);
+    expect(after['new-1']).toMatchObject({ expandable: true, parentId: null, metadata: {} });
+    expect(after['el-3']).toMatchObject({ metadata: timeline, version: 4, parentId: null });
+    expect(after['el-4']).toMatchObject({
+      name: 'Elara Nightwhisper',
+      schemaId: 'character-v1',
+      metadata: { icon: 'person' },
+      parentId: 'new-1',
+      level: 1,
+    });
+  });
+
+  it('changes nothing when the list is not a tree, and says what is wrong', async () => {
+    const project = seedProject({
+      assignments: [{ id: 'a1', elementId: 'el-1', tagId: 'tag-hero', createdAt: 'x' }],
+    });
+    const before = JSON.stringify(rows(project));
+
+    const json = await call('replace_all_elements', {
+      elements: [
+        { id: 'el-1', name: 'Mara', type: 'WORLDBUILDING', level: 0 },
+        { id: 'el-2', name: 'Chapter 1', type: 'ITEM', level: 2 },
+      ],
+    });
+
+    expect(json.result?.isError).toBe(true);
+    expect(textOf(json)).toBe(
+      'Error: nothing was changed. "Chapter 1" is at level 2, but at its place the level can be 0 to 1.'
+    );
+    expect(JSON.stringify(rows(project))).toBe(before);
+    expect(project.assignments()).toHaveLength(1);
   });
 });
 

@@ -116,11 +116,13 @@ async function readPreUpdateWordCount(
   }
 }
 import {
+  type ElementInput,
+  elementInputError,
+  elementsFromInput,
   insertElement,
   removeElement,
   moveElement,
   sortChildren,
-  normalizeElements,
   getSubtree,
   findParentByPosition,
 } from './tree-helpers';
@@ -498,7 +500,9 @@ registerTool({
     name: 'replace_all_elements',
     title: 'Replace All Elements',
     annotations: DESTRUCTIVE_TOOL,
-    description: `Replace all elements in the project with a new set.
+    description: `Replace the project's whole element tree with a new list, for bulk restructuring.
+
+An element whose id is already in the project keeps its contents (text, fields, canvas, timeline, chart, scene details, tags); only its name, type and place change. Give new elements new ids.
 
 CRITICAL: Elements must be in correct positional order:
 - Children must IMMEDIATELY FOLLOW their parent in the array
@@ -507,7 +511,7 @@ CRITICAL: Elements must be in correct positional order:
 
 This tool will normalize the elements (fix order values and parentIds).
 
-WARNING: This will delete all existing elements and replace them.`,
+WARNING: Every element that is not in the list is deleted.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -550,51 +554,30 @@ WARNING: This will delete all existing elements and replace them.`,
     if ('error' in result) return result.error;
     const { username, slug } = result.project;
 
-    const inputElements = args.elements as Array<{
-      id: string;
-      name: string;
-      type: string;
-      level: number;
-      expandable?: boolean;
-    }>;
-
-    if (!inputElements || !Array.isArray(inputElements)) {
-      return {
-        content: [{ type: 'text', text: 'Error: elements array is required' }],
-        isError: true,
-      };
+    if (!Array.isArray(args.elements)) {
+      return toErrorResult('Error: elements array is required');
     }
+    const input = args.elements as ElementInput[];
+    const inputError = elementInputError(input);
+    if (inputError) return toErrorResult(`Error: nothing was changed. ${inputError}`);
 
     try {
-      // Build proper Element objects with correct positional parentIds
-      const rawElements: Element[] = inputElements.map((e, index) => ({
-        id: e.id,
-        name: e.name,
-        type: e.type as ElementType,
-        parentId: null, // Will be set by normalizeElements
-        level: e.level,
-        expandable: e.expandable ?? e.type === 'FOLDER',
-        order: index,
-        version: 0,
-        metadata: {},
-      }));
-
-      // Normalize to fix parentIds based on positional hierarchy
-      const newElements = normalizeElements(rawElements);
-
-      // Replace all elements
-      const previousIds = (await runtimeGetElements(ctx, username, slug)).map((e) => e.id);
+      const previous = await runtimeGetElements(ctx, username, slug);
+      const newElements = elementsFromInput(input, previous);
       await runtimeReplaceAllElements(ctx, username, slug, newElements);
 
       // Elements left out are gone: take their tags off, or an element given
       // the same id later would inherit them. Elements kept keep their tags.
-      const keptIds = new Set(newElements.map((e) => e.id));
+      const newIds = new Set(newElements.map((e) => e.id));
+      const removed = previous.filter((e) => !newIds.has(e.id));
       await clearTagsOfRemovedElements(
         ctx,
         username,
         slug,
-        previousIds.filter((id) => !keptIds.has(id))
+        removed.map((e) => e.id)
       );
+      const kept = previous.length - removed.length;
+      const added = newElements.length - kept;
 
       await activityService.record(db, {
         projectId: result.project.projectId,
@@ -612,12 +595,17 @@ WARNING: This will delete all existing elements and replace them.`,
         content: [
           {
             type: 'text',
-            text: `Replaced all elements with ${newElements.length} new elements`,
+            text:
+              `Replaced the element tree: ${kept} elements kept their contents, ${added} added, ` +
+              `${removed.length} deleted${removed.map(({ id, name }) => `\n- "${name}" (${id})`).join('')}`,
           },
         ],
         structuredContent: {
           success: true,
           count: newElements.length,
+          kept,
+          added,
+          deleted: removed.map(({ id, name }) => ({ id, name })),
         },
       };
     } catch (err) {

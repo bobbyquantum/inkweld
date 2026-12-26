@@ -41,7 +41,7 @@ What each level lets the connected tool do:
 | Edit canvases, upload images, and save canvas images to the media library           |    No     |             Yes             |
 
 :::warning
-With **View and edit** or **Full access**, a tool can replace every element in the project in a single call. Only grant edit access to tools you trust, and keep [snapshots](../writing/snapshots) or an [export](../organizing/import-export) of important work.
+With **View and edit** or **Full access**, a tool can rearrange the whole project in a single call, and that call deletes every element it leaves out. Only grant edit access to tools you trust, and keep [snapshots](../writing/snapshots) or an [export](../organizing/import-export) of important work.
 :::
 
 :::note
