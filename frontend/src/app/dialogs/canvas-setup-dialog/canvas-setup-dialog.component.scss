@@ -18,9 +18,19 @@
   height: 16px;
 }
 
+// A grid of separate buttons: joined ones wrap with their dividers misaligned.
 .size-group {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+
+  mat-button-toggle {
+    border: 1px solid var(--sys-outline-variant);
+    border-radius: 8px;
+  }
 }
 
 .size-dims {
@@ -45,6 +55,11 @@
 
   button {
     flex: 1;
+
+    &.selected {
+      background: var(--sys-secondary-container);
+      color: var(--sys-on-secondary-container);
+    }
   }
 }
 

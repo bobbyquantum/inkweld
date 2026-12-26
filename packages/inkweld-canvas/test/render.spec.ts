@@ -389,6 +389,12 @@ describe('canvasObjectsShown', () => {
     expect(shown([pin])).toEqual(['p']);
   });
 
+  it('keeps an enlarged pin that reaches into the area', () => {
+    const outside = { ...pin, x: -100 };
+    expect(shown([outside])).toEqual([]);
+    expect(shown([{ ...outside, scaleX: 8, scaleY: 8 }])).toEqual(['p']);
+  });
+
   it('keeps what only reaches the area by its shadow', () => {
     const shadow = { color: '#000', blur: 0, offsetX: -900, offsetY: 0 };
     expect(shown([rect('a', { x: 1000, shadow })])).toEqual(['a']);

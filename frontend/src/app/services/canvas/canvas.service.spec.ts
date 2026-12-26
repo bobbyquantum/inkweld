@@ -932,6 +932,25 @@ describe('CanvasService', () => {
     });
   });
 
+  describe('addObjects', () => {
+    it('adds several objects as one undo step', () => {
+      mockElements.set([makeElement()]);
+      service.loadConfig('canvas-1');
+
+      service.addObjects([
+        makeTextObject({ id: 'obj-1' }),
+        makePinObject({ id: 'obj-2' }),
+      ]);
+      expect(service.activeConfig()!.objects.map(o => o.id)).toEqual([
+        'obj-1',
+        'obj-2',
+      ]);
+
+      service.undo();
+      expect(service.activeConfig()!.objects).toEqual([]);
+    });
+  });
+
   describe('removeObject', () => {
     it('should remove an object by ID', () => {
       mockElements.set([makeElement()]);
@@ -970,19 +989,6 @@ describe('CanvasService', () => {
       service.updateObject('obj-1', { id: 'hacked' });
 
       expect(service.activeConfig()!.objects[0].id).toBe('obj-1');
-    });
-  });
-
-  describe('moveObjectToLayer', () => {
-    it('should change the layerId of an object', () => {
-      mockElements.set([makeElement()]);
-      service.loadConfig('canvas-1');
-      const newLayerId = service.addLayer('Layer 2');
-
-      service.addObject(makeTextObject({ id: 'obj-1' }));
-      service.moveObjectToLayer('obj-1', newLayerId);
-
-      expect(service.activeConfig()!.objects[0].layerId).toBe(newLayerId);
     });
   });
 

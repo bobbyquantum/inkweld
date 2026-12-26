@@ -225,9 +225,10 @@ export class CanvasDrawingService {
   /**
    * Finalize an in-progress draw operation.
    *
-   * Returns whether an object was committed. A drag that ends on the stage is
-   * followed by a browser `click`, and the host places a default-sized shape on
-   * click — without this the drag and the click would each create one.
+   * Returns whether the drag did something: committed an object or selected a
+   * rectangle. A drag that ends on the stage is followed by a browser `click`,
+   * and the host places a default-sized shape or clears the selection on click,
+   * so it has to skip the click that is the tail of such a drag.
    */
   end(
     tool: CanvasTool,
@@ -239,8 +240,7 @@ export class CanvasDrawingService {
       return false;
     }
     if (this.rectSelectRect && this.rectSelectStart) {
-      this.finalizeRectSelect(h);
-      return false;
+      return this.finalizeRectSelect(h);
     }
     if (this.drawingLine && tool === 'draw') {
       return this.finalizeFreeDraw(settings, h);
@@ -871,7 +871,7 @@ export class CanvasDrawingService {
 
   // ── Finalize helpers ──────────────────────────────────────────────────
 
-  private finalizeRectSelect(h: DrawingHandlers): void {
+  private finalizeRectSelect(h: DrawingHandlers): boolean {
     const r = this.rectSelectRect!;
     const sel = {
       x: r.x(),
@@ -883,12 +883,11 @@ export class CanvasDrawingService {
     this.rectSelectRect = null;
     this.rectSelectStart = null;
 
-    if (sel.width > RECT_SELECT_MIN || sel.height > RECT_SELECT_MIN) {
-      h.onRectSelect(sel);
-    } else {
-      h.onClearSelection();
-    }
+    const dragged = sel.width > RECT_SELECT_MIN || sel.height > RECT_SELECT_MIN;
+    if (dragged) h.onRectSelect(sel);
+    else h.onClearSelection();
     this.canvasRenderer.selectionLayer?.batchDraw();
+    return dragged;
   }
 
   /**

@@ -23,7 +23,7 @@ describe('PublishPlansListTabComponent', () => {
   const mockProjectState = {
     canWrite: signal(true),
     publishPlans: signal<PublishPlan[]>([]),
-    project: signal({
+    project: signal<unknown>({
       title: 'Test',
       username: 'user',
       slug: 'proj',
@@ -164,6 +164,18 @@ describe('PublishPlansListTabComponent', () => {
     );
   });
 
+  it('loads the history when the project arrives after the tab', () => {
+    const project = mockProjectState.project();
+    mockProjectState.project.set(undefined);
+    fixture.detectChanges();
+    mockPublishedFilesService.loadFiles.mockClear();
+
+    mockProjectState.project.set(project);
+    fixture.detectChanges();
+
+    expect(mockPublishedFilesService.loadFiles).toHaveBeenCalledTimes(1);
+  });
+
   it('should group history by plan id and fall back to plan name', async () => {
     const files = [
       {
@@ -183,7 +195,7 @@ describe('PublishPlansListTabComponent', () => {
       },
     ];
     mockPublishedFilesService.loadFiles.mockResolvedValueOnce(files);
-    await component['loadPublishHistory']();
+    await component['loadPublishHistory']('user/proj');
 
     const history = component.getHistoryForPlan(testPlan.id);
     expect(history.map(f => f.id)).toEqual(['f-new', 'f-old']);
@@ -202,7 +214,7 @@ describe('PublishPlansListTabComponent', () => {
         size: 1,
       },
     ]);
-    await component['loadPublishHistory']();
+    await component['loadPublishHistory']('user/proj');
 
     expect(component.getHistoryForPlan(testPlan.id)).toEqual([]);
     expect(component.getHistoryForPlan(twin.id)).toEqual([]);

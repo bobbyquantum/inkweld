@@ -1,6 +1,7 @@
 import {
   buildSvgDocument,
   type CanvasFontSpec,
+  canvasObjectsShown,
   type MeasuredText,
   type SvgExportRegion,
   type SvgOptions,
@@ -37,15 +38,39 @@ export function browserSvgOptions(): SvgOptions {
 }
 
 /**
+ * The canvas with only the objects that show in a region, so that a cropped
+ * file does not carry the text and images that were cropped away.
+ */
+export function croppedToRegion<T extends SvgSource>(
+  config: T,
+  region: SvgExportRegion
+): T {
+  const { measureText } = browserSvgOptions();
+  return {
+    ...config,
+    objects: canvasObjectsShown(config, region, measureText),
+  };
+}
+
+/**
  * Export the canvas config as an SVG file download.
  * Handles blob creation and browser download trigger.
+ *
+ * `embedded` maps image sources to data URLs, so the file shows its images
+ * wherever it is opened. A source it lacks falls back to the builder's
+ * default.
  */
 export function downloadSvg(
   config: SvgSource,
   elementName: string,
-  region?: SvgExportRegion
+  region?: SvgExportRegion,
+  embedded: ReadonlyMap<string, string> = new Map()
 ): void {
-  const svgContent = buildSvgDocument(config, region, browserSvgOptions());
+  const svgContent = buildSvgDocument(config, region, {
+    ...browserSvgOptions(),
+    resolveImage: src =>
+      embedded.get(src) ?? (src.startsWith('media:') ? null : src),
+  });
   const blob = new Blob([svgContent], { type: 'image/svg+xml' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

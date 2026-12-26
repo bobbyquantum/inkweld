@@ -127,23 +127,15 @@
               <mat-icon>add</mat-icon>
             </button>
           </div>
-          <div
+          <ul
             class="layers-list"
             [class.section-collapsed]="isSectionCollapsed('layers')"
             [attr.aria-label]="'canvas.sidebar.layersAria' | transloco">
             @for (layer of sortedLayers(); track layer.id) {
-              <div
-                role="option"
+              <li
                 class="layer-item"
                 data-testid="layer-item"
-                [class.active]="layer.id === activeLayerId()"
-                tabindex="0"
-                [attr.aria-selected]="layer.id === activeLayerId()"
-                [attr.aria-current]="
-                  layer.id === activeLayerId() ? 'location' : null
-                "
-                (click)="onSelectLayer(layer.id)"
-                (keydown.enter)="onSelectLayer(layer.id)">
+                [class.active]="layer.id === activeLayerId()">
                 <div class="layer-item-row">
                   <button
                     mat-icon-button
@@ -175,17 +167,23 @@
                       layer.locked ? 'lock' : 'lock_open'
                     }}</mat-icon>
                   </button>
-                  <span class="layer-name" data-testid="layer-name">{{
-                    layer.name
-                  }}</span>
+                  <button
+                    type="button"
+                    class="layer-name"
+                    data-testid="layer-name"
+                    [attr.aria-current]="
+                      layer.id === activeLayerId() ? 'true' : null
+                    "
+                    (click)="onSelectLayer(layer.id)">
+                    {{ layer.name }}
+                  </button>
                   <button
                     mat-icon-button
                     class="layer-action"
                     data-testid="layer-menu-button"
                     [attr.aria-label]="'canvas.sidebar.moreOptions' | transloco"
                     [matMenuTriggerFor]="layerMenu"
-                    [matMenuTriggerData]="{ layerId: layer.id }"
-                    (click)="$event.stopPropagation()">
+                    [matMenuTriggerData]="{ layerId: layer.id }">
                     <mat-icon>more_vert</mat-icon>
                   </button>
                 </div>
@@ -203,15 +201,14 @@
                     max="1"
                     step="0.05"
                     [value]="layer.opacity"
-                    (click)="$event.stopPropagation()"
                     (keydown)="$event.stopPropagation()"
                     (input)="
                       onLayerOpacityChange(layer.id, $any($event.target).value)
                     " />
                 }
-              </div>
+              </li>
             }
-          </div>
+          </ul>
         </div>
 
         <!-- Objects section -->
@@ -241,17 +238,22 @@
           <div
             class="objects-list"
             [class.section-collapsed]="isSectionCollapsed('objects')"
-            [attr.aria-label]="'canvas.sidebar.objectsAria' | transloco">
+            [attr.role]="activeLayerObjects().length > 0 ? 'listbox' : null"
+            [attr.aria-label]="
+              activeLayerObjects().length > 0
+                ? ('canvas.sidebar.objectsAria' | transloco)
+                : null
+            ">
             @for (obj of activeLayerObjects(); track obj.id) {
               <div
                 role="option"
                 class="object-item"
                 data-testid="object-item"
-                [class.selected]="obj.id === selectedObjectId()"
+                [class.selected]="isObjectSelected(obj.id)"
                 tabindex="0"
-                [attr.aria-selected]="obj.id === selectedObjectId()"
+                [attr.aria-selected]="isObjectSelected(obj.id)"
                 [attr.aria-current]="
-                  obj.id === selectedObjectId() ? 'location' : null
+                  isObjectSelected(obj.id) ? 'location' : null
                 "
                 (click)="onSelectObject(obj.id)"
                 (keydown.enter)="onSelectObject(obj.id)">
@@ -332,11 +334,11 @@
               <div
                 class="object-item"
                 data-testid="pin-item"
-                [class.selected]="pin.id === selectedObjectId()">
+                [class.selected]="isObjectSelected(pin.id)">
                 <button
                   type="button"
                   class="row-select"
-                  [attr.aria-pressed]="pin.id === selectedObjectId()"
+                  [attr.aria-pressed]="isObjectSelected(pin.id)"
                   (click)="onSelectObject(pin.id)">
                   <mat-icon class="object-icon">place</mat-icon>
                   <span class="object-name">{{
@@ -776,8 +778,12 @@
               appTooltipAriaLabel
               data-testid="undo-button"
               [disabled]="!canUndo()"
-              [matTooltip]="'canvas.toolbar.undo' | transloco"
-              [attr.aria-label]="'canvas.toolbar.undo' | transloco"
+              [matTooltip]="
+                'canvas.toolbar.undo' | transloco: { shortcut: shortcuts.undo }
+              "
+              [attr.aria-label]="
+                'canvas.toolbar.undo' | transloco: { shortcut: shortcuts.undo }
+              "
               (click)="onUndo()">
               <mat-icon>undo</mat-icon>
             </button>
@@ -786,8 +792,12 @@
               appTooltipAriaLabel
               data-testid="redo-button"
               [disabled]="!canRedo()"
-              [matTooltip]="'canvas.toolbar.redo' | transloco"
-              [attr.aria-label]="'canvas.toolbar.redo' | transloco"
+              [matTooltip]="
+                'canvas.toolbar.redo' | transloco: { shortcut: shortcuts.redo }
+              "
+              [attr.aria-label]="
+                'canvas.toolbar.redo' | transloco: { shortcut: shortcuts.redo }
+              "
               (click)="onRedo()">
               <mat-icon>redo</mat-icon>
             </button>
@@ -808,7 +818,10 @@
             mat-icon-button
             appTooltipAriaLabel
             data-testid="zoom-in-button"
-            [matTooltip]="'canvas.toolbar.zoomIn' | transloco"
+            [matTooltip]="
+              'canvas.toolbar.zoomIn'
+                | transloco: { shortcut: shortcuts.zoomIn }
+            "
             [attr.aria-label]="'canvas.toolbar.zoomInAria' | transloco"
             (click)="onZoomIn()">
             <mat-icon>add</mat-icon>
@@ -817,7 +830,10 @@
             mat-icon-button
             appTooltipAriaLabel
             data-testid="zoom-out-button"
-            [matTooltip]="'canvas.toolbar.zoomOut' | transloco"
+            [matTooltip]="
+              'canvas.toolbar.zoomOut'
+                | transloco: { shortcut: shortcuts.zoomOut }
+            "
             [attr.aria-label]="'canvas.toolbar.zoomOutAria' | transloco"
             (click)="onZoomOut()">
             <mat-icon>remove</mat-icon>
@@ -826,7 +842,10 @@
             mat-icon-button
             appTooltipAriaLabel
             data-testid="fit-all-button"
-            [matTooltip]="'canvas.toolbar.fitAll' | transloco"
+            [matTooltip]="
+              'canvas.toolbar.fitAll'
+                | transloco: { shortcut: shortcuts.fitAll }
+            "
             (click)="onFitAll()">
             <mat-icon>fit_screen</mat-icon>
           </button>
@@ -901,7 +920,7 @@
   <button
     mat-menu-item
     data-testid="context-cut"
-    [disabled]="!selectedObjectId()"
+    [disabled]="selectedIds().length === 0"
     (click)="onCut()">
     <mat-icon>content_cut</mat-icon>
     <span>{{ 'canvas.contextMenu.cut' | transloco }}</span>
@@ -909,7 +928,7 @@
   <button
     mat-menu-item
     data-testid="context-copy"
-    [disabled]="!selectedObjectId()"
+    [disabled]="selectedIds().length === 0"
     (click)="onCopy()">
     <mat-icon>content_copy</mat-icon>
     <span>{{ 'canvas.contextMenu.copy' | transloco }}</span>
@@ -926,7 +945,7 @@
   <button
     mat-menu-item
     data-testid="context-duplicate"
-    [disabled]="!selectedObjectId()"
+    [disabled]="selectedIds().length === 0"
     (click)="onDuplicateObject()">
     <mat-icon>copy_all</mat-icon>
     <span>{{ 'canvas.contextMenu.duplicate' | transloco }}</span>
@@ -934,7 +953,7 @@
   <button
     mat-menu-item
     data-testid="context-delete"
-    [disabled]="!selectedObjectId()"
+    [disabled]="selectedIds().length === 0"
     (click)="onContextDelete()">
     <mat-icon>delete</mat-icon>
     <span>{{ 'canvas.contextMenu.delete' | transloco }}</span>
@@ -980,7 +999,9 @@
       <span>{{ 'canvas.contextMenu.effects' | transloco }}</span>
     </button>
   }
-  @if (selectedObjectId() && sortedLayers().length > 1 && !selectedPin()) {
+  @if (
+    selectedIds().length > 0 && sortedLayers().length > 1 && !selectedPin()
+  ) {
     <mat-divider></mat-divider>
     <button
       mat-menu-item
@@ -1636,7 +1657,9 @@
         [disabled]="!canUndo()"
         (click)="onUndo()">
         <mat-icon>undo</mat-icon>
-        <span>{{ 'canvas.toolbar.undo' | transloco }}</span>
+        <span>{{
+          'canvas.toolbar.undo' | transloco: { shortcut: shortcuts.undo }
+        }}</span>
       </button>
       <button
         mat-menu-item
@@ -1644,7 +1667,9 @@
         [disabled]="!canRedo()"
         (click)="onRedo()">
         <mat-icon>redo</mat-icon>
-        <span>{{ 'canvas.toolbar.redo' | transloco }}</span>
+        <span>{{
+          'canvas.toolbar.redo' | transloco: { shortcut: shortcuts.redo }
+        }}</span>
       </button>
       <mat-divider></mat-divider>
     }
@@ -1652,18 +1677,24 @@
     @if (isOverflowed('zoom')) {
       <button mat-menu-item data-testid="overflow-zoom-in" (click)="onZoomIn()">
         <mat-icon>add</mat-icon>
-        <span>{{ 'canvas.toolbar.zoomIn' | transloco }}</span>
+        <span>{{
+          'canvas.toolbar.zoomIn' | transloco: { shortcut: shortcuts.zoomIn }
+        }}</span>
       </button>
       <button
         mat-menu-item
         data-testid="overflow-zoom-out"
         (click)="onZoomOut()">
         <mat-icon>remove</mat-icon>
-        <span>{{ 'canvas.toolbar.zoomOut' | transloco }}</span>
+        <span>{{
+          'canvas.toolbar.zoomOut' | transloco: { shortcut: shortcuts.zoomOut }
+        }}</span>
       </button>
       <button mat-menu-item data-testid="overflow-fit-all" (click)="onFitAll()">
         <mat-icon>fit_screen</mat-icon>
-        <span>{{ 'canvas.toolbar.fitAll' | transloco }}</span>
+        <span>{{
+          'canvas.toolbar.fitAll' | transloco: { shortcut: shortcuts.fitAll }
+        }}</span>
       </button>
       <button
         mat-menu-item

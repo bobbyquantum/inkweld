@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Observable, of, Subject, throwError } from 'rxjs';
+import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -14,6 +14,7 @@ import { LocalStorageService } from './local-storage.service';
 import {
   MediaQuotaExceededError,
   MediaSyncService,
+  MISSING_MEDIA_TIMEOUT_MS,
   QUOTA_UPLOAD_PAUSE_MS,
   type ServerMediaListResponse,
 } from './media-sync.service';
@@ -153,6 +154,21 @@ describe('MediaSyncService', () => {
         blob,
         'img-1.png'
       );
+    });
+
+    it('gives up on a server that never answers', async () => {
+      vi.useFakeTimers();
+      try {
+        httpMock.get.mockReturnValue(NEVER);
+        const fetched = service.fetchMissingMedia(
+          TEST_PROJECT_KEY,
+          'img-1.png'
+        );
+        await vi.advanceTimersByTimeAsync(MISSING_MEDIA_TIMEOUT_MS);
+        await expect(fetched).resolves.toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('tells whoever shows media that a file arrived', async () => {

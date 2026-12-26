@@ -5,6 +5,7 @@ import {
   mapSequential,
 } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
+import { TranslocoService } from '@jsverse/transloco';
 import {
   createDefaultPublishStyles,
   type PublishStyles,
@@ -58,11 +59,22 @@ import {
   textToParagraphs,
 } from './epub-utils';
 import { mediaIdFromSrc, sanitizeCssColor } from './html-generator.service';
+import {
+  emptyMatterWarning,
+  isGeneratedMatter,
+  type MatterContent,
+  matterContent,
+} from './matter-content';
 import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
 import { canonicalMarkName } from './publish-marks-helper';
 import { countHtmlWords } from './publish-word-count';
-import { smartenDocument, typographyLanguageFor } from './typography';
+import {
+  smartenDocument,
+  typesetElements,
+  typesetPlan,
+  typographyLanguageFor,
+} from './typography';
 import {
   type RenderedWorldbuildingEntry,
   type RenderedWorldbuildingTab,
@@ -289,6 +301,7 @@ function intAbove1(value: unknown): number | null {
 })
 export class EpubGeneratorService {
   private readonly logger = inject(LoggerService);
+  private readonly transloco = inject(TranslocoService);
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
   private readonly coverSourceService = inject(CoverSourceService);
@@ -347,7 +360,8 @@ export class EpubGeneratorService {
    * @param plan - The publish plan defining what to include
    * @returns Promise resolving to the generation result
    */
-  async generateEpub(plan: PublishPlan): Promise<EpubResult> {
+  async generateEpub(sourcePlan: PublishPlan): Promise<EpubResult> {
+    const plan = typesetPlan(sourcePlan);
     this.isCancelled = false;
     this.resetRunState();
     this.typography = typographyLanguageFor(plan);
@@ -489,7 +503,10 @@ export class EpubGeneratorService {
     result: EpubResult
   ): Promise<Slot[]> {
     const slots: Slot[] = [];
-    const elements = this.projectStateService.elements();
+    const elements = typesetElements(
+      this.projectStateService.elements(),
+      this.typography
+    );
     let chapterNumber = 0;
     let processedCount = 0;
 
@@ -592,10 +609,16 @@ export class EpubGeneratorService {
         );
 
       case PublishPlanItemType.Frontmatter:
-        return [this.chapterSlot(this.processFrontmatter(item, plan.metadata))];
+        return this.matterSlots(
+          this.processFrontmatter(item, plan.metadata),
+          item
+        );
 
       case PublishPlanItemType.Backmatter:
-        return [this.chapterSlot(this.processBackmatter(item, plan.metadata))];
+        return this.matterSlots(
+          this.processBackmatter(item, plan.metadata),
+          item
+        );
 
       case PublishPlanItemType.Worldbuilding:
         return (await this.processWorldbuilding(item, elements)).map(ch =>
@@ -609,6 +632,16 @@ export class EpubGeneratorService {
 
   private chapterSlot(chapter: Chapter): Slot {
     return { type: 'chapter', chapter };
+  }
+
+  /** A front or back matter page, or a warning when it has nothing to print. */
+  private matterSlots(
+    chapter: Chapter | null,
+    item: FrontmatterItem | BackmatterItem
+  ): Slot[] {
+    if (chapter) return [this.chapterSlot(chapter)];
+    this.warnings.push(emptyMatterWarning(item, this.transloco));
+    return [];
   }
 
   /**
@@ -1348,51 +1381,37 @@ export class EpubGeneratorService {
   // ─────────────────────────────────────────────────────────────────────────────
 
   /**
-   * Process frontmatter item
+   * Process frontmatter item. Null when a page of typed text has none.
    */
   private processFrontmatter(
     item: FrontmatterItem,
     metadata: PublishMetadata
-  ): Chapter {
+  ): Chapter | null {
     let body: string;
     let title: string;
     let epubType: string;
 
-    switch (item.contentType) {
-      case FrontmatterType.TitlePage:
-        title = 'Title Page';
-        epubType = 'titlepage';
-        body = this.generateTitlePage(metadata);
-        break;
-
-      case FrontmatterType.Copyright:
-        title = 'Copyright';
-        epubType = 'copyright-page';
-        body = this.generateCopyrightPage(metadata);
-        break;
-
-      case FrontmatterType.Dedication:
-        title = 'Dedication';
-        epubType = 'dedication';
-        body = `<div class="ink-frontmatter ink-frontmatter-dedication">\n${
-          textToParagraphs(item.customContent || '') || '<p>Dedication</p>'
-        }\n</div>`;
-        break;
-
-      case FrontmatterType.Custom:
-        title = item.customTitle || 'Frontmatter';
-        epubType = 'preface';
-        body = this.titledMatter(
-          'frontmatter',
-          item.customTitle,
-          item.customContent
-        );
-        break;
-
-      default:
-        title = 'Frontmatter';
-        epubType = 'preface';
-        body = '';
+    if (item.contentType === FrontmatterType.TitlePage) {
+      title = 'Title Page';
+      epubType = 'titlepage';
+      body = this.generateTitlePage(metadata);
+    } else if (item.contentType === FrontmatterType.Copyright) {
+      title = 'Copyright';
+      epubType = 'copyright-page';
+      body = this.generateCopyrightPage(metadata);
+    } else {
+      const content = matterContent(item, metadata);
+      if (!content) return null;
+      title = content.title;
+      epubType =
+        item.contentType === FrontmatterType.Custom
+          ? 'preface'
+          : this.matterEpubType(item.contentType);
+      const variant =
+        item.contentType === FrontmatterType.Custom
+          ? ''
+          : ` ink-frontmatter-${item.contentType}`;
+      body = this.matterBody('frontmatter', content, variant);
     }
 
     return {
@@ -1405,9 +1424,7 @@ export class EpubGeneratorService {
       part: 'frontmatter',
       epubType,
       // Title and copyright pages are not usually listed in a contents page.
-      inToc:
-        item.contentType !== FrontmatterType.TitlePage &&
-        item.contentType !== FrontmatterType.Copyright,
+      inToc: !isGeneratedMatter(item.contentType),
       headings: [],
     };
   }
@@ -1447,73 +1464,56 @@ export class EpubGeneratorService {
   }
 
   /**
-   * Process backmatter item
+   * Process backmatter item. Null when it has no text to print.
    */
   private processBackmatter(
     item: BackmatterItem,
     metadata: PublishMetadata
-  ): Chapter {
-    let body: string;
-    let title: string;
-    let epubType: string;
-
-    switch (item.contentType) {
-      case BackmatterType.AboutAuthor:
-        title = 'About the Author';
-        epubType = 'contributors';
-        body = this.titledMatter(
-          'backmatter',
-          title,
-          item.customContent || metadata.author
-        );
-        break;
-
-      case BackmatterType.Acknowledgments:
-        title = 'Acknowledgments';
-        epubType = 'acknowledgments';
-        body = this.titledMatter('backmatter', title, item.customContent);
-        break;
-
-      case BackmatterType.Custom:
-        title = item.customTitle || 'Backmatter';
-        epubType = 'appendix';
-        body = this.titledMatter(
-          'backmatter',
-          item.customTitle,
-          item.customContent
-        );
-        break;
-
-      default:
-        title = 'Backmatter';
-        epubType = 'appendix';
-        body = '';
-    }
-
+  ): Chapter | null {
+    const content = matterContent(item, metadata);
+    if (!content) return null;
     return {
       id: `backmatter-${item.id}`,
-      title,
+      title: content.title,
       kind: 'backmatter',
       filename: '',
-      body,
+      body: this.matterBody('backmatter', content),
       level: 0,
       part: 'backmatter',
-      epubType,
+      epubType: this.matterEpubType(item.contentType),
       inToc: true,
       headings: [],
     };
   }
 
-  /** A heading plus paragraphs of plain text, for front/back matter pages. */
-  private titledMatter(
-    part: 'frontmatter' | 'backmatter',
-    title: string | undefined,
-    text: string | undefined
+  /** Structural semantics of a front or back matter page. */
+  private matterEpubType(
+    contentType: FrontmatterType | BackmatterType
   ): string {
-    const heading = title
-      ? `<h2 class="ink-${part}-title">${escapeXml(title)}</h2>\n`
+    switch (contentType) {
+      case FrontmatterType.Dedication:
+        return 'dedication';
+      case FrontmatterType.Epigraph:
+        return 'epigraph';
+      case BackmatterType.AboutAuthor:
+        return 'contributors';
+      case BackmatterType.Acknowledgments:
+        return 'acknowledgments';
+      default:
+        return 'appendix';
+    }
+  }
+
+  /** An optional heading plus paragraphs of plain text. */
+  private matterBody(
+    part: 'frontmatter' | 'backmatter',
+    content: MatterContent,
+    variant = ''
+  ): string {
+    const heading = content.heading
+      ? `<h2 class="ink-${part}-title">${escapeXml(content.heading)}</h2>\n`
       : '';
-    return `<div class="ink-${part}">\n${heading}${textToParagraphs(text || '')}\n</div>`;
+    return `<div class="ink-${part}${variant}">\n${heading}${textToParagraphs(content.text)}\n</div>`;
   }
 
   /**
@@ -2284,6 +2284,8 @@ ${chapter.body}
         return 'doc-chapter';
       case 'dedication':
         return 'doc-dedication';
+      case 'epigraph':
+        return 'doc-epigraph';
       case 'preface':
         return 'doc-preface';
       case 'acknowledgments':

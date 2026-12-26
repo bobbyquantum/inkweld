@@ -5,6 +5,7 @@ import {
 } from '@components/image-paste/image-paste-plugin';
 import { firstResultSequential, forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
+import { TranslocoService } from '@jsverse/transloco';
 import { type BackgroundSetting } from '@models/element-appearance';
 import {
   createDefaultPublishStyles,
@@ -18,7 +19,6 @@ import { BehaviorSubject, type Observable, Subject } from 'rxjs';
 
 import {
   type BackmatterItem,
-  BackmatterType,
   ChapterNumbering,
   type ElementItem,
   type FrontmatterItem,
@@ -41,6 +41,7 @@ import { ProjectStateService } from '../project/project-state.service';
 import { chapterHeadingFor, withChapterHeading } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
 import { IconSvgService } from './icon-svg.service';
+import { emptyMatterWarning, matterContent } from './matter-content';
 import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
 import {
@@ -51,7 +52,12 @@ import {
 import { shrinkImageToJpeg } from './publish-image-shrink';
 import { PublishStyleResolverService } from './publish-style-resolver.service';
 import { countHtmlWords } from './publish-word-count';
-import { smartenDocument, typographyLanguageFor } from './typography';
+import {
+  smartenDocument,
+  typesetElements,
+  typesetPlan,
+  typographyLanguageFor,
+} from './typography';
 import {
   type RenderedWorldbuildingEntry,
   type RenderedWorldbuildingField,
@@ -193,6 +199,7 @@ export type ImageHrefResolver = (
 })
 export class HtmlGeneratorService {
   private readonly logger = inject(LoggerService);
+  private readonly transloco = inject(TranslocoService);
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
   private readonly coverSourceService = inject(CoverSourceService);
@@ -254,7 +261,8 @@ export class HtmlGeneratorService {
   readonly complete$: Observable<HtmlResult> =
     this.completeSubject.asObservable();
 
-  async generateHtml(plan: PublishPlan): Promise<HtmlResult> {
+  async generateHtml(sourcePlan: PublishPlan): Promise<HtmlResult> {
+    const plan = typesetPlan(sourcePlan);
     const startTime = Date.now();
     const result: HtmlResult = { success: false, warnings: [] };
 
@@ -450,7 +458,10 @@ export class HtmlGeneratorService {
     plan: PublishPlan,
     result: HtmlResult
   ): Promise<string> {
-    const elements = this.projectStateService.elements();
+    const elements = typesetElements(
+      this.projectStateService.elements(),
+      this.typography
+    );
     const sections: string[] = [];
     let chapterNumber = 0;
 
@@ -517,7 +528,9 @@ export class HtmlGeneratorService {
         return this.processWorldbuilding(item, elements);
 
       case PublishPlanItemType.Backmatter:
-        return Promise.resolve(this.processBackmatter(item, plan.metadata));
+        return Promise.resolve(
+          this.renderMatter(item, plan.metadata)?.html ?? ''
+        );
 
       default:
         return Promise.resolve('');
@@ -525,58 +538,54 @@ export class HtmlGeneratorService {
   }
 
   /**
-   * Render a back matter item. Glossary and index entries have no
-   * automatic content source yet; they render their custom content when
-   * present and are otherwise skipped with a warning.
+   * Render a front or back matter page of typed text, with its name for
+   * navigation. Null, with a warning, when it has nothing to print.
    * Shared with {@link HtmlSiteGeneratorService}.
    */
-  processBackmatter(item: BackmatterItem, metadata: PublishMetadata): string {
-    const { title, body } = this.backmatterContent(item, metadata);
-    if (!body) return '';
-    return [
-      `<section class="ink-backmatter ink-backmatter-${this.cssSafe(item.contentType)}">`,
-      `<h2 class="ink-backmatter-title">${this.escapeHtml(title)}</h2>`,
-      body,
+  renderMatter(
+    item: FrontmatterItem | BackmatterItem,
+    metadata: PublishMetadata
+  ): { title: string; html: string } | null {
+    const content = matterContent(item, metadata);
+    if (!content) {
+      this.pendingWarnings.push(emptyMatterWarning(item, this.transloco));
+      return null;
+    }
+    const part =
+      item.type === PublishPlanItemType.Frontmatter
+        ? 'ink-frontmatter'
+        : 'ink-backmatter';
+    const kind = this.cssSafe(item.contentType);
+    // Front matter keeps its short class: style presets and custom CSS use it.
+    const className =
+      part === 'ink-frontmatter'
+        ? `${kind} ${part}`
+        : `${part} ${part}-${kind}`;
+    const html = [
+      `<section class="${className}">`,
+      ...(content.heading
+        ? [`<h2 class="${part}-title">${this.escapeHtml(content.heading)}</h2>`]
+        : []),
+      ...this.plainParagraphs(content.text),
       '</section>',
     ].join('\n');
+    return { title: content.title, html };
   }
 
-  /**
-   * Title and inner HTML for a back matter item, or an empty body when
-   * there is nothing to render. Shared with {@link HtmlSiteGeneratorService}.
-   */
-  backmatterContent(
-    item: BackmatterItem,
-    metadata: PublishMetadata
-  ): { title: string; body: string } {
-    const custom = item.customContent
-      ? `<p>${this.escapeHtml(item.customContent)}</p>`
-      : '';
-    switch (item.contentType) {
-      case BackmatterType.AboutAuthor:
-        return {
-          title: item.customTitle || 'About the Author',
-          body: custom || `<p>${this.escapeHtml(metadata.author)}</p>`,
-        };
-      case BackmatterType.Acknowledgments:
-        return { title: item.customTitle || 'Acknowledgments', body: custom };
-      case BackmatterType.Custom:
-        return { title: item.customTitle || 'Back Matter', body: custom };
-      case BackmatterType.Glossary:
-      case BackmatterType.Index: {
-        const title =
-          item.customTitle ||
-          (item.contentType === BackmatterType.Glossary ? 'Glossary' : 'Index');
-        if (!custom) {
-          this.pendingWarnings.push(
-            `${title} back matter has no content and was skipped`
-          );
-        }
-        return { title, body: custom };
-      }
-      default:
-        return { title: item.customTitle || 'Back Matter', body: custom };
-    }
+  /** Typed text as escaped paragraphs; single line breaks are kept. */
+  private plainParagraphs(text: string): string[] {
+    return text
+      .replaceAll('\r\n', '\n')
+      .split(/\n\s*\n/)
+      .map(paragraph => paragraph.trim())
+      .filter(Boolean)
+      .map(
+        paragraph =>
+          `<p>${paragraph
+            .split('\n')
+            .map(line => this.escapeHtml(line))
+            .join('<br>')}</p>`
+      );
   }
 
   /**
@@ -927,7 +936,7 @@ export class HtmlGeneratorService {
       // Worldbuilding element added inline (e.g. via "Add everything").
       // Render as a single-entry block wrapped in the standard WB section
       // so global WB styling still applies.
-      return await this.renderInlineWbHtml(element);
+      return await this.renderAnchoredWbHtml(element);
     }
     if (element.type === ElementType.Item) {
       return await this.renderItemSection(item, element, plan, chapterNumber);
@@ -949,6 +958,19 @@ export class HtmlGeneratorService {
   async renderInlineWbHtml(element: Element): Promise<string> {
     const synthetic = this.singleEntryWbItem(element.id);
     return await this.processWorldbuilding(synthetic, [element]);
+  }
+
+  /**
+   * Same, preceded by the target of its contents entry. The entry's own
+   * heading id depends on render order, so the contents can't predict it.
+   */
+  private async renderAnchoredWbHtml(element: Element): Promise<string> {
+    const html = await this.renderInlineWbHtml(element);
+    return html ? `<a id="${this.inlineWbAnchor(element)}"></a>\n${html}` : '';
+  }
+
+  private inlineWbAnchor(element: Element): string {
+    return `entry-${this.cssSafe(element.id)}`;
   }
 
   private async renderItemSection(
@@ -1026,7 +1048,7 @@ export class HtmlGeneratorService {
           `</section>`
         );
       } else if (isWorldbuildingType(child.type)) {
-        const html = await this.renderInlineWbHtml(child);
+        const html = await this.renderAnchoredWbHtml(child);
         if (html) parts.push(html);
       }
     });
@@ -1059,12 +1081,8 @@ export class HtmlGeneratorService {
         return this.generateTitlePage(metadata, coverFullBleed);
       case FrontmatterType.Copyright:
         return this.generateCopyrightPage(metadata);
-      case FrontmatterType.Dedication:
-        return `<section class="dedication"><p>${this.escapeHtml(item.customContent || '')}</p></section>`;
-      case FrontmatterType.Custom:
-        return `<section class="custom"><h2>${this.escapeHtml(item.customTitle || '')}</h2><p>${this.escapeHtml(item.customContent || '')}</p></section>`;
       default:
-        return '';
+        return this.renderMatter(item, metadata)?.html ?? '';
     }
   }
 
@@ -1695,7 +1713,9 @@ ${body}
       plan.options
     );
     const safe = this.escapeHtml(formattedTitle);
-    const anchor = this.cssSafe(formattedTitle);
+    const anchor = isWorldbuildingType(element.type)
+      ? this.inlineWbAnchor(element)
+      : this.cssSafe(formattedTitle);
 
     if (element.type === ElementType.Folder && item.includeChildren) {
       lines.push(`<li class="ink-toc-folder"><strong>${safe}</strong>`);
@@ -1713,20 +1733,21 @@ ${body}
     element: Element,
     elements: Element[]
   ): void {
-    const children = this.getChildElements(element, elements);
+    const children = this.getChildElements(element, elements).filter(
+      child =>
+        isWorldbuildingType(child.type) ||
+        (child.type === ElementType.Item &&
+          isPublishableByDefault(child.metadata))
+    );
     if (!children.length) return;
     lines.push(`<ul class="ink-toc-list">`);
     for (const child of children) {
-      if (
-        child.type === ElementType.Item &&
-        isPublishableByDefault(child.metadata)
-      ) {
-        const childSafe = this.escapeHtml(child.name);
-        const childAnchor = this.cssSafe(child.name);
-        lines.push(
-          `<li class="ink-toc-entry"><a href="#${childAnchor}">${childSafe}</a></li>`
-        );
-      }
+      const anchor = isWorldbuildingType(child.type)
+        ? this.inlineWbAnchor(child)
+        : this.cssSafe(child.name);
+      lines.push(
+        `<li class="ink-toc-entry"><a href="#${anchor}">${this.escapeHtml(child.name)}</a></li>`
+      );
     }
     lines.push(`</ul>`);
   }

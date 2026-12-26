@@ -10,7 +10,7 @@ import {
   projectMediaPath,
 } from '@utils/media-reference';
 import { toReadableBlob, UnreadableBlobError } from '@utils/readable-blob';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 
 import { LocalStorageService, type MediaInfo } from './local-storage.service';
 import { isCoverMediaId, ProjectSyncService } from './project-sync.service';
@@ -105,6 +105,9 @@ export class MediaQuotaExceededError extends Error {
  * and ordinary API calls responsive while a large library downloads.
  */
 const DOWNLOAD_CONCURRENCY = 4;
+
+/** How long an export or a canvas waits for a file this browser lacks. */
+export const MISSING_MEDIA_TIMEOUT_MS = 60_000;
 
 /**
  * After a quota refusal, background syncs stop re-trying uploads for this long.
@@ -421,9 +424,11 @@ export class MediaSyncService {
   ): Promise<boolean> {
     try {
       const blob = await firstValueFrom(
-        this.http.get(this.getMediaFileUrl(projectKey, filename), {
-          responseType: 'blob',
-        })
+        this.http
+          .get(this.getMediaFileUrl(projectKey, filename), {
+            responseType: 'blob',
+          })
+          .pipe(timeout(MISSING_MEDIA_TIMEOUT_MS))
       );
       await this.localStorage.saveMedia(
         projectKey,

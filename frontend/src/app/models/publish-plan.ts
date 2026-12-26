@@ -282,6 +282,9 @@ export const DEFAULT_PUBLISH_OPTIONS: PublishOptions = {
   includeWordCounts: false,
   includeToc: true,
   includeCover: true,
+  // Most documents don't repeat their name in the text. Without a heading
+  // their chapters run together and nothing says where one starts.
+  chapterHeadingStyle: ChapterHeadingStyle.DocumentName,
 };
 
 /**
