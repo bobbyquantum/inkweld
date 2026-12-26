@@ -28,7 +28,6 @@ import { environment } from '../../../environments/environment';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { APP_PRIVACY_POLICY_PATH, docsUrl } from '../../config/docs-links';
 import { SetupService } from '../../services/core/setup.service';
-import { UnifiedUserService } from '../../services/user/unified-user.service';
 import { defaultServerUrl, SetupComponent } from './setup.component';
 
 /** What AppModePolicyService.restrictionMessageKey reports per mode */
@@ -42,7 +41,6 @@ describe('SetupComponent', () => {
   let component: SetupComponent;
   let fixture: ComponentFixture<SetupComponent>;
   let mockSetupService: any;
-  let mockUnifiedUserService: any;
   let mockPolicy: any;
   let policyMode: ReturnType<typeof signal<AppMode>>;
   let mockSnackBar: any;
@@ -61,10 +59,6 @@ describe('SetupComponent', () => {
       getServerUrl: vi.fn().mockReturnValue(null),
       configureServerMode: vi.fn().mockResolvedValue(undefined),
       configureLocalMode: vi.fn(),
-    };
-
-    mockUnifiedUserService = {
-      initialize: vi.fn().mockResolvedValue(undefined),
     };
 
     policyMode = signal<AppMode>('BOTH');
@@ -169,7 +163,6 @@ describe('SetupComponent', () => {
       ],
       providers: [
         { provide: SetupService, useValue: mockSetupService },
-        { provide: UnifiedUserService, useValue: mockUnifiedUserService },
         { provide: AppModePolicyService, useValue: mockPolicy },
         { provide: MatSnackBar, useValue: mockSnackBar },
         { provide: Router, useValue: mockRouter },
@@ -192,6 +185,29 @@ describe('SetupComponent', () => {
     await mockPolicy.ready();
     await fixture.whenStable();
     fixture.detectChanges();
+  }
+
+  /** Run with `location.assign` mocked, and return the mock */
+  async function reloadsDuring(
+    run: () => void | Promise<void>
+  ): Promise<ReturnType<typeof vi.fn>> {
+    const originalLocation = globalThis.location;
+    const assign = vi.fn();
+    Object.defineProperty(globalThis, 'location', {
+      value: { assign },
+      writable: true,
+      configurable: true,
+    });
+    try {
+      await run();
+    } finally {
+      Object.defineProperty(globalThis, 'location', {
+        value: originalLocation,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return assign;
   }
 
   it('has a main landmark and a page heading', () => {
@@ -309,10 +325,10 @@ describe('SetupComponent', () => {
       expect(component['showLocalSetup']()).toBe(true);
     });
 
-    it('refuses to create a Browser profile on an ONLINE site', async () => {
+    it('refuses to create a Browser profile on an ONLINE site', () => {
       policyMode.set('ONLINE');
 
-      await component['setupLocalMode']();
+      component['setupLocalMode']();
 
       expect(mockSetupService.configureLocalMode).not.toHaveBeenCalled();
       expect(mockSnackBar.open).toHaveBeenCalledWith(
@@ -722,10 +738,10 @@ describe('SetupComponent', () => {
       );
     });
 
-    it('should configure server mode successfully', async () => {
+    it('saves the server and starts the app anew, without what the last profile left open', async () => {
       component['serverUrl'] = 'http://test-server.com';
 
-      await component['setupServerMode']();
+      const assign = await reloadsDuring(() => component['setupServerMode']());
 
       expect(mockSetupService.configureServerMode).toHaveBeenCalledWith(
         'http://test-server.com'
@@ -735,13 +751,14 @@ describe('SetupComponent', () => {
         'Close',
         { duration: 3000 }
       );
-      expect(mockRouter.navigate).toHaveBeenCalledWith(['/']);
+      expect(assign).toHaveBeenCalledExactlyOnceWith('/');
+      expect(mockRouter.navigate).not.toHaveBeenCalled();
     });
 
     it('should trim server URL before configuring', async () => {
       component['serverUrl'] = '  http://test-server.com  ';
 
-      await component['setupServerMode']();
+      await reloadsDuring(() => component['setupServerMode']());
 
       expect(mockSetupService.configureServerMode).toHaveBeenCalledWith(
         'http://test-server.com'
@@ -754,14 +771,14 @@ describe('SetupComponent', () => {
         new Error('Connection failed')
       );
 
-      await component['setupServerMode']();
+      const assign = await reloadsDuring(() => component['setupServerMode']());
 
       expect(mockSnackBar.open).toHaveBeenCalledWith(
         'Failed to connect to server. Please check the URL and try again.',
         'Close',
         { duration: 5000 }
       );
-      expect(mockRouter.navigate).not.toHaveBeenCalled();
+      expect(assign).not.toHaveBeenCalled();
     });
   });
 
@@ -770,7 +787,7 @@ describe('SetupComponent', () => {
       component['userName'] = '   ';
       component['displayName'] = '   ';
 
-      await component['setupLocalMode']();
+      await reloadsDuring(() => component['setupLocalMode']());
 
       expect(mockSetupService.configureLocalMode).toHaveBeenCalledWith({
         username: 'local',
@@ -778,30 +795,30 @@ describe('SetupComponent', () => {
       });
     });
 
-    it('should configure local mode successfully', async () => {
+    it('adds the Browser profile and starts the app anew, without what the last one left open', async () => {
       component['userName'] = 'testuser';
       component['displayName'] = 'Test User';
 
-      await component['setupLocalMode']();
+      const assign = await reloadsDuring(() => component['setupLocalMode']());
 
       expect(mockSetupService.configureLocalMode).toHaveBeenCalledWith({
         username: 'testuser',
         name: 'Test User',
       });
-      expect(mockUnifiedUserService.initialize).toHaveBeenCalled();
       expect(mockSnackBar.open).toHaveBeenCalledWith(
         'Browser profile ready!',
         'Close',
         { duration: 3000 }
       );
-      expect(mockRouter.navigate).toHaveBeenCalledWith(['/']);
+      expect(assign).toHaveBeenCalledExactlyOnceWith('/');
+      expect(mockRouter.navigate).not.toHaveBeenCalled();
     });
 
     it('should trim username and display name', async () => {
       component['userName'] = '  testuser  ';
       component['displayName'] = '  Test User  ';
 
-      await component['setupLocalMode']();
+      await reloadsDuring(() => component['setupLocalMode']());
 
       expect(mockSetupService.configureLocalMode).toHaveBeenCalledWith({
         username: 'testuser',
@@ -816,31 +833,14 @@ describe('SetupComponent', () => {
         throw new Error('Configuration failed');
       });
 
-      await component['setupLocalMode']();
+      const assign = await reloadsDuring(() => component['setupLocalMode']());
 
       expect(mockSnackBar.open).toHaveBeenCalledWith(
         'Could not set up your Browser profile',
         'Close',
         { duration: 3000 }
       );
-      expect(mockRouter.navigate).not.toHaveBeenCalled();
-    });
-
-    it('should handle user initialization failure', async () => {
-      component['userName'] = 'testuser';
-      component['displayName'] = 'Test User';
-      mockUnifiedUserService.initialize.mockRejectedValue(
-        new Error('Initialization failed')
-      );
-
-      await component['setupLocalMode']();
-
-      expect(mockSnackBar.open).toHaveBeenCalledWith(
-        'Could not set up your Browser profile',
-        'Close',
-        { duration: 3000 }
-      );
-      expect(mockRouter.navigate).not.toHaveBeenCalled();
+      expect(assign).not.toHaveBeenCalled();
     });
   });
   describe('profile upgrade', () => {
@@ -902,7 +902,7 @@ describe('SetupComponent', () => {
       // Not reachable another way either
       component['chooseLocalMode']();
       expect(component['showLocalSetup']()).toBe(false);
-      await component['setupLocalMode']();
+      component['setupLocalMode']();
       expect(mockSetupService.configureLocalMode).not.toHaveBeenCalled();
     });
 
@@ -1381,29 +1381,6 @@ describe('SetupComponent', () => {
         existingProfiles,
       });
       await init();
-    }
-
-    /** Run with `location.assign` mocked, and return the mock */
-    async function reloadsDuring(
-      run: () => Promise<void>
-    ): Promise<ReturnType<typeof vi.fn>> {
-      const originalLocation = globalThis.location;
-      const assign = vi.fn();
-      Object.defineProperty(globalThis, 'location', {
-        value: { assign },
-        writable: true,
-        configurable: true,
-      });
-      try {
-        await run();
-      } finally {
-        Object.defineProperty(globalThis, 'location', {
-          value: originalLocation,
-          writable: true,
-          configurable: true,
-        });
-      }
-      return assign;
     }
 
     it('says that nothing was moved when copying fails, and can try again', async () => {
