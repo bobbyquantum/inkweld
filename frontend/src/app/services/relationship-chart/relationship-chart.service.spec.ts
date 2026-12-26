@@ -76,6 +76,7 @@ describe('RelationshipChartService', () => {
 
   const mockProjectState = {
     elements: mockElements,
+    canWrite: signal(true),
     updateElementMetadata: vi.fn(),
     project: vi.fn(() => null),
   };
@@ -118,6 +119,7 @@ describe('RelationshipChartService', () => {
     mockElements.set([]);
     mockRelationships.set([]);
     mockAllTypes.set([]);
+    mockProjectState.canWrite.set(true);
     vi.clearAllMocks();
   });
 
@@ -520,6 +522,16 @@ describe('RelationshipChartService', () => {
       const parsed = JSON.parse(metadata['chartConfig']);
       expect(parsed.layout).toBe('force');
       expect(parsed.filters.showOrphans).toBe(true);
+    });
+
+    it('lets somebody who may only read try a layout, storing nothing', () => {
+      mockProjectState.canWrite.set(false);
+      service.loadConfig('chart-1');
+
+      service.setLayout('circular');
+
+      expect(service.activeConfig()?.layout).toBe('circular');
+      expect(mockProjectState.updateElementMetadata).not.toHaveBeenCalled();
     });
   });
 

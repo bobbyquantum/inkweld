@@ -7,11 +7,16 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { type CanvasFrame, LIGHT_PAGE } from '@models/canvas.model';
 import {
-  CANVAS_CONFIG_META_KEY,
+  type CanvasFrame,
+  isBackgroundImage,
+  LIGHT_PAGE,
+} from '@models/canvas.model';
+import {
   type CanvasContents,
+  canvasMetadataKey,
   parseCanvasContents,
+  parseCanvasId,
 } from '@models/canvas-edit';
 import {
   type CoverSource,
@@ -111,7 +116,8 @@ export class CoverSourceService {
   private readonly sourceElementPresent = computed(() => {
     const source = this.source();
     if (!source) return false;
-    return this.projectState.elements().some(e => e.id === source.elementId);
+    const { elementId } = parseCanvasId(source.elementId);
+    return this.projectState.elements().some(e => e.id === elementId);
   });
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -198,7 +204,7 @@ export class CoverSourceService {
     }
 
     const hash = coverSourceHash(contents, frame);
-    if (hash === source.renderedHash) {
+    if (this.isUpToDate(source, contents, hash)) {
       this.clearDebounce();
       this.pendingContents = null;
       if (this.status() === 'pending') this.show('idle');
@@ -258,7 +264,7 @@ export class CoverSourceService {
       return null;
     }
 
-    const upToDate = input.hash === input.source.renderedHash;
+    const upToDate = this.isUpToDate(input.source, input.contents, input.hash);
     if (upToDate && !force) {
       this.show('idle');
       return null;
@@ -364,12 +370,28 @@ export class CoverSourceService {
     this.projectState.setRenderedCover(coverMediaId, {
       ...input.source,
       renderedHash: input.hash,
+      drawnHash: input.hash,
       renderedAt: new Date().toISOString(),
     });
     this.logger.debug(
       'CoverSource',
       `Cover re-rendered from canvas ${input.source.elementId} (${coverMediaId})`
     );
+  }
+
+  /**
+   * Whether the stored cover shows these contents. One that an earlier version
+   * drew has a background picture over the rest, so it is drawn again by
+   * somebody who may store it.
+   */
+  private isUpToDate(
+    source: CoverSource,
+    contents: CanvasContents,
+    hash: string
+  ): boolean {
+    if (hash !== source.renderedHash) return false;
+    if (hash === source.drawnHash || !this.projectState.canWrite()) return true;
+    return !contents.objects.some(o => o.visible && isBackgroundImage(o));
   }
 
   /**
@@ -420,13 +442,16 @@ export class CoverSourceService {
    * `canvasConfig` metadata for canvases that have never been opened since
    * import.
    */
-  private readContents(elementId: string): CanvasContents | null {
-    const synced = this.projectState.getCanvasContents(elementId);
+  private readContents(canvasId: string): CanvasContents | null {
+    const synced = this.projectState.getCanvasContents(canvasId);
     if (synced && (synced.layers.length > 0 || synced.objects.length > 0)) {
       return synced;
     }
+    const { elementId } = parseCanvasId(canvasId);
     const element = this.projectState.elements().find(e => e.id === elementId);
-    return parseCanvasContents(element?.metadata?.[CANVAS_CONFIG_META_KEY]);
+    return parseCanvasContents(
+      element?.metadata?.[canvasMetadataKey(canvasId)]
+    );
   }
 
   private scheduleStaleCheck(): void {

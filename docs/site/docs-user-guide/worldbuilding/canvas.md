@@ -28,6 +28,8 @@ For canvases that are primarily maps — a background image with clickable pins 
 
 The canvas opens in its own project tab. A Map is an ordinary canvas underneath: it starts with a "Base map" layer and a map icon, and you can use every canvas feature on it.
 
+A worldbuilding template can also give every element of its type a canvas, in a [canvas tab](./elements#prose-and-canvas-tabs). It works the same way, inside the element.
+
 ### Page Colour
 
 A drawing's colours are fixed, so the page they sit on has to be fixed too. The page colour belongs to the canvas, not to your theme: every collaborator sees the same page whatever theme they use, exports (PNG, SVG and the live project cover) are painted on it, and switching between light and dark mode never changes how the drawing looks. Only the pasteboard around the page follows the theme.
@@ -66,6 +68,10 @@ Layers let you organize objects independently, similar to illustration software.
 | **Reorder a layer**        | Click **⋮** → **Move up** (towards the back) / **Move down** (towards the front)                                  |
 | **Add a background image** | Click **⋮** → **Add background image…** (see [Interactive Maps](./interactive-maps#background-images))            |
 | **Delete a layer**         | Click **⋮** → **Delete** (requires at least 2 layers). After you confirm, the layer's objects are deleted with it |
+
+When the layers of a canvas are changed on two devices at once, for example while one of them is offline, only one of the two layer lists is kept. The drawings are not lost: whatever is on a layer that is missing from that list appears on a **Recovered layer**, in front of the others, or behind them when a background image is on it. Rename it, move it or delete it like any other layer.
+
+This works with an Inkweld Server. With **Cloud Sync** a canvas is stored in one piece. When it is changed on two devices before they sync, only the canvas of one device is kept, and what was drawn on the other is lost. Let one device finish syncing before you draw on the other.
 
 ### Layer Visibility, Lock & Opacity
 
@@ -267,6 +273,8 @@ Right-click anywhere on the canvas (or on a selected object) to open the context
 
 Standard keyboard shortcuts also work: `Ctrl+C` / `Cmd+C` to copy, `Ctrl+X` / `Cmd+X` to cut, `Ctrl+V` / `Cmd+V` to paste, `Ctrl+D` / `Cmd+D` to duplicate, and `Delete` or `Backspace` to remove. With several objects selected by **Rectangle Select**, these commands, **Send to Layer** and dragging act on all of them, and one undo takes the whole action back. The other context menu actions need a single selected object.
 
+What you cut or copy stays ready to paste, on the same canvas or on another one of the project, until you cut or copy something else or reload the page.
+
 ## Text
 
 Click with the **Text** tool to add text, and double-click it later to change it. Besides the words and the colour you can set the font, style, size, line height and letter spacing.
@@ -306,6 +314,8 @@ Click the **download** button in the sidebar header (or the collapsed sidebar st
   - **Export as PNG (High-res)** — 3× resolution for print or high-DPI displays
   - **Export as SVG** — scalable vector format; ideal for further editing in tools like Inkscape or Illustrator (images are embedded in the file; text needs its font installed where you open it)
 - **A frame** — each frame in the list has its own **Export PNG**, **Export PNG (2x)**, and **Export SVG**, cropped exactly to the frame's rectangle. The same options are available from the frame's **⋮** menu.
+
+An SVG of a frame, or of a canvas with a set size, holds only the part of each image that shows. The rest is cut out of the file at the frame's edge, so a section of a large map makes a smaller file and doesn't give away the whole map. An image from another website that doesn't let your browser read it can't be cut or embedded: the file links to its address, where anyone can see all of it. Rounded corners cover the image's corners without cutting them. Cutting saves the image again: a JPEG can lose a little quality, and an SVG drawing becomes pixels. Images that show completely are kept as they are.
 
 Only visible layers are included. Visible pins are always included, and frame outlines and selection handles never are. Shape gradients are preserved in SVG.
 

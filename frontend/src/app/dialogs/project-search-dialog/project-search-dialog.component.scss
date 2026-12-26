@@ -313,6 +313,12 @@
     flex: 1;
   }
 
+  .result-tabs {
+    font-size: 11px;
+    color: var(--sys-on-surface-variant);
+    overflow-wrap: anywhere;
+  }
+
   .match-count {
     font-size: 11px;
     font-weight: 600;

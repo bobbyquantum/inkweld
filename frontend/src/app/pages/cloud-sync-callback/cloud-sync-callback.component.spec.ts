@@ -1,12 +1,20 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import {
+  type EnvironmentProviders,
+  type Provider,
+  provideZonelessChangeDetection,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 import { CloudSyncConnectService } from '@services/cloud-sync/cloud-sync-connect.service';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { LoggerService } from '@services/core/logger.service';
+import {
+  setProfileUpgradeSource,
+  takeProfileUpgradeSource,
+} from '@services/core/profile-manager.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { CloudSyncCallbackComponent } from './cloud-sync-callback.component';
@@ -35,11 +43,17 @@ describe('CloudSyncCallbackComponent', () => {
       ?.textContent?.trim();
   };
 
-  async function setup(): Promise<void> {
+  async function setup(
+    routing: Provider | EnvironmentProviders = {
+      provide: Router,
+      useValue: router,
+    }
+  ): Promise<void> {
     await TestBed.configureTestingModule({
       imports: [translocoTestProvider(), CloudSyncCallbackComponent],
       providers: [
         provideZonelessChangeDetection(),
+        routing,
         {
           provide: ActivatedRoute,
           useValue: {
@@ -52,7 +66,6 @@ describe('CloudSyncCallbackComponent', () => {
             },
           },
         },
-        { provide: Router, useValue: router },
         { provide: CloudSyncConnectService, useValue: connect },
         { provide: UnifiedUserService, useValue: userService },
         { provide: CloudSyncEngineService, useValue: engine },
@@ -176,6 +189,35 @@ describe('CloudSyncCallbackComponent', () => {
     expect(
       el.querySelector('[data-testid="cloud-sync-callback-error"]')?.textContent
     ).toContain('cancelled');
+  });
+
+  describe('the way back to setup', () => {
+    afterEach(() => {
+      takeProfileUpgradeSource();
+    });
+
+    async function backLink(): Promise<string | null | undefined> {
+      query = { error: 'access_denied' };
+      await setup(provideRouter([]));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const el: HTMLElement = fixture.nativeElement;
+      return el
+        .querySelector('[data-testid="cloud-sync-callback-retry"]')
+        ?.getAttribute('href');
+    }
+
+    it('goes on with the move that the sign-in was for', async () => {
+      setProfileUpgradeSource('local');
+
+      expect(await backLink()).toBe(
+        '/setup?mode=cloud&provider=dropbox&upgradeFrom=local'
+      );
+    });
+
+    it('names no profile when nothing was to be moved', async () => {
+      expect(await backLink()).toBe('/setup?mode=cloud&provider=dropbox');
+    });
   });
 
   it('rejects unknown providers', async () => {

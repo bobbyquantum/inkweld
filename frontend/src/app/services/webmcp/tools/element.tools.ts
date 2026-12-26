@@ -17,6 +17,7 @@ import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.serv
 
 import type { ElementPreset } from '../../../dialogs/new-element-dialog/new-element-dialog.component';
 import { writeDocumentFromMarkdown } from './document.tools';
+import { metadataWithoutTabCanvases } from './element-tabs';
 import {
   ELEMENT_TYPE_HELP,
   ELEMENT_TYPES,
@@ -276,7 +277,7 @@ export function elementTools(
         const tags = injector.get(TagService);
         return {
           ...ctx.summarize(element),
-          metadata: element.metadata ?? {},
+          metadata: metadataWithoutTabCanvases(element),
           children: childrenOf(ctx.elements(), tree, element.id).map(
             ({ child }) => ({
               id: child.id,

@@ -39,11 +39,13 @@ import {
   normalizeToolSettings,
 } from '@models/canvas.model';
 import {
-  CANVAS_CONFIG_META_KEY,
   type CanvasContents,
+  canvasMetadataKey,
   diffCanvasContents,
   isEmptyCanvasEdit,
   parseCanvasContents,
+  parseCanvasId,
+  seedCanvasEdit,
 } from '@models/canvas-edit';
 import { UndoHistory } from '@services/canvas/canvas-history';
 import { LoggerService } from '@services/core/logger.service';
@@ -107,8 +109,8 @@ export class CanvasService {
   private readonly activeConfigSignal = signal<CanvasConfig | null>(null);
   readonly activeConfig = this.activeConfigSignal.asReadonly();
 
-  /** ID of the element whose config is mirrored into `activeConfigSignal`. */
-  private boundElementId: string | null = null;
+  /** ID of the canvas whose config is mirrored into `activeConfigSignal`. */
+  private boundCanvasId: string | null = null;
 
   /**
    * Contents as last handed to (or received from) the sync provider. `null`
@@ -183,14 +185,14 @@ export class CanvasService {
   private unbind(): void {
     // Closing the tab must not lose a cover edit still waiting on the idle
     // timer.
-    if (this.boundElementId) void this.coverSource.flush();
+    if (this.boundCanvasId) void this.coverSource.flush();
     this.remoteSubscription?.unsubscribe();
     this.remoteSubscription = null;
     this.loadEffect?.destroy();
     this.loadEffect = null;
     this.linkEffect?.destroy();
     this.linkEffect = null;
-    this.boundElementId = null;
+    this.boundCanvasId = null;
     this.lastSyncedContents = null;
     this.contentsLoaded = false;
   }
@@ -200,18 +202,19 @@ export class CanvasService {
   // ─────────────────────────────────────────────────────────────────────────
 
   /**
-   * Load or create a canvas config for a given element, and bind the service
-   * to that element so remote metadata changes are reflected live.
+   * Load or create the config of a canvas (an element's, or the one in a
+   * worldbuilding tab, see `tabCanvasId`), and bind the service to it so
+   * remote changes are reflected live.
    * Reads from element metadata if it exists, otherwise creates defaults.
    */
-  loadConfig(elementId: string): CanvasConfig {
+  loadConfig(canvasId: string): CanvasConfig {
     this.unbind();
     this.history.clear();
     this.historyVersion.update(v => v + 1);
 
-    this.boundElementId = elementId;
-    this.activeConfigSignal.set(createDefaultCanvasConfig(elementId));
-    this.tryLoadContents(elementId, this.projectState.elements());
+    this.boundCanvasId = canvasId;
+    this.activeConfigSignal.set(createDefaultCanvasConfig(canvasId));
+    this.tryLoadContents(canvasId, this.projectState.elements());
 
     // A canvas tab can open before the project has finished loading, when
     // there is nothing to read yet. Wait for the element to appear rather than
@@ -220,7 +223,7 @@ export class CanvasService {
     this.loadEffect = effect(
       () => {
         const elements = this.projectState.elements();
-        untracked(() => this.tryLoadContents(elementId, elements));
+        untracked(() => this.tryLoadContents(canvasId, elements));
       },
       { injector: this.injector }
     );
@@ -235,26 +238,27 @@ export class CanvasService {
 
     // Remote-only: the provider does not echo our own edits back at us.
     this.remoteSubscription = this.projectState
-      .canvasContents$(elementId)
-      .subscribe(remote => this.applyRemoteContents(elementId, remote));
+      .canvasContents$(canvasId)
+      .subscribe(remote => this.applyRemoteContents(canvasId, remote));
 
-    return this.activeConfigSignal() ?? createDefaultCanvasConfig(elementId);
+    return this.activeConfigSignal() ?? createDefaultCanvasConfig(canvasId);
   }
 
   /** Read the bound canvas once its element is visible in the project. */
-  private tryLoadContents(elementId: string, elements: Element[]): void {
-    if (this.contentsLoaded || this.boundElementId !== elementId) return;
+  private tryLoadContents(canvasId: string, elements: Element[]): void {
+    if (this.contentsLoaded || this.boundCanvasId !== canvasId) return;
+    const { elementId } = parseCanvasId(canvasId);
     if (!elements.some(e => e.id === elementId)) return;
 
     this.contentsLoaded = true;
-    const synced = this.projectState.getCanvasContents(elementId);
+    const synced = this.projectState.getCanvasContents(canvasId);
     const stored =
       synced && (synced.layers.length > 0 || synced.objects.length > 0)
         ? synced
         : null;
     this.lastSyncedContents = stored;
     this.activeConfigSignal.set(
-      this.toConfig(elementId, stored ?? this.readUnstoredContents(elementId))
+      this.toConfig(canvasId, stored ?? this.readUnstoredContents(canvasId))
     );
   }
 
@@ -267,14 +271,15 @@ export class CanvasService {
    * canvas yet, and contents written over a newer drawing can win against it
    * for everybody. The first edit stores the whole canvas.
    */
-  private readUnstoredContents(elementId: string): CanvasContents {
+  private readUnstoredContents(canvasId: string): CanvasContents {
+    const { elementId } = parseCanvasId(canvasId);
     const element = this.projectState.elements().find(e => e.id === elementId);
-    const serialized = element?.metadata?.[CANVAS_CONFIG_META_KEY];
+    const serialized = element?.metadata?.[canvasMetadataKey(canvasId)];
     const seed = parseCanvasContents(serialized);
     if (serialized && !seed) {
       this.logger.warn('Canvas', 'Failed to parse canvas config from metadata');
     }
-    const defaults = createDefaultCanvasConfig(elementId);
+    const defaults = createDefaultCanvasConfig(canvasId);
     const contents: CanvasContents = {
       layers: seed?.layers.length ? seed.layers : defaults.layers,
       objects: seed?.objects ?? [],
@@ -287,14 +292,14 @@ export class CanvasService {
 
   /** Adopt contents that arrived from another peer. */
   private applyRemoteContents(
-    elementId: string,
+    canvasId: string,
     contents: CanvasContents
   ): void {
-    if (this.boundElementId !== elementId) return;
+    if (this.boundCanvasId !== canvasId) return;
 
     this.contentsLoaded = true;
     this.lastSyncedContents = contents;
-    this.activeConfigSignal.set(this.toConfig(elementId, contents));
+    this.activeConfigSignal.set(this.toConfig(canvasId, contents));
 
     // Someone else's work landed underneath us. Every snapshot on the stack
     // predates it, so undoing one would send deletes for objects the other
@@ -307,10 +312,10 @@ export class CanvasService {
    * Build a config, falling back to a default layer for an empty canvas and
    * to a light page for a canvas seeded without page colours.
    */
-  private toConfig(elementId: string, contents: CanvasContents): CanvasConfig {
-    const defaults = createDefaultCanvasConfig(elementId);
+  private toConfig(canvasId: string, contents: CanvasContents): CanvasConfig {
+    const defaults = createDefaultCanvasConfig(canvasId);
     return {
-      elementId,
+      elementId: canvasId,
       layers: contents.layers.length > 0 ? contents.layers : defaults.layers,
       objects: contents.objects,
       frames: contents.frames,
@@ -338,11 +343,28 @@ export class CanvasService {
   }
 
   /**
+   * When the first change of a canvas that is not stored yet deletes something,
+   * store what was shown before it. Otherwise the deletion is nowhere, and
+   * another device that stores the same canvas brings the objects back.
+   */
+  private storeBeforeDeleting(next: CanvasConfig): void {
+    const shown = this.activeConfigSignal();
+    if (shown?.elementId !== next.elementId) return;
+    const kept = new Set(next.objects.map(o => o.id));
+    if (shown.objects.every(o => kept.has(o.id))) return;
+
+    const { elementId, ...contents } = shown;
+    this.projectState.applyCanvasEdit(elementId, seedCanvasEdit(contents));
+    this.lastSyncedContents = contents;
+  }
+
+  /**
    * Push a config into local state and send only what changed to the sync
    * provider — the added, modified and removed objects rather than the whole
    * canvas.
    */
   private applyConfig(config: CanvasConfig): void {
+    if (!this.lastSyncedContents) this.storeBeforeDeleting(config);
     this.activeConfigSignal.set(config);
 
     const contents: CanvasContents = {
@@ -841,7 +863,8 @@ export class CanvasService {
       );
       const raw = localStorage.getItem(key);
       if (!raw) return null;
-      return JSON.parse(raw) as CanvasViewport;
+      const viewport = JSON.parse(raw) as CanvasViewport;
+      return viewport.zoom > 0 ? viewport : null;
     } catch {
       return null;
     }

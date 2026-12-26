@@ -93,7 +93,10 @@ function expectReadError(outcome: ToolCallOutcome): string {
 }
 
 const project = { project: 'alice/novel' };
-const elements = [{ id: 'e1', name: 'Hero', type: 'WORLDBUILDING', parentId: null, level: 0 }];
+const elements = [
+  { id: 'e1', name: 'Hero', type: 'WORLDBUILDING', parentId: null, level: 0 },
+  { id: 'doc', name: 'Chapter 1', type: 'ITEM', parentId: null, level: 0 },
+];
 
 /** Elements load fine; every `/api/document` read fails with `failure`. */
 function documentReadFails(failure: () => Response): DoFetch {
@@ -172,7 +175,7 @@ describe('MCP read tools on Workers when the Durable Object read fails', () => {
 
   it('get_document_content returns a tool error', async () => {
     expectReadError(
-      await callTool('get_document_content', { ...project, elementId: 'e1' }, failing)
+      await callTool('get_document_content', { ...project, elementId: 'doc' }, failing)
     );
   });
 
@@ -233,7 +236,7 @@ describe('MCP read tools on Workers with an empty-but-OK document', () => {
   });
 
   it('get_document_content reports an empty document', async () => {
-    const outcome = await callTool('get_document_content', { ...project, elementId: 'e1' }, empty);
+    const outcome = await callTool('get_document_content', { ...project, elementId: 'doc' }, empty);
     expect(outcome.result?.isError).toBeUndefined();
     expect(outcome.result?.structuredContent?.content).toBe('');
   });

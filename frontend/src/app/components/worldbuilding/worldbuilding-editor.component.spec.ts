@@ -1,6 +1,10 @@
 import { provideHttpClient, withXhr } from '@angular/common/http';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { effect, provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  type ComponentFixture,
+  DeferBlockBehavior,
+  TestBed,
+} from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { BehaviorSubject, EMPTY } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -247,13 +251,14 @@ describe('WorldbuildingEditorComponent', () => {
       getCanvasContents: vi.fn(() => null),
       canvasContents$: vi.fn(() => EMPTY),
       applyCanvasEdit: vi.fn(),
-      seedCanvasContents: vi.fn(),
     };
     const syncFactoryMock = {
       getProvider: vi.fn().mockReturnValue(provider),
     };
 
     await TestBed.configureTestingModule({
+      // The editors of prose and canvas tabs have specs of their own.
+      deferBlockBehavior: DeferBlockBehavior.Manual,
       imports: [translocoTestProvider(), WorldbuildingEditorComponent],
       providers: [
         provideZonelessChangeDetection(),
@@ -1177,6 +1182,70 @@ describe('WorldbuildingEditorComponent', () => {
           expect(accordion).toBeTruthy();
           expect(accordion.classList).toContain('has-custom-background');
         });
+        // The picture is on the area that scrolls. On the panels themselves it
+        // would be stretched over all of them, further with each one opened.
+        const query = (id: string): HTMLElement =>
+          fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+        expect(query('wb-content').style.getPropertyValue('--wb-bg')).toBe(
+          component['backgroundCss'](component.menuBackground())
+        );
+        expect(query('wb-accordion').style.getPropertyValue('--wb-bg')).toBe(
+          ''
+        );
+      });
+
+      it('should add and remove tabs in accordion mode', async () => {
+        await recreateComponentForViewport(390, false);
+        fixture.componentRef.setInput('previewSchema', mockCharacterSchema);
+        fixture.componentRef.setInput('editMode', true);
+        const emit = vi.fn();
+        component.schemaEdit.subscribe(emit);
+        fixture.detectChanges();
+
+        const query = (id: string): HTMLElement =>
+          fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+        query('add-tab-button').click();
+        expect(emit).toHaveBeenCalledWith({ type: 'add-tab' });
+
+        // The page answers with the new schema, and the new tab opens.
+        fixture.componentRef.setInput('previewSchema', {
+          ...mockCharacterSchema,
+          tabs: [
+            ...mockCharacterSchema.tabs,
+            { key: 'tab_new', label: 'New Tab', fields: [] },
+          ],
+        });
+        fixture.detectChanges();
+        expect(query('accordion-tab_new').classList).toContain('mat-expanded');
+        expect(query('accordion-basic').classList).not.toContain(
+          'mat-expanded'
+        );
+
+        query('remove-tab-button-tab_new').click();
+        await vi.waitFor(() =>
+          expect(emit).toHaveBeenCalledWith({
+            type: 'remove-tab',
+            tabKey: 'tab_new',
+          })
+        );
+      });
+
+      it('should bring a prose or canvas panel to the top once it has opened', () => {
+        const panel = document.createElement('div');
+        panel.scrollIntoView = vi.fn();
+        const finish = (propertyName: string) =>
+          component['onContentPanelTransition']({
+            propertyName,
+            currentTarget: panel,
+          } as unknown as TransitionEvent);
+
+        finish('grid-template-rows');
+        expect(panel.scrollIntoView).not.toHaveBeenCalled();
+        panel.classList.add('mat-expanded');
+        finish('opacity');
+        expect(panel.scrollIntoView).not.toHaveBeenCalled();
+        finish('grid-template-rows');
+        expect(panel.scrollIntoView).toHaveBeenCalledOnce();
       });
     });
 
@@ -1950,6 +2019,43 @@ describe('WorldbuildingEditorComponent', () => {
       expect(component.sharedSchemaUpdated()).toBe(false);
     });
 
+    it('says what an update removes when the template dropped it', async () => {
+      const [dropped, ...tabs] = mockCharacterSchema.tabs;
+      component.schemaState.set({
+        schema: mockCharacterSchema,
+        baseHash: 'old',
+        sharedSchema: { ...mockCharacterSchema, tabs },
+        isCustom: false,
+        sharedUpdated: true,
+      });
+      await component.syncSchemaFromShared();
+
+      const args = dialogGatewayMock.openConfirmationDialog.mock.calls[0][0];
+      expect(args.message).toContain('no longer be shown');
+      expect(args.message).toContain(dropped.label);
+      expect(args.message).not.toContain('are kept');
+    });
+
+    it('says what an update hides when a tab holds something else now', async () => {
+      const [first, ...others] = mockCharacterSchema.tabs;
+      component.schemaState.set({
+        schema: {
+          ...mockCharacterSchema,
+          tabs: [{ ...first, type: 'prose', fields: [] }, ...others],
+        },
+        baseHash: 'old',
+        sharedSchema: mockCharacterSchema,
+        isCustom: true,
+        sharedUpdated: true,
+      });
+      await component.syncSchemaFromShared();
+
+      const args = dialogGatewayMock.openConfirmationDialog.mock.calls[0][0];
+      expect(args.message).toContain(
+        `will no longer be shown: ${first.label}.`
+      );
+    });
+
     it('does not sync when the confirmation is declined', async () => {
       dialogGatewayMock.openConfirmationDialog.mockResolvedValueOnce(false);
       component.schemaState.set({
@@ -2023,6 +2129,165 @@ describe('WorldbuildingEditorComponent', () => {
       expect(
         dialogGatewayMock.openTemplateSnapshotsDialog
       ).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('prose and canvas tabs', () => {
+    const schema: ElementTypeSchema = {
+      ...mockCharacterSchema,
+      tabs: [
+        ...mockCharacterSchema.tabs,
+        { key: 'story', label: 'Story', type: 'prose', order: 3, fields: [] },
+        { key: 'map', label: 'Map', type: 'canvas', order: 4, fields: [] },
+      ],
+    };
+    const host = () => fixture.nativeElement as HTMLElement;
+    const find = (id: string) =>
+      host().querySelector<HTMLElement>(`[data-testid="${id}"]`);
+
+    async function settle(): Promise<void> {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    async function select(section: string): Promise<void> {
+      component.selectSection(section);
+      await settle();
+    }
+
+    beforeEach(async () => {
+      component.useSidenav.set(true);
+      component['schema'].set(schema);
+      await settle();
+    });
+
+    it("address the tab's own document or canvas", async () => {
+      await select('story');
+      expect(component['openContentTabs']()).toEqual([
+        expect.objectContaining({
+          type: 'prose',
+          contentId: 'testuser:test-project:test-element-123#story',
+        }),
+      ]);
+      expect(find('content-tab-story')).not.toBeNull();
+      expect(find('tab-fields-card')).toBeNull();
+
+      await select('map');
+      expect(component['openContentTabs']()).toEqual([
+        expect.objectContaining({
+          type: 'canvas',
+          contentId: 'test-element-123#map',
+        }),
+      ]);
+      expect(find('content-tab-story')).toBeNull();
+      expect(find('content-tab-map')).not.toBeNull();
+    });
+
+    it('leave a fields tab as it was', async () => {
+      await select('basic');
+      expect(component['openContentTabs']()).toEqual([]);
+      expect(find('tab-fields-card')).not.toBeNull();
+    });
+
+    it('keep the open editor when the schema is loaded again', async () => {
+      await select('story');
+      const open = find('content-tab-story');
+      component['schema'].set({ ...schema, tabs: [...schema.tabs] });
+      await settle();
+      expect(find('content-tab-story')).toBe(open);
+    });
+
+    it('report closing, but not a change from one to the other', async () => {
+      const closed = vi.fn();
+      component.contentTabClosed.subscribe(closed);
+      await select('story');
+      await select('map');
+      expect(closed).not.toHaveBeenCalled();
+      await select('basic');
+      expect(closed).toHaveBeenCalledTimes(1);
+    });
+
+    it('close one editor before opening the next, in any order', async () => {
+      component.useSidenav.set(false);
+      await settle();
+      component['expandedContentTab'].set('map');
+      await settle();
+      const shown: (string | undefined)[] = [];
+      TestBed.runInInjectionContext(() =>
+        effect(() => shown.push(component['openContentTabs']()[0]?.tabKey))
+      );
+      await settle();
+      component['expandedContentTab'].set('story');
+      await settle();
+
+      expect(find('content-tab-story')).not.toBeNull();
+      expect(shown).toEqual(['map', undefined, 'story']);
+    });
+
+    it('open one at a time in the accordion', async () => {
+      component.useSidenav.set(false);
+      await settle();
+      const toggle = async (key: string) => {
+        find(`accordion-${key}`)!
+          .querySelector<HTMLElement>('mat-expansion-panel-header')!
+          .click();
+        await settle();
+      };
+      expect(component['openContentTabs']()).toEqual([]);
+
+      await toggle('story');
+      expect(find('content-tab-story')).not.toBeNull();
+      await toggle('map');
+      expect(find('content-tab-story')).toBeNull();
+      expect(find('content-tab-map')).not.toBeNull();
+      await toggle('map');
+      expect(component['openContentTabs']()).toEqual([]);
+    });
+
+    describe('in the template editor', () => {
+      beforeEach(async () => {
+        fixture.componentRef.setInput('previewSchema', schema);
+        fixture.componentRef.setInput('editMode', true);
+        await settle();
+      });
+
+      it('show a note instead of an editor', async () => {
+        await select('story');
+        expect(find('content-tab-note')).not.toBeNull();
+        expect(find('content-tab-story')).toBeNull();
+        expect(find('add-field-story')).toBeNull();
+      });
+
+      it('change what a tab holds, with an icon to match', () => {
+        const emit = vi.fn();
+        component.schemaEdit.subscribe(emit);
+        const tab = (icon: string): TabSchema => ({
+          key: 'story',
+          label: 'Story',
+          icon,
+          fields: [],
+        });
+        component['onTabTypeChange'](tab('article'), 'canvas');
+        component['onTabTypeChange'](tab('dashboard'), 'fields');
+        component['onTabTypeChange'](tab('star'), 'canvas');
+
+        expect(emit.mock.calls.map(([event]) => event.patch)).toEqual([
+          { type: 'canvas', icon: 'dashboard' },
+          { type: 'fields', icon: 'article' },
+          { type: 'canvas' },
+        ]);
+      });
+
+      it('cannot change what a tab with fields holds', async () => {
+        await select('basic');
+        expect(find('tab-type-locked-hint')).not.toBeNull();
+        expect(
+          find('tab-type-select-basic')?.getAttribute('aria-disabled')
+        ).toBe('true');
+        await select('story');
+        expect(find('tab-type-locked-hint')).toBeNull();
+      });
     });
   });
 });

@@ -1158,6 +1158,82 @@ describe('CanvasRendererService', () => {
       expect(node.y()).toBe(88);
     });
 
+    describe('when the canvas changes while an object is in hand', () => {
+      const layer = makeLayer();
+      const text = makeText();
+
+      /** Draw the canvas again, as after somebody else's stroke. */
+      const sync = (...objects: (CanvasPath | CanvasText)[]) =>
+        service.syncKonvaFromConfig([layer], objects, 'o1', handlers);
+
+      let handlers: CanvasNodeHandlers;
+      let node: Konva.Node;
+
+      beforeEach(() => {
+        handlers = makeHandlers();
+        service.initStage(container, [layer], [text], null, handlers);
+        node = service.konvaNodes.get('o1')!;
+      });
+
+      it('leaves a dragged object where the pointer has it', () => {
+        node.startDrag();
+        node.position({ x: 150, y: 160 });
+
+        sync({ ...text, fill: '#ff0000' }, makePath({ id: 'theirs' }));
+        expect(node.position()).toEqual({ x: 150, y: 160 });
+        expect((node as Konva.Text).fill()).toBe('#ff0000');
+
+        node.stopDrag();
+        expect(handlers.onDragEnd).toHaveBeenCalledWith('o1', 150, 160);
+      });
+
+      it('leaves every object of a dragged selection where it is', () => {
+        const path = makePath({ id: 'o2', x: 30, y: 30 });
+        sync(text, path);
+        const other = service.konvaNodes.get('o2')!;
+        service.transformer!.nodes([node, other]);
+        node.startDrag();
+        node.position({ x: 110, y: 120 });
+        // Konva pulls the rest of the selection along.
+        node.fire('dragmove');
+
+        sync(text, path);
+        expect(node.position()).toEqual({ x: 110, y: 120 });
+        expect(other.position()).toEqual({ x: 130, y: 130 });
+        node.stopDrag();
+        other.stopDrag();
+      });
+
+      it('leaves an object as it is while it is resized or turned', () => {
+        const other = makePath({ id: 'o2' });
+        sync(text, other);
+        service.transformer!.nodes([node]);
+        vi.spyOn(service.transformer!, 'isTransforming').mockReturnValue(true);
+        node.setAttrs({ x: 5, y: 6, scaleX: 2, scaleY: 3, rotation: 45 });
+
+        sync(text, { ...other, x: 70 });
+        expect(node.getAttrs()).toMatchObject({
+          x: 5,
+          y: 6,
+          scaleX: 2,
+          scaleY: 3,
+          rotation: 45,
+        });
+        // Objects that are not in the transformer follow the canvas.
+        expect(service.konvaNodes.get('o2')!.x()).toBe(70);
+      });
+
+      it('puts an object back that was locked under the pointer', () => {
+        node.startDrag();
+        node.position({ x: 150, y: 160 });
+
+        sync({ ...text, locked: true });
+        expect(node.isDragging()).toBe(false);
+        expect(node.position()).toEqual({ x: text.x, y: text.y });
+        expect(handlers.onDragEnd).toHaveBeenCalledWith('o1', text.x, text.y);
+      });
+    });
+
     it('keeps the same node when only style changes', () => {
       const layer = makeLayer();
       const obj = makePath();
@@ -1792,6 +1868,20 @@ describe('CanvasRendererService', () => {
       expect(children[0]).toBe(service.konvaNodes.get('bg'));
       expect(service.konvaNodes.get('bg')!.listening()).toBe(false);
       expect(service.konvaNodes.get('bg')!.draggable()).toBe(false);
+    });
+
+    it('a background image is behind its siblings before anything is synced', () => {
+      // Opening a canvas and drawing its cover build the stage and stop there.
+      service.initStage(
+        container,
+        [makeLayer()],
+        [makeText({ id: 'fg' }), makeImage({ id: 'bg', isBackground: true })],
+        null,
+        makeHandlers()
+      );
+
+      const children = service.konvaLayers.get('L1')!.getChildren();
+      expect(children.map(node => node.id())).toEqual(['bg', 'fg']);
     });
 
     it('createKonvaNode transformend fires onTransformEnd', () => {

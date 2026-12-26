@@ -9,6 +9,7 @@ import {
   ElementRef,
   HostBinding,
   inject,
+  input,
   type OnDestroy,
   type OnInit,
   signal,
@@ -53,6 +54,7 @@ import {
   STROKE_WIDTH_PRESETS,
   supportsGradientFill,
 } from '@models/canvas.model';
+import { parseCanvasId } from '@models/canvas-edit';
 import { CanvasService } from '@services/canvas/canvas.service';
 import { CanvasClipboardService } from '@services/canvas/canvas-clipboard.service';
 import { CanvasColorService } from '@services/canvas/canvas-color.service';
@@ -109,6 +111,12 @@ import {
   removeLinkRelationship,
 } from './canvas-pin-helpers';
 import { getObjectIcon, getObjectLabel } from './canvas-utils';
+
+/**
+ * Narrower than this (px), a canvas inside another page starts with its
+ * sidebar closed, which would leave hardly any room to draw.
+ */
+const MIN_WIDTH_FOR_SIDEBAR = 560;
 
 /** Delay (ms) after sidebar toggle before telling Konva to resize */
 const SIDEBAR_RESIZE_DELAY_MS = 250;
@@ -169,6 +177,7 @@ function sameFrames(a: CanvasFrame[], b: CanvasFrame[]): boolean {
 
 @Component({
   selector: 'app-canvas-tab',
+  host: { '[class.embedded]': '!!embeddedCanvasId()' },
   templateUrl: './canvas-tab.component.html',
   styleUrls: ['./canvas-tab.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -241,7 +250,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   /** Stable presence location for this canvas tab. */
   protected readonly presenceLocation = computed(() => {
-    const id = this.elementId();
+    const id = this.canvasId();
     return id ? { kind: 'canvas' as const, elementId: id } : null;
   });
 
@@ -270,11 +279,38 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   // State
   // ─────────────────────────────────────────────────────────────────────────
 
-  protected readonly elementId = signal<string>('');
+  /**
+   * Canvas to show inside another page (`tabCanvasId`), filling its container.
+   * Without it, the route's element is shown as a tab of the project. It is
+   * read once: recreate the component to show another canvas.
+   */
+  readonly embeddedCanvasId = input<string>();
+  /** Name and icon of the tab that holds an embedded canvas. */
+  readonly embeddedTab = input<{ label: string; icon?: string }>();
+
+  /** Id the canvas is stored under. */
+  protected readonly canvasId = signal<string>('');
+  /** The element the canvas belongs to, which owns its links. */
+  protected readonly elementId = computed(
+    () => parseCanvasId(this.canvasId()).elementId
+  );
   protected readonly elementName = signal<string>('Canvas');
 
-  /** Sidebar header icon — the element's own icon (e.g. 'map') if set. */
-  protected readonly elementIcon = computed(() => {
+  /** Sidebar title: the tab's name, or the element's without a tab. */
+  protected readonly canvasTitle = computed(
+    () => this.embeddedTab()?.label || this.elementName()
+  );
+
+  /** Exported files say which of the element's canvases they show. */
+  private readonly exportName = computed(() => {
+    const tab = this.embeddedTab()?.label;
+    return tab ? `${this.elementName()} - ${tab}` : this.elementName();
+  });
+
+  /** Sidebar icon: the tab's, or the element's own (e.g. 'map') if set. */
+  protected readonly canvasIcon = computed(() => {
+    const tab = this.embeddedTab();
+    if (tab) return tab.icon || 'dashboard';
     const id = this.elementId();
     const element = this.projectState.elements().find(e => e.id === id);
     return element?.metadata?.['icon'] || 'dashboard';
@@ -445,7 +481,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   /** Id of the frame linked as the live project cover on this canvas. */
   protected readonly coverFrameId = computed<string | null>(() => {
     const source = this.coverSource.source();
-    return source?.elementId === this.elementId() ? source.frameId : null;
+    return source?.elementId === this.canvasId() ? source.frameId : null;
   });
 
   /** Render pipeline state of the live cover, for the frames panel badge. */
@@ -625,8 +661,8 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
         },
         { coalesceKey: this.gestureKey ?? undefined }
       ),
-    onDblClickText: (obj: CanvasText, textNode: Konva.Text) =>
-      this.openTextEditDialog(obj, textNode),
+    onDblClickText: (obj: CanvasText) =>
+      this.canvasPlacement.openTextEditDialog(obj.id),
     onOpenLinkedObject: (obj: CanvasPin | CanvasShape) =>
       this.openElementLink(obj.linkedElementId),
     getElementName: (elementId: string) =>
@@ -741,10 +777,13 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   ngAfterViewInit(): void {
     // First visit: offer the canvas tour (desktop only; replayable from the
-    // sidebar's help button on any device).
-    this.tutorialService.maybeAutoStart('canvas', {
-      isMobile: this.isMobile(),
-    });
+    // sidebar's help button on any device). It shows how to draw, so readers
+    // are not asked.
+    if (this.projectState.canWrite()) {
+      this.tutorialService.maybeAutoStart('canvas', {
+        isMobile: this.isMobile(),
+      });
+    }
 
     const toolbar = this.toolbarEl()?.nativeElement;
     if (!toolbar) return;
@@ -762,33 +801,46 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    const embedded = this.embeddedCanvasId();
+    if (embedded) {
+      // The page beside it takes room too, so the window's width says little.
+      const width = this.host.nativeElement.clientWidth;
+      if (width > 0 && width < MIN_WIDTH_FOR_SIDEBAR) {
+        this.sidebarOpen.set(false);
+      }
+      this.openCanvas(embedded);
+      return;
+    }
     this.route.paramMap
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(params => {
-        const tabId = params.get('tabId') || '';
-        this.elementId.set(tabId);
+      .subscribe(params => this.openCanvas(params.get('tabId') || ''));
+  }
 
-        // Destroy previous Konva stage
-        this.canvasRenderer.destroyStage();
+  private openCanvas(canvasId: string): void {
+    this.canvasId.set(canvasId);
 
-        // Find element name
-        const element = this.projectState.elements().find(e => e.id === tabId);
-        if (element) {
-          this.elementName.set(element.name);
-        }
+    // Destroy previous Konva stage
+    this.canvasRenderer.destroyStage();
 
-        // Load canvas config — this binds the service to the element so
-        // remote metadata updates re-render the canvas live.
-        const config = this.canvasService.loadConfig(tabId);
+    // Find element name
+    const element = this.projectState
+      .elements()
+      .find(e => e.id === this.elementId());
+    if (element) {
+      this.elementName.set(element.name);
+    }
 
-        // Set active layer to the first layer
-        if (config.layers.length > 0) {
-          this.activeLayerId.set(config.layers[0].id);
-        }
+    // Load canvas config — this binds the service to the canvas so remote
+    // updates re-render it live.
+    const config = this.canvasService.loadConfig(canvasId);
 
-        // Initialize Konva stage after a tick so the DOM is ready
-        setTimeout(() => this.initStage(), 0);
-      });
+    // Set active layer to the first layer
+    if (config.layers.length > 0) {
+      this.activeLayerId.set(config.layers[0].id);
+    }
+
+    // Initialize Konva stage after a tick so the DOM is ready
+    setTimeout(() => this.initStage(), 0);
   }
 
   ngOnDestroy(): void {
@@ -814,7 +866,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     const config = this.canvasService.activeConfig();
     if (!config) return;
 
-    const savedViewport = this.canvasService.loadViewport(this.elementId());
+    const savedViewport = this.canvasService.loadViewport(this.canvasId());
 
     const { zoomLevel } = this.canvasRenderer.initStage(
       container,
@@ -849,6 +901,9 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       config.background,
       canvasSizeFrame(config.frames)
     );
+    if (!savedViewport) {
+      this.zoomLevel.update(zoom => this.canvasZoom.fitOnOpening() ?? zoom);
+    }
 
     this.updateKeyboardShortcuts(this.projectState.canWrite());
   }
@@ -917,7 +972,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   /** Tell collaborators what is selected here. */
   private broadcastSelection(ids: readonly string[]): void {
-    const elementId = this.elementId();
+    const elementId = this.canvasId();
     if (ids.length === 0) {
       this.presence.setSelection(null);
     } else if (elementId && this.projectState.canWrite()) {
@@ -1071,11 +1126,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       this.placementHandlers,
       this.toolSettings()
     );
-  }
-
-  /** Open a dialog to edit an existing text node's content and color. */
-  private openTextEditDialog(obj: CanvasText, textNode: Konva.Text): void {
-    this.canvasPlacement.openTextEditDialog(obj, textNode);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1731,7 +1781,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       if (!confirmed) return;
     }
 
-    const rendered = await this.coverSource.link(this.elementId(), frame.id);
+    const rendered = await this.coverSource.link(this.canvasId(), frame.id);
     this.snackBar.open(
       this.transloco.translate(
         rendered
@@ -2004,7 +2054,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   // ─────────────────────────────────────────────────────────────────────────
 
   protected exportAsPng(): void {
-    this.reportExport(this.canvasExport.exportAsPng(this.elementName()));
+    this.reportExport(this.canvasExport.exportAsPng(this.exportName()));
   }
 
   /** Surface a failed raster export (oversized or unrenderable region). */
@@ -2018,11 +2068,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   protected exportAsHighResPng(): void {
-    this.reportExport(this.canvasExport.exportAsHighResPng(this.elementName()));
+    this.reportExport(this.canvasExport.exportAsHighResPng(this.exportName()));
   }
 
   protected async exportAsSvg(): Promise<void> {
-    await this.canvasExport.exportAsSvg(this.elementName());
+    await this.canvasExport.exportAsSvg(this.exportName());
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -2031,7 +2081,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private saveViewport(): void {
     if (!this.stage) return;
-    const id = this.elementId();
+    const id = this.canvasId();
     if (!id) return;
     this.canvasService.saveViewport(id, {
       x: this.stage.x(),

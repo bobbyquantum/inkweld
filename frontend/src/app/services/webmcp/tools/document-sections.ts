@@ -7,6 +7,7 @@
  * (`backend/src/mcp/tools/document-section.tools.ts`).
  */
 import {
+  describeUnreadableXml,
   type DocumentSection,
   findSection,
   outlineSections,
@@ -190,27 +191,20 @@ export function sectionEditArgs<F extends string>(
 }
 
 /**
- * Parse the new blocks. The document's top level holds only block nodes, so
- * bare text there (e.g. XML without a <paragraph>) is refused rather than
- * written as something the editor cannot show.
+ * Parse the new blocks. Content that the editor cannot show, such as bare text
+ * outside a <paragraph>, is refused rather than written.
  */
 export function parseSectionContent(xml: string): Y.XmlElement[] {
-  let nodes: unknown[];
-  try {
-    nodes = parseXmlToYjsNodes(Y, xml);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new ToolError(`could not parse content: ${message}`);
-  }
-  const blocks = nodes.filter(
+  requireReadableXml(xml);
+  return parseXmlToYjsNodes(Y, xml).filter(
     (node): node is Y.XmlElement => node instanceof Y.XmlElement
   );
-  if (blocks.length !== nodes.length) {
-    throw new ToolError(
-      'content must be block nodes such as <paragraph>…</paragraph> or <heading level="2">…</heading>; wrap bare text in a <paragraph>'
-    );
-  }
-  return blocks;
+}
+
+/** Refuse content that the editor would delete or fail to open. */
+export function requireReadableXml(xml: string): void {
+  const unreadable = describeUnreadableXml(xml);
+  if (unreadable) throw new ToolError(unreadable);
 }
 
 /** Hints about what an edit did to the document's structure. */

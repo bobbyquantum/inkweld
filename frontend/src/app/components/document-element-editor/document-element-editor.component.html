@@ -17,6 +17,7 @@
           [disabled]="!projectState.canWrite()"
           [commentPanelOpen]="commentPanelOpen()"
           [autoReviewPanelOpen]="autoReviewPanelOpen()"
+          [autoReviewAvailable]="!embedded()"
           (insertImageClick)="openInsertImageDialog()"
           (insertLinkClick)="openInsertLinkDialog()"
           (toggleComments)="toggleCommentPanel()"
@@ -87,30 +88,32 @@
             @if (readingTime()) {
               <span class="reading-time">· {{ readingTime() }}</span>
             }
-            <button
-              class="tag-icons touch-target"
-              (click)="openTagsDialog()"
-              [attr.aria-label]="
-                (elementTagNames()
-                  ? 'editor.document.manageTagsWithNames'
-                  : 'editor.document.manageTags'
-                ) | transloco: { tags: elementTagNames() }
-              "
-              data-testid="status-bar-tags-button"
-              [matTooltip]="'editor.document.manageTags' | transloco"
-              matTooltipShowDelay="800"
-              type="button">
-              @for (tag of elementTags(); track tag.assignment.id) {
-                <mat-icon
-                  class="tag-icon"
-                  [style.color]="tag.definition.color"
-                  [matTooltip]="tag.definition.name"
-                  matTooltipShowDelay="600">
-                  label
-                </mat-icon>
-              }
-              <mat-icon class="tag-icon tag-icon-add"> label </mat-icon>
-            </button>
+            @if (!embedded()) {
+              <button
+                class="tag-icons touch-target"
+                (click)="openTagsDialog()"
+                [attr.aria-label]="
+                  (elementTagNames()
+                    ? 'editor.document.manageTagsWithNames'
+                    : 'editor.document.manageTags'
+                  ) | transloco: { tags: elementTagNames() }
+                "
+                data-testid="status-bar-tags-button"
+                [matTooltip]="'editor.document.manageTags' | transloco"
+                matTooltipShowDelay="800"
+                type="button">
+                @for (tag of elementTags(); track tag.assignment.id) {
+                  <mat-icon
+                    class="tag-icon"
+                    [style.color]="tag.definition.color"
+                    [matTooltip]="tag.definition.name"
+                    matTooltipShowDelay="600">
+                    label
+                  </mat-icon>
+                }
+                <mat-icon class="tag-icon tag-icon-add"> label </mat-icon>
+              </button>
+            }
           </span>
           <span
             class="sync-status"
@@ -122,30 +125,34 @@
               data-testid="document-sync-dot"></span>
             <span class="cdk-visually-hidden">{{ syncTooltip() }}</span>
           </span>
-          <span class="status-actions">
-            <button
-              type="button"
-              class="status-chip zen-btn touch-target"
-              (click)="enterZenMode()"
-              [matTooltip]="'editor.document.zenModeHint' | transloco"
-              matTooltipShowDelay="600"
-              data-testid="toolbar-zen-mode">
-              <mat-icon aria-hidden="true" class="chip-icon"
-                >self_improvement</mat-icon
-              >
-              <span>{{ 'editor.document.zenModeLabel' | transloco }}</span>
-            </button>
-            <button
-              type="button"
-              class="status-chip snapshots-btn touch-target"
-              (click)="openSnapshotsDialog()"
-              [matTooltip]="'editor.document.snapshots' | transloco"
-              matTooltipShowDelay="600"
-              data-testid="toolbar-snapshots">
-              <mat-icon aria-hidden="true" class="chip-icon">history</mat-icon>
-              <span>{{ 'editor.document.snapshotsLabel' | transloco }}</span>
-            </button>
-          </span>
+          @if (!embedded()) {
+            <span class="status-actions">
+              <button
+                type="button"
+                class="status-chip zen-btn touch-target"
+                (click)="enterZenMode()"
+                [matTooltip]="'editor.document.zenModeHint' | transloco"
+                matTooltipShowDelay="600"
+                data-testid="toolbar-zen-mode">
+                <mat-icon aria-hidden="true" class="chip-icon"
+                  >self_improvement</mat-icon
+                >
+                <span>{{ 'editor.document.zenModeLabel' | transloco }}</span>
+              </button>
+              <button
+                type="button"
+                class="status-chip snapshots-btn touch-target"
+                (click)="openSnapshotsDialog()"
+                [matTooltip]="'editor.document.snapshots' | transloco"
+                matTooltipShowDelay="600"
+                data-testid="toolbar-snapshots">
+                <mat-icon aria-hidden="true" class="chip-icon"
+                  >history</mat-icon
+                >
+                <span>{{ 'editor.document.snapshotsLabel' | transloco }}</span>
+              </button>
+            </span>
+          }
         </div>
       }
     </div>

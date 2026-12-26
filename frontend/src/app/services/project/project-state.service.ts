@@ -21,7 +21,11 @@ import {
   isLinkableObject,
   LIGHT_PAGE,
 } from '@models/canvas.model';
-import { type CanvasContents, type CanvasEdit } from '@models/canvas-edit';
+import {
+  type CanvasContents,
+  type CanvasEdit,
+  parseCanvasId,
+} from '@models/canvas-edit';
 import type { CoverSource } from '@models/cover-source';
 import type { HomePage } from '@models/home-page';
 import { type ProjectElement } from '@models/project-element';
@@ -1131,8 +1135,13 @@ export class ProjectStateService implements OnDestroy {
    * A canvas is stored per object rather than as a blob on its element, so
    * concurrent drawing merges instead of overwriting.
    */
-  getCanvasContents(elementId: string): CanvasContents | null {
-    return this.syncProvider?.getCanvasContents(elementId) ?? null;
+  getCanvasContents(canvasId: string): CanvasContents | null {
+    return this.syncProvider?.getCanvasContents(canvasId) ?? null;
+  }
+
+  /** Ids of every canvas that has synced contents, those in tabs included. */
+  listCanvasIds(): string[] {
+    return this.syncProvider?.listCanvasIds() ?? [];
   }
 
   /**
@@ -1140,15 +1149,15 @@ export class ProjectStateService implements OnDestroy {
    * canvas opened while the project is still connecting starts receiving
    * updates as soon as it does.
    */
-  canvasContents$(elementId: string): Observable<CanvasContents> {
+  canvasContents$(canvasId: string): Observable<CanvasContents> {
     return this.syncProviderSubject.pipe(
-      switchMap(provider => provider?.canvasContents$(elementId) ?? EMPTY)
+      switchMap(provider => provider?.canvasContents$(canvasId) ?? EMPTY)
     );
   }
 
   /** Apply a granular canvas change (added, changed and removed objects). */
   applyCanvasEdit(
-    elementId: string,
+    canvasId: string,
     edit: CanvasEdit,
     options?: ApplyCanvasEditOptions
   ): void {
@@ -1160,12 +1169,7 @@ export class ProjectStateService implements OnDestroy {
       this.logger.warn('ProjectState', 'Cannot edit canvas - no sync provider');
       return;
     }
-    this.syncProvider.applyCanvasEdit(elementId, edit, options);
-  }
-
-  /** Seed a canvas that has no synced contents yet (e.g. from an archive). */
-  seedCanvasContents(elementId: string, contents: CanvasContents): void {
-    this.syncProvider?.seedCanvasContents(elementId, contents);
+    this.syncProvider.applyCanvasEdit(canvasId, edit, options);
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -1483,12 +1487,12 @@ export class ProjectStateService implements OnDestroy {
     // A deleted canvas can no longer be the cover's source; the last raster
     // stays as a plain cover.
     const source = this.coverSource();
-    if (source && deletedIds.has(source.elementId)) {
+    if (source && deletedIds.has(parseCanvasId(source.elementId).elementId)) {
       this.setCoverSource(undefined);
     }
 
-    for (const canvasId of provider.listCanvasElementIds()) {
-      if (deletedIds.has(canvasId)) {
+    for (const canvasId of provider.listCanvasIds()) {
+      if (deletedIds.has(parseCanvasId(canvasId).elementId)) {
         provider.deleteCanvas(canvasId);
         continue;
       }
@@ -1557,7 +1561,7 @@ export class ProjectStateService implements OnDestroy {
     elementId: string,
     metadata: Record<string, string>
   ): void {
-    if (this.publicContext.active()) {
+    if (!this.canWrite()) {
       this.logger.warn(
         'ProjectState',
         'Cannot edit read-only element metadata'

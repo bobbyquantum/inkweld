@@ -263,9 +263,7 @@ test.describe('Image Generation Dialog Screenshots', () => {
       localStorage.setItem('inkweld-ai', 'allow');
     });
     await applyColorSchemeAndReload(page, scheme, '.project-card');
-    // Open the project from its card: a project has to be downloaded to
-    // (activated on) this device first, and a direct /media URL bounces
-    // back to the bookshelf.
+    // Open the project from its card, then go to its media library.
     await page
       .getByRole('button', {
         name: 'Open project The Worldbuilding Chronicles',
@@ -273,8 +271,6 @@ test.describe('Image Generation Dialog Screenshots', () => {
       .first()
       .click();
     const begin = page.getByTestId('cover-open-begin');
-    await expect(begin).toContainText('Download to this device');
-    await begin.click();
     await expect(begin).toContainText('Begin');
     await begin.click();
     await page.waitForURL('**/testuser/worldbuilding-chronicles**');

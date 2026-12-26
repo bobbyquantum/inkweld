@@ -21,6 +21,13 @@ export interface CanvasCoverSource {
    * rendered from. Absent until the first successful render.
    */
   renderedHash?: string;
+  /**
+   * The same hash, written only since background pictures are drawn behind the
+   * rest of a cover. Earlier versions drew them over it and drop this field, so
+   * a cover they made can be told apart. Kept separate from `renderedHash` so
+   * that they still see their own hash and leave a newer cover alone.
+   */
+  drawnHash?: string;
   /** ISO timestamp of the last successful render. */
   renderedAt?: string;
 }
@@ -54,6 +61,9 @@ export function parseCoverSource(raw: unknown): CoverSource | undefined {
   };
   if (typeof candidate['renderedHash'] === 'string') {
     source.renderedHash = candidate['renderedHash'];
+  }
+  if (typeof candidate['drawnHash'] === 'string') {
+    source.drawnHash = candidate['drawnHash'];
   }
   if (typeof candidate['renderedAt'] === 'string') {
     source.renderedAt = candidate['renderedAt'];

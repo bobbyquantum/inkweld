@@ -37,6 +37,7 @@ import { signingSecret } from '../config/signing-secret';
 import { logger } from '../services/logger.service';
 import { setYMapPath, yMapPathConflict } from '../utils/yjs-map-path';
 import { yjsFragmentToXml } from '../utils/xml-utils';
+import { readProseTabs } from '../utils/prose-tabs';
 import {
   reconcileRelationshipFieldsInDoc,
   relationshipFieldReconcileError,
@@ -45,6 +46,7 @@ import {
 import { mirrorCanvasToElement } from '@inkweld/canvas';
 import {
   type OrderedRow,
+  proseTabFragmentName,
   readElementRows,
   writeElementRows,
   writeRows,
@@ -59,7 +61,7 @@ import {
   type ElementsSnapshot,
 } from '../utils/element-activity';
 import { projectService } from '../services/project.service';
-import { countWords, extractTextContent } from '../mcp/tools/mutation.tools';
+import { countDocumentWords } from '../mcp/tools/mutation.tools';
 import { clearCommentMarkText } from '../mcp/tools/comment-marks';
 import {
   parseTrackableElementId as parseTrackableElementIdUtil,
@@ -1295,6 +1297,12 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     const xmlFragment = this.tryGetShared(() => sharedDoc.getXmlFragment('prosemirror'));
     if (xmlFragment && xmlFragment.length > 0) {
       data.prosemirror = yjsFragmentToXml(xmlFragment);
+    }
+
+    // A worldbuilding element's prose tabs, each under its fragment's name
+    const proseTabs = this.tryGetShared(() => readProseTabs(sharedDoc)) ?? {};
+    for (const [tabKey, xml] of Object.entries(proseTabs)) {
+      data[proseTabFragmentName(tabKey)] = xml;
     }
 
     return data;
@@ -2834,7 +2842,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
 
   /**
    * Best-effort: read the current word count from a live Yjs shared doc
-   * by walking its `prosemirror` XmlFragment.
+   * by walking its `prosemirror` XmlFragment and those of its prose tabs.
    *
    * `WSSharedDoc` from `y-durableobjects` extends `Y.Doc` directly, so
    * `getXmlFragment` is available on the instance itself (no `.doc` wrapper).
@@ -2842,9 +2850,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   private readWordCount(sharedDoc: WSSharedDoc | undefined): number {
     try {
       if (!sharedDoc) return 0;
-      const fragment = sharedDoc.getXmlFragment('prosemirror');
-      if (!fragment) return 0;
-      return countWords(extractTextContent(fragment));
+      return countDocumentWords(sharedDoc);
     } catch {
       return 0;
     }

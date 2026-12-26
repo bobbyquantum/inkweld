@@ -1,6 +1,6 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { environment } from '../../../environments/environment';
@@ -17,6 +17,7 @@ import {
   getLocalConfigDisplayName,
   isLocalOrCloudMode,
   LOCAL_CONFIG_ID,
+  ProfileNotEmptyError,
   projectTreeStateKey,
   StorageContextService,
 } from './storage-context.service';
@@ -861,115 +862,545 @@ describe('StorageContextService', () => {
   });
 
   describe('cloneContextData', () => {
-    function openWithStores(name: string): Promise<IDBDatabase> {
-      return new Promise((resolve, reject) => {
-        const req = indexedDB.open(name, 2);
-        req.onupgradeneeded = () => {
-          const db = req.result;
-          db.createObjectStore('updates', { autoIncrement: true });
-          const custom = db.createObjectStore('custom', { keyPath: 'id' });
-          custom.createIndex('byName', 'name', { unique: false });
-        };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error ?? new Error('open failed'));
-      });
-    }
+    const TARGET = buildCloudConfigId('dropbox', 'dbid:1');
+    const TO = `${TARGET}:`;
+    const NOTE = `${TO}inkweld-unfinished-copy`;
+    /** After a failed copy the note stays, in case something else did */
+    const CLEARED = { 'inkweld-unfinished-copy': '' };
 
-    function deleteDb(name: string): Promise<void> {
-      return new Promise(resolve => {
-        const req = indexedDB.deleteDatabase(name);
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-        req.onblocked = () => resolve();
-      });
-    }
+    // A fresh factory per test, as for renameProjectInContext below
+    beforeEach(() => {
+      vi.stubGlobal('indexedDB', new IDBFactory());
+      service.addLocalConfig({ name: 'Ann', username: 'ann' });
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
 
-    function readStore(
+    type Entry = [key: string | null, value: unknown];
+
+    const done = <T>(request: IDBRequest<T>): Promise<T> =>
+      new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error ?? new Error('failed'));
+      });
+
+    /** Fill one store of a database, creating both the way the app does */
+    async function fill(
       name: string,
-      store: string
-    ): Promise<{ key: IDBValidKey; value: unknown }[]> {
-      return new Promise((resolve, reject) => {
-        const req = indexedDB.open(name);
-        req.onsuccess = () => {
-          const db = req.result;
-          const out: { key: IDBValidKey; value: unknown }[] = [];
-          const cursorReq = db
-            .transaction(store, 'readonly')
-            .objectStore(store)
-            .openCursor();
-          cursorReq.onsuccess = () => {
-            const cursor = cursorReq.result;
-            if (!cursor) {
-              db.close();
-              resolve(out);
-              return;
-            }
-            out.push({ key: cursor.primaryKey, value: cursor.value });
-            cursor.continue();
-          };
-          cursorReq.onerror = () =>
-            reject(cursorReq.error ?? new Error('cursor failed'));
-        };
-        req.onerror = () => reject(req.error ?? new Error('open failed'));
+      store: string,
+      entries: Entry[],
+      options?: IDBObjectStoreParameters
+    ): Promise<void> {
+      const opening = indexedDB.open(name, 1);
+      opening.onupgradeneeded = () => {
+        opening.result.createObjectStore(store, options);
+      };
+      const db = await done(opening);
+      const objects = db.transaction(store, 'readwrite').objectStore(store);
+      await Promise.all(
+        entries.map(([key, value]) =>
+          done(objects.put(value, key ?? undefined))
+        )
+      );
+      db.close();
+    }
+    const doc = (name: string, ...updates: string[]): Promise<void> =>
+      fill(
+        name,
+        'updates',
+        updates.map((text): Entry => [null, text]),
+        { autoIncrement: true }
+      );
+    const media = (prefix: string, ...ids: string[]): Promise<void> =>
+      fill(
+        `${prefix}inkweld-media`,
+        'media',
+        ids.map((id): Entry => [null, { id, blob: `picture ${id}` }]),
+        { keyPath: 'id' }
+      );
+    const list = (...projects: object[]): void => {
+      mockStorage['local:inkweld-local-projects'] = JSON.stringify(projects);
+    };
+
+    /** Everything stored under a prefix: databases with records, and keys */
+    async function stored(prefix: string): Promise<Record<string, unknown>> {
+      const out: Record<string, unknown> = {};
+      for (const { name = '' } of await indexedDB.databases()) {
+        if (!name.startsWith(prefix)) continue;
+        const db = await done(indexedDB.open(name));
+        for (const store of Array.from(db.objectStoreNames)) {
+          const objects = db.transaction(store).objectStore(store);
+          const [keys, values] = await Promise.all([
+            done(objects.getAllKeys()),
+            done(objects.getAll()),
+          ]);
+          out[name.slice(prefix.length)] = Object.fromEntries(
+            keys.map((key, i) => [key as string, values[i] as unknown])
+          );
+        }
+        db.close();
+      }
+      for (const [key, value] of Object.entries(mockStorage)) {
+        if (key.startsWith(prefix)) out[key.slice(prefix.length)] = value;
+      }
+      return out;
+    }
+
+    /** A profile with a finished book, and one that was deleted long ago */
+    async function fillBrowserProfile(): Promise<void> {
+      list({ username: 'ann', slug: 'novel', title: 'Novel' });
+      mockStorage['local:userSettings'] = '{"theme":"dark"}';
+      mockStorage['local:ann/novel:published-files'] = '["f1"]';
+      mockStorage['local:inkweld-tree-state:ann/novel'] = '{"open":["a"]}';
+      await doc('local:ann:novel:elements', 'tree');
+      await doc('local:ann:novel:chapter', 'one', 'two');
+      await doc('local:worldbuilding:ann:novel:hero', 'brave');
+      await media('local:', 'ann/novel:cover', 'ann/old:cover');
+      const version = (slug: string): Entry => [
+        null,
+        {
+          id: `ann/${slug}:ann:${slug}:chapter:v1`,
+          projectKey: `ann/${slug}`,
+          documentId: `ann:${slug}:chapter`,
+          text: `version of ${slug}`,
+        },
+      ];
+      await fill(
+        'local:inkweld-snapshots',
+        'snapshots',
+        [version('novel'), version('old')],
+        { keyPath: 'id' }
+      );
+      await fill('local:documentCache', 'openedDocuments', [
+        ['ann/novel/documents/tabs', [{ id: 'chapter' }]],
+        ['ann/old/documents/tabs', [{ id: 'chapter' }]],
+      ]);
+
+      mockStorage['local:ann/old:published-files'] = '["f0"]';
+      mockStorage['local:inkweld-tree-state:ann/old'] = '{"open":["b"]}';
+      mockStorage['local:inkweld-migrated-projects'] = '[{"originalSlug":"x"}]';
+      await doc('local:ann:old:elements', 'old tree');
+      await doc('local:worldbuilding:ann:old:hero', 'old hero');
+      await fill(
+        'local:inkweld-sync',
+        'tombstones',
+        [[null, { projectKey: 'ann/old', deletedAt: '2026-01-01' }]],
+        { keyPath: 'projectKey' }
+      );
+      await fill(
+        'local:inkweld-activations',
+        'activations',
+        [[null, { projectKey: 'ann/old' }]],
+        { keyPath: 'projectKey' }
+      );
+      await fill('local:projectCache', 'projects', [['ann/old', {}]]);
+    }
+
+    it('copies the listed projects and nothing a deleted one left behind', async () => {
+      await fillBrowserProfile();
+      const before = await stored('local:');
+
+      const result = await service.cloneContextData(LOCAL_CONFIG_ID, TARGET);
+
+      const {
+        'inkweld-local-projects': projects,
+        'inkweld-activations': activations,
+        ...content
+      } = await stored(TO);
+      expect(content).toEqual({
+        userSettings: '{"theme":"dark"}',
+        'ann/novel:published-files': '["f1"]',
+        'inkweld-tree-state:ann/novel': '{"open":["a"]}',
+        'ann:novel:elements': { 1: 'tree' },
+        'ann:novel:chapter': { 1: 'one', 2: 'two' },
+        'worldbuilding:ann:novel:hero': { 1: 'brave' },
+        'inkweld-media': {
+          'ann/novel:cover': {
+            id: 'ann/novel:cover',
+            blob: 'picture ann/novel:cover',
+          },
+        },
+        'inkweld-snapshots': {
+          'ann/novel:ann:novel:chapter:v1': {
+            id: 'ann/novel:ann:novel:chapter:v1',
+            projectKey: 'ann/novel',
+            documentId: 'ann:novel:chapter',
+            text: 'version of novel',
+          },
+        },
+        documentCache: { 'ann/novel/documents/tabs': [{ id: 'chapter' }] },
+        // Gone once the profile is added
+        'inkweld-unfinished-copy': expect.any(String) as string,
+      });
+      expect(JSON.parse(projects as string)).toEqual([
+        {
+          username: 'ann',
+          slug: 'novel',
+          title: 'Novel',
+          updatedDate: expect.any(String) as string,
+        },
+      ]);
+      expect(Object.keys(activations as object)).toEqual(['ann/novel']);
+      expect(result).toEqual({
+        databases: 6,
+        localStorageKeys: 3,
+        projectCount: 1,
+      });
+      expect(await stored('local:')).toEqual(before);
+    });
+
+    it('gives a project its new address in everything it stores', async () => {
+      await fillBrowserProfile();
+      list(
+        { username: 'ann', slug: 'novel' },
+        { username: 'ann', slug: 'novel-2' }
+      );
+      await doc('local:ann:novel-2:elements', 'the other tree');
+
+      await service.cloneContextData(LOCAL_CONFIG_ID, TARGET, ({ slug }) => ({
+        username: 'Ann',
+        slug: slug === 'novel' ? 'novel-3' : slug,
+      }));
+
+      const copy = await stored(TO);
+      expect(Object.keys(copy).filter(k => /novel/.test(k))).toEqual([
+        'Ann:novel-3:elements',
+        'Ann:novel-3:chapter',
+        'worldbuilding:Ann:novel-3:hero',
+        'Ann:novel-2:elements',
+        'Ann/novel-3:published-files',
+        'inkweld-tree-state:Ann/novel-3',
+      ]);
+      expect(copy['Ann:novel-2:elements']).toEqual({ 1: 'the other tree' });
+      expect(Object.keys(copy['inkweld-media'] as object)).toEqual([
+        'Ann/novel-3:cover',
+      ]);
+      // A chapter finds its versions by this id, which names the chapter
+      expect(copy['inkweld-snapshots']).toEqual({
+        'Ann/novel-3:Ann:novel-3:chapter:v1': {
+          id: 'Ann/novel-3:Ann:novel-3:chapter:v1',
+          projectKey: 'Ann/novel-3',
+          documentId: 'Ann:novel-3:chapter',
+          text: 'version of novel',
+        },
+      });
+      expect(copy['documentCache']).toEqual({
+        'Ann/novel-3/documents/tabs': [{ id: 'chapter' }],
+      });
+      expect(Object.keys(copy['inkweld-activations'] as object)).toEqual([
+        'Ann/novel-2',
+        'Ann/novel-3',
+      ]);
+    });
+
+    it("copies the author's own picture", async () => {
+      await media('local:', 'ann/_user:avatar', 'bob/_user:avatar');
+
+      await service.cloneContextData(LOCAL_CONFIG_ID, TARGET, ({ slug }) => ({
+        username: 'annie',
+        slug,
+      }));
+
+      expect((await stored(TO))['inkweld-media']).toEqual({
+        'annie/_user:avatar': {
+          id: 'annie/_user:avatar',
+          blob: 'picture ann/_user:avatar',
+        },
+      });
+    });
+
+    it('dates the copies now, in the order they had', async () => {
+      list(
+        { username: 'ann', slug: 'old', updatedDate: '2025-01-01T00:00:00Z' },
+        { username: 'ann', slug: 'new', updatedDate: '2026-01-01T00:00:00Z' }
+      );
+      const before = new Date(Date.now() - 1000).toISOString();
+
+      await service.cloneContextData(LOCAL_CONFIG_ID, TARGET);
+
+      const [old, recent] = JSON.parse(
+        mockStorage[`${TO}inkweld-local-projects`]
+      ) as { updatedDate: string }[];
+      expect(old.updatedDate > before).toBe(true);
+      expect(recent.updatedDate > old.updatedDate).toBe(true);
+    });
+
+    it('refuses two projects that would get the same address', async () => {
+      list(
+        { username: 'ann', slug: 'novel' },
+        { username: 'bo', slug: 'novel' }
+      );
+
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET, ({ slug }) => ({
+          username: 'ann',
+          slug,
+        }))
+      ).rejects.toThrow('same address');
+    });
+
+    it('leaves alone what an earlier profile left behind', async () => {
+      await fillBrowserProfile();
+      await doc(`${TO}ann:novel:chapter`, 'written elsewhere');
+      const before = await stored(TO);
+
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).rejects.toThrow(ProfileNotEmptyError);
+
+      expect(await stored(TO)).toEqual(before);
+    });
+
+    it('fills in databases that are there but empty', async () => {
+      await fillBrowserProfile();
+      await media(TO);
+      await doc(`${TO}ann:novel:chapter`);
+
+      await service.cloneContextData(LOCAL_CONFIG_ID, TARGET);
+
+      const copy = await stored(TO);
+      expect(copy['ann:novel:chapter']).toEqual({ 1: 'one', 2: 'two' });
+      expect(Object.keys(copy['inkweld-media'] as object)).toHaveLength(1);
+    });
+
+    it('refuses a profile, also one that another window has just added', async () => {
+      await fillBrowserProfile();
+      const own = mockStorage[APP_CONFIG_STORAGE_KEY];
+      service.addCloudConfig({ provider: 'dropbox', accountId: 'dbid:1' });
+      const both = mockStorage[APP_CONFIG_STORAGE_KEY];
+
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).rejects.toThrow(ProfileNotEmptyError);
+
+      mockStorage[APP_CONFIG_STORAGE_KEY] = own;
+      service.reloadConfig();
+      vi.spyOn(indexedDB, 'databases').mockImplementationOnce(() => {
+        mockStorage[APP_CONFIG_STORAGE_KEY] = both;
+        return Promise.resolve([]);
+      });
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).rejects.toThrow(ProfileNotEmptyError);
+      expect(await stored(TO)).toEqual({});
+    });
+
+    it('starts over after a copy that was cut off', async () => {
+      await fillBrowserProfile();
+      const databases = vi
+        .spyOn(indexedDB, 'databases')
+        .mockResolvedValueOnce([])
+        .mockImplementationOnce(() => new Promise(() => {}));
+      void service.cloneContextData(LOCAL_CONFIG_ID, TARGET);
+      await vi.waitFor(() => expect(databases).toHaveBeenCalledTimes(2));
+      databases.mockRestore();
+      await media(TO, 'ann/novel:half');
+      expect(mockStorage[`${TO}userSettings`]).toBeDefined();
+
+      await service.cloneContextData(LOCAL_CONFIG_ID, TARGET);
+
+      expect((await stored(TO))['inkweld-media']).toEqual({
+        'ann/novel:cover': {
+          id: 'ann/novel:cover',
+          blob: 'picture ann/novel:cover',
+        },
+      });
+    });
+
+    /** Let `instead` stand in for the write of the record with this text */
+    function onWriteOf(
+      text: string,
+      instead: (store: IDBObjectStore) => void
+    ): void {
+      const put = IDBObjectStore.prototype.put;
+      vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+        this: IDBObjectStore,
+        ...args: Parameters<IDBObjectStore['put']>
+      ) {
+        if (args[0] !== text) return put.apply(this, args);
+        instead(this);
+        return this.count() as IDBRequest<IDBValidKey>;
       });
     }
 
-    it('copies keys and databases into the target prefix, leaving the source intact', async () => {
-      const source = service.addServerConfig('https://clone-spec.example.com');
-      const src = service.getPrefixForConfig(source.id);
-      const target = service.addCloudConfig({
-        provider: 'dropbox',
-        accountId: 'dbid:clone-spec',
+    it('removes the copy again when there is no room for all of it', async () => {
+      await fillBrowserProfile();
+      const before = await stored('local:');
+      onWriteOf('two', () => {
+        throw new DOMException('full', 'QuotaExceededError');
       });
-      mockStorage[`${src}inkweld-local-projects`] = JSON.stringify([
-        { slug: 'one' },
-        { slug: 'two' },
+
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).rejects.toMatchObject({ name: 'QuotaExceededError' });
+
+      expect(await stored(TO)).toEqual(CLEARED);
+      vi.restoreAllMocks();
+      expect(await stored('local:')).toEqual(before);
+    });
+
+    it('says why a record could not be written', async () => {
+      await fillBrowserProfile();
+      onWriteOf('two', store => store.add('two', 1));
+
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).rejects.toMatchObject({ name: 'ConstraintError' });
+
+      expect(await stored(TO)).toEqual(CLEARED);
+    });
+
+    it('does not wait for ever when the last record has no room', async () => {
+      await fillBrowserProfile();
+      const put = IDBObjectStore.prototype.put;
+      vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+        this: IDBObjectStore,
+        ...args: Parameters<IDBObjectStore['put']>
+      ) {
+        const request = put.apply(this, args);
+        if (this.name === 'activations') {
+          request.onsuccess = () => this.transaction.abort();
+        }
+        return request;
+      });
+
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).rejects.toThrow('Activation');
+
+      expect(await stored(TO)).toEqual(CLEARED);
+    });
+
+    it('notices when a record has not arrived', async () => {
+      await fillBrowserProfile();
+      onWriteOf('two', () => {});
+
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).rejects.toThrow('ann:novel:chapter');
+
+      expect(await stored(TO)).toEqual(CLEARED);
+    });
+
+    it('fails when a project is added or deleted meanwhile', async () => {
+      await fillBrowserProfile();
+      onWriteOf('two', store => {
+        list({ username: 'ann', slug: 'other' });
+        store.add('two', 2);
+      });
+
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).rejects.toThrow('Something changed');
+
+      expect(await stored(TO)).toEqual(CLEARED);
+    });
+
+    it('leaves a profile alone that another window adds meanwhile', async () => {
+      await fillBrowserProfile();
+      const own = mockStorage[APP_CONFIG_STORAGE_KEY];
+      service.addCloudConfig({ provider: 'dropbox', accountId: 'dbid:1' });
+      const both = mockStorage[APP_CONFIG_STORAGE_KEY];
+      mockStorage[APP_CONFIG_STORAGE_KEY] = own;
+      service.reloadConfig();
+      onWriteOf('two', store => {
+        mockStorage[APP_CONFIG_STORAGE_KEY] = both;
+        store.add('two', 2);
+      });
+
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).rejects.toThrow('Something changed');
+
+      expect((await stored(TO))['ann:novel:chapter']).toBeDefined();
+    });
+
+    it('touches nothing when the browser cannot list its databases', async () => {
+      await fillBrowserProfile();
+      mockStorage[`${TO}userSettings`] = 'left behind';
+      vi.spyOn(indexedDB, 'databases').mockRejectedValue(new Error('no list'));
+
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).rejects.toThrow('no list');
+
+      expect(mockStorage[`${TO}userSettings`]).toBe('left behind');
+      expect(mockStorage[NOTE]).toBeUndefined();
+    });
+
+    it('gives way to another window that starts the same copy', async () => {
+      list({ username: 'ann', slug: 'novel' });
+      await doc('local:ann:novel:chapter', 'one');
+      onWriteOf('one', () => {
+        mockStorage[NOTE] = 'the other window';
+        mockStorage[`${TO}inkweld-local-projects`] = 'its list';
+      });
+
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).rejects.toThrow('Another window');
+
+      // Neither cleared nor written over: that is the other window's work now
+      expect(mockStorage[NOTE]).toBe('the other window');
+      expect(mockStorage[`${TO}inkweld-local-projects`]).toBe('its list');
+    });
+
+    it('clears at the next try what the browser could not delete', async () => {
+      await fillBrowserProfile();
+      onWriteOf('two', () => {
+        // From here on the page is cut off from its databases
+        vi.spyOn(indexedDB, 'databases').mockResolvedValue([]);
+        throw new Error('Connection lost');
+      });
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).rejects.toThrow();
+      vi.restoreAllMocks();
+      const names = (await indexedDB.databases()).map(db => db.name ?? '');
+      expect(names.some(name => name.startsWith(TO))).toBe(true);
+      expect(mockStorage[NOTE]).toBe('');
+
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).resolves.toMatchObject({ projectCount: 1 });
+    });
+
+    it('does not list a note that is left alone as data to clean up', async () => {
+      mockStorage[NOTE] = '';
+      expect(await service.findOrphanedData()).toEqual([]);
+
+      await doc(`${TO}ann:novel:chapter`, 'one');
+      expect(await service.findOrphanedData()).toEqual([
+        {
+          prefix: TO,
+          databases: [`${TO}ann:novel:chapter`],
+          localStorageKeys: [],
+        },
       ]);
-      mockStorage[`${src}userSettings`] = '{"theme":"dark"}';
-      mockStorage[`${target.id}:userSettings`] = '{"theme":"light"}';
-      mockStorage['srv:abc12345:auth_token'] = 't';
+    });
 
-      const db = await openWithStores(`${src}a:one:elements`);
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(['updates', 'custom'], 'readwrite');
-        tx.objectStore('updates').put(new Uint8Array([1, 2, 3]));
-        tx.objectStore('updates').put(new Uint8Array([4]));
-        tx.objectStore('custom').put({ id: 'k', name: 'n' });
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error ?? new Error('write failed'));
-      });
-      db.close();
+    it('never clears what a profile holds', async () => {
+      await fillBrowserProfile();
+      await service.cloneContextData(LOCAL_CONFIG_ID, TARGET);
+      mockStorage[NOTE] = 'left by an older version';
+      const own = mockStorage[APP_CONFIG_STORAGE_KEY];
+      service.addCloudConfig({ provider: 'dropbox', accountId: 'dbid:1' });
+      const copy = await stored(TO);
+      expect(copy['ann:novel:chapter']).toBeDefined();
+      expect(copy).not.toHaveProperty('inkweld-unfinished-copy');
 
-      const result = await service.cloneContextData(source.id, target.id);
+      mockStorage[NOTE] = 'left by an older version';
+      await service.discardUnfinishedCopy(TARGET);
+      delete mockStorage[NOTE];
+      expect(await stored(TO)).toEqual(copy);
 
-      expect(result).toEqual({
-        databases: 1,
-        localStorageKeys: 1, // userSettings already existed on the target
-        projectCount: 2,
-      });
-      expect(mockStorage[`${target.id}:inkweld-local-projects`]).toBe(
-        mockStorage[`${src}inkweld-local-projects`]
-      );
-      // Existing target values are never overwritten
-      expect(mockStorage[`${target.id}:userSettings`]).toBe(
-        '{"theme":"light"}'
-      );
-      // Other prefixes untouched
-      expect(mockStorage['srv:abc12345:auth_token']).toBe('t');
-
-      const updates = await readStore(`${target.id}:a:one:elements`, 'updates');
-      expect(updates.map(u => u.key)).toEqual([1, 2]);
-      expect(Array.from(updates[0].value as Uint8Array)).toEqual([1, 2, 3]);
-      const custom = await readStore(`${target.id}:a:one:elements`, 'custom');
-      expect(custom).toEqual([{ key: 'k', value: { id: 'k', name: 'n' } }]);
-      // Source still there
-      expect(await readStore(`${src}a:one:elements`, 'updates')).toHaveLength(
-        2
-      );
-
-      // fake-indexeddb is shared across specs: leave no databases behind
-      await deleteDb(`${src}a:one:elements`);
-      await deleteDb(`${target.id}:a:one:elements`);
+      // Nor when the profile is missing from the list for some reason
+      mockStorage[APP_CONFIG_STORAGE_KEY] = own;
+      service.reloadConfig();
+      await service.discardUnfinishedCopy(TARGET);
+      expect(await stored(TO)).toEqual(copy);
     });
   });
 
@@ -1080,6 +1511,16 @@ describe('StorageContextService', () => {
 
       await drop('clone-stores-src');
       await drop('clone-stores-dst');
+    });
+
+    it('fails for a source that is gone, and creates neither', async () => {
+      await expect(
+        cloneDatabase('clone-gone-src', 'clone-gone-tgt')
+      ).rejects.toThrow('clone-gone-src is gone');
+
+      const names = (await indexedDB.databases()).map(d => d.name);
+      expect(names).not.toContain('clone-gone-src');
+      expect(names).not.toContain('clone-gone-tgt');
     });
 
     it('creates a missing target at the source version', async () => {
@@ -1524,6 +1965,87 @@ describe('StorageContextService', () => {
       expect(
         service.getConfigById(LOCAL_CONFIG_ID)?.migratedTo
       ).toBeUndefined();
+    });
+  });
+
+  describe('when another window changes the profiles', () => {
+    /** Another window with the same profiles changes them and stores that */
+    function inOtherWindow(
+      change: (other: StorageContextService) => void
+    ): void {
+      const other = new StorageContextService();
+      change(other);
+      other.ngOnDestroy();
+      globalThis.dispatchEvent(
+        new StorageEvent('storage', { key: APP_CONFIG_STORAGE_KEY })
+      );
+    }
+    const dropbox = {
+      provider: 'dropbox' as const,
+      accountId: 'dbid:1',
+      userProfile: { name: 'Ann', username: 'ann' },
+    };
+
+    beforeEach(() => {
+      service.addLocalConfig({ name: 'Ann', username: 'ann' });
+    });
+
+    it('stays in its profile and says that it was moved', () => {
+      inOtherWindow(other => {
+        const { id } = other.addCloudConfig(dropbox);
+        other.switchToConfig(id);
+        other.recordMigration(LOCAL_CONFIG_ID, id, { projectCount: 2 });
+      });
+
+      expect(service.getPrefix()).toBe('local:');
+      expect(service.movedMeanwhile()).toMatchObject({
+        configId: buildCloudConfigId('dropbox', 'dbid:1'),
+        displayName: 'Dropbox',
+      });
+    });
+
+    it('keeps the profile added there when it saves its own', () => {
+      inOtherWindow(other => other.addCloudConfig(dropbox));
+
+      service.updateConfigDisplayName(LOCAL_CONFIG_ID, 'Mine');
+
+      service.reloadConfig();
+      expect(service.getConfigurations().map(c => c.displayName)).toEqual([
+        'Mine',
+        'Dropbox',
+      ]);
+      expect(service.movedMeanwhile()).toBeNull();
+    });
+
+    it('does not repeat an old move, or tell of one from another profile', () => {
+      const { id } = service.addCloudConfig(dropbox);
+      service.recordMigration(LOCAL_CONFIG_ID, id, { projectCount: 1 });
+
+      inOtherWindow(other => {
+        const bo = other.addLocalConfig({ name: 'Bo', username: 'bo' });
+        other.recordMigration(bo.id, id, { projectCount: 1 });
+      });
+
+      expect(service.movedMeanwhile()).toBeNull();
+    });
+
+    it.each([
+      ['loads the app again when its profile was removed there', null, 1],
+      ['goes on when its profile is only gone from the list', '[]', 0],
+    ])('%s', (_, projectList, loads) => {
+      const assign = vi.fn();
+      vi.stubGlobal('location', { ...globalThis.location, assign });
+      service.addCloudConfig(dropbox);
+      if (projectList) {
+        mockStorage['local:inkweld-local-projects'] = projectList;
+      }
+
+      inOtherWindow(other => other.removeConfig(LOCAL_CONFIG_ID));
+
+      expect(assign).toHaveBeenCalledTimes(loads);
+      expect(service.getPrefix()).toBe('local:');
+      expect(service.movedMeanwhile()).toBeNull();
+      vi.unstubAllGlobals();
     });
   });
 

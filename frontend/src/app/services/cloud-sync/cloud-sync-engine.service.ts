@@ -46,6 +46,7 @@ import { CloudSyncConnectService } from './cloud-sync-connect.service';
 import {
   CLOUD_PROJECTS_ROOT,
   projectFolder,
+  projectJsonPath,
   projectKeyFromDocId,
   projectKeyOf,
   splitProjectKey,
@@ -83,6 +84,9 @@ const EDIT_DEBOUNCE_MS = 4000;
 const PERIODIC_MS = 60_000;
 /** Ignore a full-pass request if one finished this recently */
 const MIN_FULL_PASS_GAP_MS = 10_000;
+
+/** Another profile became active while this page still syncs the old one */
+class ProfileLeftError extends Error {}
 
 /**
  * Drives Cloud Sync mode: decides *when* to sync and keeps the manifest
@@ -170,7 +174,9 @@ export class CloudSyncEngineService {
       return;
     }
     this.configId = config.id;
-    this.store = this.connect.createStore(config.cloudProvider, config.id);
+    this.store = this.whileProfileActive(
+      this.connect.createStore(config.cloudProvider, config.id)
+    );
     this.status.set(navigator.onLine ? 'idle' : 'offline');
 
     this.wireTriggers();
@@ -393,6 +399,37 @@ export class CloudSyncEngineService {
     });
   }
 
+  /**
+   * The deletion records, the project list and the documents a sync works on
+   * are those of the active profile, and that changes before the page loads
+   * again. Going on then would carry one profile's deletions and texts into
+   * another one with books at the same addresses, such as the Browser profile
+   * that this Cloud Sync profile was copied from. So every request to the
+   * cloud checks this first, and again before its answer is used.
+   */
+  private whileProfileActive(store: RemoteStore): RemoteStore {
+    const checked = async <T>(request: () => Promise<T>): Promise<T> => {
+      this.stopIfProfileLeft();
+      const answer = await request();
+      this.stopIfProfileLeft();
+      return answer;
+    };
+    return {
+      list: (path, options) => checked(() => store.list(path, options)),
+      stat: path => checked(() => store.stat(path)),
+      get: path => checked(() => store.get(path)),
+      put: (path, content, options) =>
+        checked(() => store.put(path, content, options)),
+      delete: path => checked(() => store.delete(path)),
+    };
+  }
+
+  private stopIfProfileLeft(): void {
+    if (this.storageContext.getActiveConfig()?.id !== this.configId) {
+      throw new ProfileLeftError();
+    }
+  }
+
   private async runFullPass(): Promise<void> {
     const store = this.store!;
     // Before reading anything: an older build must not pull what a newer
@@ -403,7 +440,8 @@ export class CloudSyncEngineService {
 
     let manifest = await this.readRemoteManifest(store);
     manifest = await this.applyLocalTombstones(store, manifest);
-    await this.adoptRemoteEntries(store, manifest);
+    await this.adoptRemoteEntries(store, manifest, files);
+    manifest = await this.reserveAddresses(store, manifest);
     const summaries = await this.mirrorActivatedProjects(store, files);
 
     await this.writeManifest(store, this.applySummaries(manifest, summaries));
@@ -448,16 +486,59 @@ export class CloudSyncEngineService {
     return next;
   }
 
+  /**
+   * List this device's new projects in the manifest before their files are
+   * uploaded, which can take minutes. A device that connects meanwhile then
+   * sees that the addresses are taken, instead of mixing its own project with
+   * the same address into this one.
+   */
+  private async reserveAddresses(
+    store: RemoteStore,
+    manifest: CloudManifest
+  ): Promise<CloudManifest> {
+    const listed = new Set(
+      manifest.projects.filter(p => !p.deletedAt).map(p => p.key)
+    );
+    const reserved = this.localProjects
+      .projects()
+      .map(project => ({
+        project,
+        projectKey: projectKeyOf(project.username, project.slug),
+      }))
+      .filter(
+        ({ projectKey }) =>
+          !listed.has(projectKey) && this.activation.isActivated(projectKey)
+      )
+      .map(({ project, projectKey }) => ({
+        projectKey,
+        title: project.title,
+        // Just before the project's own date, so that the entry with the
+        // cover, written after the upload, counts as the newer one
+        updatedAt: new Date(
+          (Date.parse(project.updatedDate) || Date.now()) - 1
+        ).toISOString(),
+        pushed: 0,
+        pulled: 0,
+      }));
+    if (reserved.length === 0) return manifest;
+    const next = this.applySummaries(manifest, reserved);
+    await this.writeManifest(store, next);
+    return next;
+  }
+
   /** Adopt projects created elsewhere as cards; apply remote deletions */
   private async adoptRemoteEntries(
     store: RemoteStore,
-    manifest: CloudManifest
+    manifest: CloudManifest,
+    files: Map<string, RemoteFileInfo>
   ): Promise<void> {
     const localProjects = this.localProjects.projects();
     const me = this.storageContext.getActiveConfig()?.userProfile?.username;
     // Sequential: remote requests are rate limited and local state changes
     // as entries are adopted.
     await forEachSequential(manifest.projects, async entry => {
+      // Removing a project makes no request that would check this
+      this.stopIfProfileLeft();
       const parts = splitProjectKey(entry.key);
       if (!parts) return;
       const local = localProjects.find(
@@ -467,6 +548,10 @@ export class CloudSyncEngineService {
       // adopted for this profile's own author; projects already on this
       // device keep following remote changes whoever wrote them.
       if (!local && me && !sameUsername(parts.username, me)) return;
+      // Its project.json is uploaded last. Without it the address is only
+      // reserved, and the device that has the project is still uploading.
+      const jsonPath = projectJsonPath(parts.username, parts.slug);
+      if (!local && !files.has(jsonPath)) return;
       await this.adoptRemoteEntry(store, entry, parts, local);
     });
   }
@@ -541,6 +626,8 @@ export class CloudSyncEngineService {
     slug: string
   ): Promise<void> {
     const key = projectKeyOf(username, slug);
+    // Read before the first wait: the active profile may change during it.
+    const prefix = this.storageContext.getPrefix();
     this.logger.info('CloudSync', `Removing project ${key} deleted elsewhere`);
     this.localProjects.deleteProject(username, slug, {
       createTombstone: false,
@@ -549,7 +636,6 @@ export class CloudSyncEngineService {
     await this.activation.deactivate(key);
     await this.forgetProject(username, slug);
     if ('databases' in indexedDB) {
-      const prefix = this.storageContext.getPrefix();
       const all = await indexedDB.databases();
       for (const db of all) {
         const name = db.name ?? '';
@@ -716,6 +802,10 @@ export class CloudSyncEngineService {
   }
 
   private handleError(error: unknown): void {
+    if (error instanceof ProfileLeftError) {
+      this.status.set('disabled');
+      return;
+    }
     if (error instanceof CloudSyncProtocolError) {
       // Edits stay local until the app is updated; look for that update.
       this.status.set('outdated');

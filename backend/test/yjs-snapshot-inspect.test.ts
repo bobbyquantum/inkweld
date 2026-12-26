@@ -64,6 +64,14 @@ describe('hasDocContent', () => {
     doc.destroy();
   });
 
+  it("is true when only a worldbuilding element's prose tab holds text", () => {
+    const doc = new Y.Doc();
+    doc.getXmlFragment('prose:history').push([new Y.XmlText('hello world')]);
+    expect(hasDocContent(encoded(doc))).toBe(true);
+    expect(decodeSnapshotMetrics(encoded(doc)).topLevel.proseTabs).toBe(1);
+    doc.destroy();
+  });
+
   it('is true when prosemirror text is present', () => {
     const doc = new Y.Doc();
     const frag = doc.getXmlFragment('prosemirror');

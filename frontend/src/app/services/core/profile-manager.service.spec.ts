@@ -10,6 +10,7 @@ import { ProfileManagerService } from './profile-manager.service';
 import { SetupService } from './setup.service';
 import {
   buildCloudConfigId,
+  type ProjectAddress,
   type ServerConfig,
   StorageContextService,
 } from './storage-context.service';
@@ -57,10 +58,9 @@ describe('ProfileManagerService', () => {
     findOrphanedData: ReturnType<typeof vi.fn>;
     clearPrefixedData: ReturnType<typeof vi.fn>;
     clearConfig: ReturnType<typeof vi.fn>;
-    cloneContextData?: ReturnType<typeof vi.fn>;
-    recordMigration?: ReturnType<typeof vi.fn>;
-    renameProjectInContext?: ReturnType<typeof vi.fn>;
-    activateProjectsInContext?: ReturnType<typeof vi.fn>;
+    cloneContextData: ReturnType<typeof vi.fn>;
+    discardUnfinishedCopy: ReturnType<typeof vi.fn>;
+    recordMigration: ReturnType<typeof vi.fn>;
     getPrefixForConfig?: ReturnType<typeof vi.fn>;
   };
   let auth: {
@@ -104,6 +104,13 @@ describe('ProfileManagerService', () => {
       ]),
       clearPrefixedData: vi.fn().mockResolvedValue(undefined),
       clearConfig: vi.fn(),
+      cloneContextData: vi.fn().mockResolvedValue({
+        databases: 4,
+        localStorageKeys: 3,
+        projectCount: 2,
+      }),
+      discardUnfinishedCopy: vi.fn().mockResolvedValue(undefined),
+      recordMigration: vi.fn(),
       getPrefixForConfig: vi.fn((id: string) => `srv:${id}:`),
     };
     auth = {
@@ -305,56 +312,36 @@ describe('ProfileManagerService', () => {
   });
 
   describe('upgradeInto', () => {
-    it('clones the data, drops any copied token and records the move', async () => {
-      storage.cloneContextData = vi.fn().mockResolvedValue({
-        databases: 4,
-        localStorageKeys: 3,
-        projectCount: 2,
+    it('copies under the new addresses, then adds the profile and records the move', async () => {
+      const addProfile = vi.fn(() => {
+        expect(auth.clearTokenForConfig).toHaveBeenCalledWith(cloud.id);
+        expect(storage.recordMigration).not.toHaveBeenCalled();
+        return cloud;
       });
-      storage.recordMigration = vi.fn();
-      storage.renameProjectInContext = vi
-        .fn()
-        .mockResolvedValue({ databasesMoved: 0, errors: [] });
-      storage.activateProjectsInContext = vi.fn().mockResolvedValue(2);
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({
-        providers: [
-          provideZonelessChangeDetection(),
-          ProfileManagerService,
-          {
-            provide: StorageContextService,
-            useValue: {
-              ...storage,
-              configurations: configs,
-              activeConfig: active,
-            },
-          },
-          { provide: AuthTokenService, useValue: auth },
-          { provide: CloudTokenStoreService, useValue: cloudTokens },
-          { provide: SetupService, useValue: setup },
-          {
-            provide: LoggerService,
-            useValue: { info: vi.fn(), warn: vi.fn() },
-          },
-        ],
-      });
-      service = TestBed.inject(ProfileManagerService);
 
-      const result = await service.upgradeInto(local.id, cloud.id, 'bobby', [
-        { oldSlug: 'novel', newSlug: 'my-novel' },
-        { oldSlug: 'same', newSlug: 'same' },
-      ]);
-
-      expect(storage.cloneContextData).toHaveBeenCalledWith(local.id, cloud.id);
-      expect(storage.renameProjectInContext).toHaveBeenCalledTimes(1);
-      expect(storage.activateProjectsInContext).toHaveBeenCalledWith(cloud.id);
-      expect(storage.renameProjectInContext).toHaveBeenCalledWith(
+      const result = await service.upgradeInto(
+        local.id,
         cloud.id,
         'bobby',
-        'novel',
-        'my-novel'
+        [{ oldSlug: 'novel', newSlug: 'my-novel' }],
+        addProfile
       );
-      expect(auth.clearTokenForConfig).toHaveBeenCalledWith(cloud.id);
+
+      const [from, to, addressOf] = storage.cloneContextData.mock.calls[0] as [
+        string,
+        string,
+        (project: ProjectAddress) => ProjectAddress,
+      ];
+      expect([from, to]).toEqual([local.id, cloud.id]);
+      expect(addressOf({ username: 'Bobby', slug: 'novel' })).toEqual({
+        username: 'bobby',
+        slug: 'my-novel',
+      });
+      expect(addressOf({ username: 'bobby', slug: 'other' })).toEqual({
+        username: 'bobby',
+        slug: 'other',
+      });
+      expect(addProfile).toHaveBeenCalledOnce();
       expect(storage.recordMigration).toHaveBeenCalledWith(local.id, cloud.id, {
         username: 'bobby',
         projectCount: 2,
@@ -362,11 +349,27 @@ describe('ProfileManagerService', () => {
       expect(result.projectCount).toBe(2);
     });
 
-    it('does nothing for an unknown or identical target', async () => {
-      storage.cloneContextData = vi.fn();
-      const result = await service.upgradeInto(local.id, local.id);
-      expect(result.projectCount).toBe(0);
-      expect(storage.cloneContextData).not.toHaveBeenCalled();
+    it('adds no profile when the copy fails', async () => {
+      storage.cloneContextData.mockRejectedValue(new Error('storage full'));
+      const addProfile = vi.fn(() => cloud);
+
+      await expect(
+        service.upgradeInto(local.id, cloud.id, 'bobby', [], addProfile)
+      ).rejects.toThrow('storage full');
+
+      expect(addProfile).not.toHaveBeenCalled();
+      expect(storage.recordMigration).not.toHaveBeenCalled();
+    });
+
+    it('discards the copy when its profile can not be added', async () => {
+      await expect(
+        service.upgradeInto(local.id, cloud.id, 'bobby', [], () => {
+          throw new Error('the page was left');
+        })
+      ).rejects.toThrow('the page was left');
+
+      expect(storage.discardUnfinishedCopy).toHaveBeenCalledWith(cloud.id);
+      expect(storage.recordMigration).not.toHaveBeenCalled();
     });
   });
 

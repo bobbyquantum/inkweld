@@ -8,6 +8,7 @@ import {
   findManifestProfile,
   manifestProjectsFor,
   parseCloudManifest,
+  sameUsername,
   withManifestProfile,
 } from '@models/cloud-manifest';
 import { LoggerService } from '@services/core/logger.service';
@@ -452,9 +453,7 @@ export class CloudSyncConnectService {
     pending: PendingCloudConnection,
     profile: { name: string; username: string }
   ): Promise<ServerConfig> {
-    const baseId = buildCloudConfigId(pending.provider, pending.accountId);
-    const store = this.createStore(pending.provider, baseId);
-    await this.registerProfileInManifest(store, pending, profile);
+    await this.registerAuthor(pending, profile);
 
     const config = this.setupService.configureCloudMode({
       provider: pending.provider,
@@ -471,26 +470,51 @@ export class CloudSyncConnectService {
     return config;
   }
 
+  /**
+   * List an author in the account, without a profile on this device yet, and
+   * return the slugs that projects of that name have there now.
+   */
+  async registerAuthor(
+    pending: PendingCloudConnection,
+    profile: { name: string; username: string }
+  ): Promise<string[]> {
+    const baseId = buildCloudConfigId(pending.provider, pending.accountId);
+    const store = this.createStore(pending.provider, baseId);
+    const manifest = await this.registerProfileInManifest(
+      store,
+      pending,
+      profile
+    );
+    // Deleted on a device whose clock is ahead: a project that gets this
+    // address now would pass for the older one and be deleted again
+    const now = new Date().toISOString();
+    return manifest.projects
+      .filter(p => sameUsername(p.key.split('/')[0] ?? '', profile.username))
+      .filter(p => !p.deletedAt || p.deletedAt >= now)
+      .map(p => p.slug);
+  }
+
   /** Create the manifest or append the profile, retrying on a write race */
   private async registerProfileInManifest(
     store: RemoteStore,
     pending: PendingCloudConnection,
     profile: CloudManifestProfile
-  ): Promise<void> {
+  ): Promise<CloudManifest> {
     // Sequential: each retry re-reads the manifest after the previous conflict.
     const written = await firstResultSequential([0, 1, 2], async () => {
-      const { manifest, version } = await this.manifestWithProfile(
+      const { manifest, version, isCurrent } = await this.manifestWithProfile(
         store,
         pending,
         profile
       );
+      if (isCurrent) return manifest;
       try {
         await store.put(
           CLOUD_MANIFEST_PATH,
           JSON.stringify(manifest, null, 2),
           version ? { ifVersion: version } : undefined
         );
-        return true;
+        return manifest;
       } catch (error) {
         if (!(error instanceof RemoteConflictError)) throw error;
         return undefined;
@@ -499,17 +523,23 @@ export class CloudSyncConnectService {
     if (!written) {
       throw new Error('Could not update the cloud manifest; please try again');
     }
+    return written;
   }
 
   /**
    * The current remote manifest with `profile` listed (a fresh one when the
-   * folder has none), plus the version tag to write against.
+   * folder has none), plus the version tag to write against. `isCurrent` when
+   * the remote one lists the profile already, so there is nothing to write.
    */
   private async manifestWithProfile(
     store: RemoteStore,
     pending: PendingCloudConnection,
     profile: CloudManifestProfile
-  ): Promise<{ manifest: CloudManifest; version?: string }> {
+  ): Promise<{
+    manifest: CloudManifest;
+    version?: string;
+    isCurrent: boolean;
+  }> {
     const fresh = (): CloudManifest =>
       createCloudManifest(
         { provider: pending.provider, accountId: pending.accountId },
@@ -530,6 +560,7 @@ export class CloudSyncConnectService {
         ? manifest
         : withManifestProfile(manifest, profile),
       version,
+      isCurrent: manifest === base,
     };
   }
 

@@ -214,11 +214,13 @@ export class RelationshipChartService {
   }
 
   /**
-   * Save chart config to element metadata (synced via Yjs).
+   * Save chart config to element metadata (synced via Yjs). Someone who may
+   * only read can try another layout or filter, but it is not stored: their
+   * device would keep it over the author's later changes.
    */
   saveConfig(config: ChartConfig): void {
     this.activeConfigSignal.set(config);
-    if (this.publicContext.active()) return;
+    if (!this.projectState.canWrite()) return;
 
     // Serialize to element metadata (exclude nodePositions/viewport — those are local)
     const toSerialize = {

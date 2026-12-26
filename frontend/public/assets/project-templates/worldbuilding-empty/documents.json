@@ -34,7 +34,7 @@
               "content": [
                 {
                   "type": "paragraph",
-                  "content": [{ "type": "text", "marks": [{ "type": "bold" }], "text": "Character" }, { "type": "text", "text": " - detailed profiles with appearance, personality, background, abilities, and an optional Deity tab" }]
+                  "content": [{ "type": "text", "marks": [{ "type": "bold" }], "text": "Character" }, { "type": "text", "text": " - detailed profiles with appearance, personality, background and abilities, and a Backstory to write" }]
                 }
               ]
             },
@@ -43,7 +43,7 @@
               "content": [
                 {
                   "type": "paragraph",
-                  "content": [{ "type": "text", "marks": [{ "type": "bold" }], "text": "Location" }, { "type": "text", "text": " - general places; also see Building, Settlement, Region, Country, Landmark, Planet, Plane" }]
+                  "content": [{ "type": "text", "marks": [{ "type": "bold" }], "text": "Location" }, { "type": "text", "text": " - general places, with a Map to draw; also see Building, Settlement, Region, Country, Landmark, Planet, Plane" }]
                 }
               ]
             },

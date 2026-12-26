@@ -308,6 +308,30 @@ describe('frames', () => {
   });
 });
 
+describe('a snapshot whose layer list lacks a layer', () => {
+  it('parses with a stand-in, so the artwork is shown', () => {
+    const lost = { ...makePath('b'), layerId: 'L2' };
+    const parsed = parseCanvasContents(
+      JSON.stringify(contents([makePath('a'), lost])),
+    );
+    expect(parsed?.layers).toEqual([
+      makeLayer(),
+      { ...makeLayer('L2'), name: 'Recovered layer', order: 1 },
+    ]);
+    expect(parsed?.objects).toEqual([makePath('a'), lost]);
+  });
+
+  it('still parses when some of its entries are damaged', () => {
+    const damaged = JSON.stringify({
+      layers: [null, makeLayer()],
+      objects: [null, {}, makePath('a')],
+    });
+    const parsed = parseCanvasContents(damaged);
+    expect(parsed?.objects).toHaveLength(3);
+    expect(parsed?.layers).toEqual([makeLayer()]);
+  });
+});
+
 describe('page settings', () => {
   const layers = [makeLayer()];
 

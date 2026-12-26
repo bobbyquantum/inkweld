@@ -7,6 +7,7 @@ import {
   type Project,
   SnapshotsService,
 } from '@inkweld/index';
+import { readProseTabs, writeProseTabs } from '@utils/prose-tabs';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -852,6 +853,115 @@ describe('UnifiedSnapshotService', () => {
       expect(wbYdoc.getMap('worldbuilding').has('__elementIdentity')).toBe(
         false
       );
+    });
+
+    describe('prose tabs', () => {
+      const journal = '<paragraph>Day one</paragraph>';
+      let wbYdoc: Y.Doc;
+
+      beforeEach(() => {
+        elementsSignal.set([
+          createElement('wb-prose', 'Mira', ElementType.Worldbuilding),
+        ]);
+        wbYdoc = new Y.Doc();
+        worldbuildingService.getYDoc.mockReturnValue(wbYdoc);
+      });
+
+      async function restore(
+        worldbuildingData: Record<string, unknown>
+      ): Promise<void> {
+        const snapshot: StoredSnapshot = {
+          ...mockStoredSnapshot,
+          id: 'testuser/test-project:wb-prose:snap',
+          documentId: 'wb-prose',
+          xmlContent: '',
+          worldbuildingData,
+        };
+        localSnapshots.getSnapshotById.mockResolvedValue(snapshot);
+        await service.restoreFromSnapshot('wb-prose', snapshot.id);
+      }
+
+      it('captures them and counts their words', async () => {
+        writeProseTabs(wbYdoc, { journal });
+        documentService.getYDoc.mockResolvedValue(new Y.Doc());
+        localSnapshots.createSnapshot.mockResolvedValue(mockStoredSnapshot);
+
+        await service.createSnapshot('wb-prose', 'Before');
+
+        expect(localSnapshots.createSnapshot).toHaveBeenCalledWith(
+          'testuser/test-project',
+          'wb-prose',
+          expect.objectContaining({
+            wordCount: 2,
+            worldbuildingData: expect.objectContaining({
+              __proseTabs: { journal },
+            }),
+          })
+        );
+      });
+
+      it('records that no tab had text', async () => {
+        documentService.getYDoc.mockResolvedValue(null);
+        localSnapshots.createSnapshot.mockResolvedValue(mockStoredSnapshot);
+
+        await service.createSnapshot('wb-prose', 'Before');
+
+        expect(localSnapshots.createSnapshot).toHaveBeenCalledWith(
+          'testuser/test-project',
+          'wb-prose',
+          expect.objectContaining({
+            wordCount: 0,
+            worldbuildingData: { __elementIdentity: {}, __proseTabs: {} },
+          })
+        );
+      });
+
+      it('restores them, and empties a tab written since', async () => {
+        writeProseTabs(wbYdoc, {
+          journal: '<paragraph>Rewritten</paragraph>',
+          later: '<paragraph>Later</paragraph>',
+        });
+
+        await restore({ name: 'Mira', __proseTabs: { journal } });
+
+        expect(readProseTabs(wbYdoc)).toEqual({ journal });
+        // The reserved key never lands in the data map.
+        expect(wbYdoc.getMap('worldbuilding').toJSON()).toEqual({
+          name: 'Mira',
+        });
+      });
+
+      it('keeps them apart from the identity and the schema copy', async () => {
+        const identity = wbYdoc.getMap('identity');
+        const schema = wbYdoc.getMap('schema');
+        wbYdoc.getMap('worldbuilding').set('name', 'Mira');
+        identity.set('description', 'A smuggler');
+        schema.set('name', 'Character');
+        writeProseTabs(wbYdoc, { journal });
+        const { worldbuildingData } = await service[
+          'extractWorldbuildingContent'
+        ]('wb-prose', 'wb-prose');
+
+        identity.set('description', 'A captain');
+        schema.set('name', 'Person');
+        writeProseTabs(wbYdoc, { journal: '<paragraph>New</paragraph>' });
+        await restore(structuredClone(worldbuildingData!));
+
+        expect(wbYdoc.getMap('worldbuilding').toJSON()).toEqual({
+          name: 'Mira',
+        });
+        expect(identity.toJSON()).toEqual({ description: 'A smuggler' });
+        expect(schema.toJSON()).toEqual({ name: 'Character' });
+        expect(readProseTabs(wbYdoc)).toEqual({ journal });
+      });
+
+      it('leaves them alone for a snapshot from before prose tabs', async () => {
+        writeProseTabs(wbYdoc, { journal });
+
+        await restore({ name: 'Mira' });
+
+        expect(readProseTabs(wbYdoc)).toEqual({ journal });
+      });
     });
 
     it('should successfully restore worldbuilding data from snapshot', async () => {

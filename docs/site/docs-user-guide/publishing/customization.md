@@ -130,6 +130,8 @@ The **Scene break** section only has the text controls above (font, size, color,
 
 When you add a worldbuilding element (character, location, etc.) to a publish plan, Inkweld renders it as a structured entry — a title heading followed by each defined field as a labeled bullet. The **Worldbuilding** section has a **Default layout** (Card, Compact, Detail or Appendix) and an **Entry title** style for the heading. The field labels and values inherit from Body text.
 
+A prose tab is published as formatted text under the tab's name, and a canvas tab as a picture of the canvas. Tabs with nothing in them are left out.
+
 This is what powers the **Reference** preset for wiki-style worldbuilding compendiums.
 
 ### Reset

@@ -1,5 +1,6 @@
-import { computed, Injectable, signal } from '@angular/core';
-import { forEachSequential } from '@inkweld/async';
+import { computed, Injectable, type OnDestroy, signal } from '@angular/core';
+import { forEachSequential, mapSequential } from '@inkweld/async';
+import { appUrl } from '@utils/app-base';
 import { djb2Hex } from '@utils/schema-hash';
 import { serverAddress } from '@utils/server-address';
 import { stripTrailingSlashes } from '@utils/string-utils';
@@ -157,6 +158,17 @@ export interface MigrationRecord {
   at: string;
 }
 
+/** The day of a move, as this browser writes dates */
+export function formatMigrationDate(record: MigrationRecord): string {
+  const ms = Date.parse(record.at);
+  if (Number.isNaN(ms)) return record.at;
+  return new Date(ms).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 /** Outcome of {@link StorageContextService.renameProjectInContext} */
 export interface ProjectRenameResult {
   /** Yjs databases copied to the new slug */
@@ -171,6 +183,55 @@ export interface ContextDataSummary {
   databases: string[];
   localStorageKeys: string[];
 }
+
+/** Where a project lives in a profile */
+export interface ProjectAddress {
+  username: string;
+  slug: string;
+}
+
+/** What is read here of an entry in a profile's project list */
+interface ListedProject extends ProjectAddress {
+  title?: string;
+  updatedDate?: string;
+}
+
+/**
+ * A copy was refused because the target isn't empty: it is a profile already,
+ * or still holds what an earlier profile left behind.
+ */
+export class ProfileNotEmptyError extends Error {
+  constructor(configId: string) {
+    super(`There is data stored for profile ${configId} already`);
+    this.name = 'ProfileNotEmptyError';
+  }
+}
+
+/**
+ * Databases with the writer's own work that all projects of a profile share:
+ * pictures and published files, versions, open tabs. A copy takes these and
+ * no others. The rest (deletion records, sync marks, activations, caches) is
+ * what this device noted about the old profile, and wrong in the new one: a
+ * deletion record would delete that book from the cloud.
+ */
+const SHARED_CONTENT_DATABASES = new Set([
+  'inkweld-media',
+  'inkweld-snapshots',
+  'documentCache',
+]);
+
+/** localStorage key (after the profile prefix) of a profile's project list */
+const PROJECT_LIST_KEY = 'inkweld-local-projects';
+
+/** Not copied as they are: the list is written last, the marks don't apply */
+const UNCOPIED_KEYS = new Set([PROJECT_LIST_KEY, 'inkweld-migrated-projects']);
+
+/**
+ * localStorage key (after the profile prefix) that exists while a copy into a
+ * profile still to be added is unfinished. What is stored next to it may be
+ * thrown away; without it, nothing may.
+ */
+const UNFINISHED_COPY_KEY = 'inkweld-unfinished-copy';
 
 /**
  * Pull the context prefix off a storage name: "local:", "srv:<hash>:" or
@@ -190,6 +251,11 @@ function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
     request.onerror = () =>
       reject(request.error ?? new Error('IndexedDB error'));
   });
+}
+
+interface StoredRecord {
+  key: IDBValidKey;
+  value: unknown;
 }
 
 interface StoreShape {
@@ -253,12 +319,18 @@ function createStores(db: IDBDatabase, shapes: StoreShape[]): void {
  * records of out-of-line autoIncrement stores (y-indexeddb's `updates` log)
  * are appended under fresh keys, which is lossless for Yjs updates, and in
  * every other store a record is only added when its key is not taken.
+ *
+ * `pick` can change a record on its way or leave it out (null). Returns how
+ * many records were copied.
  */
 export async function cloneDatabase(
   sourceName: string,
-  targetName: string
-): Promise<void> {
-  const source = await requestToPromise(indexedDB.open(sourceName));
+  targetName: string,
+  pick: (record: StoredRecord) => StoredRecord | null = record => record
+): Promise<number> {
+  let copied = 0;
+  const source = await openExistingDatabase(sourceName);
+  if (!source) throw new Error(`Database ${sourceName} is gone`);
   try {
     const shapes: StoreShape[] = Array.from(source.objectStoreNames).map(
       storeName => {
@@ -299,7 +371,9 @@ export async function cloneDatabase(
     try {
       // Sequential: one readwrite transaction per store on the target database.
       await forEachSequential(shapes, async shape => {
-        const records = await readAll(source, shape.name);
+        const records = (await readAll(source, shape.name)).flatMap(
+          record => pick(record) ?? []
+        );
         if (records.length === 0) return;
         await new Promise<void>((resolve, reject) => {
           const tx = target.transaction(shape.name, 'readwrite');
@@ -323,17 +397,35 @@ export async function cloneDatabase(
             }
           }
           tx.oncomplete = () => resolve();
-          tx.onerror = () =>
-            reject(tx.error ?? new Error('IndexedDB write failed'));
+          // Also follows a failed request, and only then has the cause
           tx.onabort = () =>
             reject(tx.error ?? new Error('IndexedDB write aborted'));
         });
+        copied += records.length;
       });
     } finally {
       target.close();
     }
   } finally {
     source.close();
+  }
+  return copied;
+}
+
+/** Records in all stores of a database; 0 when there is no such database */
+async function countRecords(dbName: string): Promise<number> {
+  const db = await openExistingDatabase(dbName);
+  if (!db) return 0;
+  try {
+    const stores = Array.from(db.objectStoreNames);
+    if (stores.length === 0) return 0;
+    const tx = db.transaction(stores, 'readonly');
+    const counts = await Promise.all(
+      stores.map(name => requestToPromise(tx.objectStore(name).count()))
+    );
+    return counts.reduce((sum, count) => sum + count, 0);
+  } finally {
+    db.close();
   }
 }
 
@@ -470,6 +562,58 @@ async function moveCachedProject(
   }
 }
 
+/** How the names of what a project stores begin */
+const PROJECT_NAME_FORMS: ((project: ProjectAddress) => string)[] = [
+  ({ username, slug }) => `${username}/${slug}`,
+  ({ username, slug }) => `${username}:${slug}`,
+  ({ username, slug }) => `worldbuilding:${username}:${slug}`,
+  ({ username, slug }) => projectTreeStateKey(username, slug),
+];
+
+/**
+ * The name that something a project stores (a database, a key, an id) gets in
+ * a copy. `renames` pairs each {@link PROJECT_NAME_FORMS} of the copied
+ * projects with the new one. Null when it belongs to none of them.
+ */
+function nameInCopy(
+  name: string,
+  renames: [from: string, to: string][]
+): string | null {
+  for (const [from, to] of renames) {
+    const rest = name.slice(from.length);
+    // The next character tells "novel" from "novel-2"
+    if (!name.startsWith(from) || !/^([:/]|$)/.test(rest)) continue;
+    // The key of a chapter's version goes on with the chapter's id, which
+    // holds the address once more
+    const id = rest.slice(1);
+    return `${to}${rest.slice(0, 1)}${nameInCopy(id, renames) ?? id}`;
+  }
+  return null;
+}
+
+/**
+ * A record of one of the {@link SHARED_CONTENT_DATABASES} for the copy. Null
+ * when its project isn't copied: what a deleted project left behind would
+ * turn up in a project with the same address.
+ */
+function recordInCopy(
+  { key, value }: StoredRecord,
+  renames: [from: string, to: string][]
+): StoredRecord | null {
+  const newKey = typeof key === 'string' ? nameInCopy(key, renames) : null;
+  if (newKey === null) return null;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { key: newKey, value };
+  }
+  const copy: Record<string, unknown> = { ...value };
+  for (const field of ['id', 'projectKey', 'documentId']) {
+    const name = copy[field];
+    if (typeof name === 'string')
+      copy[field] = nameInCopy(name, renames) ?? name;
+  }
+  return { key: newKey, value: copy };
+}
+
 function rewriteKeyFields(
   value: unknown,
   oldKey: string,
@@ -494,12 +638,9 @@ function rewriteKeyFields(
   return out;
 }
 
-function readAll(
-  db: IDBDatabase,
-  storeName: string
-): Promise<{ key: IDBValidKey; value: unknown }[]> {
+function readAll(db: IDBDatabase, storeName: string): Promise<StoredRecord[]> {
   return new Promise((resolve, reject) => {
-    const records: { key: IDBValidKey; value: unknown }[] = [];
+    const records: StoredRecord[] = [];
     const request = db
       .transaction(storeName, 'readonly')
       .objectStore(storeName)
@@ -516,6 +657,50 @@ function readAll(
     request.onerror = () =>
       reject(request.error ?? new Error('IndexedDB read failed'));
   });
+}
+
+/**
+ * Copy the databases of the projects in `renames` (see {@link nameInCopy})
+ * from one profile prefix to another. Returns how many records each new
+ * database was given.
+ */
+async function copyProjectDatabases(
+  from: string,
+  to: string,
+  renames: [from: string, to: string][],
+  isStopped: () => boolean
+): Promise<Map<string, number>> {
+  const copied = new Map<string, number>();
+  const names = (await databaseNames()).filter(name => name.startsWith(from));
+  // Sequential: databases are copied one at a time to bound memory use.
+  await forEachSequential(names, async name => {
+    const base = name.slice(from.length);
+    const isShared = SHARED_CONTENT_DATABASES.has(base);
+    const newBase = isShared ? base : nameInCopy(base, renames);
+    if (newBase === null) return;
+    const count = await cloneDatabase(
+      name,
+      to + newBase,
+      isShared ? record => recordInCopy(record, renames) : undefined
+    );
+    if (isStopped()) throw new Error('Another window has started this copy');
+    copied.set(to + newBase, count);
+  });
+  return copied;
+}
+
+/** Names of all databases. Fails when the browser can't tell. */
+async function databaseNames(): Promise<string[]> {
+  const all = await indexedDB.databases();
+  return all.map(db => db.name).filter((n): n is string => !!n);
+}
+
+/** True when a database with this prefix has records; empty ones don't count */
+async function holdsRecords(prefix: string): Promise<boolean> {
+  const names = (await databaseNames()).filter(n => n.startsWith(prefix));
+  // Sequential: one database open at a time.
+  const counts = await mapSequential(names, name => countRecords(name));
+  return counts.some(count => count > 0);
 }
 
 function deleteDatabase(name: string): Promise<void> {
@@ -591,6 +776,11 @@ function isServerProfileFor(config: ServerConfig, address: string): boolean {
 /** Prefix shared by all cloud sync config IDs */
 export const CLOUD_CONFIG_ID_PREFIX = 'cloud-';
 
+/** Whether an id, also of a profile that was removed, is a Cloud Sync one's */
+export function isCloudConfigId(configId: string): boolean {
+  return configId.startsWith(CLOUD_CONFIG_ID_PREFIX);
+}
+
 /**
  * Build the config ID for a cloud sync configuration.
  * Stable for a given provider + account so reconnecting the same account
@@ -632,7 +822,7 @@ export function buildCloudConfigId(
 @Injectable({
   providedIn: 'root',
 })
-export class StorageContextService {
+export class StorageContextService implements OnDestroy {
   /** Current app configuration */
   private readonly configSignal = signal<AppConfigV2 | null>(null);
 
@@ -682,20 +872,61 @@ export class StorageContextService {
     return (this.configSignal()?.configurations.length ?? 0) > 0;
   });
 
+  /**
+   * Set when another window moved this window's profile to a new one. What is
+   * written here after the copy was made doesn't reach the new profile.
+   */
+  readonly movedMeanwhile = signal<MigrationRecord | null>(null);
+
+  private readonly onStorage = (event: StorageEvent): void => {
+    if (event.key === APP_CONFIG_STORAGE_KEY) this.followOtherWindow();
+  };
+
   constructor() {
     this.loadConfig();
+    globalThis.addEventListener('storage', this.onStorage);
+  }
+
+  ngOnDestroy(): void {
+    globalThis.removeEventListener('storage', this.onStorage);
+  }
+
+  /**
+   * Another window changed the profiles. Take over its list, so that saving
+   * here can't drop a profile it added, but stay in this window's profile:
+   * its services hold handles into that storage. If the profile was removed
+   * over there, load the app again: nothing written here would be kept, and
+   * those handles hold up the deletion, and any new profile in its place.
+   */
+  private followOtherWindow(): void {
+    const current = this.activeConfig();
+    const stored = this.readConfig();
+    if (!current || !stored) return;
+    const own = stored.configurations.find(c => c.id === current.id);
+    if (!own) {
+      // An older version of the app may have dropped it from the list only
+      const left = this.listLocalStorageKeysForContext(current.id);
+      if (left.length === 0) globalThis.location.assign(appUrl('/'));
+      return;
+    }
+    if (own.migratedTo && own.migratedTo.at !== current.migratedTo?.at) {
+      this.movedMeanwhile.set(own.migratedTo);
+    }
+    this.configSignal.set({ ...stored, activeConfigId: current.id });
   }
 
   /**
    * Load configuration from localStorage
    */
   private loadConfig(): void {
+    this.configSignal.set(this.readConfig());
+  }
+
+  /** The configuration in localStorage; null when there is none to use */
+  private readConfig(): AppConfigV2 | null {
     try {
       const stored = localStorage.getItem(APP_CONFIG_STORAGE_KEY);
-      if (!stored) {
-        this.configSignal.set(null);
-        return;
-      }
+      if (!stored) return null;
 
       const parsed: unknown = JSON.parse(stored);
 
@@ -706,16 +937,15 @@ export class StorageContextService {
         'version' in parsed &&
         parsed.version === 2
       ) {
-        this.configSignal.set(parsed as AppConfigV2);
-        return;
+        return parsed as AppConfigV2;
       }
 
       // Unknown config format, reset
       console.warn('[StorageContext] Unknown config format, resetting');
-      this.configSignal.set(null);
+      return null;
     } catch (error) {
       console.error('[StorageContext] Failed to load config:', error);
-      this.configSignal.set(null);
+      return null;
     }
   }
 
@@ -724,6 +954,12 @@ export class StorageContextService {
    */
   private saveConfig(config: AppConfigV2): void {
     localStorage.setItem(APP_CONFIG_STORAGE_KEY, JSON.stringify(config));
+    // Somebody writes in a profile: what it holds is never up for clearing
+    for (const { id } of config.configurations) {
+      localStorage.removeItem(
+        this.getPrefixForConfig(id) + UNFINISHED_COPY_KEY
+      );
+    }
   }
 
   /**
@@ -1083,7 +1319,7 @@ export class StorageContextService {
    * uses the per-account id; a further author on the same account
    * gets a username-specific id so each has its own storage and sync state.
    */
-  private resolveCloudConfigId(
+  resolveCloudConfigId(
     provider: CloudProvider,
     accountId: string,
     username?: string
@@ -1495,6 +1731,8 @@ export class StorageContextService {
     const collect = (name: string, kind: 'db' | 'key'): void => {
       const prefix = extractContextPrefix(name);
       if (!prefix || known.has(prefix)) return;
+      // On its own the note is nothing to clean up; it goes with the data
+      if (name === prefix + UNFINISHED_COPY_KEY) return;
       let entry = byPrefix.get(prefix);
       if (!entry) {
         entry = { prefix, databases: [], localStorageKeys: [] };
@@ -1515,14 +1753,59 @@ export class StorageContextService {
   }
 
   /**
-   * Copy everything one profile stores on this device into another profile's
-   * prefix: every localStorage key and every IndexedDB database, renamed.
-   * Existing target entries are left alone. Used to upgrade a Browser
-   * profile into a fresh cloud profile without touching the original.
+   * Copy a profile's projects and settings into the storage of a profile that
+   * is still to be added, mark them as downloaded there and read everything
+   * back. `addressOf` gives each project its address in the copy. The source
+   * is only read. Fails when the target holds data already, or when anything
+   * didn't arrive; whatever was copied until then is removed again.
+   *
+   * Only what belongs to the projects on the list is copied, and of this
+   * device's own notes nothing (see {@link SHARED_CONTENT_DATABASES}). A
+   * project deleted here stays deleted, and nothing it left behind gets into
+   * another project.
+   *
+   * Add the profile after this has returned, not before: a copy that is cut
+   * off is then nobody's profile, and {@link discardUnfinishedCopy} may clear
+   * it before the next try.
    */
   async cloneContextData(
     fromConfigId: string,
-    toConfigId: string
+    toConfigId: string,
+    addressOf: (project: ProjectAddress) => ProjectAddress = p => p
+  ): Promise<{
+    databases: number;
+    localStorageKeys: number;
+    projectCount: number;
+  }> {
+    const to = this.getPrefixForConfig(toConfigId);
+    await this.discardUnfinishedCopy(toConfigId);
+    if ((await holdsRecords(to)) || this.isProfile(toConfigId)) {
+      throw new ProfileNotEmptyError(toConfigId);
+    }
+    const note = to + UNFINISHED_COPY_KEY;
+    const run = `${Date.now()}-${Math.random()}`;
+    localStorage.setItem(note, run);
+    // Another window that starts the same copy clears this one and goes first
+    const isOurs = (): boolean => localStorage.getItem(note) === run;
+    try {
+      return await this.copyProjects(
+        fromConfigId,
+        toConfigId,
+        addressOf,
+        isOurs
+      );
+    } catch (error) {
+      if (isOurs()) await this.discardUnfinishedCopy(toConfigId);
+      throw error;
+    }
+  }
+
+  /** The copying itself, see {@link cloneContextData} */
+  private async copyProjects(
+    fromConfigId: string,
+    toConfigId: string,
+    addressOf: (project: ProjectAddress) => ProjectAddress,
+    isOurs: () => boolean
   ): Promise<{
     databases: number;
     localStorageKeys: number;
@@ -1530,41 +1813,98 @@ export class StorageContextService {
   }> {
     const from = this.getPrefixForConfig(fromConfigId);
     const to = this.getPrefixForConfig(toConfigId);
-    if (from === to)
-      return { databases: 0, localStorageKeys: 0, projectCount: 0 };
+    const list = localStorage.getItem(from + PROJECT_LIST_KEY);
+    const projects = this.readProjectList(fromConfigId);
+    const newKeys = projects.map(project => {
+      const { username, slug } = addressOf(project);
+      return `${username}/${slug}`.toLowerCase();
+    });
+    if (new Set(newKeys).size < projects.length) {
+      throw new Error('Two projects would get the same address');
+    }
+    // The author's picture is stored as if it belonged to a project
+    const author = this.getConfigById(fromConfigId)?.userProfile?.username;
+    const owners = author
+      ? [...projects, { username: author, slug: '_user' }]
+      : projects;
+    const renames = owners.flatMap(owner =>
+      PROJECT_NAME_FORMS.map((form): [string, string] => [
+        form(owner),
+        form(addressOf(owner)),
+      ])
+    );
 
     let localStorageKeys = 0;
-    const keys: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key?.startsWith(from)) keys.push(key);
+    for (const key of this.listLocalStorageKeysForContext(fromConfigId)) {
+      const name = key.slice(from.length);
+      // Only the keys of projects have a slash in them
+      const newName =
+        nameInCopy(name, renames) ?? (name.includes('/') ? null : name);
+      if (newName === null || UNCOPIED_KEYS.has(name)) continue;
+      localStorage.setItem(to + newName, localStorage.getItem(key) ?? '');
+      localStorageKeys++;
     }
-    for (const key of keys) {
-      const target = `${to}${key.slice(from.length)}`;
-      if (localStorage.getItem(target) !== null) continue;
-      const value = localStorage.getItem(key);
-      if (value !== null) {
-        localStorage.setItem(target, value);
-        localStorageKeys++;
+    const copied = await copyProjectDatabases(
+      from,
+      to,
+      renames,
+      () => !isOurs()
+    );
+
+    // Dated now, in their old order: the account may remember that a project
+    // with this address was deleted once, and would delete an older one again
+    const now = Date.now();
+    const dates = projects.map(p => p.updatedDate ?? '');
+    dates.sort((a, b) => b.localeCompare(a));
+    const copies = projects.map(p => ({
+      ...p,
+      ...addressOf(p),
+      updatedDate: new Date(
+        now - dates.indexOf(p.updatedDate ?? '')
+      ).toISOString(),
+    }));
+    localStorage.setItem(to + PROJECT_LIST_KEY, JSON.stringify(copies));
+    await this.activateProjectsInContext(toConfigId);
+
+    // Sequential: one database open at a time.
+    await forEachSequential(copied, async ([name, count]) => {
+      if ((await countRecords(name)) !== count) {
+        throw new Error(`Database ${name} didn't arrive completely`);
       }
-    }
-
-    const existing = new Set(await this.listAllDatabaseNames());
-    let databases = 0;
-    // Sequential: databases are copied one at a time to bound memory use.
-    await forEachSequential(existing, async name => {
-      if (!name.startsWith(from)) return;
-      const target = `${to}${name.slice(from.length)}`;
-      if (existing.has(target)) return;
-      await cloneDatabase(name, target);
-      databases++;
     });
-
+    const isSameList = localStorage.getItem(from + PROJECT_LIST_KEY) === list;
+    if (!isSameList || !isOurs() || this.isProfile(toConfigId)) {
+      throw new Error('Something changed while the projects were copied');
+    }
     return {
-      databases,
+      databases: copied.size,
       localStorageKeys,
-      projectCount: this.countProjectsForContext(fromConfigId),
+      projectCount: projects.length,
     };
+  }
+
+  /**
+   * Clear what a copy that was cut off left behind (see
+   * {@link cloneContextData}). Does nothing unless the note of such a copy is
+   * there and no profile has this id: anything else is somebody's work.
+   */
+  async discardUnfinishedCopy(configId: string): Promise<void> {
+    const prefix = this.getPrefixForConfig(configId);
+    const note = prefix + UNFINISHED_COPY_KEY;
+    if (localStorage.getItem(note) === null || this.isProfile(configId)) return;
+    // A window that is still copying stops when the note isn't its own
+    localStorage.setItem(note, '');
+    await this.clearPrefixedData(prefix);
+    // Databases can be left when the browser fails, or when that other window
+    // was in the middle of one. The note stays, so that the next try clears
+    // them; adding the profile removes it.
+    if (!this.isProfile(configId)) localStorage.setItem(note, '');
+  }
+
+  /** Whether a profile has this id, also one another window has just added */
+  private isProfile(configId: string): boolean {
+    const stored = this.readConfig()?.configurations ?? [];
+    return [...this.configurations(), ...stored].some(c => c.id === configId);
   }
 
   /**
@@ -1574,21 +1914,28 @@ export class StorageContextService {
   listProjectsForContext(
     configId: string
   ): { username: string; slug: string; title?: string }[] {
+    return this.readProjectList(configId).map(p => ({
+      username: p.username,
+      slug: p.slug,
+      title: p.title,
+    }));
+  }
+
+  /** The entries of a profile's project list, with everything they hold */
+  private readProjectList(configId: string): ListedProject[] {
     try {
       const raw = localStorage.getItem(
-        `${this.getPrefixForConfig(configId)}inkweld-local-projects`
+        this.getPrefixForConfig(configId) + PROJECT_LIST_KEY
       );
       const parsed: unknown = raw ? JSON.parse(raw) : [];
       if (!Array.isArray(parsed)) return [];
-      return parsed
-        .filter(
-          (p): p is { username: string; slug: string; title?: string } =>
-            typeof p === 'object' &&
-            p !== null &&
-            typeof (p as { slug?: unknown }).slug === 'string' &&
-            typeof (p as { username?: unknown }).username === 'string'
-        )
-        .map(p => ({ username: p.username, slug: p.slug, title: p.title }));
+      return parsed.filter(
+        (p): p is ListedProject =>
+          typeof p === 'object' &&
+          p !== null &&
+          typeof (p as { slug?: unknown }).slug === 'string' &&
+          typeof (p as { username?: unknown }).username === 'string'
+      );
     } catch {
       return [];
     }
@@ -1609,8 +1956,7 @@ export class StorageContextService {
    *
    * A database that fails to copy keeps its original and is reported in
    * `errors`; the other steps still run. Used for a rename on the server
-   * (from settings, or noticed while loading) and when copying a profile into
-   * a cloud account that already holds a project with the same address.
+   * (from settings, or noticed while loading).
    */
   async renameProjectInContext(
     configId: string,
@@ -1755,7 +2101,8 @@ export class StorageContextService {
           store.put({ projectKey: `${p.username}/${p.slug}`, activatedAt });
         }
         tx.oncomplete = () => resolve();
-        tx.onerror = () =>
+        // Not onerror: a full storage can show only when the write is ending
+        tx.onabort = () =>
           reject(tx.error ?? new Error('Activation write failed'));
       });
       return projects.length;
@@ -1797,8 +2144,7 @@ export class StorageContextService {
   private async listAllDatabaseNames(): Promise<string[]> {
     if (!('databases' in indexedDB)) return [];
     try {
-      const all = await indexedDB.databases();
-      return all.map(db => db.name).filter((n): n is string => !!n);
+      return await databaseNames();
     } catch (error) {
       console.warn('[StorageContext] Failed to list databases:', error);
       return [];

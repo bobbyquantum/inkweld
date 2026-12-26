@@ -18,6 +18,7 @@ import {
   countWords,
   parseSectionContent,
   readSections,
+  requireReadableXml,
   requireSection,
   SECTION_ADDRESS_PROPERTIES,
   sectionAddress,
@@ -26,6 +27,7 @@ import {
   sectionReference,
   summarizeSection,
 } from './document-sections';
+import { proseTabKeyProperty, readTabKey, tabKeyResult } from './element-tabs';
 import { ELEMENT_TYPES, type ProjectToolContext } from './project-context';
 import { schema, ToolError, type WebMcpToolDefinition } from './tool';
 
@@ -50,7 +52,7 @@ function markdownToInkweldXml(markdown: string): string {
 }
 
 /** Inkweld XML as Markdown, with element references as inkweld:// links. */
-function xmlToProjectMarkdown(
+export function xmlToProjectMarkdown(
   xml: string,
   project: { username: string; slug: string }
 ): string {
@@ -100,10 +102,11 @@ export function documentTools(
       name: 'get_document_content',
       title: 'Read document',
       description:
-        'The text of a document (ITEM). Markdown is easiest to read; xml is lossless (comments, colours, conversation speeches) and is what you should edit and write back when the document uses those. Pass section or sectionIndex to read one section (a heading and everything under it, see get_document_outline) instead of the whole document; update_document_section with operation "replace" accepts the result back.',
+        'The text of a document (ITEM), or of a prose tab of a worldbuilding element (tabKey). Markdown is easiest to read; xml is lossless (comments, colours, conversation speeches) and is what you should edit and write back when the document uses those. Pass section or sectionIndex to read one section (a heading and everything under it, see get_document_outline) instead of the whole document; update_document_section with operation "replace" accepts the result back.',
       inputSchema: schema(
         {
           elementId: { type: 'string' },
+          tabKey: proseTabKeyProperty,
           format: {
             type: 'string',
             enum: READ_FORMATS,
@@ -116,23 +119,24 @@ export function documentTools(
       readOnly: true,
       untrustedContent: true,
       run: async args => {
-        const element = ctx.document(args.string('elementId'));
+        const tabKey = readTabKey(args);
+        const { element, documentId } = ctx.prose(
+          args.string('elementId'),
+          tabKey
+        );
         const format = args.optionalOneOf('format', READ_FORMATS) ?? 'markdown';
         const address = sectionAddress(args);
         const project = ctx.project();
-        const read = await access.readFragment(
-          ctx.documentId(element.id),
-          fragment => {
-            const document = readSections(fragment);
-            if (!address) return { documentXml: document.xml };
-            const section = requireSection(document.sections, address);
-            return {
-              documentXml: document.xml,
-              xml: sectionXml(document.blocks, section),
-              section: summarizeSection(document.blocks, section),
-            };
-          }
-        );
+        const read = await access.readFragment(documentId, fragment => {
+          const document = readSections(fragment);
+          if (!address) return { documentXml: document.xml };
+          const section = requireSection(document.sections, address);
+          return {
+            documentXml: document.xml,
+            xml: sectionXml(document.blocks, section),
+            section: summarizeSection(document.blocks, section),
+          };
+        });
         const xml = read.xml ?? read.documentXml;
         let content = xml;
         if (format === 'text') content = xmlContentToText(xml);
@@ -140,6 +144,7 @@ export function documentTools(
         return {
           elementId: element.id,
           name: element.name,
+          ...tabKeyResult(tabKey),
           format,
           conversation: isConversation(element.metadata),
           wordCount: countWords(read.documentXml),
@@ -151,19 +156,27 @@ export function documentTools(
     {
       name: 'get_document_outline',
       title: 'Document outline',
-      description: `The sections of a document (ITEM): one per top-level heading, in document order, with its level, its path of enclosing headings and its size. A section runs from its heading to the next heading of the same or a higher level, so it includes its subsections. Section 0 is the content before the first heading.
+      description: `The sections of a document (ITEM), or of a prose tab of a worldbuilding element (tabKey): one per top-level heading, in document order, with its level, its path of enclosing headings and its size. A section runs from its heading to the next heading of the same or a higher level, so it includes its subsections. Section 0 is the content before the first heading.
 
 Use it before get_document_content or update_document_section with a section, to read or edit one part of a long document without sending the whole text.`,
-      inputSchema: schema({ elementId: { type: 'string' } }, ['elementId']),
+      inputSchema: schema(
+        { elementId: { type: 'string' }, tabKey: proseTabKeyProperty },
+        ['elementId']
+      ),
       readOnly: true,
       untrustedContent: true,
       run: args => {
-        const element = ctx.document(args.string('elementId'));
-        return access.readFragment(ctx.documentId(element.id), fragment => {
+        const tabKey = readTabKey(args);
+        const { element, documentId } = ctx.prose(
+          args.string('elementId'),
+          tabKey
+        );
+        return access.readFragment(documentId, fragment => {
           const { blocks, sections, xml } = readSections(fragment);
           return {
             elementId: element.id,
             name: element.name,
+            ...tabKeyResult(tabKey),
             blockCount: blocks.length,
             wordCount: countWords(xml),
             sections: sections.map(section =>
@@ -177,10 +190,11 @@ Use it before get_document_content or update_document_section with a section, to
       name: 'update_document_content',
       writes: true,
       title: 'Write document',
-      description: `Write the text of a document (ITEM). mode "replace" (default) replaces everything; "append" and "prepend" add to it. To change one part of a long document, use update_document_section instead (get_document_outline lists the sections). If the user has the document open they see the change at once. Markdown supports CommonMark and GFM tables; links to other elements are [label](inkweld://<username>/<slug>/element/<id>). ${XML_HELP}`,
+      description: `Write the text of a document (ITEM), or of a prose tab of a worldbuilding element (tabKey). mode "replace" (default) replaces everything; "append" and "prepend" add to it. To change one part of a long document, use update_document_section instead (get_document_outline lists the sections). If the user has the document open they see the change at once. Markdown supports CommonMark and GFM tables; links to other elements are [label](inkweld://<username>/<slug>/element/<id>). ${XML_HELP}`,
       inputSchema: schema(
         {
           elementId: { type: 'string' },
+          tabKey: proseTabKeyProperty,
           content: { type: 'string' },
           format: {
             type: 'string',
@@ -197,16 +211,20 @@ Use it before get_document_content or update_document_section with a section, to
       ),
       run: async args => {
         ctx.requireWrite();
-        const element = ctx.document(args.string('elementId'));
+        const tabKey = readTabKey(args);
+        const { element, documentId } = ctx.prose(
+          args.string('elementId'),
+          tabKey
+        );
         const content = args.optionalString('content');
         if (content === undefined)
           throw new ToolError('"content" is required.');
         const format =
           args.optionalOneOf('format', WRITE_FORMATS) ?? 'markdown';
         const mode = args.optionalOneOf('mode', WRITE_MODES) ?? 'replace';
-        const documentId = ctx.documentId(element.id);
         const addition =
           format === 'markdown' ? markdownToInkweldXml(content) : content;
+        requireReadableXml(addition);
         let xml = addition;
         let previousWords = 0;
         if (mode !== 'replace') {
@@ -219,6 +237,7 @@ Use it before get_document_content or update_document_section with a section, to
         return {
           elementId: element.id,
           name: element.name,
+          ...tabKeyResult(tabKey),
           mode,
           wordCount,
           ...(mode === 'replace'
@@ -231,7 +250,7 @@ Use it before get_document_content or update_document_section with a section, to
       name: 'update_document_section',
       writes: true,
       title: 'Edit document section',
-      description: `Edit one section of a document (ITEM), leaving the rest of the text untouched. Prefer this to update_document_content for changes to part of a long document: only the changed blocks are rewritten, so comments and the user's edits elsewhere are kept. If the user has the document open they see the change at once.
+      description: `Edit one section of a document (ITEM), or of a prose tab of a worldbuilding element (tabKey), leaving the rest of the text untouched. Prefer this to update_document_content for changes to part of a long document: only the changed blocks are rewritten, so comments and the user's edits elsewhere are kept. If the user has the document open they see the change at once.
 
 A section starts at a top-level heading and runs to the next heading of the same or a higher level, so it includes its subsections. Section 0 is the content before the first heading (for a document without headings, all of it). Name the section with section (heading text or a path like "Part One > Chapter 2") or sectionIndex (from get_document_outline); get_document_content with the same arguments reads it.
 
@@ -247,6 +266,7 @@ Content uses the same formats as update_document_content: "markdown" (default; "
       inputSchema: schema(
         {
           elementId: { type: 'string' },
+          tabKey: proseTabKeyProperty,
           ...SECTION_ADDRESS_PROPERTIES,
           operation: {
             type: 'string',
@@ -268,7 +288,11 @@ Content uses the same formats as update_document_content: "markdown" (default; "
       ),
       run: async args => {
         ctx.requireWrite();
-        const element = ctx.document(args.string('elementId'));
+        const tabKey = readTabKey(args);
+        const { element, documentId } = ctx.prose(
+          args.string('elementId'),
+          tabKey
+        );
         const edit = sectionEditArgs(args, WRITE_FORMATS, 'markdown');
         const { operation } = edit;
         const nodes = parseSectionContent(
@@ -277,7 +301,7 @@ Content uses the same formats as update_document_content: "markdown" (default; "
             : edit.content
         );
 
-        return access.editFragment(ctx.documentId(element.id), fragment => {
+        return access.editFragment(documentId, fragment => {
           const before = readSections(fragment);
           const section = requireSection(before.sections, edit.address);
           const { index, deleteCount } = sectionEditRange(section, operation);
@@ -297,6 +321,7 @@ Content uses the same formats as update_document_content: "markdown" (default; "
           return {
             elementId: element.id,
             name: element.name,
+            ...tabKeyResult(tabKey),
             operation,
             format: edit.format,
             section: sectionReference(section),
@@ -315,7 +340,7 @@ Content uses the same formats as update_document_content: "markdown" (default; "
       name: 'search_text',
       title: 'Search document text',
       description:
-        'Full-text search through every document and worldbuilding entry in the project, like the project search dialog. Returns matching elements with snippets.',
+        'Full-text search through every document and the prose tabs of every worldbuilding entry in the project, like the project search dialog. Returns matching elements with snippets.',
       inputSchema: schema(
         {
           query: { type: 'string' },

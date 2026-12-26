@@ -605,6 +605,18 @@ function stripIndent(line: string, n: number): string {
 // Block → XML rendering
 // ---------------------------------------------------------------------------
 
+const EMPTY_PARAGRAPH = '<paragraph></paragraph>';
+
+function renderBlocks(blocks: Block[], ctx: ParseContext): string {
+  return blocks.map((b) => renderBlock(b, ctx)).join('');
+}
+
+/** A list item. The editor deletes one that doesn't begin with a paragraph. */
+function renderListItem(blocks: Block[], ctx: ParseContext): string {
+  const start = blocks[0]?.kind === 'paragraph' ? '' : EMPTY_PARAGRAPH;
+  return `<list_item>${start}${renderBlocks(blocks, ctx)}</list_item>`;
+}
+
 function renderBlock(block: Block, ctx: ParseContext): string {
   switch (block.kind) {
     case 'heading':
@@ -612,7 +624,7 @@ function renderBlock(block: Block, ctx: ParseContext): string {
     case 'paragraph':
       return `<paragraph>${renderInline(block.text, ctx)}</paragraph>`;
     case 'blockquote':
-      return `<blockquote>${block.children.map((c) => renderBlock(c, ctx)).join('')}</blockquote>`;
+      return `<blockquote>${renderBlocks(block.children, ctx) || EMPTY_PARAGRAPH}</blockquote>`;
     case 'list':
       return renderListBlock(block, ctx);
     case 'code':
@@ -628,12 +640,7 @@ function renderListBlock(
   block: Extract<Block, { kind: 'list' }>,
   ctx: ParseContext
 ): string {
-  const itemsXml = block.items
-    .map(
-      (itemBlocks) =>
-        `<list_item>${itemBlocks.map((b) => renderBlock(b, ctx)).join('')}</list_item>`
-    )
-    .join('');
+  const itemsXml = block.items.map((item) => renderListItem(item, ctx)).join('');
   const tag = block.ordered ? 'ordered_list' : 'bullet_list';
   const attrs = block.ordered && block.start !== 1 ? ` order="${block.start}"` : '';
   return `<${tag}${attrs}>${itemsXml}</${tag}>`;
@@ -825,6 +832,8 @@ interface InlineParseState {
   marks: InlineMarks;
   pos: number;
   pendingText: string;
+  /** From `matchBrackets`; made when the first link or image is tried. */
+  labelEnds?: Map<number, number>;
 }
 
 function flushPending(state: InlineParseState): void {
@@ -918,7 +927,7 @@ function tryConsumeInlineCode(state: InlineParseState): boolean {
 }
 
 function tryConsumeImage(state: InlineParseState): boolean {
-  const img = readImage(state.input, state.pos);
+  const img = readImage(state.input, state.pos, labelEndsOf(state));
   if (!img) return false;
   flushPending(state);
   state.out.push({ kind: 'image', src: img.src, alt: img.alt, title: img.title });
@@ -927,7 +936,7 @@ function tryConsumeImage(state: InlineParseState): boolean {
 }
 
 function tryConsumeLink(state: InlineParseState): boolean {
-  const link = readLink(state.input, state.pos);
+  const link = readLink(state.input, state.pos, labelEndsOf(state));
   if (!link) return false;
   flushPending(state);
   // If the href decodes to an elementRef, emit that. Otherwise render the
@@ -1054,21 +1063,22 @@ function readInlineCode(input: string, pos: number): { content: string; end: num
 
 function readImage(
   input: string,
-  pos: number
+  pos: number,
+  labelEnds: Map<number, number>
 ): { alt: string; src: string; title?: string; end: number } | null {
   // pos points at `!`.
-  const link = readLink(input, pos + 1);
+  const link = readLink(input, pos + 1, labelEnds);
   if (!link) return null;
   return { alt: link.text, src: link.href, title: link.title, end: link.end };
 }
 
 function readLink(
   input: string,
-  pos: number
+  pos: number,
+  labelEnds: Map<number, number>
 ): { text: string; href: string; title?: string; end: number } | null {
-  if (input[pos] !== '[') return null;
-  const labelEnd = findLinkLabelEnd(input, pos + 1);
-  if (labelEnd === -1) return null;
+  const labelEnd = labelEnds.get(pos);
+  if (labelEnd === undefined) return null;
   if (input[labelEnd + 1] !== '(') return null;
 
   const text = input.substring(pos + 1, labelEnd);
@@ -1085,27 +1095,31 @@ function readLink(
   };
 }
 
-/** Find the matching `]` for a link label starting at `start`, allowing
- * nested `[...]` and backslash escapes. Returns the index of the closing
- * `]`, or -1 if unmatched. */
-function findLinkLabelEnd(input: string, start: number): number {
-  // Without a later `]` there is no label end. Checking first keeps a run of
-  // unclosed `[` from rescanning the rest of the input at every position.
-  if (input.lastIndexOf(']') < start) return -1;
-  let depth = 1;
-  let i = start;
-  while (i < input.length && depth > 0) {
+function labelEndsOf(state: InlineParseState): Map<number, number> {
+  state.labelEnds ??= matchBrackets(state.input);
+  return state.labelEnds;
+}
+
+/**
+ * The position of each `[` that is closed, with that of its `]`, allowing
+ * nested `[...]` and backslash escapes. Matching them all in one pass keeps a
+ * run of unclosed `[` from rescanning the rest of the input at every position.
+ */
+function matchBrackets(input: string): Map<number, number> {
+  const ends = new Map<number, number>();
+  const open: number[] = [];
+  let i = 0;
+  while (i < input.length) {
     const c = input[i];
-    if (c === '\\' && i + 1 < input.length) {
-      i += 2;
-      continue;
+    if (c === '[') {
+      open.push(i);
+    } else if (c === ']') {
+      const start = open.pop();
+      if (start !== undefined) ends.set(start, i);
     }
-    if (c === '[') depth++;
-    else if (c === ']') depth--;
-    if (depth === 0) return i;
-    i++;
+    i += c === '\\' ? 2 : 1;
   }
-  return -1;
+  return ends;
 }
 
 function readLinkHref(input: string, start: number): { href: string; end: number } {

@@ -28,6 +28,13 @@
         <mat-card-subtitle>
           @if (configLoading()) {
             {{ 'loading' | transloco }}
+          } @else if (isMoving()) {
+            {{
+              'app.setup.moving'
+                | transloco: { provider: pendingProviderName() }
+            }}
+          } @else if (upgradeRefusal()) {
+            {{ 'app.setup.moveRefused' | transloco }}
           } @else if (shouldShowModeSelection()) {
             @if (upgradeSourceName(); as source) {
               {{ 'app.setup.subtitleUpgrade' | transloco: { source: source } }}
@@ -405,6 +412,59 @@
           </div>
         }
 
+        @if (copiedBefore(); as author) {
+          <!-- Copied to this author before: the account has the newer texts -->
+          <div class="setup-form" data-testid="cloud-copied-before">
+            <p class="field-hint profile-intro">
+              {{
+                'app.setup.copiedBeforeIntro'
+                  | transloco
+                    : {
+                        source: upgradeSourceName(),
+                        provider: pendingProviderName(),
+                        date: copiedBeforeOn(),
+                      }
+              }}
+            </p>
+            <div class="provider-list">
+              <button
+                class="provider-card"
+                (click)="getCurrentProjects()"
+                [disabled]="isConnectingCloud()"
+                data-testid="cloud-get-current">
+                <mat-icon class="provider-icon">cloud_download</mat-icon>
+                <div class="provider-text">
+                  <h3>
+                    {{
+                      'app.setup.getCurrent'
+                        | transloco: { provider: pendingProviderName() }
+                    }}
+                  </h3>
+                  <p>
+                    {{
+                      'app.setup.getCurrentDesc'
+                        | transloco: { username: author.username }
+                    }}
+                  </p>
+                </div>
+                <mat-icon class="provider-chevron">chevron_right</mat-icon>
+              </button>
+              <button
+                class="provider-card"
+                (click)="copyAgain()"
+                [disabled]="isConnectingCloud()"
+                data-testid="cloud-copy-again">
+                <mat-icon class="provider-icon">content_copy</mat-icon>
+                <div class="provider-text">
+                  <h3>{{ 'app.setup.copyAgain' | transloco }}</h3>
+                  <p>{{ 'app.setup.copyAgainDesc' | transloco }}</p>
+                </div>
+                <mat-icon class="provider-chevron">chevron_right</mat-icon>
+              </button>
+            </div>
+          </div>
+        }
+
         @if (showCloudClash()) {
           <!-- Upgrading into an existing author: rename colliding projects -->
           <div class="setup-form" data-testid="cloud-clash">
@@ -447,6 +507,21 @@
                   }}
                 </p>
               </div>
+            }
+          </div>
+        }
+
+        @if (upgradeRefusal(); as reason) {
+          <!-- Copying isn't safe here: say why, and what to do instead -->
+          @let texts =
+            reason === 'linked'
+              ? ['app.setup.moveLinked', 'app.setup.moveLinkedHelp']
+              : ['app.setup.moveLeftover', 'app.setup.moveLeftoverHelp'];
+          <div class="setup-form" data-testid="cloud-refusal">
+            @for (key of texts; track key) {
+              <p class="field-hint profile-intro">
+                {{ key | transloco: { provider: pendingProviderName() } }}
+              </p>
             }
           </div>
         }
@@ -586,6 +661,18 @@
             [disabled]="isConnectingCloud() || !clashesResolved()"
             data-testid="confirm-clashes-button">
             {{ 'app.setup.copyWithNewAddresses' | transloco }}
+          </button>
+        </mat-card-actions>
+      }
+
+      @if (upgradeRefusal()) {
+        <mat-card-actions align="end">
+          <button
+            mat-raised-button
+            color="primary"
+            (click)="manageProfiles()"
+            data-testid="refusal-manage-profiles-button">
+            {{ 'settings.connectionTab.manageConnections' | transloco }}
           </button>
         </mat-card-actions>
       }

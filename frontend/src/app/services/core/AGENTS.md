@@ -86,8 +86,7 @@ key, so it is fixed for good and a profile never moves to another server.
 ## Project rename has one local path
 
 `StorageContextService.renameProjectInContext()` (called through
-`ProjectRenameMigrationService` for the active profile, and by
-`ProfileManagerService.upgradeInto` for a copied profile). It merges each
+`ProjectRenameMigrationService` for the active profile). It merges each
 old-slug Yjs database — `<prefix>u:s:*` and `<prefix>worldbuilding:u:s:*` —
 into its new name with `cloneDatabase` and deletes the original, then rekeys
 media/snapshots/activations/what still has to be sent (`inkweld-sync`)/saved
@@ -105,6 +104,23 @@ described in `backend/AGENTS.md`.
   other visit drops a leftover sessionStorage marker. In upgrade mode it
   offers only `AppModePolicyService.upgradeTargets()`, never a Browser
   profile.
+- An upgrade to Cloud Sync adds the new profile last
+  (`ProfileManagerService.upgradeInto`): copy to the storage of a profile that
+  doesn't exist yet, read it back, then add the profile, switch and record the
+  move without an `await` in between. Whatever fails before that, or a closed
+  tab, leaves the app in the untouched source. Never remove the source.
+- `cloneContextData` copies what belongs to the projects on the list, and of
+  the databases they share only `SHARED_CONTENT_DATABASES`. **Add a new
+  database there if it holds the writer's work, and never one with
+  bookkeeping** (deletion records, sync marks, queues, caches): a copied
+  deletion record deletes the project from the cloud and from other devices.
+- Only `discardUnfinishedCopy` may clear a target, and only while the key
+  `inkweld-unfinished-copy` is under its prefix and no profile has its id.
+  Records without that key may be somebody's only copy: refuse
+  (`ProfileNotEmptyError`).
+- The page reloads into the new profile, so a snackbar at the end of an
+  upgrade is never read. `MovedProjectsBannerComponent` on the home page says
+  what was moved and which of the two profiles is the current one.
 - A move to a server always goes through the profile manager's guided flow
   (`openProfileManagerDialog({ view: 'add-server', sourceProfileId })` from
   the welcome screen, with the `?upgradeFrom` profile). Never add a bare

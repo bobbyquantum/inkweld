@@ -35,6 +35,7 @@ import { MatMenuModule } from '@angular/material/menu';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { DateFieldComponent } from '@components/date-picker/date-field/date-field.component';
+import { DocumentElementEditorComponent } from '@components/document-element-editor/document-element-editor.component';
 import {
   ElementRefTooltipComponent,
   type ElementRefTooltipData,
@@ -43,7 +44,14 @@ import { ElementRefService } from '@components/element-ref/element-ref.service';
 import { GeneratorDiceComponent } from '@components/generator-dice/generator-dice.component';
 import { MetaPanelComponent } from '@components/meta-panel/meta-panel.component';
 import { RelationshipFieldComponent } from '@components/relationship-field/relationship-field.component';
+import {
+  proseTabDocumentId,
+  WORLDBUILDING_TAB_TYPES,
+  type WorldbuildingTabType,
+  worldbuildingTabType,
+} from '@inkweld/project-library';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { tabCanvasId } from '@models/canvas-edit';
 import { DocumentSyncState } from '@models/document-sync-state';
 import { type ElementAppearance } from '@models/element-appearance';
 import { type ResolvedTag } from '@models/tag.model';
@@ -74,6 +82,7 @@ import {
   type FieldSchema,
   type TabSchema,
 } from '../../models/schema-types';
+import { CanvasTabComponent } from '../../pages/project/tabs/canvas/canvas-tab.component';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
 import { ElementSyncProviderFactory } from '../../services/sync/element-sync-provider.factory';
@@ -166,6 +175,20 @@ function mergeIntoShape(
   return out;
 }
 
+/** A prose or canvas tab of the element, open for reading or writing. */
+interface OpenContentTab {
+  /** Changes with everything the editor inside is set up for. */
+  id: string;
+  tabKey: string;
+  type: 'prose' | 'canvas';
+  /** The prose document or the canvas the tab shows. */
+  contentId: string;
+}
+
+/** Icon a new tab starts with, replaced when the tab becomes a canvas. */
+const DEFAULT_TAB_ICON = 'article';
+const CANVAS_TAB_ICON = 'dashboard';
+
 /** Whether two plain form values (scalars, arrays, records) are the same. */
 function sameValue(a: unknown, b: unknown): boolean {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -227,11 +250,14 @@ interface FormOwner {
     GeneratorDiceComponent,
     DateFieldComponent,
     TranslocoModule,
+    DocumentElementEditorComponent,
+    CanvasTabComponent,
   ],
   templateUrl: './worldbuilding-editor.component.html',
   styleUrls: [
     './worldbuilding-editor.component.scss',
     './worldbuilding-editor-field-grid.scss',
+    './worldbuilding-editor-content-tabs.scss',
   ],
 })
 export class WorldbuildingEditorComponent implements OnDestroy {
@@ -441,6 +467,17 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   });
 
   /**
+   * Background of the scrolling area. In the accordion that is the menu's,
+   * because its panels are the menu; it belongs to the area and not to the
+   * panels, which would stretch it with every panel that is opened.
+   */
+  protected readonly areaBackground = computed(() =>
+    this.useSidenav()
+      ? this.contentBackground()
+      : (this.menuBackground() ?? this.contentBackground())
+  );
+
+  /**
    * Cache of resolved blob URLs for `media://` background image references,
    * keyed by the raw reference. Populated asynchronously by {@link resolveBgImage}.
    */
@@ -506,6 +543,72 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   /** Whether to use sidenav layout (true) or accordion layout (false) */
   useSidenav = signal(true);
 
+  /**
+   * Accordion layout: the prose or canvas panel that is open. Only one can be,
+   * because their editors share shortcuts and dialogs meant for a single one.
+   */
+  protected readonly expandedContentTab = signal<string | null>(null);
+
+  /** The tabs there were when a tab was last added, to tell which is new. */
+  private readonly tabsBeforeAdding = signal<{
+    elementId: string;
+    keys: Set<string>;
+  } | null>(null);
+
+  /** Accordion layout: the tab that was just added, which opens by itself. */
+  protected readonly addedTabKey = computed(() => {
+    const before = this.tabsBeforeAdding();
+    if (before?.elementId !== this.elementId()) return null;
+    return this.getTabs().find(tab => !before.keys.has(tab.key))?.key ?? null;
+  });
+
+  /** The prose or canvas tab on screen, if one is. */
+  private readonly openContentTab = computed<OpenContentTab | null>(
+    () => {
+      const tabKey = this.useSidenav()
+        ? this.selectedSection()
+        : this.expandedContentTab();
+      const tab = this.getTabs().find(t => t.key === tabKey);
+      if (!tab || !this.showsContent(tab)) return null;
+      const type = worldbuildingTabType(tab);
+      if (type === 'fields') return null;
+      const contentId =
+        type === 'prose'
+          ? proseTabDocumentId(
+              `${this.username()}:${this.slug()}:${this.elementId()}`,
+              tab.key
+            )
+          : tabCanvasId(this.elementId(), tab.key);
+      return { id: `${type}:${contentId}`, tabKey: tab.key, type, contentId };
+    },
+    { equal: (a, b) => a?.id === b?.id }
+  );
+
+  /**
+   * The tab whose editor is rendered: {@link openContentTab}, with a render
+   * without any when it changes to another tab. An editor clears what it
+   * shares with the rest of the app as it closes, which must not happen after
+   * the next one has set it.
+   */
+  private readonly renderedContentTab = signal<OpenContentTab | null>(null);
+
+  /**
+   * {@link renderedContentTab} as a list, so that the template replaces the
+   * editor when the tab changes instead of handing it another one's contents.
+   */
+  protected readonly openContentTabs = computed(() => {
+    const open = this.renderedContentTab();
+    return open ? [open] : [];
+  });
+
+  /**
+   * Emits when a prose or canvas tab has closed without another opening. Both
+   * tell collaborators where the user is while they are open, so the page has
+   * to say it again.
+   */
+  readonly contentTabClosed = output<void>();
+  private contentTabWasOpen = false;
+
   /** Whether the initial schema/data load is still in progress */
   isInitialLoading = signal(true);
 
@@ -553,6 +656,32 @@ export class WorldbuildingEditorComponent implements OnDestroy {
         browserWindow.removeEventListener('resize', updateLayout);
     }
 
+    effect(() => {
+      const next = this.openContentTab();
+      const rendered = untracked(this.renderedContentTab);
+      if (!next || !rendered || rendered.id === next.id) {
+        this.renderedContentTab.set(next);
+        return;
+      }
+      this.renderedContentTab.set(null);
+      afterNextRender(
+        () => this.renderedContentTab.set(this.openContentTab()),
+        {
+          injector: this.injector,
+        }
+      );
+    });
+
+    effect(() => {
+      const isOpen = this.openContentTab() !== null;
+      if (this.contentTabWasOpen && !isOpen) {
+        afterNextRender(() => this.contentTabClosed.emit(), {
+          injector: this.injector,
+        });
+      }
+      this.contentTabWasOpen = isOpen;
+    });
+
     // Keep meta panel expanded when visible in the new layout
     effect(() => {
       const panel = this.metaPanel();
@@ -582,6 +711,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
       // Only load when all required values are available
       if (id && username && slug) {
         this.selectedSection.set('identity');
+        this.expandedContentTab.set(null);
 
         // Load data first, then setup realtime sync
         // This ensures the form is built before the observer can fire
@@ -1024,6 +1154,10 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     );
   }
 
+  protected getTab(key: string): TabSchema | undefined {
+    return this.getTabs().find(t => t.key === key);
+  }
+
   /** Get the display label for a section */
   getSectionLabel(section: string): string {
     if (section === 'identity') return 'Identity & Details';
@@ -1032,13 +1166,45 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     if (section === 'schema-details') {
       return this.transloco.translate('templates.editor.schemaDetails');
     }
-    const tab = this.getTabs().find(t => t.key === section);
-    return tab?.label || section;
+    return this.getTab(section)?.label || section;
   }
 
   /** Get icon for a tab schema */
   getTabIcon(tab: TabSchema): string {
-    return tab.icon || 'article';
+    return tab.icon || DEFAULT_TAB_ICON;
+  }
+
+  protected readonly tabTypes = WORLDBUILDING_TAB_TYPES;
+
+  protected tabType(tab: TabSchema): WorldbuildingTabType {
+    return worldbuildingTabType(tab);
+  }
+
+  /**
+   * Whether a tab shows an editor of its own instead of fields. While the
+   * template is being edited, and in its preview, a note stands in for it.
+   */
+  protected showsContent(tab: TabSchema): boolean {
+    return (
+      worldbuildingTabType(tab) !== 'fields' &&
+      !this.previewMode() &&
+      !this.schemaEditingEnabled()
+    );
+  }
+
+  protected onContentPanelClosed(tabKey: string): void {
+    this.expandedContentTab.update(open => (open === tabKey ? null : open));
+  }
+
+  /** Change what a tab holds, with an icon to match if it had the default. */
+  protected onTabTypeChange(tab: TabSchema, type: WorldbuildingTabType): void {
+    const patch: Partial<TabSchema> = { type };
+    if (type === 'canvas' && this.getTabIcon(tab) === DEFAULT_TAB_ICON) {
+      patch.icon = CANVAS_TAB_ICON;
+    } else if (type !== 'canvas' && tab.icon === CANVAS_TAB_ICON) {
+      patch.icon = DEFAULT_TAB_ICON;
+    }
+    this.onUpdateTab(tab.key, patch);
   }
 
   getFieldsForTab(tabKey: string): FieldSchema[] {
@@ -1155,24 +1321,35 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   }
 
   /**
-   * Pull the current shared schema into this element's copy, keeping any
-   * local-only tabs and fields. Asks for confirmation first.
+   * Pull the current shared schema into this element's copy. A customised copy
+   * keeps its own tabs and fields; any other is replaced, and loses those that
+   * the template has dropped. Asks for confirmation first.
    */
   async syncSchemaFromShared(): Promise<void> {
     const state = this.schemaState();
     if (!state?.sharedSchema || !this.canEditElementSchema()) return;
 
     const summary = summariseLocalAdditions(state.schema, state.sharedSchema);
-    const kept = [...summary.localOnlyTabs, ...summary.localOnlyFields];
-    const message = kept.length
-      ? this.transloco.translate(
-          'worldbuilding.schemaSource.syncConfirmWithLocal',
-          { items: kept.join(', ') }
-        )
-      : this.transloco.translate('worldbuilding.schemaSource.syncConfirm');
+    const localOnly = [...summary.localOnlyTabs, ...summary.localOnlyFields];
+    let messageKey = 'worldbuilding.schemaSource.syncConfirm';
+    if (localOnly.length > 0) {
+      messageKey = state.isCustom
+        ? 'worldbuilding.schemaSource.syncConfirmWithLocal'
+        : 'worldbuilding.schemaSource.syncConfirmWithRemoved';
+    }
+    const message = [
+      this.transloco.translate(messageKey, { items: localOnly.join(', ') }),
+    ];
+    if (summary.retypedTabs.length > 0) {
+      message.push(
+        this.transloco.translate('worldbuilding.schemaSource.syncRetypedTabs', {
+          items: summary.retypedTabs.join(', '),
+        })
+      );
+    }
     const confirmed = await this.dialogGateway.openConfirmationDialog({
       title: this.transloco.translate('worldbuilding.schemaSource.syncTitle'),
-      message,
+      message: message.join(' '),
       confirmText: this.transloco.translate(
         'worldbuilding.schemaSource.syncAction'
       ),
@@ -1316,7 +1493,24 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     }
   }
 
+  /**
+   * Bring a prose or canvas panel to the top once it has opened, because its
+   * editor is about as tall as the screen. Listens for the transition itself:
+   * the panel's own `afterExpand` comes too early under reduced motion.
+   */
+  protected onContentPanelTransition(event: TransitionEvent): void {
+    if (event.propertyName !== 'grid-template-rows') return;
+    const panel = event.currentTarget as HTMLElement;
+    if (panel.classList.contains('mat-expanded')) {
+      panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+  }
+
   protected onAddTab(): void {
+    this.tabsBeforeAdding.set({
+      elementId: this.elementId(),
+      keys: new Set(this.getTabs().map(tab => tab.key)),
+    });
     this.emitSchemaEdit({ type: 'add-tab' });
   }
 
@@ -1390,7 +1584,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     }
   }
 
-  /** Emit an update to a tab's properties (label/icon). */
+  /** Emit an update to a tab's properties (label/icon/type). */
   protected onUpdateTab(tabKey: string, patch: Partial<TabSchema>): void {
     this.emitSchemaEdit({ type: 'update-tab', tabKey, patch });
   }

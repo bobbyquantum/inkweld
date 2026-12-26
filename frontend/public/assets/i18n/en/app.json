@@ -15,6 +15,16 @@
     "olderInstallRisk": "You can go on with the older version. But opening a chapter that was written with the newer one can delete the parts this version doesn't know, on all your devices. Close other Inkweld windows first.",
     "useOlder": "Use the older version anyway"
   },
+  "profileMoved": {
+    "title": "Your projects were moved",
+    "message": "Projects of this profile were moved to {{name}} in another window. What you wrote here during the move may be missing in the new profile, and what you write here from now on doesn't reach it.",
+    "stay": "Stay here"
+  },
+  "projectMovedAway": {
+    "title": "This project was moved",
+    "message": "This project was moved to {{name}} in another window and is no longer on the bookshelf of this profile. What you wrote here during the move may be missing in the new profile, and what you write here from now on can't be found again.",
+    "stay": "Stay, only to copy text"
+  },
   "whatsNew": {
     "updated": "Updated to Inkweld {{version}}",
     "action": "What's new"
@@ -98,7 +108,6 @@
     "createBrowserProfile": "Create Browser profile",
     "copyWithNewAddresses": "Copy with new addresses",
     "startSyncing": "Start Syncing",
-    "upgradeIntro": "Your projects from {{source}} will be copied into {{provider}} and kept in sync from now on. The Browser copy is removed once they are safely copied.",
     "dropboxDesc": "Inkweld gets its own folder under Apps in your Dropbox and cannot see anything else.",
     "nextcloudDesc": "Your own server. Inkweld keeps an Inkweld folder in your files, using an app password you can revoke at any time.",
     "googleDriveDesc": "Inkweld keeps its data in a hidden app folder in your Drive and cannot see your other files.",
@@ -113,10 +122,20 @@
     "cloudExpired": "Your cloud connection expired. Please connect again.",
     "cloudConnected": "Connected to {{ provider }}!",
     "cloudFailed": "Failed to set up {{ provider }} sync. Please try again.",
-    "movedOne": "Moved 1 project to {{ provider }}.",
-    "moved": "Moved {{ count }} projects to {{ provider }}.",
-    "browserCopyRemoved": "The Browser copy was removed.",
-    "syncingNow": "Syncing now.",
+    "upgradeIntro": "Your projects from {{source}} will be copied into {{provider}} and kept in sync there. The Browser profile stays on this device as it is, without syncing, until you remove it under Manage profiles.",
+    "copiedBeforeIntro": "The projects of {{source}} were copied to this {{provider}} account on {{date}}. What you wrote in the {{provider}} profile since then is only in {{provider}}.",
+    "getCurrent": "Open the projects in {{provider}}",
+    "getCurrentDesc": "Brings the projects of @{{username}} to this device as they are there now. Nothing is copied.",
+    "copyAgain": "Copy the Browser profile once more",
+    "copyAgainDesc": "Adds its projects as they are on this device, next to the ones already there.",
+    "moving": "Copying your projects into {{provider}}. Please keep this page open, and don't write in another window until it's done.",
+    "moveFailed": "Your projects couldn't be copied into {{provider}}. Everything is still in the Browser profile. Please try again.",
+    "moveStorageFull": "This browser doesn't have enough storage left for a copy of your projects. Everything is still in the Browser profile. Free up some space and try again.",
+    "moveRefused": "Nothing was copied",
+    "moveLinked": "This device already has a {{provider}} profile of the same author, and two profiles can't be joined. Neither of them was changed.",
+    "moveLinkedHelp": "To bring a project over, export it from the Browser profile and import it in the {{provider}} profile. If that profile is empty, or only holds what an interrupted move left behind, remove it under Manage profiles and connect again.",
+    "moveLeftover": "This browser still holds data of an earlier {{provider}} profile for this account, and your projects could get mixed up with it. Nothing was changed.",
+    "moveLeftoverHelp": "You find that data under Manage profiles, Storage on this device. If you don't need it, delete it there and connect again. If you aren't sure, add the {{provider}} profile on its own first and look at its projects.",
     "upgradeUsernameHint": "Kept from {{source}}, so your project addresses stay the same."
   },
   "cloudSyncCallback": {

@@ -16,6 +16,7 @@ import {
   createDefaultCanvasConfig,
   createDefaultToolSettings,
 } from '@models/canvas.model';
+import { tabCanvasId } from '@models/canvas-edit';
 import { CanvasService } from '@services/canvas/canvas.service';
 import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
@@ -170,6 +171,7 @@ describe('CanvasTabComponent', () => {
       username: 'testuser',
       slug: 'test-project',
     }),
+    openProjectKey: signal('testuser/test-project'),
     updateElementMetadata: vi.fn(),
     coverMediaId: signal<string | undefined>(undefined),
     updateProject: vi.fn(() => true),
@@ -1188,16 +1190,16 @@ describe('CanvasTabComponent', () => {
     });
 
     it('should not paste when clipboard is empty', () => {
-      component['clipboard'].set(null);
       component['onPaste']();
       expect(mockCanvasService.addObjects).not.toHaveBeenCalled();
     });
 
-    it('should clear clipboard after pasting a cut object', () => {
+    it('should paste a cut object more than once', () => {
       component['selectedObjectId'].set('shape-1');
       component['onCut']();
       component['onPaste']();
-      expect(component['clipboard']()).toBeNull();
+      component['onPaste']();
+      expect(mockCanvasService.addObjects).toHaveBeenCalledTimes(2);
     });
 
     it('should auto-select the first layer when pasting with no active layer', () => {
@@ -2671,6 +2673,41 @@ describe('CanvasTabComponent', () => {
     });
   });
 
+  it('opens a text as it is now, not as its node was first drawn', () => {
+    fixture.detectChanges();
+    const drawn: CanvasText = {
+      id: 'text-1',
+      layerId: defaultConfig.layers[0].id,
+      type: 'text',
+      x: 0,
+      y: 0,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      visible: true,
+      locked: false,
+      text: 'Riverrun',
+      fontSize: 16,
+      fontFamily: 'Arial',
+      fontStyle: 'normal',
+      fill: '#333333',
+      width: 0,
+      align: 'left',
+    };
+    mockCanvasService.activeConfig.set({
+      ...defaultConfig,
+      objects: [{ ...drawn, text: 'The Twins', fontSize: 40 }],
+    });
+    mockDialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
+
+    component['nodeHandlers'].onDblClickText(drawn);
+
+    expect(mockDialog.open.mock.calls[0][1].data).toMatchObject({
+      text: 'The Twins',
+      fontSize: 40,
+    });
+  });
+
   describe('tool settings', () => {
     beforeEach(() => {
       fixture.detectChanges();
@@ -2878,7 +2915,7 @@ describe('CanvasTabComponent', () => {
   describe('Presence selection integration', () => {
     it('selectKonvaNode reports canvas selection to presence service when elementId and nodeId are set', () => {
       fixture.detectChanges();
-      component['elementId'].set('element-abc');
+      component['canvasId'].set('element-abc');
 
       const mockNode = {
         id: () => 'node-42',
@@ -2898,7 +2935,7 @@ describe('CanvasTabComponent', () => {
 
     it('selectKonvaNode does not call setSelection when elementId is empty', () => {
       fixture.detectChanges();
-      component['elementId'].set('');
+      component['canvasId'].set('');
 
       const mockNode = {
         id: () => 'node-99',
@@ -2914,7 +2951,7 @@ describe('CanvasTabComponent', () => {
 
     it('announces each change of selection once, however it came about', () => {
       fixture.detectChanges();
-      component['elementId'].set('element-abc');
+      component['canvasId'].set('element-abc');
       mockPresenceService.setSelection.mockClear();
       const node = {
         id: () => 'shape-1',
@@ -2939,7 +2976,7 @@ describe('CanvasTabComponent', () => {
 
     it('selectNodesInRect reports single-select to presence and clears on deselect', () => {
       fixture.detectChanges();
-      component['elementId'].set('element-xyz');
+      component['canvasId'].set('element-xyz');
 
       let capturedCallbacks: {
         onSingleSelected?: (id: string) => void;
@@ -3497,12 +3534,12 @@ describe('CanvasTabComponent', () => {
     });
 
     it('shows the element icon in the sidebar header when set', () => {
-      expect(component['elementIcon']()).toBe('dashboard');
+      expect(component['canvasIcon']()).toBe('dashboard');
       mockProjectState.elements.set([
         { ...testElements[0], metadata: { icon: 'map' } },
       ]);
       fixture.detectChanges();
-      expect(component['elementIcon']()).toBe('map');
+      expect(component['canvasIcon']()).toBe('map');
       mockProjectState.elements.set(testElements);
     });
   });
@@ -3623,9 +3660,77 @@ describe('CanvasTabComponent', () => {
       );
     });
 
+    it('does not offer the tour to readers', () => {
+      mockProjectState.canWrite.set(false);
+      mockTutorialService.maybeAutoStart.mockClear();
+      component.ngAfterViewInit();
+      expect(mockTutorialService.maybeAutoStart).not.toHaveBeenCalled();
+      mockProjectState.canWrite.set(true);
+    });
+
     it('replays the tour from the sidebar help button', () => {
       component['onStartTour']();
       expect(mockTutorialService.start).toHaveBeenCalledWith('canvas');
+    });
+  });
+
+  describe('in a worldbuilding tab', () => {
+    const canvasId = tabCanvasId('test-canvas', 'map');
+
+    beforeEach(() => {
+      fixture.componentRef.setInput('embeddedCanvasId', canvasId);
+      fixture.detectChanges();
+    });
+
+    it("opens the tab's canvas instead of the page's", () => {
+      expect(mockCanvasService.loadConfig).toHaveBeenCalledTimes(1);
+      expect(mockCanvasService.loadConfig).toHaveBeenCalledWith(canvasId);
+      expect(mockPresenceService.setActiveLocation).toHaveBeenCalledWith({
+        kind: 'canvas',
+        elementId: canvasId,
+      });
+    });
+
+    it.each([
+      [208, false],
+      [900, true],
+    ])('%i px wide, its sidebar starts open: %s', (width, open) => {
+      localStorage.removeItem('canvasSidebarOpen');
+      const other = TestBed.createComponent(CanvasTabComponent);
+      vi.spyOn(other.nativeElement, 'clientWidth', 'get').mockReturnValue(
+        width
+      );
+      other.componentRef.setInput('embeddedCanvasId', canvasId);
+      other.detectChanges();
+      expect(other.componentInstance['sidebarOpen']()).toBe(open);
+    });
+
+    it('belongs to the element that has the tab', () => {
+      expect(component['elementId']()).toBe('test-canvas');
+      expect(component['elementName']()).toBe('Test Canvas');
+    });
+
+    it("goes by the tab's name and icon", () => {
+      fixture.componentRef.setInput('embeddedTab', {
+        label: 'Family tree',
+        icon: 'account_tree',
+      });
+      const exportAsPng = vi
+        .spyOn(component['canvasExport'], 'exportAsPng')
+        .mockReturnValue(true);
+      component['exportAsPng']();
+
+      expect(component['canvasTitle']()).toBe('Family tree');
+      expect(component['canvasIcon']()).toBe('account_tree');
+      expect(exportAsPng).toHaveBeenCalledWith('Test Canvas - Family tree');
+    });
+
+    it('fills its container and leaves the breadcrumbs to the page', () => {
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.classList).toContain('embedded');
+      expect(
+        host.querySelector('[data-testid="canvas-breadcrumbs"]')
+      ).toBeNull();
     });
   });
 });
