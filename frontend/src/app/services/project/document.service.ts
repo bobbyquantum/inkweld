@@ -138,6 +138,9 @@ const CIRCUIT_BREAKER_DELAY_MS = 5 * 60_000;
  */
 const THROTTLE_COOLDOWN_MS = 6_000;
 
+/** How often it asks. Another window can use up the server's next opening. */
+const MAX_THROTTLED_TRIES = 3;
+
 /**
  * Map a y-websocket status event + the current reconnect-attempt count to a
  * sync-state for the UI. Extracted from the inline nested ternary so the
@@ -3232,7 +3235,7 @@ export class DocumentService {
    * Open a document on the server for one exchange, and close it again. The
    * Cloudflare version refuses a document that was opened several times within
    * seconds, right after it accepted the sign-in. That says nothing about the
-   * document, so the exchange is tried once more after the server's cooldown.
+   * document, so the exchange is tried again after the server's cooldown.
    */
   private async withServerConnection<T>(
     params: {
@@ -3242,7 +3245,7 @@ export class DocumentService {
       disableBc?: boolean;
     },
     exchange: (provider: WebsocketProvider) => Promise<T>,
-    isRetry = false
+    triesLeft = MAX_THROTTLED_TRIES
   ): Promise<T> {
     let isThrottled = false;
     const provider = await this.createAuthWsProvider(
@@ -3260,13 +3263,13 @@ export class DocumentService {
     try {
       return await exchange(provider);
     } catch (error) {
-      if (!isThrottled || isRetry) throw error;
+      if (!isThrottled || triesLeft === 1) throw error;
     } finally {
       provider.disconnect();
       provider.destroy();
     }
     await new Promise(resolve => setTimeout(resolve, THROTTLE_COOLDOWN_MS));
-    return this.withServerConnection(params, exchange, true);
+    return this.withServerConnection(params, exchange, triesLeft - 1);
   }
 
   /**

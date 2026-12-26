@@ -110,6 +110,7 @@ describe('ProjectUploadService', () => {
           provide: StorageContextService,
           useValue: {
             prefixDocumentId: (id: string) => `srv:x:${id}`,
+            prefixDbName: (name: string) => `srv:x:${name}`,
           },
         },
         { provide: ProjectsService, useValue: projectsApi },
@@ -223,6 +224,15 @@ describe('ProjectUploadService', () => {
 
     expect(await service.send(KEY)).toEqual({ reached: true, missing: [] });
     expect(sent()).toEqual([]);
+  });
+
+  it('sends a document once when it is called twice', async () => {
+    await storeProject(element('one', 'Chapter One'));
+
+    const results = await Promise.all([service.send(KEY), service.send(KEY)]);
+
+    expect(results.map(({ missing }) => missing)).toEqual([[], []]);
+    expect(sent()).toHaveLength(2);
   });
 
   it('names the chapter the server did not keep, and sends the others', async () => {

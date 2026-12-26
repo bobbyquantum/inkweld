@@ -93,10 +93,31 @@ export class ProjectUploadService {
   private readonly transloco = inject(TranslocoService);
   private readonly logger = inject(LoggerService);
 
-  /** Never rejects. `onProgress` gets a line to show for each step. */
-  async send(
+  /** The last call of {@link send} for each project, which the next waits for */
+  private readonly lastSends = new Map<string, Promise<unknown>>();
+
+  /**
+   * Never rejects. One call runs at a time for a project: the next then finds
+   * most of it confirmed. Side by side, both would open the same documents,
+   * which the Cloudflare version of the server refuses after the third time.
+   * `onProgress` gets a line to show for each step.
+   */
+  send(
     projectKey: string,
     onProgress: (step: string) => void = () => {}
+  ): Promise<ProjectUploadResult> {
+    onProgress(this.text('checking'));
+    // Another profile can have a project at the same address.
+    const key = this.storageContext.prefixDbName(projectKey);
+    const last = this.lastSends.get(key) ?? Promise.resolve();
+    const result = last.then(() => this.sendNow(projectKey, onProgress));
+    this.lastSends.set(key, result);
+    return result;
+  }
+
+  private async sendNow(
+    projectKey: string,
+    onProgress: (step: string) => void
   ): Promise<ProjectUploadResult> {
     try {
       // Noted before anything is sent, so that the next start of the app
@@ -181,7 +202,6 @@ export class ProjectUploadService {
     onProgress: (step: string) => void
   ): Promise<string[]> {
     const state = await this.projectSync.getLoadedSyncState(projectKey);
-    onProgress(this.text('checking'));
     let project = await this.findOnServer(projectKey);
     if (this.projectSync.hasPendingChanges(projectKey)) {
       await this.backgroundSync.syncPendingItems();

@@ -2965,13 +2965,13 @@ describe('DocumentService', () => {
         expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(2);
       });
 
-      it('gives up when it is refused again', async () => {
-        refuse(2);
+      it('gives up when it is refused every time', async () => {
+        refuse(3);
         const result = service.syncDocumentsToServer([testDocumentId]);
         await vi.advanceTimersByTimeAsync(60_000);
 
         expect((await result).failed).toEqual([testDocumentId]);
-        expect(mockCreateAuthWsProvider).toHaveBeenCalledTimes(2);
+        expect(mockCreateAuthWsProvider).toHaveBeenCalledTimes(3);
       });
 
       it('does not try again after another refusal', async () => {
