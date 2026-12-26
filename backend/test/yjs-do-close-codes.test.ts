@@ -1,4 +1,6 @@
-import { afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test';
+import { afterEach, beforeAll, describe, expect, it, mock, setSystemTime, spyOn } from 'bun:test';
+import { type WsRateBudget } from '../src/durable-objects/ws-rate-limiter';
+import { PUBLIC_VIEW_TOKEN } from '../src/utils/yjs-document-utils';
 
 /**
  * Close-code contract tests for the Yjs Durable Object's denial paths.
@@ -164,6 +166,7 @@ describe('YjsProject DO denial close codes', () => {
   });
 
   afterEach(() => {
+    setSystemTime();
     // Service spies are per-test; always restore so the singleton objects
     // don't leak mocks into other test files.
     try {
@@ -379,12 +382,10 @@ describe('YjsProject DO denial close codes', () => {
       approved: true,
       sessionsValidFrom: 0,
     });
-    // Saturate the sliding window: 3 recent attempts -> the next one is
-    // denied inside its 5s cooldown.
-    const now = Date.now();
-    (doInstance as unknown as { lastWsAcceptMs: Map<string, number[]> }).lastWsAcceptMs.set(
-      'alice:proj:elements',
-      [now - 1000, now - 900, now - 800]
+    // The account has used up its budget for this document.
+    (doInstance as unknown as { wsRateBudgets: Map<string, WsRateBudget> }).wsRateBudgets.set(
+      'alice:proj:elements|user-1',
+      { left: 0, at: Date.now() }
     );
 
     await callAuth(doInstance, ws, makeConnInfo('alice:proj:elements'), token);
@@ -394,6 +395,42 @@ describe('YjsProject DO denial close codes', () => {
     expect(ws.closes).toEqual([
       { code: closeCodes.WS_CLOSE_RATE_LIMITED, reason: 'access-denied:rate-limited' },
     ]);
+  });
+
+  it('counts reconnects per account, and lets more public readers in', async () => {
+    setSystemTime(new Date());
+    const doInstance = makeDO({ DB: {} });
+    const tokenOf = (userId: string) =>
+      signJwt({ userId, username: userId, exp: Math.floor(Date.now() / 1000) + 3600 });
+    spyOn(projectService, 'findByUsernameAndSlug').mockResolvedValue({
+      id: 'project-1',
+      userId: 'user-1',
+      isPublic: true,
+    });
+    spyOn(collaborationService, 'checkAccess').mockResolvedValue({
+      canRead: true,
+      canWrite: true,
+    });
+    spyOn(userService, 'findById').mockResolvedValue({
+      id: 'user-1',
+      enabled: true,
+      approved: true,
+      sessionsValidFrom: 0,
+    });
+    /** Opens the document 40 times at once: how often is it loaded? */
+    const storm = async (token: string) => {
+      const load = mock(() => Promise.reject(new Error('not needed here')));
+      doInstance.getOrCreateDocument = load;
+      for (let i = 0; i < 40; i++) {
+        await callAuth(doInstance, makeWs(), makeConnInfo('alice:proj:elements'), token);
+      }
+      return load.mock.calls.length;
+    };
+
+    expect(await storm(await tokenOf('user-1'))).toBe(10);
+    expect(await storm(await tokenOf('user-2'))).toBe(10);
+    expect(await storm(PUBLIC_VIEW_TOKEN)).toBe(40);
+    expect(await storm(await tokenOf('user-1'))).toBe(0);
   });
 
   it('closes unknown connections with the transient 4500 code', async () => {

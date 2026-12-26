@@ -140,7 +140,12 @@ const FLUSH_BEFORE_ROUTES: ReadonlySet<string> = new Set([
   '/api/storage-keys',
   '/api/storage-size',
 ]);
-import { checkWsRateLimit } from './ws-rate-limiter';
+import {
+  ACCOUNT_WS_LIMIT,
+  checkWsRateLimit,
+  PUBLIC_WS_LIMIT,
+  type WsRateBudget,
+} from './ws-rate-limiter';
 import { SESSION_RECHECK_MS } from '../utils/session-validity';
 import { recheckSocketSessions } from '../utils/socket-session-recheck';
 import {
@@ -409,14 +414,12 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   private readonly docStorage: YjsDocStorage;
   private projectId: string = '';
   /**
-   * Per-document WS reconnect timestamps (unix ms). Used to rate-limit
-   * reconnections so a single buggy/old/malicious client can't DoS the DO
-   * with rapid reconnect cycles — each cycle re-loads the document from
-   * storage (thousands of row reads) and re-runs auth DB queries. Sliding
-   * window: allows up to 3 quick reconnects in 10s (legitimate multi-tab /
-   * page navigation), then throttles at 5s intervals.
+   * How often each account may still open each document. Rate-limits
+   * reconnections so a single buggy/old/malicious client can't DoS the DO with
+   * rapid reconnect cycles — each cycle re-loads the document from storage
+   * (thousands of row reads) and re-runs auth DB queries.
    */
-  private readonly lastWsAcceptMs = new Map<string, number[]>();
+  private readonly wsRateBudgets = new Map<string, WsRateBudget>();
   /** Per-doc element snapshots used for CRUD activity event diffing. */
   private readonly elementSnapshots: Map<string, ElementsSnapshot> = new Map();
 
@@ -3207,15 +3210,19 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       }
 
       // ────────────────────────────────────────────────────────────────────
-      // Rate-limit reconnections per documentId (server-side DoS immunity).
-      // Applied AFTER auth so unauthenticated callers can't exhaust the
-      // cooldown for legitimate clients. A single old/buggy/malicious client
-      // can otherwise reconnect every ~100ms, each reconnect re-loading the
-      // full document from storage + re-running queries. The sliding window
-      // allows 3 rapid reconnects in 10s (legitimate multi-tab / page
-      // navigation), then throttles at 5s intervals.
+      // Rate-limit reconnections per document and account (server-side DoS
+      // immunity). Applied AFTER auth so callers without access can't use up
+      // anybody's budget; public viewers have one of their own. A single
+      // old/buggy/malicious client can otherwise reconnect every ~100ms, each
+      // reconnect re-loading the full document from storage + re-running
+      // queries.
       // ────────────────────────────────────────────────────────────────────
-      const rateLimit = checkWsRateLimit(this.lastWsAcceptMs, connInfo.documentId, Date.now());
+      const rateLimit = checkWsRateLimit(
+        this.wsRateBudgets,
+        `${connInfo.documentId}|${identity.userId}`,
+        Date.now(),
+        isPublicViewer ? PUBLIC_WS_LIMIT : ACCOUNT_WS_LIMIT
+      );
       if (!rateLimit.allowed) {
         projDOLog.warn(
           `Rate-limited WS reconnect for ${connInfo.documentId} (${rateLimit.retryAfterMs}ms cooldown remaining)`
