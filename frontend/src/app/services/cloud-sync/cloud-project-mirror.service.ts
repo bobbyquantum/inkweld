@@ -273,8 +273,7 @@ export class CloudProjectMirrorService {
           store,
           worldbuildingPath(username, slug, element.id),
           () => this.docs.worldbuildingExists(docId),
-          () =>
-            this.docs.acquireWorldbuilding(username, slug, element.id, docId),
+          () => this.docs.acquireWorldbuilding(username, slug, element, docId),
           files,
           summary
         );

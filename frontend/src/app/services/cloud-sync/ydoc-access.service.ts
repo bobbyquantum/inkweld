@@ -1,7 +1,9 @@
 import { inject, Injectable } from '@angular/core';
+import { type Element } from '@inkweld/index';
 import { LocalProjectElementsService } from '@services/local/local-project-elements.service';
 import { LiveDocumentRegistryService } from '@services/project/live-document-registry.service';
 import { ProjectStateService } from '@services/project/project-state.service';
+import { createEntryDoc } from '@services/worldbuilding/entry-values';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { IndexeddbPersistence, storeState } from 'y-indexeddb';
 import * as Y from 'yjs';
@@ -100,13 +102,15 @@ export class YDocAccessService {
   acquireWorldbuilding(
     username: string,
     slug: string,
-    elementId: string,
+    { id, name }: Pick<Element, 'id' | 'name'>,
     docId: string
   ): Promise<AcquiredDoc> {
-    const live = this.worldbuilding.getYDoc(elementId, username, slug);
+    const live = this.worldbuilding.getYDoc(id, username, slug);
     if (live) return Promise.resolve(this.liveDoc(live));
-    return this.headless(this.storageContext.prefixDocumentId(docId), () =>
-      this.worldbuilding.getYDoc(elementId, username, slug)
+    return this.headless(
+      this.storageContext.prefixDocumentId(docId),
+      () => this.worldbuilding.getYDoc(id, username, slug),
+      createEntryDoc(() => name)
     );
   }
 
@@ -121,9 +125,9 @@ export class YDocAccessService {
 
   private async headless(
     docId: string,
-    findLive: () => Y.Doc | null
+    findLive: () => Y.Doc | null,
+    doc = new Y.Doc()
   ): Promise<AcquiredDoc> {
-    const doc = new Y.Doc();
     const provider = new IndexeddbPersistence(docId, doc);
     await provider.whenSynced;
     return {

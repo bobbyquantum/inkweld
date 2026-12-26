@@ -2264,6 +2264,22 @@ describe('WorldbuildingService', () => {
         appearance: { menu, content },
       });
     });
+
+    it('shows an open form the text that a blank copy had displaced', async () => {
+      await save(service, { looks: { hair: 'red' } });
+      const onChange = vi.fn();
+      await service.observeChanges(element.id, onChange, username, slug);
+      // Stored by an older version: a look at an unknown element.
+      const older = new Y.Doc();
+      older.clientID = 2 ** 32 - 1;
+      older.getMap('worldbuilding').set('looks', new Y.Map([['hair', '']]));
+
+      connect(await openOn(service), older);
+
+      expect(onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ looks: { hair: 'red' } })
+      );
+    });
   });
 
   it('counts a look at an element as no edit, and stores only what differs', async () => {

@@ -341,7 +341,9 @@ export class WorldbuildingService {
   ): Promise<Y.Map<unknown>> {
     const publicView = this.publicContext.active();
     const generation = this.publicGeneration;
-    const ydoc = publicView ? new Y.Doc() : createEntryDoc();
+    const ydoc = publicView
+      ? new Y.Doc()
+      : createEntryDoc(() => this.getRowName(elementId));
     const dataMap = ydoc.getMap('worldbuilding');
     const identityMap = ydoc.getMap('identity');
     const schemaMap = ydoc.getMap('schema');
@@ -411,6 +413,12 @@ export class WorldbuildingService {
     this.connections.set(connectionKey, connection);
 
     return dataMap;
+  }
+
+  /** The element's name in the project tree. */
+  private getRowName(elementId: string): string | undefined {
+    return this.syncProvider?.getElements().find(row => row.id === elementId)
+      ?.name;
   }
 
   /**

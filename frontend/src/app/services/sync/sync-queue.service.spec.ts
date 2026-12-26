@@ -458,10 +458,19 @@ describe('SyncQueueService', () => {
 
       expect(
         mockDocumentService.syncWorldbuildingToServerBatch
-      ).toHaveBeenCalledWith([
-        'worldbuilding:testuser:project-1:wb-1',
-        'worldbuilding:testuser:project-1:wb-2',
-      ]);
+      ).toHaveBeenCalledWith(
+        [
+          'worldbuilding:testuser:project-1:wb-1',
+          'worldbuilding:testuser:project-1:wb-2',
+        ],
+        undefined,
+        undefined,
+        undefined,
+        new Map([
+          ['worldbuilding:testuser:project-1:wb-1', 'Characters'],
+          ['worldbuilding:testuser:project-1:wb-2', 'Locations'],
+        ])
+      );
       expect(service.queueState().completedProjects).toBe(1);
     });
 

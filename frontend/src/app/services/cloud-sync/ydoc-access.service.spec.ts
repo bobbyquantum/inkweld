@@ -135,7 +135,7 @@ describe('YDocAccessService', () => {
     const connected = await service.acquireWorldbuilding(
       'bobby',
       'novel',
-      'w1',
+      { id: 'w1', name: 'Mira' },
       'worldbuilding:bobby:novel:w1'
     );
     expect(connected.live).toBe(true);
@@ -148,12 +148,38 @@ describe('YDocAccessService', () => {
     const headless = await service.acquireWorldbuilding(
       'bobby',
       'novel',
-      'w2',
+      { id: 'w2', name: 'Mira' },
       'worldbuilding:bobby:novel:w2'
     );
     expect(headless.live).toBe(false);
     expect(prefix).toHaveReturnedWith('cloud-x:worldbuilding:bobby:novel:w2');
     await headless.release();
+  });
+
+  it('keeps what was filled in when a blank copy is pulled', async () => {
+    const entry = (clientID: number, values: Record<string, string>) => {
+      const ydoc = new Y.Doc();
+      ydoc.clientID = clientID;
+      const map = ydoc.getMap('worldbuilding');
+      for (const [key, value] of Object.entries(values)) map.set(key, value);
+      return Y.encodeStateAsUpdate(ydoc);
+    };
+    const { doc, release } = await service.acquireWorldbuilding(
+      'bobby',
+      'novel',
+      { id: 'w1', name: 'Mira' },
+      'worldbuilding:bobby:novel:w1'
+    );
+
+    // The higher client id wins, so the blank copy would.
+    Y.applyUpdate(doc, entry(2 ** 30, { name: 'Mira Voss', age: '42' }));
+    Y.applyUpdate(doc, entry(2 ** 31, { name: 'Mira', age: '' }));
+
+    expect(doc.getMap('worldbuilding').toJSON()).toEqual({
+      name: 'Mira Voss',
+      age: '42',
+    });
+    await release();
   });
 
   describe('an editor opening the doc while a headless copy is held', () => {
@@ -187,7 +213,7 @@ describe('YDocAccessService', () => {
       const headless = await service.acquireWorldbuilding(
         'bobby',
         'novel',
-        'w1',
+        { id: 'w1', name: 'Mira' },
         'worldbuilding:bobby:novel:w1'
       );
       pull(headless.doc);
