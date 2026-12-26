@@ -8,6 +8,18 @@
   <strong>Self-hosted collaborative writing platform for novelists & worldbuilders</strong>
 </p>
 
+<h3 align="center">
+  <a href="https://inkweld.org">🌐 inkweld.org</a>
+</h3>
+
+<p align="center">
+  See it in action, try it in your browser, and read the guides:<br>
+  <a href="https://inkweld.org/features">Feature tour</a> •
+  <a href="https://inkweld.org/screenshots">Screenshots</a> •
+  <a href="https://inkweld.org/user-guide/">User guide</a> •
+  <a href="https://inkweld.org/docs/installation">Install guide</a>
+</p>
+
 <p align="center">
   <a href="#quick-start">Quick Start</a> •
   <a href="#features">Features</a> •
@@ -49,9 +61,9 @@ docker run -d \
 
 Then open `http://localhost:8333` in your browser and register; the first account becomes the administrator. To use Inkweld on a real domain, set `WEBAUTHN_RP_ID` to its hostname and `ALLOWED_ORIGINS` to its full URL before anyone signs up.
 
-🏠 **Home Assistant:** install Inkweld as an app from [bobbyquantum/addon-inkweld](https://github.com/bobbyquantum/addon-inkweld); it opens in the Home Assistant sidebar through ingress ([how it behaves](docs/site/docs/installation/home-assistant.md)).
+🏠 **Home Assistant:** install Inkweld as an app from [bobbyquantum/addon-inkweld](https://github.com/bobbyquantum/addon-inkweld); it opens in the Home Assistant sidebar through ingress ([how it behaves](https://inkweld.org/docs/installation/home-assistant)).
 
-📖 **[Full deployment guide →](docs/site/docs/installation/index.md)**
+📖 **[Full deployment guide →](https://inkweld.org/docs/installation)**
 
 ---
 
@@ -168,7 +180,7 @@ Frontend runs on `:4200`, backend on `:8333`.
 | Build | `npm run build` |
 | Docker (local) | `npm run docker:prod` |
 
-📖 **[Developer docs →](docs/site/docs/getting-started.md)**
+📖 **[Developer docs →](https://inkweld.org/docs/getting-started)**
 
 ---
 
