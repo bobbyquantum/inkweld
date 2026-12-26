@@ -1,8 +1,8 @@
 # Core services: agent notes
 
 Notes for `StorageContextService`, `AppModePolicyService`,
-`BackgroundService`, the update notices (`UpdateService`,
-`WhatsNewService`), public project browsing (`PublicProjectContextService`)
+`BackgroundService`, the update notices (`UpdateService`, `WhatsNewService`,
+`LoadFailureService`), public project browsing (`PublicProjectContextService`)
 and the command palette (`CommandRegistryService`). The rules in the root and
 `frontend/AGENTS.md` still apply.
 
@@ -262,6 +262,15 @@ using several devices get one quiet notice per device and no dialogs.
 injecting `WhatsNewService`: everything that injects `UpdateService` (sync
 providers via `VersionCompatibilityService`) would otherwise pull in Router
 and Transloco, which creates DI cycles in tests.
+
+`LoadFailureService` covers what the dialog can't: over plain http and in Home
+Assistant there is no service worker, so nothing tells an open window that the
+server was updated, and the files of its version are gone. Pages and dialogs
+that weren't opened before then fail to load, and a snackbar offers to reload,
+but only if the server answers: without a connection a reload would take the
+page away. It hears of failed pages from the router and of failed dialogs from
+`unhandledrejection`, so code that `import()`s on demand and catches the error
+has to tell the writer itself.
 
 ## Commands, the command palette and keyboard shortcuts
 

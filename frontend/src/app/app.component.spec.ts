@@ -17,6 +17,7 @@ import { BackgroundService } from '@services/core/background.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { GlobalCommandsService } from '@services/core/global-commands.service';
 import { GlobalShortcutService } from '@services/core/global-shortcut.service';
+import { LoadFailureService } from '@services/core/load-failure.service';
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { UpdateService } from '@services/core/update.service';
@@ -127,6 +128,10 @@ describe('AppComponent', () => {
           useValue: { initialize: vi.fn() },
         },
         {
+          provide: LoadFailureService,
+          useValue: { initialize: vi.fn() },
+        },
+        {
           provide: SwUpdate,
           useValue: {
             isEnabled: false,
@@ -180,6 +185,10 @@ describe('AppComponent', () => {
 
   it("should announce what's new on init", () => {
     expect(TestBed.inject(WhatsNewService).initialize).toHaveBeenCalled();
+  });
+
+  it('should watch for pages that cannot be loaded from the start', () => {
+    expect(TestBed.inject(LoadFailureService).initialize).toHaveBeenCalled();
   });
 
   it('should have a router outlet', () => {
