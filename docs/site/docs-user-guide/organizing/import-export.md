@@ -113,7 +113,7 @@ Send the archive to a co-author or editor. They get an independent copy of the w
 Each archive records the format version it was written with, and the dialog shows it next to the export date.
 
 - Archives from an **older** format can always be imported.
-- Archives from a **newer** format than the one you're running are rejected, with a message asking you to update Inkweld. For example, an archive with writing or drawings in [prose and canvas tabs](../worldbuilding/elements#prose-and-canvas-tabs) can only be imported by a version that has these tabs. Without any, the archive still imports everywhere.
+- Archives from a **newer** format than the one you're running are rejected, with a message asking you to update Inkweld. For example, an archive with writing or drawings in [prose and canvas tabs](../worldbuilding/elements#prose-and-canvas-tabs), or with a [visual novel](../writing/visual-novels), can only be imported by a version that has these. Without any, the archive still imports everywhere.
 
 ## Troubleshooting
 

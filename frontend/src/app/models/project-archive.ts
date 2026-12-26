@@ -1,3 +1,4 @@
+import { STORY_NODE_NAMES } from '@inkweld/prosemirror';
 import { canvasIdsInMetadata } from '@models/canvas-edit';
 import { type ElementAppearance } from '@models/element-appearance';
 import {
@@ -6,7 +7,7 @@ import {
 } from '@models/element-ref.model';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 
-import { type ElementType } from '../../api-client';
+import { ElementType } from '../../api-client';
 import { type CoverSource } from './cover-source';
 import { type Generator } from './generator';
 import { type HomePage } from './home-page';
@@ -47,17 +48,46 @@ import { type TimeSystem } from './time-system';
  * - worldbuilding.json: `prose`, the text of prose tabs
  * - elements.json: `canvasConfig#<tab>` metadata, the drawings of canvas tabs
  *
- * An importer of version 1 leaves both out and reports success. Everything
- * else is as before, so version 1 archives need no upgrade step, and an archive
- * without tab contents still says version 1 (`archiveVersionFor`).
+ * ### Version 3 - Visual novels
+ * - elements.json: elements of the type `VISUAL_NOVEL`
+ * - documents.json and `prose` in worldbuilding.json: the story blocks
+ *   `choice`, `passage` and `story_step`
+ *
+ * An importer of an earlier version leaves out what it doesn't know and reports
+ * success. Everything else is as before, so archives of earlier versions need no
+ * upgrade step, and an archive states the oldest version that holds all of it
+ * (`archiveVersionFor`).
  */
-export const ARCHIVE_VERSION = 2;
+export const ARCHIVE_VERSION = 3;
+
+const STORY_BLOCK_TAG = new RegExp(
+  String.raw`<(?:${STORY_NODE_NAMES.join('|')})[\s/>]`
+);
+
+/** Whether a document (ProseMirror JSON) holds a block of a branching story. */
+function hasStoryBlock(content: unknown): boolean {
+  if (Array.isArray(content)) return content.some(hasStoryBlock);
+  if (typeof content !== 'object' || content === null) return false;
+  const node = content as { type?: string; content?: unknown };
+  return (
+    STORY_NODE_NAMES.includes(node.type ?? '') || hasStoryBlock(node.content)
+  );
+}
 
 /** The oldest format version that holds all of an archive's contents. */
 export function archiveVersionFor({
   elements,
+  documents,
   worldbuilding,
-}: Pick<ProjectArchive, 'elements' | 'worldbuilding'>): number {
+}: Pick<ProjectArchive, 'elements' | 'documents' | 'worldbuilding'>): number {
+  const hasStory =
+    elements.some(({ type }) => type === ElementType.VisualNovel) ||
+    documents.some(({ content }) => hasStoryBlock(content)) ||
+    worldbuilding.some(({ prose }) =>
+      Object.values(prose ?? {}).some(xml => STORY_BLOCK_TAG.test(xml))
+    );
+  if (hasStory) return 3;
+
   const hasTabContents =
     worldbuilding.some(({ prose }) => prose) ||
     elements.some(({ id, metadata }) =>

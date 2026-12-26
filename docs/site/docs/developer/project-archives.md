@@ -261,14 +261,15 @@ interface ArchiveMediaFile {
 
 ### Current Version
 
-The current archive format version is **2** (defined in `ARCHIVE_VERSION`).
+The current archive format version is **3** (defined in `ARCHIVE_VERSION`).
 
-| Version | Change                                                                                                                                                                    |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1       | Initial format                                                                                                                                                            |
-| 2       | Contents of tabs: `prose` in `worldbuilding.json` and `canvasConfig#<tab key>` metadata in `elements.json`. An importer of version 1 drops them and still reports success |
+| Version | Change                                                                                                                                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1       | Initial format                                                                                                                                                                                         |
+| 2       | Contents of tabs: `prose` in `worldbuilding.json` and `canvasConfig#<tab key>` metadata in `elements.json`. An importer of version 1 drops them and still reports success                              |
+| 3       | Visual novels: elements of the type `VISUAL_NOVEL`, and the story blocks `choice`, `passage` and `story_step` in `documents.json` and in `prose`. Earlier importers drop them and still report success |
 
-An archive states the oldest version that holds all of its contents (`archiveVersionFor`), so one without written prose tabs or drawn canvas tabs still says 1 and can be imported by every version of Inkweld.
+An archive states the oldest version that holds all of its contents (`archiveVersionFor`), so one without a visual novel, written prose tabs or drawn canvas tabs still says 1 and can be imported by every version of Inkweld.
 
 ### Optional Files and Compatibility
 

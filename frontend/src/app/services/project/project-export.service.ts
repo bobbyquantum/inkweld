@@ -214,6 +214,7 @@ export class ProjectExportService {
         manifest: {
           version: archiveVersionFor({
             elements: archiveElements,
+            documents,
             worldbuilding,
           }),
           exportedAt: new Date().toISOString(),
