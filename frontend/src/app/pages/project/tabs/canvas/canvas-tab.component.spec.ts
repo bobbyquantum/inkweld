@@ -1211,6 +1211,49 @@ describe('CanvasTabComponent', () => {
       expect(mockCanvasService.addObjects).toHaveBeenCalled();
     });
 
+    describe('when a multi-selection changes under the user', () => {
+      const other = { ...testObj, id: 'shape-2', x: 200 };
+      const third = { ...testObj, id: 'shape-3', x: 400 };
+      const sync = (objects: CanvasObject[], canWrite = true) =>
+        component['syncGroupSelection'](objects, canWrite);
+
+      beforeEach(() => {
+        component['onRectSelected'](['shape-1', 'shape-2']);
+      });
+
+      it('drops an object that a collaborator deleted', () => {
+        sync([testObj]);
+        expect(component['selectedObjectId']()).toBe('shape-1');
+        expect(component['selectedIds']()).toEqual(['shape-1']);
+      });
+
+      it('drops an image that became a backdrop', () => {
+        component['onRectSelected'](['shape-1', 'shape-2', 'shape-3']);
+        const backdrop = {
+          ...third,
+          type: 'image',
+          isBackground: true,
+        } as unknown as CanvasObject;
+        sync([testObj, other, backdrop]);
+        expect(component['selectedIds']()).toEqual(['shape-1', 'shape-2']);
+      });
+
+      it('clears the selection when nothing is left of it', () => {
+        const clear = vi.spyOn(component['canvasSelection'], 'clearSelection');
+        sync([third]);
+        expect(component['selectedIds']()).toEqual([]);
+        expect(clear).toHaveBeenCalled();
+      });
+
+      it('gives the group its handles only while the canvas can be edited', () => {
+        const select = vi.spyOn(component['canvasSelection'], 'selectNodes');
+        sync([testObj, other], false);
+        expect(select).not.toHaveBeenCalled();
+        sync([testObj, other]);
+        expect(select).toHaveBeenCalledWith(['shape-1', 'shape-2']);
+      });
+    });
+
     it('acts on everything a selection rectangle caught', () => {
       const other = { ...testObj, id: 'shape-2', x: 200 };
       mockCanvasService.activeConfig.set({

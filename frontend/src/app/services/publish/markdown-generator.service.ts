@@ -40,6 +40,7 @@ import { emptyMatterWarning, matterContent } from './matter-content';
 import { shrinkImageToJpeg } from './publish-image-shrink';
 import { countTextWords } from './publish-word-count';
 import {
+  smartenDocument,
   typesetElements,
   typesetPlan,
   typographyLanguageFor,
@@ -141,6 +142,8 @@ export class MarkdownGeneratorService {
   /** Data URL per media id for the current run (null: could not be loaded). */
   private readonly resolvedImages = new Map<string, string | null>();
   private pendingWarnings: string[] = [];
+  /** The language to typeset text in, or null to keep it as typed. */
+  private typography: string | null = null;
 
   readonly progress$: Observable<MarkdownProgress> =
     this.progressSubject.asObservable();
@@ -149,6 +152,7 @@ export class MarkdownGeneratorService {
 
   async generateMarkdown(sourcePlan: PublishPlan): Promise<MarkdownResult> {
     const plan = typesetPlan(sourcePlan);
+    this.typography = typographyLanguageFor(plan);
     const startTime = Date.now();
     const result: MarkdownResult = { success: false, warnings: [] };
     this.resolvedImages.clear();
@@ -215,7 +219,7 @@ export class MarkdownGeneratorService {
   ): Promise<string> {
     const elements = typesetElements(
       this.projectStateService.elements(),
-      typographyLanguageFor(plan)
+      this.typography
     );
     const sections: string[] = [];
     let chapterNumber = 0;
@@ -626,8 +630,11 @@ export class MarkdownGeneratorService {
         id => this.projectStateService.elements().find(e => e.id === id)?.name
       );
       if (!content) return '*Document is empty*';
-      await this.resolveDocumentImages(content);
-      return this.prosemirrorToMarkdown(content);
+      const typeset = this.typography
+        ? smartenDocument(content, this.typography)
+        : content;
+      await this.resolveDocumentImages(typeset);
+      return this.prosemirrorToMarkdown(typeset);
     } catch {
       return '*Content unavailable*';
     }

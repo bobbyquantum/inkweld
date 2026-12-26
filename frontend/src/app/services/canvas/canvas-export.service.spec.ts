@@ -1,5 +1,7 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { CanvasFrame } from '@models/canvas.model';
+import { ProjectStateService } from '@services/project/project-state.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { installCanvas2dStub } from '../../../testing/canvas-2d-stub';
@@ -53,6 +55,7 @@ const frame: CanvasFrame = {
 
 describe('CanvasExportService', () => {
   let service: CanvasExportService;
+  const project = signal({ username: 'alice', slug: 'book' });
   let renderer: {
     stage: MockStage | null;
     selectionLayer: null;
@@ -97,6 +100,7 @@ describe('CanvasExportService', () => {
         CanvasExportService,
         { provide: CanvasRendererService, useValue: renderer },
         { provide: CanvasService, useValue: canvasService },
+        { provide: ProjectStateService, useValue: { project } },
       ],
     });
     service = TestBed.inject(CanvasExportService);
@@ -398,7 +402,9 @@ describe('CanvasExportService', () => {
     );
     vi.stubGlobal(
       'fetch',
-      vi.fn((url: string) => {
+      vi.fn((url: string, init: RequestInit) => {
+        // A stalled server must not hold the export up for good.
+        expect(init.signal).toBeInstanceOf(AbortSignal);
         // A server can answer a missing file with a web page.
         const type = url === 'blob:page' ? 'text/html' : 'image/png';
         return Promise.resolve({
@@ -421,7 +427,15 @@ describe('CanvasExportService', () => {
       vi.unstubAllGlobals();
     }
 
-    expect(renderer.resolveImageSrc).not.toHaveBeenCalledWith('media:cropped');
+    expect(renderer.resolveImageSrc).not.toHaveBeenCalledWith(
+      'media:cropped',
+      expect.anything()
+    );
+    // Every image comes from the project that was open when the export began.
+    expect(renderer.resolveImageSrc).toHaveBeenCalledWith(
+      'media:map',
+      expect.objectContaining({ slug: 'book' })
+    );
     const svg = await file!.text();
     expect(svg).toContain('viewBox="100 200 400 640"');
     expect(svg.match(/href="data:[^"]*base64,/g)).toHaveLength(1);

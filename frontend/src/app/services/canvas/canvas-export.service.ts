@@ -7,6 +7,7 @@ import {
 } from '@models/canvas.model';
 import { CanvasService } from '@services/canvas/canvas.service';
 import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
+import { ProjectStateService } from '@services/project/project-state.service';
 import { blobToDataUrl } from '@utils/base64-utils';
 import type Konva from 'konva';
 
@@ -32,6 +33,9 @@ const EXPORT_PAD = 20;
 /** How many images are read at once for an SVG export. */
 const IMAGE_CONCURRENCY = 4;
 
+/** How long one image may take to load before the export goes on without it. */
+const IMAGE_TIMEOUT_MS = 15_000;
+
 /**
  * Whether a file could be an image: it says so, or doesn't say what it is. A
  * server can answer a missing file with a web page instead.
@@ -56,6 +60,7 @@ function mayBeImage(blob: Blob): boolean {
 export class CanvasExportService {
   private readonly renderer = inject(CanvasRendererService);
   private readonly canvasService = inject(CanvasService);
+  private readonly projectState = inject(ProjectStateService);
 
   /**
    * The canvas size, or without one the bounds of all visible content; null for
@@ -149,11 +154,15 @@ export class CanvasExportService {
       config.objects.flatMap(o => (o.type === 'image' ? [o.src] : []))
     );
     const embedded = new Map<string, string>();
+    // Another project can be opened while the images are still being read.
+    const project = this.projectState.project();
     await forEachConcurrent([...sources], IMAGE_CONCURRENCY, async src => {
       try {
-        const url = await this.renderer.resolveImageSrc(src);
+        const url = await this.renderer.resolveImageSrc(src, project);
         if (!url || url.startsWith('data:')) return;
-        const response = await fetch(url);
+        const response = await fetch(url, {
+          signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
+        });
         if (!response.ok) return;
         const blob = await response.blob();
         if (mayBeImage(blob)) embedded.set(src, await blobToDataUrl(blob));

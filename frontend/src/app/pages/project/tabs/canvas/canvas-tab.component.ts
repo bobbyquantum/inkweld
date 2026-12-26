@@ -676,11 +676,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
           this.selectedObjectId(),
           this.nodeHandlers
         );
-        // A pasted group's nodes only exist from here on.
-        const group = this.groupSelection();
-        if (!this.selectedObjectId() && group.length > 0) {
-          this.canvasSelection.selectNodes(group);
-        }
+        this.syncGroupSelection(config.objects, canWrite);
       }
       if (this.stage) untracked(() => this.updateKeyboardShortcuts(canWrite));
     });
@@ -887,6 +883,29 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       return;
     }
     if (tool === 'shape') this.placeDefaultShape();
+  }
+
+  /**
+   * Keep a multi-selection in step with a changed canvas. Objects that a
+   * collaborator deleted, or that became a backdrop, leave it; a pasted
+   * group's nodes only exist, and get their handles, once it has rendered.
+   */
+  private syncGroupSelection(
+    objects: readonly CanvasObject[],
+    canWrite: boolean
+  ): void {
+    const group = this.groupSelection();
+    if (group.length === 0) return;
+    const selectable = new Set(
+      objects.filter(o => o.type !== 'image' || !o.isBackground).map(o => o.id)
+    );
+    const remaining = group.filter(id => selectable.has(id));
+    if (remaining.length < group.length) {
+      if (remaining.length === 0) this.canvasSelection.clearSelection();
+      untracked(() => this.setSelectedIds(remaining));
+    } else if (canWrite) {
+      this.canvasSelection.selectNodes(group);
+    }
   }
 
   /** Select exactly these objects, or nothing, and tell collaborators. */

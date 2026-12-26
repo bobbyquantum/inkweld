@@ -232,6 +232,35 @@ describe('MarkdownGeneratorService', () => {
       expect(result.stats!.documentCount).toBe(1);
     });
 
+    it('sets curly quotes in documents only when asked to', async () => {
+      const mocked = vi.mocked(TestBed.inject(DocumentService));
+      mocked.getDocumentContent.mockResolvedValue({
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: '"Hi"' }] },
+        ],
+      });
+      const textWith = async (typographicQuotes?: boolean) => {
+        const result = await service.generateMarkdown({
+          ...mockPlan,
+          options: { ...mockPlan.options, typographicQuotes },
+          items: [
+            {
+              id: 'item-1',
+              type: PublishPlanItemType.Element,
+              elementId: 'doc-1',
+              includeChildren: false,
+              isChapter: true,
+            },
+          ],
+        });
+        return result.file!.text();
+      };
+
+      expect(await textWith()).toContain('"Hi"');
+      expect(await textWith(true)).toContain('“Hi”');
+    });
+
     it('should omit the Table of Contents item when includeToc is off', async () => {
       const plan: PublishPlan = {
         ...mockPlan,
