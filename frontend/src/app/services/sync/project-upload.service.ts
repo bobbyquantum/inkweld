@@ -250,11 +250,7 @@ export class ProjectUploadService {
     }
     // While it waits to be created, a project at its address is another one.
     if (state().pendingCreation) return [this.text('wholeProject')];
-    if (!project) {
-      const stored = await this.storedDocuments(projectKey);
-      if (stored.size > 0) return [this.text('wholeProject')];
-      return scope === 'documents' ? [] : this.unsentDetails(projectKey);
-    }
+    if (!project) return this.nameStored(projectKey, scope);
     if (
       checkedId !== project.id &&
       (await this.isNotOwn(projectKey, project.id, state().createdAs))
@@ -268,12 +264,34 @@ export class ProjectUploadService {
       onProgress
     );
     if (scope === 'documents') return missing;
-    missing.push(...this.unsentDetails(projectKey));
+    const isOwner = project.access?.isOwner !== false;
+    return [
+      ...missing,
+      ...(await this.sendTheRest(projectKey, isOwner, onProgress)),
+    ];
+  }
+
+  /** What this device has of a project that the server doesn't have. */
+  private async nameStored(
+    projectKey: string,
+    scope: UploadScope
+  ): Promise<string[]> {
+    const stored = await this.storedDocuments(projectKey);
+    if (stored.size > 0) return [this.text('wholeProject')];
+    return scope === 'documents' ? [] : this.unsentDetails(projectKey);
+  }
+
+  /** Send files and snapshots, and name what is left besides documents. */
+  private async sendTheRest(
+    projectKey: string,
+    isOwner: boolean,
+    onProgress: (step: string) => void
+  ): Promise<string[]> {
+    const missing = this.unsentDetails(projectKey);
 
     onProgress(this.text('sendingFiles'));
     missing.push(...(await this.sendFiles(projectKey)));
 
-    const isOwner = project.access?.isOwner !== false;
     const count = await this.countUnsentSnapshots(
       projectKey,
       isOwner,
