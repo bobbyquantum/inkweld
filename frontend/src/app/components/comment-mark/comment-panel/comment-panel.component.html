@@ -46,11 +46,10 @@
       }
     </div>
   } @else {
-    <div class="comment-panel__gutter" (wheel)="onWheel($event)">
-      <div
-        class="comment-panel__gutter-inner"
-        [style.transform]="'translateY(-' + editorScrollTop() + 'px)'"
-        [style.height.px]="editorContentHeight()">
+    <div
+      class="comment-panel__gutter"
+      [appScrollWith]="editorView()?.dom ?? null">
+      <div class="comment-panel__gutter-inner">
         @for (thread of positionedThreads(); track thread.id) {
           <div
             #threadElement

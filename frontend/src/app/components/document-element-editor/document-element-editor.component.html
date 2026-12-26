@@ -166,8 +166,7 @@
           [isOpen]="commentPanelOpen()"
           [commentMarks]="commentMarks()"
           [threadPositions]="commentPositions()"
-          [editorScrollTop]="editorScrollTop()"
-          [editorContentHeight]="editorContentHeight()"
+          [editorView]="editor.view"
           [canWrite]="projectState.canWrite()"
           (closed)="toggleCommentPanel()"
           (threadSelected)="commentService.activeCommentId.set($event)"
@@ -176,8 +175,7 @@
           (commentUpdated)="onCommentUpdated($event)"
           (localReply)="onLocalCommentReply($event)"
           (localDeleteMessage)="onLocalCommentMessageDeleted($event)"
-          (threadHovered)="onCommentHover($event)"
-          (scrollEditor)="onPanelWheel($event)">
+          (threadHovered)="onCommentHover($event)">
         </app-comment-panel>
       </div>
     }
@@ -194,14 +192,11 @@
           [isOpen]="autoReviewPanelOpen()"
           [canWrite]="projectState.canWrite()"
           [suggestionPositions]="autoReviewSuggestionPositions()"
-          [editorScrollTop]="editorScrollTop()"
-          [editorContentHeight]="editorContentHeight()"
           (closed)="toggleAutoReviewPanel()"
           (suggestionAccepted)="onAutoReviewSuggestionAccepted($event)"
           (suggestionRejected)="onAutoReviewSuggestionRejected($event)"
           (suggestionHovered)="onAutoReviewHover($event)"
-          (reviewCleared)="closeAutoReviewPopover()"
-          (scrollEditor)="onPanelWheel($event)">
+          (reviewCleared)="closeAutoReviewPopover()">
         </app-auto-review-panel>
       </div>
     }

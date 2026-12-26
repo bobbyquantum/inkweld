@@ -16,9 +16,11 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { ScrollWithDirective } from '@directives/scroll-with.directive';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { formatRelativeDate } from '@utils/date-format';
+import type { EditorView } from 'prosemirror-view';
 
 import type {
   CommentMessageResponse,
@@ -40,6 +42,7 @@ interface PositionedThread extends CommentThreadResponse {
   selector: 'app-comment-panel',
   standalone: true,
   imports: [
+    ScrollWithDirective,
     TooltipAriaLabelDirective,
     MatButtonModule,
     MatIconModule,
@@ -73,11 +76,8 @@ export class CommentPanelComponent {
   /** Map of commentId → Y offset (px) relative to editor content top */
   threadPositions = input<Record<string, number>>({});
 
-  /** Editor scroll container's scrollTop */
-  editorScrollTop = input(0);
-
-  /** Editor scroll container's scrollHeight */
-  editorContentHeight = input(0);
+  /** The editor, whose text the threads scroll with */
+  editorView = input<EditorView | null>(null);
 
   /** Whether the user has write access */
   canWrite = input(false);
@@ -108,10 +108,6 @@ export class CommentPanelComponent {
 
   /** Emitted on thread hover (commentId or null for leave) */
   threadHovered = output<string | null>();
-
-  /** Emitted when the user scrolls (wheel) over the panel gutter.
-   *  The editor listens and scrolls its content to match. */
-  scrollEditor = output<number>();
 
   loading = signal(false);
   readonly loadFailed = signal(false);
@@ -473,14 +469,5 @@ export class CommentPanelComponent {
 
   formatDate(date: string): string {
     return formatRelativeDate(date, this.transloco.getActiveLang());
-  }
-
-  /**
-   * Relay wheel scroll events over the gutter to the editor so the user
-   * can scroll the editor content by scrolling over the side panel.
-   */
-  onWheel(event: WheelEvent): void {
-    event.preventDefault();
-    this.scrollEditor.emit(event.deltaY);
   }
 }

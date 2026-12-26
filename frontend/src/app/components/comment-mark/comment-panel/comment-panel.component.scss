@@ -86,16 +86,19 @@
   color: var(--sys-on-surface-variant);
 }
 
-/* Gutter layout - scroll-synced with editor */
+/* Scrolls with the text, whose own scrollbar stands beside it */
 .comment-panel__gutter {
   flex: 1;
-  overflow: hidden;
+  min-height: 0;
   position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
 }
 
 .comment-panel__gutter-inner {
   position: relative;
-  min-height: 100%;
+  min-height: var(--scroll-with-height, 100%);
 }
 
 .comment-panel__thread {

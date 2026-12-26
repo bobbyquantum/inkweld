@@ -30,7 +30,7 @@ Clicking a highlight opens a popover showing the thread: who started it, when, a
 
 ## The Comments Panel
 
-Click the **Comments** button in the editor toolbar to open a panel beside the document. It lists every thread in the document, lined up with the passage it belongs to, and scrolls with the text.
+Click the **Comments** button in the editor toolbar to open a panel beside the document. It lists every thread in the document, lined up with the passage it belongs to. The panel and the text scroll together: move one of them, with the wheel or a finger, and the other follows.
 
 - Click a thread to expand it, read the replies and add your own.
 - Resolved threads are marked with a tick.

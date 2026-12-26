@@ -226,8 +226,6 @@ export class DocumentElementEditorComponent
   commentPanelOpen = signal(false);
   commentMarks = signal<CommentMarkAttrs[]>([]);
   commentPositions = signal<Record<string, number>>({});
-  editorScrollTop = signal(0);
-  editorContentHeight = signal(0);
 
   editor!: Editor;
   toolbar: Toolbar = [
@@ -1486,8 +1484,6 @@ export class DocumentElementEditorComponent
     }
 
     this.commentPositions.set(positions);
-    this.editorContentHeight.set(scrollContainer.scrollHeight);
-    this.editorScrollTop.set(scrollTop);
   }
 
   /** Listen to editor scroll to keep comment positions in sync */
@@ -1499,7 +1495,6 @@ export class DocumentElementEditorComponent
     if (!scrollContainer) return;
 
     const handler = () => {
-      this.editorScrollTop.set(scrollContainer.scrollTop);
       this.computeCommentPositions();
       this.computeAutoReviewPositions();
     };
@@ -1596,8 +1591,6 @@ export class DocumentElementEditorComponent
     }
 
     this.autoReviewSuggestionPositions.set(positions);
-    this.editorContentHeight.set(scrollContainer.scrollHeight);
-    this.editorScrollTop.set(scrollTop);
   }
 
   /** Highlight auto-review marks in the editor when hovering a sidebar suggestion */
@@ -1629,17 +1622,6 @@ export class DocumentElementEditorComponent
 
   closeAutoReviewPopover(): void {
     this.autoReviewPopoverAttrs.set(null);
-  }
-
-  /** Relay a wheel scroll from the side panel to the editor content area
-   *  so scrolling over the panel scrolls the editor (and the gutter items
-   *  move in sync). Works for both auto-review and comment panels. */
-  onPanelWheel(deltaY: number): void {
-    const scrollContainer = this.editor?.view?.dom?.closest(
-      '.NgxEditor__Content'
-    ) as HTMLElement | undefined;
-    if (!scrollContainer) return;
-    scrollContainer.scrollTop += deltaY;
   }
 
   async onPopoverAccept(): Promise<void> {

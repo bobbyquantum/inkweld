@@ -131,11 +131,10 @@
     } @else {
       <!-- Active review: active + resolved suggestions in the gutter,
            positioned next to their corresponding text in the editor. -->
-      <div class="auto-review-panel__gutter" (wheel)="onWheel($event)">
-        <div
-          class="auto-review-panel__gutter-inner"
-          [style.transform]="'translateY(-' + editorScrollTop() + 'px)'"
-          [style.height.px]="editorContentHeight()">
+      <div
+        class="auto-review-panel__gutter"
+        [appScrollWith]="editorView()?.dom ?? null">
+        <div class="auto-review-panel__gutter-inner">
           @for (s of positionedSuggestions(); track s.id) {
             <button
               type="button"
