@@ -913,6 +913,27 @@ describe('CanvasRendererService', () => {
         await vi.waitFor(() => expect(imageIn('art')).toBeDefined());
       });
 
+      it('counts as missing until it has loaded', async () => {
+        let finishLoading: (url: string | null) => void = () => {};
+        mockLocalStorage.getMediaUrl.mockReturnValueOnce(
+          new Promise(resolve => {
+            finishLoading = resolve;
+          })
+        );
+        open([image]);
+        expect(service.missingImageIds()).toEqual(['art']);
+
+        finishLoading(null);
+        await service.whenImagesSettled();
+        await vi.waitFor(() => expect(service.konvaNodes.size).toBe(1));
+        expect(service.missingImageIds()).toEqual(['art']);
+
+        mockLocalStorage.getMediaUrl.mockResolvedValue('blob:art');
+        service.retryFailedImages();
+        await vi.waitFor(() => expect(imageIn('art')).toBeDefined());
+        expect(service.missingImageIds()).toEqual([]);
+      });
+
       it('keeps waiting if a retry finds nothing either', async () => {
         mockLocalStorage.getMediaUrl.mockResolvedValue(null);
         open([image]);

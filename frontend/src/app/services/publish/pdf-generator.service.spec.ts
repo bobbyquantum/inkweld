@@ -16,6 +16,7 @@ import { $typst } from '@myriaddreamin/typst.ts';
 import { $typst as $typstSnippet } from '@myriaddreamin/typst.ts/contrib/snippet';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createCoverSourceMock } from '../../../testing/cover-source.mock';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   BackmatterType,
@@ -29,7 +30,10 @@ import {
   SeparatorStyle,
 } from '../../models/publish-plan';
 import { LoggerService } from '../core/logger.service';
+import { SetupService } from '../core/setup.service';
 import { LocalStorageService } from '../local/local-storage.service';
+import { MediaSyncService } from '../local/media-sync.service';
+import { CoverSourceService } from '../project/cover-source.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import { BUNDLED_TYPST_FONT_URLS } from './pdf-generator.service';
@@ -225,7 +229,10 @@ describe('PdfGeneratorService', () => {
         { provide: LoggerService, useValue: loggerMock },
         { provide: DocumentService, useValue: documentServiceMock },
         { provide: ProjectStateService, useValue: projectStateMock },
+        { provide: CoverSourceService, useValue: createCoverSourceMock() },
         { provide: LocalStorageService, useValue: localStorageMock },
+        { provide: SetupService, useValue: { getMode: () => 'local' } },
+        { provide: MediaSyncService, useValue: {} },
       ],
     });
 
@@ -363,12 +370,15 @@ describe('PdfGeneratorService', () => {
         styles: createDefaultPublishStyles(),
       };
 
-      await service.generatePdf(planWithCover);
+      const { warnings } = await service.generatePdf(planWithCover);
 
       expect(localStorageMock.getMedia).toHaveBeenCalledWith(
         'testuser/test-project',
         'cover-1'
       );
+      expect(warnings).toEqual([
+        "The cover image isn't on this device, so it was left out",
+      ]);
     });
 
     it('should not load cover when includeCover is false', async () => {

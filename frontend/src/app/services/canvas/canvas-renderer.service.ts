@@ -106,8 +106,11 @@ export class CanvasRendererService {
   private _pageLayer: Konva.Layer | null = null;
   private _pageRect: Konva.Rect | null = null;
   private _annotationsLayer: Konva.Layer | null = null;
-  /** Image loads still in flight, see {@link whenImagesSettled}. */
-  private readonly _pendingImageLoads = new Set<Promise<void>>();
+  /**
+   * Image loads still in flight with the object each is for, see
+   * {@link whenImagesSettled}.
+   */
+  private readonly _pendingImageLoads = new Map<Promise<void>, string>();
   /** Per object, images showing a placeholder: {@link retryFailedImages}. */
   private readonly _failedImages = new Map<
     string,
@@ -268,7 +271,7 @@ export class CanvasRendererService {
    */
   whenImagesSettled(): Promise<void> {
     if (this._pendingImageLoads.size === 0) return Promise.resolve();
-    return Promise.all(this._pendingImageLoads).then(() => undefined);
+    return Promise.all(this._pendingImageLoads.keys()).then(() => undefined);
   }
 
   /**
@@ -286,18 +289,23 @@ export class CanvasRendererService {
     for (const retry of retries) retry();
   }
 
-  /** The image objects showing a placeholder, as they could not be loaded. */
-  failedImageIds(): string[] {
-    return [...this._failedImages.keys()];
+  /** The image objects showing a placeholder: not loaded, or not yet. */
+  missingImageIds(): string[] {
+    return [
+      ...new Set([
+        ...this._failedImages.keys(),
+        ...this._pendingImageLoads.values(),
+      ]),
+    ];
   }
 
   /** Track one image node's load until it settles. */
-  private trackImageLoad(): () => void {
+  private trackImageLoad(objectId: string): () => void {
     let settle: () => void = () => {};
     const pending = new Promise<void>(resolve => {
       settle = resolve;
     });
-    this._pendingImageLoads.add(pending);
+    this._pendingImageLoads.set(pending, objectId);
     return () => {
       this._pendingImageLoads.delete(pending);
       settle();
@@ -1160,7 +1168,7 @@ export class CanvasRendererService {
           commonAttrs,
           src => this.resolveImageSrc(src),
           undefined,
-          this.trackImageLoad(),
+          this.trackImageLoad(obj.id),
           retry => this._failedImages.set(obj.id, { src: obj.src, retry })
         );
         break;

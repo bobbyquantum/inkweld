@@ -25,7 +25,10 @@ import { TutorialService } from '@services/core/tutorial.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
 import { PresenceService } from '@services/presence/presence.service';
-import { CoverSourceService } from '@services/project/cover-source.service';
+import {
+  COVER_IMAGE_MISSING,
+  CoverSourceService,
+} from '@services/project/cover-source.service';
 import { ProjectService } from '@services/project/project.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
@@ -3271,6 +3274,37 @@ describe('CanvasTabComponent', () => {
       expect(mockDialogGateway.openConfirmationDialog).not.toHaveBeenCalled();
       expect(mockCoverSource.link).toHaveBeenCalled();
     });
+
+    it.each([
+      [true, null, 'the project cover now follows this frame'],
+      [false, null, 'the cover will render once the frame has content'],
+      [
+        false,
+        COVER_IMAGE_MISSING,
+        "the last update failed (an image in the frame isn't on this device)",
+      ],
+      [
+        false,
+        'render-failed',
+        "the last update failed (the browser couldn't render the frame",
+      ],
+    ])(
+      'says what became of the linked cover (drawn: %s, error: %s)',
+      async (drawn, error, message) => {
+        mockCoverSource.link.mockResolvedValueOnce(drawn);
+        mockCoverSource.lastError.set(error);
+        const snack = vi.spyOn(component['snackBar'], 'open');
+
+        await component['onLinkFrameAsCover'](frame);
+
+        expect(snack).toHaveBeenCalledExactlyOnceWith(
+          expect.stringContaining(message),
+          undefined,
+          expect.anything()
+        );
+        mockCoverSource.lastError.set(null);
+      }
+    );
 
     it('exposes the linked frame and unlinks it', () => {
       mockCoverSource.source.set({

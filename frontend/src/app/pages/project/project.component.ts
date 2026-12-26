@@ -8,6 +8,7 @@ import {
   effect,
   HostListener,
   inject,
+  Injector,
   type OnDestroy,
   type OnInit,
   signal,
@@ -154,6 +155,7 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   private readonly homePageDraft = inject(HomePageDraftService);
   protected readonly publicContext = inject(PublicProjectContextService);
   private readonly browserTitle = inject(Title);
+  private readonly injector = inject(Injector);
 
   @ViewChild(MatSidenav) sidenav!: MatSidenav;
 
@@ -424,6 +426,18 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
       untracked(() => this.openRestoredTab(key));
     });
 
+    // A live cover can be out of date when its project opens. In a pop-out
+    // window the main one takes care of it.
+    effect(() => {
+      if (
+        this.projectState.coverSource() &&
+        this.projectState.isOwner() &&
+        !this.isPopout()
+      ) {
+        void this.startLiveCover();
+      }
+    });
+
     // Disable zen mode when switching tabs or closing tabs
     effect(() => {
       // Check if current tab can support zen mode
@@ -436,6 +450,24 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
       // Trigger on tab count changes - access to watch for changes
       this.projectState.openTabs();
     });
+  }
+
+  /**
+   * Start the service that keeps a live cover up to date. Loaded only when it's
+   * needed: it brings the canvas renderer into the page.
+   */
+  private async startLiveCover(): Promise<void> {
+    try {
+      const { CoverSourceService } =
+        await import('@services/project/cover-source.service');
+      this.injector.get(CoverSourceService);
+    } catch (error) {
+      this.logger.warn(
+        'ProjectComponent',
+        'The live cover could not be checked',
+        error
+      );
+    }
   }
 
   @HostListener('window:beforeunload', ['$event'])

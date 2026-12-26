@@ -18,7 +18,9 @@ import {
   SeparatorStyle,
 } from '../../models/publish-plan';
 import { LoggerService } from '../core/logger.service';
+import { SetupService } from '../core/setup.service';
 import { LocalStorageService } from '../local/local-storage.service';
+import { MediaSyncService } from '../local/media-sync.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import {
@@ -176,6 +178,8 @@ describe('HtmlGeneratorService', () => {
         { provide: ProjectStateService, useValue: projectStateMock },
         { provide: CoverSourceService, useValue: createCoverSourceMock() },
         { provide: LocalStorageService, useValue: localStorageMock },
+        { provide: SetupService, useValue: { getMode: () => 'local' } },
+        { provide: MediaSyncService, useValue: {} },
       ],
     });
 
@@ -1216,12 +1220,24 @@ describe('HtmlGeneratorService', () => {
       expect(localStorageMock.getMedia).not.toHaveBeenCalled();
     });
 
-    it.each<{ name: string; options: Partial<PublishPlan['options']> }>([
-      { name: 'the project has no cover', options: { includeCover: true } },
-      { name: 'the cover is turned off', options: { includeCover: false } },
+    it.each<{
+      name: string;
+      options: Partial<PublishPlan['options']>;
+      warnings: string[];
+    }>([
+      {
+        name: 'the cover is not on this device',
+        options: { includeCover: true },
+        warnings: ["The cover image isn't on this device, so it was left out"],
+      },
+      {
+        name: 'the cover is turned off',
+        options: { includeCover: false },
+        warnings: [],
+      },
     ])(
       "does not reuse an earlier export's cover when $name",
-      async ({ options }) => {
+      async ({ options, warnings }) => {
         const planWithCover = (
           extra: Partial<PublishPlan['options']>
         ): PublishPlan => ({
@@ -1244,6 +1260,7 @@ describe('HtmlGeneratorService', () => {
         const second = await service.generateHtml(planWithCover(options));
 
         expect(second.success).toBe(true);
+        expect(second.warnings).toEqual(warnings);
         expect(await second.file!.text()).not.toContain(
           'class="cover-image-full"'
         );

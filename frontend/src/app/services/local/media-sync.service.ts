@@ -418,6 +418,31 @@ export class MediaSyncService {
     return fetch;
   }
 
+  /**
+   * {@link fetchMissingMedia} for a file whose name on the server isn't known,
+   * only its media id.
+   */
+  async fetchMissingMediaById(
+    projectKey: string,
+    mediaId: string
+  ): Promise<boolean> {
+    try {
+      const { items } = await firstValueFrom(
+        this.http
+          .get<ServerMediaListResponse>(this.getMediaUrl(projectKey))
+          .pipe(timeout(MISSING_MEDIA_TIMEOUT_MS))
+      );
+      const file = items.find(
+        ({ filename }) => this.filenameToMediaId(filename) === mediaId
+      );
+      return file
+        ? await this.fetchMissingMedia(projectKey, file.filename)
+        : false;
+    } catch {
+      return false;
+    }
+  }
+
   private async downloadMissingMedia(
     projectKey: string,
     filename: string

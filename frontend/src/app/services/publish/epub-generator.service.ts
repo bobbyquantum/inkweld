@@ -1,9 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import {
-  firstResultSequential,
-  forEachSequential,
-  mapSequential,
-} from '@inkweld/async';
+import { forEachSequential, mapSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
 import {
@@ -35,10 +31,10 @@ import {
 } from '../../models/publish-plan';
 import { LoggerService } from '../core/logger.service';
 import { LocalStorageService } from '../local/local-storage.service';
-import { CoverSourceService } from '../project/cover-source.service';
 import { DefaultCoverRendererService } from '../project/default-cover-renderer.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
+import { BookCoverService } from './book-cover.service';
 import { chapterHeadingFor, withChapterHeading } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
 import {
@@ -304,9 +300,9 @@ export class EpubGeneratorService {
   private readonly transloco = inject(TranslocoService);
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
-  private readonly coverSourceService = inject(CoverSourceService);
   private readonly defaultCover = inject(DefaultCoverRendererService);
   private readonly localStorage = inject(LocalStorageService);
+  private readonly bookCover = inject(BookCoverService);
   private readonly cssEmitter = inject(PublishCssEmitterService);
   private readonly worldbuildingRenderer = inject(
     WorldbuildingPublishRendererService
@@ -831,15 +827,14 @@ export class EpubGeneratorService {
    * Load cover image from offline storage or project state
    */
   private async loadCoverImage(plan: PublishPlan): Promise<void> {
-    const project = this.projectStateService.project();
-    if (!project) {
+    if (!this.projectStateService.project()) {
       this.logger.warn('EpubGenerator', 'No project context for cover image');
       return;
     }
 
     try {
       const coverBlob =
-        (await this.loadCoverBlob(project, plan.options.coverImage)) ??
+        (await this.bookCover.load(this.warnings, plan.options.coverImage)) ??
         (await this.renderDefaultCover(plan));
 
       if (!coverBlob) {
@@ -862,46 +857,6 @@ export class EpubGeneratorService {
     } catch (error) {
       this.logger.warn('EpubGenerator', 'Failed to load cover image', error);
     }
-  }
-
-  /**
-   * Try multiple media IDs to find the cover blob:
-   * 1. coverMediaId from Yjs
-   * 2. project.coverImage filename stem (DB value)
-   */
-  private async loadCoverBlob(
-    project: {
-      username: string;
-      slug: string;
-      coverImage?: string | null;
-    },
-    planCoverImage?: string
-  ): Promise<Blob | null> {
-    // A live canvas cover renders fresh so the export never ships a stale
-    // raster; falls through to the stored image when not canvas-linked.
-    const live = await this.coverSourceService.freshCoverBlob();
-    if (live) return live;
-
-    const projectKey = `${project.username}/${project.slug}`;
-    const idsToTry: string[] = [];
-
-    // A cover chosen on the plan wins over the project's own.
-    const planStem = planCoverImage?.replace(/\.[^.]+$/, '');
-    if (planStem) idsToTry.push(planStem);
-
-    const coverMediaId = this.projectStateService.coverMediaId();
-    if (coverMediaId && !idsToTry.includes(coverMediaId))
-      idsToTry.push(coverMediaId);
-
-    const stem = project.coverImage?.replace(/\.[^.]+$/, '');
-    if (stem && !idsToTry.includes(stem)) idsToTry.push(stem);
-
-    // Sequential: candidates are tried in priority order; first hit wins.
-    const found = await firstResultSequential(idsToTry, async id => {
-      const blob = await this.localStorage.getMedia(projectKey, id);
-      return blob ?? undefined;
-    });
-    return found ?? null;
   }
 
   /**

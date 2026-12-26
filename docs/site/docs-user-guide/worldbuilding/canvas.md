@@ -243,7 +243,7 @@ Frames draw as a labelled outline on the stage. They don't dim or hide anything,
 
 A frame can drive the [project cover](../media/covers) in two ways:
 
-- **Use as live cover…** — links the frame to the project cover. From then on the cover image shown on the dashboard, in the sidebar and in EPUB/website exports is rendered from this frame, and it updates automatically about 15 seconds after you stop editing (and when the canvas is closed). The linked frame shows a book icon in the Frames list; hover it to see whether the cover is up to date, updating, or failed. Choose **Unlink live cover** to stop — the last rendered image stays as a normal cover.
+- **Use as live cover…** — links the frame to the project cover. From then on the cover image shown on the dashboard, in the sidebar and in exports is rendered from this frame, and it updates automatically about 15 seconds after you stop editing (and when the canvas is closed). The linked frame shows a book icon in the Frames list; hover it to see whether the cover is up to date, updating, or failed. Choose **Unlink live cover** to stop — the last rendered image stays as a normal cover.
 - **Set as project cover…** — a one-off render. The frame's contents replace the cover once and nothing stays linked.
 
 Frames using the **Cover** preset are already the right aspect ratio. If the project already has a cover you'll be asked to confirm the replacement.

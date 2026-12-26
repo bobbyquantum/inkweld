@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { firstResultSequential, forEachSequential } from '@inkweld/async';
+import { forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
 import { type PublishStyles } from '@models/publish-style';
@@ -29,6 +29,7 @@ import { LoggerService } from '../core/logger.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
+import { BookCoverService } from './book-cover.service';
 import { chapterHeadingFor } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
 import { emptyMatterWarning, matterContent } from './matter-content';
@@ -226,6 +227,7 @@ export class PdfGeneratorService {
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
   private readonly localStorage = inject(LocalStorageService);
+  private readonly bookCover = inject(BookCoverService);
   private readonly typstEmitter = inject(PublishTypstEmitterService);
   private readonly styleResolver = inject(PublishStyleResolverService);
   private readonly worldbuildingRenderer = inject(
@@ -376,7 +378,7 @@ export class PdfGeneratorService {
 
       // Load cover image if enabled
       if (plan.options.includeCover) {
-        await this.loadCoverImage();
+        await this.loadCoverImage(result.warnings);
       }
 
       this.updateProgress({
@@ -507,12 +509,9 @@ export class PdfGeneratorService {
     this.progressSubject.next({ ...current, ...updates });
   }
 
-  private async loadCoverImage(): Promise<void> {
-    const project = this.projectStateService.project();
-    if (!project) return;
-
+  private async loadCoverImage(warnings: string[]): Promise<void> {
     try {
-      const coverBlob = await this.loadCoverBlob(project);
+      const coverBlob = await this.bookCover.load(warnings);
 
       if (coverBlob) {
         // Convert blob to base64 for jsPDF
@@ -526,33 +525,6 @@ export class PdfGeneratorService {
     } catch (error) {
       this.logger.warn('PdfGenerator', 'Failed to load cover image', error);
     }
-  }
-
-  /**
-   * Try multiple media IDs to find the cover blob:
-   * 1. coverMediaId from Yjs
-   * 2. project.coverImage filename stem (DB value)
-   */
-  private async loadCoverBlob(project: {
-    username: string;
-    slug: string;
-    coverImage?: string | null;
-  }): Promise<Blob | null> {
-    const projectKey = `${project.username}/${project.slug}`;
-    const idsToTry: string[] = [];
-
-    const coverMediaId = this.projectStateService.coverMediaId();
-    if (coverMediaId) idsToTry.push(coverMediaId);
-
-    const stem = project.coverImage?.replace(/\.[^.]+$/, '');
-    if (stem && !idsToTry.includes(stem)) idsToTry.push(stem);
-
-    // Sequential: candidates are tried in priority order; first hit wins.
-    const found = await firstResultSequential(idsToTry, async id => {
-      const blob = await this.localStorage.getMedia(projectKey, id);
-      return blob ?? undefined;
-    });
-    return found ?? null;
   }
 
   private blobToBase64(blob: Blob): Promise<string> {
@@ -1702,13 +1674,12 @@ export class PdfGeneratorService {
     this.coverImageData = null;
     this.resetImages();
 
+    const result: PdfResult = { success: false, warnings: [] };
     if (plan.options.includeCover) {
-      await this.loadCoverImage();
+      await this.loadCoverImage(result.warnings);
     }
 
     const ctx = this.createContext(plan);
-
-    const result: PdfResult = { success: false, warnings: [] };
     await this.processContent(plan, ctx, result);
 
     // Map cover image if available

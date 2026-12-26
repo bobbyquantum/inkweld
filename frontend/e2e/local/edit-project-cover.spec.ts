@@ -15,10 +15,13 @@
  * This test drives the real UI end-to-end: pick an image from the media
  * library and the crop view MUST render while the dialog stays open.
  */
+import { type Page } from '@playwright/test';
+
 import {
   DEMO_ASSETS,
   openProjectFromGrid,
   storeRealMediaInIndexedDB,
+  waitForElementsDocSettled,
 } from '../common/test-helpers';
 import { expect, test } from './fixtures';
 
@@ -100,6 +103,68 @@ test.describe('Edit Project Dialog - select cover from library', () => {
       await applyButton.click();
 
       await expect(editDialog.getByTestId('cover-preview')).toBeVisible();
+    });
+  });
+});
+
+test.describe('Live cover', () => {
+  /** How many pixels are drawn on the cover that the project's page shows. */
+  async function drawnOnCover(page: Page): Promise<number> {
+    const image = page.getByTestId('project-cover-edit').locator('img');
+    return image.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(img, 0, 0);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      return data.filter((value, i) => i % 4 === 0 && value < 128).length;
+    });
+  }
+
+  async function drawRectangle(page: Page, top: number): Promise<void> {
+    const stage = (await page.getByTestId('canvas-stage').boundingBox())!;
+    const middle = stage.x + stage.width / 2;
+    await page.getByTestId('shape-tool').click();
+    await page.getByTestId('shape-rect').click();
+    await expect(page.locator('.cdk-overlay-backdrop')).toHaveCount(0);
+    await page.mouse.move(middle - 50, stage.y + top);
+    await page.mouse.down();
+    await page.mouse.move(middle + 50, stage.y + top + 60, { steps: 5 });
+    await page.mouse.up();
+  }
+
+  test('catches up with its canvas when the project is opened', async ({
+    localPageWithProject: page,
+  }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    const objects = page.getByTestId('object-item');
+    let before = 0;
+
+    await test.step('design a cover, which is drawn when the canvas closes', async () => {
+      await openProjectFromGrid(page);
+      await page.getByTestId('project-cover-edit').click();
+      await page.getByTestId('design-cover-on-canvas').click();
+      await drawRectangle(page, 200);
+      await expect(objects).toHaveCount(1);
+      await page.getByRole('button', { name: 'Close Cover' }).click();
+      await page.getByTestId('toolbar-home-button').click();
+      before = await drawnOnCover(page);
+      expect(before).toBeGreaterThan(0);
+    });
+
+    await test.step('draw more, and leave before the cover is drawn', async () => {
+      await page.getByTestId('element-Cover').click();
+      await drawRectangle(page, 400);
+      await expect(objects).toHaveCount(2);
+      await waitForElementsDocSettled(page, 'testuser', 'test-project');
+      await page.goto('/testuser/test-project/trash');
+    });
+
+    await test.step('see it on the Home tab without opening the canvas again', async () => {
+      await page.getByTestId('toolbar-home-button').click();
+      await expect.poll(() => drawnOnCover(page)).toBeGreaterThan(before);
     });
   });
 });

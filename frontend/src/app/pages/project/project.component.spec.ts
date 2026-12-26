@@ -16,9 +16,11 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import { type Element, ElementType, type Project } from '@inkweld/index';
+import { type CoverSource } from '@models/cover-source';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { CommandRegistryService } from '@services/core/command-registry.service';
 import { FindInDocumentService } from '@services/core/find-in-document.service';
+import { LoggerService } from '@services/core/logger.service';
 import { ProjectSearchService } from '@services/core/project-search.service';
 import { PublicProjectContextService } from '@services/core/public-project-context.service';
 import { PROJECT_COMMAND_CONTEXT } from '@services/core/quick-open.service';
@@ -28,6 +30,7 @@ import { TutorialService } from '@services/core/tutorial.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
+import { CoverSourceService } from '@services/project/cover-source.service';
 import { DocumentService } from '@services/project/document.service';
 import { ProjectExportService } from '@services/project/project-export.service';
 import { ProjectStateService } from '@services/project/project-state.service';
@@ -178,6 +181,9 @@ describe('ProjectComponent', () => {
   const openDocumentsSignal = signal<Element[]>([]);
   const visibleElementsSignal = signal<any[]>([]);
   const syncStateSignal = signal<DocumentSyncState>(DocumentSyncState.Synced);
+  const coverSourceSignal = signal<CoverSource | undefined>(undefined);
+  const isOwnerSignal = signal(true);
+  const startLiveCover = vi.fn();
   let routerUrl = '/testuser/test-project';
   let routerEvents: Subject<NavigationEnd>;
 
@@ -195,6 +201,9 @@ describe('ProjectComponent', () => {
     openDocumentsSignal.set([]);
     visibleElementsSignal.set([]);
     syncStateSignal.set(DocumentSyncState.Synced);
+    coverSourceSignal.set(undefined);
+    isOwnerSignal.set(true);
+    startLiveCover.mockClear();
     routerUrl = '/testuser/test-project';
 
     paramsSubject = new BehaviorSubject<Record<string, string>>({
@@ -205,6 +214,8 @@ describe('ProjectComponent', () => {
     projectStateService = {
       project: projectSignal,
       canWrite: signal(true),
+      isOwner: isOwnerSignal,
+      coverSource: coverSourceSignal,
       showActivity: signal(true),
       elements: elementsSignal,
       pinnedElementIds: pinnedElementIdsSignal,
@@ -337,6 +348,7 @@ describe('ProjectComponent', () => {
         { provide: ProjectExportService, useValue: exportService },
         { provide: UnifiedProjectService, useValue: projectService },
         { provide: DialogGatewayService, useValue: dialogGateway },
+        { provide: CoverSourceService, useFactory: startLiveCover },
         { provide: SettingsService, useValue: settingsService },
         { provide: ProjectSearchService, useValue: projectSearchService },
         {
@@ -404,6 +416,49 @@ describe('ProjectComponent', () => {
       component.ngOnDestroy();
       expect(registry.isInContext(PROJECT_COMMAND_CONTEXT)).toBe(false);
       expect(registry.get('project.toggleZenMode')).toBeUndefined();
+    });
+  });
+
+  describe('live cover', () => {
+    const source: CoverSource = {
+      type: 'canvas',
+      elementId: 'canvas-1',
+      frameId: 'F1',
+    };
+
+    it('is checked once the project turns out to have one', async () => {
+      await fixture.whenStable();
+      expect(startLiveCover).not.toHaveBeenCalled();
+
+      coverSourceSignal.set(source);
+      await vi.waitFor(() => expect(startLiveCover).toHaveBeenCalledOnce());
+    });
+
+    it('is left to the owner', async () => {
+      isOwnerSignal.set(false);
+      coverSourceSignal.set(source);
+      await fixture.whenStable();
+      expect(startLiveCover).not.toHaveBeenCalled();
+
+      isOwnerSignal.set(true);
+      await vi.waitFor(() => expect(startLiveCover).toHaveBeenCalledOnce());
+    });
+
+    it('does not keep the page from opening when it cannot be checked', async () => {
+      const warn = vi.spyOn(TestBed.inject(LoggerService), 'warn');
+      startLiveCover.mockImplementationOnce(() => {
+        throw new Error('chunk is gone');
+      });
+
+      coverSourceSignal.set(source);
+
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          'ProjectComponent',
+          'The live cover could not be checked',
+          expect.any(Error)
+        )
+      );
     });
   });
 
@@ -1634,6 +1689,20 @@ describe('ProjectComponent', () => {
       await popoutFixture.whenStable();
 
       expect(projectStateService.openDocument).not.toHaveBeenCalled();
+    });
+
+    it('leaves a live cover to the main window', async () => {
+      await createPopoutShell('/testuser/test-project/document/elem-1');
+      startLiveCover.mockClear();
+
+      coverSourceSignal.set({
+        type: 'canvas',
+        elementId: 'canvas-1',
+        frameId: 'F1',
+      });
+      await popoutFixture.whenStable();
+
+      expect(startLiveCover).not.toHaveBeenCalled();
     });
 
     it('follows a navigation inside the window to another document', async () => {

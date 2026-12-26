@@ -30,7 +30,7 @@ const NOOP_HANDLERS: CanvasNodeHandlers = {
 export interface RegionRenderHooks {
   /** Skips drawing once nobody is waiting for the image. */
   signal?: AbortSignal;
-  /** Told which image objects could not be loaded and show a placeholder. */
+  /** Told which image objects show a placeholder: not loaded, or not in time. */
   onFailedImages?: (objectIds: string[]) => void;
 }
 
@@ -120,7 +120,7 @@ export class CanvasRasterizerService {
         ASSET_SETTLE_TIMEOUT_MS
       );
       if (hooks.signal?.aborted) return null;
-      hooks.onFailedImages?.(renderer.failedImageIds());
+      hooks.onFailedImages?.(renderer.missingImageIds());
       renderer.refreshTextLayout();
 
       const stage = renderer.stage;

@@ -87,7 +87,10 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { TutorialService } from '@services/core/tutorial.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
 import { PresenceService } from '@services/presence/presence.service';
-import { CoverSourceService } from '@services/project/cover-source.service';
+import {
+  COVER_IMAGE_MISSING,
+  CoverSourceService,
+} from '@services/project/cover-source.service';
 import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectService } from '@services/project/project.service';
 import { ProjectStateService } from '@services/project/project-state.service';
@@ -491,8 +494,8 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   protected readonly coverErrorReason = computed(() => {
     const error = this.coverSource.lastError();
     if (!error) return '';
-    return error === 'render-failed'
-      ? this.transloco.translate('canvas.frames.coverErrors.render-failed')
+    return error === 'render-failed' || error === COVER_IMAGE_MISSING
+      ? this.transloco.translate(`canvas.frames.coverErrors.${error}`)
       : error;
   });
 
@@ -1785,14 +1788,16 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     }
 
     const rendered = await this.coverSource.link(this.canvasId(), frame.id);
+    const reason = rendered ? '' : this.coverErrorReason();
+    let message = 'canvas.frames.coverLinked';
+    if (reason) message = 'canvas.frames.coverStatus.error';
+    else if (!rendered) message = 'canvas.frames.coverLinkedEmpty';
     this.snackBar.open(
-      this.transloco.translate(
-        rendered
-          ? 'canvas.frames.coverLinked'
-          : 'canvas.frames.coverLinkedEmpty'
-      ),
+      this.transloco.translate(message, { reason }),
       undefined,
-      { duration: 4000 }
+      {
+        duration: 4000,
+      }
     );
   }
 
