@@ -24,8 +24,8 @@ describe('background presets', () => {
   it('are found by their background image', () => {
     const foundry = findBackgroundPreset('foundry');
     expect(findPresetByImage(foundry?.image ?? '')).toBe(foundry);
-    expect(findPresetByImage('url("https://example.com/a.png")')).toBe(
-      undefined
-    );
+    expect(
+      findPresetByImage('url("https://example.com/a.png")')
+    ).toBeUndefined();
   });
 });
