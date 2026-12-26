@@ -30,6 +30,7 @@ import {
   setupReauthentication,
   waitForWebSocketSync,
 } from '../sync/authenticated-websocket-provider';
+import { BroadcastSyncProvider } from '../sync/broadcast-sync.provider';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import { type IElementSyncProvider } from '../sync/element-sync-provider.interface';
 import {
@@ -420,6 +421,14 @@ export class WorldbuildingService {
     const storedCopy = this.readStoredCopy(indexeddbProvider);
     await this.waitForLocalData(elementId, storedCopy);
 
+    // Links the windows of this browser, as DocumentService does for chapters.
+    // Without a server nothing else does: each would go on from the copy it has
+    // read, and of two changes to one field Yjs keeps one. Opened once that
+    // copy is there, to offer it to the others. Closes with the document.
+    const otherWindows = publicView
+      ? null
+      : new BroadcastSyncProvider(dbKey, ydoc);
+
     const wsUrl = this.setupService.getWebSocketUrl();
     const connection: WorldbuildingConnection = {
       ydoc,
@@ -448,13 +457,15 @@ export class WorldbuildingService {
     // Track local edits for auto-snapshots (same pattern as DocumentService)
     ydoc.on('update', (_update: Uint8Array, origin: unknown) => {
       // Skip updates from IndexedDB (loading persisted state), from the
-      // WebSocket provider (remote edits) or from Cloud Sync (another
-      // device's edit, already in the cloud), and what the app filled in by
-      // itself. Everything else is a local edit.
+      // WebSocket provider (remote edits), from another window (which counts
+      // them itself) or from Cloud Sync (another device's edit, already in the
+      // cloud), and what the app filled in by itself. Everything else is a
+      // local edit.
       if (
         !publicView &&
         origin !== indexeddbProvider &&
         origin !== connection.provider &&
+        origin !== otherWindows &&
         origin !== CLOUD_SYNC_ORIGIN &&
         origin !== PREPARED_ORIGIN
       ) {

@@ -2396,6 +2396,39 @@ describe('WorldbuildingService', () => {
     });
   });
 
+  it('shows an element in every window of the browser as it is now', async () => {
+    const other = TestBed.runInInjectionContext(
+      () => new WorldbuildingService()
+    );
+    const windows = [service, other];
+    const save = (data: Record<string, unknown>, window = service) =>
+      window.saveWorldbuildingData('in-two-windows', data, username, slug);
+    const shows = (data: Record<string, unknown>) =>
+      vi.waitFor(async () => {
+        for (const window of windows) {
+          expect(
+            await window.getWorldbuildingData('in-two-windows', username, slug)
+          ).toMatchObject(data);
+        }
+      });
+    const edits: string[] = [];
+    const subscription = other.localEdit$.subscribe(key => edits.push(key));
+
+    await save({ notes: 'A smuggler' });
+    await shows({ notes: 'A smuggler' });
+    await save({ notes: 'A smuggler with a scar' });
+    await shows({ notes: 'A smuggler with a scar' });
+    // The window that it was written in takes the snapshot of it.
+    expect(edits).toEqual([]);
+
+    await save({ notes: 'A smuggler with two scars' }, other);
+    await shows({ notes: 'A smuggler with two scars' });
+    expect(edits).toHaveLength(1);
+
+    subscription.unsubscribe();
+    for (const window of windows) await window.closeProject(username, slug);
+  });
+
   describe('an element on two devices', () => {
     const element = {
       id: 'shared-element',
@@ -2435,6 +2468,12 @@ describe('WorldbuildingService', () => {
 
     beforeEach(() => {
       service.saveSchemaToLibrary(mockCharacterSchema);
+      // Nothing links devices as it does the windows of one browser.
+      vi.stubGlobal('BroadcastChannel', undefined);
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
     });
 
     it('never replaces what the other one filled in with a look at it', async () => {
