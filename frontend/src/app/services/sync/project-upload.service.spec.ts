@@ -41,7 +41,10 @@ describe('ProjectUploadService', () => {
   const projectsApi = { getProject: vi.fn() };
   const backgroundSync = { syncPendingItems: vi.fn() };
   const media = { checkSyncStatus: vi.fn(), uploadToServer: vi.fn() };
-  const snapshots = { sendPendingSnapshots: vi.fn() };
+  const snapshots = {
+    sendPendingSnapshots: vi.fn(),
+    findUnsentSnapshots: vi.fn(),
+  };
   const manifest = { getManifest: vi.fn() };
   const sendDocuments = vi.fn();
   const readServerCopy = vi.fn();
@@ -96,6 +99,7 @@ describe('ProjectUploadService', () => {
     media.checkSyncStatus.mockResolvedValue({ items: [] });
     media.uploadToServer.mockResolvedValue(undefined);
     snapshots.sendPendingSnapshots.mockResolvedValue([]);
+    snapshots.findUnsentSnapshots.mockResolvedValue([]);
     manifest.getManifest.mockResolvedValue({ documents: [], unsaved: [] });
     sendDocuments.mockImplementation((ids: string[]) => {
       const kept = ids.filter(id => !refused.has(id));
@@ -594,12 +598,13 @@ describe('ProjectUploadService', () => {
     expect((await service.send(KEY)).missing).toEqual(['snapshots (2)']);
   });
 
-  it("leaves a collaborator's snapshots alone, which the server refuses", async () => {
+  it("names a collaborator's snapshots without sending them, which the server refuses", async () => {
     projectsApi.getProject.mockReturnValue(
       of({ id: 'p1', access: { isOwner: false } })
     );
+    snapshots.findUnsentSnapshots.mockResolvedValue([{}]);
 
-    expect((await service.send(KEY)).missing).toEqual([]);
+    expect((await service.send(KEY)).missing).toEqual(['snapshots (1)']);
     expect(snapshots.sendPendingSnapshots).not.toHaveBeenCalled();
   });
 

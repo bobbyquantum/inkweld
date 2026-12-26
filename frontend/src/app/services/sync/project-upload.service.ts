@@ -240,12 +240,13 @@ export class ProjectUploadService {
     onProgress(this.text('sendingFiles'));
     missing.push(...(await this.sendFiles(projectKey)));
 
-    // The server stores snapshots only for the project's owner.
-    if (project.access?.isOwner !== false) {
-      const { length: count } =
-        await this.snapshots.sendPendingSnapshots(projectKey);
-      if (count > 0) missing.push(this.text('snapshots', { count }));
-    }
+    // The server stores snapshots only for the project's owner. Those that
+    // somebody else made exist nowhere but here.
+    const { length: count } =
+      project.access?.isOwner === false
+        ? await this.snapshots.findUnsentSnapshots(projectKey)
+        : await this.snapshots.sendPendingSnapshots(projectKey);
+    if (count > 0) missing.push(this.text('snapshots', { count }));
     return missing;
   }
 

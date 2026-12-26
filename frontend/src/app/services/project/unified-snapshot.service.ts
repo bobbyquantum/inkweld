@@ -693,6 +693,12 @@ export class UnifiedSnapshotService {
     return this.oneAtATime(() => this.sendSnapshots(projectKey));
   }
 
+  /** The snapshots of a project that only this device has. */
+  async findUnsentSnapshots(projectKey: string): Promise<StoredSnapshot[]> {
+    const unsynced = await this.localSnapshots.getUnsyncedSnapshots();
+    return unsynced.filter(s => s.id.startsWith(`${projectKey}:`));
+  }
+
   private oneAtATime<T>(send: () => Promise<T>): Promise<T> {
     const pass = this.lastPass.then(() => {
       // Without https the browser has no locks that other windows see.
@@ -708,8 +714,7 @@ export class UnifiedSnapshotService {
     projectKey: string,
     onlyId?: string
   ): Promise<StoredSnapshot[]> {
-    const unsynced = (await this.localSnapshots.getUnsyncedSnapshots())
-      .filter(s => s.id.startsWith(`${projectKey}:`))
+    const unsynced = (await this.findUnsentSnapshots(projectKey))
       .filter(s => onlyId === undefined || s.id === onlyId)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const failed: StoredSnapshot[] = [];
