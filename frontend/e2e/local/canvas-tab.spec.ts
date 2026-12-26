@@ -1150,10 +1150,10 @@ test.describe('Canvas Tab', () => {
               if (!event.isTrusted) return;
               event.preventDefault();
               event.stopPropagation();
-              addEventListener('mouseup', askAgain, { once: true });
             },
             { capture: true }
           );
+          addEventListener('mouseup', askAgain, { once: true });
         });
         await page.mouse.click(onTheSecond.x, onTheSecond.y, {
           button: 'right',

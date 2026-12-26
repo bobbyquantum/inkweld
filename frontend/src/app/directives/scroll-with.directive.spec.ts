@@ -6,7 +6,7 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ScrollWithDirective } from './scroll-with.directive';
 
@@ -26,16 +26,17 @@ let pending: HTMLElement[] = [];
 function makeScroller(
   element: HTMLElement,
   clientHeight: number,
-  range: number
+  range: number | (() => number)
 ): HTMLElement {
   let top = 0;
+  const rangeNow = () => (typeof range === 'number' ? range : range());
   Object.defineProperties(element, {
     clientHeight: { get: () => clientHeight },
-    scrollHeight: { get: () => clientHeight + range },
+    scrollHeight: { get: () => clientHeight + rangeNow() },
     scrollTop: {
       get: () => top,
       set: (value: number) => {
-        const next = Math.min(Math.max(value, 0), range);
+        const next = Math.min(Math.max(value, 0), rangeNow());
         if (next !== top) pending.push(element);
         top = next;
       },
@@ -83,6 +84,27 @@ describe('ScrollWithDirective', () => {
 
   it('gives the list the height to follow the text to its end', () => {
     expect(list.style.getPropertyValue('--scroll-with-height')).toBe('1400px');
+  });
+
+  it('gives it more height when the text grows without being scrolled', async () => {
+    let range = 0;
+    const growing = makeScroller(
+      document.createElement('div'),
+      500,
+      () => range
+    );
+    host.text.set(growing);
+    TestBed.tick();
+    settle();
+    scroll(list, 120);
+    const height = () => list.style.getPropertyValue('--scroll-with-height');
+    expect(height()).toBe('400px');
+
+    range = 700;
+    growing.append(document.createElement('p'));
+    await vi.waitFor(() => expect(height()).toBe('1100px'));
+    // The list stays where it was scrolled to.
+    expect(list.scrollTop).toBe(120);
   });
 
   it('takes each along when the other is scrolled', () => {
