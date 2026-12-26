@@ -88,7 +88,9 @@ export function withMissingLayers(
   let front = Math.max(-1, ...orders);
   let back = Math.min(0, ...orders);
   // By id, because the order of the objects changes when somebody restacks them.
-  const standIns = [...missing].sort().map((id) => ({
+  // Not localeCompare: its order depends on the device's language.
+  const ids = [...missing].sort((a, b) => (a < b ? -1 : 1));
+  const standIns = ids.map((id) => ({
     ...firstCanvasLayer(),
     id,
     name: 'Recovered layer',
