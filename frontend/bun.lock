@@ -100,6 +100,9 @@
       },
     },
   },
+  "patchedDependencies": {
+    "y-prosemirror@1.3.7": "patches/y-prosemirror@1.3.7.patch",
+  },
   "overrides": {
     "prosemirror-commands": "1.7.3",
     "prosemirror-history": "1.5.3",

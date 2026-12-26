@@ -38,6 +38,9 @@ RUN if [ "$FRONTEND_PREBUILT" = "false" ]; then \
 COPY package.json bun.lock* ./
 COPY packages ./packages
 COPY frontend/bun.lock frontend/package.json ./frontend/
+# frontend/bun.lock references patchedDependencies; without the patch files
+# `bun install --frozen-lockfile` fails.
+COPY frontend/patches ./frontend/patches
 # copy-changelog.mjs ships the repo-root changelog as an in-app asset
 COPY CHANGELOG.md ./
 
