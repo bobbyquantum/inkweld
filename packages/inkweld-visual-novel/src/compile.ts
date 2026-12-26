@@ -182,9 +182,24 @@ function isBlank(node: DocNode): boolean {
   return node.type === 'paragraph' && !node.content?.length;
 }
 
+const STORY_BLOCKS = new Set(['speech', 'choice', 'passage', 'story_step']);
+
+function holdsStoryBlock(node: DocNode): boolean {
+  return (node.content ?? []).some(
+    (child) => STORY_BLOCKS.has(child.type ?? '') || holdsStoryBlock(child),
+  );
+}
+
+/** A quote, list or table with lines of the story in it counts as its lines. */
+function storyBlocksOf(node: DocNode): DocNode[] {
+  if (STORY_BLOCKS.has(node.type ?? '') || !holdsStoryBlock(node)) return [node];
+  return (node.content ?? []).flatMap(storyBlocksOf);
+}
+
 /** The passages of a chapter that can be led to, in order. */
 export function passagesIn(chapter: ChapterSource): { id: string; title: string }[] {
   return (chapter.content ?? [])
+    .flatMap(storyBlocksOf)
     .filter((node) => node.type === 'passage' && attr(node, 'id'))
     .map((node) => ({ id: attr(node, 'id'), title: plainText(textOf(node)) }));
 }
@@ -243,8 +258,10 @@ class ChapterCompiler {
     const { id, title, content } = this.chapter;
     (content ?? []).forEach((node, block) => {
       this.block = block;
-      if (node.type !== 'choice' && !isBlank(node)) this.menu = null;
-      this.add(node, block === 0);
+      for (const part of storyBlocksOf(node)) {
+        if (part.type !== 'choice' && !isBlank(part)) this.menu = null;
+        this.add(part, block === 0);
+      }
     });
     this.closeSection();
     return { id, title, steps: this.steps, passages: this.passages };

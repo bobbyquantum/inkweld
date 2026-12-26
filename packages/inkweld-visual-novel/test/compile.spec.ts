@@ -35,6 +35,40 @@ describe('targets', () => {
   });
 });
 
+describe('story blocks inside a quote', () => {
+  const quote = (...content: DocNode[]): DocNode => ({ type: 'blockquote', content });
+
+  it('keeps the lines, choices and passages in it', () => {
+    const { story, issues } = novel({
+      c1: [
+        p('A letter.'),
+        quote(say('Guide', 'Read it.')),
+        quote(choice('Down', { target: 'down' }), choice('Up', { target: '@end' })),
+        quote(passage('down', 'Down'), p('Only barrels.')),
+      ],
+    });
+    const [chapter] = story.chapters;
+    expect(chapter.steps.map(({ type }) => type)).toEqual([
+      'narration',
+      'line',
+      'menu',
+      'return',
+      'narration',
+      'return',
+    ]);
+    expect(chapter.passages.map(({ id }) => id)).toEqual(['down']);
+    expect(issues).toEqual([]);
+  });
+
+  it('leaves a quote of plain text as it is', () => {
+    const { story } = novel({ c1: [quote(p('One.'), p('Two.'))] });
+    expect(story.chapters[0].steps.slice(0, -1)).toEqual([
+      { type: 'narration', text: [{ text: 'One.' }] },
+      { type: 'narration', text: [{ text: 'Two.' }] },
+    ]);
+  });
+});
+
 describe('text', () => {
   it('keeps styles, line breaks and references, and trims the ends', () => {
     const node: DocNode = {
