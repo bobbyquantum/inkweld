@@ -212,6 +212,61 @@ describe('MarkdownGeneratorService', () => {
       expect(result.error).toBeDefined();
     });
 
+    it('stops within a folder when cancelled', async () => {
+      projectStateMock.elements.set([
+        {
+          ...mockElements[0],
+          id: 'folder',
+          type: ElementType.Folder,
+          expandable: true,
+        },
+        { ...mockElements[0], id: 'a', parentId: 'folder', level: 1 },
+        { ...mockElements[0], id: 'b', parentId: 'folder', level: 1 },
+      ]);
+      documentServiceMock.getDocumentContent.mockImplementationOnce(() => {
+        service.cancel();
+        return [];
+      });
+
+      const result = await service.generateMarkdown({
+        ...mockPlan,
+        items: [
+          {
+            id: '1',
+            type: PublishPlanItemType.Element,
+            elementId: 'folder',
+            includeChildren: true,
+            isChapter: false,
+          },
+        ],
+      });
+
+      expect(result.success).toBe(false);
+      expect(documentServiceMock.getDocumentContent).toHaveBeenCalledOnce();
+    });
+
+    it('stops before the next chapter when cancelled, and works again after', async () => {
+      const chapter = (id: string) => ({
+        id,
+        type: PublishPlanItemType.Element as const,
+        elementId: 'doc-1',
+        includeChildren: false,
+        isChapter: true,
+      });
+      const plan = { ...mockPlan, items: [chapter('1'), chapter('2')] };
+      documentServiceMock.getDocumentContent.mockImplementationOnce(() => {
+        service.cancel();
+        return [];
+      });
+
+      const cancelled = await service.generateMarkdown(plan);
+      expect(cancelled.success).toBe(false);
+      expect(cancelled.file).toBeUndefined();
+      expect(documentServiceMock.getDocumentContent).toHaveBeenCalledOnce();
+
+      expect((await service.generateMarkdown(plan)).success).toBe(true);
+    });
+
     it('should process element with document content', async () => {
       const planWithElement: PublishPlan = {
         ...mockPlan,

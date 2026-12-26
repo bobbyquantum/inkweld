@@ -853,6 +853,7 @@ export class PdfGeneratorService {
 
       // Sequential: markup is appended in reading order.
       await forEachSequential(children, async child => {
+        if (this.isCancelled) return;
         if (
           child.type === ElementType.Item &&
           isPublishableByDefault(child.metadata)

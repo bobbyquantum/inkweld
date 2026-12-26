@@ -7,6 +7,7 @@ import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { PublishFormat } from '../../models/publish-plan';
 import {
+  type CreatePublishedFileRequest,
   type PublishedFile,
   type PublishedFileMetadata,
   SharePermission,
@@ -52,6 +53,14 @@ describe('PublishedFilesService', () => {
     sharePermission: SharePermission.Private,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
+    metadata: mockMetadata,
+  };
+
+  const newBook: CreatePublishedFileRequest = {
+    filename: 'a.epub',
+    format: PublishFormat.EPUB,
+    mimeType: 'application/epub+zip',
+    planName: 'Default Export',
     metadata: mockMetadata,
   };
 
@@ -262,9 +271,136 @@ describe('PublishedFilesService', () => {
       const files = await service.loadFiles(mockProjectKey);
       expect(files).toHaveLength(0);
     });
+
+    it('returns a book that was finished while the server did not answer', async () => {
+      setupService.getMode.mockReturnValue('server');
+      let failList!: (error: Error) => void;
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockImplementationOnce(
+            () => new Promise((_, reject) => (failList = reject))
+          )
+          .mockRejectedValue(new Error('offline'))
+      );
+
+      const loading = service.loadFiles(mockProjectKey);
+      const { id } = await service.savePublishedFile(
+        mockProjectKey,
+        mockBlob,
+        newBook
+      );
+      failList(new Error('offline'));
+
+      expect((await loading).map(f => f.id)).toEqual([id]);
+    });
+
+    it('keeps the open project on screen when an earlier one answers late', async () => {
+      setupService.getMode.mockReturnValue('server');
+      const answer = (id: string) =>
+        new Response(JSON.stringify([{ ...mockFile, id }]), { status: 200 });
+      let answerFirst!: () => void;
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockImplementationOnce(
+            () =>
+              new Promise<Response>(resolve => {
+                answerFirst = () => resolve(answer('a'));
+              })
+          )
+          .mockResolvedValue(answer('b'))
+      );
+      let shown: string[] = [];
+      const subscription = service.files$.subscribe(files => {
+        shown = files.map(f => f.id);
+      });
+
+      const first = service.loadFiles(mockProjectKey);
+      await service.loadFiles('testuser/other');
+      answerFirst();
+
+      expect((await first).map(f => f.id)).toEqual(['a']);
+      expect(shown).toEqual(['b']);
+      subscription.unsubscribe();
+    });
   });
 
   describe('savePublishedFile', () => {
+    it('keeps the lists of two projects apart when one is opened during an upload', async () => {
+      setupService.getMode.mockReturnValue('server');
+      const stored = (key: string): string[] =>
+        (
+          JSON.parse(
+            localStorage.getItem(`${key}:published-files`) ?? '[]'
+          ) as PublishedFile[]
+        )
+          .map(f => f.id)
+          .sort((a, b) => a.localeCompare(b));
+      const answer = (value: unknown): Response =>
+        new Response(JSON.stringify(value), { status: 200 });
+      let endUpload!: () => void;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string, init?: RequestInit) => {
+          if (init?.method !== 'POST')
+            return Promise.resolve(
+              answer(url.includes('other') ? [{ ...mockFile, id: 'b' }] : [])
+            );
+          return new Promise<Response>(resolve => {
+            endUpload = () => resolve(answer({ ...mockFile, id: 'a-new' }));
+          });
+        })
+      );
+      localStorage.setItem(
+        `${mockProjectKey}:published-files`,
+        JSON.stringify([{ ...mockFile, id: 'a-local' }])
+      );
+      await service.loadFiles(mockProjectKey);
+
+      const saving = service.savePublishedFile(
+        mockProjectKey,
+        mockBlob,
+        newBook
+      );
+      await vi.waitFor(() => expect(endUpload).toBeDefined());
+      const shown = await service.loadFiles('testuser/other');
+      endUpload();
+      await saving;
+
+      expect(stored(mockProjectKey)).toEqual(['a-local', 'a-new']);
+      expect(stored('testuser/other')).toEqual(['b']);
+      expect(shown.map(f => f.id)).toEqual(['b']);
+    });
+
+    it('keeps a book in the list when the browser has no room to store it', async () => {
+      const full = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+        throw new DOMException('No room', 'QuotaExceededError');
+      });
+      const first = await service.savePublishedFile(
+        mockProjectKey,
+        mockBlob,
+        newBook
+      );
+      const listed = await service.loadFiles(mockProjectKey);
+      full.mockRestore();
+      const second = await service.savePublishedFile(
+        mockProjectKey,
+        mockBlob,
+        newBook
+      );
+
+      expect(listed.map(f => f.id)).toEqual([first.id]);
+      // Stored with the next one, once there is room again.
+      expect(
+        JSON.parse(
+          localStorage.getItem(`${mockProjectKey}:published-files`) ?? '[]'
+        )
+      ).toEqual([second, first]);
+    });
+
     it('should save file to offline storage', async () => {
       localStorageService.saveMedia.mockResolvedValue(undefined);
 
@@ -834,6 +970,18 @@ describe('PublishedFilesService', () => {
       // Only a server can serve a share link, so none is made up locally
       expect(result?.shareToken).toBeUndefined();
       expect(service.getShareUrl(result!)).toBeNull();
+    });
+
+    it('still finds the file when another project was opened meanwhile', async () => {
+      await service.loadFiles('testuser/other');
+
+      const updated = await service.updateSharePermission(
+        mockProjectKey,
+        mockFile.id,
+        SharePermission.Link
+      );
+
+      expect(updated?.sharePermission).toBe(SharePermission.Link);
     });
 
     it('should return null for nonexistent file', async () => {

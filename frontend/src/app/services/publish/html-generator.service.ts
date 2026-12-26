@@ -259,7 +259,15 @@ export class HtmlGeneratorService {
   readonly complete$: Observable<HtmlResult> =
     this.completeSubject.asObservable();
 
+  private isCancelled = false;
+
+  /** Stop the running {@link generateHtml} before its next item. */
+  cancel(): void {
+    this.isCancelled = true;
+  }
+
   async generateHtml(sourcePlan: PublishPlan): Promise<HtmlResult> {
+    this.isCancelled = false;
     const plan = typesetPlan(sourcePlan);
     const startTime = Date.now();
     const result: HtmlResult = { success: false, warnings: [] };
@@ -286,6 +294,11 @@ export class HtmlGeneratorService {
       // Generate HTML content
       const htmlContent = await this.buildHtml(plan, result);
       result.warnings.push(...this.takeWarnings());
+      if (this.isCancelled) {
+        result.error = 'Generation cancelled';
+        this.completeSubject.next(result);
+        return result;
+      }
 
       const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
 
@@ -470,6 +483,7 @@ export class HtmlGeneratorService {
     // Sequential: chapter numbers depend on the items before them, and images
     // are resolved into a shared cache in document order.
     await forEachSequential(plan.items, async item => {
+      if (this.isCancelled) return;
       const content = await this.processItem(
         item,
         elements,
@@ -1001,6 +1015,7 @@ export class HtmlGeneratorService {
     }
     // Sequential: sections keep the project's reading order.
     await forEachSequential(children, async child => {
+      if (this.isCancelled) return;
       if (
         child.type === ElementType.Item &&
         isPublishableByDefault(child.metadata)

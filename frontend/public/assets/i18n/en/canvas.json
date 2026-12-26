@@ -140,6 +140,7 @@
     "coverConfirm": "Replace",
     "coverSaved": "Project cover updated",
     "coverSaveFailed": "Failed to update project cover",
+    "coverNotSet": "“{{title}}” was closed before its new cover was uploaded. Please set the cover again.",
     "useAsLiveCover": "Use as live cover…",
     "unlinkCover": "Unlink live cover",
     "coverLinkConfirmTitle": "Replace project cover?",
