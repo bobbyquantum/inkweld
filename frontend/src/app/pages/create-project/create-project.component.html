@@ -185,7 +185,7 @@
               @if (
                 projectForm.slug().touched() && projectForm.slug().invalid()
               ) {
-                <mat-error>{{
+                <mat-error data-testid="project-slug-error">{{
                   projectForm.slug().errors()[0]?.message
                 }}</mat-error>
               }

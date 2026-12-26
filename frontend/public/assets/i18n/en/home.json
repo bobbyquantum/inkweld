@@ -123,6 +123,7 @@
     "slugLabel": "URL Name",
     "slugHint": "Used in the project link. Lowercase letters, numbers and hyphens.",
     "slugMinLength": "The URL name needs at least 3 characters",
+    "slugTaken": "Another project already uses this URL name. Choose a different one.",
     "descriptionLabel": "Project Description",
     "projectUrl": "Project URL:",
     "submit": "Create Project",

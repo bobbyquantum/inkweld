@@ -33,11 +33,8 @@ import { LocalProjectService } from '../local/local-project.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { ProjectSyncService } from '../local/project-sync.service';
 import { StorageService } from '../local/storage.service';
-import {
-  type ProjectAccessUpdate,
-  ProjectService,
-  ProjectServiceError,
-} from './project.service';
+import { type ProjectAccessUpdate, ProjectService } from './project.service';
+import { ProjectServiceError } from './project-service-error';
 
 const date = new Date().toISOString();
 const BASE: Project[] = [
@@ -921,6 +918,91 @@ describe('ProjectService', () => {
       );
       // Error is NOT set for network errors - caller should handle local-first fallback
       expect(service.error()).toBeUndefined();
+    });
+
+    it.each([
+      ['a server that is away', { status: 502 }, 'SERVER_ERROR', true],
+      [
+        'a taken address',
+        { status: 400, error: { error: 'Bad Request', code: 'SLUG_TAKEN' } },
+        'SLUG_TAKEN',
+        false,
+      ],
+      [
+        'a project the server does not accept for another reason',
+        { status: 400, error: { error: 'Bad Request' } },
+        'SERVER_ERROR',
+        false,
+      ],
+    ])(
+      'asks only once and names %s',
+      async (_case, answer, code, canUseCache) => {
+        let requests = 0;
+        api.createProject.mockReturnValue(
+          defer(() => {
+            requests++;
+            return throwError(() => new HttpErrorResponse(answer));
+          })
+        );
+
+        await expect(service.createProject(BASE[0])).rejects.toMatchObject({
+          code,
+          canUseCache,
+        });
+        expect(requests).toBe(1);
+      }
+    );
+  });
+
+  /* -------------------------------------------------------------- */
+  /* createLocalProject                                             */
+  /* -------------------------------------------------------------- */
+  describe('createLocalProject', () => {
+    const projectData = { title: 'Project 1', slug: 'project-1' };
+
+    it('keeps a project here until the server has it', async () => {
+      cacheHolds([BASE[1]]);
+
+      const created = await service.createLocalProject(projectData, 'alice');
+
+      expect(created).toMatchObject({ ...projectData, username: 'alice' });
+      expect(cachedList()).toEqual([BASE[1], created]);
+      expect(service.projects()).toEqual([BASE[1], created]);
+    });
+
+    it('refuses the address of a project that is listed here', async () => {
+      store.get.mockImplementation((_db: IDBDatabase, storeName: string) =>
+        Promise.resolve(storeName === 'projectsList' ? BASE : undefined)
+      );
+
+      await expect(
+        service.createLocalProject(projectData, 'alice')
+      ).rejects.toMatchObject({ code: 'SLUG_TAKEN' });
+      expect(store.put).not.toHaveBeenCalled();
+    });
+
+    it('refuses the address of a project that was only opened here', async () => {
+      store.get.mockImplementation(((
+        _db: IDBDatabase,
+        _store: string,
+        key: string
+      ) =>
+        Promise.resolve(
+          key === 'alice/project-1' ? BASE[0] : undefined
+        )) as never);
+
+      await expect(
+        service.createLocalProject(projectData, 'alice')
+      ).rejects.toMatchObject({ code: 'SLUG_TAKEN' });
+      expect(store.put).not.toHaveBeenCalled();
+    });
+
+    it('goes by the author as well as by the name', async () => {
+      cacheHolds(BASE);
+
+      await service.createLocalProject(projectData, 'bob');
+
+      expect(cachedList()).toHaveLength(3);
     });
   });
 

@@ -66,7 +66,7 @@ import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { ProjectSyncService } from '@services/local/project-sync.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
-import { ProjectServiceError } from '@services/project/project.service';
+import { ProjectServiceError } from '@services/project/project-service-error';
 import { CoverSyncService } from '@services/sync/cover-sync.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';

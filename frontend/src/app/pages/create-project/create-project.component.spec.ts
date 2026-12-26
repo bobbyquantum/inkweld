@@ -30,7 +30,10 @@ import { type MockedObject, vi } from 'vitest';
 import homeEn from '../../../../public/assets/i18n/en/home.json';
 import templateIndex from '../../../../public/assets/project-templates/index.json';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
-import { ProjectServiceError } from '../../services/project/project.service';
+import {
+  ProjectServiceError,
+  slugTakenError,
+} from '../../services/project/project-service-error';
 import { StorageUsageService } from '../../services/user/storage-usage.service';
 import { CreateProjectComponent } from './create-project.component';
 
@@ -513,6 +516,58 @@ describe('CreateProjectComponent', () => {
     expect(message).toContain('sync capacity is full');
     expect(options.duration).toBe(8000);
     expect(storageUsage.load).toHaveBeenCalled();
+  });
+
+  describe('when the address belongs to another project', () => {
+    const slugInput = () =>
+      fixture.nativeElement.querySelector(
+        '[data-testid="project-slug-input"]'
+      ) as HTMLInputElement;
+    const error = () =>
+      fixture.nativeElement.querySelector(
+        '[data-testid="project-slug-error"]'
+      ) as HTMLElement | null;
+
+    beforeEach(async () => {
+      document.body.append(fixture.nativeElement as HTMLElement);
+      component.nextStep();
+      await fixture.whenStable();
+      component.model.set({
+        title: 'Test Project',
+        slug: 'test-project',
+        description: '',
+      });
+      projectService.createProject.mockRejectedValue(slugTakenError());
+      await fixture.whenStable();
+
+      await component.onSubmit();
+      await fixture.whenStable();
+    });
+
+    it('says so at its field, and keeps what was typed', () => {
+      expect(error()?.textContent).toContain('already uses this URL name');
+      expect(document.activeElement).toBe(slugInput());
+      expect(slugInput().value).toBe('test-project');
+      expect(snackBar.open).not.toHaveBeenCalled();
+      expect(router.navigate).not.toHaveBeenCalled();
+      expect(component.isSaving()).toBe(false);
+    });
+
+    it('takes another address, and refuses the same one again', async () => {
+      const type = async (slug: string) => {
+        slugInput().value = slug;
+        slugInput().dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+      };
+
+      await type('test-project-2');
+      expect(error()).toBeNull();
+      expect(component.projectForm().valid()).toBe(true);
+
+      await type('test-project');
+      expect(error()).not.toBeNull();
+      expect(component.projectForm().valid()).toBe(false);
+    });
   });
 
   it('should redirect to home if project response is incomplete', async () => {

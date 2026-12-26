@@ -29,23 +29,7 @@ import { LocalStorageService } from '../local/local-storage.service';
 import { ProjectSyncService } from '../local/project-sync.service';
 import { StorageService } from '../local/storage.service';
 import { getQuotaExceeded } from '../user/storage-usage.service';
-
-export class ProjectServiceError extends Error {
-  constructor(
-    public code:
-      | 'NETWORK_ERROR'
-      | 'SESSION_EXPIRED'
-      | 'SERVER_ERROR'
-      | 'PROJECT_NOT_FOUND'
-      | 'PROJECT_RENAMED'
-      | 'QUOTA_EXCEEDED',
-    message: string,
-    public readonly canUseCache: boolean = false
-  ) {
-    super(message);
-    this.name = 'ProjectServiceError';
-  }
-}
+import { ProjectServiceError, slugTakenError } from './project-service-error';
 
 /**
  * Error thrown when a project has been renamed.
@@ -140,6 +124,24 @@ function isRefusal(error: unknown): boolean {
     (error.status === 403 || error.status === 404) &&
     typeof body?.error === 'string'
   );
+}
+
+/** Whether the server refused a new project because its address is taken. */
+function isSlugTaken(error: HttpErrorResponse): boolean {
+  const body = error.error as { code?: unknown } | null | undefined;
+  return error.status === 400 && body?.code === 'SLUG_TAKEN';
+}
+
+/** Why the server takes no new project, if it's one of the reasons it names. */
+function creationRefusal(error: HttpErrorResponse): ProjectServiceError | null {
+  if (getQuotaExceeded(error)) {
+    return new ProjectServiceError(
+      'QUOTA_EXCEEDED',
+      'Your sync capacity is full, so no new projects can be created.',
+      false
+    );
+  }
+  return isSlugTaken(error) ? slugTakenError() : null;
 }
 
 /**
@@ -535,9 +537,10 @@ export class ProjectService {
     };
 
     try {
+      // Sent only once: when just the answer gets lost, the server refuses a
+      // second try, because the project of the first has the address by then.
       const project = await firstValueFrom(
         this.projectApi.createProject(createRequest).pipe(
-          retry(MAX_RETRIES),
           catchError((error: unknown) => {
             const projectError = this.formatError(error);
             return throwError(() => projectError);
@@ -573,6 +576,10 @@ export class ProjectService {
    * This stores the project in the local cache without syncing to server.
    * Call markPendingCreation on ProjectSyncService to queue for sync.
    *
+   * Rejects with `SLUG_TAKEN` when this device knows a project at the address.
+   * No server refuses it here, and the two would share their databases: the
+   * template of the new one would replace the tree of the other.
+   *
    * @param projectData - The project data to create
    * @param username - The username for the project owner
    * @returns The created local project
@@ -587,11 +594,19 @@ export class ProjectService {
       new Date().toISOString()
     );
 
-    // Add to local cache and projects list
-    await this.mutateProjectList(projects => [...projects, localProject]);
+    // Add to local cache and projects list. The list alone can't tell that the
+    // address is free: it misses projects that were only opened by a link.
+    const cacheKey = `${username}/${projectData.slug}`;
+    const isCached = (await this.getCachedProject(cacheKey)) !== undefined;
+    await this.mutateProjectList(projects => {
+      const isListed = projects.some(
+        project => `${project.username}/${project.slug}` === cacheKey
+      );
+      if (isCached || isListed) throw slugTakenError();
+      return [...projects, localProject];
+    });
 
     // Also cache individually
-    const cacheKey = `${username}/${projectData.slug}`;
     await this.setCachedProject(cacheKey, localProject);
 
     console.info(
@@ -1298,13 +1313,8 @@ export class ProjectService {
         );
       }
 
-      if (getQuotaExceeded(error)) {
-        return new ProjectServiceError(
-          'QUOTA_EXCEEDED',
-          'Your sync capacity is full, so no new projects can be created.',
-          false
-        );
-      }
+      const refusal = creationRefusal(error);
+      if (refusal) return refusal;
 
       if (error.status === 0) {
         return new ProjectServiceError(

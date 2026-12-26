@@ -206,6 +206,11 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   local. Manual "Upload all" and a server-side media delete lift the pause.
   Deleting media in the Media tab (server mode) deletes the server copy first
   and keeps the local copy if that fails.
+- **Two projects never share an address**, or they would share their databases
+  and the template of one would replace the tree of the other. The server
+  refuses a taken one (400 with `code: 'SLUG_TAKEN'`); without it
+  `ProjectService.createLocalProject()` and `LocalProjectService` do. All
+  three end as a `ProjectServiceError` with the code `SLUG_TAKEN`.
 - **Project archives** (`.inkweld.zip`): when the format changes, bump
   `ARCHIVE_VERSION` in `models/project-archive.ts`, document it in that
   file's version-history JSDoc, and make

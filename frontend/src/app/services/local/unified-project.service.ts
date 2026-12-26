@@ -11,10 +11,8 @@ import {
   type StorageConfigType,
 } from '../core/storage-context.service';
 import { DocumentImportService } from '../project/document-import.service';
-import {
-  ProjectService,
-  ProjectServiceError,
-} from '../project/project.service';
+import { ProjectService } from '../project/project.service';
+import { ProjectServiceError } from '../project/project-service-error';
 import { ProjectTemplateService } from '../project/project-template.service';
 import type { ProjectUploadService } from '../sync/project-upload.service';
 import { UnifiedUserService } from '../user/unified-user.service';

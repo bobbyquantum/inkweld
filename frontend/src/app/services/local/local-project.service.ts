@@ -4,6 +4,7 @@ import { slugify } from '@utils/string-utils';
 
 import { SetupService } from '../core/setup.service';
 import { StorageContextService } from '../core/storage-context.service';
+import { slugTakenError } from '../project/project-service-error';
 import { LocalProjectElementsService } from './local-project-elements.service';
 import { ProjectSyncService } from './project-sync.service';
 
@@ -325,7 +326,7 @@ export class LocalProjectService {
           p => p.slug === project.slug && p.username === project.username
         )
       ) {
-        throw new Error('A project with this slug already exists');
+        throw slugTakenError();
       }
 
       const updatedProjects = [...projects, project];

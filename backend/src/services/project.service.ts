@@ -1,6 +1,6 @@
 import { eq, and, or, desc, inArray, ne } from 'drizzle-orm';
 import type { DatabaseInstance } from '../types/context';
-import { BadRequestError } from '../errors';
+import { SlugTakenError } from '../errors';
 import type { D1DatabaseInstance } from '../db/d1';
 import { projects, type Project, type InsertProject } from '../db/schema/projects';
 import { users } from '../db/schema/users';
@@ -16,7 +16,7 @@ import { mapWithConcurrency } from '../utils/concurrency';
 function translateSlugConflict(error: unknown): unknown {
   const message = error instanceof Error ? error.message : String(error);
   if (message.includes('UNIQUE constraint failed') && message.includes('projects.')) {
-    return new BadRequestError('Project with this slug already exists');
+    return new SlugTakenError();
   }
   return error;
 }

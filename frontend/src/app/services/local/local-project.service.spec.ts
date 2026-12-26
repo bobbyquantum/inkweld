@@ -234,9 +234,10 @@ describe('LocalProjectService', () => {
         slug: 'test-project',
       };
 
-      await expect(service.createProject(projectData)).rejects.toThrow(
-        'A project with this slug already exists'
-      );
+      await expect(service.createProject(projectData)).rejects.toMatchObject({
+        code: 'SLUG_TAKEN',
+        message: 'A project with this slug already exists',
+      });
     });
 
     it('should handle missing user profile', async () => {

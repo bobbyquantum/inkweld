@@ -15,6 +15,10 @@ import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { DocumentImportService } from '../project/document-import.service';
 import { ProjectService } from '../project/project.service';
+import {
+  ProjectServiceError,
+  slugTakenError,
+} from '../project/project-service-error';
 import { ProjectTemplateService } from '../project/project-template.service';
 import { ProjectUploadService } from '../sync/project-upload.service';
 import { UnifiedUserService } from '../user/unified-user.service';
@@ -82,6 +86,7 @@ describe('UnifiedProjectService', () => {
       loadAllProjects: vi.fn().mockResolvedValue(undefined),
       getProjectByUsernameAndSlug: vi.fn().mockResolvedValue(mockProject1),
       createProject: vi.fn().mockResolvedValue(mockProject1),
+      createLocalProject: vi.fn().mockResolvedValue(mockProject1),
       updateProject: vi.fn().mockResolvedValue(mockProject1),
       deleteProject: vi.fn().mockResolvedValue(undefined),
     } as unknown as MockedObject<ProjectService>;
@@ -106,6 +111,7 @@ describe('UnifiedProjectService', () => {
 
     const mockProjectSyncService = {
       markPendingCreation: vi.fn().mockResolvedValue(undefined),
+      setCreationTried: vi.fn().mockResolvedValue(undefined),
       clearPendingCreation: vi.fn().mockResolvedValue(undefined),
     };
 
@@ -422,6 +428,45 @@ describe('UnifiedProjectService', () => {
     it('should return empty array when getting projects by username', () => {
       const projects = service.getProjectsByUsername('user');
       expect(projects).toEqual([]);
+    });
+  });
+
+  describe('while the server is away', () => {
+    const projectData = { title: 'Test Project 1', slug: 'test-project-1' };
+
+    beforeEach(() => {
+      projectService.createProject.mockRejectedValue(
+        new ProjectServiceError('SERVER_ERROR', 'Unavailable', true)
+      );
+    });
+
+    it('keeps a new project here and creates it on the server later', async () => {
+      const created = await service.createProject(projectData, 'novel-empty');
+
+      expect(created).toEqual(mockProject1);
+      expect(
+        vi.mocked(TestBed.inject(ProjectSyncService)).markPendingCreation
+      ).toHaveBeenCalledWith(
+        'testuser/test-project-1',
+        { ...projectData, description: '' },
+        'novel-empty'
+      );
+    });
+
+    it('leaves the project alone that already has the address', async () => {
+      projectService.createLocalProject.mockRejectedValue(slugTakenError());
+
+      await expect(
+        service.createProject(projectData, 'novel-empty')
+      ).rejects.toMatchObject({ code: 'SLUG_TAKEN' });
+
+      expect(
+        vi.mocked(TestBed.inject(ProjectSyncService)).markPendingCreation
+      ).not.toHaveBeenCalled();
+      // The template would replace the tree of the other project.
+      expect(
+        vi.mocked(TestBed.inject(ProjectTemplateService)).loadTemplate
+      ).not.toHaveBeenCalled();
     });
   });
 
