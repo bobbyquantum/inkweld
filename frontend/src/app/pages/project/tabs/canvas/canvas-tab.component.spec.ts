@@ -3639,6 +3639,20 @@ describe('CanvasTabComponent', () => {
       });
     });
 
+    it.each([
+      [208, false],
+      [900, true],
+    ])('%i px wide, its sidebar starts open: %s', (width, open) => {
+      localStorage.removeItem('canvasSidebarOpen');
+      const other = TestBed.createComponent(CanvasTabComponent);
+      vi.spyOn(other.nativeElement, 'clientWidth', 'get').mockReturnValue(
+        width
+      );
+      other.componentRef.setInput('embeddedCanvasId', canvasId);
+      other.detectChanges();
+      expect(other.componentInstance['sidebarOpen']()).toBe(open);
+    });
+
     it('belongs to the element that has the tab', () => {
       expect(component['elementId']()).toBe('test-canvas');
       expect(component['elementName']()).toBe('Test Canvas');

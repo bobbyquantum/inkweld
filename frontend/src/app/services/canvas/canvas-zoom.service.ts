@@ -86,21 +86,19 @@ export class CanvasZoomService {
     const contentWidth = maxX - minX;
     const contentHeight = maxY - minY;
     const padding = 40;
+    const roomX = stage.width() - padding * 2;
+    const roomY = stage.height() - padding * 2;
+    // Without room the scale would be zero or negative, which mirrors it all.
+    if (roomX <= 0 || roomY <= 0) return null;
 
-    const scaleX = (stage.width() - padding * 2) / Math.max(contentWidth, 1);
-    const scaleY = (stage.height() - padding * 2) / Math.max(contentHeight, 1);
+    const scaleX = roomX / Math.max(contentWidth, 1);
+    const scaleY = roomY / Math.max(contentHeight, 1);
     const scale = Math.min(scaleX, scaleY, maxZoom);
 
     stage.scale({ x: scale, y: scale });
     stage.position({
-      x:
-        -minX * scale +
-        padding +
-        (stage.width() - padding * 2 - contentWidth * scale) / 2,
-      y:
-        -minY * scale +
-        padding +
-        (stage.height() - padding * 2 - contentHeight * scale) / 2,
+      x: -minX * scale + padding + (roomX - contentWidth * scale) / 2,
+      y: -minY * scale + padding + (roomY - contentHeight * scale) / 2,
     });
     return scale;
   }

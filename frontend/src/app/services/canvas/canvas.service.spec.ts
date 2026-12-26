@@ -1140,6 +1140,11 @@ describe('CanvasService', () => {
       localStorage.setItem('inkweld-canvas-state:bad', '{invalid}}}');
       expect(service.loadViewport('bad')).toBeNull();
     });
+
+    it('should not bring back a view that mirrors the canvas', () => {
+      service.saveViewport('canvas-1', { x: 0, y: 0, zoom: -0.07 });
+      expect(service.loadViewport('canvas-1')).toBeNull();
+    });
   });
 
   // ─────────────────────────────────────────────────────────────────────────

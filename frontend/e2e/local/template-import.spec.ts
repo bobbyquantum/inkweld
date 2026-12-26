@@ -120,6 +120,20 @@ test.describe('Template Worldbuilding Import', () => {
       await expect(page.getByLabel('Population')).toHaveValue('~3,000');
     });
 
+    await test.step('its map fits the little room on an upright tablet', async () => {
+      const desktop = page.viewportSize()!;
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await page.getByTestId('nav-map').click();
+      await expect(page.getByTestId('canvas-tab-editor')).toBeVisible();
+      await expect(page.getByTestId('layer-item')).toHaveCount(0);
+      const zoom = page.getByTestId('zoom-label').first();
+      await expect(zoom).toHaveText(/^\s*[1-9]\d?%\s*$/);
+      const stage = await page.getByTestId('canvas-stage').boundingBox();
+      expect(stage?.width).toBeGreaterThan(150);
+      await page.getByTestId('nav-identity').click();
+      await page.setViewportSize(desktop);
+    });
+
     await test.step('Silverhollow has a map with its pins', async () => {
       await page.getByTestId('nav-map').click();
       await expect(page.getByTestId('canvas-tab-editor')).toBeVisible();

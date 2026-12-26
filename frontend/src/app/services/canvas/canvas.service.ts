@@ -845,7 +845,8 @@ export class CanvasService {
       );
       const raw = localStorage.getItem(key);
       if (!raw) return null;
-      return JSON.parse(raw) as CanvasViewport;
+      const viewport = JSON.parse(raw) as CanvasViewport;
+      return viewport.zoom > 0 ? viewport : null;
     } catch {
       return null;
     }

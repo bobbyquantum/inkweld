@@ -112,6 +112,12 @@ import {
 } from './canvas-pin-helpers';
 import { getObjectIcon, getObjectLabel } from './canvas-utils';
 
+/**
+ * Narrower than this (px), a canvas inside another page starts with its
+ * sidebar closed, which would leave hardly any room to draw.
+ */
+const MIN_WIDTH_FOR_SIDEBAR = 560;
+
 /** Delay (ms) after sidebar toggle before telling Konva to resize */
 const SIDEBAR_RESIZE_DELAY_MS = 250;
 
@@ -797,6 +803,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   ngOnInit(): void {
     const embedded = this.embeddedCanvasId();
     if (embedded) {
+      // The page beside it takes room too, so the window's width says little.
+      const width = this.host.nativeElement.clientWidth;
+      if (width > 0 && width < MIN_WIDTH_FOR_SIDEBAR) {
+        this.sidebarOpen.set(false);
+      }
       this.openCanvas(embedded);
       return;
     }

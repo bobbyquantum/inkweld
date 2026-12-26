@@ -170,6 +170,18 @@ describe('CanvasZoomService', () => {
       expect(stage.scale).toHaveBeenCalledWith({ x: scale, y: scale });
     });
 
+    it.each([
+      [0, 200],
+      [400, 80],
+    ])('leaves the view alone without room (%i x %i)', (width, height) => {
+      const stage = open(5000, 3000);
+      stage.width.mockReturnValue(width);
+      stage.height.mockReturnValue(height);
+      expect(service.fitOnOpening()).toBeNull();
+      expect(stage.scale).not.toHaveBeenCalled();
+      expect(stage.position).not.toHaveBeenCalled();
+    });
+
     it('does nothing for an empty canvas', () => {
       const stage = createStageStub();
       mockRenderer.stage = stage;
