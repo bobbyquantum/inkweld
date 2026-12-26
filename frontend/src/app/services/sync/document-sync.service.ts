@@ -1,4 +1,7 @@
-import { inject, signal } from '@angular/core';
+import { inject, signal, untracked } from '@angular/core';
+import { type Project } from '@inkweld/index';
+import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
+import { projectKeyOf } from '@services/cloud-sync/cloud-sync-layout';
 import { SetupService } from '@services/core/setup.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
@@ -14,6 +17,7 @@ export class DocumentSyncService {
   private readonly projectState = inject(ProjectStateService);
   private readonly syncQueueService = inject(SyncQueueService);
   private readonly setupService = inject(SetupService);
+  private readonly cloudSync = inject(CloudSyncEngineService);
 
   private availabilityCheckToken = 0;
 
@@ -26,6 +30,9 @@ export class DocumentSyncService {
   /** Whether the current document is unavailable (remote, not yet synced). */
   readonly documentUnavailable = signal(false);
 
+  /** The element that `documentUnavailable` was last checked for. */
+  readonly checkedFor = signal<string | null>(null);
+
   /** Whether a sync is currently in progress. */
   readonly syncing = signal(false);
 
@@ -36,15 +43,20 @@ export class DocumentSyncService {
    * Check whether the given element is unavailable and update `documentUnavailable`.
    * Cancels any in-flight check via a token to avoid stale updates.
    *
-   * If the document is unavailable and the user is online in server mode,
-   * automatically triggers a sync (once per document).
+   * If the document is unavailable and the user is online in server or cloud
+   * mode, automatically triggers a sync (once per document).
    */
   async checkAvailability(
     elementId: string,
     docType: 'document' | 'worldbuilding' = 'document'
   ): Promise<void> {
     const token = ++this.availabilityCheckToken;
-    this.documentUnavailable.set(false);
+    // Checked again, a document stays as it is on screen until it is decided.
+    // Untracked, as the document tab calls this in an effect: the answer would
+    // start the next check, and that one discards what the sync has brought.
+    if (elementId !== untracked(this.checkedFor)) {
+      this.documentUnavailable.set(false);
+    }
 
     if (!elementId) return;
 
@@ -54,6 +66,7 @@ export class DocumentSyncService {
     );
     if (token !== this.availabilityCheckToken) return;
     this.documentUnavailable.set(unavailable);
+    this.checkedFor.set(elementId);
 
     if (unavailable) {
       void this.maybeAutoSync(elementId, docType, token);
@@ -61,7 +74,7 @@ export class DocumentSyncService {
   }
 
   /**
-   * Auto-trigger sync if online and in server mode.
+   * Auto-trigger sync if online and in server or cloud mode.
    * Only attempts once per document to avoid repeated sync loops.
    *
    * @param availabilityToken - The token from checkAvailability, preserved so
@@ -75,7 +88,8 @@ export class DocumentSyncService {
     if (this.syncing()) return;
     if (this.autoSyncAttemptedFor === elementId) return;
     if (!navigator.onLine) return;
-    if (this.setupService.getMode() !== 'server') return;
+    const mode = this.setupService.getMode();
+    if (mode !== 'server' && mode !== 'cloud') return;
 
     this.autoSyncAttemptedFor = elementId;
     await this.triggerSync(elementId, docType, availabilityToken);
@@ -105,11 +119,11 @@ export class DocumentSyncService {
       ? `${project.username}:${project.slug}:${elementId}`
       : undefined;
 
-    await this.syncQueueService.syncAllProjects([project], priorityDocumentId);
-
-    // syncAllProjects swallows errors internally; inspect queue state for failures
-    const state = this.syncQueueService.queueState();
-    if (state.failedProjects > 0) {
+    const isSynced =
+      this.setupService.getMode() === 'cloud'
+        ? await this.syncWithCloud(project, availabilityToken === undefined)
+        : await this.syncWithServer(project, priorityDocumentId);
+    if (!isSynced) {
       this.syncError.set('Sync failed. Check your connection and try again.');
       this.syncing.set(false);
       return;
@@ -134,5 +148,26 @@ export class DocumentSyncService {
     }
 
     this.syncing.set(false);
+  }
+
+  private async syncWithServer(
+    project: Project,
+    priorityDocumentId?: string
+  ): Promise<boolean> {
+    await this.syncQueueService.syncAllProjects([project], priorityDocumentId);
+    // syncAllProjects swallows errors internally; inspect queue state for failures
+    return this.syncQueueService.queueState().failedProjects === 0;
+  }
+
+  private async syncWithCloud(
+    { username, slug }: Project,
+    isClick: boolean
+  ): Promise<boolean> {
+    // Only a click may open the window that renews an expired sign-in.
+    await (isClick
+      ? this.cloudSync.syncNow()
+      : this.cloudSync.syncProject(projectKeyOf(username, slug)));
+    const status = this.cloudSync.status();
+    return status === 'synced' || status === 'syncing' || status === 'idle';
   }
 }

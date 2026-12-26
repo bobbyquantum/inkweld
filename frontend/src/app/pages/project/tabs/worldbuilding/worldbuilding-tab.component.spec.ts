@@ -5,8 +5,10 @@ import {
   TestBed,
 } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
+import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
+import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { BehaviorSubject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -451,6 +453,98 @@ describe('WorldbuildingTabComponent', () => {
         );
         expect(warning).toBeFalsy();
       });
+    });
+  });
+
+  describe('while content may be missing', () => {
+    const query = (selector: string): HTMLElement | null => {
+      fixture.detectChanges();
+      return fixture.nativeElement.querySelector(selector);
+    };
+    const editor = () => query('app-worldbuilding-editor');
+    const warning = () =>
+      query('[data-testid="unsynchronized-document-warning"]');
+
+    beforeEach(() => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      mockProjectState.project.set(mockProject);
+      mockProjectState.elements.set([mockElement]);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it('shows no form before it is known what the element holds', async () => {
+      vi.useFakeTimers();
+      mockProjectState.isDocumentUnavailable.mockReturnValue(
+        new Promise(resolve => setTimeout(() => resolve(false), 9000))
+      );
+
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(editor()).toBeNull();
+      expect(warning()).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(2000);
+      vi.useRealTimers();
+      await vi.waitFor(() => expect(editor()).not.toBeNull());
+    });
+
+    it.each([
+      [
+        'its content has arrived',
+        () =>
+          TestBed.inject(WorldbuildingService)['contentArrivalsSignal'].update(
+            count => count + 1
+          ),
+      ],
+      [
+        'a cloud sync has ended',
+        () => TestBed.inject(CloudSyncEngineService).lastSyncAt.set('now'),
+      ],
+    ])('looks again once %s', async (_when, arrive) => {
+      mockProjectState.isDocumentUnavailable.mockResolvedValue(true);
+      await vi.waitFor(() => expect(warning()).not.toBeNull());
+
+      mockProjectState.isDocumentUnavailable.mockResolvedValue(false);
+      arrive();
+
+      await vi.waitFor(() => expect(editor()).not.toBeNull());
+      expect(warning()).toBeNull();
+    });
+
+    it.each([true, false])(
+      'offers an empty sheet if nobody can be asked (Cloud Sync: %s)',
+      async isCloudMode => {
+        Object.assign(component, { isCloudMode: () => isCloudMode });
+        mockProjectState.isDocumentUnavailable.mockResolvedValue(true);
+        const openAsEmpty = vi
+          .spyOn(TestBed.inject(WorldbuildingService), 'openAsEmpty')
+          .mockResolvedValue();
+        await vi.waitFor(() => expect(warning()).not.toBeNull());
+
+        query('[data-testid="open-empty-sheet-button"]')?.click();
+
+        expect(openAsEmpty.mock.calls).toEqual(
+          isCloudMode ? [['element-123', 'testuser', 'test-project']] : []
+        );
+      }
+    );
+
+    it('leaves an open form alone', async () => {
+      await vi.waitFor(() => expect(editor()).not.toBeNull());
+      const open = editor();
+      mockProjectState.isDocumentUnavailable.mockClear();
+      mockProjectState.isDocumentUnavailable.mockResolvedValue(true);
+
+      TestBed.inject(CloudSyncEngineService).lastSyncAt.set('now');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(mockProjectState.isDocumentUnavailable).not.toHaveBeenCalled();
+      expect(editor()).toBe(open);
     });
   });
 

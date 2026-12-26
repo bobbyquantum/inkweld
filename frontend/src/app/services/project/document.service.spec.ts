@@ -22,6 +22,7 @@ import { SetupService } from '../core/setup.service';
 import { SystemConfigService } from '../core/system-config.service';
 import { type BroadcastSyncProvider } from '../sync/broadcast-sync.provider';
 import { UnifiedUserService } from '../user/unified-user.service';
+import { isKnownEmpty } from '../worldbuilding/entry-values';
 import { type DocumentConnection, DocumentService } from './document.service';
 import { ProjectStateService } from './project-state.service';
 
@@ -2694,6 +2695,31 @@ describe('DocumentService', () => {
             'ws://localhost:8333/api/v1/ws/yjs?documentId=testuser:test-project:element123'
           );
         }
+      });
+
+      it('notes an element that has no content here nor on the server', async () => {
+        const sync = vi.spyOn(
+          service as unknown as {
+            syncViaWebSocket: (params: {
+              indexeddbProvider: IndexeddbPersistence;
+            }) => Promise<string>;
+          },
+          'syncViaWebSocket'
+        );
+        Object.assign(mockWebSocketProvider, { synced: true });
+        const id = 'worldbuilding:testuser:test-project:element123';
+
+        await service.syncWorldbuildingToServer(id);
+        service['createAuthWsProvider'] = (_url, _room, ydoc) => {
+          ydoc.getMap('worldbuilding').set('age', '42');
+          return Promise.resolve(mockWebSocketProvider);
+        };
+        await service.syncWorldbuildingToServer(id);
+
+        const noted = sync.mock.calls.map(([{ indexeddbProvider }]) =>
+          isKnownEmpty(indexeddbProvider)
+        );
+        expect(await Promise.all(noted)).toEqual([true, false]);
       });
     });
 

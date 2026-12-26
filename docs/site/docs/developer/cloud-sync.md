@@ -215,6 +215,12 @@ vector, and a Yjs snapshot, which also covers deletions.
    set difference each way too. Deleting a snapshot is not propagated yet.
 5. `project.json` is last writer wins by `updatedDate`.
 
+A device uploads the elements doc before the documents, so a worldbuilding
+element without a file may be one that another device has filled in and not
+uploaded yet, however many passes find none. Its tab says that it has not been
+synced yet, looks again after each pass and offers an empty sheet. What
+somebody enters there is merged with the file when that arrives.
+
 `CloudSyncEngineService` decides when to run: app start, project open, a few
 seconds after the last local edit, window focus, coming back online, a
 one-minute timer while visible, and "Sync now" in the user menu. A full pass

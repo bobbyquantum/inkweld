@@ -96,6 +96,7 @@ import {
 } from '../sync/reconnect-scheduler';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { AppearanceService } from '../worldbuilding/appearance.service';
+import { hasContent, noteKnownEmpty } from '../worldbuilding/entry-values';
 import { CommentService } from './comment.service';
 import { ConversationService } from './conversation.service';
 import { LiveDocumentRegistryService } from './live-document-registry.service';
@@ -3024,6 +3025,10 @@ export class DocumentService {
       indexeddbProvider,
       timeoutMs,
       description: `syncWorldbuildingToServer: worldbuilding element ${worldbuildingId}`,
+      onSynced: async () => {
+        // So the element opens as an empty one without a connection too
+        if (!hasContent(ydoc)) await noteKnownEmpty(indexeddbProvider);
+      },
     });
   }
 
@@ -3190,6 +3195,7 @@ export class DocumentService {
     indexeddbProvider: IndexeddbPersistence;
     timeoutMs: number;
     description: string;
+    onSynced?: () => Promise<void>;
   }): Promise<string> {
     let provider: WebsocketProvider | null = null;
 
@@ -3243,6 +3249,7 @@ export class DocumentService {
       });
 
       await storeState(params.indexeddbProvider);
+      await params.onSynced?.();
 
       this.logger.info(
         'DocumentService',

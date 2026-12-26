@@ -1,3 +1,5 @@
+import { inject } from '@angular/core';
+import { ProjectStateService } from '@services/project/project-state.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect } from 'storybook/test';
 
@@ -24,6 +26,30 @@ export const Location: Story = {
   ],
   play: async ({ canvas }) => {
     await canvas.findByTestId('worldbuilding-editor');
+  },
+};
+
+/** Another device's element: its place in the tree has arrived, its content not. */
+export const NotSyncedYet: Story = {
+  decorators: [
+    storyApp({
+      mode: 'cloud',
+      project: 'worldbuilding-demo',
+      route: { params: { tabId: 'char-arriving' } },
+      setup: () => {
+        const { elements } = inject(ProjectStateService);
+        const character = elements().find(
+          el => el.schemaId === 'character-v1'
+        )!;
+        elements.set([
+          ...elements(),
+          { ...character, id: 'char-arriving', name: 'Corin' },
+        ]);
+      },
+    }),
+  ],
+  play: async ({ canvas }) => {
+    await canvas.findByTestId('unsynchronized-document-warning');
   },
 };
 

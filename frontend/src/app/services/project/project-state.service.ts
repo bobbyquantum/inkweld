@@ -1254,7 +1254,8 @@ export class ProjectStateService implements OnDestroy {
     void this.worldbuildingService.initializeWorldbuildingElement(
       newElement,
       project.username,
-      project.slug
+      project.slug,
+      true
     );
 
     return newElement.id;
@@ -1838,24 +1839,23 @@ export class ProjectStateService implements OnDestroy {
 
     const result = this.tabManager.openDocument(element);
 
-    // Initialize worldbuilding data if needed
-    if (result.wasCreated && result.tab.type === 'worldbuilding') {
-      void this.initializeWorldbuildingForElement(element);
-
-      // Cache icon for custom types
-      if (element.type.startsWith('CUSTOM_')) {
-        try {
-          const icon = this.worldbuildingService.getIconForType(
-            element.type,
-            project.username,
-            project.slug
-          );
-          const updatedElement = { ...element };
-          updatedElement.metadata = { ...element.metadata, icon };
-          this.tabManager.updateTabElement(element.id, updatedElement);
-        } catch (err) {
-          console.warn(`Failed to load icon for ${element.type}:`, err);
-        }
+    // Cache icon for custom types
+    if (
+      result.wasCreated &&
+      result.tab.type === 'worldbuilding' &&
+      element.type.startsWith('CUSTOM_')
+    ) {
+      try {
+        const icon = this.worldbuildingService.getIconForType(
+          element.type,
+          project.username,
+          project.slug
+        );
+        const updatedElement = { ...element };
+        updatedElement.metadata = { ...element.metadata, icon };
+        this.tabManager.updateTabElement(element.id, updatedElement);
+      } catch (err) {
+        console.warn(`Failed to load icon for ${element.type}:`, err);
       }
     }
 
@@ -2106,6 +2106,8 @@ export class ProjectStateService implements OnDestroy {
    * Check if a document should show an unavailable warning.
    * Returns true if the document is a remote element that hasn't been synced yet
    * (i.e. it's in server mode, wasn't created locally, and has no IndexedDB data).
+   * A worldbuilding element is also checked in cloud mode, and by its content: a
+   * look at its form must not turn it into a blank one.
    *
    * @param elementType - 'worldbuilding' for worldbuilding elements (which use
    *   a different IndexedDB key format), or 'document' (default) for regular documents.
@@ -2116,20 +2118,31 @@ export class ProjectStateService implements OnDestroy {
   ): Promise<boolean> {
     if (this.publicContext.active()) return false;
     // In local mode, all documents are available locally
-    if (this.setupService.getMode() !== 'server') return false;
+    const mode = this.setupService.getMode();
+    const isWorldbuilding = elementType === 'worldbuilding';
+    if (mode !== 'server' && !(mode === 'cloud' && isWorldbuilding)) {
+      return false;
+    }
 
     // Locally created documents are always available (they're genuinely new)
     if (this.locallyCreatedElementIds.has(elementId)) return false;
 
-    // Check if the document has content in IndexedDB
     const project = this.project();
     if (!project) return false;
+    const { username, slug } = project;
 
-    // Worldbuilding elements use a different doc id format; both kinds are
-    // stored under a profile-scoped name
-    const docId = `${project.username}:${project.slug}:${elementId}`;
+    if (isWorldbuilding) {
+      return !(await this.worldbuildingService.isContentKnown(
+        elementId,
+        username,
+        slug
+      ));
+    }
+
+    // Check if the document has content in IndexedDB, where it is stored under
+    // a profile-scoped name
     const dbName = this.storageContext.prefixDocumentId(
-      elementType === 'worldbuilding' ? `worldbuilding:${docId}` : docId
+      `${username}:${slug}:${elementId}`
     );
     const hasContent = await this.checkDocumentInIndexedDB(dbName);
     return !hasContent;
@@ -2651,19 +2664,6 @@ export class ProjectStateService implements OnDestroy {
   // ─────────────────────────────────────────────────────────────────────────────
   // Worldbuilding
   // ─────────────────────────────────────────────────────────────────────────────
-
-  private async initializeWorldbuildingForElement(
-    element: Element
-  ): Promise<void> {
-    const project = this.project();
-    if (element.id && project) {
-      await this.worldbuildingService.initializeWorldbuildingElement(
-        element,
-        project.username,
-        project.slug
-      );
-    }
-  }
 
   private enrichElementsWithIcons(elements: Element[]): void {
     const project = this.project();

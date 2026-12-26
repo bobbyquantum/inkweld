@@ -25,6 +25,11 @@ import {
   type StoredSnapshot,
 } from '../local/local-snapshot.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
+import {
+  createEntryDoc,
+  isPrepared,
+  writePrepared,
+} from '../worldbuilding/entry-values';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { DocumentService } from './document.service';
 import { ProjectStateService } from './project-state.service';
@@ -743,11 +748,13 @@ describe('UnifiedSnapshotService', () => {
       );
       elementsSignal.set([wbElement]);
 
-      const wbYdoc = new Y.Doc();
+      const wbYdoc = createEntryDoc();
       const schemaMap = wbYdoc.getMap<unknown>('schema');
-      schemaMap.set('snapshot', { id: 'character-v1', tabs: [] });
-      schemaMap.set('baseHash', 'stale-hash');
-      schemaMap.set('baseSchemaId', 'character-v1');
+      writePrepared(wbYdoc, () => {
+        schemaMap.set('snapshot', { id: 'character-v1', tabs: [] });
+        schemaMap.set('baseHash', 'stale-hash');
+        schemaMap.set('baseSchemaId', 'character-v1');
+      });
       worldbuildingService.getYDoc.mockReturnValue(wbYdoc);
 
       const wbSnap: StoredSnapshot = {
@@ -770,6 +777,8 @@ describe('UnifiedSnapshotService', () => {
         id: 'character-v1',
         tabs: [{ key: 'basic' }],
       });
+      // It must not give way to a copy that the app filled in elsewhere.
+      expect(isPrepared(schemaMap, 'snapshot')).toBe(false);
       // Keys absent from the snapshot are removed, not left stale.
       expect(schemaMap.has('baseHash')).toBe(false);
       expect(schemaMap.has('baseSchemaId')).toBe(false);
@@ -803,7 +812,7 @@ describe('UnifiedSnapshotService', () => {
       elementsSignal.set([
         createElement('wb-id', 'Character', ElementType.Worldbuilding),
       ]);
-      const wbYdoc = new Y.Doc();
+      const wbYdoc = createEntryDoc();
       const identity = wbYdoc.getMap<unknown>('identity');
       worldbuildingService.getYDoc.mockReturnValue(wbYdoc);
       identity.set('description', 'A grey wizard');
@@ -816,9 +825,11 @@ describe('UnifiedSnapshotService', () => {
         'extractWorldbuildingContent'
       ]('wb-id', 'wb-id');
 
-      identity.set('description', 'A white wizard');
-      identity.set('image', 'media://later.png');
-      identity.delete('appearance');
+      writePrepared(wbYdoc, () => {
+        identity.set('description', 'A white wizard');
+        identity.set('image', 'media://later.png');
+        identity.delete('appearance');
+      });
       service['applyWorldbuildingSnapshot'](
         wbYdoc,
         structuredClone(worldbuildingData!)
@@ -828,12 +839,40 @@ describe('UnifiedSnapshotService', () => {
         description: 'A grey wizard',
         appearance: { menu },
       });
+      // It must not give way to what the app filled in elsewhere.
+      expect(isPrepared(identity, 'description')).toBe(false);
       // Nested, so that saving one region later leaves the other alone.
       const appearance = identity.get('appearance') as Y.Map<unknown>;
       expect(appearance.get('menu')).toBeInstanceOf(Y.Map);
       expect(wbYdoc.getMap('worldbuilding').has('__elementIdentity')).toBe(
         false
       );
+    });
+
+    it('should store nothing where an element is as it was captured', async () => {
+      elementsSignal.set([
+        createElement('wb-id', 'Character', ElementType.Worldbuilding),
+      ]);
+      const wbYdoc = createEntryDoc();
+      worldbuildingService.getYDoc.mockReturnValue(wbYdoc);
+      wbYdoc.getMap('worldbuilding').set('age', '30');
+      const schema = wbYdoc.getMap<unknown>('schema');
+      schema.set('snapshot', { id: 'character-v1', tabs: [] });
+      schema.set('baseHash', 'abc');
+      const appearance = new Y.Map([['menu', new Y.Map([['type', 'color']])]]);
+      wbYdoc.getMap<unknown>('identity').set('appearance', appearance);
+      const { worldbuildingData } = await service[
+        'extractWorldbuildingContent'
+      ]('wb-id', 'wb-id');
+      const before = Y.encodeStateAsUpdate(wbYdoc);
+
+      service['applyWorldbuildingSnapshot'](
+        wbYdoc,
+        structuredClone(worldbuildingData!)
+      );
+
+      // Stored again, it could replace what somebody else has just entered.
+      expect(Y.encodeStateAsUpdate(wbYdoc)).toEqual(before);
     });
 
     it('should successfully restore worldbuilding data from snapshot', async () => {

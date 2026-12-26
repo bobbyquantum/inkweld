@@ -8,6 +8,7 @@ import {
   SnapshotsService,
   type SnapshotWithContent,
 } from '@inkweld/index';
+import { stableStringify } from '@utils/schema-hash';
 import { countFragmentWords } from '@utils/word-count';
 import {
   applyJsonToYjsMap,
@@ -16,7 +17,7 @@ import {
   yjsMapToJson,
 } from '@utils/yjs-xml-serializer';
 import { firstValueFrom } from 'rxjs';
-import * as Y from 'yjs';
+import type * as Y from 'yjs';
 
 import { LoggerService } from '../core/logger.service';
 import {
@@ -26,6 +27,7 @@ import {
   type StoredSnapshot,
 } from '../local/local-snapshot.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
+import { enterValue, replaceValues } from '../worldbuilding/entry-values';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { DocumentService } from './document.service';
 import { ProjectStateService } from './project-state.service';
@@ -91,14 +93,6 @@ const ELEMENT_SCHEMA_SNAPSHOT_KEY = '__elementSchema';
  * description and appearance) the same way.
  */
 const ELEMENT_IDENTITY_SNAPSHOT_KEY = '__elementIdentity';
-
-/** Turn plain objects into nested Yjs maps, so their fields sync one by one. */
-function toYjsValue(value: unknown): unknown {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-  return new Y.Map(
-    Object.entries(value).map(([key, entry]) => [key, toYjsValue(entry)])
-  );
-}
 
 @Injectable({
   providedIn: 'root',
@@ -872,8 +866,12 @@ export class UnifiedSnapshotService {
       ...data
     } = worldbuildingData;
     applyJsonToYjsMap(wbYdoc, wbYdoc.getMap<unknown>('worldbuilding'), data);
-    if (schemaCopy && typeof schemaCopy === 'object') {
-      const schemaMap = wbYdoc.getMap<unknown>('schema');
+    const schemaMap = wbYdoc.getMap<unknown>('schema');
+    if (
+      schemaCopy &&
+      typeof schemaCopy === 'object' &&
+      stableStringify(schemaCopy) !== stableStringify(schemaMap.toJSON())
+    ) {
       wbYdoc.transact(() => {
         // Replace the copy wholesale so keys absent from the snapshot don't linger.
         for (const key of Array.from(schemaMap.keys())) {
@@ -882,22 +880,15 @@ export class UnifiedSnapshotService {
         for (const [key, value] of Object.entries(
           schemaCopy as Record<string, unknown>
         )) {
-          schemaMap.set(key, value);
+          enterValue(schemaMap, key, value);
         }
       });
     }
     if (identity && typeof identity === 'object') {
       const identityMap = wbYdoc.getMap<unknown>('identity');
-      wbYdoc.transact(() => {
-        for (const key of Array.from(identityMap.keys())) {
-          identityMap.delete(key);
-        }
-        for (const [key, value] of Object.entries(
-          identity as Record<string, unknown>
-        )) {
-          identityMap.set(key, toYjsValue(value));
-        }
-      });
+      wbYdoc.transact(() =>
+        replaceValues(identityMap, identity as Record<string, unknown>)
+      );
     }
   }
 
