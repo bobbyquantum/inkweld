@@ -62,3 +62,15 @@ export function fitsUsernameRule(username: string): boolean {
     USERNAME_PATTERN.test(username)
   );
 }
+
+/** What keeps a name from being the username of a new profile */
+export type UsernameProblem = 'characters' | 'reserved';
+
+/**
+ * Why a new profile on this device can't have a username; null when it can.
+ * Nobody needs to register it, so it may be shorter than a server allows.
+ */
+export function usernameProblem(username: string): UsernameProblem | null {
+  if (!USERNAME_PATTERN.test(username)) return 'characters';
+  return isReservedUsername(username) ? 'reserved' : null;
+}

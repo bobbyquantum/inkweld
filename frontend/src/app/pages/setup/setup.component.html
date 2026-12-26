@@ -204,9 +204,25 @@
                   " />
                 <mat-icon matSuffix>person</mat-icon>
               </mat-form-field>
-              <p class="field-hint">
-                {{ 'app.setup.localUsernameHint' | transloco }}
-              </p>
+              @if (usernameProblemKey(); as problem) {
+                <p
+                  class="field-hint field-error"
+                  role="alert"
+                  data-testid="username-problem">
+                  {{ problem | transloco }}
+                </p>
+              } @else {
+                <p class="field-hint" data-testid="local-username-hint">
+                  @if (existingBrowserProfile(); as profile) {
+                    {{
+                      'app.setup.browserProfileExists'
+                        | transloco: { username: profile.username }
+                    }}
+                  } @else {
+                    {{ 'app.setup.localUsernameHint' | transloco }}
+                  }
+                </p>
+              }
             </div>
 
             <div class="field-row">
@@ -599,16 +615,25 @@
                   upgradeUsername() === null ? 'person' : 'lock'
                 }}</mat-icon>
               </mat-form-field>
-              <p class="field-hint" data-testid="cloud-username-hint">
-                @if (upgradeUsername() !== null) {
-                  {{
-                    'app.setup.upgradeUsernameHint'
-                      | transloco: { source: upgradeSourceName() }
-                  }}
-                } @else {
-                  {{ 'app.setup.usernameHint' | transloco }}
-                }
-              </p>
+              @if (usernameProblemKey(); as problem) {
+                <p
+                  class="field-hint field-error"
+                  role="alert"
+                  data-testid="username-problem">
+                  {{ problem | transloco }}
+                </p>
+              } @else {
+                <p class="field-hint" data-testid="cloud-username-hint">
+                  @if (upgradeUsername() !== null) {
+                    {{
+                      'app.setup.upgradeUsernameHint'
+                        | transloco: { source: upgradeSourceName() }
+                    }}
+                  } @else {
+                    {{ 'app.setup.usernameHint' | transloco }}
+                  }
+                </p>
+              }
             </div>
           </div>
         }
@@ -646,9 +671,14 @@
             mat-raised-button
             color="accent"
             (click)="setupLocalMode()"
-            [disabled]="isLoading()"
+            [disabled]="isLoading() || usernameProblemKey() !== null"
             data-testid="start-local-button">
-            {{ 'app.setup.createBrowserProfile' | transloco }}
+            {{
+              (existingBrowserProfile()
+                ? 'app.setup.openBrowserProfile'
+                : 'app.setup.createBrowserProfile'
+              ) | transloco
+            }}
           </button>
         </mat-card-actions>
       }
@@ -684,7 +714,11 @@
             mat-raised-button
             color="primary"
             (click)="setupCloudProfile()"
-            [disabled]="isLoading() || isConnectingCloud()"
+            [disabled]="
+              isLoading() ||
+              isConnectingCloud() ||
+              usernameProblemKey() !== null
+            "
             data-testid="finish-cloud-setup-button">
             {{ 'app.setup.startSyncing' | transloco }}
           </button>

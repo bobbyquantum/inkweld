@@ -44,6 +44,7 @@ import {
   StorageContextService,
 } from '@services/core/storage-context.service';
 import { appBasePath, appUrl } from '@utils/app-base';
+import { type UsernameProblem, usernameProblem } from '@utils/username-rules';
 
 import { environment } from '../../../environments/environment';
 import { APP_PRIVACY_POLICY_PATH, docsUrl } from '../../config/docs-links';
@@ -83,8 +84,15 @@ const PROVIDER_OPTIONS: Record<
 export const NEXTCLOUD_SETUP_GUIDE_PATH =
   '/user-guide/getting-started/nextcloud-sync';
 
-/** Display name a Browser profile gets when the user leaves the field empty */
+/** What a Browser profile is called when the user leaves the fields empty */
+const DEFAULT_LOCAL_USERNAME = 'local';
 const DEFAULT_LOCAL_DISPLAY_NAME = 'Local User';
+
+/** What stands beside a username that a new profile can't have */
+const USERNAME_PROBLEM_KEYS: Record<UsernameProblem, string> = {
+  characters: 'app.setup.usernameCharacters',
+  reserved: 'auth.registration.usernameReserved',
+};
 
 /**
  * Server URL input default.
@@ -667,21 +675,48 @@ export class SetupComponent implements OnInit {
     globalThis.location.assign(appUrl('/'));
   }
 
+  /**
+   * The Browser profile on this device that has the username in the form. The
+   * form opens that one as it is, instead of adding another.
+   */
+  protected existingBrowserProfile():
+    { name: string; username: string } | undefined {
+    const username = this.userName.trim() || DEFAULT_LOCAL_USERNAME;
+    return this.storageContext
+      .getConfigurations()
+      .map(config => (config.type === 'local' ? config.userProfile : undefined))
+      .find(profile => profile && sameUsername(profile.username, username));
+  }
+
+  /**
+   * Why a new profile can't have the username in the form, as the key of the
+   * text that says so. An empty field is fine, because a name is filled in for
+   * it, and so is a username that a profile has already: it can be older than
+   * the rule.
+   */
+  protected usernameProblemKey(): string | null {
+    const username = this.userName.trim();
+    if (!username || this.upgradeUsername() !== null) return null;
+    if (this.showLocalSetup() && this.existingBrowserProfile()) return null;
+    const problem = usernameProblem(username);
+    return problem && USERNAME_PROBLEM_KEYS[problem];
+  }
+
   protected setupLocalMode(): void {
     if (this.isUpgrade()) return;
     if (!this.canUseLocalMode()) {
       this.refuseByPolicy();
       return;
     }
+    if (this.usernameProblemKey()) return;
     // Use defaults if fields are empty
-    const username = this.userName.trim() || 'local';
-    const displayName = this.displayName.trim() || DEFAULT_LOCAL_DISPLAY_NAME;
+    const { username, name } = this.existingBrowserProfile() ?? {
+      username: this.userName.trim() || DEFAULT_LOCAL_USERNAME,
+      name: this.displayName.trim() || DEFAULT_LOCAL_DISPLAY_NAME,
+    };
 
     try {
-      this.setupService.configureLocalMode({
-        username: username,
-        name: displayName,
-      });
+      this.setupService.configureLocalMode({ username, name });
 
       this.snackBar.open(
         this.transloco.translate('app.setup.browserReady'),
@@ -718,6 +753,8 @@ export class SetupComponent implements OnInit {
       this.goBack();
       return;
     }
+
+    if (this.usernameProblemKey()) return;
 
     const profile = {
       username:

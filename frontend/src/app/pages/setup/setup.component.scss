@@ -406,6 +406,11 @@
   color: inherit;
 }
 
+.field-error {
+  opacity: 1;
+  color: var(--sys-error);
+}
+
 .header-back-button {
   margin-right: 8px;
   flex-shrink: 0;
