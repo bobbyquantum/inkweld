@@ -1939,6 +1939,91 @@ describe('WorldbuildingService', () => {
       );
     });
 
+    describe('when the server refuses a socket that was open', () => {
+      const createAuthWsProvider = vi.fn();
+
+      function openSocket() {
+        const listeners = new Map<string, ((event: unknown) => void)[]>();
+        const ws = {
+          send: vi.fn(),
+          onmessage: null as ((event: MessageEvent) => void) | null,
+        };
+        return {
+          synced: true,
+          ws,
+          on: (event: string, listener: (event: unknown) => void) => {
+            listeners.set(event, [...(listeners.get(event) ?? []), listener]);
+          },
+          off: vi.fn(),
+          disconnect: vi.fn(),
+          destroy: vi.fn(),
+          emit: (event: string, detail: unknown) => {
+            for (const listener of listeners.get(event) ?? []) listener(detail);
+          },
+        };
+      }
+
+      function use(elementId: string) {
+        return onlineService.getWorldbuildingData(elementId, username, slug);
+      }
+
+      function setToken(token: string) {
+        (
+          mockAuthTokenService.getToken as ReturnType<typeof vi.fn>
+        ).mockReturnValue(token);
+      }
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        createAuthWsProvider.mockReset();
+        Object.assign(onlineService, { createAuthWsProvider });
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+      });
+
+      it('opens another one when the refusal is a passing one', async () => {
+        const [first, second] = [openSocket(), openSocket()];
+        createAuthWsProvider
+          .mockResolvedValueOnce(first)
+          .mockResolvedValueOnce(second);
+        await use('mira');
+
+        first.emit('status', { status: 'disconnected' });
+        first.emit('status', { status: 'connected' });
+        first.ws.onmessage?.({
+          data: 'access-denied:auth-timeout',
+        } as MessageEvent);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(first.destroy).toHaveBeenCalledOnce();
+        expect(createAuthWsProvider).toHaveBeenCalledTimes(2);
+        const ydoc = onlineService.getYDoc('mira', username, slug);
+        expect(createAuthWsProvider.mock.lastCall![2]).toBe(ydoc);
+      });
+
+      it('waits for the user to sign in again when the session is over', async () => {
+        const first = openSocket();
+        createAuthWsProvider.mockResolvedValueOnce(first);
+        await use('mira');
+        createAuthWsProvider.mockRejectedValue(
+          new Error('WebSocket authentication denied: invalid-token')
+        );
+
+        first.emit('closed', { code: 4401, reason: 'Session expired' });
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(createAuthWsProvider).toHaveBeenCalledTimes(2);
+        await use('mira');
+        await vi.advanceTimersByTimeAsync(600_000);
+        expect(createAuthWsProvider).toHaveBeenCalledTimes(2);
+
+        setToken('new-token');
+        createAuthWsProvider.mockResolvedValueOnce(openSocket());
+        await use('mira');
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(createAuthWsProvider).toHaveBeenCalledTimes(3);
+        expect(createAuthWsProvider.mock.lastCall![3]).toBe('new-token');
+      });
+    });
+
     it("re-authenticates only with the token of the socket's server", async () => {
       const statusListeners: ((e: { status: string }) => void)[] = [];
       const ws = { send: vi.fn(), onmessage: null };

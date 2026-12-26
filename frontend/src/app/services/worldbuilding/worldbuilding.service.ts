@@ -93,6 +93,8 @@ interface WorldbuildingConnection {
   isInUse?: boolean;
   /** Its project was closed: a socket that opens now has nobody to serve. */
   isClosed?: boolean;
+  /** The token that its last attempt to connect was made with. */
+  triedToken?: string | null;
   /** Told of the socket when it is there only after the document was opened. */
   providerListeners: Set<(provider: WebsocketProvider) => void>;
 }
@@ -359,6 +361,7 @@ export class WorldbuildingService {
     // Check for existing connection first (fast path)
     const existingConnection = this.connections.get(connectionKey);
     if (existingConnection) {
+      this.connectAfterSignIn(connectionKey, existingConnection);
       return existingConnection.dataMap;
     }
 
@@ -562,7 +565,10 @@ export class WorldbuildingService {
   ): Promise<ReconnectAttemptResult> {
     if (connection.connecting) return connection.connecting;
     this.attempts.set(connection, Date.now());
-    connection.connecting = this.attemptToConnect(connection).then(result => {
+    connection.connecting = this.attemptToConnect(
+      connectionKey,
+      connection
+    ).then(result => {
       connection.connecting = undefined;
       this.attempts.delete(connection);
       if (connection.isClosed) {
@@ -621,6 +627,44 @@ export class WorldbuildingService {
     );
   }
 
+  /**
+   * Gives an element a new socket after the server refused the one it had:
+   * y-websocket never opens a refused one again. A passing refusal, such as a
+   * line that stalled, is tried again like a server that was away.
+   */
+  private replaceRefused(
+    connectionKey: string,
+    refused: WebsocketProvider
+  ): void {
+    const connection = this.connections.get(connectionKey);
+    if (connection?.provider !== refused) return;
+    connection.provider = undefined;
+    refused.destroy();
+    if (this.publicContext.active()) return;
+    this.connectLater(connectionKey, connection);
+  }
+
+  /**
+   * Connects an element that the server refused for good once there is another
+   * token: the session had run out, and the user has signed in again.
+   */
+  private connectAfterSignIn(
+    connectionKey: string,
+    connection: WorldbuildingConnection
+  ): void {
+    const { provider, connecting, triedToken } = connection;
+    if (provider || connecting || this.publicContext.active()) return;
+    if (this.unconnected.has(connectionKey)) return;
+    if (triedToken === this.currentToken()) return;
+    void this.connectElement(connectionKey, connection);
+  }
+
+  /** The token of the active profile, or null without a server. */
+  private currentToken(): string | null {
+    const wsUrl = this.setupService.getWebSocketUrl();
+    return wsUrl ? this.authTokenService.getTokenForUrl(wsUrl) : null;
+  }
+
   /** From now on the element is connected even if many others are waiting. */
   private keepConnected(
     connectionKey: string,
@@ -633,12 +677,15 @@ export class WorldbuildingService {
   }
 
   private async attemptToConnect(
+    connectionKey: string,
     connection: WorldbuildingConnection
   ): Promise<ReconnectAttemptResult> {
+    connection.triedToken = this.currentToken();
     try {
       const provider = await connection.openSocket();
       if (!provider) return 'stop';
       connection.provider = provider;
+      provider.on('closed', () => this.replaceRefused(connectionKey, provider));
       provider.on('sync', (isSynced: boolean) => {
         if (isSynced && !hasContent(connection.ydoc))
           this.noteEmpty(connection);
@@ -779,6 +826,13 @@ export class WorldbuildingService {
         this.logger.warn(
           'WorldbuildingService',
           `WebSocket re-authentication failed for ${elementId}: ${error}`
+        );
+        // The caller still disconnects this socket right after this.
+        queueMicrotask(() =>
+          this.replaceRefused(
+            this.buildConnectionKey(elementId, username, slug),
+            provider
+          )
         );
       }
     );
