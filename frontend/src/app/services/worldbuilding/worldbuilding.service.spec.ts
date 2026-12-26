@@ -2057,6 +2057,76 @@ describe('WorldbuildingService', () => {
         expect(createAuthWsProvider.mock.lastCall![2]).toBe(ydoc);
       });
 
+      describe('and does not say so', () => {
+        /** Elements opened from now on have content on this device. */
+        async function storeContent(): Promise<void> {
+          await service.getWorldbuildingData('any', username, slug);
+          const { indexeddbProvider } = (service as any).connections.get(
+            `${username}:${slug}:any`
+          );
+          vi.spyOn(
+            Object.getPrototypeOf(indexeddbProvider) as IndexeddbPersistence,
+            'get'
+          ).mockImplementation(function (this: IndexeddbPersistence) {
+            this.doc.getMap('worldbuilding').set('age', 42);
+            return Promise.resolve(undefined);
+          });
+        }
+
+        beforeEach(() => {
+          // Packets that vanish: an attempt hangs until it is given up.
+          createAuthWsProvider.mockImplementation(
+            () =>
+              new Promise((_resolve, reject) =>
+                setTimeout(() => reject(new Error('No answer')), 30_000)
+              )
+          );
+        });
+
+        it('opens what is on this device after a moment, and the next at once', async () => {
+          await storeContent();
+          const onOpen = vi.fn();
+          void open('here').then(onOpen);
+          await vi.advanceTimersByTimeAsync(2900);
+          expect(onOpen).not.toHaveBeenCalled();
+          await vi.advanceTimersByTimeAsync(200);
+          expect(onOpen).toHaveBeenCalledWith(
+            expect.objectContaining({ age: 42 })
+          );
+
+          expect(await open('here-too')).toMatchObject({ age: 42 });
+          expect(await isKnown('here-too')).toBe(true);
+          expect(createAuthWsProvider).toHaveBeenCalledOnce();
+        });
+
+        it('says after a while that an element is not here, and of the next at once', async () => {
+          const onAnswer = vi.fn();
+          void isKnown('elsewhere').then(onAnswer);
+          await vi.advanceTimersByTimeAsync(9900);
+          expect(onAnswer).not.toHaveBeenCalled();
+          await vi.advanceTimersByTimeAsync(200);
+          expect(onAnswer).toHaveBeenCalledWith(false);
+
+          expect(await isKnown('elsewhere-too')).toBe(false);
+          expect(await isKnown('elsewhere')).toBe(false);
+          expect(createAuthWsProvider).toHaveBeenCalledOnce();
+        });
+
+        it('connects all of them once the server answers', async () => {
+          void isKnown('first');
+          await vi.advanceTimersByTimeAsync(10_000);
+          await isKnown('second');
+          await open('third');
+          createAuthWsProvider
+            .mockReset()
+            .mockImplementation(() => Promise.resolve(openSocket()));
+
+          await vi.advanceTimersByTimeAsync(60_000);
+
+          expect(createAuthWsProvider).toHaveBeenCalledTimes(3);
+        });
+      });
+
       it('stores a new element before the server answers', async () => {
         // Packets that vanish: the attempt hangs until the browser gives up.
         createAuthWsProvider.mockReturnValue(new Promise(() => {}));

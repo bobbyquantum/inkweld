@@ -24,7 +24,9 @@ scheduler started then.
 A server out of reach (a home server while away, VPN off) often doesn't
 refuse: requests and sockets just hang, for minutes. So nothing that a page
 waits for may go without a limit. `UserService` waits 4 s when the user is
-remembered, a project whose tree is on the device 3 s, and
+remembered, and a project whose tree is on the device 3 s. So does a
+worldbuilding element whose content is on the device; one that isn't here waits
+10 s, and none waits while another one has been left without an answer for 3 s.
 `createAuthenticatedWebsocketProvider` gives a handshake up after 30 s, so that
 the next attempt can start.
 An unreachable `/health` leaves compatibility unknown; never store it as

@@ -179,6 +179,23 @@ test.describe('Reconnect after an offline start', () => {
     const server = await controlServer(page);
     const slug = `silent-server-${Date.now()}`;
     await createProjectAndOpenReadme(page, slug);
+    /** Opens a character from the README; it has to be there within `ms`. */
+    const openCharacter = async (name: string, ms?: number) => {
+      await page.getByTestId(`element-${name}`).click();
+      const basics = page.getByTestId('nav-basic');
+      await expect(basics).toBeVisible({ timeout: ms });
+      await basics.click();
+      await expect(page.getByTestId('field-input-fullName')).toHaveValue(name);
+      await page.getByTestId('element-README').click();
+      await expect(basics).toBeHidden();
+    };
+    for (const name of ['Mira', 'Tom']) {
+      await page.getByTestId('create-new-element').click();
+      await page.getByTestId('element-type-character-v1').click();
+      await page.getByTestId('element-name-input').fill(name);
+      await page.getByTestId('create-element-button').click();
+      await openCharacter(name);
+    }
     const prose = page.getByTestId('document-editor').locator('.ProseMirror');
     await prose.click();
     await page.keyboard.press('End');
@@ -209,6 +226,11 @@ test.describe('Reconnect after an offline start', () => {
       await expect(prose).toContainText('Written at home.', {
         timeout: 20_000,
       });
+    });
+
+    await test.step('characters, and only the first takes a moment', async () => {
+      await openCharacter('Mira', 10_000);
+      await openCharacter('Tom', 2500);
     });
   });
 });
