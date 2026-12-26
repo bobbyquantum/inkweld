@@ -379,6 +379,8 @@ export class UnifiedSnapshotService {
    *
    * This applies the snapshot's content to the document using forward
    * CRDT operations - clearing existing content and inserting new content.
+   * An element's fields are only stored where they differ, and one that the
+   * snapshot lacks is emptied, not removed.
    * This is the CRDT-correct way to "restore" - it maintains the forward
    * operation chain so other collaborators' clients will properly merge.
    *

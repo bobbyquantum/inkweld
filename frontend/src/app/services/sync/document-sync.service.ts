@@ -163,10 +163,16 @@ export class DocumentSyncService {
     { username, slug }: Project,
     isClick: boolean
   ): Promise<boolean> {
-    // Only a click may open the window that renews an expired sign-in.
-    await (isClick
-      ? this.cloudSync.syncNow()
-      : this.cloudSync.syncProject(projectKeyOf(username, slug)));
+    const projectKey = projectKeyOf(username, slug);
+    if (isClick) {
+      const wasPaused = this.cloudSync.status() === 'paused';
+      // Only a click may open the window that renews an expired sign-in. Then
+      // this resolves with the window, before anything has been fetched.
+      await this.cloudSync.syncNow();
+      if (wasPaused) await this.cloudSync.syncProject(projectKey);
+    } else {
+      await this.cloudSync.syncProject(projectKey);
+    }
     const status = this.cloudSync.status();
     return status === 'synced' || status === 'syncing' || status === 'idle';
   }
