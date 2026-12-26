@@ -141,7 +141,7 @@ test.describe('Appearance: customizable backgrounds', () => {
       }
       await expect
         .poll(() => backgroundVar(adminPage))
-        .toContain('home_background.png');
+        .toContain('highlands.svg#still');
       // With nothing set, the login surface says it is inheriting home.
       await expect(
         adminPage.getByTestId('login-inherits-notice')
@@ -210,7 +210,7 @@ test.describe('Appearance: customizable backgrounds', () => {
       ).toBeHidden();
       await expect
         .poll(() => backgroundVar(adminPage))
-        .toContain('home_background.png');
+        .toContain('highlands.svg#still');
     });
   });
 
@@ -226,7 +226,7 @@ test.describe('Appearance: customizable backgrounds', () => {
       // Rejected client-side, so the background is untouched.
       await expect
         .poll(() => backgroundVar(adminPage))
-        .toContain('home_background.png');
+        .toContain('highlands.svg#still');
     });
 
     await test.step('accepts an absolute https URL', async () => {
@@ -274,7 +274,7 @@ test.describe('Appearance: customizable backgrounds', () => {
 
       await expect
         .poll(() => backgroundVar(adminPage))
-        .toContain('home_background.png');
+        .toContain('highlands.svg#still');
       await expect
         .poll(() =>
           adminPage.evaluate(() =>
@@ -339,7 +339,7 @@ test.describe('Appearance: customizable backgrounds', () => {
 
       await expect
         .poll(() => backgroundVar(authenticatedPage))
-        .toContain('home_background.png');
+        .toContain('highlands.svg#still');
     });
   });
 
@@ -406,7 +406,7 @@ test.describe('Appearance: customizable backgrounds', () => {
       ).toBeHidden();
       await expect
         .poll(() => backgroundVar(authenticatedPage))
-        .toContain('home_background.png');
+        .toContain('highlands.svg#still');
     });
 
     await test.step('admin turns personalisation off entirely', async () => {

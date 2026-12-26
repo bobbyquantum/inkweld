@@ -25,8 +25,7 @@ export function isBackgroundSurface(value: string): value is BackgroundSurface {
  *
  * The ids are duplicated in the frontend (`BACKGROUND_PRESETS` in
  * `frontend/src/app/config/background-presets.ts`), which owns the actual
- * visuals — all but `bundled` are pure CSS gradients, so nothing is stored
- * server-side. The list lives here too so a preference can be validated rather
+ * visuals — they ship with the app, so nothing is stored server-side. The list lives here too so a preference can be validated rather
  * than trusted, and the two must be kept in step.
  */
 export const BACKGROUND_PRESET_IDS = [

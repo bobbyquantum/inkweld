@@ -42,7 +42,7 @@ Each surface resolves its image in this order:
    rejected.
 2. **An external image URL** — used only when no image has been uploaded. Must
    be an absolute `https` URL — plain `http` would be blocked as mixed content.
-3. **The bundled default** — what ships with Inkweld.
+3. **The bundled default** — the animated Highlands scene that ships with Inkweld.
 
 _Remove image_ deletes the upload and drops back to the URL, then to the
 default.
@@ -92,9 +92,9 @@ image and the page content:
 Two switches, at the bottom of the page:
 
 **Let users choose their own background** (default: on) adds a background picker
-to each user's **Settings → Appearance**, offering the bundled image plus a handful of
-built-in presets: plain colour gradients and animated scenes (Foundry,
-Orrery, Highlands and Ink). They ship with the app, so they cost no
+to each user's **Settings → Appearance**, offering a handful of built-in
+presets: animated scenes (Highlands, Foundry, Orrery and Ink), the image that was
+the default before (Inkweld classic) and plain colour gradients. They ship with the app, so they cost no
 storage. A scene stays still for anyone whose device asks for reduced motion.
 
 **Let users upload their own image** (default: off) additionally lets each user
@@ -116,7 +116,7 @@ what a visitor sees.
 ## Browser and Cloud Sync profiles
 
 With a Browser or Cloud Sync profile there is no server to hold a configuration, so Inkweld uses the
-bundled image and the built-in presets, with the choice kept in the browser. The
+bundled default and the built-in presets, with the choice kept in the browser. The
 same applies when the server is unreachable: the last resolved background is
 re-applied from local storage on startup, so a branded login page does not flash
 the default image while the configuration loads.

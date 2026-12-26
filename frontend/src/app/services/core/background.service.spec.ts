@@ -17,7 +17,7 @@ const SERVER = 'http://inkweld.example.com';
 const CONFIG_URL = `${SERVER}/api/v1/appearance/config`;
 const PREFERENCE_URL = `${SERVER}/api/v1/appearance/preference`;
 const USER_BACKGROUND_URL = `${SERVER}/api/v1/appearance/user-background`;
-const BUNDLED = "url('home_background.png')";
+const BUNDLED = "url('assets/backgrounds/highlands.svg#still')";
 
 /**
  * Let a settled `firstValueFrom` promise run its continuation, so the next
@@ -512,8 +512,18 @@ describe('BackgroundService', () => {
       expect(scenes.current()?.wide).toBe('assets/backgrounds/foundry.svg');
 
       await service.setPreference({ kind: 'preset', presetId: 'dusk' });
-      expect(cssVar('--app-bg-image-tall')).toBe('');
+      expect(cssVar('--app-bg-image-tall')).toContain('linear-gradient');
       expect(scenes.current()).toBeNull();
+    });
+
+    it('plays the default scene when nobody has chosen a background', async () => {
+      mode = 'local';
+      await service.refresh();
+
+      expect(cssVar('--app-bg-image')).toBe(BUNDLED);
+      expect(TestBed.inject(BackgroundSceneService).current()?.tall).toBe(
+        'assets/backgrounds/highlands-tall.svg'
+      );
     });
 
     it('replays a cached scene before the config arrives', () => {

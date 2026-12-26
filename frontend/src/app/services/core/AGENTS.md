@@ -178,7 +178,7 @@ The full-screen background behind the login page and home screen is
 admin-configurable and optionally user-personalisable, driven by CSS custom
 properties. Admin-facing docs: `docs/site/docs/admin-guide/appearance.md`.
 
-**Do not reference `/home_background.png` in a component stylesheet.** Use the
+**Do not reference a background image in a component stylesheet.** Use the
 mixins in `frontend/src/themes/_app-background.scss`:
 
 ```scss
@@ -198,7 +198,8 @@ mixins in `frontend/src/themes/_app-background.scss`:
   `--app-bg-color` / `--app-bg-filter` / `--app-bg-scrim-override` onto
   `document.documentElement`. The defaults in `theme.scss` are what renders
   before it runs, in LOCAL mode, and when the server is unreachable.
-- Precedence: **user preference → admin surface config → bundled default**.
+- Precedence: **user preference → admin surface config → bundled default**
+  (`DEFAULT_BACKGROUND` in `config/background-presets.ts`; `theme.scss` repeats it).
 - Two surfaces: `login` (pre-auth) and `app` (post-auth; `home` in the server
   config). The surface follows authentication, not the route: an `effect()` in
   `AppComponent`'s constructor calls `setSurface()` as authentication resolves,

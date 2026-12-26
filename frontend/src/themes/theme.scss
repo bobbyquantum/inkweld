@@ -241,13 +241,15 @@ main[tabindex='-1']:focus {
   // Consume them through the mixins in `_app-background.scss` rather than
   // referencing them directly.
   // ───────────────────────────────────────────────────────────────────────────
-  --app-bg-image: url('home_background.png');
+  // DEFAULT_BACKGROUND in config/background-presets.ts is the same.
+  --app-bg-image: url('assets/backgrounds/highlands.svg#still');
+  --app-bg-image-tall: url('assets/backgrounds/highlands-tall.svg#still');
   --app-bg-size: cover;
   --app-bg-position: center;
   --app-bg-repeat: no-repeat;
   // Sits behind the image so a gradient preset (or `none`) still has something
   // to paint against while a remote image loads.
-  --app-bg-color: transparent;
+  --app-bg-color: #c3c9c4;
   // Blur behind the scrim. Two spellings of one setting, because a CSS filter
   // list cannot contain the keyword `none`:
   //   --app-bg-filter  — a standalone `backdrop-filter` value; `none` when off,

@@ -2,8 +2,8 @@
  * Built-in background presets a user can choose for the post-auth surfaces.
  *
  * They are drawn, not photographed. That is deliberate: a handful of
- * full-screen photos would add megabytes of binary assets to the repo (the one
- * bundled image is already 3MB), while a gradient costs nothing and an animated
+ * full-screen photos would add megabytes of binary assets to the repo (the old
+ * default image is already 3MB), while a gradient costs nothing and an animated
  * SVG scene is at most 50KB, sharp on any screen.
  *
  * A scene's `image` is a still frame of the same file, which every place that
@@ -68,17 +68,24 @@ function animatedPreset(id: string, color: string): BackgroundPreset {
   };
 }
 
+/**
+ * What shows when neither the admin nor the user has chosen a background.
+ * `theme.scss` has the same images and colour, for before any script runs.
+ */
+export const DEFAULT_BACKGROUND = animatedPreset('highlands', '#c3c9c4');
+
 export const BACKGROUND_PRESETS: readonly BackgroundPreset[] = [
+  DEFAULT_BACKGROUND,
+  animatedPreset('foundry', '#5c1d1c'),
+  animatedPreset('orrery', '#143541'),
+  animatedPreset('ink', '#1b1646'),
   {
+    // The default before Highlands. Its id is stored in user preferences.
     id: 'bundled',
     labelKey: 'settings.background.presets.bundled',
     image: "url('home_background.png')",
     color: 'transparent',
   },
-  animatedPreset('foundry', '#5c1d1c'),
-  animatedPreset('orrery', '#143541'),
-  animatedPreset('highlands', '#c3c9c4'),
-  animatedPreset('ink', '#1b1646'),
   {
     id: 'midnight',
     labelKey: 'settings.background.presets.midnight',

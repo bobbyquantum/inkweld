@@ -56,10 +56,10 @@ test.describe('Background personalisation (local mode)', () => {
     await page.waitForLoadState('domcontentloaded');
 
     await test.step('paints the bundled default when nothing is stored', async () => {
-      expect(await backgroundVar(page)).toContain('home_background.png');
+      expect(await backgroundVar(page)).toContain('highlands.svg#still');
       await expect
         .poll(() => paintedBackground(page))
-        .toContain('home_background.png');
+        .toContain('highlands.svg#still');
     });
 
     await test.step('a chosen preset survives a reload', async () => {
@@ -131,7 +131,7 @@ test.describe('Background personalisation (local mode)', () => {
 
       await expect
         .poll(() => backgroundVar(page))
-        .toContain('home_background.png');
+        .toContain('highlands.svg#still');
     });
 
     await test.step('a corrupt preference is ignored rather than fatal', async () => {
@@ -144,9 +144,10 @@ test.describe('Background personalisation (local mode)', () => {
       await page.reload();
       await page.waitForLoadState('domcontentloaded');
 
+      // The window is still phone-sized here.
       await expect
         .poll(() => paintedBackground(page))
-        .toContain('home_background.png');
+        .toContain('highlands-tall.svg#still');
     });
   });
 });
