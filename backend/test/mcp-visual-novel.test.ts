@@ -102,10 +102,22 @@ function novelElement(config: Partial<NovelConfig> = {}) {
   };
 }
 
+/** A row with every field that the app stores, so that nothing has to change it. */
+const row = (id: string, name: string, type: string, order: number) => ({
+  id,
+  name,
+  type,
+  parentId: null,
+  level: 0,
+  order,
+  expandable: false,
+  version: 0,
+  metadata: {},
+});
 const OTHER_ELEMENTS = [
-  { id: 'ch1', name: 'Bait', type: 'ITEM', parentId: null, level: 0, order: 1, version: 0 },
-  { id: 'ch2', name: 'Switch', type: 'ITEM', parentId: null, level: 0, order: 2, version: 0 },
-  { id: 'juno', name: 'Juno', type: 'WORLDBUILDING', parentId: null, level: 0, order: 3 },
+  row('ch1', 'Bait', 'ITEM', 1),
+  row('ch2', 'Switch', 'ITEM', 2),
+  row('juno', 'Juno', 'WORLDBUILDING', 3),
 ];
 
 const CHAPTER =
