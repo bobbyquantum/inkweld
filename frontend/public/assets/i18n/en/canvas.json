@@ -48,17 +48,33 @@
     "smoothing": "Smoothing",
     "opacity": "Opacity",
     "eraserSize": "Eraser size",
-    "undo": "Undo (⌘Z)",
-    "redo": "Redo (⇧⌘Z)",
-    "zoomIn": "Zoom in (⌘+)",
-    "zoomOut": "Zoom out (⌘-)",
+    "undo": "Undo ({{shortcut}})",
+    "redo": "Redo ({{shortcut}})",
+    "zoomIn": "Zoom in ({{shortcut}})",
+    "zoomOut": "Zoom out ({{shortcut}})",
     "zoomInAria": "Zoom in",
     "zoomOutAria": "Zoom out",
-    "fitAll": "Fit all (⌘0)",
+    "fitAll": "Fit all ({{shortcut}})",
     "resetZoom": "Reset zoom to 100%",
     "moreTools": "More tools",
     "tour": "Take a tour of the canvas"
   },
+  "objectNames": {
+    "background": "Background",
+    "image": "Image",
+    "text": "Text",
+    "drawing": "Drawing",
+    "rect": "Rectangle",
+    "ellipse": "Ellipse",
+    "polygon": "Region",
+    "arrow": "Arrow",
+    "line": "Line",
+    "pin": "Pin",
+    "object": "Object"
+  },
+  "layerLocked": "“{{name}}” is locked. Unlock it to add to it.",
+  "layerHidden": "“{{name}}” is hidden. Show it to add to it.",
+  "selectionProtected": "Objects on a locked or hidden layer were left in place.",
   "contextMenu": {
     "cut": "Cut",
     "copy": "Copy",
@@ -98,6 +114,7 @@
     "defaultName": "Frame",
     "nameLabel": "Name",
     "nameRequired": "Name is required",
+    "sizeTooSmall": "Must be at least {{min}}",
     "widthLabel": "Width",
     "heightLabel": "Height",
     "xLabel": "X",
@@ -150,6 +167,9 @@
     "failed": "Couldn't export the image — the area is too large to render"
   },
   "layerMenu": {
+    "renameTitle": "Rename layer",
+    "deleteTitle": "Delete layer",
+    "deleteMessage": "Delete this layer and everything on it?",
     "rename": "Rename",
     "duplicate": "Duplicate",
     "addBackground": "Add background image…",
@@ -175,9 +195,13 @@
     "pinFallback": "Pin",
     "linkedTooltip": "Linked to element",
     "placePin": "Place Pin",
+    "newPin": "New Pin",
+    "editTitle": "Edit Pin",
     "labelRequired": "Label is required"
   },
   "textDialog": {
+    "addTitle": "Add Text",
+    "editTitle": "Edit Text",
     "textLabel": "Text",
     "textAria": "Text",
     "textPlaceholder": "Enter text",
@@ -195,11 +219,13 @@
     "textRequired": "Text is required"
   },
   "colorDialog": {
+    "title": "Edit colors",
     "fillColor": "Fill Color",
     "strokeColor": "Stroke Color"
   },
   "effectsDialog": {
     "title": "Effects",
+    "range": "{{min}} to {{max}}",
     "apply": "Apply",
     "shadow": "Drop shadow",
     "shadowColor": "Shadow color",
@@ -239,7 +265,7 @@
     "sizeHint": "A canvas size adds a page frame that sets the default export bounds. You can add or change frames later.",
     "presetLight": "Light page",
     "presetDark": "Dark page",
-    "backgroundLabel": "Page colour",
+    "backgroundLabel": "Page color",
     "inkLabel": "Default ink",
     "previewText": "The quick brown fox",
     "lowContrast": "This ink will be hard to see on this page.",

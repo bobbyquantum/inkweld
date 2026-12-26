@@ -87,19 +87,19 @@ describe('PublishingProgressDialogComponent', () => {
     });
   });
 
-  describe('getPhaseName', () => {
+  describe('phaseKey', () => {
     it.each([
-      [PublishingPhase.IDLE, 'Preparing'],
-      [PublishingPhase.INITIALIZING, 'Initializing'],
-      [PublishingPhase.SYNCING, 'Syncing Documents'],
-      [PublishingPhase.GENERATING, 'Generating Output'],
-      [PublishingPhase.FINALIZING, 'Finalizing'],
-      [PublishingPhase.COMPLETE, 'Complete'],
-      [PublishingPhase.ERROR, 'Error'],
-      [PublishingPhase.CANCELLED, 'Cancelled'],
-      ['unknown' as PublishingPhase, 'Processing'],
-    ])('should name %s "%s"', (phase, name) => {
-      expect(component.getPhaseName(phase)).toBe(name);
+      [PublishingPhase.IDLE, 'publish.progress.phases.preparing'],
+      [PublishingPhase.INITIALIZING, 'publish.progress.phases.initializing'],
+      [PublishingPhase.SYNCING, 'publish.progress.phases.syncingDocuments'],
+      [PublishingPhase.GENERATING, 'publish.progress.phases.generatingOutput'],
+      [PublishingPhase.FINALIZING, 'publish.progress.phases.finalizing'],
+      [PublishingPhase.COMPLETE, 'publish.progress.phases.complete'],
+      [PublishingPhase.ERROR, 'publish.progress.phases.error'],
+      [PublishingPhase.CANCELLED, 'publish.progress.phases.cancelled'],
+      ['unknown' as PublishingPhase, 'publish.progress.phases.processing'],
+    ])('should name %s "%s"', (phase, key) => {
+      expect(component.phaseKey(phase)).toBe(key);
     });
   });
 

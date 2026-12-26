@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
 import { xmlToMarkdown } from '@inkweld/prosemirror/markdown';
+import { TranslocoService } from '@jsverse/transloco';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import { blobToDataUrl } from '@utils/base64-utils';
 import { mediaIdFromReference } from '@utils/media-reference';
@@ -10,6 +11,7 @@ import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
 
 import {
+  type BackmatterItem,
   ChapterNumbering,
   type ElementItem,
   type FrontmatterItem,
@@ -34,8 +36,15 @@ import {
 } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
 import { mediaIdFromSrc } from './html-generator.service';
+import { emptyMatterWarning, matterContent } from './matter-content';
 import { shrinkImageToJpeg } from './publish-image-shrink';
 import { countTextWords } from './publish-word-count';
+import {
+  smartenDocument,
+  typesetElements,
+  typesetPlan,
+  typographyLanguageFor,
+} from './typography';
 import {
   type RenderedWorldbuildingEntry,
   WorldbuildingPublishRendererService,
@@ -71,6 +80,24 @@ export interface MarkdownResult {
  */
 const MARKDOWN_IMAGE_SHRINK_THRESHOLD_BYTES = 512 * 1024;
 
+/**
+ * Plain text typed into the plan, as Markdown that reads the same: markup in it
+ * is escaped, and its line breaks and blank lines are kept.
+ */
+function escapeTypedText(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map(line =>
+      line
+        .trim()
+        .replaceAll(/[\\`*_~[\]<&|]/g, String.raw`\$&`)
+        .replace(/^([#>+=-])/, String.raw`\$1`)
+        .replace(/^(\d+)([.)])/, String.raw`$1\$2`)
+    )
+    .map((line, i, lines) => (line && lines[i + 1] ? `${line}  ` : line))
+    .join('\n');
+}
+
 type ProseMirrorNode =
   string | { [key: string]: unknown } | ProseMirrorNode[] | null | undefined;
 
@@ -94,6 +121,7 @@ interface ProseMirrorMark {
 })
 export class MarkdownGeneratorService {
   private readonly logger = inject(LoggerService);
+  private readonly transloco = inject(TranslocoService);
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
   private readonly localStorage = inject(LocalStorageService);
@@ -114,13 +142,17 @@ export class MarkdownGeneratorService {
   /** Data URL per media id for the current run (null: could not be loaded). */
   private readonly resolvedImages = new Map<string, string | null>();
   private pendingWarnings: string[] = [];
+  /** The language to typeset text in, or null to keep it as typed. */
+  private typography: string | null = null;
 
   readonly progress$: Observable<MarkdownProgress> =
     this.progressSubject.asObservable();
   readonly complete$: Observable<MarkdownResult> =
     this.completeSubject.asObservable();
 
-  async generateMarkdown(plan: PublishPlan): Promise<MarkdownResult> {
+  async generateMarkdown(sourcePlan: PublishPlan): Promise<MarkdownResult> {
+    const plan = typesetPlan(sourcePlan);
+    this.typography = typographyLanguageFor(plan);
     const startTime = Date.now();
     const result: MarkdownResult = { success: false, warnings: [] };
     this.resolvedImages.clear();
@@ -185,7 +217,10 @@ export class MarkdownGeneratorService {
     plan: PublishPlan,
     _result: MarkdownResult
   ): Promise<string> {
-    const elements = this.projectStateService.elements();
+    const elements = typesetElements(
+      this.projectStateService.elements(),
+      this.typography
+    );
     const sections: string[] = [];
     let chapterNumber = 0;
 
@@ -255,7 +290,10 @@ export class MarkdownGeneratorService {
         return Promise.resolve(this.processSeparator(item, options));
 
       case PublishPlanItemType.Frontmatter:
-        return Promise.resolve(this.processFrontmatter(item));
+        return Promise.resolve(this.processFrontmatter(item, plan.metadata));
+
+      case PublishPlanItemType.Backmatter:
+        return Promise.resolve(this.renderMatter(item, plan.metadata));
 
       case PublishPlanItemType.TableOfContents:
         return Promise.resolve(
@@ -377,19 +415,42 @@ export class MarkdownGeneratorService {
     }
   }
 
-  private processFrontmatter(item: FrontmatterItem): string {
+  private processFrontmatter(
+    item: FrontmatterItem,
+    metadata: PublishMetadata
+  ): string {
     switch (item.contentType) {
       case FrontmatterType.TitlePage:
         return ''; // Already in YAML frontmatter
       case FrontmatterType.Copyright:
         return '## Copyright\n\nAll rights reserved.';
-      case FrontmatterType.Dedication:
-        return `## Dedication\n\n*${item.customContent || ''}*`;
-      case FrontmatterType.Custom:
-        return `## ${item.customTitle || ''}\n\n${item.customContent || ''}`;
       default:
-        return '';
+        return this.renderMatter(item, metadata);
     }
+  }
+
+  /**
+   * A front or back matter page of typed text. Unlike the paged formats,
+   * where a dedication stands alone on its page, every one gets a heading:
+   * nothing else would mark where it starts.
+   */
+  private renderMatter(
+    item: FrontmatterItem | BackmatterItem,
+    metadata: PublishMetadata
+  ): string {
+    const content = matterContent(item, metadata);
+    if (!content) {
+      this.pendingWarnings.push(emptyMatterWarning(item, this.transloco));
+      return '';
+    }
+    const untitledCustom =
+      item.contentType === FrontmatterType.Custom && !content.heading;
+    return [
+      ...(untitledCustom ? [] : [`## ${escapeTypedText(content.title)}`]),
+      escapeTypedText(content.text),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
   }
 
   /**
@@ -569,8 +630,11 @@ export class MarkdownGeneratorService {
         id => this.projectStateService.elements().find(e => e.id === id)?.name
       );
       if (!content) return '*Document is empty*';
-      await this.resolveDocumentImages(content);
-      return this.prosemirrorToMarkdown(content);
+      const typeset = this.typography
+        ? smartenDocument(content, this.typography)
+        : content;
+      await this.resolveDocumentImages(typeset);
+      return this.prosemirrorToMarkdown(typeset);
     } catch {
       return '*Content unavailable*';
     }
@@ -1006,8 +1070,9 @@ export class MarkdownGeneratorService {
       const children = this.getChildElements(element, elements);
       for (const child of children) {
         if (
-          child.type === ElementType.Item &&
-          isPublishableByDefault(child.metadata)
+          isWorldbuildingType(child.type) ||
+          (child.type === ElementType.Item &&
+            isPublishableByDefault(child.metadata))
         ) {
           const childAnchor = this.headingToAnchor(child.name);
           lines.push(`  - [${child.name}](#${childAnchor})`);

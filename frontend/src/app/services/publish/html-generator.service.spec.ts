@@ -27,6 +27,7 @@ import {
   safeWorldbuildingLayout,
   sanitizeCssColor,
 } from './html-generator.service';
+import { WorldbuildingPublishRendererService } from './worldbuilding-publish-renderer.service';
 
 describe('HtmlGeneratorService', () => {
   let service: HtmlGeneratorService;
@@ -278,6 +279,60 @@ describe('HtmlGeneratorService', () => {
       expect(result.success).toBe(true);
       const text = await result.file!.text();
       expect(text).toContain('Contents');
+    });
+
+    it('should list the worldbuilding entries of a folder in the contents', async () => {
+      const base = {
+        parentId: null,
+        order: 0,
+        level: 0,
+        expandable: false,
+        version: 1,
+        metadata: {},
+      };
+      projectStateMock.elements = signal<Element[]>([
+        { ...base, id: 'f', name: 'Cast', type: ElementType.Folder },
+        {
+          ...base,
+          id: 'wb-1',
+          name: 'Aria Voss',
+          type: ElementType.Worldbuilding,
+          parentId: 'f',
+          order: 1,
+          level: 1,
+        },
+      ]);
+      vi.spyOn(
+        TestBed.inject(WorldbuildingPublishRendererService),
+        'renderItem'
+      ).mockResolvedValue([
+        { elementId: 'wb-1', title: 'Aria Voss', layout: 'card', tabs: [] },
+      ] as never);
+
+      const result = await service.generateHtml({
+        ...mockPlan,
+        items: [
+          {
+            id: 'toc-1',
+            type: PublishPlanItemType.TableOfContents,
+            title: 'Contents',
+            depth: 2,
+            includePageNumbers: false,
+          },
+          {
+            id: 'item-1',
+            type: PublishPlanItemType.Element,
+            elementId: 'f',
+            includeChildren: true,
+            isChapter: false,
+          },
+        ],
+      });
+      const text = await result.file!.text();
+
+      const anchor = /<a href="#([^"]+)">Aria Voss<\/a>/.exec(text)?.[1];
+      expect(anchor).toBeTruthy();
+      expect(text).toContain(`id="${anchor}"`);
     });
 
     it('should handle dedication frontmatter', async () => {
@@ -1799,7 +1854,7 @@ describe('HtmlGeneratorService', () => {
 
       expect(text).not.toContain('<section class="ink-backmatter');
       expect(result.warnings).toContain(
-        'Glossary back matter has no content and was skipped'
+        '“Glossary” has no text, so it was left out'
       );
     });
   });

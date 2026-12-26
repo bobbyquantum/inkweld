@@ -229,6 +229,13 @@ describe('ProjectSyncService', () => {
       expect(result.syncedDocuments).toEqual(['doc-1']);
       expect(result.failedDocuments).toHaveLength(0);
       expect(result.warnings).toContain('"Standalone Doc" has no content');
+
+      // A later run without documents reports nothing from this one.
+      const seen: string[][] = [];
+      const sub = service.progress$.subscribe(p => seen.push(p.warnings ?? []));
+      await service.syncDocuments([]);
+      sub.unsubscribe();
+      expect(seen.at(-1)).toEqual([]);
     });
 
     it('fails when no project is loaded', async () => {

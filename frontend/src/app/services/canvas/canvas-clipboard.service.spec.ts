@@ -46,8 +46,8 @@ describe('CanvasClipboardService', () => {
   let service: CanvasClipboardService;
   let mockCanvas: {
     activeConfig: ReturnType<typeof signal>;
-    addObject: ReturnType<typeof vi.fn>;
-    removeObject: ReturnType<typeof vi.fn>;
+    addObjects: ReturnType<typeof vi.fn>;
+    removeObjects: ReturnType<typeof vi.fn>;
   };
   let mockRel: {
     addRelationship: ReturnType<typeof vi.fn>;
@@ -77,8 +77,8 @@ describe('CanvasClipboardService', () => {
 
     mockCanvas = {
       activeConfig: signal(cfg),
-      addObject: vi.fn(),
-      removeObject: vi.fn(),
+      addObjects: vi.fn(),
+      removeObjects: vi.fn(),
     };
     mockRel = {
       addRelationship: vi.fn(() => ({ id: 'new-rel' })),
@@ -100,94 +100,107 @@ describe('CanvasClipboardService', () => {
 
   describe('copy', () => {
     it('places a copy of the object on the clipboard', () => {
-      service.copy('s1');
-      expect(service.clipboard()?.id).toBe('s1');
+      service.copy(['s1']);
+      expect(service.clipboard()?.[0].id).toBe('s1');
       // It is a clone, not the same reference
-      expect(service.clipboard()).not.toBe(cfg.objects[0]);
+      expect(service.clipboard()?.[0]).not.toBe(cfg.objects[0]);
     });
 
     it('strips relationshipId from copied pins', () => {
-      service.copy('p1');
-      const c = service.clipboard() as CanvasPin;
+      service.copy(['p1']);
+      const c = service.clipboard()?.[0] as CanvasPin;
       expect(c.type).toBe('pin');
       expect(c.relationshipId).toBeUndefined();
       expect(c.linkedElementId).toBe('el-1');
     });
 
     it('is a no-op for missing object id', () => {
-      service.copy('nope');
+      service.copy(['nope']);
       expect(service.clipboard()).toBeNull();
     });
 
     it('is a no-op when there is no active config', () => {
       (mockCanvas.activeConfig as any).set(null);
-      service.copy('s1');
+      service.copy(['s1']);
       expect(service.clipboard()).toBeNull();
     });
   });
 
-  describe('cutObject', () => {
+  describe('cutObjects', () => {
     it('returns true and removes the object on success', () => {
-      const ok = service.cutObject('s1');
+      const ok = service.cutObjects(['s1']);
       expect(ok).toBe(true);
-      expect(mockCanvas.removeObject).toHaveBeenCalledWith('s1');
-      expect(service.clipboard()?.id).toBe('s1');
+      expect(mockCanvas.removeObjects).toHaveBeenCalledWith(['s1']);
+      expect(service.clipboard()?.[0].id).toBe('s1');
     });
 
-    it('delegates relationship cleanup to removeObject when cutting a pin', () => {
-      const ok = service.cutObject('p1');
+    it('delegates relationship cleanup to removeObjects when cutting a pin', () => {
+      const ok = service.cutObjects(['p1']);
       expect(ok).toBe(true);
       // Cleanup is centralized in CanvasService.removeObjects; the clipboard
       // must not remove the relationship itself.
       expect(mockRel.removeRelationship).not.toHaveBeenCalled();
-      expect(mockCanvas.removeObject).toHaveBeenCalledWith('p1');
+      expect(mockCanvas.removeObjects).toHaveBeenCalledWith(['p1']);
     });
 
     it('returns false for missing object id', () => {
-      const ok = service.cutObject('nope');
+      const ok = service.cutObjects(['nope']);
       expect(ok).toBe(false);
-      expect(mockCanvas.removeObject).not.toHaveBeenCalled();
+      expect(mockCanvas.removeObjects).not.toHaveBeenCalled();
     });
   });
 
   describe('paste', () => {
-    it('returns null when clipboard is empty', () => {
-      const id = service.paste('L1', { x: 0, y: 0 }, 'el');
-      expect(id).toBeNull();
-      expect(mockCanvas.addObject).not.toHaveBeenCalled();
+    it('adds nothing when the clipboard is empty', () => {
+      const ids = service.paste('L1', { x: 0, y: 0 }, 'el');
+      expect(ids).toEqual([]);
+      expect(mockCanvas.addObjects).not.toHaveBeenCalled();
     });
 
     it('adds a new object offset from the paste position', () => {
-      service.copy('s1');
-      const newId = service.paste('L1', { x: 100, y: 100 }, 'el');
-      expect(newId).toBeTruthy();
-      const added = mockCanvas.addObject.mock.calls[0][0] as CanvasObject;
+      service.copy(['s1']);
+      const newIds = service.paste('L1', { x: 100, y: 100 }, 'el');
+      expect(newIds).toHaveLength(1);
+      const added = mockCanvas.addObjects.mock.calls[0][0][0] as CanvasObject;
       expect(added.id).not.toBe('s1');
       expect(added.x).toBe(120);
       expect(added.y).toBe(120);
       expect(added.layerId).toBe('L1');
     });
 
+    it('pastes several objects in one edit, keeping their arrangement', () => {
+      cfg.objects.push(makeShape('s2', 'L1', 60, 5));
+      service.copy(['s1', 's2']);
+      const ids = service.paste('L1', { x: 100, y: 100 }, 'el');
+      expect(mockCanvas.addObjects).toHaveBeenCalledTimes(1);
+      const added = mockCanvas.addObjects.mock.calls[0][0] as CanvasObject[];
+      expect(added.map(o => o.id)).toEqual(ids);
+      expect(added.map(o => [o.x, o.y])).toEqual([
+        [120, 135],
+        [170, 120],
+      ]);
+    });
+
     it('creates a fresh relationship when pasting a linked pin', () => {
-      service.copy('p1');
+      service.copy(['p1']);
       service.paste('L1', { x: 0, y: 0 }, 'host-el');
       expect(mockRel.addRelationship).toHaveBeenCalledWith(
         'host-el',
         'el-1',
         expect.any(String)
       );
-      const added = mockCanvas.addObject.mock.calls[0][0] as CanvasPin;
+      const added = mockCanvas.addObjects.mock.calls[0][0][0] as CanvasPin;
       expect(added.relationshipId).toBe('new-rel');
     });
 
     it('clears the clipboard after pasting a cut object', () => {
-      service.cutObject('s1');
+      service.cutObjects(['s1']);
       service.paste('L1', { x: 0, y: 0 }, 'el');
       expect(service.clipboard()).toBeNull();
     });
 
     it('keeps the clipboard after pasting a copied object', () => {
-      service.copy('s1');
+      service.copy(['s1']);
       service.paste('L1', { x: 0, y: 0 }, 'el');
       expect(service.clipboard()).not.toBeNull();
     });
@@ -195,18 +208,18 @@ describe('CanvasClipboardService', () => {
 
   describe('duplicate', () => {
     it('clones the object with a new id and offset', () => {
-      const id = service.duplicate('s1', 'canvas-el');
-      expect(id).toBeTruthy();
-      const added = mockCanvas.addObject.mock.calls[0][0] as CanvasShape;
+      const ids = service.duplicate(['s1'], 'canvas-el');
+      expect(ids).toHaveLength(1);
+      const added = mockCanvas.addObjects.mock.calls[0][0][0] as CanvasShape;
       expect(added.id).not.toBe('s1');
       expect(added.x).toBe(30);
       expect(added.y).toBe(40);
     });
 
-    it('returns null for unknown id', () => {
-      const id = service.duplicate('nope', 'canvas-el');
-      expect(id).toBeNull();
-      expect(mockCanvas.addObject).not.toHaveBeenCalled();
+    it('adds nothing for an unknown id', () => {
+      const ids = service.duplicate(['nope'], 'canvas-el');
+      expect(ids).toEqual([]);
+      expect(mockCanvas.addObjects).not.toHaveBeenCalled();
     });
   });
 });

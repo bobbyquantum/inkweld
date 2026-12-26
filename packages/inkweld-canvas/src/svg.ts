@@ -203,13 +203,16 @@ function unrotatedBounds(
       return shapeBounds(obj);
     case 'text':
       return textBounds(obj, measure);
-    case 'pin':
+    case 'pin': {
+      const reach =
+        PIN_REACH * Math.max(Math.abs(obj.scaleX), Math.abs(obj.scaleY));
       return {
-        x: obj.x - PIN_REACH,
-        y: obj.y - PIN_REACH,
-        width: PIN_REACH * 2,
-        height: PIN_REACH * 2,
+        x: obj.x - reach,
+        y: obj.y - reach,
+        width: reach * 2,
+        height: reach * 2,
       };
+    }
     default:
       return placedBox(obj, { x: 0, y: 0, width: obj.width, height: obj.height });
   }

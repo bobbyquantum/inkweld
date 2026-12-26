@@ -16,7 +16,7 @@
   box-sizing: border-box;
 
   @media (max-width: 759px) {
-    height: var(--app-height-offset-82);
+    height: var(--app-height-offset-48);
     padding: 16px;
   }
 }
@@ -237,7 +237,7 @@
   border: 1px dashed var(--sys-outline-variant);
   border-radius: 12px;
 
-  mat-icon {
+  > mat-icon {
     font-size: 40px;
     width: 40px;
     height: 40px;

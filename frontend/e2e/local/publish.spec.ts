@@ -238,6 +238,37 @@ test.describe('Local Publishing Workflow', () => {
       ).not.toBeVisible();
     });
 
+    await test.step('a typed page opens from its label and asks before it goes', async () => {
+      await selectSection(page, 'contents');
+      await page.getByTestId('add-items-button').click();
+      await page.getByRole('menuitem', { name: 'Backmatter' }).click();
+      await page.getByTestId('menu-add-backmatter-acknowledgments').click();
+      const text = page.getByTestId('item-text-input');
+      await expect(text).toBeVisible();
+      const row = page
+        .getByTestId(/^content-item-\d+$/)
+        .filter({ has: page.getByTestId('item-editor') });
+      const rows = page.getByTestId(/^content-item-\d+$/);
+      const count = await rows.count();
+      await row.hover();
+      await row.getByTestId('edit-item-button').click();
+
+      // The row's buttons show up on hover and must not cover the label
+      await page.getByTestId('item-no-text').click();
+      await expect(text).toBeVisible();
+      await expect(rows).toHaveCount(count);
+
+      await text.fill('Thanks, Ann.');
+      await row.hover();
+      await row.getByTestId('remove-item-button').click();
+      await page.getByTestId('cancel-dialog-button').click();
+      await expect(text).toHaveValue('Thanks, Ann.');
+      await row.hover();
+      await row.getByTestId('remove-item-button').click();
+      await page.getByTestId('confirm-delete-button').click();
+      await expect(rows).toHaveCount(count - 1);
+    });
+
     await test.step('remove all content items returns plan to empty state', async () => {
       await selectSection(page, 'contents');
       await expect(page.getByTestId('content-items-list')).toBeVisible();
@@ -251,6 +282,8 @@ test.describe('Local Publishing Workflow', () => {
         const countBefore = await page
           .getByTestId('remove-item-button')
           .count();
+        // The row's actions take clicks only while it is hovered or focused.
+        await page.getByTestId('content-item-0').hover();
         await page.getByTestId('remove-item-button').first().click();
         await expect(page.getByTestId('remove-item-button')).toHaveCount(
           countBefore - 1

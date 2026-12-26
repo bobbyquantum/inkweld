@@ -50,10 +50,15 @@
   height: 18px;
 }
 .preview-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 14px;
   color: var(--sys-on-surface);
 }
 .preview-link-icon {
+  flex-shrink: 0;
   margin-left: auto;
   font-size: 18px;
   width: 18px;

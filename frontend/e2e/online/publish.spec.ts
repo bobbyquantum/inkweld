@@ -182,10 +182,10 @@ test.describe('Online Publishing Workflow', () => {
 
       // Remove item, verify empty state
       await selectSection(page, 'contents');
-      await page
-        .getByTestId('content-item-0')
-        .getByTestId('remove-item-button')
-        .click();
+      // The row's actions take clicks only while it is hovered or focused.
+      const firstItem = page.getByTestId('content-item-0');
+      await firstItem.hover();
+      await firstItem.getByTestId('remove-item-button').click();
       await expect(page.getByTestId('empty-content-state')).toBeVisible();
 
       // Re-add for downstream steps

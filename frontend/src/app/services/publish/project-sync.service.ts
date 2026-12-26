@@ -180,6 +180,8 @@ export class ProjectSyncService {
           message: 'No documents to sync',
           totalItems: 0,
           completedItems: 0,
+          // Progress updates merge, so the last run's would carry over.
+          warnings: [],
         });
         this.completeSubject.next(result);
         return result;

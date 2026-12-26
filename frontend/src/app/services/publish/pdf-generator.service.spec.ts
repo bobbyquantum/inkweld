@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
+  BackmatterType,
   ChapterHeadingStyle,
   ChapterNumbering,
   type FrontmatterItem,
@@ -1197,6 +1198,163 @@ describe('PdfGeneratorService', () => {
 
       for (const text of expected) expect(markup).toContain(text);
     });
+  });
+
+  it('fails instead of publishing blank pages when no font arrives', async () => {
+    const fetchFont = (): Promise<Response> =>
+      service['fetchFont']('https://cdn.example/font.ttf');
+    const respond = (response: Response): void => {
+      vi.mocked(fetch).mockResolvedValueOnce(response);
+    };
+
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect((await (await fetchFont()).arrayBuffer()).byteLength).toBe(0);
+    respond(
+      new Response('<html>', { headers: { 'content-type': 'text/html' } })
+    );
+    expect((await (await fetchFont()).arrayBuffer()).byteLength).toBe(0);
+    respond(
+      new Response(
+        new ReadableStream({
+          pull: controller => controller.error(new TypeError('reset')),
+        })
+      )
+    );
+    expect((await (await fetchFont()).arrayBuffer()).byteLength).toBe(0);
+    const blank = await service.generatePdf(mockPlan);
+    expect(blank.success).toBe(false);
+    expect(blank.error).toContain('No fonts could be loaded');
+
+    respond(new Response(new Uint8Array([1])));
+    await fetchFont();
+    expect((await service.generatePdf(mockPlan)).success).toBe(true);
+  });
+
+  describe('on a slow connection', () => {
+    /** Serve a font in pieces, and give up on it like a browser would. */
+    const serve = (send: (add: (byte: number | null) => void) => void) =>
+      vi.mocked(fetch).mockImplementationOnce((_, init) =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start: controller => {
+                init?.signal?.addEventListener('abort', () =>
+                  controller.error(new DOMException('Aborted', 'AbortError'))
+                );
+                send(byte =>
+                  byte === null
+                    ? controller.close()
+                    : controller.enqueue(new Uint8Array([byte]))
+                );
+              },
+            })
+          )
+        )
+      );
+    const fetchFont = async (): Promise<number> => {
+      const response = await service['fetchFont']('https://cdn.example/a.ttf');
+      return (await response.arrayBuffer()).byteLength;
+    };
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('waits for fonts as long as any of them makes progress', async () => {
+      serve(add => {
+        for (const second of [8, 16, 24]) {
+          setTimeout(() => add(second), second * 1000);
+        }
+        setTimeout(() => add(null), 25_000);
+      });
+      // This one gets its turn when the first is done
+      serve(add => {
+        setTimeout(() => add(1), 30_000);
+        setTimeout(() => add(null), 31_000);
+      });
+      const sizes = Promise.all([fetchFont(), fetchFont()]);
+      await vi.advanceTimersByTimeAsync(40_000);
+
+      expect(await sizes).toEqual([3, 1]);
+    });
+
+    it('goes on without a font once nothing arrives any more', async () => {
+      serve(add => add(1));
+      const size = fetchFont();
+      await vi.advanceTimersByTimeAsync(12_000);
+
+      expect(await size).toBe(0);
+    });
+  });
+
+  it.each([
+    ['Dvo\u0159\u00e1k', 1],
+    ['Garc\u00eda \u0153uvre T\u014dky\u014d', 0],
+  ])(
+    'warns about letters that need a missing font (%s)',
+    async (customContent, warnings) => {
+      vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await service['fetchFont']('https://cdn.example/font.ttf');
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(new Uint8Array([1])));
+      await service['fetchFont']('assets/fonts/a.ttf');
+
+      const result = await service.generatePdf({
+        ...mockPlan,
+        items: [
+          ...mockPlan.items,
+          {
+            id: 'bm-1',
+            type: PublishPlanItemType.Backmatter,
+            contentType: BackmatterType.Acknowledgments,
+            customContent,
+          },
+        ],
+      });
+
+      expect(result.success).toBe(true);
+      expect(
+        result.warnings.filter(text => text.includes('fonts could not'))
+      ).toHaveLength(warnings);
+    }
+  );
+
+  it('prints typed front and back matter and leaves empty pages out', async () => {
+    const result = await service.generatePdf({
+      ...mockPlan,
+      items: [
+        {
+          id: 'fm-1',
+          type: PublishPlanItemType.Frontmatter,
+          contentType: FrontmatterType.Epigraph,
+          customContent: 'All happy families',
+        },
+        ...mockPlan.items,
+        {
+          id: 'bm-1',
+          type: PublishPlanItemType.Backmatter,
+          contentType: BackmatterType.Acknowledgments,
+          customContent: 'Thanks, Ann.',
+        },
+        {
+          id: 'bm-2',
+          type: PublishPlanItemType.Backmatter,
+          contentType: BackmatterType.Glossary,
+        },
+      ],
+    });
+
+    const markup = (loggerMock.debug.mock.calls as unknown[][])
+      .map(args => args[1])
+      .find(
+        (msg): msg is string =>
+          typeof msg === 'string' && msg.startsWith('Compiling Typst markup:')
+      );
+    expect(markup).toContain('All happy families');
+    expect(markup).toContain('Acknowledgments');
+    expect(markup).toContain('Thanks, Ann.');
+    expect(markup).not.toContain('Glossary');
+    expect(result.warnings).toContain(
+      '“Glossary” has no text, so it was left out'
+    );
   });
 
   describe('cover image with blob', () => {

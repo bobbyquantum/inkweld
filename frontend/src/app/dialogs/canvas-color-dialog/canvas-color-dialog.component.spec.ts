@@ -56,12 +56,16 @@ describe('CanvasColorDialogComponent', () => {
     expect(mockDialogRef.close).toHaveBeenCalledWith();
   });
 
-  it('should close with fill and stroke on confirm', () => {
+  it('returns only the colours that were changed', () => {
+    component['onStrokeChange']('#0000FF');
     component['onConfirm']();
-    expect(mockDialogRef.close).toHaveBeenCalledWith({
-      fill: '#FF0000',
-      stroke: '#000000',
-    });
+    expect(mockDialogRef.close).toHaveBeenCalledWith({ stroke: '#0000FF' });
+  });
+
+  it('returns a null fill when the fill is removed', () => {
+    component['onNoFill']();
+    component['onConfirm']();
+    expect(mockDialogRef.close).toHaveBeenCalledWith({ fill: null });
   });
 
   it('should update fill color', () => {
@@ -74,12 +78,11 @@ describe('CanvasColorDialogComponent', () => {
     expect(component['selectedStroke']).toBe('#0000FF');
   });
 
-  it('should only include fill in result when showFill is true', async () => {
+  it('leaves an unfilled shape unfilled when only looked at', async () => {
     const fillOnlyData: CanvasColorDialogData = {
       title: 'Edit Colors',
       showFill: true,
       showStroke: false,
-      fill: '#FF0000',
     };
 
     await TestBed.resetTestingModule()
@@ -103,8 +106,6 @@ describe('CanvasColorDialogComponent', () => {
 
     vi.clearAllMocks();
     newComponent['onConfirm']();
-    expect(mockDialogRef.close).toHaveBeenCalledWith({
-      fill: '#FF0000',
-    });
+    expect(mockDialogRef.close).toHaveBeenCalledWith({});
   });
 });
