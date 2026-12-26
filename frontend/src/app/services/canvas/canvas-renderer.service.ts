@@ -31,6 +31,7 @@ import {
   canvasFontQuery,
   canvasGradientBox,
   imageFitAttrs,
+  isCancelledGesture,
   isGradientFill,
   isMiddleOrRightButton,
   linearGradientLine,
@@ -43,6 +44,8 @@ export interface CanvasNodeHandlers {
   onSelectKonvaNode: (node: Konva.Node) => void;
   /** Fired once per node when a drag or transform gesture begins. */
   onGestureStart?: () => void;
+  /** Fired in place of the end of a gesture of which nothing is to be kept. */
+  onGestureCancel?: (objId: string) => void;
   onDragEnd: (objId: string, x: number, y: number) => void;
   onTransformEnd: (
     objId: string,
@@ -499,6 +502,17 @@ export class CanvasRendererService {
     CanvasRendererService.applyStyle(node, obj);
   }
 
+  /** Show an object where it is stored, after a gesture that was cancelled. */
+  putBack(obj: CanvasObject): void {
+    const node = this._konvaNodes.get(obj.id);
+    if (!node) return;
+    CanvasRendererService.applyCommonAttrs(
+      node,
+      obj,
+      this.projectState.canWrite()
+    );
+  }
+
   /** Whether the user is dragging, resizing or turning this object now. */
   private isInHand(node: Konva.Node): boolean {
     const transformer = this._transformer;
@@ -722,7 +736,7 @@ export class CanvasRendererService {
       hitStrokeWidth: FRAME_GRAB_PX,
     });
 
-    rect.on('dragend.frameedit transformend.frameedit', () => {
+    rect.on('dragend.frameedit transformend.frameedit', e => {
       const next = {
         x: Math.round(group.x() + rect.x()),
         y: Math.round(group.y() + rect.y()),
@@ -731,7 +745,7 @@ export class CanvasRendererService {
       };
       rect.position({ x: 0, y: 0 });
       rect.scale({ x: 1, y: 1 });
-      onChange(frameId, next);
+      if (!isCancelledGesture(e)) onChange(frameId, next);
     });
 
     this._frameTransformer = new Konva.Transformer({
@@ -1212,12 +1226,20 @@ export class CanvasRendererService {
         handlers.onGestureStart?.();
       });
 
-      n.on('dragend', () => {
+      n.on('dragend', e => {
+        if (isCancelledGesture(e)) {
+          handlers.onGestureCancel?.(obj.id);
+          return;
+        }
         const pos = n.position();
         handlers.onDragEnd(obj.id, pos.x, pos.y);
       });
 
-      n.on('transformend', () => {
+      n.on('transformend', e => {
+        if (isCancelledGesture(e)) {
+          handlers.onGestureCancel?.(obj.id);
+          return;
+        }
         handlers.onTransformEnd(
           obj.id,
           n.x(),

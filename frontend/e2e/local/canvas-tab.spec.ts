@@ -1082,6 +1082,65 @@ test.describe('Canvas Tab', () => {
   test.describe('on a touch screen', () => {
     test.use({ hasTouch: true });
 
+    test('a tap counts once, and two fingers only zoom', async ({
+      localPageWithProject: page,
+    }) => {
+      await createCanvasAndOpen(page);
+      const stage = (await page.getByTestId('canvas-stage').boundingBox())!;
+      const at = (x: number, y: number) => ({
+        x: stage.x + x,
+        y: stage.y + y,
+      });
+      const objects = page.getByTestId('object-item');
+      const zoom = page.getByTestId('zoom-label');
+      const finger = await Finger.on(page);
+      const zoomIn = async () => {
+        await expect(zoom).toHaveText('100%');
+        await finger.pinch(
+          [at(500, 300), at(620, 300)],
+          [at(380, 300), at(740, 300)]
+        );
+        await expect(zoom).toContainText(/2\d\d%/);
+      };
+
+      await test.step('the window for a new pin stays open', async () => {
+        await page.getByTestId('pin-tool').click();
+        await finger.tap(at(200, 500));
+        await page.getByTestId('canvas-pin-label-input').fill('Harbour');
+        await page.getByTestId('canvas-pin-confirm').click();
+        await expect(page.getByTestId('pin-item')).toHaveCount(1);
+      });
+
+      await test.step('a tap makes one shape, two fingers make none', async () => {
+        await page.getByTestId('shape-tool').click();
+        await page.getByTestId('shape-rect').click();
+        await expect(page.locator('.cdk-overlay-backdrop')).toHaveCount(0);
+        await zoomIn();
+        await zoom.click();
+        await finger.tap(at(300, 200));
+        await expect(objects).toHaveCount(1);
+      });
+
+      await test.step('a region keeps the corners it has', async () => {
+        await page.getByTestId('polygon-tool').click();
+        for (const corner of [at(500, 100), at(700, 150), at(650, 300)]) {
+          await finger.tap(corner);
+        }
+        await zoomIn();
+        await expect(objects).toHaveCount(1);
+        // Tapping the last corner a second time closes the outline.
+        await finger.tap(at(300, 400));
+        await finger.tap(at(300, 400));
+        await expect(objects).toHaveCount(2);
+        await zoom.click();
+      });
+
+      await test.step('the select tool zooms as well', async () => {
+        await page.getByTestId('select-tool').click();
+        await zoomIn();
+      });
+    });
+
     test('the menu acts on every selected object', async ({
       localPageWithProject: page,
     }) => {

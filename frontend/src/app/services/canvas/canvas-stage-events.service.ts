@@ -49,6 +49,7 @@ export class CanvasStageEventsService {
 
   /** Torn down and re-registered on every {@link attach}. */
   private detachWindowListeners: (() => void) | null = null;
+  private detachTouchListeners: (() => void) | null = null;
 
   /** Whether a pointer gesture that started on the stage is still active. */
   private pointerActive = false;
@@ -64,6 +65,12 @@ export class CanvasStageEventsService {
   /** Timestamp of the last stylus event, used for palm rejection. */
   private lastPenAt = 0;
 
+  /**
+   * Two fingers are, or were a moment ago, on the canvas. Stays on until the
+   * first finger of the next gesture touches it.
+   */
+  private navigating = false;
+
   /** Two-finger gesture state. */
   private pinchDistance: number | null = null;
   private pinchCenter: { x: number; y: number } | null = null;
@@ -72,14 +79,15 @@ export class CanvasStageEventsService {
     this.destroyRef.onDestroy(() => this.detach());
   }
 
-  /** Remove any window-level listeners registered by a previous attach. */
+  /** Remove the DOM listeners registered by a previous attach. */
   detach(): void {
     this.detachWindowListeners?.();
     this.detachWindowListeners = null;
-    this.pointerActive = false;
-    this.activePointerId = null;
-    this.pinchDistance = null;
-    this.pinchCenter = null;
+    this.detachTouchListeners?.();
+    this.detachTouchListeners = null;
+    this.endGesture();
+    this.navigating = false;
+    this.endPinch();
   }
 
   /** Attach all stage listeners. Safe to call once per stage. */
@@ -89,6 +97,9 @@ export class CanvasStageEventsService {
     stage.on('wheel', e => this.handleWheel(e, stage, callbacks));
 
     stage.on('click tap', e => {
+      if (e.type === 'tap') {
+        CanvasStageEventsService.finishTap(e.evt as TouchEvent);
+      }
       if (e.target === stage && !isMiddleOrRightButton(e)) {
         callbacks.onStageClick(
           e as Konva.KonvaEventObject<MouseEvent | TouchEvent>
@@ -115,14 +126,79 @@ export class CanvasStageEventsService {
       callbacks.onDrawEnd();
     });
 
-    // Pinch to zoom and two-finger pan.
-    stage.on('touchmove', e => this.handleTouchMove(e, stage, callbacks));
-    stage.on('touchend touchcancel', () => {
-      this.pinchDistance = null;
-      this.pinchCenter = null;
-    });
-
+    this.attachTouchListeners(stage, callbacks);
     this.attachWindowListeners(stage, callbacks);
+  }
+
+  /**
+   * After a tap the browser also sends the mouse events of a click. They would
+   * do everything a second time, or close the window that the tap has opened.
+   * What is still wanted of them: a press takes the focus from the field that
+   * was typed in, or from the row of the project tree that was tapped before.
+   */
+  private static finishTap(evt: TouchEvent): void {
+    if (evt.cancelable) evt.preventDefault();
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLElement)) return;
+    // Lifting the finger that opened the canvas menu is a tap as well.
+    if (!focused.closest('.cdk-overlay-container')) focused.blur();
+  }
+
+  /**
+   * Pinch to zoom and two-finger pan, with every tool. From the second finger
+   * until all are lifted nothing reaches Konva: it would drag what lies under
+   * the fingers, and report a tap for each one.
+   */
+  private attachTouchListeners(
+    stage: Konva.Stage,
+    callbacks: StageEventCallbacks
+  ): void {
+    const container = stage.container();
+
+    const onTouchStart = (evt: TouchEvent) => {
+      // A palm beside the pen isn't a second finger.
+      this.navigating = evt.targetTouches.length > 1 && !this.isPenInUse();
+      if (!this.navigating) return;
+      evt.stopPropagation();
+      this.abandonGesture(callbacks);
+      CanvasStageEventsService.cancelTouches(evt);
+    };
+
+    const onTouchMove = (evt: TouchEvent) => {
+      if (!this.navigating) return;
+      evt.stopPropagation();
+      if (evt.targetTouches.length < 2) return;
+      evt.preventDefault();
+      this.pinch(evt.targetTouches, stage, callbacks);
+    };
+
+    const onTouchEnd = () => this.endPinch();
+
+    container.addEventListener('touchstart', onTouchStart, true);
+    container.addEventListener('touchmove', onTouchMove, true);
+    container.addEventListener('touchend', onTouchEnd, true);
+    container.addEventListener('touchcancel', onTouchEnd, true);
+
+    this.detachTouchListeners = () => {
+      container.removeEventListener('touchstart', onTouchStart, true);
+      container.removeEventListener('touchmove', onTouchMove, true);
+      container.removeEventListener('touchend', onTouchEnd, true);
+      container.removeEventListener('touchcancel', onTouchEnd, true);
+    };
+  }
+
+  /**
+   * Tell Konva that the system has taken these fingers away, so that it ends a
+   * drag or resize that one of them has begun, and doesn't wait for a tap.
+   */
+  private static cancelTouches(evt: TouchEvent): void {
+    evt.target?.dispatchEvent(
+      Object.assign(new Event('touchcancel', { bubbles: true }), {
+        touches: [],
+        targetTouches: [],
+        changedTouches: Array.from(evt.targetTouches),
+      })
+    );
   }
 
   /**
@@ -150,11 +226,8 @@ export class CanvasStageEventsService {
 
     // Losing the window entirely abandons whatever was in flight.
     const onAbort = () => {
-      this.pinchDistance = null;
-      this.pinchCenter = null;
-      if (!this.pointerActive) return;
-      this.endGesture();
-      callbacks.onDrawCancel();
+      this.endPinch();
+      this.abandonGesture(callbacks);
     };
 
     const onContainerMove = (evt: PointerEvent) => {
@@ -216,22 +289,11 @@ export class CanvasStageEventsService {
   }
 
   /** Pinch to zoom plus two-finger pan, anchored on the gesture midpoint. */
-  private handleTouchMove(
-    e: Konva.KonvaEventObject<TouchEvent>,
+  private pinch(
+    touches: TouchList,
     stage: Konva.Stage,
     callbacks: StageEventCallbacks
   ): void {
-    const touches = e.evt.touches;
-    if (touches.length < 2) return;
-
-    e.evt.preventDefault();
-
-    // A second finger means navigation, not drawing.
-    if (this.pointerActive) {
-      this.endGesture();
-      callbacks.onDrawCancel();
-    }
-
     const rect = stage.container().getBoundingClientRect();
     const p1 = {
       x: touches[0].clientX - rect.left,
@@ -283,6 +345,18 @@ export class CanvasStageEventsService {
     this.activePointerId = null;
   }
 
+  /** Drop what the pointer has begun, if anything. */
+  private abandonGesture(callbacks: StageEventCallbacks): void {
+    if (!this.pointerActive) return;
+    this.endGesture();
+    callbacks.onDrawCancel();
+  }
+
+  private endPinch(): void {
+    this.pinchDistance = null;
+    this.pinchCenter = null;
+  }
+
   /**
    * Palm rejection: while a stylus is in use, resting a hand on the screen
    * would otherwise start a second stroke.
@@ -292,7 +366,10 @@ export class CanvasStageEventsService {
       this.lastPenAt = Date.now();
       return false;
     }
-    if (evt.pointerType !== 'touch') return false;
+    return evt.pointerType === 'touch' && this.isPenInUse();
+  }
+
+  private isPenInUse(): boolean {
     return Date.now() - this.lastPenAt < PEN_GRACE_MS;
   }
 

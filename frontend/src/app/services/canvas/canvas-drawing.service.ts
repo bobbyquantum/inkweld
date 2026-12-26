@@ -150,6 +150,9 @@ export class CanvasDrawingService {
     )
       return false;
 
+    // Another pointer can still be drawing, such as a palm before the pen.
+    this.cancelStroke();
+
     if (tool === 'rectSelect') {
       this.initRectSelect(h);
       return true;
@@ -411,10 +414,20 @@ export class CanvasDrawingService {
   }
 
   /**
-   * Abandon whatever is in progress without persisting it — used when the
-   * pointer is lost (window blur, pointer cancel) or the user presses Escape.
+   * Abandon whatever is in progress without persisting it, the outline of a
+   * region too: the user pressed Escape or took another tool.
    */
   cancel(): void {
+    this.clearPolygonPreview();
+    this.cancelStroke();
+  }
+
+  /**
+   * Abandon what the pressed pointer is drawing, because the pointer is lost
+   * (window blur, pointer cancel) or a second finger came down to zoom. The
+   * corners of a region were set before, one by one, and stay.
+   */
+  cancelStroke(): void {
     this.drawingLine?.destroy();
     this.drawingLine = null;
     this.drawingShape?.destroy();
@@ -429,8 +442,6 @@ export class CanvasDrawingService {
       this.rectSelectRect = null;
       this.rectSelectStart = null;
     }
-
-    this.clearPolygonPreview();
 
     if (this.erasing) {
       this.restoreErasePreview();

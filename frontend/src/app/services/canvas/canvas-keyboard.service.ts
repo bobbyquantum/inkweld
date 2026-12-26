@@ -245,7 +245,10 @@ export class CanvasKeyboardService {
     if (!(target instanceof HTMLElement) || target === document.body) {
       return false;
     }
-    const outside = !!this.host && !this.host.contains(target);
+    // What is around the tab isn't outside: "Skip to content" and clicks on
+    // the canvas after it give the focus to the page's <main>.
+    const outside =
+      !!this.host && !this.host.contains(target) && !target.contains(this.host);
     if (key === ' ' || key === 'spacebar') {
       if (!target.closest(INTERACTIVE_SELECTOR)) return false;
       return (

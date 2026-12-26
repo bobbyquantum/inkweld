@@ -110,6 +110,7 @@ const makeLayer = (overrides: Partial<CanvasLayer> = {}): CanvasLayer => ({
 const makeHandlers = (): CanvasNodeHandlers => ({
   onSelect: vi.fn(),
   onSelectKonvaNode: vi.fn(),
+  onGestureCancel: vi.fn(),
   onDragEnd: vi.fn(),
   onTransformEnd: vi.fn(),
   onDblClickText: vi.fn(),
@@ -1253,6 +1254,29 @@ describe('CanvasRendererService', () => {
         expect(node.position()).toEqual({ x: text.x, y: text.y });
         expect(handlers.onDragEnd).toHaveBeenCalledWith('o1', text.x, text.y);
       });
+
+      it.each(['dragend', 'transformend'])(
+        'keeps nothing of a gesture that a second finger ended (%s)',
+        end => {
+          node.setAttrs({ x: 150, scaleX: 2, rotation: 45 });
+          node.fire(end, { evt: new Event('touchcancel') });
+
+          expect(handlers.onDragEnd).not.toHaveBeenCalled();
+          expect(handlers.onTransformEnd).not.toHaveBeenCalled();
+          expect(handlers.onGestureCancel).toHaveBeenCalledWith('o1');
+
+          service.putBack(text);
+          expect(node.getAttrs()).toMatchObject({
+            x: text.x,
+            scaleX: text.scaleX,
+            rotation: text.rotation,
+          });
+        }
+      );
+
+      it('has nothing to put back when the object is gone', () => {
+        expect(() => service.putBack(makePath({ id: 'gone' }))).not.toThrow();
+      });
     });
 
     it('keeps the same node when only style changes', () => {
@@ -1679,6 +1703,20 @@ describe('CanvasRendererService', () => {
       });
       // Scale is normalized back into width/height.
       expect(rect.scaleX()).toBe(1);
+    });
+
+    it('puts a frame back when a second finger ends the drag', () => {
+      service.initStage(container, [makeLayer()], [], null, makeHandlers());
+      service.syncFrames([makeFrame()], frameOpts());
+      const onChange = vi.fn();
+      service.setFrameEditing('F1', onChange);
+      const rect = service.framesLayer!.findOne<Konva.Rect>('.frameRect')!;
+
+      rect.position({ x: 10, y: 5 });
+      rect.fire('dragend', { evt: new Event('touchcancel') });
+
+      expect(onChange).not.toHaveBeenCalled();
+      expect(rect.position()).toEqual({ x: 0, y: 0 });
     });
 
     it('editing frames are grabbed by their border only', () => {

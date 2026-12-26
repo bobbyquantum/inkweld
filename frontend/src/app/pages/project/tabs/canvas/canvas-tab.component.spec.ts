@@ -303,6 +303,7 @@ describe('CanvasTabComponent', () => {
     });
 
     r.syncKonvaFromConfig = vi.fn();
+    r.putBack = vi.fn();
     r.rebuildAllKonvaNodes = vi.fn();
     r.buildKonvaLayers = vi.fn();
     r.buildKonvaObjects = vi.fn();
@@ -3683,6 +3684,37 @@ describe('CanvasTabComponent', () => {
         vi.useRealTimers();
       }
     });
+
+    it('two resting fingers are no long press', () => {
+      vi.useFakeTimers();
+      try {
+        const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
+        component['onStagePointerDown']({
+          pointerType: 'touch',
+          clientX: 1,
+          clientY: 2,
+        } as PointerEvent);
+        // What the second finger ends.
+        component['handleDrawCancel']();
+        vi.advanceTimersByTime(600);
+        expect(openAt).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it('puts an object back where it is stored now when its drag is cancelled', () => {
+    const stored = { id: 'o1', type: 'path', x: 7, y: 8 } as CanvasObject;
+    mockCanvasService.activeConfig.set({
+      ...defaultConfig,
+      objects: [stored],
+    });
+
+    component['nodeHandlers'].onGestureCancel('o1');
+    component['nodeHandlers'].onGestureCancel('gone');
+
+    expect(mockCanvasRenderer.putBack.mock.calls).toEqual([[stored]]);
   });
 
   describe('with several objects selected', () => {

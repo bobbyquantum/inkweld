@@ -11,6 +11,7 @@ import {
   canvasFontQuery,
   getObjectLabel,
   imageFitAttrs,
+  isCancelledGesture,
   isMiddleOrRightButton,
   rectsIntersect,
 } from './canvas-utils';
@@ -171,6 +172,16 @@ describe('isMiddleOrRightButton', () => {
     ['no event at all', undefined, false],
   ])('%s', (_name, evt, expected) => {
     expect(isMiddleOrRightButton({ evt })).toBe(expected);
+  });
+});
+
+describe('isCancelledGesture', () => {
+  it.each([
+    ['a finger that was taken away', new Event('touchcancel'), true],
+    ['a finger that was lifted', new Event('touchend'), false],
+    ['no event at all', undefined, false],
+  ])('%s', (_name, evt, expected) => {
+    expect(isCancelledGesture({ evt })).toBe(expected);
   });
 });
 

@@ -155,6 +155,15 @@ describe('CanvasKeyboardService', () => {
       expect(handlers.onDelete).toHaveBeenCalled();
     });
 
+    it('deletes when the page around the canvas has the focus', () => {
+      const main = document.createElement('main');
+      host.replaceWith(main);
+      main.append(host);
+      press(main, 'Delete');
+      main.replaceWith(host);
+      expect(handlers.onDelete).toHaveBeenCalled();
+    });
+
     it('tells a plain button reached with Tab from one that was clicked', () => {
       const plain = button(host);
       press(document.body, 'Tab');

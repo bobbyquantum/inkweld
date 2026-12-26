@@ -641,6 +641,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     },
     onSelectKonvaNode: (node: Konva.Node) => this.selectKonvaNode(node),
     onGestureStart: () => this.beginGesture(),
+    onGestureCancel: (objId: string) => {
+      const objects = this.canvasService.activeConfig()?.objects;
+      const stored = objects?.find(o => o.id === objId);
+      if (stored) this.canvasRenderer.putBack(stored);
+    },
     onDragEnd: (objId: string, x: number, y: number) =>
       this.canvasService.updateObject(
         objId,
@@ -1071,7 +1076,8 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private handleDrawCancel(): void {
     this.dragHandled = false;
-    this.canvasDrawing.cancel();
+    this.cancelLongPress();
+    this.canvasDrawing.cancelStroke();
     this.applyToolToStage(this.activeTool());
   }
 

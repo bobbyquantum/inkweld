@@ -71,6 +71,14 @@ export function isMiddleOrRightButton({ evt }: { evt?: unknown }): boolean {
   return button === 1 || button === 2;
 }
 
+/**
+ * Whether a drag or resize ended because the fingers were taken away: by the
+ * system, or by a second finger that zooms. Nothing of it is to be kept.
+ */
+export function isCancelledGesture({ evt }: { evt?: unknown }): boolean {
+  return (evt as Partial<Event> | undefined)?.type === 'touchcancel';
+}
+
 /** The CSS font shorthand for a text object, as `document.fonts` wants it. */
 export function canvasFontQuery(
   obj: Pick<CanvasText, 'fontFamily' | 'fontSize' | 'fontStyle'>

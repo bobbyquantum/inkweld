@@ -231,6 +231,17 @@ describe('CanvasDrawingService', () => {
       service.start('rectSelect', baseSettings, handlers);
       expect(service.isDrawing()).toBe(true);
     });
+
+    it('takes back the mark of a palm that touched before the pen', () => {
+      service.start('draw', baseSettings, handlers);
+      const [palm] = renderer.previewLayer!.add.mock.calls[0] as [Konva.Line];
+      const destroy = vi.spyOn(palm, 'destroy');
+
+      service.start('draw', baseSettings, handlers);
+
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(service.isDrawing()).toBe(true);
+    });
   });
 
   describe('move()', () => {
@@ -732,6 +743,17 @@ describe('CanvasDrawingService', () => {
       service.cancel();
       expect(service.isDrawing()).toBe(false);
       expect(service.finishPolygon(baseSettings, handlers)).toBe(false);
+    });
+
+    it('keeps the corners when a second finger zooms in between', () => {
+      clickAt(0, 0);
+      clickAt(50, 0);
+      service.cancelStroke();
+      clickAt(50, 50);
+      expect(service.finishPolygon(baseSettings, handlers)).toBe(true);
+      expect(canvasSvc.addObject.mock.calls[0][0].points).toEqual([
+        0, 0, 50, 0, 50, 50,
+      ]);
     });
   });
 
