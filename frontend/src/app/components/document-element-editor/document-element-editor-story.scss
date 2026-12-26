@@ -1,0 +1,271 @@
+// Branching blocks: choices, passages and story steps. Built by the node
+// views in `components/story/story-node-views.ts`; indentation and the
+// first/last choice of a menu arrive as decorations from the story plugin.
+
+::ng-deep ngx-editor .ProseMirror {
+  --story-ink: var(--sys-on-surface);
+  --story-quiet: var(--sys-on-surface-variant);
+  --story-line: var(--sys-outline-variant);
+  --story-tint: color-mix(in srgb, var(--sys-tertiary) 8%, transparent);
+  --story-chip: var(--sys-surface-container-lowest);
+  --story-hover: var(--sys-surface-container-high);
+  --story-step: var(--sys-surface-container);
+
+  .story-block {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--story-ink);
+  }
+
+  .story-block__words {
+    flex: 1 1 auto;
+    min-width: 40px;
+    overflow-wrap: anywhere;
+  }
+
+  .story-block__mark,
+  .story-block__follow {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--sys-tertiary);
+    user-select: none;
+
+    .material-icons {
+      font-size: 17px;
+    }
+  }
+
+  button.story-block__mark,
+  .story-block__follow {
+    cursor: pointer;
+
+    &:hover {
+      background: var(--story-hover);
+    }
+  }
+
+  .story-block__follow {
+    color: var(--story-quiet);
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  .story-block__chips {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+    user-select: none;
+  }
+
+  .story-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 260px;
+    min-height: 24px;
+    padding: 1px 9px 1px 6px;
+    border: 1px solid var(--story-line);
+    border-radius: 999px;
+    background: var(--story-chip);
+    color: var(--story-quiet);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+
+    span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .material-icons {
+      font-size: 14px;
+    }
+
+    &:hover {
+      border-color: var(--sys-outline);
+      color: var(--story-ink);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--sys-primary);
+      outline-offset: 1px;
+    }
+  }
+
+  &[contenteditable='false'] .story-chip {
+    cursor: default;
+  }
+
+  .story-chip--problem {
+    border-color: var(--sys-error);
+    color: var(--sys-error);
+  }
+
+  .is-editing {
+    outline: 2px solid var(--sys-primary);
+    outline-offset: 1px;
+  }
+
+  // ── Choices: one card per menu ──────────────────────────────────────
+  .story-choice {
+    margin: 0 0 0 40px;
+    padding: 6px 8px 6px 6px;
+    border: 1px solid var(--story-line);
+    border-top-width: 0;
+    background: var(--story-tint);
+  }
+
+  .story-choice--first {
+    margin-top: 16px;
+    border-top-width: 1px;
+    border-radius: 12px 12px 0 0;
+  }
+
+  .story-choice--last {
+    margin-bottom: 16px;
+    border-radius: 0 0 12px 12px;
+  }
+
+  .story-choice--first.story-choice--last {
+    border-radius: 12px;
+  }
+
+  // ── Passages ────────────────────────────────────────────────────────
+  .story-passage {
+    margin: 36px 0 12px;
+    padding: 10px 0 8px;
+    border-top: 2px solid var(--sys-tertiary);
+
+    .story-block__words {
+      font-size: 17px;
+      font-weight: 600;
+    }
+  }
+
+  .story-choice.is-empty .story-block__words::before,
+  .story-passage.is-empty .story-block__words::before {
+    content: '';
+    float: left;
+    height: 0;
+    pointer-events: none;
+    opacity: 0.55;
+    font-weight: 400;
+  }
+
+  .story-choice.is-empty::after,
+  .story-passage.is-empty::after {
+    position: absolute;
+    left: 38px;
+    content: attr(data-placeholder);
+    pointer-events: none;
+    opacity: 0.55;
+    color: var(--story-quiet);
+  }
+
+  .story-choice.is-empty,
+  .story-passage.is-empty {
+    position: relative;
+  }
+
+  .story-passage.is-empty::after {
+    left: 32px;
+    font-size: 17px;
+  }
+
+  // ── Steps ───────────────────────────────────────────────────────────
+  .story-step {
+    margin: 10px 0 10px 40px;
+
+    .story-chip {
+      max-width: 420px;
+      background: var(--story-step);
+    }
+
+    &.ProseMirror-selectednode {
+      outline: none;
+
+      .story-chip {
+        border-color: var(--sys-primary);
+      }
+    }
+  }
+
+  .story-step__picture {
+    width: 72px;
+    height: 42px;
+    border-radius: 6px;
+    object-fit: cover;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  // ── Between "only if" and its end ───────────────────────────────────
+  @for $depth from 1 through 4 {
+    .story-indent--#{$depth} {
+      margin-left: 40px + 22px * $depth;
+    }
+  }
+
+  .story-indent {
+    position: relative;
+
+    &::before {
+      position: absolute;
+      top: -8px;
+      bottom: -8px;
+      left: -13px;
+      width: 2px;
+      border-radius: 1px;
+      background: color-mix(in srgb, var(--sys-tertiary) 45%, transparent);
+      content: '';
+    }
+  }
+
+  &.conversation-mode > p.story-indent {
+    margin-left: 62px;
+  }
+
+  @media (max-width: 600px) {
+    .story-block {
+      flex-wrap: wrap;
+    }
+
+    .story-choice,
+    .story-step {
+      margin-left: 0;
+    }
+
+    .story-chip {
+      max-width: 180px;
+    }
+  }
+}
+
+// Zen mode has a dark page in both themes.
+.zen-mode-container ::ng-deep ngx-editor .ProseMirror {
+  --story-ink: #eaeaea;
+  --story-quiet: #b9b9b9;
+  --story-line: rgb(255 255 255 / 26%);
+  --story-tint: rgb(255 255 255 / 7%);
+  --story-chip: transparent;
+  --story-hover: rgb(255 255 255 / 14%);
+  --story-step: rgb(255 255 255 / 7%);
+}

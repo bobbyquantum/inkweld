@@ -724,6 +724,11 @@ describe('TabInterfaceComponent', () => {
       expect(component.getTabIcon(tab)).toBe('folder');
     });
 
+    it('should return theater_comedy icon for visual-novel tab', () => {
+      const tab: AppTab = { id: 'v1', name: 'Novel', type: 'visual-novel' };
+      expect(component.getTabIcon(tab)).toBe('theater_comedy');
+    });
+
     it('should return category for worldbuilding tab with no schema', () => {
       const tab: AppTab = {
         id: 'wb1',

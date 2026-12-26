@@ -30,7 +30,10 @@ import {
 } from 'vitest';
 import * as Y from 'yjs';
 
-import { onSyncVersionMismatch } from '../core/sync-protocol';
+import {
+  CLIENT_PROTOCOL_VERSION,
+  onSyncVersionMismatch,
+} from '../core/sync-protocol';
 import {
   CloudProjectMirrorService,
   type ProjectSyncSummary,
@@ -604,7 +607,10 @@ describe('CloudSyncEngineService', () => {
     expect(engine.folderOutdated()).toBe(true);
 
     // The app was updated elsewhere and the folder is readable again.
-    store.seed(CLOUD_SYNC_PROTOCOL_PATH, JSON.stringify({ protocol: 1 }));
+    store.seed(
+      CLOUD_SYNC_PROTOCOL_PATH,
+      JSON.stringify({ protocol: CLIENT_PROTOCOL_VERSION })
+    );
     await engine.syncNow();
     expect(engine.folderOutdated()).toBe(false);
     expect(engine.status()).toBe('synced');
@@ -616,7 +622,10 @@ describe('CloudSyncEngineService', () => {
     await engine.syncNow();
     expect(engine.folderOutdated()).toBe(true);
 
-    store.seed(CLOUD_SYNC_PROTOCOL_PATH, JSON.stringify({ protocol: 1 }));
+    store.seed(
+      CLOUD_SYNC_PROTOCOL_PATH,
+      JSON.stringify({ protocol: CLIENT_PROTOCOL_VERSION })
+    );
     mirror.syncProject.mockImplementationOnce(() => {
       // The connection drops mid-pass, after the protocol check passed.
       globalThis.dispatchEvent(new Event('offline'));

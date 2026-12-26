@@ -62,6 +62,12 @@ describe('TabManagerService', () => {
       expect(service.getTabTypeForElement(ElementType.Item)).toBe('document');
     });
 
+    it('should return "visual-novel" for VisualNovel type', () => {
+      expect(service.getTabTypeForElement(ElementType.VisualNovel)).toBe(
+        'visual-novel'
+      );
+    });
+
     it('should return "worldbuilding" for Character type', () => {
       expect(service.getTabTypeForElement(ElementType.Worldbuilding)).toBe(
         'worldbuilding'

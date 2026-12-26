@@ -521,6 +521,25 @@ describe('PdfGeneratorService', () => {
       return logged!.slice(prefix.length);
     }
 
+    it('renders the story blocks of a visual novel chapter as prose', async () => {
+      const markup = await markupFor([
+        {
+          type: 'choice',
+          attrs: { target: 'foundry', when: 'charm >= 3' },
+          content: [{ type: 'text', text: 'Where is it' }],
+        },
+        {
+          type: 'passage',
+          attrs: { id: 'foundry' },
+          content: [{ type: 'text', text: 'The works' }],
+        },
+        { type: 'story_step', attrs: { kind: 'jump', target: '@choices' } },
+      ]);
+      expect(markup).toContain('- Where is it');
+      expect(markup).toContain('#doc-heading-3[The works]');
+      expect(markup).not.toMatch(/charm|@choices/);
+    });
+
     it('typesets quotes and dashes in the markup', async () => {
       const markup = await markupFor([
         {

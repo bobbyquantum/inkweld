@@ -40,6 +40,7 @@ import {
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { forEachSequential } from '@inkweld/async';
 import { ElementType } from '@inkweld/index';
+import { readNovelConfig } from '@inkweld/visual-novel';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
   CANVAS_CONFIG_META_KEY,
@@ -868,6 +869,8 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     // 2. Canvas images
     this.findCanvasUsages(elements, mediaId, usages);
 
+    this.findNovelUsages(elements, mediaId, usages);
+
     // 3. Document embedded images
     await this.findDocumentUsages(
       elements,
@@ -917,6 +920,29 @@ export class MediaTabComponent implements OnInit, OnDestroy {
       if (hasImage) {
         usages.push(
           this.transloco.translate('media.tab.usedOnCanvas', {
+            name: el.name,
+          })
+        );
+      }
+    }
+  }
+
+  /** The cover and the faces of visual novels. */
+  private findNovelUsages(
+    elements: ReturnType<typeof this.projectState.elements>,
+    mediaId: string,
+    usages: string[]
+  ): void {
+    for (const el of elements) {
+      if (el.type !== ElementType.VisualNovel) continue;
+      const { cover, cast } = readNovelConfig(el.metadata);
+      const pictures = cast.flatMap(({ portrait, expressions }) => [
+        portrait,
+        ...expressions.map(({ image }) => image),
+      ]);
+      if ([cover, ...pictures].some(ref => refersTo(ref, mediaId))) {
+        usages.push(
+          this.transloco.translate('media.tab.usedInVisualNovel', {
             name: el.name,
           })
         );
@@ -1016,11 +1042,11 @@ export class MediaTabComponent implements OnInit, OnDestroy {
 
     const obj = node as Record<string, unknown>;
 
-    // Check image node
-    if (obj['type'] === 'image') {
+    // An image, or the backdrop of a visual novel
+    if (obj['type'] === 'image' || obj['type'] === 'story_step') {
       const attrs = obj['attrs'] as Record<string, unknown> | undefined;
       const src = attrs?.['src'] as string | undefined;
-      if (src && extractMediaId(src) === mediaId) return true;
+      if (src && refersTo(src, mediaId)) return true;
     }
 
     // Recurse into content array
@@ -1361,4 +1387,12 @@ export class MediaTabComponent implements OnInit, OnDestroy {
       }
     }
   }
+}
+
+/** Whether a stored image, in either of the forms it can take, is `mediaId`. */
+function refersTo(reference: string, mediaId: string): boolean {
+  const id = reference.startsWith('media://')
+    ? mediaIdFromReference(reference)
+    : extractMediaId(reference);
+  return id === mediaId;
 }

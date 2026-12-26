@@ -11,6 +11,7 @@ import { relationshipTools } from './relationship.tools';
 import { snapshotTools } from './snapshot.tools';
 import { tagTools } from './tag.tools';
 import type { WebMcpToolDefinition } from './tool';
+import { visualNovelTools } from './visual-novel.tools';
 import { worldbuildingTools } from './worldbuilding.tools';
 
 /** Tools available on every page. */
@@ -25,6 +26,7 @@ export function buildProjectTools(injector: Injector): WebMcpToolDefinition[] {
     ...elementTools(injector, ctx),
     ...documentTools(injector, ctx),
     ...canvasTools(injector, ctx),
+    ...visualNovelTools(injector, ctx),
     ...worldbuildingTools(injector, ctx),
     ...relationshipTools(injector, ctx),
     ...tagTools(injector, ctx),

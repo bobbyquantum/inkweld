@@ -26,6 +26,12 @@
       "icon": "theater_comedy"
     },
     {
+      "id": "visual-novel",
+      "name": "Visual Novel",
+      "description": "Write a story the reader steers: conversations with choices, state and endings, exported as one HTML file.",
+      "icon": "alt_route"
+    },
+    {
       "id": "blank",
       "name": "Blank Project",
       "description": "A blank slate with just a README to get you started.",
@@ -94,6 +100,15 @@
       "icon": "theater_comedy",
       "folder": "script-demo",
       "group": "script",
+      "variant": "demo"
+    },
+    {
+      "id": "visual-novel-demo",
+      "name": "Visual Novel (Demo)",
+      "description": "Unclaimed, a short illustrated visual novel in three chapters: branching conversations, state, conditions and six endings, ready to play and to export.",
+      "icon": "alt_route",
+      "folder": "visual-novel-demo",
+      "group": "visual-novel",
       "variant": "demo"
     },
     {

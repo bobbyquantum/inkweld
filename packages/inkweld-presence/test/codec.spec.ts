@@ -109,6 +109,7 @@ describe('presence codec', () => {
       { kind: 'document', documentId: 'a:b:c' },
       { kind: 'timeline', elementId: 'el-1' },
       { kind: 'canvas', elementId: 'el-2' },
+      { kind: 'visual-novel', elementId: 'el-3' },
       { kind: 'worldbuilding' },
       { kind: 'worldbuilding', schemaId: 'character' },
       { kind: 'media' },

@@ -4,6 +4,7 @@ import {
   documentDocId,
   documentPath,
   elementsPath,
+  legacyDocumentPath,
   mediaIndexPath,
   mediaPath,
   parseRemotePath,
@@ -28,7 +29,7 @@ describe('cloud-sync-layout', () => {
       '/projects/bobby/novel/elements.yjs'
     );
     expect(documentPath('bobby', 'novel', 'e1')).toBe(
-      '/projects/bobby/novel/documents/e1.yjs'
+      '/projects/bobby/novel/documents-2/e1.yjs'
     );
     expect(worldbuildingPath('bobby', 'novel', 'w1')).toBe(
       '/projects/bobby/novel/worldbuilding/w1.yjs'
@@ -70,6 +71,12 @@ describe('cloud-sync-layout', () => {
       kind: 'document',
       id: 'e1',
     });
+    expect(parseRemotePath(legacyDocumentPath('b', 'n', 'e1'))).toEqual({
+      username: 'b',
+      slug: 'n',
+      kind: 'legacy-document',
+      id: 'e1',
+    });
     expect(parseRemotePath(worldbuildingPath('b', 'n', 'w1'))).toEqual({
       username: 'b',
       slug: 'n',
@@ -100,8 +107,8 @@ describe('cloud-sync-layout', () => {
     expect(parseRemotePath('/manifest.json')).toBeNull();
     expect(parseRemotePath('/projects/b/n')).toBeNull();
     expect(parseRemotePath('/projects/b/n/notes.txt')).toBeNull();
-    expect(parseRemotePath('/projects/b/n/documents/e1.txt')).toBeNull();
-    expect(parseRemotePath('/projects/b/n/documents/.yjs')).toBeNull();
+    expect(parseRemotePath('/projects/b/n/documents-2/e1.txt')).toBeNull();
+    expect(parseRemotePath('/projects/b/n/documents-2/.yjs')).toBeNull();
     expect(parseRemotePath('/projects/b/n/other/x.yjs')).toBeNull();
     expect(parseRemotePath('/projects/b/n/media/x/y')).toBeNull();
   });

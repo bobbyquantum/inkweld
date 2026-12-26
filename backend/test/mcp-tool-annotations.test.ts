@@ -96,6 +96,7 @@ describe('MCP tool annotations', () => {
       'update_time_system',
       'update_generator',
       'edit_canvas',
+      'update_visual_novel',
     ]) {
       const tool = tools.find((t) => t.name === name);
       expect(tool?.description, name).toMatch(/potentially destructive/i);

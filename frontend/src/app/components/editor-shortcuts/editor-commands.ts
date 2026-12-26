@@ -14,6 +14,8 @@ import { type Command, Selection, type Transaction } from 'prosemirror-state';
 import { addRowAfter, goToNextCell, isInTable } from 'prosemirror-tables';
 import { liftTarget } from 'prosemirror-transform';
 
+import { setLineType } from '../story/story-commands';
+
 /** Marks that annotate the text rather than format it. */
 const ANNOTATION_MARKS = new Set(['comment', 'auto_review']);
 
@@ -21,25 +23,22 @@ const LIST_NODES = new Set(['bullet_list', 'ordered_list']);
 
 /**
  * Turn the selected blocks into paragraphs (level 0) or headings, keeping the
- * attributes both kinds of block have, such as the alignment.
+ * attributes both kinds of block have, such as the alignment. The choices and
+ * passages of a story stay what they are.
  */
 export function setTextStyle(level: number): Command {
   return (state, dispatch) => {
     const type = state.schema.nodes[level === 0 ? 'paragraph' : 'heading'];
     if (!type) return false;
-    if (dispatch) {
-      const { $from, $to } = state.selection;
-      const attrs = (node: ProseMirrorNode): Attrs => {
-        const kept = Object.fromEntries(
-          Object.entries(node.attrs).filter(
-            ([name]) => name !== 'level' && name in (type.spec.attrs ?? {})
-          )
-        );
-        return level === 0 ? kept : { ...kept, level };
-      };
-      dispatch(state.tr.setBlockType($from.pos, $to.pos, type, attrs));
-    }
-    return true;
+    const attrs = (node: ProseMirrorNode): Attrs => {
+      const kept = Object.fromEntries(
+        Object.entries(node.attrs).filter(
+          ([name]) => name !== 'level' && name in (type.spec.attrs ?? {})
+        )
+      );
+      return level === 0 ? kept : { ...kept, level };
+    };
+    return setLineType(type, attrs)(state, dispatch);
   };
 }
 

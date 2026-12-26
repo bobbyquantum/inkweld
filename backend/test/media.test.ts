@@ -64,6 +64,8 @@ describe('Media Routes', () => {
     ['test-image.png', 'image/png', 'fake-image-content'],
     ['test-book.pdf', 'application/pdf', 'fake-pdf-content'],
     ['test-book.epub', 'application/epub+zip', 'fake-epub-content'],
+    // Bun adds a charset to this one.
+    ['test-novel.html', 'text/html', '<!doctype html><p>Novel'],
     ['test-book.md', 'text/markdown', '# Markdown content'],
   ])('should upload %s successfully', async (filename, type, content) => {
     const formData = new FormData();
@@ -89,6 +91,7 @@ describe('Media Routes', () => {
     expect(filenames).toContain('test-book.pdf');
     expect(filenames).toContain('test-book.epub');
     expect(filenames).toContain('test-book.md');
+    expect(filenames).toContain('test-novel.html');
   });
 
   it('should download an uploaded file', async () => {

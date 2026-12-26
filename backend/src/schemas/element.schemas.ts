@@ -11,6 +11,7 @@ export const ELEMENT_TYPES = [
   'RELATIONSHIP_CHART',
   'CANVAS',
   'TIMELINE',
+  'VISUAL_NOVEL',
 ] as const;
 
 export const ElementTypeSchema = z.enum(ELEMENT_TYPES).openapi('ElementType');

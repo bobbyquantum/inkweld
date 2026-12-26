@@ -1,0 +1,153 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  height: var(--app-height-offset-50);
+  overflow: hidden;
+  container-type: inline-size;
+
+  @media (max-width: 759px) {
+    height: var(--app-height-offset-82);
+  }
+}
+
+.bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
+  border-bottom: 1px solid var(--sys-outline-variant);
+}
+
+.bar__views {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bar__view {
+  position: relative;
+  flex: none;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--sys-on-surface-variant);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--sys-on-surface);
+  }
+
+  &[aria-selected='true'] {
+    background: var(--sys-secondary-container);
+    color: var(--sys-on-secondary-container);
+    font-weight: 500;
+  }
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+.bar__facts {
+  display: flex;
+  flex: 1;
+  justify-content: flex-end;
+  gap: 14px;
+  padding: 0 8px;
+  overflow: hidden;
+  color: var(--sys-on-surface-variant);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.bar__issues.has-errors,
+.is-error > mat-icon {
+  color: var(--sys-error);
+}
+
+.issues {
+  flex: none;
+  max-height: 34%;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--sys-outline-variant);
+  background: var(--sys-surface-container-low);
+
+  ul {
+    margin: 0;
+    padding: 6px 12px;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+  }
+
+  mat-icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+  }
+}
+
+.issues__open {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+button.issues__open {
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.issues__chapter {
+  margin-right: 8px;
+  color: var(--sys-on-surface-variant);
+}
+
+.view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+@container (max-width: 900px) {
+  .bar__facts {
+    display: none;
+  }
+
+  .bar__views {
+    flex: 1;
+  }
+}
+
+@container (max-width: 620px) {
+  .bar__views {
+    flex: 1 1 100%;
+  }
+
+  app-tab-presence-indicator {
+    margin-right: auto;
+  }
+}

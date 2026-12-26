@@ -1748,7 +1748,8 @@
           "WORLDBUILDING",
           "RELATIONSHIP_CHART",
           "CANVAS",
-          "TIMELINE"
+          "TIMELINE",
+          "VISUAL_NOVEL"
         ]
       },
       "ElementError": {

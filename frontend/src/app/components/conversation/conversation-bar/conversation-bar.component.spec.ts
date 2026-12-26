@@ -1,4 +1,6 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { type MatMenu, MatMenuTrigger } from '@angular/material/menu';
+import { By } from '@angular/platform-browser';
 import { ConversationService } from '@services/project/conversation.service';
 import { type Node as PMNode } from 'prosemirror-model';
 import { EditorState, TextSelection } from 'prosemirror-state';
@@ -126,6 +128,46 @@ describe('ConversationBarComponent', () => {
     expect(blocks(view)).toEqual(['Mara', 'Tomas', 'Mara', 'p']);
     click('conversation-add-break');
     expect(blocks(view)).toEqual(['Mara', 'Tomas', 'Mara', '---', 'p']);
+  });
+
+  describe('the Story menu', () => {
+    const kinds = () => {
+      const out: string[] = [];
+      view.state.doc.forEach(node =>
+        out.push((node.attrs['kind'] as string) ?? node.type.name)
+      );
+      return out;
+    };
+
+    it('opens the panel of a new step, but not of an otherwise', () => {
+      const added = vi.fn();
+      fixture.componentInstance.stepAdded.subscribe(added);
+      fixture.componentInstance['addStory']('if');
+      expect(added).toHaveBeenCalledTimes(1);
+      fixture.componentInstance['addStory']('else');
+      expect(added).toHaveBeenCalledTimes(1);
+      expect(kinds()).toEqual([
+        'speech',
+        'speech',
+        'if',
+        'else',
+        'paragraph',
+        'endif',
+        'paragraph',
+      ]);
+    });
+
+    it('gives the focus back to the text when nothing is picked', () => {
+      const focus = vi.spyOn(view, 'focus');
+      const menu = fixture.debugElement
+        .query(By.directive(MatMenuTrigger))
+        .injector.get(MatMenuTrigger).menu as MatMenu;
+      // Picking a step moves the focus by itself.
+      menu.closed.emit('click');
+      expect(focus).not.toHaveBeenCalled();
+      menu.closed.emit('keydown');
+      expect(focus).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('asks the host for a new speaker', () => {

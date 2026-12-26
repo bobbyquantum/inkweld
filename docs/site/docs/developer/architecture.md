@@ -143,7 +143,7 @@ three sources:
 2. `prosemirror-tables`' `tableNodes()` output
 3. Inkweld's own extensions from `@inkweld/prosemirror/schema` — the
    `elementRef` node, the conversation nodes (`speech`, `parenthetical`,
-   `dialogue`), and the `comment`, `autoReview` and secure `link` marks
+   `dialogue`), the story nodes (`choice`, `passage`, `story_step`), and the `comment`, `autoReview` and secure `link` marks
 
 `new Schema(...)` is constructed **in the frontend**, never inside the shared
 package. The shared package returns specs only; building the `Schema` there
@@ -262,13 +262,14 @@ Entry points per runtime are `bun-app.ts` / `bun-runner.ts`, `node-app.ts` / `no
 
 `packages/` holds TypeScript workspaces used by both the frontend and backend (installed from the repo root with `bun install`, tested with `npm run test:packages`):
 
-| Package                                                         | Purpose                                                                       |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `@inkweld/prosemirror` (`packages/inkweld-prosemirror`)         | ProseMirror schema _specs_, Yjs XML serialisation and Markdown/XML conversion |
-| `@inkweld/presence` (`packages/inkweld-presence`)               | Binary presence protocol multiplexed onto the elements Yjs WebSocket          |
-| `@inkweld/async` (`packages/inkweld-async`)                     | Sequential/paginated/bounded-concurrency promise helpers                      |
-| `@inkweld/canvas` (`packages/inkweld-canvas`)                   | Canvas data model, Yjs layout and the canvas tools' shared edit planning      |
-| `@inkweld/project-library` (`packages/inkweld-project-library`) | Time systems and random generators: model, validation and the roll engine     |
+| Package                                                         | Purpose                                                                                                  |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `@inkweld/prosemirror` (`packages/inkweld-prosemirror`)         | ProseMirror schema _specs_, Yjs XML serialisation and Markdown/XML conversion                            |
+| `@inkweld/presence` (`packages/inkweld-presence`)               | Binary presence protocol multiplexed onto the elements Yjs WebSocket                                     |
+| `@inkweld/async` (`packages/inkweld-async`)                     | Sequential/paginated/bounded-concurrency promise helpers                                                 |
+| `@inkweld/canvas` (`packages/inkweld-canvas`)                   | Canvas data model, Yjs layout and the canvas tools' shared edit planning                                 |
+| `@inkweld/project-library` (`packages/inkweld-project-library`) | Time systems and random generators: model, validation and the roll engine                                |
+| `@inkweld/visual-novel` (`packages/inkweld-visual-novel`)       | Branching stories: condition language, compiler, player engine, checks and the agent tools' shared logic |
 
 ## Real-Time Collaboration (Yjs)
 
@@ -354,15 +355,13 @@ transaction, and two people trashing different elements write different keys.
   build wrote back into `elements` is hidden from the Trash page, and a
   restore puts what the entry held under elements already back in the tree
   inside them.
-- **Known limitation (sync protocol deliberately not bumped):** an older
-  build treats a trashed element like a deleted one, so until it updates it
-  may drop links to it: editing a relationship field that links to it
-  removes that link, and a canvas it has open unlinks pins pointing at it.
-  The element, its documents and everything else in it are untouched, and
-  it does the same for a real delete. Bumping `PROTOCOL_VERSION` /
-  `CLIENT_PROTOCOL_VERSION` would cut every older build off from syncing
-  until it updates, which we judged worse than losing such links during the
-  short window before the update dialog brings everyone onto the new build.
+- Such a build may also drop links to a trashed element, as it does after a
+  real delete: editing a relationship field that links to it removes that
+  link, and a canvas it has open unlinks pins pointing at it. The Trash did
+  not bump the sync protocol for this, but builds that old speak protocol 1,
+  so since the bump to 2 for visual novels they no longer sync. Only a tab
+  left open on 1.0.0-beta.11 or earlier, sharing this browser's IndexedDB,
+  can still do it.
 - A restore whose parent is gone (deleted for good, or itself in the Trash)
   goes to the end of the project root.
 - Archives (`.inkweld.zip`) leave the Trash out, with the relationships and
@@ -871,7 +870,7 @@ graph TD
     BE --> BETest["test/"]
     BE --> BEMig["drizzle/ (migrations)"]
 
-    PK --> PKP["inkweld-prosemirror<br/>inkweld-presence<br/>inkweld-async<br/>inkweld-canvas<br/>inkweld-project-library"]
+    PK --> PKP["inkweld-prosemirror<br/>inkweld-presence<br/>inkweld-async<br/>inkweld-canvas<br/>inkweld-project-library<br/>inkweld-visual-novel"]
 
     style Root fill:#e3f2fd,stroke:#1565c0,stroke-width:3px
     style FE fill:#fff3e0,stroke:#f57c00,stroke-width:2px

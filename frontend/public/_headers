@@ -31,6 +31,13 @@
 /assets/CHANGELOG.md
   Cache-Control: no-cache
 
+# Translations and the visual novel player keep their names from release to
+# release; stale copies would show raw text keys or export an old player
+/assets/i18n/*
+  Cache-Control: no-cache
+/assets/visual-novel/*
+  Cache-Control: no-cache
+
 # WASM files are pre-compressed with Brotli to fit under Cloudflare's 25MB limit
 /assets/wasm/*.wasm
   Content-Encoding: br

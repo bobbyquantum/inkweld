@@ -1,18 +1,11 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { splitChangelog } from '@utils/release-notes';
+import { versionedAsset } from '@utils/versioned-asset';
 import { marked } from 'marked';
 import { map, type Observable } from 'rxjs';
 
-import { environment } from '../../../environments/environment';
-
-/**
- * The changelog's URL, keyed to the running version. Releases up to
- * 1.0.0-beta.1 served `assets/CHANGELOG.md` as `immutable` for a year, so
- * browsers that opened it then keep that copy without asking the server; a
- * URL that changes with each release never hits that stale entry.
- */
-export const CHANGELOG_URL = `assets/CHANGELOG.md?v=${encodeURIComponent(environment.version)}`;
+export const CHANGELOG_URL = versionedAsset('assets/CHANGELOG.md');
 
 export interface ChangelogVersion {
   version: string;

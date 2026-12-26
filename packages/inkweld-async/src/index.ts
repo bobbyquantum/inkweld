@@ -102,6 +102,19 @@ export async function forEachConcurrent<T>(
   );
 }
 
+/** Like {@link forEachConcurrent}, returning the results in the items' order. */
+export async function mapConcurrent<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R> | R,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  await forEachConcurrent(items, limit, async (item, index) => {
+    results[index] = await fn(item, index);
+  });
+  return results;
+}
+
 /** Split `items` into consecutive chunks of at most `size` elements. */
 export function chunk<T>(items: readonly T[], size: number): T[][] {
   const chunks: T[][] = [];

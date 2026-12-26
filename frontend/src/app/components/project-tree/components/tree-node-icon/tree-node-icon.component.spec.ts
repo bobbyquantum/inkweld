@@ -55,6 +55,15 @@ describe('TreeNodeIconComponent', () => {
     expect(matIconEl.textContent.trim()).toBe('description');
   });
 
+  it('should display the theatre masks for a visual novel', () => {
+    component.isExpandable = false;
+    component.type = ElementType.VisualNovel;
+    fixture.detectChanges();
+    const matIconEl: HTMLElement =
+      fixture.nativeElement.querySelector('mat-icon');
+    expect(matIconEl.textContent.trim()).toBe('theater_comedy');
+  });
+
   it('should display description icon for unknown type', () => {
     component.isExpandable = false;
     component.type = 'UNKNOWN';

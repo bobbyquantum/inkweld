@@ -26,4 +26,5 @@ import './tools/generator.tools';
 import './tools/image.tools';
 import './tools/canvas.tools';
 import './tools/canvas-render.tools';
+import './tools/visual-novel.tools';
 import './tools/media-upload.tools';

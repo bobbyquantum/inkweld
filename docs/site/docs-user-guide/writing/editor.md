@@ -125,7 +125,7 @@ To resize an image, click it and drag one of the corner handles.
 
 ## Conversations
 
-A document can be written as a **conversation**: a list of spoken lines, each with a speaker, instead of ordinary paragraphs. It suits dialogue-heavy scenes, scripts and chat logs.
+A document can be written as a **conversation**: a list of spoken lines, each with a speaker, instead of ordinary paragraphs. It suits dialogue-heavy scenes, scripts and chat logs. Conversations are also the chapters of a [visual novel](./visual-novels).
 
 To start one, create a new element and choose **Conversation**. To switch an existing document, right-click it in the project tree and choose **Write as Conversation**. **Write as Prose** switches it back.
 

@@ -230,9 +230,9 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   the removal, and not for ids another entry still holds) and
   `deleteElement`, the immediate permanent delete the WebMCP `delete_element`
   agent tool uses, which skips the Trash (and also spares ids a Trash entry
-  still holds). Archives leave the Trash out. The sync protocol was not
-  bumped for it, so builds from before the Trash may still drop links to
-  trashed elements until they update (`services/sync/AGENTS.md`).
+  still holds). Archives leave the Trash out. Builds from
+  before the Trash speak sync protocol 1 and no longer sync
+  (`services/sync/AGENTS.md`).
   Design: `docs/site/docs/developer/architecture.md`, "The Trash".
 - **Markdown input rules** are opt-in (`components/editor-input-rules/AGENTS.md`).
 - **Commands and keyboard shortcuts** go through `CommandRegistryService`;

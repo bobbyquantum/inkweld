@@ -55,7 +55,10 @@ describe('YjsElementSyncProvider', () => {
     getTokenForUrl: ReturnType<typeof vi.fn>;
   };
   let storageContext: { prefixDocumentId: ReturnType<typeof vi.fn> };
-  let versionCompatibility: { syncBlocked: ReturnType<typeof vi.fn> };
+  let versionCompatibility: {
+    syncBlocked: ReturnType<typeof vi.fn>;
+    recheckIfBlocked: ReturnType<typeof vi.fn>;
+  };
   let websocketProvider: {
     on: ReturnType<typeof vi.fn>;
     off: ReturnType<typeof vi.fn>;
@@ -178,6 +181,7 @@ describe('YjsElementSyncProvider', () => {
     };
     versionCompatibility = {
       syncBlocked: vi.fn().mockReturnValue(false),
+      recheckIfBlocked: vi.fn().mockResolvedValue(false),
     };
     websocketProvider = {
       on: vi.fn(),
@@ -727,6 +731,8 @@ describe('YjsElementSyncProvider', () => {
 
       expect(result).toEqual({ success: true });
       expect(provider.getSyncState()).toBe(DocumentSyncState.Local);
+      // The server may have been updated since it was found too old.
+      expect(versionCompatibility.recheckIfBlocked).toHaveBeenCalledOnce();
     });
 
     it('preserves queued presence across pre-connect cleanup', () => {

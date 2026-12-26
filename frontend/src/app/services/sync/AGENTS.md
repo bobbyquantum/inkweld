@@ -59,6 +59,9 @@ the view it could render). So no build syncs with another sync protocol:
   stops with status `outdated` (only "Sync now" checks again); a newer one
   raises it. Builds from before the marker ignore it, so a protocol bump must
   also keep them away from what the new protocol writes (new file paths, say).
+- **Other tabs**: `BroadcastSyncProvider` puts the protocol in its channel
+  name, and y-websocket's own channel is named by the socket URL, which carries
+  `syncProtocol`. Tabs of different builds therefore never talk.
 - **Other windows of the same browser**: all builds open the same IndexedDB
   databases, so no socket is involved. Each build raises the localStorage
   marker `inkweld-newest-sync-protocol` (`core/protocol-marker.ts`) before it
@@ -74,10 +77,10 @@ the view it could render). So no build syncs with another sync protocol:
 together.
 
 The project Trash (`trash` map of the elements doc) was added **without** a
-bump, on purpose: older builds see a trashed element as deleted, so until they
-update they may drop links to it (a relationship field edited there, pins on a
-canvas open there). Nothing they could do loses the element or its documents,
-and a bump would have stopped every older build from syncing at all. See
+bump, on purpose: older builds see a trashed element as deleted and may drop
+links to it (a relationship field edited there, pins on a canvas open there),
+but nothing they could do loses the element or its documents. Those builds
+speak protocol 1, so the bump to 2 has since stopped them from syncing. See
 "The Trash" in `docs/site/docs/developer/architecture.md`.
 
 The project home page (`homePage` in the `projectMeta` map, one JSON string,

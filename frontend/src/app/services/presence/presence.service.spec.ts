@@ -209,6 +209,14 @@ describe('PresenceService', () => {
       });
     });
 
+    it('parses visual-novel:id string', () => {
+      service.setActiveLocation('visual-novel:elem-6');
+      expect(getLastLocation()).toEqual({
+        kind: 'visual-novel',
+        elementId: 'elem-6',
+      });
+    });
+
     it('parses document:id string', () => {
       service.setActiveLocation('document:doc-9');
       expect(getLastLocation()).toEqual({

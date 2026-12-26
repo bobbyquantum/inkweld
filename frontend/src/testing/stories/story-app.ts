@@ -54,6 +54,7 @@ export type StoryProject =
   | 'worldbuilding-empty'
   | 'script-demo'
   | 'ttrpg-demo'
+  | 'visual-novel-demo'
   | 'empty';
 
 export interface StoryAppOptions {

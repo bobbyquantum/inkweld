@@ -1,0 +1,123 @@
+[
+  {
+    "id": "readme-001",
+    "name": "README",
+    "type": "ITEM",
+    "order": 0,
+    "level": 0,
+    "parentId": null,
+    "expandable": false,
+    "version": 0,
+    "metadata": {
+      "role": "note",
+      "icon": "sticky_note_2"
+    }
+  },
+  {
+    "id": "novel-unclaimed",
+    "name": "Unclaimed",
+    "type": "VISUAL_NOVEL",
+    "order": 1,
+    "level": 0,
+    "parentId": null,
+    "expandable": false,
+    "version": 0,
+    "metadata": {
+      "visualNovelConfig": "{\"version\":1,\"title\":\"Unclaimed\",\"subtitle\":\"The last night of the year at the lost property office\",\"author\":\"\",\"cover\":\"media://vn-street\",\"chapters\":[\"chapter-1\",\"chapter-2\",\"chapter-3\"],\"variables\":[{\"name\":\"clerk\",\"type\":\"text\",\"initial\":\"Robin\",\"label\":\"Your name\",\"shown\":false,\"ask\":true},{\"name\":\"minutes\",\"type\":\"number\",\"initial\":10,\"label\":\"Minutes to midnight\",\"shown\":true,\"ask\":false},{\"name\":\"trust\",\"type\":\"number\",\"initial\":0,\"label\":\"Trust\",\"shown\":true,\"ask\":false},{\"name\":\"has_stub\",\"type\":\"flag\",\"initial\":false,\"label\":\"Cloakroom stub\",\"shown\":true,\"ask\":false},{\"name\":\"been_before\",\"type\":\"flag\",\"initial\":false,\"label\":\"\",\"shown\":false,\"ask\":false},{\"name\":\"asked_crane\",\"type\":\"flag\",\"initial\":false,\"label\":\"\",\"shown\":false,\"ask\":false},{\"name\":\"noticed_dust\",\"type\":\"flag\",\"initial\":false,\"label\":\"\",\"shown\":false,\"ask\":false},{\"name\":\"read_label\",\"type\":\"flag\",\"initial\":false,\"label\":\"\",\"shown\":false,\"ask\":false},{\"name\":\"rules_bent\",\"type\":\"flag\",\"initial\":false,\"label\":\"\",\"shown\":false,\"ask\":false},{\"name\":\"opened\",\"type\":\"flag\",\"initial\":false,\"label\":\"\",\"shown\":false,\"ask\":false}],\"cast\":[{\"key\":\"id:cast-ines\",\"color\":\"#eda95a\",\"side\":\"auto\",\"portrait\":\"media://vn-ines-plain\",\"expressions\":[{\"name\":\"tired\",\"image\":\"media://vn-ines-tired\"},{\"name\":\"soft\",\"image\":\"media://vn-ines-soft\"},{\"name\":\"smile\",\"image\":\"media://vn-ines-smile\"}]},{\"key\":\"id:cast-crane\",\"color\":\"#8fc3c0\",\"side\":\"right\",\"portrait\":\"media://vn-crane-plain\",\"expressions\":[{\"name\":\"worried\",\"image\":\"media://vn-crane-worried\"},{\"name\":\"soft\",\"image\":\"media://vn-crane-soft\"}]}],\"protagonist\":\"name:you\",\"look\":{\"layout\":\"stage\",\"tone\":\"dark\",\"font\":\"serif\",\"accent\":\"#eda95a\"}}"
+    }
+  },
+  {
+    "id": "folder-chapters",
+    "name": "Chapters",
+    "type": "FOLDER",
+    "order": 2,
+    "level": 0,
+    "parentId": null,
+    "expandable": true,
+    "version": 0,
+    "metadata": {}
+  },
+  {
+    "id": "chapter-1",
+    "name": "Ten to Midnight",
+    "type": "ITEM",
+    "order": 0,
+    "level": 1,
+    "parentId": "folder-chapters",
+    "expandable": false,
+    "version": 0,
+    "metadata": {
+      "role": "scene",
+      "format": "conversation",
+      "icon": "forum",
+      "synopsis": "A woman comes in at ten to twelve for a suitcase lost twenty-two years ago."
+    }
+  },
+  {
+    "id": "chapter-2",
+    "name": "Aisle Nine",
+    "type": "ITEM",
+    "order": 1,
+    "level": 1,
+    "parentId": "folder-chapters",
+    "expandable": false,
+    "version": 0,
+    "metadata": {
+      "role": "scene",
+      "format": "conversation",
+      "icon": "forum",
+      "synopsis": "The suitcase is there, and it is the only thing on the shelf without dust."
+    }
+  },
+  {
+    "id": "chapter-3",
+    "name": "The Van",
+    "type": "ITEM",
+    "order": 2,
+    "level": 1,
+    "parentId": "folder-chapters",
+    "expandable": false,
+    "version": 0,
+    "metadata": {
+      "role": "scene",
+      "format": "conversation",
+      "icon": "forum",
+      "synopsis": "Midnight. The clerk decides what the ledger says."
+    }
+  },
+  {
+    "id": "folder-cast",
+    "name": "Cast",
+    "type": "FOLDER",
+    "order": 3,
+    "level": 0,
+    "parentId": null,
+    "expandable": true,
+    "version": 0,
+    "metadata": {}
+  },
+  {
+    "id": "cast-ines",
+    "name": "Ines Duarte",
+    "type": "WORLDBUILDING",
+    "schemaId": "cast-member-v1",
+    "order": 0,
+    "level": 1,
+    "parentId": "folder-cast",
+    "expandable": false,
+    "version": 0,
+    "metadata": {}
+  },
+  {
+    "id": "cast-crane",
+    "name": "Mr Crane",
+    "type": "WORLDBUILDING",
+    "schemaId": "cast-member-v1",
+    "order": 1,
+    "level": 1,
+    "parentId": "folder-cast",
+    "expandable": false,
+    "version": 0,
+    "metadata": {}
+  }
+]

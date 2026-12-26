@@ -35,7 +35,14 @@
     <div class="empty-container">
       <mat-icon>photo_library</mat-icon>
       <p>{{ 'media.mediaSelector.noImages' | transloco }}</p>
-      <p class="hint">{{ 'media.mediaSelector.noImagesHint' | transloco }}</p>
+      <p class="hint">
+        {{
+          (allowUpload
+            ? 'media.mediaSelector.uploadHint'
+            : 'media.mediaSelector.noImagesHint'
+          ) | transloco
+        }}
+      </p>
     </div>
   } @else {
     <mat-form-field
@@ -127,6 +134,26 @@
 </mat-dialog-content>
 
 <mat-dialog-actions align="end">
+  @if (allowUpload) {
+    <input
+      #fileInput
+      type="file"
+      accept="image/*"
+      multiple
+      hidden
+      [attr.aria-label]="'media.mediaSelector.upload' | transloco"
+      (change)="upload(fileInput)"
+      data-testid="media-selector-file" />
+    <button
+      mat-button
+      class="upload-button"
+      [disabled]="isUploading()"
+      (click)="fileInput.click()"
+      data-testid="media-selector-upload">
+      <mat-icon>upload</mat-icon>
+      {{ 'media.mediaSelector.upload' | transloco }}
+    </button>
+  }
   @if (serverItemsCount() > 0) {
     <button
       mat-button

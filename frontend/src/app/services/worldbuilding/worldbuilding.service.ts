@@ -1175,6 +1175,7 @@ export class WorldbuildingService {
       [ElementType.RelationshipChart]: 'hub',
       [ElementType.Canvas]: 'dashboard',
       [ElementType.Timeline]: 'timeline',
+      [ElementType.VisualNovel]: 'theater_comedy',
     };
 
     // Check if it's a built-in type

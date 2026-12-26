@@ -91,6 +91,7 @@ const TAB_TYPE_ICONS: Partial<Record<AppTab['type'], string>> = {
   'relationship-chart': 'hub',
   canvas: 'dashboard',
   timeline: 'timeline',
+  'visual-novel': 'theater_comedy',
   'schema-editor': 'edit_note',
 };
 
@@ -238,7 +239,8 @@ export class TabInterfaceComponent implements OnInit, OnDestroy, AfterViewInit {
         tabType === 'document' ||
         tabType === 'folder' ||
         tabType === 'relationship-chart' ||
-        tabType === 'canvas';
+        tabType === 'canvas' ||
+        tabType === 'visual-novel';
 
       // Wait for elements if we need them for this URL
       if (needsElements && elements.length === 0) {

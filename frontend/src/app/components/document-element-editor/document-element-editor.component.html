@@ -62,7 +62,8 @@
           [version]="editorVersion()"
           [disabled]="!projectState.canWrite()"
           [(scriptView)]="scriptView"
-          (addSomeone)="openAddSpeaker($event)"></app-conversation-bar>
+          (addSomeone)="openAddSpeaker($event)"
+          (stepAdded)="story.openSelected()"></app-conversation-bar>
       }
       <!-- Status bar showing word count, reading time and sync status; zen
            mode has its own, quieter one -->
@@ -230,6 +231,20 @@
       (picked)="onSpeakerPicked($event)"
       (action)="onSpeakerAction($event)"
       (closed)="closeSpeakerPicker()"></app-speaker-picker>
+  }
+
+  <!-- Settings of a choice, passage or story step -->
+  @if (story.open(); as block) {
+    <app-story-block-editor
+      [anchor]="block.anchor"
+      [node]="block.node"
+      [doc]="block.doc"
+      (changed)="story.setAttrs($event)"
+      (branch)="story.branch()"
+      (pickImage)="story.pickImage()"
+      (deleted)="story.delete()"
+      (createNovel)="story.createNovel()"
+      (closed)="story.close($event)"></app-story-block-editor>
   }
 
   <!-- Element Reference Tooltip (hover) -->

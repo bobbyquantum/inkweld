@@ -230,12 +230,32 @@ export async function wasmContentEncoding(file: Blob | SliceableFile): Promise<'
  * Files that change with every release under a fixed name, so browsers must
  * revalidate them (frontend/public/_headers does the same on Cloudflare).
  */
-const REVALIDATED_ASSETS = new Set(['index.html', 'assets/CHANGELOG.md', 'assets/version.txt']);
+const REVALIDATED_ASSETS = new Set([
+  'index.html',
+  'manifest.webmanifest',
+  'assets/CHANGELOG.md',
+  'assets/version.txt',
+]);
+
+/**
+ * Folders whose files keep their names from release to release. A cached
+ * translation file would show raw text keys after an update, a cached list of
+ * project templates would lack the new ones, and a cached player would be
+ * built into exported visual novels.
+ */
+const REVALIDATED_FOLDERS = ['assets/i18n/', 'assets/project-templates/', 'assets/visual-novel/'];
+
+function mustRevalidate(relativePath: string): boolean {
+  return (
+    REVALIDATED_ASSETS.has(relativePath) ||
+    REVALIDATED_FOLDERS.some((folder) => relativePath.startsWith(folder))
+  );
+}
 
 /**
  * Build response headers for an asset, including content-type, optional encoding,
- * and cache-control (no-cache for {@link REVALIDATED_ASSETS}, immutable for
- * everything else).
+ * and cache-control (no-cache for files that change under a fixed name,
+ * immutable for everything else).
  */
 export function buildAssetHeaders(
   contentType: string,
@@ -249,7 +269,7 @@ export function buildAssetHeaders(
   }
   headers.set(
     'Cache-Control',
-    REVALIDATED_ASSETS.has(relativePath) ? 'no-cache' : 'public, max-age=31536000, immutable'
+    mustRevalidate(relativePath) ? 'no-cache' : 'public, max-age=31536000, immutable'
   );
   return headers;
 }

@@ -151,7 +151,8 @@ Everything lives inside the provider app folder:
 /sync-protocol.json                             newest sync protocol that wrote here (absent = 1)
 /projects/<username>/<slug>/project.json        title, description, dates (last writer wins)
 /projects/<username>/<slug>/elements.yjs        full Yjs state of the elements doc
-/projects/<username>/<slug>/documents/<id>.yjs  prose documents (ITEM elements)
+/projects/<username>/<slug>/documents-2/<id>.yjs  prose documents (ITEM elements)
+/projects/<username>/<slug>/documents/<id>.yjs  the same from sync protocol 1: read, never written
 /projects/<username>/<slug>/worldbuilding/<id>.yjs
 /projects/<username>/<slug>/snapshots/<docId>/<snapshotId>.json  version history entries
 /projects/<username>/<slug>/media.json          media index: mime type, filename, size
@@ -177,13 +178,17 @@ whose protocol is lower, or that can't read the marker, stops before reading
 anything else and shows "update Inkweld to keep syncing" (status `outdated`):
 an older build that pulled what a newer one wrote could delete that content
 for everyone. A build with a higher protocol raises the marker; equal
-protocols write nothing, so the file only appears after the first bump.
+protocols write nothing.
 
 It is a separate file because builds from before it rebuild the manifest from
 the fields they know, and never touch anything outside `/projects`. Those
 builds can't be stopped by the marker, so a protocol bump must also keep them
-away from what the new protocol writes, for example by storing documents
-under new paths.
+away from what the new protocol writes. Protocol 2, which added the story
+blocks of visual novels, stores prose documents in `documents-2/`. What an
+older build left or still writes in `documents/` is merged in on each pass,
+but never written back, so an author who still has such a build open there
+keeps that work and doesn't see newer edits until it is updated. The first
+pass after updating uploads every document once.
 
 ### The manifest
 

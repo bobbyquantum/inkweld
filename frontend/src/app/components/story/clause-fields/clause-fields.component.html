@@ -1,0 +1,154 @@
+@if (showsText()) {
+  <textarea
+    class="clause-text"
+    rows="2"
+    spellcheck="false"
+    [class.is-problem]="problem()"
+    [value]="source()"
+    [placeholder]="'editor.story.fields.example.' + mode() | transloco"
+    [attr.aria-label]="'editor.story.fields.asText' | transloco"
+    [attr.aria-invalid]="problem()"
+    (input)="setText($any($event.target).value)"
+    data-testid="clause-text"></textarea>
+  @if (problem()) {
+    <p class="clause-problem">
+      {{
+        (mode() === 'condition'
+          ? 'editor.story.badCondition'
+          : 'editor.story.badEffects'
+        ) | transloco
+      }}
+    </p>
+  }
+} @else {
+  @for (row of rows(); track $index; let i = $index) {
+    <div class="clause-row" data-testid="clause-row">
+      <select
+        [attr.aria-label]="'editor.story.fields.variable' | transloco"
+        (change)="pickVariable(i, $any($event.target))"
+        data-testid="clause-variable">
+        @if (row.unknown) {
+          <option [value]="row.clause.name" selected>
+            {{ row.clause.name }}
+          </option>
+        }
+        @for (variable of variables(); track variable.name) {
+          <option
+            [value]="variable.name"
+            [selected]="variable.name === row.clause.name">
+            {{ labelOf(variable) }}
+          </option>
+        }
+        <option [value]="newVariable">
+          {{ 'editor.story.fields.newVariable' | transloco }}
+        </option>
+      </select>
+      @if (row.type === 'flag') {
+        <select
+          class="clause-row__value"
+          [attr.aria-label]="'editor.story.fields.value' | transloco"
+          (change)="setValue(i, $any($event.target).value, 'flag')"
+          data-testid="clause-value">
+          <option value="true" [selected]="row.clause.value === true">
+            {{ 'editor.story.fields.yes' | transloco }}
+          </option>
+          <option value="false" [selected]="row.clause.value === false">
+            {{ 'editor.story.fields.no' | transloco }}
+          </option>
+        </select>
+      } @else {
+        <select
+          class="clause-row__op"
+          [attr.aria-label]="'editor.story.fields.operator' | transloco"
+          (change)="pickOperator(i, $any($event.target).value)"
+          data-testid="clause-operator">
+          @for (op of operators(row.type); track op) {
+            <option [value]="op" [selected]="op === row.clause.op">
+              {{ 'editor.story.fields.ops.' + mode() + '.' + op | transloco }}
+            </option>
+          }
+        </select>
+        <input
+          class="clause-row__value"
+          [type]="row.type === 'number' ? 'number' : 'text'"
+          step="any"
+          [value]="row.clause.value"
+          [attr.aria-label]="'editor.story.fields.value' | transloco"
+          (change)="setValue(i, $any($event.target).value, row.type)"
+          data-testid="clause-value" />
+      }
+      <button
+        type="button"
+        class="clause-icon"
+        [attr.aria-label]="'editor.story.fields.remove' | transloco"
+        (click)="removeRow(i)"
+        data-testid="clause-remove">
+        <mat-icon aria-hidden="true">close</mat-icon>
+      </button>
+    </div>
+  }
+}
+
+@if (naming() !== null) {
+  <div class="clause-new" data-testid="clause-new-variable">
+    <input
+      #newNameInput
+      type="text"
+      [placeholder]="'editor.story.fields.newName' | transloco"
+      [attr.aria-label]="'editor.story.fields.newName' | transloco"
+      [value]="newName()"
+      (input)="newName.set($any($event.target).value)"
+      (keydown.enter)="$event.preventDefault(); createVariable()"
+      data-testid="clause-new-name" />
+    <select
+      [attr.aria-label]="'editor.story.fields.kind' | transloco"
+      (change)="newType.set($any($event.target).value)"
+      data-testid="clause-new-type">
+      @for (type of ['flag', 'number', 'text']; track type) {
+        <option [value]="type" [selected]="type === newType()">
+          {{ 'editor.story.fields.types.' + type | transloco }}
+        </option>
+      }
+    </select>
+    <button
+      type="button"
+      class="clause-button is-primary"
+      [disabled]="!newName().trim()"
+      (click)="createVariable()"
+      data-testid="clause-new-create">
+      {{ 'editor.story.fields.create' | transloco }}
+    </button>
+    <button
+      type="button"
+      class="clause-icon"
+      [attr.aria-label]="'editor.story.fields.cancel' | transloco"
+      (click)="naming.set(null)">
+      <mat-icon aria-hidden="true">close</mat-icon>
+    </button>
+  </div>
+}
+
+<div class="clause-actions">
+  @if (!showsText() && naming() === null) {
+    <button
+      type="button"
+      class="clause-button"
+      (click)="addRow()"
+      data-testid="clause-add">
+      <mat-icon aria-hidden="true">add</mat-icon>
+      {{ 'editor.story.fields.add.' + mode() | transloco }}
+    </button>
+  }
+  @if (rows() !== null && (source() || asText())) {
+    <button
+      type="button"
+      class="clause-button is-quiet"
+      (click)="asText.set(!asText())"
+      data-testid="clause-toggle-text">
+      {{
+        (asText() ? 'editor.story.fields.asRows' : 'editor.story.fields.asText')
+          | transloco
+      }}
+    </button>
+  }
+</div>

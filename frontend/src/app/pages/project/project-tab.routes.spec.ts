@@ -26,7 +26,14 @@ describe('project tab routes', () => {
   );
 
   it('keeps every other tab route a public link shares', () => {
-    for (const path of ['', 'document/:tabId', 'media', 'activity']) {
+    for (const path of [
+      '',
+      'document/:tabId',
+      'visual-novel/:tabId',
+      'media',
+      'activity',
+    ]) {
+      expect(route(projectTabRoutes, path)).toBeDefined();
       expect(route(publicProjectTabRoutes, path)).toBe(
         route(projectTabRoutes, path)
       );

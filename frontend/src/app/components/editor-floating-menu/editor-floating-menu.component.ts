@@ -180,7 +180,8 @@ export class EditorFloatingMenuComponent implements OnDestroy {
    */
   private updatePosition(): void {
     const view = this.editor?.view;
-    if (!view) {
+    // The timers above can end after the editor has closed.
+    if (!view || view.isDestroyed) {
       this.hide();
       return;
     }
@@ -191,7 +192,8 @@ export class EditorFloatingMenuComponent implements OnDestroy {
 
     // Don't show if no selection or still dragging. Read-only content can
     // be selected (to copy it), but nothing in the menu applies to it.
-    // An image or a rule held by the selection has no text to format.
+    // An image, a rule or a story step held by the selection has no text to
+    // format.
     if (
       empty ||
       selection instanceof NodeSelection ||

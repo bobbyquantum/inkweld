@@ -195,6 +195,25 @@ describe('document tools', () => {
       expect(error).toContain('read access');
     });
 
+    it('keeps story blocks whole and counts only their words', async () => {
+      const content =
+        '<choice target="foundry" when="charm >= 3 and charm &lt; 9" effects="charm += 1" once="true" locked="hide">Where is it?</choice>' +
+        '<passage id="foundry">The foundry</passage>' +
+        '<story_step kind="set" effects="nick = &quot;Ace&quot;"/>' +
+        '<story_step kind="jump" target="@end" label="Ash"/>';
+      const { data } = await callTool(tools, 'update_document_content', {
+        elementId: 'talk',
+        content,
+        format: 'xml',
+      });
+      expect(data.wordCount).toBe(5);
+      const read = await callTool(tools, 'get_document_content', {
+        elementId: 'talk',
+        format: 'xml',
+      });
+      expect(read.data.content).toBe(content);
+    });
+
     it('requires content', async () => {
       const { error } = await callTool(tools, 'update_document_content', {
         elementId: 'ch1',

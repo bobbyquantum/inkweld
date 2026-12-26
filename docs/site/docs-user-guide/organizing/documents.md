@@ -23,7 +23,7 @@ At the bottom of the project tree there is a **Create** button (you need write a
 />
 
 1. Click the **Create** button
-2. Pick a type. The chooser groups them as **Documents & Organization** (Folder, Scene, Note, Conversation), **Visualization** (Relationship Chart, Canvas, Map, Cover, Timeline) and **Worldbuilding Elements** (Character, Location and any custom templates). Use the search box to filter the list
+2. Pick a type. The chooser groups them as **Documents & Organization** (Folder, Scene, Note, Conversation, Visual novel), **Visualization** (Relationship Chart, Canvas, Map, Cover, Timeline) and **Worldbuilding Elements** (Character, Location and any custom templates). Use the search box to filter the list
 3. Type a name in the name field at the bottom
 4. Click the button at the bottom right, which is labelled after your choice (for example **Create Scene**), or press Enter
 

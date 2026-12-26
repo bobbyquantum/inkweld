@@ -1,0 +1,41 @@
+[
+  {
+    "elementId": "cast-ines",
+    "schemaId": "cast-member-v1",
+    "data": {
+      "image": "media://vn-ines-plain",
+      "description": "Came for a red suitcase, twenty-two years late.",
+      "fullName": "Ines Duarte",
+      "roleType": "Lead",
+      "age": "28",
+      "summary": "She was six when she was left on the last number nine tram with a suitcase she had been told not to let go of.",
+      "want": "To find out what was in it.",
+      "obstacle": "She has no legible ticket, no description of the contents and ten minutes.",
+      "arc": "Learns that the suitcase was packed for her.",
+      "voice.manner": "Plain and a little wry. Answers the question she was asked.",
+      "voice.lines": [
+        "Well. I did look."
+      ]
+    }
+  },
+  {
+    "elementId": "cast-crane",
+    "schemaId": "cast-member-v1",
+    "data": {
+      "image": "media://vn-crane-plain",
+      "description": "Has run the lost property office for longer than its ledgers go back.",
+      "fullName": "Arthur Crane",
+      "roleType": "Supporting",
+      "age": "70s",
+      "summary": "Senior clerk. Has renewed the hold on one red suitcase every year for twenty-two years.",
+      "want": "For somebody to come back for it.",
+      "obstacle": "He would have to admit that he has been waiting.",
+      "arc": "Hands over the ledger, and the pen.",
+      "voice.manner": "Formal, exact, quietly kind. Hides behind the rules.",
+      "voice.lines": [
+        "I have been discreet.",
+        "They were only egg."
+      ]
+    }
+  }
+]

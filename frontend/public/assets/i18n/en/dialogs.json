@@ -74,7 +74,9 @@
       "cover": "Cover",
       "coverDesc": "Design your project cover on a canvas — it stays in sync with the cover shown on the dashboard and in exports",
       "timeline": "Timeline",
-      "timelineDesc": "Chronological visualization with tracks, events, and eras"
+      "timelineDesc": "Chronological visualization with tracks, events, and eras",
+      "visualNovel": "Visual novel",
+      "visualNovelDesc": "A story the reader plays: conversations as chapters, with choices that lead different ways"
     },
     "placeholders": {
       "character": "e.g., Aragorn, Hermione Granger",
@@ -323,7 +325,8 @@
       "worldbuilding": "Worldbuilding",
       "charts": "Charts",
       "canvas": "Canvas",
-      "timelines": "Timelines"
+      "timelines": "Timelines",
+      "visualNovels": "Visual novels"
     }
   },
   "addComment": {

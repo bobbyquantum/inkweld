@@ -25,7 +25,7 @@ The library displays media from several sources:
 | **Cover**         | Your project's cover image                                                     |
 | **Generated**     | AI-generated images (if enabled)                                               |
 | **Inline Images** | Images pasted or dropped into documents                                        |
-| **Published**     | Exported files (EPUB, PDF, HTML, Markdown)                                     |
+| **Published**     | Exported files (EPUB, PDF, HTML, Markdown, visual novels)                      |
 | **Other**         | Everything else, including images you upload directly and worldbuilding images |
 
 A status bar at the bottom shows the number of items on screen and their total size. If you are searching or filtering, it counts only the matching items.
@@ -37,7 +37,7 @@ Images are added to the library automatically when you:
 - **Paste or drop images** into the editor — saved automatically
 - **Set a [project cover](./covers)**
 - **Generate images with AI** (if configured)
-- **Export your project** as EPUB, PDF, HTML, or Markdown
+- **Export your project** as EPUB, PDF, HTML, or Markdown, or export a [visual novel](../writing/visual-novels#export)
 - **Upload directly** using the **+** (Add media) button in the header. If AI image generation is available, choose **Upload Image** next
 
 When the library is empty, you'll see a placeholder card explaining what kinds of media appear here.

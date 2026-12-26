@@ -176,6 +176,17 @@ describe('spa-utils', () => {
       );
     });
 
+    it('should set no-cache for other files that keep their names between releases', () => {
+      for (const path of [
+        'assets/i18n/en/media.json',
+        'assets/project-templates/index.json',
+        'assets/visual-novel/player.js',
+        'manifest.webmanifest',
+      ]) {
+        expect(buildAssetHeaders('text/plain', path).get('Cache-Control')).toBe('no-cache');
+      }
+    });
+
     it('should set Content-Encoding when encoding is provided', () => {
       const headers = buildAssetHeaders('application/wasm', 'file.wasm', 'br');
       expect(headers.get('Content-Encoding')).toBe('br');

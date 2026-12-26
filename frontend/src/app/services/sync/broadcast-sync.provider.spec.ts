@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
+import { CLIENT_PROTOCOL_VERSION } from '../core/sync-protocol';
 import { BroadcastSyncProvider } from './broadcast-sync.provider';
 
 /**
@@ -213,6 +214,32 @@ describe('BroadcastSyncProvider', () => {
       provider.destroy();
     }).not.toThrow();
     expect(textOf(doc)).toBe('hello');
+  });
+
+  // Builds of protocol 1 name their channel without a protocol.
+  it.each([
+    ['protocol 1', 'inkweld-ydoc:doc-1'],
+    ['the next protocol', `inkweld-ydoc:${CLIENT_PROTOCOL_VERSION + 1}:doc-1`],
+  ])('neither tells nor hears a tab of %s', (_, channelName) => {
+    const doc = new Y.Doc();
+    doc.getText('text').insert(0, 'kept');
+    const other = new FakeBroadcastChannel(channelName);
+    const heard = vi.fn();
+    other.onmessage = heard;
+    const provider = new BroadcastSyncProvider('doc-1', doc);
+
+    const theirs = new Y.Doc();
+    Y.applyUpdate(theirs, Y.encodeStateAsUpdate(doc));
+    theirs.getText('text').delete(0, 4);
+    other.postMessage({
+      type: 'update',
+      diff: Y.encodeStateAsUpdate(theirs),
+    });
+    other.postMessage({ type: 'query', sv: new Uint8Array([0]) });
+
+    expect(textOf(doc)).toBe('kept');
+    expect(heard).not.toHaveBeenCalled();
+    provider.destroy();
   });
 
   it('survives a channel that cannot be opened', () => {

@@ -217,7 +217,7 @@ export function isEmptySpeech(speech: PMNode): boolean {
  * take positions from menus and node views, which a collaborator's edit
  * can make stale before the command runs.
  */
-function nodeAt(doc: PMNode, pos: number): PMNode | null {
+export function nodeAt(doc: PMNode, pos: number): PMNode | null {
   return pos >= 0 && pos < doc.content.size ? doc.nodeAt(pos) : null;
 }
 
@@ -229,7 +229,7 @@ function setCursor(tr: Transaction, pos: number): Transaction {
  * Insert `node` after the top-level block at the selection. An empty
  * paragraph is replaced instead, so the line goes where the cursor is.
  */
-function insertAfterCurrent(
+export function insertAfterCurrent(
   tr: Transaction,
   node: PMNode
 ): { tr: Transaction; pos: number } {

@@ -16,7 +16,8 @@ tool hasn't loaded them already. Longer design notes are in the developer docs
   Rules: `backend/AGENTS.md`.
 - **Real-time**: Yjs CRDTs over WebSocket, offline-first with IndexedDB.
 - **Shared packages** (`packages/`): `inkweld-async`, `inkweld-canvas`,
-  `inkweld-presence`, `inkweld-project-library`, `inkweld-prosemirror`.
+  `inkweld-presence`, `inkweld-project-library`, `inkweld-prosemirror`,
+  `inkweld-visual-novel`.
 
 ## Rules for every change
 
@@ -217,6 +218,7 @@ release-please cuts releases (`.github/workflows/release-please.yml`,
 | Editor schema and tables | `frontend/src/app/components/element-ref/AGENTS.md` |
 | Markdown input rules | `frontend/src/app/components/editor-input-rules/AGENTS.md` |
 | Conversations (speech-bubble documents) | `frontend/src/app/components/conversation/AGENTS.md` |
+| Visual novels: story blocks, designer, player | `frontend/src/app/components/story/AGENTS.md` |
 | Shared ProseMirror specs | `packages/inkweld-prosemirror/AGENTS.md` |
 | Architecture, real-time layer, bulk sync design | `docs/site/docs/developer/architecture.md` |
 | Passkeys (key files, data flow, env vars) | `docs/site/docs/developer/passkeys.md` |

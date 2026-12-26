@@ -33,6 +33,7 @@ export {
   serializeYjsNodeToXml,
 } from './serializer';
 export { xmlContentToText } from './text';
+export { type ProseMirrorJson, yjsFragmentToJson } from './json';
 export {
   SECTION_OPERATIONS,
   describeSection,

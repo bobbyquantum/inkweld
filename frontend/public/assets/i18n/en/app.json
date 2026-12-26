@@ -1,5 +1,6 @@
 {
   "updateNow": "Update Now",
+  "serverOlder": "This server is older than the app and has to be updated. Until then, your changes stay on this device.",
   "skipToContent": "Skip to content",
   "sessionExpiredMessage": "Your session has expired. Please re-authenticate or continue offline.",
   "reAuthenticate": "Re-authenticate",

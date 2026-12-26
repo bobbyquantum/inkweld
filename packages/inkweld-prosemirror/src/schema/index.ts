@@ -8,6 +8,8 @@
  *   - `secureLinkMarkSpec`
  *   - `speechNodeSpec`, `parentheticalNodeSpec`, `dialogueNodeSpec`
  *     (conversation lines), `SPEECH_NODE_NAME` and friends
+ *   - `choiceNodeSpec`, `passageNodeSpec`, `storyStepNodeSpec` (branching
+ *     stories), `CHOICE_NODE_NAME` and friends
  *   - `createExtendedSchemaSpec({ baseNodes, baseMarks })` — returns
  *     `{nodes, marks}`; the host constructs `new Schema(...)` itself
  *     using its own copy of `prosemirror-model`.
@@ -49,6 +51,23 @@ export {
   parentheticalNodeSpec,
   speechNodeSpec,
 } from './conversation-spec';
+
+export {
+  CHOICE_NODE_NAME,
+  type ChoiceNodeAttrs,
+  PASSAGE_NODE_NAME,
+  type PassageNodeAttrs,
+  STORY_NODE_NAMES,
+  STORY_STEP_KINDS,
+  STORY_STEP_NODE_NAME,
+  type StoryStepKind,
+  type StoryStepNodeAttrs,
+  choiceNodeSpec,
+  isStoryStepKind,
+  passageNodeSpec,
+  storyNodeSpecs,
+  storyStepNodeSpec,
+} from './story-spec';
 
 export {
   type CreateExtendedSchemaInput,

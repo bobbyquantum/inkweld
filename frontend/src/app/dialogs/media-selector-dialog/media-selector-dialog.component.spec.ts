@@ -10,6 +10,7 @@ import {
   MediaSyncService,
   type MediaSyncState,
 } from '@services/local/media-sync.service';
+import { MediaAutoSyncService } from '@services/sync/media-auto-sync.service';
 import { type MockedObject, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -31,6 +32,7 @@ describe('MediaSelectorDialogComponent', () => {
   let dialogRef: MockedObject<MatDialogRef<MediaSelectorDialogComponent>>;
   let localStorageService: MockedObject<LocalStorageService>;
   let mediaSyncService: MockedObject<MediaSyncService>;
+  const triggerSyncAfterUpload = vi.fn(() => Promise.resolve());
   let isServerMode: ReturnType<typeof vi.fn<() => boolean>>;
 
   const mockMediaItems: MediaInfo[] = [
@@ -102,9 +104,10 @@ describe('MediaSelectorDialogComponent', () => {
         { provide: MAT_DIALOG_DATA, useValue: mockDialogData },
         { provide: LocalStorageService, useValue: localStorageService },
         { provide: MediaSyncService, useValue: mediaSyncService },
+        { provide: StorageContextService, useValue: { isServerMode } },
         {
-          provide: StorageContextService,
-          useValue: { isServerMode },
+          provide: MediaAutoSyncService,
+          useValue: { triggerSyncAfterUpload },
         },
       ],
     }).compileComponents();
@@ -755,6 +758,79 @@ describe('MediaSelectorDialogComponent', () => {
 
       expect(component.error()).toBe('Failed to sync media from server');
       expect(component.isSyncing()).toBe(false);
+    });
+  });
+
+  describe('upload', () => {
+    /** A file input holding `files`, which jsdom cannot fill by itself. */
+    function inputWith(...files: File[]): HTMLInputElement {
+      const input = document.createElement('input');
+      Object.defineProperty(input, 'files', { value: files });
+      return input;
+    }
+    const image = (name: string) =>
+      new File(['x'], name, { type: 'image/png' });
+
+    beforeEach(() => {
+      const stored = [...mockMediaItems];
+      localStorageService.listMedia.mockImplementation(() =>
+        Promise.resolve([...stored])
+      );
+      localStorageService.saveMedia = vi.fn(
+        (_project: string, mediaId: string, file: Blob, filename?: string) => {
+          stored.push({
+            mediaId,
+            filename,
+            mimeType: file.type,
+            size: file.size,
+            createdAt: '2024-01-04T00:00:00Z',
+          });
+          return Promise.resolve();
+        }
+      );
+      triggerSyncAfterUpload.mockClear();
+    });
+
+    it('is offered only where it is asked for', () => {
+      fixture.detectChanges();
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '[data-testid="media-selector-upload"]'
+        )
+      ).toBeNull();
+    });
+
+    it('adds the images, each under its own name, and picks the last', async () => {
+      await component.upload(
+        inputWith(
+          image('mara.png'),
+          new File(['x'], 'notes.txt', { type: 'text/plain' }),
+          image('mara.png')
+        )
+      );
+      const added = component
+        .mediaItems()
+        .filter(({ mediaId }) => mediaId.startsWith('upload-'));
+      const names = added.map(({ filename }) => filename);
+      expect(names).toHaveLength(2);
+      expect(new Set(names).size).toBe(2);
+      expect(names[0]).toMatch(/^mara-\d+\.png$/);
+      expect(component.selectedItem()?.mediaId).toBe(added[1].mediaId);
+      expect(triggerSyncAfterUpload).toHaveBeenCalledTimes(1);
+      expect(component.isUploading()).toBe(false);
+    });
+
+    it('does nothing without an image', async () => {
+      await component.upload(inputWith());
+      expect(localStorageService.saveMedia).not.toHaveBeenCalled();
+    });
+
+    it('says when it fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      localStorageService.saveMedia.mockRejectedValue(new Error('full'));
+      await component.upload(inputWith(image('mara')));
+      expect(component.error()).toBeTruthy();
+      expect(component.isUploading()).toBe(false);
     });
   });
 

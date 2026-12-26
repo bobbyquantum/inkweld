@@ -2,7 +2,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import type { ElementAppearance } from '@models/element-appearance';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
-import { LocalStorageService } from '@services/local/local-storage.service';
+import { IdentityImageService } from '@services/worldbuilding/identity-image.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { type MockedObject, vi } from 'vitest';
 
@@ -15,7 +15,7 @@ describe('AppearancePanelComponent', () => {
   let fixture: ComponentFixture<AppearancePanelComponent>;
   let worldbuildingService: MockedObject<WorldbuildingService>;
   let dialogGateway: MockedObject<DialogGatewayService>;
-  let localStorageService: { saveMedia: ReturnType<typeof vi.fn> };
+  let identityImages: { referenceExisting: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
     worldbuildingService = {
@@ -28,8 +28,8 @@ describe('AppearancePanelComponent', () => {
       openMediaSelectorDialog: vi.fn().mockResolvedValue(undefined),
     } as unknown as MockedObject<DialogGatewayService>;
 
-    localStorageService = {
-      saveMedia: vi.fn().mockResolvedValue(undefined),
+    identityImages = {
+      referenceExisting: vi.fn().mockResolvedValue(null),
     };
 
     await TestBed.configureTestingModule({
@@ -38,7 +38,7 @@ describe('AppearancePanelComponent', () => {
         provideZonelessChangeDetection(),
         { provide: WorldbuildingService, useValue: worldbuildingService },
         { provide: DialogGatewayService, useValue: dialogGateway },
-        { provide: LocalStorageService, useValue: localStorageService },
+        { provide: IdentityImageService, useValue: identityImages },
       ],
     }).compileComponents();
 
@@ -140,6 +140,21 @@ describe('AppearancePanelComponent', () => {
     expect(emit).toHaveBeenCalledWith({
       menu: { type: 'image', mode: 'auto', value: 'media://bg.png' },
     });
+  });
+
+  it('names the picture as the server does', async () => {
+    fixture.detectChanges();
+    dialogGateway.openMediaSelectorDialog.mockResolvedValue({
+      selected: { mediaId: 'bg', filename: 'Forest.JPEG' },
+      blob: new Blob(),
+    } as never);
+    identityImages.referenceExisting.mockResolvedValue('media://bg.jpg');
+    await component['onImagePicker']('menu', 'value');
+    expect(identityImages.referenceExisting).toHaveBeenCalledWith(
+      'user/project',
+      'bg'
+    );
+    expect(component.appearance().menu?.value).toBe('media://bg.jpg');
   });
 
   it('should not change appearance when the media picker is dismissed', async () => {

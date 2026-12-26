@@ -1,0 +1,175 @@
+<div class="novel-page">
+  <p class="novel-intro">{{ 'visualNovel.state.intro' | transloco }}</p>
+
+  @if (variables().length === 0) {
+    <p class="novel-empty">{{ 'visualNovel.state.empty' | transloco }}</p>
+  } @else {
+    <ul class="variables">
+      @for (variable of variables(); track variable.name) {
+        <li
+          class="variable"
+          data-testid="novel-variable"
+          [attr.data-name]="variable.name">
+          <label class="novel-field variable__name">
+            <span class="novel-label">{{
+              'visualNovel.state.name' | transloco
+            }}</span>
+            <input
+              class="novel-input"
+              type="text"
+              [value]="variable.label"
+              [placeholder]="variable.name"
+              [disabled]="!store.canWrite()"
+              (change)="
+                change(variable.name, {
+                  label: $any($event.target).value.trim(),
+                })
+              "
+              data-testid="novel-variable-label" />
+          </label>
+          <label class="novel-field">
+            <span class="novel-label">{{
+              'visualNovel.state.kind' | transloco
+            }}</span>
+            <select
+              class="novel-input"
+              [disabled]="!store.canWrite()"
+              (change)="setType(variable, $any($event.target).value)"
+              data-testid="novel-variable-type">
+              @for (type of types; track type) {
+                <option [value]="type" [selected]="type === variable.type">
+                  {{ 'visualNovel.state.types.' + type | transloco }}
+                </option>
+              }
+            </select>
+          </label>
+          <div class="novel-field">
+            <span class="novel-label">{{
+              'visualNovel.state.start' | transloco
+            }}</span>
+            @if (variable.type === 'flag') {
+              <select
+                class="novel-input"
+                [disabled]="!store.canWrite()"
+                (change)="setInitial(variable, $any($event.target).value)"
+                [attr.aria-label]="'visualNovel.state.start' | transloco"
+                data-testid="novel-variable-initial">
+                <option value="false" [selected]="variable.initial !== true">
+                  {{ 'visualNovel.state.no' | transloco }}
+                </option>
+                <option value="true" [selected]="variable.initial === true">
+                  {{ 'visualNovel.state.yes' | transloco }}
+                </option>
+              </select>
+            } @else {
+              <input
+                class="novel-input"
+                [type]="variable.type"
+                step="any"
+                [value]="variable.initial"
+                [disabled]="!store.canWrite()"
+                (change)="setInitial(variable, $any($event.target).value)"
+                [attr.aria-label]="'visualNovel.state.start' | transloco"
+                data-testid="novel-variable-initial" />
+            }
+          </div>
+          <button
+            type="button"
+            class="novel-icon-button variable__delete"
+            [attr.aria-label]="
+              'visualNovel.state.delete' | transloco: { name: variable.title }
+            "
+            [title]="
+              'visualNovel.state.delete' | transloco: { name: variable.title }
+            "
+            [disabled]="!store.canWrite()"
+            (click)="remove(variable.name, variable.title)"
+            data-testid="novel-variable-delete">
+            <mat-icon aria-hidden="true">delete</mat-icon>
+          </button>
+          <div class="variable__more">
+            <label class="novel-check">
+              <input
+                type="checkbox"
+                [checked]="variable.shown"
+                [disabled]="!store.canWrite()"
+                (change)="
+                  change(variable.name, {
+                    shown: $any($event.target).checked,
+                  })
+                "
+                data-testid="novel-variable-shown" />
+              {{ 'visualNovel.state.shown' | transloco }}
+            </label>
+            @if (variable.type === 'text') {
+              <label class="novel-check">
+                <input
+                  type="checkbox"
+                  [checked]="variable.ask"
+                  [disabled]="!store.canWrite()"
+                  (change)="
+                    change(variable.name, {
+                      ask: $any($event.target).checked,
+                    })
+                  "
+                  data-testid="novel-variable-ask" />
+                {{ 'visualNovel.state.ask' | transloco }}
+              </label>
+            }
+            <span class="novel-hint variable__code">
+              {{ 'visualNovel.state.code' | transloco }}
+              <code>{{ variable.name }}</code>
+            </span>
+            <span class="novel-hint" data-testid="novel-variable-uses">
+              @if (variable.uses === 0) {
+                {{ 'visualNovel.state.unused' | transloco }}
+              } @else if (variable.uses === 1) {
+                {{ 'visualNovel.state.use' | transloco }}
+              } @else {
+                {{
+                  'visualNovel.state.uses' | transloco: { count: variable.uses }
+                }}
+              }
+            </span>
+          </div>
+        </li>
+      }
+    </ul>
+  }
+
+  @if (store.canWrite()) {
+    <form class="add" (submit)="$event.preventDefault(); add()">
+      <input
+        class="novel-input"
+        type="text"
+        [value]="newLabel()"
+        [placeholder]="'visualNovel.state.newName' | transloco"
+        [attr.aria-label]="'visualNovel.state.name' | transloco"
+        (input)="newLabel.set($any($event.target).value)"
+        data-testid="novel-new-variable" />
+      <select
+        class="novel-input add__type"
+        [attr.aria-label]="'visualNovel.state.kind' | transloco"
+        (change)="newType.set($any($event.target).value)"
+        data-testid="novel-new-type">
+        @for (type of types; track type) {
+          <option [value]="type" [selected]="type === newType()">
+            {{ 'visualNovel.state.types.' + type | transloco }}
+          </option>
+        }
+      </select>
+      <button
+        type="submit"
+        class="novel-button is-primary"
+        [disabled]="!newName() || isTaken()"
+        data-testid="novel-add-variable">
+        {{ 'visualNovel.state.add' | transloco }}
+      </button>
+    </form>
+    @if (newName() && isTaken()) {
+      <output class="novel-hint">
+        {{ 'visualNovel.state.taken' | transloco }}
+      </output>
+    }
+  }
+</div>

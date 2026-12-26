@@ -1,0 +1,194 @@
+<dialog
+  open
+  class="block-editor"
+  [attr.aria-label]="titleKey() | transloco"
+  [style]="panelStyle()"
+  data-testid="story-block-editor">
+  <header class="block-editor__header">
+    <h2>{{ titleKey() | transloco }}</h2>
+    <button
+      type="button"
+      class="icon-button is-danger"
+      [attr.aria-label]="'editor.story.delete' | transloco"
+      [title]="'editor.story.delete' | transloco"
+      (click)="deleted.emit()"
+      data-testid="story-block-delete">
+      <mat-icon aria-hidden="true">delete</mat-icon>
+    </button>
+    <button
+      type="button"
+      class="icon-button"
+      [attr.aria-label]="'editor.story.close' | transloco"
+      (click)="closed.emit(null)"
+      data-testid="story-block-close">
+      <mat-icon aria-hidden="true">close</mat-icon>
+    </button>
+  </header>
+
+  <div class="block-editor__body">
+    @if (hasTarget()) {
+      <label class="field">
+        <span class="field__label">{{
+          'editor.story.leadsTo' | transloco
+        }}</span>
+        <select
+          (change)="set('target', $any($event.target).value)"
+          data-testid="story-target">
+          @if (kind() === 'choice') {
+            <option value="" [selected]="!target()">
+              {{ 'editor.story.goesBelow' | transloco }}
+            </option>
+          } @else if (!target()) {
+            <option value="" selected disabled>
+              {{ 'editor.story.chooseTarget' | transloco }}
+            </option>
+          }
+          @if (strayTarget(); as stray) {
+            <option [value]="target()" selected>{{ stray }}</option>
+          }
+          @for (group of targetGroups(); track $index) {
+            <optgroup [label]="group.label">
+              @for (option of group.options; track option.value) {
+                <option
+                  [value]="option.value"
+                  [selected]="option.value === target()">
+                  {{ option.label }}
+                </option>
+              }
+            </optgroup>
+          }
+        </select>
+      </label>
+      <div class="field__buttons">
+        <button
+          type="button"
+          class="button"
+          (click)="branch.emit()"
+          data-testid="story-new-passage">
+          {{ 'editor.story.targets.new' | transloco }}
+        </button>
+      </div>
+      @if (kind() === 'jump' && target() === '@end') {
+        <label class="field">
+          <span class="field__label">{{
+            'editor.story.endingName' | transloco
+          }}</span>
+          <input
+            type="text"
+            [value]="attrs().label ?? ''"
+            [placeholder]="'editor.story.endingNameHint' | transloco"
+            (change)="set('label', $any($event.target).value.trim())"
+            data-testid="story-ending-name" />
+        </label>
+      }
+    }
+
+    @if (kind() === 'background') {
+      <div class="field">
+        <span class="field__hint">{{
+          'editor.story.backgroundHint' | transloco
+        }}</span>
+        <div class="field__buttons">
+          <button
+            type="button"
+            class="button is-primary"
+            (click)="pickImage.emit()"
+            data-testid="story-pick-image">
+            {{ 'editor.story.pickImage' | transloco }}
+          </button>
+          @if (attrs().src) {
+            <button type="button" class="button" (click)="set('src', null)">
+              {{ 'editor.story.clearImage' | transloco }}
+            </button>
+          }
+        </div>
+      </div>
+    }
+
+    @if ((hasCondition() || hasEffects()) && !novel()) {
+      <div class="novel-hint" data-testid="story-no-novel">
+        <p>{{ 'editor.story.noNovel' | transloco }}</p>
+        <button
+          type="button"
+          class="button is-primary"
+          (click)="createNovel.emit()"
+          data-testid="story-create-novel">
+          {{ 'editor.story.createNovel' | transloco }}
+        </button>
+      </div>
+    } @else {
+      @if (hasCondition()) {
+        <section class="field">
+          <h3 class="field__label">
+            {{
+              (kind() === 'choice'
+                ? 'editor.story.onlyWhen'
+                : kind() === 'jump'
+                  ? 'editor.story.jumpWhen'
+                  : 'editor.story.ifWhen'
+              ) | transloco
+            }}
+          </h3>
+          <app-clause-fields
+            mode="condition"
+            [value]="attrs().when ?? null"
+            (changed)="set('when', $event)"
+            data-testid="story-when" />
+          @if (kind() === 'choice' && attrs().when) {
+            <label class="check">
+              <input
+                type="checkbox"
+                [checked]="attrs().locked === 'hide'"
+                (change)="
+                  set('locked', $any($event.target).checked ? 'hide' : null)
+                "
+                data-testid="story-hide-locked" />
+              {{ 'editor.story.hideWhenLocked' | transloco }}
+            </label>
+          }
+        </section>
+      }
+      @if (hasEffects()) {
+        <section class="field">
+          <h3 class="field__label">
+            {{
+              (kind() === 'choice'
+                ? 'editor.story.whenPicked'
+                : 'editor.story.changes'
+              ) | transloco
+            }}
+          </h3>
+          <app-clause-fields
+            mode="effects"
+            [value]="attrs().effects ?? null"
+            (changed)="set('effects', $event)"
+            data-testid="story-effects" />
+        </section>
+      }
+    }
+
+    @if (kind() === 'choice') {
+      <label class="check">
+        <input
+          type="checkbox"
+          [checked]="attrs().once === 'true'"
+          (change)="set('once', $any($event.target).checked ? 'true' : null)"
+          data-testid="story-once" />
+        {{ 'editor.story.once' | transloco }}
+      </label>
+    }
+
+    @if (kind() === 'passage') {
+      <p class="field__hint">{{ 'editor.story.passageHint' | transloco }}</p>
+      <p class="field__hint">
+        {{ 'editor.story.passageId' | transloco }}
+        <code data-testid="story-passage-id">{{ attrs().id }}</code>
+      </p>
+    }
+    @if (kind() === 'else' || kind() === 'endif') {
+      <p class="field__hint">
+        {{ 'editor.story.' + kind() + 'Hint' | transloco }}
+      </p>
+    }
+  </div>
+</dialog>

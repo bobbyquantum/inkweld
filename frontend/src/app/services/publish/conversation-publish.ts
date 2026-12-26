@@ -10,11 +10,18 @@
  * so a conversation publishes like a script in a novel's typesetting, and
  * every existing output path (marks, element references, typography)
  * keeps working on its contents.
+ *
+ * In a chapter of a visual novel, neighbouring choices become one bullet
+ * list, a passage becomes a small heading with its title, and the steps in
+ * between, which have no words, are left out.
  */
 import {
+  CHOICE_NODE_NAME,
   DIALOGUE_NODE_NAME,
   PARENTHETICAL_NODE_NAME,
+  PASSAGE_NODE_NAME,
   SPEECH_NODE_NAME,
+  STORY_STEP_NODE_NAME,
 } from '@inkweld/prosemirror/schema';
 
 /** ProseMirror JSON as returned by `DocumentService.getDocumentContent`. */
@@ -116,27 +123,67 @@ function speechToParagraph(
   return { type: 'paragraph', content: mergeTextRuns(content) };
 }
 
+/** Heading level of a passage's title: below chapter and scene titles. */
+const PASSAGE_HEADING_LEVEL = 3;
+
+/** Blocks as the exporters know them, for the children of any node. */
+/** What a block other than a choice becomes: nothing or one node. */
+function flattenBlock(
+  node: unknown,
+  resolveName?: SpeakerNameResolver
+): unknown[] {
+  const type = isNode(node) ? node.type : undefined;
+  if (type === STORY_STEP_NODE_NAME) return [];
+  if (type !== PASSAGE_NODE_NAME) {
+    return [flattenConversation(node, resolveName)];
+  }
+  const content = (node as JsonNode).content ?? [];
+  if (content.length === 0) return [];
+  const attrs = { level: PASSAGE_HEADING_LEVEL };
+  return [{ type: 'heading', attrs, content }];
+}
+
+function flattenBlocks(
+  nodes: unknown[],
+  resolveName?: SpeakerNameResolver
+): unknown[] {
+  const out: unknown[] = [];
+  /** Items of the list that the choice before this one is in. */
+  let menu: JsonNode[] | null = null;
+  for (const node of nodes) {
+    if (!isNode(node) || node.type !== CHOICE_NODE_NAME) {
+      menu = null;
+      out.push(...flattenBlock(node, resolveName));
+      continue;
+    }
+    const content = node.content ?? [];
+    if (content.length === 0) continue;
+    if (!menu) {
+      menu = [];
+      out.push({ type: 'bullet_list', content: menu });
+    }
+    menu.push({
+      type: 'list_item',
+      content: [{ type: 'paragraph', content }],
+    });
+  }
+  return out;
+}
+
 /**
- * Return `content` with every `speech` node replaced by a paragraph. Works
- * on a node, an array of nodes, or anything else (returned unchanged).
- * Inputs are never mutated.
+ * Return `content` with every `speech` and story block replaced by prose
+ * nodes. Works on a document node, an array of blocks, or anything else
+ * (returned unchanged). Inputs are never mutated.
  */
 export function flattenConversation(
   content: unknown,
   resolveName?: SpeakerNameResolver
 ): unknown {
-  if (Array.isArray(content)) {
-    return content.map(node => flattenConversation(node, resolveName));
-  }
+  if (Array.isArray(content)) return flattenBlocks(content, resolveName);
   if (!isNode(content)) return content;
   if (content.type === SPEECH_NODE_NAME) {
     return speechToParagraph(content, resolveName);
   }
   if (!Array.isArray(content.content)) return content;
-  return {
-    ...content,
-    content: content.content.map(
-      node => flattenConversation(node, resolveName) as JsonNode
-    ),
-  };
+  return { ...content, content: flattenBlocks(content.content, resolveName) };
 }

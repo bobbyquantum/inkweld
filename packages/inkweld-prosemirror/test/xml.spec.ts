@@ -19,6 +19,7 @@ import {
   applyXmlToYjsFragment,
   serializeYjsFragmentToXml,
   xmlContentToText,
+  yjsFragmentToJson,
   parseXmlToAst,
   type AstElement,
 } from '../src/xml';
@@ -588,6 +589,84 @@ describe('xmlContentToText', () => {
 
   it('returns an empty string for empty input', () => {
     expect(xmlContentToText('')).toBe('');
+  });
+
+  it('leaves attributes out when a value holds a ">"', () => {
+    expect(
+      xmlContentToText(
+        '<choice when="charm >= 3 and x > 1" once=\'a>b\'>Go</choice><passage id="p">There</passage>',
+      ),
+    ).toBe('Go\nThere');
+  });
+
+  it('does not run on when a quote is never closed', () => {
+    expect(xmlContentToText('<choice when="charm>Go</choice><paragraph>on</paragraph>')).toBe(
+      'Go\non',
+    );
+  });
+
+  it('separates the parts of a speech', () => {
+    expect(
+      xmlContentToText(
+        '<speech speakerName="J"><parenthetical>low</parenthetical><dialogue>One.</dialogue></speech><speech><dialogue>Two.</dialogue></speech>',
+      ),
+    ).toBe('low\nOne.\nTwo.');
+  });
+});
+
+describe('yjsFragmentToJson', () => {
+  function toJson(xml: string) {
+    const doc = new Y.Doc();
+    const fragment = doc.getXmlFragment('prosemirror');
+    applyXmlToYjsFragment(Y, doc, fragment, xml);
+    return yjsFragmentToJson(Y, fragment);
+  }
+
+  it('returns blocks with their attributes, nesting and marked text', () => {
+    expect(
+      toJson(
+        '<speech speakerName="Juno"><dialogue>So <strong>go</strong>.</dialogue></speech><story_step kind="jump" target="@end"/><paragraph></paragraph>',
+      ),
+    ).toEqual([
+      {
+        type: 'speech',
+        attrs: { speakerName: 'Juno' },
+        content: [
+          {
+            type: 'dialogue',
+            content: [
+              { type: 'text', text: 'So ' },
+              { type: 'text', text: 'go', marks: [{ type: 'strong' }] },
+              { type: 'text', text: '.' },
+            ],
+          },
+        ],
+      },
+      { type: 'story_step', attrs: { kind: 'jump', target: '@end' } },
+      { type: 'paragraph' },
+    ]);
+  });
+
+  it('keeps mark attributes and drops the hash of overlapping marks', () => {
+    const doc = new Y.Doc();
+    const fragment = doc.getXmlFragment('prosemirror');
+    const text = new Y.XmlText();
+    const paragraph = new Y.XmlElement('paragraph');
+    fragment.insert(0, [paragraph]);
+    paragraph.insert(0, [text]);
+    text.insert(0, 'hi', { 'comment--aB3+/x9=': { commentId: 'c1' } });
+    expect(yjsFragmentToJson(Y, fragment)).toEqual([
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'hi', marks: [{ type: 'comment', attrs: { commentId: 'c1' } }] },
+        ],
+      },
+    ]);
+  });
+
+  it('returns nothing for a document never written to', () => {
+    expect(toJson('')).toEqual([]);
   });
 });
 

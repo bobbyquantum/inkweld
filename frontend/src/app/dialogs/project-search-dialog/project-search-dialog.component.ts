@@ -165,6 +165,11 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
     { type: ElementType.RelationshipChart, labelKey: 'charts', icon: 'hub' },
     { type: ElementType.Canvas, labelKey: 'canvas', icon: 'dashboard' },
     { type: ElementType.Timeline, labelKey: 'timelines', icon: 'timeline' },
+    {
+      type: ElementType.VisualNovel,
+      labelKey: 'visualNovels',
+      icon: 'theater_comedy',
+    },
   ];
 
   /** Elements available for the relationship filter dropdown */

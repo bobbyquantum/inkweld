@@ -71,6 +71,11 @@ export class TreeNodeIconComponent {
       return 'timeline';
     }
 
+    // Visual novels use the theatre masks
+    if (this.type === (ElementType.VisualNovel as string)) {
+      return 'theater_comedy';
+    }
+
     // Default fallback
     return 'description';
   }

@@ -81,6 +81,14 @@ export const projectTabRoutes: Routes = [
     data: { reuseComponent: false },
   },
   {
+    path: 'visual-novel/:tabId',
+    loadComponent: () =>
+      import('./tabs/visual-novel/visual-novel-tab.component').then(
+        m => m.VisualNovelTabComponent
+      ),
+    data: { reuseComponent: false },
+  },
+  {
     path: 'publish-plan/:tabId',
     loadComponent: () =>
       import('./tabs/publish-plan/publish-plan-tab.component').then(

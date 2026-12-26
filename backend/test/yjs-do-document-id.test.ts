@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test';
+import { PROTOCOL_VERSION } from '../src/config/protocol';
 
 /**
  * The Yjs Durable Object reads every document id with the parser the Worker
@@ -141,7 +142,9 @@ const VALID_IDS: Array<{ id: string; bare: string }> = [
   { id: 'alice:proj:doc-1/', bare: 'alice:proj:doc-1' },
 ];
 
-function upgradeRequest(documentId: string, query = ''): Request {
+const CURRENT_PROTOCOL = `syncProtocol=${PROTOCOL_VERSION}&`;
+
+function upgradeRequest(documentId: string, query = CURRENT_PROTOCOL): Request {
   return new Request(
     `https://yjs-do/api/v1/ws/yjs?${query}documentId=${encodeURIComponent(documentId)}`,
     { headers: { Upgrade: 'websocket' } }
@@ -254,7 +257,7 @@ describe('YjsProject DO document ids', () => {
       await withSocketPairs(async () => {
         const { instance, accepted } = makeDO();
         const res = await instance.fetch(
-          upgradeRequest('alice:proj:elements', 'syncProtocol=1&clientVersion=1.0.0-beta.9&')
+          upgradeRequest('alice:proj:elements', `${CURRENT_PROTOCOL}clientVersion=1.0.0-beta.9&`)
         );
         expect(res.status).toBe(101);
         expect(accepted).toHaveLength(1);

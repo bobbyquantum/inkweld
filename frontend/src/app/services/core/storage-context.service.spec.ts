@@ -325,6 +325,47 @@ describe('StorageContextService', () => {
       });
     });
 
+    describe('updateConfigVersionInfo', () => {
+      const versionInfo = {
+        serverVersion: '1.0.0',
+        protocolVersion: 1,
+        minClientVersion: '1.0.0',
+        lastCheckedAt: '2026-12-25T00:00:00.000Z',
+      };
+
+      it('keeps what another tab has stored since', () => {
+        service.addServerConfig('https://example.com', 'Server');
+        const serverId = service.hashServerUrl('https://example.com');
+        service.switchToConfig(serverId);
+
+        const stored = JSON.parse(
+          localStorage.getItem(APP_CONFIG_STORAGE_KEY)!
+        ) as AppConfigV2;
+        const added = { ...stored.configurations[0], id: 'added' };
+        localStorage.setItem(
+          APP_CONFIG_STORAGE_KEY,
+          JSON.stringify({
+            ...stored,
+            activeConfigId: 'added',
+            configurations: [...stored.configurations, added],
+          })
+        );
+
+        service.updateConfigVersionInfo(serverId, versionInfo);
+
+        // This window stays on its own profile.
+        expect(service.getActiveConfig()?.id).toBe(serverId);
+        expect(service.getConfigById(serverId)?.versionInfo).toEqual(
+          versionInfo
+        );
+        service.reloadConfig();
+        expect(service.getActiveConfig()?.id).toBe('added');
+        expect(service.getConfigById(serverId)?.versionInfo).toEqual(
+          versionInfo
+        );
+      });
+    });
+
     describe('updateConfigUserProfile', () => {
       it('should update user profile', () => {
         service.addLocalConfig({ name: 'Old', username: 'old' });
@@ -1500,7 +1541,7 @@ describe('StorageContextService', () => {
       expect(extractContextPrefix('cloud-google-drive-ff00:x')).toBe(
         'cloud-google-drive-ff00:'
       );
-      expect(extractContextPrefix('inkweld-app-config')).toBeNull();
+      expect(extractContextPrefix(APP_CONFIG_STORAGE_KEY)).toBeNull();
     });
 
     it('describeContextData lists databases and keys under the prefix', async () => {

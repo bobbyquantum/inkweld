@@ -11,9 +11,14 @@ import {
   readPresenceMessage,
   type DecodedPresenceMessage,
 } from '@inkweld/presence';
+import { PROTOCOL_VERSION } from '../src/config/protocol';
 import { getDatabase } from '../src/db/index';
 import { projects, users } from '../src/db/schema/index';
+import { SYNC_PROTOCOL_PARAM } from '../src/utils/sync-client-gate';
 import { TEST_PASSWORDS } from './test-credentials';
+
+/** What an up-to-date app puts in the socket URL. */
+const CURRENT_CLIENT = { [SYNC_PROTOCOL_PARAM]: String(PROTOCOL_VERSION) };
 
 export interface CollectedSocket {
   ws: WebSocket;
@@ -26,12 +31,13 @@ export interface CollectedSocket {
 
 /**
  * Open a socket to the Yjs route for `documentId` and resolve once connected.
- * `query` adds parameters ahead of `documentId`, where the app puts them.
+ * `query` goes ahead of `documentId`, where the app puts it: by default the
+ * current sync protocol, without which the server refuses the socket.
  */
 export function connectYjsSocket(
   baseUrl: string,
   documentId: string,
-  query: Record<string, string> = {}
+  query: Record<string, string> = CURRENT_CLIENT
 ): Promise<CollectedSocket> {
   const extra = Object.entries(query)
     .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}&`)

@@ -166,6 +166,8 @@ export class PresenceService {
         return { kind: 'timeline', elementId: id };
       case 'canvas':
         return { kind: 'canvas', elementId: id };
+      case 'visual-novel':
+        return { kind: 'visual-novel', elementId: id };
       case 'document':
         return { kind: 'document', documentId: id };
       case 'worldbuilding':

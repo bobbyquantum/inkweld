@@ -6,6 +6,7 @@ import {
   forEachConcurrent,
   forEachPage,
   forEachSequential,
+  mapConcurrent,
   mapSequential,
 } from '../src/index';
 
@@ -118,6 +119,16 @@ describe('sequential helpers', () => {
           () => undefined
         )
       ).rejects.toThrow('nope');
+    });
+  });
+
+  describe('mapConcurrent', () => {
+    it('keeps the order of the items whichever finishes first', async () => {
+      const results = await mapConcurrent([3, 1, 2], 2, async n => {
+        await delay(n * 2);
+        return n * 10;
+      });
+      expect(results).toEqual([30, 10, 20]);
     });
   });
 

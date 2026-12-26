@@ -81,4 +81,7 @@ export const BLOCK_NODE_NAMES = new Set([
   'speech',
   'parenthetical',
   'dialogue',
+  // `story_step` is not listed: it never has content.
+  'choice',
+  'passage',
 ]);

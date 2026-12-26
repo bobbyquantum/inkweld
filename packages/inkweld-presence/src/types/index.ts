@@ -54,6 +54,7 @@ export type PresenceLocation =
   | { kind: 'document'; documentId: string }
   | { kind: 'timeline'; elementId: string }
   | { kind: 'canvas'; elementId: string }
+  | { kind: 'visual-novel'; elementId: string }
   | { kind: 'worldbuilding'; schemaId?: string }
   | { kind: 'media' }
   | { kind: 'settings' }

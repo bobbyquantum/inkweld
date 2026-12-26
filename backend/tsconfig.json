@@ -23,6 +23,7 @@
       "@inkweld/async": ["../packages/inkweld-async/src/index"],
       "@inkweld/canvas": ["../packages/inkweld-canvas/src/index"],
       "@inkweld/project-library": ["../packages/inkweld-project-library/src/index"],
+      "@inkweld/visual-novel": ["../packages/inkweld-visual-novel/src/index"],
       "@inkweld/presence/*": ["../packages/inkweld-presence/src/*/index"]
     }
   },
@@ -37,7 +38,8 @@
     "../packages/inkweld-presence/src/**/*",
     "../packages/inkweld-async/src/**/*",
     "../packages/inkweld-canvas/src/**/*",
-    "../packages/inkweld-project-library/src/**/*"
+    "../packages/inkweld-project-library/src/**/*",
+    "../packages/inkweld-visual-novel/src/**/*"
   ],
   "exclude": [
     "node_modules",

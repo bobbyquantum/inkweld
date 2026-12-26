@@ -26,6 +26,29 @@
   flex: 1;
 }
 
+.conversation-bar__divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--sys-outline-variant);
+}
+
+.chip__more {
+  margin: 0 -8px 0 -6px;
+}
+
+.story-item {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+  line-height: 1.35;
+}
+
+.story-item__hint {
+  color: var(--sys-on-surface-variant);
+  font-size: 12px;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;

@@ -1,11 +1,14 @@
 import * as Y from 'yjs';
 
+import { CLIENT_PROTOCOL_VERSION } from '../core/sync-protocol';
+
 /**
- * Prefix for every channel this provider opens. BroadcastChannel names are
- * already scoped to the origin, so the document ID alone would be unique —
- * the prefix only keeps the names recognisable when debugging.
+ * Prefix for every channel this provider opens. It carries the sync protocol
+ * because a tab opened before an update keeps running the old build, whose
+ * editor would delete the blocks it doesn't know from this tab's document.
+ * Builds of protocol 1 name their channels `inkweld-ydoc:<docId>`.
  */
-const CHANNEL_PREFIX = 'inkweld-ydoc:';
+const CHANNEL_PREFIX = `inkweld-ydoc:${CLIENT_PROTOCOL_VERSION}:`;
 
 /**
  * Wire format. `query` opens the handshake, `reply` answers it (carrying the

@@ -24,6 +24,8 @@ export function elementIcon(
       return 'dashboard';
     case ElementType.Timeline:
       return 'timeline';
+    case ElementType.VisualNovel:
+      return 'theater_comedy';
     default:
       return 'description';
   }

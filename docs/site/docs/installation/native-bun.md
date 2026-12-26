@@ -312,6 +312,10 @@ Do not use `drizzle-kit push` on a real database. It syncs the schema directly w
 
 ## Updating
 
+:::warning[Going back to an older version]
+Make a [backup](#backup-and-restore) before you update. Versions up to 1.0.0-beta.11 delete the choices, passages and story steps of a [visual novel](/user-guide/writing/visual-novels) from every chapter that someone opens. Once visual novels are in use, don't go back to one of those versions without restoring the backup.
+:::
+
 Rebuild from source and deploy the new binary **together with the new `drizzle/` folder**, since new releases can add migrations:
 
 ```bash

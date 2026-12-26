@@ -44,6 +44,9 @@ function mediaSelector(
   );
 }
 
+const PIXEL =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#2f6f73"/></svg>';
+
 const serverImages = ['harbour-at-dusk.jpg', 'elara-portrait.png'].map(
   filename => ({
     filename,
@@ -92,6 +95,22 @@ export const NoMatch: Story = {
 
 /** A project without images yet. */
 export const Empty: Story = mediaSelector({ project: 'novel-empty' });
+
+/** Choosing a picture for a visual novel: new ones can be added right here. */
+export const WithUpload: Story = {
+  ...mediaSelector(
+    { project: 'novel-empty' },
+    { title: 'Choose a picture', allowUpload: true }
+  ),
+  play: async () => {
+    await userEvent.upload(
+      await screen.findByTestId('media-selector-file'),
+      new File([PIXEL], 'lighthouse.svg', { type: 'image/svg+xml' })
+    );
+    await screen.findByTestId(/^media-selector-item-/);
+    await expect(screen.getByTestId('media-selector-confirm')).toBeEnabled();
+  },
+};
 
 /** Images that are only on the server download as soon as the dialog opens. */
 export const DownloadingFromServer: Story = mediaSelector({

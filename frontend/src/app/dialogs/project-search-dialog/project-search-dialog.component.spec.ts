@@ -513,6 +513,17 @@ describe('ProjectSearchDialogComponent', () => {
       expect(component.getIcon(result)).toBe('folder');
     });
 
+    it('returns the same icon for a visual novel as its type filter', () => {
+      const result = makeResult('v', 'Novel');
+      result.element = makeElement('v', 'Novel', ElementType.VisualNovel);
+      expect(component.getIcon(result)).toBe('theater_comedy');
+      expect(component.elementTypeOptions).toContainEqual({
+        type: ElementType.VisualNovel,
+        labelKey: 'visualNovels',
+        icon: 'theater_comedy',
+      });
+    });
+
     it('returns description icon for Item type', () => {
       const result = makeResult('i', 'Item');
       result.element = makeElement('i', 'Item', ElementType.Item);

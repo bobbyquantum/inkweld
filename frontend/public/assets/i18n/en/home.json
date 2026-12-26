@@ -144,6 +144,10 @@
           "name": "Script",
           "description": "Write scenes as conversations, with cast, sets and props."
         },
+        "visual-novel": {
+          "name": "Visual Novel",
+          "description": "Write a story the reader steers: conversations with choices, state and endings, exported as one HTML file."
+        },
         "blank": {
           "name": "Blank Project",
           "description": "A blank slate with just a README to get you started."
@@ -170,6 +174,9 @@
         },
         "script-demo": {
           "description": "A short film written as conversations, with cast, sets and props templates and a script ready to publish as a PDF."
+        },
+        "visual-novel-demo": {
+          "description": "Unclaimed, a short illustrated visual novel in three chapters: branching conversations, state, conditions and six endings, ready to play and to export."
         },
         "empty": {
           "description": "A blank slate with just a README to get you started."

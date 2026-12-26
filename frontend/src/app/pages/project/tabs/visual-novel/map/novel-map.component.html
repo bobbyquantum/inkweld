@@ -1,0 +1,297 @@
+@if (chapterIds().length === 0) {
+  <div class="novel-empty" data-testid="novel-map-empty">
+    <p>{{ 'visualNovel.map.empty' | transloco }}</p>
+    @if (store.canWrite()) {
+      <div class="empty__actions">
+        <button
+          type="button"
+          class="novel-button is-primary"
+          (click)="addNew()"
+          data-testid="novel-first-chapter">
+          {{ 'visualNovel.map.emptyAction' | transloco }}
+        </button>
+        @if (available().length > 0) {
+          <button
+            type="button"
+            class="novel-button"
+            [matMenuTriggerFor]="existing"
+            data-testid="novel-pick-chapter">
+            {{ 'visualNovel.map.existing' | transloco }}
+          </button>
+        }
+      </div>
+    }
+  </div>
+} @else if (map(); as map) {
+  <div class="scroller" data-testid="novel-map">
+    <div
+      class="map"
+      [style.zoom]="zoom()"
+      [style.width.px]="map.width"
+      [style.height.px]="map.height">
+      @for (lane of lanes(); track lane.chapterId) {
+        <div
+          class="lane"
+          [style.top.px]="lane.top"
+          [style.height.px]="lane.height"></div>
+      }
+      <svg
+        class="links"
+        [class.is-focused]="lit()"
+        [attr.width]="map.width"
+        [attr.height]="map.height"
+        aria-hidden="true">
+        <defs>
+          <marker
+            id="novel-arrow"
+            viewBox="0 0 8 8"
+            refX="7"
+            refY="4"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto-start-reverse">
+            <path d="M0 0L8 4L0 8z" />
+          </marker>
+        </defs>
+        @for (link of map.links; track link.id) {
+          <path
+            [attr.d]="link.path"
+            [class.is-choice]="link.kind === 'choice'"
+            [class.is-conditional]="link.conditional"
+            [class.is-lit]="link.from === lit() || link.to === lit()"
+            marker-end="url(#novel-arrow)" />
+        }
+      </svg>
+      @for (lane of lanes(); track lane.chapterId; let i = $index) {
+        <section
+          [attr.aria-label]="
+            lane.title ?? ('visualNovel.map.unknownChapter' | transloco)
+          "
+          data-testid="novel-lane">
+          <header class="lane__head" [style.top.px]="lane.top">
+            @if (lane.number; as number) {
+              <span class="lane__number">{{ number }}</span>
+            }
+            <h2>
+              @if (lane.title === undefined) {
+                {{ 'visualNovel.map.unknownChapter' | transloco }}
+              } @else {
+                <button
+                  type="button"
+                  class="lane__title"
+                  (click)="store.openPlace(lane.chapterId)"
+                  data-testid="novel-open-chapter">
+                  {{ lane.title }}
+                </button>
+              }
+            </h2>
+            <button
+              type="button"
+              class="novel-icon-button"
+              [matMenuTriggerFor]="actions"
+              [attr.aria-label]="
+                'visualNovel.map.actions' | transloco: { name: lane.title }
+              "
+              data-testid="novel-chapter-menu">
+              <mat-icon aria-hidden="true">more_horiz</mat-icon>
+            </button>
+            <mat-menu #actions="matMenu">
+              @if (lane.title !== undefined) {
+                <button
+                  mat-menu-item
+                  (click)="store.openPlace(lane.chapterId)"
+                  data-testid="novel-chapter-open">
+                  <mat-icon>edit</mat-icon>
+                  {{ 'visualNovel.map.open' | transloco }}
+                </button>
+                <button
+                  mat-menu-item
+                  (click)="store.playFrom({ chapterId: lane.chapterId })"
+                  data-testid="novel-chapter-play">
+                  <mat-icon>play_arrow</mat-icon>
+                  {{ 'visualNovel.map.playChapter' | transloco }}
+                </button>
+              }
+              @if (store.canWrite()) {
+                <button
+                  mat-menu-item
+                  [disabled]="lane.isFirst"
+                  (click)="move(i, -1)"
+                  data-testid="novel-chapter-up">
+                  <mat-icon>arrow_upward</mat-icon>
+                  {{ 'visualNovel.map.moveUp' | transloco }}
+                </button>
+                <button
+                  mat-menu-item
+                  [disabled]="lane.isLast"
+                  (click)="move(i, 1)"
+                  data-testid="novel-chapter-down">
+                  <mat-icon>arrow_downward</mat-icon>
+                  {{ 'visualNovel.map.moveDown' | transloco }}
+                </button>
+                <button
+                  mat-menu-item
+                  (click)="remove(lane.chapterId)"
+                  data-testid="novel-chapter-remove">
+                  <mat-icon>remove_circle_outline</mat-icon>
+                  {{ 'visualNovel.map.remove' | transloco }}
+                </button>
+              }
+            </mat-menu>
+          </header>
+          @for (card of lane.cards; track card.id) {
+            @if (card.node; as node) {
+              <div
+                class="card"
+                [class.is-unreachable]="!node.reachable"
+                [class.is-opening]="!node.passageId"
+                [class.has-problem]="troubled().has(card.id)"
+                [style.left.px]="card.x"
+                [style.top.px]="card.y"
+                [style.width.px]="cardWidth"
+                [style.height.px]="card.height"
+                (mouseenter)="lit.set(card.id)"
+                (mouseleave)="lit.set(null)"
+                (focusin)="lit.set(card.id)"
+                (focusout)="lit.set(null)"
+                data-testid="novel-card"
+                [attr.data-id]="card.id">
+                <button
+                  type="button"
+                  class="card__open"
+                  [attr.aria-label]="
+                    'visualNovel.map.openPassage'
+                      | transloco: { name: titleOf(card) }
+                  "
+                  (click)="openCard(card)"
+                  data-testid="novel-card-open"></button>
+                <h3>{{ titleOf(card) }}</h3>
+                <p class="card__preview">
+                  {{ node.preview || ('visualNovel.map.noText' | transloco) }}
+                </p>
+                <p class="card__facts">
+                  @if (!node.reachable) {
+                    <span>{{ 'visualNovel.map.unreachable' | transloco }}</span>
+                  } @else {
+                    <span>{{
+                      'visualNovel.map.words' | transloco: { count: node.words }
+                    }}</span>
+                    @if (node.choices > 0) {
+                      <span>{{
+                        (node.choices === 1
+                          ? 'visualNovel.map.choice'
+                          : 'visualNovel.map.choices'
+                        ) | transloco: { count: node.choices }
+                      }}</span>
+                    }
+                  }
+                  @if (card.returns) {
+                    <mat-icon
+                      class="card__returns"
+                      [title]="'visualNovel.map.returns' | transloco"
+                      [attr.aria-label]="'visualNovel.map.returns' | transloco"
+                      aria-hidden="false"
+                      >undo</mat-icon
+                    >
+                  }
+                </p>
+                <button
+                  type="button"
+                  class="card__play"
+                  [attr.aria-label]="
+                    'visualNovel.map.playPassage'
+                      | transloco: { name: titleOf(card) }
+                  "
+                  [title]="'visualNovel.map.playChapter' | transloco"
+                  (click)="playCard(card)"
+                  data-testid="novel-card-play">
+                  <mat-icon aria-hidden="true">play_arrow</mat-icon>
+                </button>
+              </div>
+            } @else {
+              <div
+                class="ending"
+                [style.left.px]="card.x"
+                [style.top.px]="card.y"
+                [style.max-width.px]="cardWidth"
+                [style.height.px]="card.height"
+                (mouseenter)="lit.set(card.id)"
+                (mouseleave)="lit.set(null)"
+                data-testid="novel-ending">
+                <mat-icon aria-hidden="true">flag</mat-icon>
+                <span>{{
+                  card.ending || ('visualNovel.map.theEnd' | transloco)
+                }}</span>
+              </div>
+            }
+          }
+        </section>
+      }
+    </div>
+    @if (store.canWrite()) {
+      <button
+        type="button"
+        class="novel-button add-chapter"
+        [matMenuTriggerFor]="add"
+        data-testid="novel-add-chapter">
+        <mat-icon aria-hidden="true">add</mat-icon>
+        {{ 'visualNovel.map.addChapter' | transloco }}
+      </button>
+    }
+  </div>
+  <div class="tools">
+    <ul class="legend">
+      <li class="is-choice">
+        {{ 'visualNovel.map.legendChoice' | transloco }}
+      </li>
+      <li class="is-choice is-conditional">
+        {{ 'visualNovel.map.legendConditional' | transloco }}
+      </li>
+      <li>{{ 'visualNovel.map.legendJump' | transloco }}</li>
+    </ul>
+    <button
+      type="button"
+      class="novel-icon-button"
+      [disabled]="!canZoomOut()"
+      [attr.aria-label]="'visualNovel.map.zoomOut' | transloco"
+      (click)="zoomBy(-1)"
+      data-testid="novel-zoom-out">
+      <mat-icon aria-hidden="true">zoom_out</mat-icon>
+    </button>
+    <button
+      type="button"
+      class="novel-icon-button"
+      [disabled]="!canZoomIn()"
+      [attr.aria-label]="'visualNovel.map.zoomIn' | transloco"
+      (click)="zoomBy(1)"
+      data-testid="novel-zoom-in">
+      <mat-icon aria-hidden="true">zoom_in</mat-icon>
+    </button>
+  </div>
+}
+
+<mat-menu #add="matMenu">
+  <button mat-menu-item (click)="addNew()" data-testid="novel-new-chapter">
+    <mat-icon>add</mat-icon>
+    {{ 'visualNovel.map.newChapter' | transloco }}
+  </button>
+  @if (available().length > 0) {
+    <button
+      mat-menu-item
+      [matMenuTriggerFor]="existing"
+      data-testid="novel-add-existing">
+      <mat-icon>forum</mat-icon>
+      {{ 'visualNovel.map.existing' | transloco }}
+    </button>
+  }
+</mat-menu>
+<mat-menu #existing="matMenu">
+  @for (conversation of available(); track conversation.id) {
+    <button
+      mat-menu-item
+      (click)="addExisting(conversation.id)"
+      data-testid="novel-existing-chapter">
+      {{ conversation.name }}
+    </button>
+  }
+</mat-menu>

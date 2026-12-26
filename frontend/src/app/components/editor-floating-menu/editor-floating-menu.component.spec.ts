@@ -3,6 +3,7 @@ import {
   provideZonelessChangeDetection,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { NodeSelection } from 'prosemirror-state';
 import { Subject } from 'rxjs';
 import {
   afterEach,
@@ -15,6 +16,7 @@ import {
 } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { extendedSchema } from '../element-ref/extended-schema';
 import { EditorFloatingMenuComponent } from './editor-floating-menu.component';
 
 // @bobbyquantum/ngx-editor and prosemirror-commands are mocked globally in setup-vitest.ts
@@ -111,6 +113,26 @@ describe('EditorFloatingMenuComponent', () => {
 
   afterEach(() => {
     updateSubject.complete();
+  });
+
+  it('stays away from a selected block without text', () => {
+    const { nodes } = extendedSchema;
+    const doc = nodes['doc'].create(null, [
+      nodes['story_step'].create({ kind: 'else' }),
+    ]);
+    const selection = NodeSelection.create(doc, 0);
+    Object.assign(mockEditorView.state, { selection });
+    mockEditorView.coordsAtPos.mockClear();
+    component['updatePosition']();
+    expect(component['positionState']().visible).toBe(false);
+    expect(mockEditorView.coordsAtPos).not.toHaveBeenCalled();
+  });
+
+  it('stays away once the editor has closed', () => {
+    Object.assign(mockEditorView, { isDestroyed: true });
+    mockEditorView.coordsAtPos.mockClear();
+    component['updatePosition']();
+    expect(mockEditorView.coordsAtPos).not.toHaveBeenCalled();
   });
 
   it('names every formatting button after its tooltip', () => {

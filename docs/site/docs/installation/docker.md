@@ -176,7 +176,7 @@ You should see:
   "timestamp": "2026-01-01T12:00:00.000Z",
   "uptime": 1.23,
   "version": "1.0.0-beta.1",
-  "protocolVersion": 1,
+  "protocolVersion": 2,
   "minClientVersion": "0.1.0"
 }
 ```
@@ -318,6 +318,10 @@ docker compose up -d
 
 :::tip[Data Persistence]
 Your data is stored in the `inkweld_data` volume and persists across container updates. Database migrations run automatically on startup.
+:::
+
+:::warning[Going back to an older version]
+Make a [backup](#backup-and-restore) before you update. Versions up to 1.0.0-beta.11 don't know the choices, passages and story steps of a [visual novel](/user-guide/writing/visual-novels): they delete them from every chapter that someone opens, for everyone in the project. Once visual novels are in use, don't go back to one of those versions. If you have to, restore the backup made before the update.
 :::
 
 If the updated container exits at startup, check `docker logs inkweld` (see [Troubleshooting](#container-wont-start)). An install that never set `SESSION_SECRET` or `DATABASE_KEY` gets a generated key in `/data/.inkweld-key` on its first start with 1.0.0-beta.5 or later: everyone signs in again once, and settings stored encrypted move to the new key automatically.

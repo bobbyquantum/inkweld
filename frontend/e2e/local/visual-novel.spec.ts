@@ -1,0 +1,139 @@
+/**
+ * Visual novel designer - Local E2E Tests
+ *
+ * Reads the demo novel in the designer, exports it, and plays the exported
+ * file by itself; then writes a small branching story from scratch.
+ */
+import { type Page } from '@playwright/test';
+
+import { createProjectWithTwoSteps } from '../common/test-helpers';
+import { expect, test } from './fixtures';
+
+/** Turn pages until the reader has to choose. */
+async function readToChoices(page: Page): Promise<void> {
+  await expect(async () => {
+    const menu = page.getByTestId('novel-menu');
+    if (!(await menu.isVisible())) await page.keyboard.press('ArrowRight');
+    await expect(menu).toBeVisible({ timeout: 100 });
+  }).toPass();
+}
+
+test.describe('Visual novel designer', () => {
+  test('shows, plays and exports the demo', async ({
+    localPage: page,
+    context,
+  }, testInfo) => {
+    await createProjectWithTwoSteps(
+      page,
+      'Unclaimed',
+      'unclaimed',
+      undefined,
+      'visual-novel-demo'
+    );
+    await page.getByTestId('element-Unclaimed').click();
+    await expect(page.getByTestId('novel-map')).toBeVisible();
+    await expect(page.getByTestId('novel-lane')).toHaveCount(3);
+    await expect(page.getByTestId('novel-ending')).toHaveCount(6);
+    await expect(page.getByTestId('novel-issues-toggle')).toBeHidden();
+
+    // A passage's play button starts the story there.
+    const passage = page.locator('[data-id="chapter-1#questions"]');
+    await passage.getByTestId('novel-card-play').click();
+    await readToChoices(page);
+    await page
+      .getByTestId('novel-choice')
+      .filter({ hasText: 'When did you lose it?' })
+      .click();
+    await expect(page.getByTestId('novel-live-state')).toContainText(
+      /Minutes to midnight\s*8/
+    );
+
+    const downloading = page.waitForEvent('download');
+    await page.getByTestId('novel-export').click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toBe('unclaimed.html');
+    const file = testInfo.outputPath('unclaimed.html');
+    await download.saveAs(file);
+
+    // The file has to work from a disk, with nothing around it.
+    const reader = await context.newPage();
+    const requests: string[] = [];
+    reader.on('request', request => {
+      if (/^https?:/.test(request.url())) requests.push(request.url());
+    });
+    await reader.goto(`file://${file}`);
+    await reader.getByTestId('novel-start').click();
+    await reader.getByTestId('novel-answer').fill('Sam');
+    await reader.getByTestId('novel-begin').click();
+    await readToChoices(reader);
+    await expect(reader.getByTestId('novel-line')).toContainText('postcard');
+    await reader.getByTestId('novel-log').click();
+    await expect(reader.getByTestId('novel-panel')).toContainText(
+      'Your first night, Sam'
+    );
+    // It remembers where the reader was.
+    await reader.reload();
+    await reader.getByTestId('novel-continue').click();
+    await expect(reader.getByTestId('novel-choice')).toHaveCount(2);
+    expect(requests).toEqual([]);
+  });
+
+  test('opens a passage of a chapter from the map', async ({
+    localPage: page,
+  }) => {
+    await createProjectWithTwoSteps(
+      page,
+      'Unclaimed',
+      'unclaimed-map',
+      undefined,
+      'visual-novel-demo'
+    );
+    await page.getByTestId('element-Unclaimed').click();
+    await page
+      .locator('[data-id="chapter-1#aisle"]')
+      .getByTestId('novel-card-open')
+      .click();
+    await expect(
+      page.locator('.story-passage', { hasText: 'Into the back' })
+    ).toBeInViewport();
+  });
+
+  test('writes a story with a choice from scratch', async ({
+    localPage: page,
+  }) => {
+    await createProjectWithTwoSteps(page, 'Fork', 'fork', undefined, 'empty');
+    await page.getByTestId('create-new-element').click();
+    await page.getByTestId('element-type-visual_novel').click();
+    await page.getByTestId('element-name-input').fill('The Fork');
+    await page.getByTestId('create-element-button').click();
+
+    await page.getByTestId('novel-first-chapter').click();
+    const editor = page.locator('.ProseMirror');
+    await editor.click();
+    await page.keyboard.type('Guide: Left or right?');
+    await page.getByTestId('conversation-add-choice').click();
+    await page.keyboard.type('Left');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Right');
+    await expect(page.locator('.story-choice')).toHaveCount(2);
+
+    // Make "Right" lead to a passage of its own.
+    await page
+      .locator('.story-choice', { hasText: 'Right' })
+      .getByTestId('story-chip-target')
+      .click();
+    await page.getByTestId('story-new-passage').click();
+    await expect(page.locator('.story-passage')).toHaveCount(1);
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('It is dark in here.');
+
+    await page.getByTestId('element-The Fork').click();
+    await expect(page.getByTestId('novel-card')).toHaveCount(2);
+    await page.getByTestId('novel-view-play').click();
+    await page.getByTestId('novel-start').click();
+    await readToChoices(page);
+    await page.getByTestId('novel-choice').nth(1).click();
+    await expect(page.getByTestId('novel-line')).toContainText('dark in here');
+  });
+});

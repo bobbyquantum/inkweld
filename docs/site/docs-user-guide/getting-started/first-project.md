@@ -40,6 +40,7 @@ The first step asks **What are you making?** Pick a kind of project. It decides 
 | **Worldbuilding** | Building a world                              | The built-in element types (characters, locations and so on) and relationship types, set up and ready for your world                                                                                    |
 | **Tabletop RPG**  | Game masters preparing and running a campaign | Element types for player characters, NPCs, monsters, locations, factions, quests and magic items, folders for each part of the adventure, and a Game Master's Guide and Player's Guide ready to publish |
 | **Script**        | Screenplays and stage plays                   | Scenes written as conversations, with cast, sets and props                                                                                                                                              |
+| **Visual Novel**  | Stories the reader steers                     | A finished demo with choices, state and six endings, to play and take apart. See [Visual Novels](../writing/visual-novels)                                                                              |
 | **Blank Project** | Complete flexibility                          | A blank slate with just a README document                                                                                                                                                               |
 
 Most kinds then ask what to **Start with**:
@@ -47,7 +48,7 @@ Most kinds then ask what to **Start with**:
 - **Start empty** sets up the structure (element types, folders, publishing plans) with no content of your own.
 - **Explore a demo** is a project of that kind already filled in, so you can see how it all fits together and change it. The Novel demo is _The Night Ferry_, a short three-chapter story with linked characters and places. The Tabletop RPG demo is _The Drowned Lantern_, a complete illustrated adventure with a cover and both guides ready to publish.
 
-**Script** has no empty version: it always starts as a short film you can read, then replace with your own. **Blank Project** has nothing to choose.
+**Script** and **Visual Novel** have no empty version: they always start as a short film and a short playable story that you can take apart, then replace with your own. **Blank Project** has nothing to choose.
 
 :::tip[Try the Demo]
 If you're new to Inkweld, start with a demo of the kind of project you want to make. You can delete the project at any time.
@@ -85,6 +86,7 @@ After creation, you're taken directly into your new project:
 - **Tabletop RPG (Empty)**: folders for the adventure, party, NPCs, locations, factions, bestiary, quests and session notes, plus a player guide
 - **Tabletop RPG (Demo)**: _The Drowned Lantern_, the full adventure with its cover and guides
 - **Script**: a short film written as conversations, with its cast, sets and props
+- **Visual Novel**: a short story in three chapters with choices and six endings, ready to play
 
 ## What's Next?
 

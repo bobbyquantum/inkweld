@@ -14,6 +14,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { type SpeechExtension } from '@inkweld/prosemirror/schema';
 import { TranslocoModule } from '@jsverse/transloco';
 import { ConversationService } from '@services/project/conversation.service';
+import { anchoredPanelStyle } from '@utils/anchored-panel';
 
 import { type Speaker, speakerKey } from '../conversation-commands';
 import { speakerColor } from '../conversation-plugin';
@@ -39,7 +40,6 @@ interface PickerOption {
 
 const PANEL_WIDTH = 300;
 const PANEL_MAX_HEIGHT = 380;
-const MARGIN = 8;
 /** How soon after `compositionend` an Enter still belongs to the IME. */
 const COMPOSITION_GRACE_MS = 50;
 
@@ -138,26 +138,12 @@ export class SpeakerPickerComponent implements AfterViewInit {
   });
 
   /** Fixed-position style keeping the panel inside the viewport. */
-  readonly panelStyle = computed(() => {
-    const rect = this.anchor();
-    const width = Math.min(PANEL_WIDTH, globalThis.innerWidth - 2 * MARGIN);
-    const left = Math.max(
-      MARGIN,
-      Math.min(rect.left, globalThis.innerWidth - width - MARGIN)
-    );
-    const below = rect.bottom + MARGIN;
-    const fitsBelow = below + PANEL_MAX_HEIGHT <= globalThis.innerHeight;
-    const style: Record<string, string> = {
-      left: `${left}px`,
-      width: `${width}px`,
-      'max-height': `${PANEL_MAX_HEIGHT}px`,
-    };
-    if (fitsBelow) style['top'] = `${below}px`;
-    else
-      style['bottom'] =
-        `${Math.max(MARGIN, globalThis.innerHeight - rect.top + MARGIN)}px`;
-    return style;
-  });
+  readonly panelStyle = computed(() =>
+    anchoredPanelStyle(this.anchor(), {
+      width: PANEL_WIDTH,
+      maxHeight: PANEL_MAX_HEIGHT,
+    })
+  );
 
   ngAfterViewInit(): void {
     this.searchInput()?.nativeElement.focus();

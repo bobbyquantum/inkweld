@@ -9,6 +9,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { AddMediaDialogComponent } from '@dialogs/add-media-dialog/add-media-dialog.component';
 import { FileUploadComponent } from '@dialogs/file-upload/file-upload.component';
+import { createNovelConfig, novelConfigMetadata } from '@inkweld/visual-novel';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SetupService } from '@services/core/setup.service';
 import { SystemConfigService } from '@services/core/system-config.service';
@@ -872,6 +873,55 @@ describe('MediaTabComponent', () => {
       // Should not throw; usages list should not include the canvas
       const usages = await getUsagesFor(TARGET_MEDIA_ID);
       expect(usages ?? []).not.toContain('Placed on canvas "Bad Canvas"');
+    });
+
+    it('should detect pictures of a visual novel', async () => {
+      const reference = `media://${TARGET_MEDIA_ID}.png`;
+      const novel = (id: string, name: string, config: object) => ({
+        id,
+        name,
+        type: 'VISUAL_NOVEL',
+        sortIndex: 0,
+        metadata: novelConfigMetadata({ ...createNovelConfig(), ...config }),
+      });
+      const mara = { key: 'id:mara', color: '', side: 'auto' };
+      const smile = { name: 'smile', image: reference };
+      (projectStateService.elements as ReturnType<typeof signal>).set([
+        novel('n1', 'Cover', { cover: reference }),
+        novel('n2', 'Portrait', {
+          cast: [{ ...mara, portrait: reference, expressions: [] }],
+        }),
+        novel('n3', 'Expression', {
+          cast: [{ ...mara, portrait: '', expressions: [smile] }],
+        }),
+        novel('n4', 'Other', { cover: 'media://other.png' }),
+      ] as never[]);
+
+      const usages = await getUsagesFor(TARGET_MEDIA_ID);
+
+      expect(usages).toEqual(
+        ['Cover', 'Portrait', 'Expression'].map(
+          name => `Used in the visual novel "${name}"`
+        )
+      );
+    });
+
+    it('should detect the backdrop of a chapter', async () => {
+      (projectStateService.elements as ReturnType<typeof signal>).set([
+        { id: 'doc-1', name: 'Arrival', type: 'ITEM', sortIndex: 0 },
+      ] as never[]);
+      (
+        documentService.getDocumentContent as ReturnType<typeof vi.fn>
+      ).mockResolvedValue([
+        {
+          type: 'story_step',
+          attrs: { kind: 'background', src: `media://${TARGET_MEDIA_ID}.png` },
+        },
+      ]);
+
+      expect(await getUsagesFor(TARGET_MEDIA_ID)).toEqual([
+        'Embedded in document "Arrival"',
+      ]);
     });
 
     it('skips broken objects on a canvas and still finds the image', async () => {

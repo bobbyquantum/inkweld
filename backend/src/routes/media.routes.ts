@@ -241,7 +241,8 @@ mediaRoutes.openapi(uploadMediaRoute, async (c) => {
   const body = await c.req.parseBody();
   const file = requireUploadedFile(c, body['file'] || body['image']);
 
-  // Validate file type
+  // Validate file type. Bun adds a charset to `text/html`, whatever was sent.
+  const mimeType = file.type.split(';')[0].trim().toLowerCase();
   const allowedTypes = [
     'image/jpeg',
     'image/png',
@@ -259,13 +260,13 @@ mediaRoutes.openapi(uploadMediaRoute, async (c) => {
     'text/markdown',
   ];
   if (
-    !allowedTypes.includes(file.type) &&
-    !file.type.startsWith('image/') &&
-    !file.type.startsWith('audio/') &&
-    !file.type.startsWith('video/')
+    !allowedTypes.includes(mimeType) &&
+    !mimeType.startsWith('image/') &&
+    !mimeType.startsWith('audio/') &&
+    !mimeType.startsWith('video/')
   ) {
     throw new BadRequestError(
-      `Invalid file type: ${file.type}. Allowed: images, audio, video, PDF, EPUB, HTML, Markdown`
+      `Invalid file type: ${mimeType}. Allowed: images, audio, video, PDF, EPUB, HTML, Markdown`
     );
   }
 
@@ -292,7 +293,7 @@ mediaRoutes.openapi(uploadMediaRoute, async (c) => {
   );
 
   // Save to storage
-  await storage.saveProjectFile(username, slug, filename, data, file.type);
+  await storage.saveProjectFile(username, slug, filename, data, mimeType);
 
   return c.json({
     message: 'File uploaded successfully',

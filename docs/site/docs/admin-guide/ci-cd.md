@@ -27,7 +27,7 @@ Most jobs run in parallel on Ubuntu runners. Use `bun install --frozen-lockfile`
 | **OpenAPI Spec + Client Freshness**                 | Regenerates `backend/openapi.json` and the Angular client (`frontend/src/api-client/**`) and fails if the committed files differ. Fix with `cd backend && bun run generate:openapi && bun run generate:angular-client` (needs a Java runtime). |
 | **Lint**                                            | `bun run format:check` (`bun fmt --check` on frontend, backend and docs sources), then `bun run lint` (ESLint rules; ESLint does not check formatting).                                                                                        |
 | **Type Check**                                      | `bun run typecheck`: `bun check` over every TypeScript project (frontend app, specs, e2e and Storybook, backend, shared packages). It is the only check on specs, e2e and the backend.                                                         |
-| **Unit Tests (Shared Packages)**                    | Coverage runs for `packages/inkweld-prosemirror`, `inkweld-presence`, `inkweld-async`, `inkweld-canvas` and `inkweld-project-library`, plus `bun run test:scripts`.                                                                            |
+| **Unit Tests (Shared Packages)**                    | Coverage runs for `packages/inkweld-prosemirror`, `inkweld-presence`, `inkweld-async`, `inkweld-canvas`, `inkweld-project-library` and `inkweld-visual-novel`, plus `bun run test:scripts`.                                                    |
 | **Unit Tests (Frontend) - Shard 1/1**               | Vitest. One shard; raise `shardTotal` in `ci.yml` to split it across runners.                                                                                                                                                                  |
 | **Unit Tests (Frontend) - Coverage**                | Merges the shards' coverage reports (runs even if a shard failed, unless the run was cancelled).                                                                                                                                               |
 | **Story Tests (Frontend)**                          | Every Storybook story as a Vitest browser test (`npm run test:stories`).                                                                                                                                                                       |
@@ -170,8 +170,12 @@ If the release you leave had a higher sync protocol (`PROTOCOL_VERSION` in
 to keep writing" instead of opening projects in the older app, because the
 older app can delete content it doesn't know. After a reload, people can choose
 to use the older version anyway. Going forward again is the safer way out.
-Releases up to 1.0.0-beta.11 don't have this protection: they open the
-projects without a warning.
+
+Releases up to 1.0.0-beta.11 don't have this protection. They have protocol 1,
+and their editor deletes the choices, passages and story steps of a visual
+novel from every chapter that is opened, without a warning. To take such a
+feature back, keep the document schema and the protocol version, and only
+remove the ways to use it.
 
 ### Manual Docker Publish (`.github/workflows/docker-publish.yml`)
 

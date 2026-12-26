@@ -3,6 +3,7 @@ import {
   HttpTestingController,
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { versionedAsset } from '@utils/versioned-asset';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { translocoTestProvider } from '../testing/transloco-test-provider';
@@ -58,6 +59,8 @@ describe('TranslocoHttpLoader', () => {
   const mockMessages = { inbox: 'Inbox' };
   const mockTutorial = { takeTour: 'Take the tour' };
 
+  const mockVisualNovel = { map: 'Story map' };
+
   const allScopeMocks: Record<string, Record<string, unknown>> = {
     app: mockApp,
     login: mockLogin,
@@ -80,6 +83,7 @@ describe('TranslocoHttpLoader', () => {
     templates: mockTemplates,
     messages: mockMessages,
     tutorial: mockTutorial,
+    visualNovel: mockVisualNovel,
   };
 
   const allScopeNames = Object.keys(allScopeMocks);
@@ -108,10 +112,14 @@ describe('TranslocoHttpLoader', () => {
       lang: string,
       overrides?: Record<string, Record<string, unknown>>
     ) {
-      httpMock.expectOne(`assets/i18n/${lang}/common.json`).flush(mockCommon);
+      httpMock
+        .expectOne(versionedAsset(`assets/i18n/${lang}/common.json`))
+        .flush(mockCommon);
       for (const scope of allScopeNames) {
         const mock = overrides?.[scope] ?? allScopeMocks[scope];
-        httpMock.expectOne(`assets/i18n/${lang}/${scope}.json`).flush(mock);
+        httpMock
+          .expectOne(versionedAsset(`assets/i18n/${lang}/${scope}.json`))
+          .flush(mock);
       }
     }
 
