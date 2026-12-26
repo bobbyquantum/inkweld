@@ -155,7 +155,7 @@ A profile can move up when your needs grow. The user menu shows an upgrade butto
 From a Browser profile choose **Connect to sync**:
 
 - **Sync to your own cloud storage** (Dropbox, Google Drive or Nextcloud). Inkweld creates the cloud profile, copies every project, setting and cover across under the same username (shown but not editable, so project addresses stay the same), removes the Browser copy, and starts syncing. Your other devices can then connect to the same account.
-- **Move to an Inkweld server.** Log in or register, and your projects are copied to that server profile. This adds live collaboration and sharing.
+- **Move to an Inkweld server.** Log in or register, and your projects are copied to that server profile and sent to the server: chapters, characters, pictures and snapshots. Keep the window open meanwhile, and don't write in another one. If something doesn't arrive, Inkweld names it and lets you try again. If you close the window instead, Inkweld sends the rest from the server profile, and the copy in the old profile stays there: don't go on writing in it. Projects from Cloud Sync also stay in your cloud storage and come back on that profile's bookshelf. Files you published before stay on this device; publish again to share them from the server. This adds live collaboration and sharing.
 
 A Cloud Sync profile can move to a server the same way with **Move to a server**. Moving to a server deletes nothing, from either kind of profile: the old profile stays in the list, with a note of where its projects went and under which username, until you remove it.
 
@@ -167,6 +167,7 @@ One cloud account can hold several authors. When you connect an account that alr
 
 - Switch, upgrade, or move Browser projects into a server profile
 - **Remove** any profile, including the current one (except a server profile that is built into the app). This removes it and its data from the device only. Servers and cloud folders are untouched. Browser projects exist nowhere else, so that one asks you to type `DELETE`.
+- Before you are asked to confirm the removal of the server or cloud profile you are using, Inkweld sends whatever only this device has. If something can't be sent, the question lists it and asks you to type `DELETE`, too. A profile that you are not using can't be checked, so switch to it first if you are not sure.
 - See **Storage on this device**: what each profile stores, plus any leftover data from old profiles, with a one-click clean-up
 - **Reset this device**, which removes every profile and all Inkweld data from the browser
 

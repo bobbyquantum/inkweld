@@ -492,6 +492,33 @@ describe('YjsService persist failure tracking', () => {
     await service.cleanup();
   }, 20000);
 
+  it('calls documents unsaved after a failed write until the store is opened again', async () => {
+    const service = new YjsService();
+    const documentId = `${USERNAME}:${SLUG}:elements/`;
+    const shared = await service.getDocument(documentId);
+    const other = await service.getDocument(`${USERNAME}:${SLUG}:doc-1`);
+    const elsewhere = await service.getDocument(`${USERNAME}:other:elements/`);
+    const store = installFailingStore(service, PROJECT_KEY);
+    expect(await service.getUnsavedDocuments(USERNAME, SLUG)).toEqual([]);
+
+    store.failing = true;
+    shared.doc.getMap('scratch').set('k', 1);
+    elsewhere.doc.getMap('scratch').set('k', 1);
+    const unsaved = [`${USERNAME}:${SLUG}:elements`, `${USERNAME}:${SLUG}:doc-1`];
+    expect(await service.getUnsavedDocuments(USERNAME, SLUG)).toEqual(unsaved);
+    expect(await service.getUnsavedDocuments(USERNAME, 'other')).toEqual([]);
+
+    // The store can still lose what it takes now.
+    store.failing = false;
+    other.doc.getMap('scratch').set('k', 1);
+    expect(await service.getUnsavedDocuments(USERNAME, SLUG)).toEqual(unsaved);
+
+    await service.cleanup();
+    await service.getDocument(documentId);
+    expect(await service.getUnsavedDocuments(USERNAME, SLUG)).toEqual([]);
+    await service.cleanup();
+  }, 20000);
+
   it('keeps broadcasting to peers while persistence is failing', async () => {
     const service = new YjsService();
     const documentId = `${USERNAME}:${SLUG}:elements/`;

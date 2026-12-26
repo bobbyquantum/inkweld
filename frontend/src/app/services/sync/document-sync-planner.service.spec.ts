@@ -2,7 +2,9 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { LoggerService } from '@services/core/logger.service';
 import { DocumentService } from '@services/project/document.service';
+import { yjsStateDigest } from '@utils/yjs-state-digest';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import * as Y from 'yjs';
 
 import {
   type DocumentSyncManifest,
@@ -289,7 +291,8 @@ describe('DocumentSyncPlannerService', () => {
         new Map([
           ['u:p:a', 'd-a'],
           ['u:p:b', 'd-b'],
-        ])
+        ]),
+        'id-1'
       );
 
       expect(syncState.setMany).toHaveBeenCalledTimes(1);
@@ -298,6 +301,25 @@ describe('DocumentSyncPlannerService', () => {
       expect(records.map(r => r.documentId)).toEqual(['u:p:a']);
       expect(records[0].serverRevision).toBe('r1');
       expect(records[0].stateDigest).toBe('d-a');
+      expect(records[0].projectId).toBe('id-1');
+    });
+
+    it('does not checkpoint what the server could not store', async () => {
+      const entry = { documentId: 'u:p:a', revision: 'r1' };
+      manifestService.getManifest.mockResolvedValue({
+        documents: [entry],
+        unsaved: ['u:p:a'],
+      });
+
+      await service.record(
+        'u',
+        'p',
+        new Map([['u:p:a', entry]]),
+        new Map([['u:p:a', 'd-a']]),
+        'id-1'
+      );
+
+      expect(syncState.setMany).not.toHaveBeenCalled();
     });
 
     it('does nothing when checkpointing is disabled (null before)', async () => {
@@ -327,6 +349,121 @@ describe('DocumentSyncPlannerService', () => {
       );
 
       expect(syncState.setMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findUnconfirmed', () => {
+    const held = (documentId: string, digest: string, projectId = 'id-1') =>
+      syncState.getMany.mockResolvedValue(
+        new Map([
+          [documentId, { ...record(documentId, null, digest), projectId }],
+        ])
+      );
+
+    it('leaves out what the server was seen to hold as it is here', async () => {
+      held('u:p:a', 'd1');
+      documentService.getLocalStateDigest.mockResolvedValue('d1');
+
+      await expect(service.findUnconfirmed(['u:p:a'], 'id-1')).resolves.toEqual(
+        []
+      );
+      expect(manifestService.getManifest).not.toHaveBeenCalled();
+    });
+
+    it('finds what was written since', async () => {
+      held('u:p:a', 'd1');
+      documentService.getLocalStateDigest.mockResolvedValue('d2');
+
+      await expect(service.findUnconfirmed(['u:p:a'], 'id-1')).resolves.toEqual(
+        ['u:p:a']
+      );
+    });
+
+    it("doesn't trust a record made without asking the server", async () => {
+      syncState.getMany.mockResolvedValue(
+        new Map([['u:p:a', record('u:p:a', 'r1', 'd1')]])
+      );
+      documentService.getLocalStateDigest.mockResolvedValue('d1');
+
+      await expect(service.findUnconfirmed(['u:p:a'], 'id-1')).resolves.toEqual(
+        ['u:p:a']
+      );
+      await expect(service.findUnconfirmed(['u:p:a'])).resolves.toEqual([
+        'u:p:a',
+      ]);
+    });
+
+    it("doesn't trust the record of an earlier project at the address", async () => {
+      held('u:p:a', 'd1', 'deleted-project');
+      documentService.getLocalStateDigest.mockResolvedValue('d1');
+
+      await expect(service.findUnconfirmed(['u:p:a'], 'id-1')).resolves.toEqual(
+        ['u:p:a']
+      );
+    });
+
+    it('goes by the records alone when the server is out of reach', async () => {
+      held('u:p:a', 'd1');
+      documentService.getLocalStateDigest.mockResolvedValue('d1');
+
+      await expect(service.findUnconfirmed(['u:p:a'])).resolves.toEqual([]);
+    });
+
+    it('finds documents without a record or that cannot be read', async () => {
+      documentService.getLocalStateDigest.mockImplementation((id: string) =>
+        Promise.resolve(id === 'u:p:a' ? 'd1' : null)
+      );
+
+      await expect(
+        service.findUnconfirmed(['u:p:a', 'u:p:b'], 'id-1')
+      ).resolves.toEqual(['u:p:a', 'u:p:b']);
+    });
+
+    it('leaves out a document in which nothing was written', async () => {
+      documentService.getLocalStateDigest.mockResolvedValue(
+        yjsStateDigest(new Y.Doc())
+      );
+
+      await expect(service.findUnconfirmed(['u:p:a'], 'id-1')).resolves.toEqual(
+        []
+      );
+    });
+  });
+
+  it('knows a document of this server project from one of another', async () => {
+    const record = { documentId: 'u:p:a', stateDigest: 'd1', syncedAt: '' };
+    syncState.getMany.mockResolvedValue(
+      new Map([
+        ['u:p:a', { ...record, serverRevision: null, projectId: 'id-1' }],
+      ])
+    );
+
+    await expect(service.wasHeldBy('id-1', 'u:p:a')).resolves.toBe(true);
+    await expect(service.wasHeldBy('id-2', 'u:p:a')).resolves.toBe(false);
+    await expect(service.wasHeldBy('id-1', 'u:p:b')).resolves.toBe(false);
+  });
+
+  describe('confirm', () => {
+    it('keeps which project holds which state', async () => {
+      await service.confirm('id-1', new Map([['u:p:a', 'd1']]));
+
+      expect(syncState.setMany).toHaveBeenCalledWith([
+        {
+          documentId: 'u:p:a',
+          serverRevision: null,
+          stateDigest: 'd1',
+          syncedAt: expect.any(String),
+          projectId: 'id-1',
+        },
+      ]);
+    });
+
+    it('does not reject when the record cannot be written', async () => {
+      syncState.setMany.mockRejectedValue(new Error('QuotaExceededError'));
+
+      await expect(
+        service.confirm('id-1', new Map([['u:p:a', 'd1']]))
+      ).resolves.toBeUndefined();
     });
   });
 });

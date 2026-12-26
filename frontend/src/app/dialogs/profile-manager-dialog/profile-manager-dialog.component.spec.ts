@@ -40,18 +40,20 @@ import {
   type ServerConfig,
   StorageContextService,
 } from '@services/core/storage-context.service';
-import { BackgroundSyncService } from '@services/local/background-sync.service';
 import {
   MigrationService,
   type MigrationState,
   MigrationStatus,
   ServerApprovalRequiredError,
 } from '@services/local/migration.service';
+import { ProjectSyncService } from '@services/local/project-sync.service';
+import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { UserService } from '@services/user/user.service';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { type ConfirmationDialogData } from '../confirmation-dialog/confirmation-dialog.component';
 import {
   ProfileManagerDialogComponent,
   type ProfileManagerDialogData,
@@ -64,9 +66,6 @@ describe('ProfileManagerDialogComponent', () => {
   let authTokenServiceMock: ReturnType<typeof createAuthTokenServiceMock>;
   let setupServiceMock: ReturnType<typeof createSetupServiceMock>;
   let migrationServiceMock: ReturnType<typeof createMigrationServiceMock>;
-  let backgroundSyncServiceMock: ReturnType<
-    typeof createBackgroundSyncServiceMock
-  >;
   let routerMock: ReturnType<typeof createRouterMock>;
 
   const mockLocalConfig: ServerConfig = {
@@ -126,6 +125,7 @@ describe('ProfileManagerDialogComponent', () => {
       findOrphanedData: vi.fn().mockResolvedValue([]),
       clearPrefixedData: vi.fn().mockResolvedValue(undefined),
       clearConfig: vi.fn(),
+      recordMigration: vi.fn(),
     };
   }
 
@@ -152,8 +152,10 @@ describe('ProfileManagerDialogComponent', () => {
     };
   }
 
-  const dialogRefMock = { close: vi.fn() };
+  const dialogRefMock = { close: vi.fn(), disableClose: false };
   const matDialogMock = { open: vi.fn(), closeAll: vi.fn() };
+  const localCopyCheckMock = { checkProfile: vi.fn() };
+  const projectSyncMock = { getProjectsWithPendingCreations: vi.fn() };
   const cloudTokensMock = {
     has: vi.fn().mockReturnValue(true),
     clear: vi.fn(),
@@ -175,7 +177,9 @@ describe('ProfileManagerDialogComponent', () => {
       registerOnServer: vi.fn().mockResolvedValue({ success: true }),
       loginToServer: vi.fn().mockResolvedValue({ success: true }),
       migrateToServer: vi.fn().mockResolvedValue(undefined),
-      cleanupLocalData: vi.fn(),
+      sendCopiedProjects: vi.fn().mockResolvedValue([]),
+      findUsedSlugs: vi.fn().mockResolvedValue([]),
+      resetMigrationState: vi.fn(),
     };
   }
 
@@ -189,12 +193,6 @@ describe('ProfileManagerDialogComponent', () => {
   function createRouterMock() {
     return {
       navigate: vi.fn().mockResolvedValue(true),
-    };
-  }
-
-  function createBackgroundSyncServiceMock() {
-    return {
-      syncPendingItems: vi.fn().mockResolvedValue(true),
     };
   }
 
@@ -224,11 +222,11 @@ describe('ProfileManagerDialogComponent', () => {
   beforeEach(async () => {
     matDialogMock.open.mockReset();
     dialogRefMock.close.mockReset();
+    projectSyncMock.getProjectsWithPendingCreations.mockResolvedValue([]);
     storageContextMock = createStorageContextMock();
     authTokenServiceMock = createAuthTokenServiceMock();
     setupServiceMock = createSetupServiceMock();
     migrationServiceMock = createMigrationServiceMock();
-    backgroundSyncServiceMock = createBackgroundSyncServiceMock();
     projectsServiceMock = createProjectsServiceMock();
     passkeyServiceMock = createPasskeyServiceMock();
     userServiceMock = createUserServiceMock();
@@ -249,7 +247,8 @@ describe('ProfileManagerDialogComponent', () => {
         { provide: AuthTokenService, useValue: authTokenServiceMock },
         { provide: SetupService, useValue: setupServiceMock },
         { provide: MigrationService, useValue: migrationServiceMock },
-        { provide: BackgroundSyncService, useValue: backgroundSyncServiceMock },
+        { provide: ProjectSyncService, useValue: projectSyncMock },
+        { provide: LocalCopyCheckService, useValue: localCopyCheckMock },
         { provide: ProjectsService, useValue: projectsServiceMock },
         { provide: PasskeyService, useValue: passkeyServiceMock },
         { provide: UserService, useValue: userServiceMock },
@@ -380,11 +379,19 @@ describe('ProfileManagerDialogComponent', () => {
 
       await component.removeProfile(mockServerConfig);
 
-      const data = (open.mock.calls[0] as [unknown, { data: never }])[1].data;
-      expect((data as { title: string }).title).toContain('Server User');
-      expect(
-        (data as { requireConfirmationText?: string }).requireConfirmationText
-      ).toBeUndefined();
+      const data = (
+        open.mock.calls[0] as [unknown, { data: ConfirmationDialogData }]
+      )[1].data;
+      expect(data.title).toContain('Server User');
+      // What has to be typed depends on what the check finds
+      expect(data.requireConfirmationText).toBeUndefined();
+      const found = { requireConfirmationText: 'DELETE' };
+      localCopyCheckMock.checkProfile.mockResolvedValue(found);
+      await expect(data.check!(vi.fn())).resolves.toBe(found);
+      expect(localCopyCheckMock.checkProfile).toHaveBeenCalledWith(
+        expect.objectContaining({ config: mockServerConfig, isActive: false }),
+        expect.any(Function)
+      );
       expect(authTokenServiceMock.clearTokenForConfig).toHaveBeenCalledWith(
         'server-123'
       );
@@ -407,10 +414,11 @@ describe('ProfileManagerDialogComponent', () => {
 
       await component.removeProfile(mockLocalConfig);
 
-      const data = (open.mock.calls[0] as [unknown, { data: never }])[1].data;
-      expect(
-        (data as { requireConfirmationText?: string }).requireConfirmationText
-      ).toBe('DELETE');
+      const data = (
+        open.mock.calls[0] as [unknown, { data: ConfirmationDialogData }]
+      )[1].data;
+      expect(data.requireConfirmationText).toBe('DELETE');
+      expect(data.check).toBeUndefined();
       expect(storageContextMock.removeConfig).toHaveBeenCalledWith('local');
       // Active profile removed, another remains: switch and go home
       expect(storageContextMock.switchToConfig).toHaveBeenCalledWith(
@@ -763,9 +771,9 @@ describe('ProfileManagerDialogComponent', () => {
         ['novel'],
         undefined
       );
-      expect(migrationServiceMock.cleanupLocalData).toHaveBeenCalledWith(
+      expect(migrationServiceMock.sendCopiedProjects).toHaveBeenCalledWith(
         secondBrowser.id,
-        ['novel']
+        expect.any(Function)
       );
     });
   });
@@ -972,16 +980,45 @@ describe('ProfileManagerDialogComponent', () => {
       expect(component.isValidSlug('-invalid')).toBe(false); // Starts with hyphen
     });
 
-    it('should correctly identify if new slug would also conflict', () => {
-      // Set existing server slugs (what already exists on the server)
-      (
-        component as unknown as {
-          serverSlugs: { set: (v: Set<string>) => void };
-        }
-      ).serverSlugs.set(new Set(['existing-slug']));
+    it.each([
+      ['another-project', 'dialogs.profileManager.slugExists'],
+      ['taken', 'dialogs.profileManager.slugExists'],
+      ['my-project', 'dialogs.profileManager.slugUsedTwice'],
+      ['My Project', 'dialogs.profileManager.slugInvalid'],
+      ['', 'dialogs.profileManager.slugInvalid'],
+      ['free', null],
+    ])('says why the second project can not move to "%s"', (slug, problem) => {
+      component['localProjects'].set(mockProjects);
+      component['selectedProjectSlugs'].set(
+        new Set(mockProjects.map(p => p.slug))
+      );
+      component['serverSlugs'].set(new Set(['another-project', 'taken']));
 
-      expect(component.wouldSlugConflict('existing-slug')).toBe(true);
-      expect(component.wouldSlugConflict('new-unique-slug')).toBe(false);
+      component.updateProjectSlug(mockProjects[1], slug);
+
+      expect(component.slugProblem(mockProjects[1])).toBe(problem);
+      expect(component['hasUnresolvedConflicts']()).toBe(problem !== null);
+    });
+
+    it('lets a project have the address of one that stays behind', () => {
+      component['localProjects'].set(mockProjects);
+      component.toggleProjectSelection(mockProjects[1]);
+
+      component.updateProjectSlug(mockProjects[1], 'my-project');
+
+      expect(component['hasUnresolvedConflicts']()).toBe(false);
+    });
+
+    it('keeps the field while another address is typed', () => {
+      component['localProjects'].set(mockProjects);
+      expect(component.needsNewSlug(mockProjects[0])).toBe(false);
+
+      component['conflictingSlugs'].set(new Set(['my-project']));
+      component['serverSlugs'].set(new Set(['my-project']));
+      expect(component.needsNewSlug(mockProjects[0])).toBe(true);
+
+      component.updateProjectSlug(mockProjects[0], 'my-project-2');
+      expect(component.needsNewSlug(mockProjects[0])).toBe(true);
     });
 
     it('should clear previous rename when updating with a new slug', () => {
@@ -1556,97 +1593,6 @@ describe('ProfileManagerDialogComponent', () => {
       expect(component['someProjectsSelected']()).toBe(true);
       expect(component['allProjectsSelected']()).toBe(false);
     });
-
-    it('should compute hasUnresolvedConflicts when selected project has conflict', () => {
-      const mockProjects = [
-        {
-          id: '1',
-          title: 'Project 1',
-          slug: 'conflict-project',
-          username: 'testuser',
-          createdDate: '2024-01-01',
-          updatedDate: '2024-01-01',
-        },
-      ];
-      migrationServiceMock.getLocalProjects.mockReturnValue(mockProjects);
-
-      // Select the project
-      component.toggleProjectSelection(mockProjects[0]);
-
-      // Set conflict
-      (
-        component as unknown as {
-          conflictingSlugs: { set: (v: Set<string>) => void };
-        }
-      ).conflictingSlugs.set(new Set(['conflict-project']));
-
-      expect(component['hasUnresolvedConflicts']()).toBe(true);
-    });
-
-    it('should not have unresolved conflicts when project is renamed', () => {
-      const mockProjects = [
-        {
-          id: '1',
-          title: 'Project 1',
-          slug: 'conflict-project',
-          username: 'testuser',
-          createdDate: '2024-01-01',
-          updatedDate: '2024-01-01',
-        },
-      ];
-      migrationServiceMock.getLocalProjects.mockReturnValue(mockProjects);
-
-      // Select the project
-      component.toggleProjectSelection(mockProjects[0]);
-
-      // Set conflict
-      (
-        component as unknown as {
-          conflictingSlugs: { set: (v: Set<string>) => void };
-        }
-      ).conflictingSlugs.set(new Set(['conflict-project']));
-
-      // Rename the project to resolve conflict
-      component.updateProjectSlug(mockProjects[0], 'renamed-project');
-
-      expect(component['hasUnresolvedConflicts']()).toBe(false);
-    });
-
-    it('should have unresolved conflict when renamed slug also conflicts', () => {
-      const mockProjects = [
-        {
-          id: '1',
-          title: 'Project 1',
-          slug: 'conflict-project',
-          username: 'testuser',
-          createdDate: '2024-01-01',
-          updatedDate: '2024-01-01',
-        },
-      ];
-      migrationServiceMock.getLocalProjects.mockReturnValue(mockProjects);
-
-      // Select the project
-      component.toggleProjectSelection(mockProjects[0]);
-
-      // Set conflict for the original slug
-      (
-        component as unknown as {
-          conflictingSlugs: { set: (v: Set<string>) => void };
-        }
-      ).conflictingSlugs.set(new Set(['conflict-project']));
-
-      // Set server slugs (what exists on server, including the renamed target)
-      (
-        component as unknown as {
-          serverSlugs: { set: (v: Set<string>) => void };
-        }
-      ).serverSlugs.set(new Set(['conflict-project', 'also-taken']));
-
-      // Rename the project to another conflicting slug
-      component.updateProjectSlug(mockProjects[0], 'also-taken');
-
-      expect(component['hasUnresolvedConflicts']()).toBe(true);
-    });
   });
 
   describe('addServer() error handling', () => {
@@ -1869,20 +1815,182 @@ describe('ProfileManagerDialogComponent', () => {
           updatedDate: '2024-01-01',
         },
       ];
-      migrationServiceMock.getLocalProjects.mockReturnValue(mockProjects);
+      component['localProjects'].set(mockProjects);
       component.toggleProjectSelection(mockProjects[0]);
-
-      // Set up conflict with no rename
-      (
-        component as unknown as {
-          conflictingSlugs: { set: (v: Set<string>) => void };
-        }
-      ).conflictingSlugs.set(new Set(['conflicting-project']));
+      projectsServiceMock.listUserProjects.mockReturnValue(of(mockProjects));
 
       await component.migrateProjects();
 
       expect(component['authError']()).toContain('resolve slug conflicts');
       expect(migrationServiceMock.migrateToServer).not.toHaveBeenCalled();
+    });
+
+    it('sees the slug of a project that waits in the server profile', async () => {
+      const project = {
+        id: '1',
+        title: 'Novel',
+        slug: 'novel',
+        username: 'testuser',
+        createdDate: '2024-01-01',
+        updatedDate: '2024-01-01',
+      };
+      component['migrationSource'].set('local');
+      component['localProjects'].set([project]);
+      component.toggleProjectSelection(project);
+      projectSyncMock.getProjectsWithPendingCreations.mockResolvedValue([
+        {
+          projectKey: 'testuser/novel',
+          creation: {
+            projectData: { title: 'Another Novel', slug: 'novel' },
+            queuedAt: '2024-01-01T00:00:00.000Z',
+          },
+        },
+      ]);
+
+      await component.migrateProjects();
+
+      expect(component['authError']()).toContain('resolve slug conflicts');
+      expect(migrationServiceMock.migrateToServer).not.toHaveBeenCalled();
+    });
+
+    it('sees the slug of a deleted project that the server profile still stores', async () => {
+      const project = {
+        id: '1',
+        title: 'Novel',
+        slug: 'novel',
+        username: 'testuser',
+        createdDate: '2024-01-01',
+        updatedDate: '2024-01-01',
+      };
+      component['migrationSource'].set('local');
+      component['localProjects'].set([project]);
+      component.toggleProjectSelection(project);
+      migrationServiceMock.findUsedSlugs.mockResolvedValue(['novel']);
+
+      await component.migrateProjects();
+
+      expect(migrationServiceMock.findUsedSlugs).toHaveBeenCalledWith('local');
+      expect(component.needsNewSlug(project)).toBe(true);
+      expect(migrationServiceMock.migrateToServer).not.toHaveBeenCalled();
+    });
+
+    it('copies nothing while it cannot tell which slugs are taken', async () => {
+      component['migrationSource'].set('local');
+      component['selectedProjectSlugs'].set(new Set(['project-1']));
+      projectsServiceMock.listUserProjects.mockReturnValue(
+        throwError(() => new Error('503'))
+      );
+
+      await component.migrateProjects();
+
+      expect(component['authError']()).toContain('which slugs are taken');
+      expect(migrationServiceMock.migrateToServer).not.toHaveBeenCalled();
+    });
+
+    describe('when not everything reaches the server', () => {
+      const element = (testId: string): HTMLElement | null =>
+        fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
+
+      async function press(testId: string): Promise<void> {
+        element(testId)!.click();
+        await fixture.whenStable();
+      }
+
+      /** Move two books of which one was copied, or none. */
+      async function moveWith(
+        copied: number,
+        ...notSent: string[]
+      ): Promise<void> {
+        component['currentView'].set('migrate');
+        component['migrationSource'].set('local');
+        component['migrationTargetId'] = 'server-123';
+        component['selectedProjectSlugs'].set(new Set(['one', 'two']));
+        const status = (title: string, isCopied: boolean) => ({
+          sourceSlug: title,
+          projectSlug: title,
+          projectTitle: title,
+          status: isCopied ? MigrationStatus.Completed : MigrationStatus.Failed,
+          error: isCopied ? undefined : 'no room',
+        });
+        migrationServiceMock.migrationState.set({
+          status:
+            copied === 2 ? MigrationStatus.Completed : MigrationStatus.Failed,
+          totalProjects: 2,
+          completedProjects: copied,
+          failedProjects: 2 - copied,
+          projectStatuses: [
+            status('One', copied > 0),
+            status('Two', copied > 1),
+          ],
+        });
+        migrationServiceMock.sendCopiedProjects.mockResolvedValueOnce(notSent);
+        await component.migrateProjects();
+        await fixture.whenStable();
+      }
+
+      beforeEach(() => {
+        storageContextMock.activeConfig.set(mockServerConfig);
+      });
+
+      it('names what is missing and does not call it complete', async () => {
+        await moveWith(1, 'One: Chapter Five');
+
+        const text = element('sync-error')?.textContent;
+        expect(text).toContain('One: Chapter Five');
+        expect(text).toContain('Two: couldn’t be copied');
+        expect(element('sync-success')).toBeNull();
+      });
+
+      it('goes on where it stopped when it is tried again', async () => {
+        await moveWith(2, 'One: Chapter Five');
+        expect(storageContextMock.recordMigration).toHaveBeenLastCalledWith(
+          'local',
+          'server-123',
+          { username: undefined, projectCount: 1 }
+        );
+        projectsServiceMock.listUserProjects.mockClear();
+
+        await press('retry-move-button');
+
+        expect(migrationServiceMock.migrateToServer).toHaveBeenCalledTimes(2);
+        // Its own copies are at those addresses by now.
+        expect(projectsServiceMock.listUserProjects).not.toHaveBeenCalled();
+        expect(migrationServiceMock.resetMigrationState).toHaveBeenCalledTimes(
+          1
+        );
+        expect(element('sync-success')).not.toBeNull();
+        expect(storageContextMock.recordMigration).toHaveBeenLastCalledWith(
+          'local',
+          'server-123',
+          { username: undefined, projectCount: 2 }
+        );
+      });
+
+      it('goes on to the server profile, which sends the rest, when it is closed', async () => {
+        await moveWith(1, 'One: Chapter Five');
+        // Only through its own buttons: the header's would leave it halfway.
+        expect(dialogRefMock.disableClose).toBe(true);
+
+        await press('leave-move-button');
+
+        expect(storageContextMock.switchToConfig).toHaveBeenLastCalledWith(
+          'server-123'
+        );
+        expect(globalThis.location.href).toBe('/');
+      });
+
+      it('goes back to the old profile when nothing was copied', async () => {
+        await moveWith(0);
+
+        await press('leave-move-button');
+
+        expect(storageContextMock.switchToConfig).toHaveBeenLastCalledWith(
+          'local'
+        );
+        expect(globalThis.location.href).toBe('');
+        expect(dialogRefMock.disableClose).toBe(false);
+        expect(element('sync-error')).toBeNull();
+      });
     });
 
     it('should handle non-Error exception in migration', async () => {

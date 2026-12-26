@@ -103,7 +103,14 @@ export class StorageService {
       const store = transaction.objectStore(storeName);
       const request = key ? store.put(value, key) : store.put(value);
 
-      request.onsuccess = () => resolve();
+      // Not on the request's success: when the storage is full, the browser
+      // takes the write back only while the transaction completes.
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () =>
+        reject(
+          transaction.error ??
+            new StorageError('Transaction aborted', 'TRANSACTION_ERROR')
+        );
       request.onerror = () =>
         reject(
           new StorageError(

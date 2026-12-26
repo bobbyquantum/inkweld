@@ -109,7 +109,7 @@ Images and other media are downloaded to each device separately from the text. T
 Documents and worldbuilding entries are cached in your browser so the project works offline. If a document will not sync or looks corrupted, **Reset Local Data** deletes this project's cached copy on this device and reloads it from the server. Other projects, other devices and other profiles on this device are not touched.
 
 :::warning
-Anything you changed on this device that has not reached the server yet is lost. Only reset when the server holds the copy you want. The reset needs a connection to the server, and the section is only shown with an Inkweld Server profile: anywhere else this device may hold the only copy.
+Before it asks, Inkweld sends whatever only this device has to the server. If something can't be sent, the question lists it, and you have to type `DELETE` to go on: it is lost then. Only reset when the server holds the copy you want. The reset needs a connection to the server, and the section is only shown with an Inkweld Server profile: anywhere else this device may hold the only copy.
 :::
 
 ## Collaboration

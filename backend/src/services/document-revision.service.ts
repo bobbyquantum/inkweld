@@ -17,7 +17,7 @@
  */
 
 import { logger } from './logger.service';
-import type { DocumentRevisionEntry } from '../types/document-revision.types';
+import type { DocumentManifest } from '../types/document-revision.types';
 import type { DurableObjectNamespace } from '../types/cloudflare';
 
 const revisionLog = logger.child('DocumentRevision');
@@ -37,14 +37,14 @@ function isCloudflareRuntime(env?: Partial<RevisionEnv>): boolean {
  *
  * A document that has never been persisted reports `revision: null`; a document
  * whose revision could not be read reports `unknown: true` so callers sync it
- * instead of skipping it.
+ * instead of skipping it. Also names the documents that could not be written.
  */
 export async function getProjectDocumentRevisions(
   username: string,
   slug: string,
   env?: Partial<RevisionEnv>,
   authToken = ''
-): Promise<DocumentRevisionEntry[]> {
+): Promise<DocumentManifest> {
   if (isCloudflareRuntime(env)) {
     return getWorkerDocumentRevisions(username, slug, env, authToken);
   }
@@ -54,7 +54,10 @@ export async function getProjectDocumentRevisions(
   const documentIds = elements
     .filter((element) => element.type === 'ITEM')
     .map((element) => `${username}:${slug}:${element.id}`);
-  return yjsService.getDocumentRevisions(username, slug, documentIds);
+  return {
+    documents: await yjsService.getDocumentRevisions(username, slug, documentIds),
+    unsaved: await yjsService.getUnsavedDocuments(username, slug),
+  };
 }
 
 /**
@@ -68,9 +71,9 @@ async function getWorkerDocumentRevisions(
   slug: string,
   env: Partial<RevisionEnv> | undefined,
   authToken: string
-): Promise<DocumentRevisionEntry[]> {
+): Promise<DocumentManifest> {
   const namespace = env?.YJS_PROJECTS;
-  if (!namespace) return [];
+  if (!namespace) return { documents: [] };
 
   const projectKey = `${username}:${slug}`;
   const stub = namespace.get(namespace.idFromName(projectKey));
@@ -87,14 +90,14 @@ async function getWorkerDocumentRevisions(
       revisionLog.warn(
         `Revision manifest for ${projectKey} failed: ${response.status} ${await response.text()}`
       );
-      return [];
+      return { documents: [] };
     }
-    const data = (await response.json()) as { documents?: DocumentRevisionEntry[] };
-    return data.documents ?? [];
+    const data = (await response.json()) as Partial<DocumentManifest>;
+    return { ...data, documents: data.documents ?? [] };
   } catch (error) {
     revisionLog.warn(`Revision manifest for ${projectKey} errored`, {
       error: String(error),
     });
-    return [];
+    return { documents: [] };
   }
 }

@@ -159,6 +159,10 @@ const syncManifestRoute = createRoute({
                 unknown: z.boolean().optional(),
               })
             ),
+            unsaved: z.array(z.string()).optional().openapi({
+              description:
+                "Documents whose latest changes are only in the server's memory, because writing them failed",
+            }),
           }),
         },
       },
@@ -210,8 +214,8 @@ documentRoutes.openapi(syncManifestRoute, async (c) => {
   const token = authHeader.startsWith('Bearer ') ? authHeader.substring(7) : '';
 
   try {
-    const documents = await getProjectDocumentRevisions(username, slug, c.env as never, token);
-    return c.json({ documents }, 200);
+    const manifest = await getProjectDocumentRevisions(username, slug, c.env as never, token);
+    return c.json(manifest, 200);
   } catch (error) {
     documentLog.error('Error building document sync manifest', error);
     return c.json({ error: 'Failed to build sync manifest' }, 500);

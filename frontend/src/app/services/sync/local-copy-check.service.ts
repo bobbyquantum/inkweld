@@ -1,0 +1,183 @@
+import { inject, Injectable } from '@angular/core';
+import { mapSequential } from '@inkweld/async';
+import { type Project } from '@inkweld/index';
+import { TranslocoService } from '@jsverse/transloco';
+import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
+import { projectJsonPath } from '@services/cloud-sync/cloud-sync-layout';
+import { CloudSyncStateService } from '@services/cloud-sync/cloud-sync-state.service';
+import { LoggerService } from '@services/core/logger.service';
+import { type ProfileInfo } from '@services/core/profile-manager.service';
+import { SetupService } from '@services/core/setup.service';
+import { StorageContextService } from '@services/core/storage-context.service';
+import { ProjectActivationService } from '@services/local/project-activation.service';
+import { ProjectSyncService } from '@services/local/project-sync.service';
+import { UnifiedProjectService } from '@services/local/unified-project.service';
+
+import { type ConfirmationDialogData } from '../../dialogs/confirmation-dialog/confirmation-dialog.component';
+import {
+  type ProjectUploadResult,
+  ProjectUploadService,
+} from './project-upload.service';
+
+/** What has to be typed before something that exists only here is deleted. */
+const TYPED_ANSWER = 'DELETE';
+
+interface StoredProject {
+  projectKey: string;
+  title: string;
+}
+
+type SentProject = StoredProject & ProjectUploadResult;
+
+/** What changes in the question, if anything. */
+type QuestionChanges = Partial<ConfirmationDialogData>;
+
+/**
+ * The `check` of each question about deleting what this device holds. It
+ * sends everything to the server or the cloud storage first. If all of it is
+ * there, the question stays as it is; otherwise it names what may exist only
+ * here and wants a typed answer. It never keeps anybody from deleting: the
+ * server may be gone for good.
+ */
+@Injectable({ providedIn: 'root' })
+export class LocalCopyCheckService {
+  private readonly setupService = inject(SetupService);
+  private readonly storageContext = inject(StorageContextService);
+  private readonly projects = inject(UnifiedProjectService);
+  private readonly projectSync = inject(ProjectSyncService);
+  private readonly activation = inject(ProjectActivationService);
+  private readonly projectUpload = inject(ProjectUploadService);
+  private readonly cloudSync = inject(CloudSyncEngineService);
+  private readonly cloudSyncState = inject(CloudSyncStateService);
+  private readonly transloco = inject(TranslocoService);
+  private readonly logger = inject(LoggerService);
+
+  /** Before the copy of a project is deleted. Never rejects. */
+  async checkProject(
+    { username, slug, title }: Pick<Project, 'username' | 'slug' | 'title'>,
+    onProgress: (step: string) => void
+  ): Promise<QuestionChanges> {
+    const project = { projectKey: `${username}/${slug}`, title };
+    return this.questionAbout(await this.sendAll([project], onProgress));
+  }
+
+  /** Before everything a profile stores here is deleted. Never rejects. */
+  async checkProfile(
+    profile: ProfileInfo,
+    onProgress: (step: string) => void
+  ): Promise<QuestionChanges> {
+    // Whatever sends projects does it for the profile in use.
+    if (!profile.isActive) return this.typedAnswer('otherProfile');
+    try {
+      const projects = await this.findStoredProjects(profile.config.id);
+      return this.questionAbout(await this.sendAll(projects, onProgress));
+    } catch (error) {
+      this.logger.warn('LocalCopyCheck', 'Could not list the projects', error);
+      const unknown = { projectKey: '', title: profile.name };
+      return this.questionAbout([{ ...unknown, reached: false, missing: [] }]);
+    }
+  }
+
+  private questionAbout(projects: SentProject[]): QuestionChanges {
+    const unsafe = projects.filter(p => !p.reached || p.missing.length > 0);
+    if (unsafe.length === 0) return {};
+
+    let message = 'onlyHere';
+    if (unsafe.some(({ reached }) => !reached)) {
+      const isCloud = this.setupService.getMode() === 'cloud';
+      message = isCloud ? 'cloudNotSaved' : 'serverNotReached';
+    }
+    return {
+      ...this.typedAnswer(message),
+      details: unsafe.map(p => this.projectUpload.describe(p.title, p.missing)),
+    };
+  }
+
+  private typedAnswer(message: string): QuestionChanges {
+    return {
+      message: this.transloco.translate(`dialogs.localCopy.${message}`),
+      requireConfirmationText: TYPED_ANSWER,
+    };
+  }
+
+  private sendAll(
+    projects: StoredProject[],
+    onProgress: (step: string) => void
+  ): Promise<SentProject[]> {
+    switch (this.setupService.getMode()) {
+      case 'server':
+        return this.projectUpload.sendAll(projects, onProgress);
+      case 'cloud':
+        return this.saveToCloud(projects, onProgress);
+      default: {
+        // A Browser profile: there is nowhere to send them.
+        const missing = [
+          this.transloco.translate('dialogs.projectUpload.wholeProject'),
+        ];
+        return Promise.resolve(
+          projects.map(project => ({ ...project, reached: true, missing }))
+        );
+      }
+    }
+  }
+
+  private async saveToCloud(
+    projects: StoredProject[],
+    onProgress: (step: string) => void
+  ): Promise<SentProject[]> {
+    const step = this.transloco.translate('dialogs.localCopy.savingToCloud');
+    onProgress(step);
+    // The latest edits wait for a timer. Left alone, it would go off after
+    // the deletion and download the project again.
+    await this.cloudSync.flushDirty();
+    // Sequential: the engine syncs one project at a time.
+    return mapSequential(projects, async project => {
+      onProgress(`${project.title}: ${step}`);
+      const reached = await this.cloudSync.syncProject(project.projectKey);
+      const missing = reached ? [] : [await this.notInCloud(project)];
+      return { ...project, reached, missing };
+    });
+  }
+
+  private async notInCloud({ projectKey }: StoredProject): Promise<string> {
+    const [username, slug] = projectKey.split('/');
+    // A sync gets to this file last, so with it all else was saved before.
+    const lastFile = await this.cloudSyncState
+      .get(projectJsonPath(username, slug))
+      .catch(() => null);
+    return this.transloco.translate(
+      lastFile
+        ? 'dialogs.localCopy.latestChanges'
+        : 'dialogs.projectUpload.wholeProject'
+    );
+  }
+
+  /**
+   * Every project of the active profile that this device may hold something
+   * of: those marked as downloaded, those never created on the server, and
+   * those with a tree here, which older versions didn't mark.
+   */
+  private async findStoredProjects(configId: string): Promise<StoredProject[]> {
+    const prefix = this.storageContext.getPrefixForConfig(configId);
+    const databases =
+      await this.storageContext.listDatabasesForContext(configId);
+    const trees = databases
+      .map(name => name.slice(prefix.length).split(':'))
+      .filter(parts => parts.length === 3 && parts[2] === 'elements');
+    const waiting = await this.projectSync.getProjectsWithPendingCreations();
+    await this.activation.initialize();
+
+    const keys = new Set([
+      ...this.activation.getActivatedProjects(),
+      ...waiting.map(({ projectKey }) => projectKey),
+      ...trees.map(([username, slug]) => `${username}/${slug}`),
+    ]);
+    const titles = new Map(
+      this.projects.projects().map(p => [`${p.username}/${p.slug}`, p.title])
+    );
+    return Array.from(keys, projectKey => ({
+      projectKey,
+      title: titles.get(projectKey) ?? projectKey,
+    }));
+  }
+}

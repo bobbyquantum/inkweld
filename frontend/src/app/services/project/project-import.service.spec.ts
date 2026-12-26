@@ -11,7 +11,7 @@ import { ElementType, type Project, ProjectsService } from '@inkweld/index';
 import { createDefaultPublishStyles } from '@models/publish-style';
 import JSZip from '@progress/jszip-esm';
 import { type Observable, of } from 'rxjs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
 
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
@@ -30,6 +30,7 @@ import { LocalProjectElementsService } from '../local/local-project-elements.ser
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
+import { ProjectUploadService } from '../sync/project-upload.service';
 import { DocumentImportService } from './document-import.service';
 import { ProjectService } from './project.service';
 import { ProjectImportService } from './project-import.service';
@@ -100,6 +101,7 @@ describe('ProjectImportService', () => {
   let documentImport: DeepMockProxy<DocumentImportService>;
   let projectService: DeepMockProxy<ProjectService>;
   let serverProjects: WritableSignal<Project[]>;
+  const projectUpload = { send: vi.fn(), describe: vi.fn() };
 
   const mockManifest: ArchiveManifest = {
     version: ARCHIVE_VERSION,
@@ -218,6 +220,12 @@ describe('ProjectImportService', () => {
       'cover-1800000000000.jpg'
     );
     localElements.saveProjectMeta.mockResolvedValue(undefined);
+    projectUpload.send
+      .mockReset()
+      .mockResolvedValue({ reached: true, missing: [] });
+    projectUpload.describe.mockImplementation(
+      (title: string, missing: string[]) => `${title}: ${missing.join(', ')}`
+    );
 
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
@@ -236,6 +244,7 @@ describe('ProjectImportService', () => {
         { provide: ProjectsService, useValue: projectsService },
         { provide: DocumentImportService, useValue: documentImport },
         { provide: ProjectService, useValue: projectService },
+        { provide: ProjectUploadService, useValue: projectUpload },
       ],
     });
 
@@ -543,6 +552,54 @@ describe('ProjectImportService', () => {
         });
       }
     );
+
+    describe('sending the project', () => {
+      const importIt = async () =>
+        service.importProject(await createTestArchive(mockArchive), {
+          slug: 'imported-project',
+        });
+
+      it('sends all of it to the server once it is imported', async () => {
+        syncFactory.isLocalMode.mockReturnValue(false);
+        projectUpload.send.mockImplementation(
+          (_key: string, onProgress: (step: string) => void) => {
+            expect(documentImport.writeDocumentContent).toHaveBeenCalled();
+            onProgress('Sending chapters');
+            expect(service.progress().message).toBe('Sending chapters');
+            return Promise.resolve({ reached: true, missing: [] });
+          }
+        );
+
+        await importIt();
+
+        expect(projectUpload.send).toHaveBeenCalledWith(
+          'testuser/imported-project',
+          expect.any(Function)
+        );
+        expect(service.unsent()).toBeUndefined();
+      });
+
+      it.each([
+        { reached: true, missing: ['Scene 1'] },
+        { reached: false, missing: [] },
+      ])('keeps the project and says so when it gets %o', async result => {
+        syncFactory.isLocalMode.mockReturnValue(false);
+        projectUpload.send.mockResolvedValue(result);
+
+        await expect(importIt()).resolves.toEqual(mockCreatedProject);
+
+        expect(service.unsent()).toBe(
+          `Test Project: ${result.missing.join(', ')}`
+        );
+        expect(projectsService.deleteProject).not.toHaveBeenCalled();
+      });
+
+      it('sends nothing from a profile without a server', async () => {
+        await importIt();
+
+        expect(projectUpload.send).not.toHaveBeenCalled();
+      });
+    });
 
     describe('media', () => {
       const coverArchive: ProjectArchive = {

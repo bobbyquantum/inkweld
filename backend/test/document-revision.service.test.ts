@@ -41,6 +41,7 @@ describe('getProjectDocumentRevisions (Cloudflare path)', () => {
           { documentId: 'alice:novel:c1', revision: 'doc:alice:novel:c1:update:5:00000000' },
           { documentId: 'alice:novel:c2', revision: null },
         ],
+        unsaved: ['alice:novel:elements'],
       })
     );
 
@@ -51,9 +52,10 @@ describe('getProjectDocumentRevisions (Cloudflare path)', () => {
       'token-123'
     );
 
-    expect(result).toHaveLength(2);
-    expect(result[0].revision).toBe('doc:alice:novel:c1:update:5:00000000');
-    expect(result[1].revision).toBeNull();
+    expect(result.documents).toHaveLength(2);
+    expect(result.documents[0].revision).toBe('doc:alice:novel:c1:update:5:00000000');
+    expect(result.documents[1].revision).toBeNull();
+    expect(result.unsaved).toEqual(['alice:novel:elements']);
 
     expect(requests).toHaveLength(1);
     expect(requests[0].method).toBe('GET');
@@ -74,7 +76,7 @@ describe('getProjectDocumentRevisions (Cloudflare path)', () => {
       'token'
     );
 
-    expect(result).toEqual([]);
+    expect(result).toEqual({ documents: [] });
   });
 
   it('returns an empty list when the DO fetch rejects', async () => {
@@ -89,7 +91,7 @@ describe('getProjectDocumentRevisions (Cloudflare path)', () => {
       'token'
     );
 
-    expect(result).toEqual([]);
+    expect(result).toEqual({ documents: [] });
   });
 });
 
@@ -124,7 +126,7 @@ describe('getProjectDocumentRevisions (Bun path)', () => {
     const doc = await yjsService.getDocument(`${USERNAME}:${SLUG}:doc1/`);
     doc.doc.getText('prosemirror').insert(0, 'hello');
 
-    const entries = await getProjectDocumentRevisions(USERNAME, SLUG);
+    const { documents: entries } = await getProjectDocumentRevisions(USERNAME, SLUG);
 
     expect(entries).toHaveLength(1);
     // The id the client matches on is reported without the slash.
@@ -138,7 +140,7 @@ describe('getProjectDocumentRevisions (Bun path)', () => {
     const doc = await yjsService.getDocument(`${USERNAME}:${SLUG}:doc2`);
     doc.doc.getText('prosemirror').insert(0, 'hello');
 
-    const entries = await getProjectDocumentRevisions(USERNAME, SLUG);
+    const { documents: entries } = await getProjectDocumentRevisions(USERNAME, SLUG);
 
     expect(entries[0].documentId).toBe(`${USERNAME}:${SLUG}:doc2`);
     expect(entries[0].revision).not.toBeNull();
@@ -152,23 +154,23 @@ describe('getProjectDocumentRevisions (Bun path)', () => {
     slashed.doc.getText('prosemirror').insert(0, 'b');
     bare.doc.getText('prosemirror').insert(0, 'c');
 
-    const first = (await getProjectDocumentRevisions(USERNAME, SLUG))[0].revision;
+    const first = (await getProjectDocumentRevisions(USERNAME, SLUG)).documents[0].revision;
     expect(first).not.toBeNull();
 
     // The bare form's clock is behind the slash form's; a max() would hide this.
     bare.doc.getText('prosemirror').insert(0, 'd');
-    const second = (await getProjectDocumentRevisions(USERNAME, SLUG))[0].revision;
+    const second = (await getProjectDocumentRevisions(USERNAME, SLUG)).documents[0].revision;
     expect(second).not.toBe(first);
 
     slashed.doc.getText('prosemirror').insert(0, 'e');
-    const third = (await getProjectDocumentRevisions(USERNAME, SLUG))[0].revision;
+    const third = (await getProjectDocumentRevisions(USERNAME, SLUG)).documents[0].revision;
     expect(third).not.toBe(second);
   });
 
   it('reports null for a document never persisted under either name', async () => {
     await addItem('doc4');
 
-    const entries = await getProjectDocumentRevisions(USERNAME, SLUG);
+    const { documents: entries } = await getProjectDocumentRevisions(USERNAME, SLUG);
 
     expect(entries).toEqual([{ documentId: `${USERNAME}:${SLUG}:doc4`, revision: null }]);
   });

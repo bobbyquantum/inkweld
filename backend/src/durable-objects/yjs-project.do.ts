@@ -863,6 +863,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   private dropDocuments(): void {
     for (const batch of this.writeBatches.values()) batch.dispose();
     this.writeBatches.clear();
+    this.docStorage.forgetFailedWrites();
     this.documents.clear();
     this.elementSnapshots.clear();
     for (const timer of this.dedupeTimers.values()) clearTimeout(timer);
@@ -1351,7 +1352,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       }
     });
 
-    return jsonResponse({ documents }, 200);
+    return jsonResponse({ documents, unsaved: this.docStorage.getUnsavedDocuments() }, 200);
   }
 
   /**

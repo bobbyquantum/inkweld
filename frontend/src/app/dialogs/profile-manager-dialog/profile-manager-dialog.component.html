@@ -38,6 +38,7 @@
       mat-icon-button
       mat-dialog-close
       class="close-button"
+      [disabled]="migrationStarted"
       [aria-label]="'close' | transloco">
       <mat-icon>close</mat-icon>
     </button>
@@ -836,7 +837,7 @@
           localProjectsCount() > 0 &&
           !isSyncing() &&
           !syncSuccess() &&
-          !syncError()
+          unfinishedProjects().length === 0
         ) {
           <div class="project-selection">
             <p class="form-description">
@@ -895,7 +896,7 @@
                   <div
                     class="project-row"
                     [class.selected]="isProjectSelected(project)"
-                    [class.has-conflict]="hasSlugConflict(project)">
+                    [class.has-conflict]="needsNewSlug(project)">
                     <mat-checkbox
                       [checked]="isProjectSelected(project)"
                       (change)="toggleProjectSelection(project)"
@@ -903,23 +904,16 @@
                       [attr.data-testid]="'select-project-' + project.slug">
                       <div class="project-info">
                         <span class="project-title">{{ project.title }}</span>
-                        @if (!hasSlugConflict(project)) {
+                        @if (!needsNewSlug(project)) {
                           <span class="project-slug"
                             >{{ project.username }}/{{ project.slug }}</span
                           >
                         }
                       </div>
                     </mat-checkbox>
-                    @if (hasSlugConflict(project)) {
+                    @if (needsNewSlug(project)) {
+                      @let problem = slugProblem(project);
                       <div class="slug-conflict-row">
-                        <mat-icon
-                          class="conflict-icon"
-                          data-testid="conflict-icon"
-                          [matTooltip]="
-                            'dialogs.profileManager.slugExists' | transloco
-                          ">
-                          warning
-                        </mat-icon>
                         <input
                           matInput
                           [attr.id]="'rename-slug-' + project.slug"
@@ -934,27 +928,32 @@
                           [placeholder]="
                             'dialogs.profileManager.enterNewSlug' | transloco
                           "
+                          [attr.aria-invalid]="!!problem"
+                          [attr.aria-describedby]="
+                            'slug-problem-' + project.slug
+                          "
                           [attr.data-testid]="'rename-slug-' + project.slug" />
-                        @if (projectRenames().get(project.slug); as newSlug) {
-                          @if (wouldSlugConflict(newSlug)) {
-                            <mat-icon
-                              class="conflict-icon"
-                              data-testid="conflict-icon"
-                              [matTooltip]="
-                                'dialogs.profileManager.slugAlsoConflicts'
-                                  | transloco
-                              ">
-                              error
-                            </mat-icon>
-                          } @else if (isValidSlug(newSlug)) {
-                            <mat-icon
-                              class="valid-icon"
-                              data-testid="valid-icon">
-                              check_circle
-                            </mat-icon>
-                          }
+                        @if (problem) {
+                          <mat-icon
+                            class="conflict-icon"
+                            data-testid="conflict-icon">
+                            error
+                          </mat-icon>
+                        } @else {
+                          <mat-icon class="valid-icon" data-testid="valid-icon">
+                            check_circle
+                          </mat-icon>
                         }
                       </div>
+                      <p
+                        class="slug-problem"
+                        aria-live="polite"
+                        [attr.id]="'slug-problem-' + project.slug"
+                        [attr.data-testid]="'slug-problem-' + project.slug">
+                        @if (problem) {
+                          {{ problem | transloco }}
+                        }
+                      </p>
                     }
                   </div>
                 }
@@ -1086,9 +1085,7 @@
               mode="indeterminate"
               [attr.aria-label]="'loading' | transloco"></mat-progress-bar>
 
-            <p class="progress-text">
-              {{ 'dialogs.profileManager.creatingProjects' | transloco }}
-            </p>
+            <p class="progress-text" aria-live="polite">{{ syncStep() }}</p>
           </div>
         }
 
@@ -1111,41 +1108,38 @@
           </div>
         }
 
-        <!-- Sync Error (partial success) -->
-        @if (syncError()) {
+        <!-- Something couldn't be copied or is not on the server yet -->
+        @if (
+          unfinishedProjects().length > 0 && !isMigrating() && !isSyncing()
+        ) {
           <div class="migration-failed" data-testid="sync-error">
             <mat-icon class="warning-icon">warning</mat-icon>
-            <h4>
-              {{ 'dialogs.profileManager.syncPartiallyComplete' | transloco }}
-            </h4>
-            <p>{{ syncError() }}</p>
-            <button mat-button (click)="cancelMigration()">
+            <h4>{{ 'dialogs.profileManager.moveUnfinished' | transloco }}</h4>
+            <p>
+              {{ 'dialogs.profileManager.moveUnfinishedMessage' | transloco }}
+            </p>
+            <ul class="unfinished-projects">
+              @for (line of unfinishedProjects(); track line) {
+                <li>{{ line }}</li>
+              }
+            </ul>
+            @if (migrationState().completedProjects > 0) {
+              <p>
+                {{ 'dialogs.profileManager.moveUnfinishedClose' | transloco }}
+              </p>
+            }
+            <button
+              mat-button
+              (click)="leaveUnfinishedMove()"
+              data-testid="leave-move-button">
               {{ 'close' | transloco }}
             </button>
-          </div>
-        }
-
-        <!-- Migration Failed -->
-        @if (
-          migrationState().status === MigrationStatus.Failed &&
-          !isSyncing() &&
-          !syncSuccess()
-        ) {
-          <div class="migration-failed">
-            <mat-icon class="error-icon">error</mat-icon>
-            <h4>{{ 'dialogs.profileManager.migrationErrors' | transloco }}</h4>
-            <p>
-              {{
-                'dialogs.profileManager.migrationErrorMessage'
-                  | transloco
-                    : {
-                        success: migrationState().completedProjects,
-                        failed: migrationState().failedProjects,
-                      }
-              }}
-            </p>
-            <button mat-button (click)="cancelMigration()">
-              {{ 'close' | transloco }}
+            <button
+              mat-raised-button
+              color="primary"
+              (click)="moveSelectedProjects()"
+              data-testid="retry-move-button">
+              {{ 'retry' | transloco }}
             </button>
           </div>
         }

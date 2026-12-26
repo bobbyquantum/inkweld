@@ -479,8 +479,10 @@ test.describe('Offline to Server Migration', () => {
     await renameInput.clear();
     await renameInput.fill(projectBSlug);
 
-    // A second icon says the new slug is taken too
-    await expect(offlinePage.getByTestId('conflict-icon')).toHaveCount(2);
+    // The field says that the new slug is taken too
+    await expect(
+      offlinePage.getByTestId(`slug-problem-${projectASlug}`)
+    ).toContainText('already taken');
 
     // The Migrate button should be disabled due to unresolved conflict
     const migrateButton = offlinePage.locator(

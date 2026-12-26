@@ -94,6 +94,7 @@ import {
   ReconnectScheduler,
   retryAfterInitialConnectFailure,
 } from '../sync/reconnect-scheduler';
+import { serverHoldsDocument } from '../sync/server-copy';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { AppearanceService } from '../worldbuilding/appearance.service';
 import { CommentService } from './comment.service';
@@ -2750,13 +2751,15 @@ export class DocumentService {
    * @param timeoutMs - Maximum time to wait for sync (default 30s)
    * @param sourceDocumentId - Optional source document ID for local data (if different from target, e.g., during migration)
    * @param sourceConfigId - Source config ID for storage prefix (e.g., 'local' for local mode migration)
+   * @param confirm - Reject unless the server holds all this device had (see {@link serverHoldsDocument})
    * @returns Promise that resolves when sync is complete or rejects on error/timeout
    */
   async syncDocumentToServer(
     documentId: string,
     timeoutMs: number = 30000,
     sourceDocumentId?: string,
-    sourceConfigId?: string
+    sourceConfigId?: string,
+    confirm = false
   ): Promise<string | null> {
     // Documents are stored in IndexedDB under a profile-scoped name, like
     // elements. Read from the source document and profile when given
@@ -2830,6 +2833,7 @@ export class DocumentService {
       authToken,
       indexeddbProvider,
       timeoutMs,
+      confirm,
       description: `syncDocumentToServer: document ${documentId}`,
     });
   }
@@ -2866,13 +2870,15 @@ export class DocumentService {
    *
    * This is a convenience method for syncing all documents after project creation.
    * It handles errors gracefully - if one document fails to sync, others continue.
+   * A document whose edits the server didn't keep counts as failed.
    *
    * @param documentIds - Array of document IDs to sync (target server IDs)
    * @param concurrency - Maximum number of concurrent syncs (default 3)
    * @param sourceDocumentIds - Optional array of source document IDs for local data (for migration)
    * @param sourceConfigId - Source config ID for storage prefix (e.g., 'local' for local mode migration)
    * @returns Promise that resolves when all syncs are attempted, with the
-   *   post-merge state-vector digest of each successful document
+   *   post-merge state-vector digest of each document the server holds. A
+   *   document skipped without a connection or sign-in has none.
    */
   async syncDocumentsToServer(
     documentIds: string[],
@@ -2902,7 +2908,8 @@ export class DocumentService {
               id,
               30000,
               sourceBatch ? sourceBatch[idx] : undefined,
-              sourceConfigId
+              sourceConfigId,
+              true
             )
           )
         );
@@ -2942,14 +2949,15 @@ export class DocumentService {
    * @param timeoutMs - Maximum time to wait for sync (default 30s)
    * @param sourceWorldbuildingId - Optional source worldbuilding ID for local data (if different, e.g., during migration)
    * @param sourceConfigId - Source config ID for storage prefix (e.g., 'local' for local mode migration)
-   * @returns Promise that resolves when sync is complete or rejects on error/timeout
+   * @returns Digest of the state the server holds, or null when skipped
+   *   without a connection or sign-in; rejects on error/timeout
    */
   async syncWorldbuildingToServer(
     worldbuildingId: string,
     timeoutMs: number = 30000,
     sourceWorldbuildingId?: string,
     sourceConfigId?: string
-  ): Promise<void> {
+  ): Promise<string | null> {
     // Use sourceWorldbuildingId for local lookup if provided (migration
     // scenario). Like prose documents, the local database is profile-scoped:
     // the source profile's prefix during a migration, otherwise the active one.
@@ -2985,7 +2993,7 @@ export class DocumentService {
         'DocumentService',
         `syncWorldbuildingToServer: No WebSocket URL available, skipping sync for ${worldbuildingId}`
       );
-      return;
+      return null;
     }
 
     // Get auth token for WebSocket authentication
@@ -2995,7 +3003,7 @@ export class DocumentService {
         'DocumentService',
         `syncWorldbuildingToServer: No auth token available, skipping sync for ${worldbuildingId}`
       );
-      return;
+      return null;
     }
 
     // Create a new Yjs doc for this sync operation
@@ -3017,12 +3025,13 @@ export class DocumentService {
     const serverDocId = worldbuildingId.replace(/^worldbuilding:/, '');
     const wsUrl = `${websocketUrl}/api/v1/ws/yjs?documentId=${serverDocId}`;
 
-    await this.syncViaWebSocket({
+    return this.syncViaWebSocket({
       wsUrl,
       ydoc,
       authToken,
       indexeddbProvider,
       timeoutMs,
+      confirm: true,
       description: `syncWorldbuildingToServer: worldbuilding element ${worldbuildingId}`,
     });
   }
@@ -3034,16 +3043,22 @@ export class DocumentService {
    * @param concurrency - Maximum number of concurrent syncs (default 3)
    * @param sourceWorldbuildingIds - Optional array of source IDs for local data (for migration)
    * @param sourceConfigId - Source config ID for storage prefix (e.g., 'local' for local mode migration)
-   * @returns Promise that resolves when all syncs are attempted
+   * @returns Promise that resolves when all syncs are attempted, with digests
+   *   as in {@link syncDocumentsToServer}
    */
   async syncWorldbuildingToServerBatch(
     worldbuildingIds: string[],
     concurrency: number = 3,
     sourceWorldbuildingIds?: string[],
     sourceConfigId?: string
-  ): Promise<{ success: string[]; failed: string[] }> {
+  ): Promise<{
+    success: string[];
+    failed: string[];
+    digests: Map<string, string>;
+  }> {
     const success: string[] = [];
     const failed: string[] = [];
+    const digests = new Map<string, string>();
 
     // Process in batches for controlled concurrency
     // Sequential batches: each batch runs concurrently, the next one starts
@@ -3068,6 +3083,7 @@ export class DocumentService {
           const wbId = batch[idx];
           if (result.status === 'fulfilled') {
             success.push(wbId);
+            if (result.value) digests.set(wbId, result.value);
           } else {
             this.logger.error(
               'DocumentService',
@@ -3085,7 +3101,7 @@ export class DocumentService {
       `syncWorldbuildingToServerBatch: Completed - ${success.length} synced, ${failed.length} failed`
     );
 
-    return { success, failed };
+    return { success, failed, digests };
   }
 
   /**
@@ -3180,6 +3196,35 @@ export class DocumentService {
   }
 
   /**
+   * What the server has of a document. Nothing is sent to it, or stored here.
+   * Rejects when the server doesn't give it.
+   */
+  async readServerCopy(documentId: string): Promise<Y.Doc> {
+    const websocketUrl = this.setupService.getWebSocketUrl();
+    const authToken = websocketUrl
+      ? this.authTokenService.getTokenForUrl(websocketUrl)
+      : null;
+    if (!websocketUrl || !authToken) {
+      throw new Error(`Not connected to a server that has ${documentId}`);
+    }
+    const ydoc = new Y.Doc();
+    const provider = await this.createAuthWsProvider(
+      `${websocketUrl}/api/v1/ws/yjs?documentId=${documentId}`,
+      '',
+      ydoc,
+      authToken,
+      // Other tabs would add what this device has.
+      { disableBc: true }
+    );
+    try {
+      await waitForWebSocketSync(provider);
+      return ydoc;
+    } finally {
+      provider.destroy();
+    }
+  }
+
+  /**
    * Shared WebSocket sync+cleanup logic used by syncDocumentToServer,
    * syncWorldbuildingToServer, and syncElementsToServer.
    */
@@ -3189,9 +3234,12 @@ export class DocumentService {
     authToken: string;
     indexeddbProvider: IndexeddbPersistence;
     timeoutMs: number;
+    confirm?: boolean;
     description: string;
   }): Promise<string> {
     let provider: WebsocketProvider | null = null;
+    // What only comes from the server needs no confirmation.
+    const confirm = params.confirm && params.ydoc.store.clients.size > 0;
 
     try {
       provider = await this.createAuthWsProvider(
@@ -3242,16 +3290,20 @@ export class DocumentService {
         provider?.on('status', checkStatus);
       });
 
+      if (confirm && !(await serverHoldsDocument(provider, params.timeoutMs))) {
+        throw new Error(`The server did not keep ${params.description}`);
+      }
+
+      // Digest AFTER the merge, so it reflects exactly the state this device
+      // now shares with the server. Callers persist it as the sync checkpoint.
+      const digest = yjsStateDigest(params.ydoc);
       await storeState(params.indexeddbProvider);
 
       this.logger.info(
         'DocumentService',
         `${params.description}: Successfully synced`
       );
-
-      // Digest AFTER the merge, so it reflects exactly the state this device
-      // now shares with the server. Callers persist it as the sync checkpoint.
-      return yjsStateDigest(params.ydoc);
+      return digest;
     } finally {
       if (provider) {
         provider.disconnect();

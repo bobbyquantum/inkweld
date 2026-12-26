@@ -840,6 +840,9 @@ export class WorldbuildingEditorComponent implements OnDestroy {
    * backing relationship type registered (idempotent).
    */
   private ensureRelationshipFieldTypes(schema: ElementTypeSchema): void {
+    // The server refuses it from somebody who may only read. The project here
+    // would then count as changed and never sent, for good.
+    if (!this.projectState.canWrite()) return;
     for (const tab of schema.tabs ?? []) {
       for (const field of tab.fields ?? []) {
         if (this.relationshipFieldService.isRelationshipField(field)) {

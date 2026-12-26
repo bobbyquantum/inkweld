@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { StorageContextService } from '../core/storage-context.service';
 import { ProjectSyncService } from './project-sync.service';
 import { StorageService } from './storage.service';
 
@@ -260,6 +261,97 @@ describe('ProjectSyncService', () => {
       const state = service.getSyncState(TEST_PROJECT_KEY);
       expect(state().pendingUploads).toEqual([]);
       await vi.waitFor(() => expect(state().pendingUploads).toEqual(['cover']));
+    });
+
+    it('should change what is stored, not a blank state, after a restart', async () => {
+      await service.markPendingUpload(TEST_PROJECT_KEY, 'cover');
+      await service.markPendingCreation(TEST_PROJECT_KEY, {
+        title: 'My Novel',
+        slug: 'my-novel',
+      });
+
+      storageService.closeAll();
+      TestBed.resetTestingModule();
+      createService();
+      await service.clearPendingCreation(TEST_PROJECT_KEY, 'p1');
+
+      await expect(service.getProjectsWithPendingChanges()).resolves.toEqual([
+        TEST_PROJECT_KEY,
+      ]);
+      const state = await service.getLoadedSyncState(TEST_PROJECT_KEY);
+      expect(state().pendingUploads).toEqual(['cover']);
+      expect(state().pendingCreation).toBeUndefined();
+      expect(state().createdAs).toBe('p1');
+    });
+  });
+
+  it('keeps what another window noted when the content is marked', async () => {
+    await service.getLoadedSyncState(TEST_PROJECT_KEY);
+    const otherWindow = TestBed.runInInjectionContext(
+      () => new ProjectSyncService()
+    );
+    await otherWindow.markPendingMetadata(TEST_PROJECT_KEY, { title: 'New' });
+    await otherWindow.markPendingUpload(TEST_PROJECT_KEY, 'cover');
+
+    await service.setContentPending(TEST_PROJECT_KEY, true);
+
+    expect(service.hasPendingChanges(TEST_PROJECT_KEY)).toBe(true);
+    expect(await service.getProjectsWithPendingChanges()).toEqual([
+      TEST_PROJECT_KEY,
+    ]);
+    expect(await service.getProjectsWithPendingContent()).toEqual([
+      TEST_PROJECT_KEY,
+    ]);
+  });
+
+  describe('after a change of profile without a reload', () => {
+    let prefix: string;
+
+    beforeEach(() => {
+      prefix = 'local:';
+      vi.spyOn(
+        TestBed.inject(StorageContextService),
+        'prefixDbName'
+      ).mockImplementation(name => `${prefix}${name}`);
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('should work for the first project too', async () => {
+      await service.markPendingUpload('alice/other', 'cover');
+      prefix = 'srv:1:';
+
+      await service.markPendingCreation(TEST_PROJECT_KEY, {
+        title: 'My Novel',
+        slug: 'my-novel',
+      });
+
+      expect(service.hasPendingCreation(TEST_PROJECT_KEY)).toBe(true);
+      const pending = await service.getProjectsWithPendingCreations();
+      expect(pending.map(p => p.projectKey)).toEqual([TEST_PROJECT_KEY]);
+    });
+
+    it("should not show the other profile's states", async () => {
+      await service.markPendingUpload(TEST_PROJECT_KEY, 'cover');
+      prefix = 'srv:1:';
+
+      const state = await service.getLoadedSyncState(TEST_PROJECT_KEY);
+      expect(state().pendingUploads).toEqual([]);
+
+      prefix = 'local:';
+      const back = await service.getLoadedSyncState(TEST_PROJECT_KEY);
+      expect(back().pendingUploads).toEqual(['cover']);
+    });
+
+    it('should not keep a connection that opened too late', async () => {
+      const opening = service.getLoadedSyncState(TEST_PROJECT_KEY);
+      prefix = 'srv:1:';
+      const change = service.markPendingUpload('alice/other', 'map');
+      await Promise.all([opening, change]);
+
+      await expect(service.getProjectsWithPendingChanges()).resolves.toEqual([
+        'alice/other',
+      ]);
     });
   });
 

@@ -1,15 +1,24 @@
-import { inject, Injectable, type OnDestroy } from '@angular/core';
-import { forEachSequential } from '@inkweld/async';
-import { ProjectsService } from '@inkweld/index';
-import { firstValueFrom } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { inject, Injectable, Injector, type OnDestroy } from '@angular/core';
+import { toObservable } from '@angular/core/rxjs-interop';
+import { forEachSequential, mapSequential } from '@inkweld/async';
+import { type Project, ProjectsService } from '@inkweld/index';
+import { filter, firstValueFrom, skip } from 'rxjs';
 
+import { AuthTokenService } from '../auth/auth-token.service';
 import { LoggerService } from '../core/logger.service';
 import { PublicProjectContextService } from '../core/public-project-context.service';
 import { SetupService } from '../core/setup.service';
+import { StorageContextService } from '../core/storage-context.service';
 import { ProjectService } from '../project/project.service';
+import { type ProjectUploadService } from '../sync/project-upload.service';
+import { UserService } from '../user/user.service';
 import { LocalProjectService } from './local-project.service';
 import { ProjectActivationService } from './project-activation.service';
-import { ProjectSyncService } from './project-sync.service';
+import {
+  type PendingProjectCreation,
+  ProjectSyncService,
+} from './project-sync.service';
 
 /**
  * Service for background synchronization of pending changes.
@@ -19,6 +28,7 @@ import { ProjectSyncService } from './project-sync.service';
  * - Syncs pending project creations when coming back online
  * - Syncs pending metadata updates
  * - Syncs pending media uploads
+ * - Finishes projects whose content never reached the server completely
  *
  * The service only activates in 'server' mode and automatically
  * retries sync operations when network connectivity is restored.
@@ -35,9 +45,16 @@ export class BackgroundSyncService implements OnDestroy {
   private readonly projectsApi = inject(ProjectsService);
   private readonly localProjectService = inject(LocalProjectService);
   private readonly activationService = inject(ProjectActivationService);
+  private readonly authToken = inject(AuthTokenService);
+  private readonly userService = inject(UserService);
+  private readonly storageContext = inject(StorageContextService);
+  private readonly injector = inject(Injector);
 
   private onlineHandler: (() => void) | null = null;
-  private syncInProgress = false;
+  private lastSync: Promise<unknown> = Promise.resolve();
+  /** The last call of {@link syncEverything}, which the next waits for */
+  private lastPass: Promise<void> = Promise.resolve();
+  private isPassWaiting = false;
   private initialized = false;
 
   /**
@@ -63,8 +80,19 @@ export class BackgroundSyncService implements OnDestroy {
 
     // Check for pending items on startup if we're online
     if (navigator.onLine) {
-      void this.syncPendingItems();
+      this.syncEverything();
     }
+
+    // And when somebody signs in later, such as after the session ran out.
+    // Not once that led to another profile, which the app then restarts in.
+    const profileId = this.storageContext.getActiveConfig()?.id;
+    toObservable(this.userService.isAuthenticated, { injector: this.injector })
+      .pipe(
+        skip(1),
+        filter(Boolean),
+        filter(() => this.storageContext.getActiveConfig()?.id === profileId)
+      )
+      .subscribe(() => this.syncEverything());
 
     this.logger.info('BackgroundSync', 'Background sync service initialized');
   }
@@ -79,8 +107,82 @@ export class BackgroundSyncService implements OnDestroy {
   /**
    * Manually trigger sync of all pending items.
    * Returns true if all items synced successfully.
+   *
+   * One sync runs at a time: a call during one waits and then runs its own,
+   * since the first may have started before the caller's items were queued.
    */
-  async syncPendingItems(): Promise<boolean> {
+  syncPendingItems(): Promise<boolean> {
+    const sync = this.lastSync.then(() => this.runPendingSync());
+    this.lastSync = sync.catch(() => false);
+    return sync;
+  }
+
+  /**
+   * Send what is queued, then what is left of unfinished projects. One pass
+   * runs at a time, or each would send the same files. No more than one waits:
+   * it sees everything that is there when its turn comes.
+   */
+  private syncEverything(): void {
+    if (this.isPassWaiting) return;
+    this.isPassWaiting = true;
+    this.lastPass = this.lastPass.then(async () => {
+      this.isPassWaiting = false;
+      try {
+        await this.syncPendingItems();
+        await this.sendUnfinishedProjects();
+      } catch (error) {
+        this.logger.error('BackgroundSync', 'Failed to finish projects', error);
+      }
+    });
+  }
+
+  private async sendUnfinishedProjects(): Promise<void> {
+    const canSend =
+      navigator.onLine &&
+      !this.publicContext.active() &&
+      this.authToken.hasToken();
+    if (!canSend) return;
+    const projectKeys = await this.findUnfinishedProjects();
+    if (projectKeys.length === 0) return;
+
+    const upload = await this.loadProjectUpload();
+    // Sequential: one project at a time, like everything else sent from here.
+    await forEachSequential(projectKeys, async projectKey => {
+      await upload.send(projectKey);
+    });
+  }
+
+  /** Loaded only when it's needed: it brings the whole editor into the page. */
+  private async loadProjectUpload(): Promise<ProjectUploadService> {
+    const { ProjectUploadService } =
+      await import('../sync/project-upload.service');
+    return this.injector.get(ProjectUploadService);
+  }
+
+  /**
+   * Projects that were created offline, or whose move or import was cut
+   * short. Earlier versions called a project moved as soon as the server had
+   * its record: those are among them until they have been sent once.
+   */
+  private async findUnfinishedProjects(): Promise<string[]> {
+    const serverUrl = this.storageContext.getServerUrl();
+    const moved = this.storageContext
+      .getConfigurations()
+      .flatMap(({ id }) =>
+        this.localProjectService.getMigratedProjectsInConfig(id)
+      )
+      .filter(project => project.serverUrl === serverUrl)
+      .map(project => `${project.migratedUsername}/${project.migratedSlug}`);
+
+    const unfinished = await this.projectSync.getProjectsWithPendingContent();
+    const neverSent = await mapSequential(moved, async projectKey => {
+      const state = await this.projectSync.getLoadedSyncState(projectKey);
+      return state().contentPending === undefined ? [projectKey] : [];
+    });
+    return [...new Set([...unfinished, ...neverSent.flat()])];
+  }
+
+  private async runPendingSync(): Promise<boolean> {
     if (this.publicContext.active()) {
       this.logger.debug(
         'BackgroundSync',
@@ -88,36 +190,26 @@ export class BackgroundSyncService implements OnDestroy {
       );
       return false;
     }
-    if (this.syncInProgress) {
-      this.logger.debug('BackgroundSync', 'Sync already in progress, skipping');
-      return false;
-    }
-
     if (!navigator.onLine) {
       this.logger.debug('BackgroundSync', 'Offline, skipping sync');
       return false;
     }
 
-    this.syncInProgress = true;
     let allSuccess = true;
 
-    try {
-      // First, check for tombstones and remove projects deleted from other devices
-      await this.checkAndRemoveTombstonedProjects();
+    // First, check for tombstones and remove projects deleted from other devices
+    await this.checkAndRemoveTombstonedProjects();
 
-      // Sync pending project creations
-      allSuccess = (await this.syncPendingCreations()) && allSuccess;
+    // Sync pending project creations
+    allSuccess = (await this.syncPendingCreations()) && allSuccess;
 
-      // Sync pending metadata updates
-      allSuccess = (await this.syncPendingMetadata()) && allSuccess;
+    // Sync pending metadata updates
+    allSuccess = (await this.syncPendingMetadata()) && allSuccess;
 
-      // Sync covers saved while the server was unreachable
-      allSuccess = (await this.syncPendingCoverUploads()) && allSuccess;
+    // Sync covers saved while the server was unreachable
+    allSuccess = (await this.syncPendingCoverUploads()) && allSuccess;
 
-      return allSuccess;
-    } finally {
-      this.syncInProgress = false;
-    }
+    return allSuccess;
   }
 
   /**
@@ -158,18 +250,25 @@ export class BackgroundSyncService implements OnDestroy {
   }
 
   private async collectTombstonedKeys(
-    pendingCreations: { projectKey: string }[]
+    pendingCreations: {
+      projectKey: string;
+      creation: PendingProjectCreation;
+    }[]
   ): Promise<Set<string>> {
     const tombstonedProjectKeys = new Set<string>();
+    // A deletion from before the project was queued was of an earlier project
+    // at the same address, not of the one that waits here.
+    const isDeleted = (projectKey: string, deletedAt: string): boolean =>
+      pendingCreations.some(
+        pending =>
+          pending.projectKey === projectKey &&
+          Date.parse(pending.creation.queuedAt) < Date.parse(deletedAt)
+      );
 
     // Check local tombstones
     const localTombstones = await this.projectSync.getAllTombstones();
     for (const tombstone of localTombstones) {
-      if (
-        pendingCreations.some(
-          ({ projectKey }) => projectKey === tombstone.projectKey
-        )
-      ) {
+      if (isDeleted(tombstone.projectKey, tombstone.deletedAt)) {
         tombstonedProjectKeys.add(tombstone.projectKey);
         this.logger.debug(
           'BackgroundSync',
@@ -195,6 +294,7 @@ export class BackgroundSyncService implements OnDestroy {
 
           for (const tombstone of response.tombstones) {
             const projectKey = `${tombstone.username}/${tombstone.slug}`;
+            if (!isDeleted(projectKey, tombstone.deletedAt)) continue;
             tombstonedProjectKeys.add(projectKey);
             this.logger.debug(
               'BackgroundSync',
@@ -275,12 +375,9 @@ export class BackgroundSyncService implements OnDestroy {
             );
 
             // Create on server
-            const serverProject = await firstValueFrom(
-              this.projectsApi.createProject({
-                title: creation.projectData.title,
-                slug: creation.projectData.slug,
-                description: creation.projectData.description,
-              })
+            const serverProject = await this.createOnServer(
+              projectKey,
+              creation
             );
 
             // Update local project with server data
@@ -296,7 +393,10 @@ export class BackgroundSyncService implements OnDestroy {
             }
 
             // Clear the pending creation flag
-            await this.projectSync.clearPendingCreation(projectKey);
+            await this.projectSync.clearPendingCreation(
+              projectKey,
+              serverProject.id
+            );
 
             // Auto-activate newly synced project on this device
             try {
@@ -336,6 +436,31 @@ export class BackgroundSyncService implements OnDestroy {
         error
       );
       return false;
+    }
+  }
+
+  /**
+   * Create a project on the server. It refuses an address that is taken, also
+   * when an earlier try took it and only the answer to that got lost. Then it
+   * goes on with the project of that try, which would stay empty otherwise.
+   */
+  private async createOnServer(
+    projectKey: string,
+    { projectData }: PendingProjectCreation
+  ): Promise<Project> {
+    const { title, slug, description } = projectData;
+    try {
+      return await firstValueFrom(
+        this.projectsApi.createProject({ title, slug, description })
+      );
+    } catch (error) {
+      if (!(error instanceof HttpErrorResponse) || error.status !== 400) {
+        throw error;
+      }
+      const upload = await this.loadProjectUpload();
+      const created = await upload.findCreated(projectKey, title);
+      if (!created) throw error;
+      return created;
     }
   }
 
@@ -485,7 +610,7 @@ export class BackgroundSyncService implements OnDestroy {
         'BackgroundSync',
         'Network connectivity restored, syncing pending items...'
       );
-      void this.syncPendingItems();
+      this.syncEverything();
     };
 
     globalThis.addEventListener('online', this.onlineHandler);

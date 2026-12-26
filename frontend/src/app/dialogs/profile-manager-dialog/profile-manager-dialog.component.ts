@@ -53,12 +53,13 @@ import {
   type ServerConfig,
   StorageContextService,
 } from '@services/core/storage-context.service';
-import { BackgroundSyncService } from '@services/local/background-sync.service';
 import {
   MigrationService,
   MigrationStatus,
   ServerApprovalRequiredError,
 } from '@services/local/migration.service';
+import { ProjectSyncService } from '@services/local/project-sync.service';
+import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { UserService } from '@services/user/user.service';
 import { appUrl } from '@utils/app-base';
 import { normalizeServerUrl, stripTrailingSlashes } from '@utils/string-utils';
@@ -134,8 +135,9 @@ export class ProfileManagerDialogComponent {
     MatDialogRef<ProfileManagerDialogComponent>
   );
   private readonly migrationService = inject(MigrationService);
+  private readonly projectSync = inject(ProjectSyncService);
+  private readonly localCopyCheck = inject(LocalCopyCheckService);
   private readonly projectsService = inject(ProjectsService);
-  private readonly backgroundSyncService = inject(BackgroundSyncService);
   private readonly snackBar = inject(MatSnackBar);
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
@@ -212,8 +214,14 @@ export class ProfileManagerDialogComponent {
 
   // Sync state after migration
   protected isSyncing = signal(false);
+  /** What the running sync is doing, for the progress page */
+  protected syncStep = signal('');
   protected syncSuccess = signal(false);
-  protected syncError = signal<string | null>(null);
+  /**
+   * After a try that didn't bring everything to the server: a line for each
+   * project that couldn't be copied, or of which something is still missing.
+   */
+  protected unfinishedProjects = signal<string[]>([]);
 
   // Migration state (for local -> server transitions)
   protected migrationState = this.migrationService.migrationState;
@@ -245,24 +253,12 @@ export class ProfileManagerDialogComponent {
   protected serverSlugs = signal<Set<string>>(new Set());
   // Maps original slug to new slug (for renaming conflicting projects)
   protected projectRenames = signal<Map<string, string>>(new Map());
-  // Computed: check if any selected project has an unresolved conflict
-  protected hasUnresolvedConflicts = computed(() => {
-    const selected = this.selectedProjectSlugs();
-    const conflicts = this.conflictingSlugs();
-    const renames = this.projectRenames();
-
-    const serverSlugsSet = this.serverSlugs();
-    for (const slug of selected) {
-      if (conflicts.has(slug)) {
-        const newSlug = renames.get(slug);
-        // Has conflict and either no rename or rename also conflicts with server
-        if (!newSlug || serverSlugsSet.has(newSlug)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  });
+  // Computed: check if any selected project can't move to its address
+  protected hasUnresolvedConflicts = computed(() =>
+    this.localProjects().some(
+      project => this.isProjectSelected(project) && this.slugProblem(project)
+    )
+  );
 
   protected allProjectsSelected = computed(() => {
     const projects = this.localProjects();
@@ -369,7 +365,7 @@ export class ProfileManagerDialogComponent {
   /** Signed-in user before the flow touched it, put back on failure */
   private userBeforeSignIn: User | null = null;
   /** Projects started moving (or the switch completed): stay on the target */
-  private migrationStarted = false;
+  protected migrationStarted = false;
 
   /**
    * Check if registration form is valid (for button disabled state)
@@ -663,7 +659,7 @@ export class ProfileManagerDialogComponent {
    * Disconnect a connection. Works for the active one too: the app then
    * lands on the next most recent connection, or the welcome screen when
    * none is left. Browser-mode data has no remote copy, so that one asks
-   * for a typed confirmation.
+   * for a typed confirmation; the others only if something isn't sent yet.
    */
   async removeProfile(profile: ServerConfig): Promise<void> {
     const info = this.getProfileInfo(profile);
@@ -691,7 +687,9 @@ export class ProfileManagerDialogComponent {
       this.transloco.translate('dialogs.profileManager.disconnect'),
       {
         details,
-        requireConfirmationText: info.kind === 'local' ? 'DELETE' : undefined,
+        ...(info.kind === 'local'
+          ? { requireConfirmationText: 'DELETE' }
+          : { check: step => this.localCopyCheck.checkProfile(info, step) }),
       }
     );
     if (!confirmed) return;
@@ -950,6 +948,22 @@ export class ProfileManagerDialogComponent {
     this.namedMoveSource = null;
     if (this.migrationSource()) await this.restoreSourceProfile();
     this.resetMigrationForm();
+    this.migrationStarted = false;
+    this.dialogRef.disableClose = false;
+  }
+
+  /**
+   * Leave a move that isn't finished. Once a project was copied, that is on
+   * to the server profile: the app sends the rest from there, and whoever
+   * went on writing in the old profile would write in the copy that isn't
+   * sent. Otherwise nothing has changed, and it is back to the old profile.
+   */
+  async leaveUnfinishedMove(): Promise<void> {
+    if (this.migrationState().completedProjects > 0) {
+      this.completeServerSwitch();
+    } else {
+      await this.cancelMigration();
+    }
   }
 
   /**
@@ -1003,6 +1017,7 @@ export class ProfileManagerDialogComponent {
     this.conflictingSlugs.set(new Set());
     this.serverSlugs.set(new Set());
     this.projectRenames.set(new Map());
+    this.unfinishedProjects.set([]);
     // Reset registration form if present
     this.registrationForm?.reset();
   }
@@ -1442,7 +1457,16 @@ export class ProfileManagerDialogComponent {
    * Called after user has authenticated and selected projects
    */
   async migrateProjects(): Promise<void> {
-    const selectedSlugs = Array.from(this.selectedProjectSlugs());
+    // Read again now: two books at one address would be mixed into one.
+    if (
+      this.selectedProjectSlugs().size > 0 &&
+      !(await this.checkSlugConflicts())
+    ) {
+      this.authError.set(
+        this.transloco.translate('dialogs.profileManager.conflictCheckFailed')
+      );
+      return;
+    }
 
     if (this.hasUnresolvedConflicts()) {
       this.authError.set(
@@ -1451,11 +1475,23 @@ export class ProfileManagerDialogComponent {
       return;
     }
 
+    this.migrationService.resetMigrationState();
+    await this.moveSelectedProjects();
+  }
+
+  /**
+   * Copy the selected projects and send them. Called again for a second try,
+   * which goes on where the first one stopped.
+   */
+  async moveSelectedProjects(): Promise<void> {
+    const selectedSlugs = Array.from(this.selectedProjectSlugs());
+
     this.migrationStarted = true;
+    // From here on it is left through its last page, which says what is missing
+    this.dialogRef.disableClose = true;
     this.isMigrating.set(true);
     this.authError.set(null);
     this.syncSuccess.set(false);
-    this.syncError.set(null);
 
     try {
       if (selectedSlugs.length > 0) {
@@ -1492,45 +1528,25 @@ export class ProfileManagerDialogComponent {
       renames.size > 0 ? renames : undefined
     );
 
-    const state = this.migrationState();
+    this.isMigrating.set(false);
+    this.isSyncing.set(true);
+    const notSent = await this.migrationService.sendCopiedProjects(
+      sourceId,
+      step => this.syncStep.set(step)
+    );
 
-    if (state.status === MigrationStatus.Completed) {
-      this.isMigrating.set(false);
-      this.isSyncing.set(true);
-
-      try {
-        const syncSuccess = await this.backgroundSyncService.syncPendingItems();
-
-        if (syncSuccess) {
-          this.syncSuccess.set(true);
-          this.migrationService.cleanupLocalData(sourceId, selectedSlugs);
-          this.recordMigrationHistory(selectedSlugs.length);
-        } else {
-          this.syncError.set(
-            this.transloco.translate('dialogs.profileManager.someSyncFailed')
-          );
-        }
-      } catch (syncErr) {
-        console.error('Sync failed:', syncErr);
-        this.syncError.set(
-          syncErr instanceof Error
-            ? syncErr.message
-            : this.transloco.translate('dialogs.profileManager.someSyncFailed')
-        );
-      } finally {
-        this.isSyncing.set(false);
-      }
-    } else if (state.status === MigrationStatus.Failed) {
-      this.authError.set(
-        this.transloco.translate(
-          'dialogs.profileManager.migrationErrorMessage',
-          {
-            success: state.completedProjects,
-            failed: state.failedProjects,
-          }
-        )
+    const { completedProjects, projectStatuses } = this.migrationState();
+    this.recordMigrationHistory(completedProjects - notSent.length);
+    const notCopied = projectStatuses
+      .filter(({ status }) => status === MigrationStatus.Failed)
+      .map(({ projectTitle: title, error }) =>
+        this.transloco.translate<string>('dialogs.profileManager.notCopied', {
+          title,
+          error,
+        })
       );
-    }
+    this.unfinishedProjects.set([...notCopied, ...notSent]);
+    this.syncSuccess.set(this.unfinishedProjects().length === 0);
   }
 
   /**
@@ -1559,7 +1575,7 @@ export class ProfileManagerDialogComponent {
     confirmText: string,
     extra: Pick<
       ConfirmationDialogData,
-      'details' | 'requireConfirmationText'
+      'details' | 'requireConfirmationText' | 'check'
     > = {}
   ): Promise<boolean> {
     const dialogRef = this.dialog.open<
@@ -1617,9 +1633,10 @@ export class ProfileManagerDialogComponent {
   }
 
   /**
-   * Check for slug conflicts with existing server projects
+   * Check for slug conflicts with the projects the account has already.
+   * Resolves to false when the server couldn't be asked.
    */
-  private async checkSlugConflicts(): Promise<void> {
+  private async checkSlugConflicts(): Promise<boolean> {
     this.isCheckingConflicts.set(true);
 
     try {
@@ -1627,7 +1644,16 @@ export class ProfileManagerDialogComponent {
       const serverProjects = await firstValueFrom(
         this.projectsService.listUserProjects()
       );
-      const serverSlugs = new Set(serverProjects.map(p => p.slug));
+      // Projects that wait in the server profile get their address there too.
+      const waiting = await this.projectSync.getProjectsWithPendingCreations();
+      const sourceId = this.migrationSource();
+      const serverSlugs = new Set([
+        ...serverProjects.map(p => p.slug),
+        ...waiting.map(({ creation }) => creation.projectData.slug),
+        ...(sourceId
+          ? await this.migrationService.findUsedSlugs(sourceId)
+          : []),
+      ]);
 
       // Check which local projects have conflicting slugs
       const conflicts = new Set<string>();
@@ -1650,10 +1676,10 @@ export class ProfileManagerDialogComponent {
           { duration: 5000 }
         );
       }
+      return true;
     } catch (error) {
       console.error('Failed to check slug conflicts:', error);
-      // Don't block migration if we can't check conflicts
-      // The server will return 409 anyway
+      return false;
     } finally {
       this.isCheckingConflicts.set(false);
     }
@@ -1668,10 +1694,32 @@ export class ProfileManagerDialogComponent {
   }
 
   /**
-   * Check if a new slug would also conflict with server projects
+   * Why a project can't move to the address it has here now, as a
+   * translation key. Null when it can.
    */
-  wouldSlugConflict(newSlug: string): boolean {
-    return this.serverSlugs().has(newSlug);
+  slugProblem(project: Project): string | null {
+    const slug = this.getProjectSlug(project);
+    if (!this.isValidSlug(slug)) return 'dialogs.profileManager.slugInvalid';
+    if (this.serverSlugs().has(slug)) {
+      return 'dialogs.profileManager.slugExists';
+    }
+    const isUsedTwice = this.localProjects().some(
+      other =>
+        other.slug !== project.slug &&
+        this.isProjectSelected(other) &&
+        this.getProjectSlug(other) === slug
+    );
+    return isUsedTwice ? 'dialogs.profileManager.slugUsedTwice' : null;
+  }
+
+  /** Whether a project's row has the field for another address */
+  needsNewSlug(project: Project): boolean {
+    // Also once it was changed: the field must not vanish while typing.
+    return (
+      this.hasSlugConflict(project) ||
+      this.projectRenames().has(project.slug) ||
+      this.slugProblem(project) !== null
+    );
   }
 }
 

@@ -142,7 +142,8 @@ describe('YjsProject DO GET /api/revisions', () => {
     const response = await revisions(entries);
 
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { documents: unknown[] };
+    const body = (await response.json()) as { documents: unknown[]; unsaved: string[] };
+    expect(body.unsaved).toEqual([]);
     expect(body.documents).toEqual([
       {
         documentId: 'alice:proj:doc-a',

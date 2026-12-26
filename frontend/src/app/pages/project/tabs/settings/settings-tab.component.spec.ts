@@ -42,6 +42,7 @@ import { ProjectRenameMigrationService } from '@services/local/project-rename-mi
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { ProjectExportService } from '@services/project/project-export.service';
 import { ProjectStateService } from '@services/project/project-state.service';
+import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -98,6 +99,7 @@ describe('SettingsTabComponent', () => {
   let systemConfigService: Partial<SystemConfigService>;
   let mediaSyncService: Partial<MediaSyncService>;
   let dialogGateway: Partial<DialogGatewayService>;
+  const localCopyCheck = { checkProject: vi.fn() };
   let projectService: Partial<UnifiedProjectService>;
   let exportService: Partial<ProjectExportService>;
   let mediaSyncStateSignal: ReturnType<typeof signal<any>>;
@@ -304,6 +306,7 @@ describe('SettingsTabComponent', () => {
         { provide: CollaborationApiService, useValue: collaborationService },
         { provide: MatSnackBar, useValue: snackBar },
         { provide: DialogGatewayService, useValue: dialogGateway },
+        { provide: LocalCopyCheckService, useValue: localCopyCheck },
         { provide: SetupService, useValue: setupService },
         { provide: SystemConfigService, useValue: systemConfigService },
         { provide: MediaSyncService, useValue: mediaSyncService },
@@ -1617,12 +1620,22 @@ describe('SettingsTabComponent', () => {
       );
     });
 
-    it('should cancel local data reset when the user rejects confirmation', async () => {
+    it('should have unsent changes sent before asking about the local data reset', async () => {
       const getDatabasesSpy = vi.spyOn(component as any, 'getProjectDatabases');
 
       await component.resetLocalData();
 
-      expect(dialogGateway.openConfirmationDialog).toHaveBeenCalled();
+      const { check } = vi.mocked(dialogGateway.openConfirmationDialog!).mock
+        .calls[0][0];
+      const onProgress = vi.fn();
+      const found = { requireConfirmationText: 'DELETE' };
+      localCopyCheck.checkProject.mockResolvedValue(found);
+      await expect(check!(onProgress)).resolves.toBe(found);
+      expect(localCopyCheck.checkProject).toHaveBeenCalledWith(
+        projectStateService.project!(),
+        onProgress
+      );
+      // The answer was no
       expect(getDatabasesSpy).not.toHaveBeenCalled();
     });
 
@@ -1681,9 +1694,7 @@ describe('SettingsTabComponent', () => {
 
     it('should reset local data and schedule a reload', async () => {
       vi.useFakeTimers();
-      (
-        dialogGateway.openConfirmationDialog as ReturnType<typeof vi.fn>
-      ).mockResolvedValue(true);
+      vi.mocked(dialogGateway.openConfirmationDialog!).mockResolvedValue(true);
       vi.spyOn(component as any, 'getProjectDatabases').mockResolvedValue([
         'db-one',
         'db-two',
@@ -1708,9 +1719,7 @@ describe('SettingsTabComponent', () => {
     });
 
     it('should handle local data reset failures', async () => {
-      (
-        dialogGateway.openConfirmationDialog as ReturnType<typeof vi.fn>
-      ).mockResolvedValue(true);
+      vi.mocked(dialogGateway.openConfirmationDialog!).mockResolvedValue(true);
       vi.spyOn(component as any, 'getProjectDatabases').mockRejectedValue(
         new Error('db lookup failed')
       );

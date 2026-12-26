@@ -2814,5 +2814,148 @@ describe('DocumentService', () => {
         expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(1);
       });
     });
+
+    describe('what the server holds in the end', () => {
+      const entryId = 'worldbuilding:testuser:test-project:hero';
+      const send = {
+        chapter: () => service.syncDocumentsToServer([testDocumentId]),
+        entry: () => service.syncWorldbuildingToServerBatch([entryId]),
+      };
+
+      /** Have the next headless sync find writing stored on this device. */
+      function writtenOnThisDevice(): void {
+        const get = Y.Doc.prototype.get;
+        vi.spyOn(Y.Doc.prototype, 'get').mockImplementationOnce(function (
+          this: Y.Doc,
+          ...args
+        ) {
+          (get.call(this, 'notes', Y.Text) as Y.Text).insert(0, 'Offline.');
+          return get.apply(this, args);
+        });
+      }
+
+      /** Connect to a server that keeps what it is sent, or drops it. */
+      function connectTo(server: 'keeps' | 'drops') {
+        const request = vi.fn();
+        service['createAuthWsProvider'] = ((
+          _url: string,
+          _room: string,
+          doc: Y.Doc
+        ) => {
+          const copy = server === 'keeps' ? doc : new Y.Doc();
+          const provider = Object.assign(mockWebSocketProvider, {
+            doc,
+            synced: true,
+            messageHandlers: [
+              (_reply: unknown, _data: unknown, reader: { doc: Y.Doc }) =>
+                Y.applyUpdate(reader.doc, Y.encodeStateAsUpdate(copy)),
+            ],
+            ws: {
+              send: request.mockImplementation(() =>
+                provider.messageHandlers[0](
+                  null,
+                  { arr: [1], pos: 0 },
+                  provider,
+                  true,
+                  0
+                )
+              ),
+            },
+          }) as any;
+          return Promise.resolve(provider);
+        }) as any;
+        return request;
+      }
+
+      it.each(['chapter', 'entry'] as const)(
+        'counts a dropped %s as failed',
+        async kind => {
+          connectTo('drops');
+          writtenOnThisDevice();
+
+          const result = await send[kind]();
+
+          expect(result.failed).toHaveLength(1);
+          expect(result.success).toHaveLength(0);
+          expect(result.digests.size).toBe(0);
+        }
+      );
+
+      it.each(['chapter', 'entry'] as const)(
+        'returns the digest of a kept %s',
+        async kind => {
+          connectTo('keeps');
+          writtenOnThisDevice();
+
+          const result = await send[kind]();
+
+          expect(result.failed).toHaveLength(0);
+          expect(result.digests.size).toBe(1);
+        }
+      );
+
+      // A viewer's device can have such edits, and in a bulk sync the chapters
+      // only come after the tree.
+      it('does not reject over edits of the tree the server dropped', async () => {
+        const request = connectTo('drops');
+        writtenOnThisDevice();
+
+        await service.syncElementsToServer('testuser', 'test-project');
+
+        expect(request).not.toHaveBeenCalled();
+      });
+
+      it('asks the server nothing when this device had nothing', async () => {
+        const request = connectTo('drops');
+
+        const result = await send.chapter();
+
+        expect(result.digests.size).toBe(1);
+        expect(request).not.toHaveBeenCalled();
+      });
+
+      it('asks the server nothing when a document is only fetched', async () => {
+        const request = connectTo('drops');
+        writtenOnThisDevice();
+
+        await expect(
+          service.syncDocumentToServer(testDocumentId)
+        ).resolves.toEqual(expect.any(String));
+        expect(request).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('readServerCopy', () => {
+      it('gives what the server has, without help from other tabs', async () => {
+        mockWebSocketProvider.synced = true;
+        mockCreateAuthWsProvider = vi.fn(
+          (_url: string, _room: string, doc: Y.Doc) => {
+            doc.getText('text').insert(0, 'On the server');
+            return Promise.resolve(mockWebSocketProvider);
+          }
+        );
+        service['createAuthWsProvider'] = mockCreateAuthWsProvider as any;
+
+        const copy = await service.readServerCopy('testuser:novel:elements');
+
+        expect(copy.getText('text').toJSON()).toBe('On the server');
+        expect(mockCreateAuthWsProvider).toHaveBeenCalledWith(
+          'ws://localhost:8333/api/v1/ws/yjs?documentId=testuser:novel:elements',
+          '',
+          expect.any(Y.Doc),
+          'test-auth-token',
+          { disableBc: true }
+        );
+        expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(1);
+      });
+
+      it('rejects without a sign-in', async () => {
+        mockAuthTokenService.getTokenForUrl.mockReturnValue(null);
+
+        await expect(
+          service.readServerCopy('testuser:novel:elements')
+        ).rejects.toThrow('Not connected');
+      });
+    });
   });
 });

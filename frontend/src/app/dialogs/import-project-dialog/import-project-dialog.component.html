@@ -164,6 +164,12 @@
             }}
           </p>
         }
+        @if (unsent(); as line) {
+          <p class="unsent" data-testid="import-unsent">
+            {{ 'dialogs.importProject.unsent' | transloco }}<br />
+            {{ line }}
+          </p>
+        }
       </div>
     }
   }

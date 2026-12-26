@@ -1,0 +1,419 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { chunk, forEachSequential, mapSequential } from '@inkweld/async';
+import {
+  type Element,
+  ElementType,
+  type Project,
+  ProjectsService,
+} from '@inkweld/index';
+import { TranslocoService } from '@jsverse/transloco';
+import { elementsIncludingTrash } from '@models/trash';
+import { LoggerService } from '@services/core/logger.service';
+import {
+  openExistingDatabase,
+  StorageContextService,
+} from '@services/core/storage-context.service';
+import { BackgroundSyncService } from '@services/local/background-sync.service';
+import {
+  MediaQuotaExceededError,
+  type MediaSyncItem,
+  MediaSyncService,
+} from '@services/local/media-sync.service';
+import { ProjectSyncService } from '@services/local/project-sync.service';
+import { DocumentService } from '@services/project/document.service';
+import { UnifiedSnapshotService } from '@services/project/unified-snapshot.service';
+import { firstValueFrom, timeout } from 'rxjs';
+import { IndexeddbPersistence } from 'y-indexeddb';
+import * as Y from 'yjs';
+
+import { DocumentSyncManifestService } from './document-sync-manifest.service';
+import { DocumentSyncPlannerService } from './document-sync-planner.service';
+import { areUnrelated } from './server-copy';
+
+/** How long the server may take to say whether it has a project. */
+const SERVER_TIMEOUT_MS = 15_000;
+
+/** Documents sent at once, as in the other bulk syncs. */
+const UPLOAD_CONCURRENCY = 3;
+
+/**
+ * After this many batches in a row of which nothing arrived, the rest is only
+ * named: each document can take half a minute to fail.
+ */
+const MAX_FAILED_BATCHES = 2;
+
+/** How many missing things a dialog names before it only counts them. */
+const MAX_NAMES = 5;
+
+/**
+ * Published books and pages are kept among the media, with 12 characters or
+ * the server's UUID in their id. They reach the server on a route of their
+ * own, and it refuses most of them as media.
+ */
+function isPublishedFile({ mediaId, mimeType = '' }: MediaSyncItem): boolean {
+  return (
+    /^published-(?:[\w-]{12}|[\da-f-]{36})$/i.test(mediaId) &&
+    // A picture can have such a name, too.
+    !/^(?:image|audio|video)\//.test(mimeType)
+  );
+}
+
+export interface ProjectUploadResult {
+  /**
+   * False when the server couldn't be asked: {@link missing} is then what
+   * isn't known to be there, and files and snapshots are not in it.
+   */
+  reached: boolean;
+  /** What the server doesn't have, in the writer's words. */
+  missing: string[];
+}
+
+/**
+ * Sends a project of the active server profile completely, whether or not it
+ * is open: the project itself if it still waits to be created, its details
+ * and cover, the tree, every chapter and entry, files and snapshots.
+ *
+ * For whoever has to be sure that the server has all of it, before calling a
+ * project moved or deleting the copy on this device. The result names what is
+ * still missing. What the server is known to hold isn't opened again, so a
+ * project without changes takes a few requests, however long it is.
+ */
+@Injectable({ providedIn: 'root' })
+export class ProjectUploadService {
+  private readonly storageContext = inject(StorageContextService);
+  private readonly projectsApi = inject(ProjectsService);
+  private readonly projectSync = inject(ProjectSyncService);
+  private readonly backgroundSync = inject(BackgroundSyncService);
+  private readonly planner = inject(DocumentSyncPlannerService);
+  private readonly manifest = inject(DocumentSyncManifestService);
+  private readonly documents = inject(DocumentService);
+  private readonly media = inject(MediaSyncService);
+  private readonly snapshots = inject(UnifiedSnapshotService);
+  private readonly transloco = inject(TranslocoService);
+  private readonly logger = inject(LoggerService);
+
+  /** Never rejects. `onProgress` gets a line to show for each step. */
+  async send(
+    projectKey: string,
+    onProgress: (step: string) => void = () => {}
+  ): Promise<ProjectUploadResult> {
+    try {
+      // Noted before anything is sent, so that the next start of the app
+      // goes on with a project that was cut short.
+      await this.projectSync.setContentPending(projectKey, true);
+      const missing = await this.sendEverything(projectKey, onProgress);
+      if (missing.length === 0) {
+        await this.projectSync.setContentPending(projectKey, false);
+      }
+      return { reached: true, missing };
+    } catch (error) {
+      this.logger.warn('ProjectUpload', `Could not send ${projectKey}`, error);
+      return { reached: false, missing: await this.findUnsent(projectKey) };
+    }
+  }
+
+  /**
+   * Send several projects, one after the other. As soon as the server can't
+   * be reached, the others are only looked at here. Never rejects.
+   */
+  sendAll<P extends { projectKey: string; title: string }>(
+    projects: P[],
+    onProgress: (step: string) => void
+  ): Promise<(P & ProjectUploadResult)[]> {
+    let reached = true;
+    // Sequential: progress names one project at a time.
+    return mapSequential(projects, async project => {
+      const { projectKey, title } = project;
+      const result = reached
+        ? await this.send(projectKey, step => onProgress(`${title}: ${step}`))
+        : { reached, missing: await this.findUnsent(projectKey) };
+      reached = result.reached;
+      return { ...project, ...result };
+    });
+  }
+
+  /**
+   * What isn't known to be on the server, without asking it. Never rejects.
+   */
+  async findUnsent(projectKey: string): Promise<string[]> {
+    try {
+      const state = (await this.projectSync.getLoadedSyncState(projectKey))();
+      if (state.pendingCreation) return [this.text('wholeProject')];
+      const names = await this.storedDocuments(projectKey);
+      const unsent = await this.planner.findUnconfirmed([...names.keys()]);
+      return [
+        ...unsent.map(id => names.get(id)!),
+        ...this.unsentDetails(projectKey),
+      ];
+    } catch (error) {
+      this.logger.warn('ProjectUpload', `Could not read ${projectKey}`, error);
+      return [];
+    }
+  }
+
+  /**
+   * The project that the server has at the address if it was created from the
+   * one here: with its title, and with nothing in it that isn't from here.
+   */
+  async findCreated(
+    projectKey: string,
+    title: string
+  ): Promise<Project | null> {
+    const project = await this.findOnServer(projectKey);
+    if (project?.title !== title) return null;
+    const isOther = await this.isAnotherProject(projectKey, project.id);
+    return isOther ? null : project;
+  }
+
+  /** One line for a dialog that names what is missing of a project. */
+  describe(title: string, missing: string[]): string {
+    if (missing.length === 0) return this.text('notChecked', { title });
+    const names = missing.slice(0, MAX_NAMES).join(', ');
+    const count = missing.length - MAX_NAMES;
+    return count > 0
+      ? this.text('missingMore', { title, names, count })
+      : this.text('missing', { title, names });
+  }
+
+  private async sendEverything(
+    projectKey: string,
+    onProgress: (step: string) => void
+  ): Promise<string[]> {
+    const state = await this.projectSync.getLoadedSyncState(projectKey);
+    onProgress(this.text('checking'));
+    let project = await this.findOnServer(projectKey);
+    if (this.projectSync.hasPendingChanges(projectKey)) {
+      await this.backgroundSync.syncPendingItems();
+      project = await this.findOnServer(projectKey);
+    }
+    // While it waits to be created, a project at its address is another one.
+    if (state().pendingCreation) return [this.text('wholeProject')];
+    if (!project) {
+      const stored = await this.storedDocuments(projectKey);
+      return stored.size > 0 ? [this.text('wholeProject')] : [];
+    }
+    // What was created from here is the same one, whoever wrote in it since.
+    const isOwn = state().createdAs === project.id;
+    if (!isOwn && (await this.isAnotherProject(projectKey, project.id))) {
+      return [this.text('wholeProject')];
+    }
+
+    const missing = await this.sendDocuments(
+      projectKey,
+      project.id,
+      onProgress
+    );
+    missing.push(...this.unsentDetails(projectKey));
+
+    onProgress(this.text('sendingFiles'));
+    missing.push(...(await this.sendFiles(projectKey)));
+
+    // The server stores snapshots only for the project's owner.
+    if (project.access?.isOwner !== false) {
+      const { length: count } =
+        await this.snapshots.sendPendingSnapshots(projectKey);
+      if (count > 0) missing.push(this.text('snapshots', { count }));
+    }
+    return missing;
+  }
+
+  /**
+   * The project as the server has it, or null when it has none that this user
+   * may open. Rejects when the server can't be asked.
+   */
+  private async findOnServer(projectKey: string): Promise<Project | null> {
+    const [username, slug] = projectKey.split('/');
+    try {
+      return await firstValueFrom(
+        this.projectsApi
+          .getProject(username, slug)
+          .pipe(timeout(SERVER_TIMEOUT_MS))
+      );
+    } catch (error) {
+      // 301: the project has another address on the server by now.
+      const isNotHere =
+        error instanceof HttpErrorResponse &&
+        [301, 403, 404].includes(error.status);
+      if (isNotHere) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * Whether the server has another project at this address. When one is deleted
+   * on another device and its name is used again, this device still has the old
+   * one. Sending that would mix the two for everybody.
+   */
+  private async isAnotherProject(
+    projectKey: string,
+    projectId: string
+  ): Promise<boolean> {
+    const tree = `${projectKey.replace('/', ':')}:elements`;
+    if (!(await this.isStored(tree))) return false;
+    if (await this.planner.wasHeldBy(projectId, tree)) return false;
+    return areUnrelated(
+      await this.readTree(tree),
+      await this.documents.readServerCopy(tree)
+    );
+  }
+
+  /** Send the tree, chapters and entries. Resolves to the names of the rest. */
+  private async sendDocuments(
+    projectKey: string,
+    projectId: string,
+    onProgress: (step: string) => void
+  ): Promise<string[]> {
+    const names = await this.storedDocuments(projectKey);
+    const unsent = await this.planner.findUnconfirmed(
+      [...names.keys()],
+      projectId
+    );
+    const missing = new Set(unsent);
+    const arrived = new Map<string, string>();
+    let failedBatches = 0;
+    let done = 0;
+
+    // Sequential batches: a few documents at a time, the tree in the first.
+    await forEachSequential(chunk(unsent, UPLOAD_CONCURRENCY), async batch => {
+      if (failedBatches === MAX_FAILED_BATCHES) return;
+      onProgress(this.text('sendingDocuments', { done, total: unsent.length }));
+      const digests = await this.sendBatch(batch);
+      for (const [id, digest] of digests) {
+        arrived.set(id, digest);
+        missing.delete(id);
+      }
+      failedBatches = digests.size > 0 ? 0 : failedBatches + 1;
+      // Rejects when nothing arrived because the server is gone.
+      if (failedBatches > 0) await this.findOnServer(projectKey);
+      done += batch.length;
+    });
+
+    for (const id of await this.findUnsaved(projectKey, [...names.keys()])) {
+      arrived.delete(id);
+      missing.add(id);
+    }
+    await this.planner.confirm(projectId, arrived);
+    return [...names].filter(([id]) => missing.has(id)).map(([, name]) => name);
+  }
+
+  /**
+   * Which of these documents the server has only in its memory, because it
+   * could not store them. It answers with them until it restarts.
+   */
+  private async findUnsaved(
+    projectKey: string,
+    documentIds: string[]
+  ): Promise<string[]> {
+    const [username, slug] = projectKey.split('/');
+    const manifest = await this.manifest.getManifest(username, slug);
+    const unsaved = new Set(manifest?.unsaved);
+    // The server knows entries by the address without the kind in front.
+    return documentIds.filter(id =>
+      unsaved.has(id.replace('worldbuilding:', ''))
+    );
+  }
+
+  /** Resolves to the digests of those documents that the server holds now. */
+  private async sendBatch(ids: string[]): Promise<Map<string, string>> {
+    const isEntry = (id: string) => id.startsWith('worldbuilding:');
+    const [entries, others] = await Promise.all([
+      this.documents.syncWorldbuildingToServerBatch(ids.filter(isEntry)),
+      this.documents.syncDocumentsToServer(ids.filter(id => !isEntry(id))),
+    ]);
+    return new Map([...entries.digests, ...others.digests]);
+  }
+
+  /** Upload the files only this device has, and name those that are left. */
+  private async sendFiles(projectKey: string): Promise<string[]> {
+    const { items } = await this.media.checkSyncStatus(projectKey);
+    // A cover that waits is named already, and not sent like other files.
+    const waiting = this.projectSync.getSyncState(projectKey)().pendingUploads;
+    const files = items.filter(
+      item =>
+        item.status === 'local-only' &&
+        !waiting.includes(item.mediaId) &&
+        !isPublishedFile(item)
+    );
+    let count = files.length;
+    let full = false;
+    // Sequential: uploads go out one at a time, until the storage is full.
+    await forEachSequential(files, async ({ mediaId }) => {
+      if (full) return;
+      try {
+        await this.media.uploadToServer(projectKey, mediaId);
+        count--;
+      } catch (error) {
+        full = error instanceof MediaQuotaExceededError;
+      }
+    });
+    if (count === 0) return [];
+    return [this.text(full ? 'filesStorageFull' : 'files', { count })];
+  }
+
+  /** The parts of the project record that wait, once its state is loaded. */
+  private unsentDetails(projectKey: string): string[] {
+    const state = this.projectSync.getSyncState(projectKey)();
+    return [
+      ...(state.pendingMetadata ? [this.text('details')] : []),
+      ...(state.pendingUploads.length > 0 ? [this.text('cover')] : []),
+    ];
+  }
+
+  /**
+   * The project's documents on this device with the writer's names for them:
+   * the tree first, then the chapters and entries, those in the Trash too.
+   */
+  private async storedDocuments(
+    projectKey: string
+  ): Promise<Map<string, string>> {
+    const address = projectKey.replace('/', ':');
+    const tree = `${address}:elements`;
+    if (!(await this.isStored(tree))) return new Map();
+
+    const documents = [{ id: tree, name: this.text('tree') }];
+    for (const { id, type, name } of await this.readElements(tree)) {
+      if (type === ElementType.Item) {
+        documents.push({ id: `${address}:${id}`, name });
+      } else if (type === ElementType.Worldbuilding) {
+        documents.push({ id: `worldbuilding:${address}:${id}`, name });
+      }
+    }
+    const stored = await Promise.all(documents.map(d => this.isStored(d.id)));
+    return new Map(
+      documents.filter((_, i) => stored[i]).map(({ id, name }) => [id, name])
+    );
+  }
+
+  /**
+   * Whether this device has a document. A database without stores can hold
+   * none, and y-indexeddb would never finish loading it.
+   */
+  private async isStored(documentId: string): Promise<boolean> {
+    const db = await openExistingDatabase(
+      this.storageContext.prefixDocumentId(documentId)
+    );
+    const isStored = db !== null && db.objectStoreNames.length > 0;
+    db?.close();
+    return isStored;
+  }
+
+  private async readElements(treeId: string): Promise<Element[]> {
+    return elementsIncludingTrash(await this.readTree(treeId));
+  }
+
+  private async readTree(treeId: string): Promise<Y.Doc> {
+    const doc = new Y.Doc();
+    const stored = new IndexeddbPersistence(
+      this.storageContext.prefixDocumentId(treeId),
+      doc
+    );
+    await stored.whenSynced;
+    await stored.destroy();
+    return doc;
+  }
+
+  private text(key: string, params?: Record<string, unknown>): string {
+    return this.transloco.translate(`dialogs.projectUpload.${key}`, params);
+  }
+}

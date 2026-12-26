@@ -118,6 +118,9 @@ export class UnifiedSnapshotService {
   /** Number of pending snapshots to sync */
   readonly pendingCount = signal(0);
 
+  /** The last call of {@link sendPendingSnapshots}, which the next waits for */
+  private lastPass: Promise<unknown> = Promise.resolve();
+
   // ─────────────────────────────────────────────────────────────────────────────
   // Create Snapshot
   // ─────────────────────────────────────────────────────────────────────────────
@@ -670,35 +673,55 @@ export class UnifiedSnapshotService {
     this.isSyncing.set(true);
 
     try {
-      const unsynced = await this.localSnapshots.getUnsyncedSnapshots();
-      const projectKey = `${project.username}/${project.slug}`;
-
-      // Filter to current project
-      const projectUnsynced = unsynced.filter(s =>
-        s.id.startsWith(`${projectKey}:`)
-      );
-
-      // Sequential: snapshots are sent to the server one at a time, in order.
-      await forEachSequential(projectUnsynced, snapshot =>
-        this.syncSnapshotToServer(snapshot)
-      );
-
+      await this.sendPendingSnapshots(`${project.username}/${project.slug}`);
       await this.updatePendingCount();
-      this.logger.info(
-        'UnifiedSnapshot',
-        `Synced ${projectUnsynced.length} snapshots to server`
-      );
     } finally {
       this.isSyncing.set(false);
     }
   }
 
-  /** Sync a single snapshot to server. */
-  private async syncSnapshotToServer(snapshot: StoredSnapshot): Promise<void> {
-    const project = this.projectState.project();
-    if (!project || this.syncFactory.isLocalMode()) {
-      return;
-    }
+  /**
+   * Send a project's snapshots that only this device has, whether or not the
+   * project is open. One pass runs at a time, also when the app is open in
+   * several windows: the server would store what two of them send twice.
+   *
+   * @returns The snapshots the server didn't take
+   */
+  sendPendingSnapshots(projectKey: string): Promise<StoredSnapshot[]> {
+    const send = () => this.sendSnapshots(projectKey);
+    const pass = this.lastPass.then(() => {
+      // Without https the browser has no locks that other windows see.
+      const locks = navigator.locks as LockManager | undefined;
+      return locks ? locks.request('inkweld-send-snapshots', send) : send();
+    });
+    this.lastPass = pass.catch(() => undefined);
+    return pass;
+  }
+
+  private async sendSnapshots(projectKey: string): Promise<StoredSnapshot[]> {
+    const unsynced = (await this.localSnapshots.getUnsyncedSnapshots())
+      .filter(s => s.id.startsWith(`${projectKey}:`))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const failed: StoredSnapshot[] = [];
+
+    // Sequential: snapshots are sent to the server one at a time, in order,
+    // since it dates them by their arrival.
+    await forEachSequential(unsynced, async snapshot => {
+      if (!(await this.syncSnapshotToServer(snapshot))) failed.push(snapshot);
+    });
+
+    this.logger.info(
+      'UnifiedSnapshot',
+      `Synced ${unsynced.length - failed.length} of ${unsynced.length} snapshots to server`
+    );
+    return failed;
+  }
+
+  /** Sync a single snapshot to server. Resolves to whether it took it. */
+  private async syncSnapshotToServer(
+    snapshot: StoredSnapshot
+  ): Promise<boolean> {
+    const [username, slug] = snapshot.projectKey.split('/');
 
     // Sync to server
     try {
@@ -707,17 +730,15 @@ export class UnifiedSnapshotService {
         name: snapshot.name,
         description: snapshot.description,
         xmlContent: snapshot.xmlContent,
-        worldbuildingData: snapshot.worldbuildingData,
+        // A backup keeps the null that the server answers with for what isn't
+        // there, and the server refuses it.
+        worldbuildingData: snapshot.worldbuildingData ?? undefined,
         wordCount: snapshot.wordCount,
-        metadata: snapshot.metadata,
+        metadata: snapshot.metadata ?? undefined,
       };
 
       const serverSnapshot = await firstValueFrom(
-        this.snapshotsApi.createProjectSnapshot(
-          project.username,
-          project.slug,
-          request
-        )
+        this.snapshotsApi.createProjectSnapshot(username, slug, request)
       );
 
       // Mark as synced with server ID
@@ -727,6 +748,7 @@ export class UnifiedSnapshotService {
         'UnifiedSnapshot',
         `Synced snapshot ${snapshot.id} to server as ${serverSnapshot.id}`
       );
+      return true;
     } catch (err) {
       this.logger.warn(
         'UnifiedSnapshot',
@@ -734,6 +756,7 @@ export class UnifiedSnapshotService {
         err
       );
       // Don't throw - we'll try again later
+      return false;
     }
   }
 

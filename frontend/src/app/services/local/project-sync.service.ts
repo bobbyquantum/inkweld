@@ -37,6 +37,16 @@ export interface ProjectSyncState {
   };
   /** Pending project creation (project created offline, not yet synced to server) */
   pendingCreation?: PendingProjectCreation;
+  /**
+   * Whether the project's documents, files and snapshots still have to be
+   * sent from here. Undefined when nobody ever looked.
+   */
+  contentPending?: boolean;
+  /**
+   * The id of the server's project that was created from the one here. The
+   * address can be used again after a deletion, the id can't.
+   */
+  createdAs?: string;
   /** Current sync status */
   status: 'synced' | 'pending' | 'syncing' | 'error' | 'offline-only';
   /** Last error message if status is 'error' */
@@ -91,9 +101,6 @@ export interface LocalTombstone {
 export class ProjectSyncService {
   private readonly storageService = inject(StorageService);
   private readonly storageContext = inject(StorageContextService);
-  private db: IDBDatabase | null = null;
-  private currentDbName: string | null = null;
-  private initPromise: Promise<IDBDatabase> | null = null;
 
   /**
    * Get the database config with the prefixed database name
@@ -109,46 +116,26 @@ export class ProjectSyncService {
     };
   }
 
-  /** In-memory cache of sync states */
+  /** In-memory cache of sync states, see {@link stateKey} */
   private readonly syncStates = new Map<
     string,
     ReturnType<typeof signal<ProjectSyncState>>
   >();
 
+  /** Reads of the stored states behind {@link syncStates} */
+  private readonly loads = new Map<string, Promise<void>>();
+
   /**
-   * Initialize the sync database.
-   * Automatically resets connection if storage context has changed (different config ID).
+   * States are kept per profile: the move to a server makes another profile
+   * active without a reload.
    */
+  private stateKey(projectKey: string): string {
+    return this.storageContext.prefixDbName(projectKey);
+  }
+
+  /** The active profile's database. StorageService keeps the connection. */
   private ensureDb(): Promise<IDBDatabase> {
-    const expectedDbName = this.dbConfig.dbName;
-
-    // Check if storage context changed (different config ID = different database name)
-    if (this.db && this.currentDbName !== expectedDbName) {
-      // Context changed - reset cached connection
-      this.db.close();
-      this.db = null;
-      this.currentDbName = null;
-      this.initPromise = null;
-      this.syncStates.clear();
-    }
-
-    if (this.db) {
-      return Promise.resolve(this.db);
-    }
-
-    if (this.initPromise) {
-      return this.initPromise;
-    }
-
-    this.initPromise = this.storageService
-      .initializeDatabase(this.dbConfig)
-      .then(db => {
-        this.db = db;
-        this.currentDbName = expectedDbName;
-        return db;
-      });
-
-    return this.initPromise;
+    return this.storageService.initializeDatabase(this.dbConfig);
   }
 
   /**
@@ -176,22 +163,36 @@ export class ProjectSyncService {
   getSyncState(
     projectKey: string
   ): ReturnType<typeof signal<ProjectSyncState>> {
-    if (!this.syncStates.has(projectKey)) {
-      const defaultState = this.createDefaultState(projectKey);
-      this.syncStates.set(projectKey, signal(defaultState));
+    const key = this.stateKey(projectKey);
+    let state = this.syncStates.get(key);
+    if (!state) {
+      state = signal(this.createDefaultState(projectKey));
+      this.syncStates.set(key, state);
 
       // Load from IndexedDB asynchronously
-      void this.loadSyncState(projectKey);
+      this.loads.set(key, this.loadSyncState(projectKey, state));
     }
 
-    return this.syncStates.get(projectKey)!;
+    return state;
+  }
+
+  /**
+   * The sync state once what is stored has been read. A change made to the
+   * default state instead would overwrite what is stored with blanks.
+   */
+  async getLoadedSyncState(
+    projectKey: string
+  ): Promise<ReturnType<typeof signal<ProjectSyncState>>> {
+    const state = this.getSyncState(projectKey);
+    await this.loads.get(this.stateKey(projectKey));
+    return state;
   }
 
   /**
    * Check if a project has pending changes that need syncing
    */
   hasPendingChanges(projectKey: string): boolean {
-    const state = this.syncStates.get(projectKey);
+    const state = this.syncStates.get(this.stateKey(projectKey));
     const s = state?.();
     const hasUploads = (s?.pendingUploads.length ?? 0) > 0;
     const hasMetadata =
@@ -207,7 +208,7 @@ export class ProjectSyncService {
    * Check if a project has a pending creation (created offline, not yet synced)
    */
   hasPendingCreation(projectKey: string): boolean {
-    const state = this.syncStates.get(projectKey);
+    const state = this.syncStates.get(this.stateKey(projectKey));
     return !!state?.()?.pendingCreation;
   }
 
@@ -220,7 +221,7 @@ export class ProjectSyncService {
     projectData: { title: string; slug: string; description?: string },
     templateId?: string
   ): Promise<void> {
-    const state = this.getSyncState(projectKey);
+    const state = await this.getLoadedSyncState(projectKey);
     const current = state();
 
     const updated: ProjectSyncState = {
@@ -237,15 +238,21 @@ export class ProjectSyncService {
   }
 
   /**
-   * Clear pending creation after successful sync to server.
+   * Clear pending creation after successful sync to server. The server has
+   * the project's record then, but nothing that was written in it here.
    */
-  async clearPendingCreation(projectKey: string): Promise<void> {
-    const state = this.getSyncState(projectKey);
+  async clearPendingCreation(
+    projectKey: string,
+    createdAs: string
+  ): Promise<void> {
+    const state = await this.getLoadedSyncState(projectKey);
     const current = state();
 
     const updated: ProjectSyncState = {
       ...current,
       pendingCreation: undefined,
+      contentPending: true,
+      createdAs,
       status:
         (current.pendingUploads.length ?? 0) === 0 && !current.pendingMetadata
           ? 'synced'
@@ -300,12 +307,38 @@ export class ProjectSyncService {
     });
   }
 
+  /** Note whether the project's content still has to be sent from here. */
+  async setContentPending(
+    projectKey: string,
+    contentPending: boolean
+  ): Promise<void> {
+    const state = await this.getLoadedSyncState(projectKey);
+    // Read again: another window may have noted a title or a cover since, and
+    // whoever sends the project has to know of them.
+    await this.loadSyncState(projectKey, state);
+
+    const updated: ProjectSyncState = { ...state(), contentPending };
+    state.set(updated);
+    await this.saveSyncState(updated);
+  }
+
+  /** Get all projects whose content still has to be sent from here. */
+  async getProjectsWithPendingContent(): Promise<string[]> {
+    const states = await this.storageService.getAll<ProjectSyncState>(
+      await this.ensureDb(),
+      STORE_NAME
+    );
+    return states
+      .filter(state => state.contentPending)
+      .map(state => state.projectKey);
+  }
+
   /**
    * Mark a media item as needing upload when going online.
    * Call this when creating/modifying media in offline mode.
    */
   async markPendingUpload(projectKey: string, mediaId: string): Promise<void> {
-    const state = this.getSyncState(projectKey);
+    const state = await this.getLoadedSyncState(projectKey);
     const current = state();
 
     if (!current.pendingUploads.includes(mediaId)) {
@@ -324,7 +357,7 @@ export class ProjectSyncService {
    * Call this after successfully uploading.
    */
   async clearPendingUpload(projectKey: string, mediaId: string): Promise<void> {
-    const state = this.getSyncState(projectKey);
+    const state = await this.getLoadedSyncState(projectKey);
     const current = state();
 
     const updated: ProjectSyncState = {
@@ -344,7 +377,7 @@ export class ProjectSyncService {
     projectKey: string,
     metadata: NonNullable<ProjectSyncState['pendingMetadata']>
   ): Promise<void> {
-    const state = this.getSyncState(projectKey);
+    const state = await this.getLoadedSyncState(projectKey);
     const current = state();
 
     const updated: ProjectSyncState = {
@@ -360,7 +393,7 @@ export class ProjectSyncService {
    * Clear any pending metadata fields after successful sync.
    */
   async clearPendingMetadata(projectKey: string): Promise<void> {
-    const state = this.getSyncState(projectKey);
+    const state = await this.getLoadedSyncState(projectKey);
     const current = state();
 
     const updated: ProjectSyncState = {
@@ -379,7 +412,7 @@ export class ProjectSyncService {
    * Call this after a successful full sync.
    */
   async markSynced(projectKey: string): Promise<void> {
-    const state = this.getSyncState(projectKey);
+    const state = await this.getLoadedSyncState(projectKey);
     const pendingCovers = state().pendingUploads.filter(isCoverMediaId);
 
     const updated: ProjectSyncState = {
@@ -397,7 +430,7 @@ export class ProjectSyncService {
    * Mark a sync as failed
    */
   async markSyncError(projectKey: string, error: string): Promise<void> {
-    const state = this.getSyncState(projectKey);
+    const state = await this.getLoadedSyncState(projectKey);
 
     const updated: ProjectSyncState = {
       ...state(),
@@ -469,7 +502,7 @@ export class ProjectSyncService {
   async deleteSyncState(projectKey: string): Promise<void> {
     const db = await this.ensureDb();
     await this.storageService.delete(db, STORE_NAME, projectKey);
-    this.syncStates.delete(projectKey);
+    this.syncStates.delete(this.stateKey(projectKey));
   }
 
   // ============================================
@@ -548,7 +581,10 @@ export class ProjectSyncService {
   /**
    * Load sync state from IndexedDB
    */
-  private async loadSyncState(projectKey: string): Promise<void> {
+  private async loadSyncState(
+    projectKey: string,
+    state: ReturnType<typeof signal<ProjectSyncState>>
+  ): Promise<void> {
     try {
       const db = await this.ensureDb();
       const stored = await this.storageService.get<ProjectSyncState>(
@@ -558,10 +594,7 @@ export class ProjectSyncService {
       );
 
       if (stored) {
-        const state = this.syncStates.get(projectKey);
-        if (state) {
-          state.set(stored);
-        }
+        state.set(stored);
       }
     } catch (error) {
       console.error(`Failed to load sync state for ${projectKey}:`, error);

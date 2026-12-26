@@ -1188,6 +1188,14 @@ describe('StorageContextService', () => {
       });
       await write(acts, 'activations', { projectKey: 'a/novel' });
       acts.close();
+      const sync = await open('local:inkweld-sync', db => {
+        db.createObjectStore('sync-state', { keyPath: 'projectKey' });
+      });
+      await write(sync, 'sync-state', {
+        projectKey: 'a/novel',
+        contentPending: true,
+      });
+      sync.close();
 
       await service.renameProjectInContext(
         LOCAL_CONFIG_ID,
@@ -1205,6 +1213,9 @@ describe('StorageContextService', () => {
       expect(await keysOf('local:inkweld-activations', 'activations')).toEqual([
         'a/my-novel',
       ]);
+      expect(await keysOf('local:inkweld-sync', 'sync-state')).toEqual([
+        'a/my-novel',
+      ]);
       const list = JSON.parse(mockStorage['local:inkweld-local-projects']) as {
         slug: string;
       }[];
@@ -1214,6 +1225,7 @@ describe('StorageContextService', () => {
         'local:a:my-novel:elements',
         'local:inkweld-media',
         'local:inkweld-activations',
+        'local:inkweld-sync',
       ]) {
         await drop(name);
       }

@@ -16,6 +16,7 @@ import {
 } from '../../models/schema-types';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
+import { RelationshipFieldService } from '../../services/relationship/relationship-field.service';
 import { ElementSyncProviderFactory } from '../../services/sync/element-sync-provider.factory';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 import { WorldbuildingEditorComponent } from './worldbuilding-editor.component';
@@ -915,6 +916,29 @@ describe('WorldbuildingEditorComponent', () => {
       expect(family).toEqual({ notes: 'kept' });
       expect(payload['standalone']).toBe('also kept');
     });
+
+    it.each([
+      [true, 1],
+      [false, 0],
+    ])(
+      'should register the type of a relationship field on loading: %s',
+      async (canWrite, times) => {
+        const service = TestBed.inject(RelationshipFieldService);
+        const register = vi.spyOn(service, 'ensureTypeForField');
+        worldbuildingService.getElementSchemaState.mockResolvedValue({
+          schema: schemaWithRelationship,
+          baseHash: 'base',
+          sharedSchema: schemaWithRelationship,
+          isCustom: false,
+          sharedUpdated: false,
+        });
+        mockProjectState.canWrite.set(canWrite);
+
+        await component['loadElementData']('test-element-123');
+
+        expect(register).toHaveBeenCalledTimes(times);
+      }
+    );
 
     it('should include relationship in the field type picker', () => {
       const types = component['getFieldTypes']();

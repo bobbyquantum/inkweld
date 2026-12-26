@@ -9,7 +9,7 @@ import { AuthenticationService } from '@inkweld/api/authentication.service';
 import { ProjectsService } from '@inkweld/api/projects.service';
 import { type Project } from '@inkweld/model/project';
 import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -17,9 +17,11 @@ import { AuthTokenService } from '../auth/auth-token.service';
 import { CloudSyncStateService } from '../cloud-sync/cloud-sync-state.service';
 import { LoggerService } from '../core/logger.service';
 import { StorageContextService } from '../core/storage-context.service';
+import { ProjectUploadService } from '../sync/project-upload.service';
 import { UserService } from '../user/user.service';
 import { LocalProjectService } from './local-project.service';
 import { LocalProjectElementsService } from './local-project-elements.service';
+import { LocalSnapshotService } from './local-snapshot.service';
 import { LocalStorageService } from './local-storage.service';
 import {
   MigrationService,
@@ -37,11 +39,11 @@ describe('MigrationService', () => {
     updateConfigUserProfile: ReturnType<typeof vi.fn>;
     getPrefixForConfig: ReturnType<typeof vi.fn>;
     getConfigById: ReturnType<typeof vi.fn>;
+    listDatabasesForContext: ReturnType<typeof vi.fn>;
     storagePrefix: ReturnType<typeof signal>;
   };
   let localProjectService: {
     projects: ReturnType<typeof signal<Project[]>>;
-    getNonMigratedProjects: ReturnType<typeof vi.fn>;
     getProjectsInConfig: ReturnType<typeof vi.fn>;
     markProjectAsMigrated: ReturnType<typeof vi.fn>;
     createProjectInConfig: ReturnType<typeof vi.fn>;
@@ -95,6 +97,8 @@ describe('MigrationService', () => {
   let cloudSyncStateMock: {
     hasRecordInConfig: ReturnType<typeof vi.fn>;
   };
+  const localSnapshotsMock = { copyFromProfile: vi.fn() };
+  const projectUploadMock = { sendAll: vi.fn(), describe: vi.fn() };
 
   const mockProjects: Project[] = [
     {
@@ -177,6 +181,10 @@ describe('MigrationService', () => {
     cloudSyncStateMock = {
       hasRecordInConfig: vi.fn().mockResolvedValue(true),
     };
+    localSnapshotsMock.copyFromProfile.mockReset().mockResolvedValue(undefined);
+    projectUploadMock.describe.mockImplementation(
+      (title: string, missing: string[]) => `${title}: ${missing.join(', ')}`
+    );
 
     storageContextServiceMock = {
       getServerUrl: vi.fn().mockReturnValue('http://localhost:8333'),
@@ -202,12 +210,12 @@ describe('MigrationService', () => {
         }
         return { id, type: 'server' };
       }),
+      listDatabasesForContext: vi.fn().mockResolvedValue([]),
       storagePrefix: signal('local'),
     };
 
     localProjectService = {
       projects: signal<Project[]>([]),
-      getNonMigratedProjects: vi.fn().mockReturnValue([]),
       getProjectsInConfig: vi.fn().mockReturnValue([]),
       markProjectAsMigrated: vi.fn(),
       createProjectInConfig: vi.fn(),
@@ -241,6 +249,8 @@ describe('MigrationService', () => {
         { provide: ProjectSyncService, useValue: projectSyncServiceMock },
         { provide: ProjectActivationService, useValue: projectActivationMock },
         { provide: CloudSyncStateService, useValue: cloudSyncStateMock },
+        { provide: LocalSnapshotService, useValue: localSnapshotsMock },
+        { provide: ProjectUploadService, useValue: projectUploadMock },
       ],
     });
 
@@ -250,10 +260,9 @@ describe('MigrationService', () => {
     skipTimerWaits();
   });
 
-  // Helper to set mock projects (updates signal, getNonMigratedProjects, and getProjectsInConfig mocks)
+  // Helper to set mock projects (updates signal and getProjectsInConfig mock)
   const setMockProjects = (projects: Project[]) => {
     localProjectService.projects.set(projects);
-    localProjectService.getNonMigratedProjects.mockReturnValue(projects);
     localProjectService.getProjectsInConfig.mockReturnValue(projects);
   };
 
@@ -279,6 +288,7 @@ describe('MigrationService', () => {
         failedProjects: 2,
         projectStatuses: [
           {
+            sourceSlug: 'test',
             projectSlug: 'test',
             projectTitle: 'Test',
             status: MigrationStatus.Completed,
@@ -337,13 +347,14 @@ describe('MigrationService', () => {
         'testuser/test-project-1',
         'mover/test-project-1'
       );
-      expect(localProjectService.markProjectAsMigrated).toHaveBeenCalledWith(
-        'local-abc',
-        'test-project-1',
-        'test-project-1',
-        'http://localhost:8333',
-        'mover'
+      expect(localProjectService.createProjectInConfig).toHaveBeenCalledWith(
+        mockProjects[0],
+        'config-123',
+        'mover',
+        'test-project-1'
       );
+      // It counts as moved only once the server has it
+      expect(localProjectService.markProjectAsMigrated).not.toHaveBeenCalled();
       expect(
         service.migrationState().projectStatuses.map(p => p.projectSlug)
       ).toEqual(['test-project-1']);
@@ -363,19 +374,69 @@ describe('MigrationService', () => {
       expect(projectSyncServiceMock.markPendingCreation).not.toHaveBeenCalled();
     });
 
-    it('marks the project migrated only after it is registered for sync', async () => {
+    it('says in plain words when the browser has no room for the copy', async () => {
       setMockProjects([mockProjects[0]]);
+      localStorageMock.copyProjectMediaBetweenProfiles.mockRejectedValue(
+        new DOMException('disk', 'QuotaExceededError')
+      );
 
       await service.migrateToServerMode('local', 'config-123', 'testuser');
 
-      const registered =
-        projectSyncServiceMock.markPendingCreation.mock.invocationCallOrder[0];
-      const marked =
-        localProjectService.markProjectAsMigrated.mock.invocationCallOrder[0];
-      expect(registered).toBeLessThan(marked);
+      expect(service.migrationState().projectStatuses[0].error).toBe(
+        'This browser’s storage is full.'
+      );
     });
 
-    it("queues the project's cover for upload before marking it migrated", async () => {
+    it('takes snapshots and the list of published files along', async () => {
+      setMockProjects([mockProjects[0]]);
+      const list = (key: string) => localStorage.getItem(key);
+      localStorage.setItem(
+        'local:testuser/test-project-1:published-files',
+        JSON.stringify([{ id: 'f1', projectId: 'testuser/test-project-1' }])
+      );
+
+      await service.migrateToServerMode(
+        'local',
+        'config-123',
+        'mover',
+        ['test-project-1'],
+        new Map([['test-project-1', 'road']])
+      );
+
+      expect(localSnapshotsMock.copyFromProfile).toHaveBeenCalledWith(
+        'local',
+        'testuser/test-project-1',
+        'mover/road'
+      );
+      expect(
+        JSON.parse(list('srv:config-123:mover/road:published-files')!)
+      ).toEqual([{ id: 'f1', projectId: 'mover/road' }]);
+    });
+
+    it('copies on a second try only what the first one could not', async () => {
+      setMockProjects(mockProjects);
+      localProjectService.createProjectInConfig.mockImplementationOnce(() => {
+        throw new Error('storage full');
+      });
+      await service.migrateToServerMode('local', 'config-123', 'testuser');
+      expect(service.migrationState().status).toBe(MigrationStatus.Failed);
+      projectSyncServiceMock.markPendingCreation.mockClear();
+
+      await service.migrateToServerMode('local', 'config-123', 'testuser');
+
+      const queued = projectSyncServiceMock.markPendingCreation.mock.calls;
+      expect(queued.map(([key]) => String(key))).toEqual([
+        'testuser/test-project-1',
+      ]);
+      expect(service.migrationState()).toMatchObject({
+        status: MigrationStatus.Completed,
+        totalProjects: 2,
+        completedProjects: 2,
+        failedProjects: 0,
+      });
+    });
+
+    it("queues the project's cover for upload", async () => {
       setMockProjects([{ ...mockProjects[0], coverImage: 'cover-123.jpg' }]);
 
       await service.migrateToServerMode('local', 'config-123', 'testuser');
@@ -383,11 +444,6 @@ describe('MigrationService', () => {
       expect(projectSyncServiceMock.markPendingUpload).toHaveBeenCalledWith(
         'testuser/test-project-1',
         'cover-123'
-      );
-      expect(
-        projectSyncServiceMock.markPendingUpload.mock.invocationCallOrder[0]
-      ).toBeLessThan(
-        localProjectService.markProjectAsMigrated.mock.invocationCallOrder[0]
       );
     });
 
@@ -419,7 +475,6 @@ describe('MigrationService', () => {
       await service.migrateToServerMode('local', 'config-123', 'testuser');
 
       expect(service.migrationState().completedProjects).toBe(1);
-      expect(localProjectService.markProjectAsMigrated).toHaveBeenCalled();
     });
 
     it('leaves the project to pick again when it cannot be registered for sync', async () => {
@@ -527,13 +582,6 @@ describe('MigrationService', () => {
       );
 
       expect(service.migrationState().completedProjects).toBe(1);
-      expect(localProjectService.markProjectAsMigrated).toHaveBeenCalledWith(
-        'cloud-dropbox-1',
-        'test-project-1',
-        'test-project-1',
-        'http://localhost:8333',
-        'testuser'
-      );
     });
 
     it('does not ask about downloads for a Browser profile', async () => {
@@ -601,17 +649,9 @@ describe('MigrationService', () => {
         'test-project-1',
       ]);
 
-      expect(localProjectService.markProjectAsMigrated).toHaveBeenCalledTimes(
-        1
-      );
-      // markProjectAsMigrated(sourceConfigId, slug, targetSlug, serverUrl, targetUsername)
-      expect(localProjectService.markProjectAsMigrated).toHaveBeenCalledWith(
-        'local',
-        'test-project-1',
-        'test-project-1',
-        'http://localhost:8333',
-        'testuser'
-      );
+      expect(localProjectService.createProjectInConfig.mock.calls).toEqual([
+        [mockProjects[0], 'config-123', 'testuser', 'test-project-1'],
+      ]);
 
       const state = service.migrationState();
       expect(state.totalProjects).toBe(1);
@@ -623,7 +663,7 @@ describe('MigrationService', () => {
 
       await service.migrateToServerMode('local', 'config-123', 'testuser', []);
 
-      expect(localProjectService.markProjectAsMigrated).not.toHaveBeenCalled();
+      expect(localProjectService.createProjectInConfig).not.toHaveBeenCalled();
       expect(loggerMock.info).toHaveBeenCalledWith(
         'MigrationService',
         'No local projects to migrate'
@@ -637,7 +677,7 @@ describe('MigrationService', () => {
         'non-existent-project',
       ]);
 
-      expect(localProjectService.markProjectAsMigrated).not.toHaveBeenCalled();
+      expect(localProjectService.createProjectInConfig).not.toHaveBeenCalled();
       expect(loggerMock.info).toHaveBeenCalledWith(
         'MigrationService',
         'No local projects to migrate'
@@ -657,16 +697,6 @@ describe('MigrationService', () => {
         renames
       );
 
-      // markProjectAsMigrated(sourceConfigId, slug, targetSlug, serverUrl, targetUsername)
-      // The renamed slug should be used for targetSlug
-      expect(localProjectService.markProjectAsMigrated).toHaveBeenCalledWith(
-        'local',
-        'test-project-1',
-        'renamed-project-1',
-        'http://localhost:8333',
-        'testuser'
-      );
-
       // markPendingCreation should be called with the RENAMED slug
       expect(projectSyncServiceMock.markPendingCreation).toHaveBeenCalledWith(
         'testuser/renamed-project-1', // projectKey uses renamed slug
@@ -679,19 +709,120 @@ describe('MigrationService', () => {
     });
   });
 
+  describe('findUsedSlugs', () => {
+    it('names the slugs where another project is still stored', async () => {
+      setMockProjects(mockProjects);
+      const target = 'srv:test-config-123:testuser';
+      const writers: Record<string, number[]> = {
+        'local:testuser:test-project-1:elements': [1, 2],
+        'local:testuser:test-project-2:elements': [3],
+        // Left there by an earlier try, and written in since
+        [`${target}:test-project-1:elements`]: [2, 9],
+        [`${target}:test-project-2:elements`]: [7],
+        [`${target}:test-project-2:chapter`]: [7],
+        [`${target}:never-opened:elements`]: [],
+        'srv:test-config-123:somebody:novel:elements': [8],
+      };
+      // The storage of documents is mocked
+      vi.spyOn(
+        service as unknown as {
+          readWriters: (database: string) => Promise<number[]>;
+        },
+        'readWriters'
+      ).mockImplementation(name => Promise.resolve(writers[name]));
+      storageContextServiceMock.listDatabasesForContext.mockResolvedValue(
+        Object.keys(writers).filter(name => name.startsWith('srv:'))
+      );
+
+      expect(await service.findUsedSlugs('local')).toEqual(['test-project-2']);
+      expect(
+        storageContextServiceMock.listDatabasesForContext
+      ).toHaveBeenCalledWith('test-config-123');
+    });
+  });
+
+  describe('sendCopiedProjects', () => {
+    /** Say for each project what the server doesn't have afterwards. */
+    const serverMisses = (...missing: string[][]) =>
+      projectUploadMock.sendAll.mockImplementation((projects: object[]) =>
+        Promise.resolve(
+          projects.map((project, i) => ({
+            ...project,
+            reached: true,
+            missing: missing[i],
+          }))
+        )
+      );
+
+    beforeEach(async () => {
+      setMockProjects(mockProjects);
+      await service.migrateToServerMode(
+        'local',
+        'config-123',
+        'testuser',
+        undefined,
+        new Map([['test-project-1', 'road']])
+      );
+    });
+
+    it('counts a project as moved only when the server has all of it', async () => {
+      serverMisses([], ['Chapter 5']);
+
+      const unfinished = await service.sendCopiedProjects('local', vi.fn());
+
+      expect(unfinished).toEqual(['Test Project 2: Chapter 5']);
+      expect(localProjectService.markProjectAsMigrated.mock.calls).toEqual([
+        [
+          'local',
+          'test-project-1',
+          'road',
+          'http://localhost:8333',
+          'testuser',
+        ],
+      ]);
+      expect(localProjectService.deleteProjectInConfig.mock.calls).toEqual([
+        ['local', 'testuser', 'test-project-1'],
+      ]);
+    });
+
+    it('sends both to the address they have on the server', async () => {
+      serverMisses([], []);
+
+      await service.sendCopiedProjects('local', vi.fn());
+
+      const [projects] = projectUploadMock.sendAll.mock.calls.at(-1)!;
+      expect(projects).toMatchObject([
+        { projectKey: 'testuser/road', title: 'Test Project 1' },
+        { projectKey: 'testuser/test-project-2', title: 'Test Project 2' },
+      ]);
+    });
+
+    it('keeps a project in its profile when the server could not be asked', async () => {
+      projectUploadMock.sendAll.mockImplementation((projects: object[]) =>
+        Promise.resolve(
+          projects.map(p => ({ ...p, reached: false, missing: [] }))
+        )
+      );
+
+      const unfinished = await service.sendCopiedProjects('local', vi.fn());
+
+      expect(unfinished).toHaveLength(2);
+      expect(localProjectService.markProjectAsMigrated).not.toHaveBeenCalled();
+      expect(localProjectService.deleteProjectInConfig).not.toHaveBeenCalled();
+    });
+  });
+
   describe('migrateToServer', () => {
     it('should call migrateToServerMode with current config', async () => {
       setMockProjects([mockProjects[0]]);
 
       await service.migrateToServer('local');
 
-      // markProjectAsMigrated(sourceConfigId, slug, targetSlug, serverUrl, targetUsername)
-      expect(localProjectService.markProjectAsMigrated).toHaveBeenCalledWith(
-        'local',
-        'test-project-1',
-        'test-project-1',
-        'http://localhost:8333',
-        'testuser'
+      expect(localProjectService.createProjectInConfig).toHaveBeenCalledWith(
+        mockProjects[0],
+        'test-config-123',
+        'testuser',
+        'test-project-1'
       );
     });
 
@@ -1142,6 +1273,69 @@ describe('MigrationService', () => {
         }
       ).copySingleDocument.bind(service);
 
+    const SOURCE = 'local:u:s:e1';
+    const TARGET = 'srv:cfg:u:s:e1';
+
+    const open = (name: string) =>
+      new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(name);
+        request.onupgradeneeded = () =>
+          request.result.createObjectStore('updates', { autoIncrement: true });
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error!);
+      });
+
+    /** The updates in a document's database, after storing one if given */
+    async function updatesIn(name: string, added?: string): Promise<unknown[]> {
+      const db = await open(name);
+      const store = db
+        .transaction('updates', 'readwrite')
+        .objectStore('updates');
+      if (added) store.add(added);
+      const request = store.getAll();
+      return new Promise(resolve => {
+        request.onsuccess = () => {
+          db.close();
+          resolve(request.result);
+        };
+      });
+    }
+
+    const databaseNames = async () =>
+      (await indexedDB.databases()).map(({ name }) => name);
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      indexedDB.deleteDatabase(SOURCE);
+      indexedDB.deleteDatabase(TARGET);
+    });
+
+    it('copies what is stored', async () => {
+      await updatesIn(SOURCE, 'words');
+
+      await getCopySingleDocument()(SOURCE, TARGET);
+
+      expect(await updatesIn(TARGET)).toEqual(['words']);
+    });
+
+    it('fails when the browser takes the copy back because its storage is full', async () => {
+      await updatesIn(SOURCE, 'words');
+      // The browser accepts the write and gives up while it commits.
+      const put = IDBObjectStore.prototype.put;
+      vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+        this: IDBObjectStore,
+        ...args: Parameters<IDBObjectStore['put']>
+      ) {
+        const request = put.apply(this, args);
+        request.onsuccess = () => this.transaction.abort();
+        return request;
+      });
+
+      await expect(getCopySingleDocument()(SOURCE, TARGET)).rejects.toThrow(
+        `Failed to copy document ${SOURCE}`
+      );
+    });
+
     it('rethrows a failed copy after logging it', async () => {
       const copySingleDocument = getCopySingleDocument();
       // Fail inside the copy via the spec's own logger mock: in CI specs share
@@ -1167,6 +1361,9 @@ describe('MigrationService', () => {
       expect(loggerMock.debug.mock.calls).toEqual([
         ['MigrationService', 'Skipping empty document: empty:source:doc'],
       ]);
+      // A database without stores would keep the chapter from being saved.
+      expect(await databaseNames()).not.toContain('empty:source:doc');
+      expect(await databaseNames()).not.toContain('empty:target:doc');
     });
   });
 });

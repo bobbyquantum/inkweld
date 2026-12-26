@@ -205,7 +205,9 @@ interface StoreShape {
 }
 
 /** Open `name` only if it already exists; never creates an empty shell */
-function openExistingDatabase(name: string): Promise<IDBDatabase | null> {
+export function openExistingDatabase(
+  name: string
+): Promise<IDBDatabase | null> {
   return new Promise((resolve, reject) => {
     let created = false;
     const request = indexedDB.open(name);
@@ -1571,8 +1573,9 @@ export class StorageContextService {
    * 1. Yjs databases: elements and prose docs (`<prefix>user:slug:id`) and
    *    worldbuilding docs (`<prefix>worldbuilding:user:slug:id`) are merged
    *    into their new name and the original deleted.
-   * 2. Composite keys in the media, snapshot and activation stores, and the
-   *    saved tabs in the document cache.
+   * 2. Composite keys in the media, snapshot and activation stores, the note
+   *    of what still has to be sent to the server, and the saved tabs in the
+   *    document cache.
    * 3. The cached project record, the project list entry and the project
    *    tree's saved state.
    *
@@ -1618,13 +1621,15 @@ export class StorageContextService {
       await deleteDatabase(name);
     });
 
-    // 2. Composite-key stores: media, snapshots, activations, saved tabs
+    // 2. Composite-key stores: media, snapshots, activations, what still has
+    //    to be sent, saved tabs
     // Sequential: separate stores, but one rename step at a time.
     await forEachSequential(
       [
         'inkweld-media',
         'inkweld-snapshots',
         'inkweld-activations',
+        'inkweld-sync',
         'documentCache',
       ],
       base => rekeyProjectRecords(`${prefix}${base}`, oldKey, newKey)

@@ -59,6 +59,7 @@ import { ProjectRenameMigrationService } from '@services/local/project-rename-mi
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { ProjectExportService } from '@services/project/project-export.service';
 import { ProjectStateService } from '@services/project/project-state.service';
+import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { appUrl } from '@utils/app-base';
 import { formatBytes } from '@utils/format-bytes';
 import { publicProjectUrl } from '@utils/public-project-link';
@@ -210,6 +211,7 @@ export class SettingsTabComponent implements OnDestroy {
   private readonly snackBar = inject(MatSnackBar);
   private readonly setupService = inject(SetupService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly localCopyCheck = inject(LocalCopyCheckService);
   private readonly mediaSyncService = inject(MediaSyncService);
   private readonly systemConfigService = inject(SystemConfigService);
   private readonly exportService = inject(ProjectExportService);
@@ -803,9 +805,10 @@ export class SettingsTabComponent implements OnDestroy {
       message: this.transloco.translate('settings.resetLocal.message', {
         title: project.title,
       }),
-      details: [this.transloco.translate('settings.resetLocal.unsynced')],
       confirmText: this.transloco.translate('settings.resetLocal.confirm'),
       cancelText: this.transloco.translate('cancel'),
+      check: onProgress =>
+        this.localCopyCheck.checkProject(project, onProgress),
     });
 
     if (!confirmed) return;

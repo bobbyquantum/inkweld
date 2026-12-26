@@ -9359,6 +9359,13 @@
                           "revision"
                         ]
                       }
+                    },
+                    "unsaved": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Documents whose latest changes are only in the server's memory, because writing them failed"
                     }
                   },
                   "required": [
