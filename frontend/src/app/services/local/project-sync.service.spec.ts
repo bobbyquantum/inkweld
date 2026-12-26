@@ -304,6 +304,26 @@ describe('ProjectSyncService', () => {
     ]);
   });
 
+  it('keeps every note when several are made at once', async () => {
+    await Promise.all([
+      service.setContentPending(TEST_PROJECT_KEY, true),
+      service.markPendingUpload(TEST_PROJECT_KEY, 'cover'),
+      service.markPendingMetadata(TEST_PROJECT_KEY, { title: 'New' }),
+    ]);
+
+    const expected = {
+      contentPending: true,
+      pendingUploads: ['cover'],
+      pendingMetadata: { title: 'New' },
+    };
+    expect(service.getSyncState(TEST_PROJECT_KEY)()).toMatchObject(expected);
+    const [stored] = await storageService.getAll(
+      await service['ensureDb'](),
+      'sync-state'
+    );
+    expect(stored).toMatchObject(expected);
+  });
+
   describe('after a change of profile without a reload', () => {
     let prefix: string;
 

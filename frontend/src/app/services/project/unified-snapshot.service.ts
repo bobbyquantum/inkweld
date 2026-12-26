@@ -189,7 +189,9 @@ export class UnifiedSnapshotService {
 
     // Try to sync to server if online
     if (!this.syncFactory.isLocalMode()) {
-      await this.syncSnapshotToServer(localSnapshot);
+      await this.oneAtATime(() =>
+        this.sendSnapshots(projectKey, localSnapshot.id)
+      );
     }
 
     await this.updatePendingCount();
@@ -688,7 +690,10 @@ export class UnifiedSnapshotService {
    * @returns The snapshots the server didn't take
    */
   sendPendingSnapshots(projectKey: string): Promise<StoredSnapshot[]> {
-    const send = () => this.sendSnapshots(projectKey);
+    return this.oneAtATime(() => this.sendSnapshots(projectKey));
+  }
+
+  private oneAtATime<T>(send: () => Promise<T>): Promise<T> {
     const pass = this.lastPass.then(() => {
       // Without https the browser has no locks that other windows see.
       const locks = navigator.locks as LockManager | undefined;
@@ -698,9 +703,14 @@ export class UnifiedSnapshotService {
     return pass;
   }
 
-  private async sendSnapshots(projectKey: string): Promise<StoredSnapshot[]> {
+  /** Send what a project still has to send, or only the snapshot `onlyId`. */
+  private async sendSnapshots(
+    projectKey: string,
+    onlyId?: string
+  ): Promise<StoredSnapshot[]> {
     const unsynced = (await this.localSnapshots.getUnsyncedSnapshots())
       .filter(s => s.id.startsWith(`${projectKey}:`))
+      .filter(s => onlyId === undefined || s.id === onlyId)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const failed: StoredSnapshot[] = [];
 

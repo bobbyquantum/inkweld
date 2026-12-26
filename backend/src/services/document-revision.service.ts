@@ -79,25 +79,19 @@ async function getWorkerDocumentRevisions(
   const stub = namespace.get(namespace.idFromName(projectKey));
   const docId = `${username}:${slug}:elements`;
 
-  try {
-    const response = await stub.fetch(
-      new Request(`https://yjs-do/api/revisions?documentId=${encodeURIComponent(docId)}`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${authToken}` },
-      })
+  // A failure must not look like an answer: the route turns it into a 500, and
+  // the client then syncs everything and calls nothing saved.
+  const response = await stub.fetch(
+    new Request(`https://yjs-do/api/revisions?documentId=${encodeURIComponent(docId)}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${authToken}` },
+    })
+  );
+  if (!response.ok) {
+    throw new Error(
+      `Revision manifest for ${projectKey} failed: ${response.status} ${await response.text()}`
     );
-    if (!response.ok) {
-      revisionLog.warn(
-        `Revision manifest for ${projectKey} failed: ${response.status} ${await response.text()}`
-      );
-      return { documents: [] };
-    }
-    const data = (await response.json()) as Partial<DocumentManifest>;
-    return { ...data, documents: data.documents ?? [] };
-  } catch (error) {
-    revisionLog.warn(`Revision manifest for ${projectKey} errored`, {
-      error: String(error),
-    });
-    return { documents: [] };
   }
+  const data = (await response.json()) as Partial<DocumentManifest>;
+  return { ...data, documents: data.documents ?? [] };
 }

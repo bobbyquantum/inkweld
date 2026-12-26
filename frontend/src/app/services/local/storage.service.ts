@@ -129,6 +129,36 @@ export class StorageService {
     });
   }
 
+  /**
+   * Read a value, change it and write it back in one transaction, so that
+   * nothing written meanwhile, here or in another window, is lost. Resolves
+   * to the new value once it is stored.
+   */
+  update<T>(
+    db: IDBDatabase,
+    storeName: string,
+    key: IDBValidKey,
+    change: (stored: T | undefined) => T
+  ): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const transaction = db.transaction(storeName, 'readwrite');
+      const store = transaction.objectStore(storeName);
+      const request = store.get(key);
+      let updated: T;
+
+      request.onsuccess = () => {
+        updated = change(request.result as T | undefined);
+        store.put(updated);
+      };
+      transaction.oncomplete = () => resolve(updated);
+      transaction.onabort = () =>
+        reject(
+          transaction.error ??
+            new StorageError('Transaction aborted', 'TRANSACTION_ERROR')
+        );
+    });
+  }
+
   delete(db: IDBDatabase, storeName: string, key: IDBValidKey): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const transaction = db.transaction(storeName, 'readwrite');

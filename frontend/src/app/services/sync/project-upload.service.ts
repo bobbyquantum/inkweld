@@ -203,7 +203,15 @@ export class ProjectUploadService {
   ): Promise<string[]> {
     const state = await this.projectSync.getLoadedSyncState(projectKey);
     let project = await this.findOnServer(projectKey);
+    let checkedId: string | undefined;
     if (this.projectSync.hasPendingChanges(projectKey)) {
+      // Titles and covers are sent to an address, whatever project is there.
+      if (project && !state().pendingCreation) {
+        if (await this.isNotOwn(projectKey, project.id, state().createdAs)) {
+          return [this.text('wholeProject')];
+        }
+        checkedId = project.id;
+      }
       await this.backgroundSync.syncPendingItems();
       project = await this.findOnServer(projectKey);
     }
@@ -211,11 +219,14 @@ export class ProjectUploadService {
     if (state().pendingCreation) return [this.text('wholeProject')];
     if (!project) {
       const stored = await this.storedDocuments(projectKey);
-      return stored.size > 0 ? [this.text('wholeProject')] : [];
+      return stored.size > 0
+        ? [this.text('wholeProject')]
+        : this.unsentDetails(projectKey);
     }
-    // What was created from here is the same one, whoever wrote in it since.
-    const isOwn = state().createdAs === project.id;
-    if (!isOwn && (await this.isAnotherProject(projectKey, project.id))) {
+    if (
+      checkedId !== project.id &&
+      (await this.isNotOwn(projectKey, project.id, state().createdAs))
+    ) {
       return [this.text('wholeProject')];
     }
 
@@ -258,6 +269,16 @@ export class ProjectUploadService {
       if (isNotHere) return null;
       throw error;
     }
+  }
+
+  private async isNotOwn(
+    projectKey: string,
+    projectId: string,
+    createdAs: string | undefined
+  ): Promise<boolean> {
+    // What was created from here is the same one, whoever wrote in it since.
+    if (createdAs === projectId) return false;
+    return this.isAnotherProject(projectKey, projectId);
   }
 
   /**
@@ -327,7 +348,10 @@ export class ProjectUploadService {
   ): Promise<string[]> {
     const [username, slug] = projectKey.split('/');
     const manifest = await this.manifest.getManifest(username, slug);
-    const unsaved = new Set(manifest?.unsaved);
+    // Then nobody knows, and nothing may be noted as safe.
+    if (!manifest) throw new Error(`No sync manifest for ${projectKey}`);
+    // Servers before this list can't tell: that goes by what arrived.
+    const unsaved = new Set(manifest.unsaved);
     // The server knows entries by the address without the kind in front.
     return documentIds.filter(id =>
       unsaved.has(id.replace('worldbuilding:', ''))

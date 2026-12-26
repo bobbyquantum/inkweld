@@ -3285,9 +3285,6 @@ export class DocumentService {
     confirm?: boolean;
     description: string;
   }): Promise<string> {
-    // What only comes from the server needs no confirmation.
-    const confirm = params.confirm && params.ydoc.store.clients.size > 0;
-
     try {
       await this.withServerConnection(params, async provider => {
         await new Promise<void>((resolve, reject) => {
@@ -3330,8 +3327,10 @@ export class DocumentService {
           provider.on('status', checkStatus);
         });
 
+        // Asked only now: another tab may have added something meanwhile.
         if (
-          confirm &&
+          params.confirm &&
+          params.ydoc.store.clients.size > 0 &&
           !(await serverHoldsDocument(provider, params.timeoutMs))
         ) {
           throw new Error(`The server did not keep ${params.description}`);

@@ -1793,6 +1793,19 @@ describe('ProfileManagerDialogComponent', () => {
       );
     });
 
+    it('should not go on when it is cancelled during the check', async () => {
+      const check = vi.fn(() => component.cancelMigration().then(() => true));
+      (component as any).checkSlugConflicts = check;
+      component['selectedProjectSlugs'].set(new Set(['project-1']));
+
+      await component.migrateProjects();
+
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(migrationServiceMock.migrateToServer).not.toHaveBeenCalled();
+      expect(component['syncSuccess']()).toBe(false);
+      expect(component['migrationStarted']).toBe(false);
+    });
+
     it('should show message when no projects selected', async () => {
       migrationServiceMock.getLocalProjects.mockReturnValue([]);
       (component as unknown as { pendingServerUrl: string }).pendingServerUrl =

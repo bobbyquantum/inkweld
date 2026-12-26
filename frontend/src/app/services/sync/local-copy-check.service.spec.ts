@@ -255,6 +255,17 @@ describe('LocalCopyCheckService', () => {
       expect(upload.sendAll).not.toHaveBeenCalled();
     });
 
+    it('wants a typed answer when the browser cannot list what is stored', async () => {
+      vi.spyOn(
+        TestBed.inject(StorageContextService),
+        'listDatabasesForContext'
+      ).mockRejectedValue(new Error('no list'));
+
+      const question = await service.checkProfile(profile, onProgress);
+
+      expect(question.requireConfirmationText).toBe('DELETE');
+    });
+
     it('can still be answered when the projects cannot be listed', async () => {
       projectSync.getProjectsWithPendingCreations.mockRejectedValue(
         new Error('storage gone')

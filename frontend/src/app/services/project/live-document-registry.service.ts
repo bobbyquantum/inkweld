@@ -66,12 +66,16 @@ export class LiveDocumentRegistryService {
    * an empty database shell, so it is safe to call for documents that have not
    * been synced to this device.
    */
-  hasLocalContent(documentId: string): Promise<boolean> {
+  hasLocalContent(
+    documentId: string,
+    unreadable: 'empty' | 'reject' = 'empty'
+  ): Promise<boolean> {
     if (this.liveDocs.has(documentId)) {
       return Promise.resolve(true);
     }
     return this.databaseHasContent(
-      this.storageContext.prefixDocumentId(documentId)
+      this.storageContext.prefixDocumentId(documentId),
+      unreadable
     );
   }
 
@@ -79,15 +83,27 @@ export class LiveDocumentRegistryService {
    * Whether the y-indexeddb database named `dbName` holds at least one
    * persisted update. Takes the database name as-is (no profile prefix is
    * added), for docs whose storage name is not a prose document id.
+   *
+   * A database that can't be read counts as empty, unless the caller has to
+   * know the difference and asks for a rejection.
    */
-  databaseHasContent(dbName: string): Promise<boolean> {
-    return new Promise(resolve => {
+  databaseHasContent(
+    dbName: string,
+    unreadable: 'empty' | 'reject' = 'empty'
+  ): Promise<boolean> {
+    return new Promise((resolve, reject) => {
+      const fail = () => {
+        if (unreadable === 'empty') resolve(false);
+        else reject(new Error(`Could not read ${dbName}`));
+      };
+      let isMissing = false;
       try {
         const request = indexedDB.open(dbName);
 
         // onupgradeneeded fires when the DB doesn't exist (version 0 → 1)
         // Aborting prevents creating an empty shell database
         request.onupgradeneeded = event => {
+          isMissing = true;
           (event.target as IDBOpenDBRequest).transaction?.abort();
         };
 
@@ -123,18 +139,18 @@ export class LiveDocumentRegistryService {
             };
             countRequest.onerror = () => {
               db.close();
-              resolve(false);
+              fail();
             };
           } catch {
             db.close();
-            resolve(false);
+            fail();
           }
         };
 
         // Covers both real errors and the AbortError from onupgradeneeded
-        request.onerror = () => resolve(false);
+        request.onerror = () => (isMissing ? resolve(false) : fail());
       } catch {
-        resolve(false);
+        fail();
       }
     });
   }

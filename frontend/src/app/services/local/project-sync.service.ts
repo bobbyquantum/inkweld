@@ -221,10 +221,7 @@ export class ProjectSyncService {
     projectData: { title: string; slug: string; description?: string },
     templateId?: string
   ): Promise<void> {
-    const state = await this.getLoadedSyncState(projectKey);
-    const current = state();
-
-    const updated: ProjectSyncState = {
+    await this.change(projectKey, current => ({
       ...current,
       pendingCreation: {
         projectData,
@@ -232,9 +229,7 @@ export class ProjectSyncService {
         queuedAt: new Date().toISOString(),
       },
       status: 'pending',
-    };
-    state.set(updated);
-    await this.saveSyncState(updated);
+    }));
   }
 
   /**
@@ -245,21 +240,16 @@ export class ProjectSyncService {
     projectKey: string,
     createdAs: string
   ): Promise<void> {
-    const state = await this.getLoadedSyncState(projectKey);
-    const current = state();
-
-    const updated: ProjectSyncState = {
+    await this.change(projectKey, current => ({
       ...current,
       pendingCreation: undefined,
       contentPending: true,
       createdAs,
       status:
-        (current.pendingUploads.length ?? 0) === 0 && !current.pendingMetadata
+        current.pendingUploads.length === 0 && !current.pendingMetadata
           ? 'synced'
           : current.status,
-    };
-    state.set(updated);
-    await this.saveSyncState(updated);
+    }));
   }
 
   /**
@@ -312,14 +302,7 @@ export class ProjectSyncService {
     projectKey: string,
     contentPending: boolean
   ): Promise<void> {
-    const state = await this.getLoadedSyncState(projectKey);
-    // Read again: another window may have noted a title or a cover since, and
-    // whoever sends the project has to know of them.
-    await this.loadSyncState(projectKey, state);
-
-    const updated: ProjectSyncState = { ...state(), contentPending };
-    state.set(updated);
-    await this.saveSyncState(updated);
+    await this.change(projectKey, current => ({ ...current, contentPending }));
   }
 
   /** Get all projects whose content still has to be sent from here. */
@@ -338,18 +321,15 @@ export class ProjectSyncService {
    * Call this when creating/modifying media in offline mode.
    */
   async markPendingUpload(projectKey: string, mediaId: string): Promise<void> {
-    const state = await this.getLoadedSyncState(projectKey);
-    const current = state();
-
-    if (!current.pendingUploads.includes(mediaId)) {
-      const updated: ProjectSyncState = {
-        ...current,
-        pendingUploads: [...current.pendingUploads, mediaId],
-        status: 'pending',
-      };
-      state.set(updated);
-      await this.saveSyncState(updated);
-    }
+    await this.change(projectKey, current =>
+      current.pendingUploads.includes(mediaId)
+        ? current
+        : {
+            ...current,
+            pendingUploads: [...current.pendingUploads, mediaId],
+            status: 'pending',
+          }
+    );
   }
 
   /**
@@ -357,16 +337,11 @@ export class ProjectSyncService {
    * Call this after successfully uploading.
    */
   async clearPendingUpload(projectKey: string, mediaId: string): Promise<void> {
-    const state = await this.getLoadedSyncState(projectKey);
-    const current = state();
-
-    const updated: ProjectSyncState = {
+    await this.change(projectKey, current => ({
       ...current,
       pendingUploads: current.pendingUploads.filter(id => id !== mediaId),
       status: current.pendingUploads.length <= 1 ? 'synced' : current.status,
-    };
-    state.set(updated);
-    await this.saveSyncState(updated);
+    }));
   }
 
   /**
@@ -377,33 +352,22 @@ export class ProjectSyncService {
     projectKey: string,
     metadata: NonNullable<ProjectSyncState['pendingMetadata']>
   ): Promise<void> {
-    const state = await this.getLoadedSyncState(projectKey);
-    const current = state();
-
-    const updated: ProjectSyncState = {
+    await this.change(projectKey, current => ({
       ...current,
       pendingMetadata: { ...current.pendingMetadata, ...metadata },
       status: 'pending',
-    };
-    state.set(updated);
-    await this.saveSyncState(updated);
+    }));
   }
 
   /**
    * Clear any pending metadata fields after successful sync.
    */
   async clearPendingMetadata(projectKey: string): Promise<void> {
-    const state = await this.getLoadedSyncState(projectKey);
-    const current = state();
-
-    const updated: ProjectSyncState = {
+    await this.change(projectKey, current => ({
       ...current,
       pendingMetadata: undefined,
-      status:
-        (current.pendingUploads.length ?? 0) === 0 ? 'synced' : current.status,
-    };
-    state.set(updated);
-    await this.saveSyncState(updated);
+      status: current.pendingUploads.length === 0 ? 'synced' : current.status,
+    }));
   }
 
   /**
@@ -412,33 +376,27 @@ export class ProjectSyncService {
    * Call this after a successful full sync.
    */
   async markSynced(projectKey: string): Promise<void> {
-    const state = await this.getLoadedSyncState(projectKey);
-    const pendingCovers = state().pendingUploads.filter(isCoverMediaId);
-
-    const updated: ProjectSyncState = {
-      ...state(),
-      lastSync: new Date().toISOString(),
-      pendingUploads: pendingCovers,
-      status: pendingCovers.length > 0 ? 'pending' : 'synced',
-      lastError: undefined,
-    };
-    state.set(updated);
-    await this.saveSyncState(updated);
+    await this.change(projectKey, current => {
+      const pendingCovers = current.pendingUploads.filter(isCoverMediaId);
+      return {
+        ...current,
+        lastSync: new Date().toISOString(),
+        pendingUploads: pendingCovers,
+        status: pendingCovers.length > 0 ? 'pending' : 'synced',
+        lastError: undefined,
+      };
+    });
   }
 
   /**
    * Mark a sync as failed
    */
   async markSyncError(projectKey: string, error: string): Promise<void> {
-    const state = await this.getLoadedSyncState(projectKey);
-
-    const updated: ProjectSyncState = {
-      ...state(),
+    await this.change(projectKey, current => ({
+      ...current,
       status: 'error',
       lastError: error,
-    };
-    state.set(updated);
-    await this.saveSyncState(updated);
+    }));
   }
 
   /**
@@ -602,17 +560,26 @@ export class ProjectSyncService {
   }
 
   /**
-   * Save sync state to IndexedDB
+   * Change what is stored, in one step: this and other windows note titles,
+   * covers and content independently, and none may undo the note of another.
    */
-  private async saveSyncState(state: ProjectSyncState): Promise<void> {
+  private async change(
+    projectKey: string,
+    apply: (current: ProjectSyncState) => ProjectSyncState
+  ): Promise<void> {
+    const state = await this.getLoadedSyncState(projectKey);
     try {
-      const db = await this.ensureDb();
-      await this.storageService.put(db, STORE_NAME, state);
-    } catch (error) {
-      console.error(
-        `Failed to save sync state for ${state.projectKey}:`,
-        error
+      state.set(
+        await this.storageService.update<ProjectSyncState>(
+          await this.ensureDb(),
+          STORE_NAME,
+          projectKey,
+          stored => apply(stored ?? state())
+        )
       );
+    } catch (error) {
+      console.error(`Failed to save sync state for ${projectKey}:`, error);
+      state.update(apply);
     }
   }
 }

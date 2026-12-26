@@ -1444,7 +1444,10 @@ export class StorageContextService {
   async describeContextData(configId: string): Promise<ContextDataSummary> {
     return {
       prefix: this.getPrefixForConfig(configId),
-      databases: await this.listDatabasesForContext(configId),
+      databases: await this.listDatabasesForContext(configId).catch(error => {
+        console.warn('[StorageContext] Failed to list databases:', error);
+        return [];
+      }),
       localStorageKeys: this.listLocalStorageKeysForContext(configId),
     };
   }
@@ -1751,26 +1754,14 @@ export class StorageContextService {
   }
 
   /**
-   * List all IndexedDB databases for a given context prefix
+   * List all IndexedDB databases for a given context prefix. Rejects when the
+   * browser can't list them, which doesn't mean that there are none.
    */
   async listDatabasesForContext(configId: string): Promise<string[]> {
     const prefix = this.getPrefixForConfig(configId);
-    const databases: string[] = [];
-
-    if ('databases' in indexedDB) {
-      try {
-        const allDbs = await indexedDB.databases();
-        for (const db of allDbs) {
-          if (db.name?.startsWith(prefix)) {
-            databases.push(db.name);
-          }
-        }
-      } catch (error) {
-        console.warn('[StorageContext] Failed to list databases:', error);
-      }
-    }
-
-    return databases;
+    if (!('databases' in indexedDB)) return [];
+    const all = await indexedDB.databases();
+    return all.flatMap(({ name }) => (name?.startsWith(prefix) ? [name] : []));
   }
 
   /**

@@ -343,6 +343,7 @@ export class ProfileManagerDialogComponent {
     // Closing the dialog part-way through the move must not leave the app
     // on the target profile the sign-in switched to.
     inject(DestroyRef).onDestroy(() => {
+      this.moveAttempt++;
       if (this.migrationSource() && !this.migrationStarted) {
         void this.restoreSourceProfile();
       }
@@ -366,6 +367,8 @@ export class ProfileManagerDialogComponent {
   private userBeforeSignIn: User | null = null;
   /** Projects started moving (or the switch completed): stay on the target */
   protected migrationStarted = false;
+  /** Counts the moves that were begun or cancelled, to notice a cancel */
+  private moveAttempt = 0;
 
   /**
    * Check if registration form is valid (for button disabled state)
@@ -944,6 +947,7 @@ export class ProfileManagerDialogComponent {
    * Cancel migration and return to list, back on the profile it started from
    */
   async cancelMigration(): Promise<void> {
+    this.moveAttempt++;
     this.currentView.set('list');
     this.namedMoveSource = null;
     if (this.migrationSource()) await this.restoreSourceProfile();
@@ -1457,11 +1461,14 @@ export class ProfileManagerDialogComponent {
    * Called after user has authenticated and selected projects
    */
   async migrateProjects(): Promise<void> {
+    const attempt = ++this.moveAttempt;
     // Read again now: two books at one address would be mixed into one.
-    if (
-      this.selectedProjectSlugs().size > 0 &&
-      !(await this.checkSlugConflicts())
-    ) {
+    const isChecked =
+      this.selectedProjectSlugs().size === 0 ||
+      (await this.checkSlugConflicts());
+    // Cancelled or closed meanwhile, and back on the old profile.
+    if (attempt !== this.moveAttempt) return;
+    if (!isChecked) {
       this.authError.set(
         this.transloco.translate('dialogs.profileManager.conflictCheckFailed')
       );

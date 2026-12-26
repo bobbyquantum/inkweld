@@ -272,6 +272,17 @@ describe('ProjectUploadService', () => {
       expect(snapshots.sendPendingSnapshots).not.toHaveBeenCalled();
     });
 
+    it('sends no title or cover to another project either', async () => {
+      state.update(s => ({ ...s, pendingMetadata: { title: 'Old title' } }));
+      vi.spyOn(service as any, 'readTree').mockResolvedValue(treeWith('Old'));
+      readServerCopy.mockResolvedValue(treeWith('New'));
+
+      const { missing } = await service.send(KEY);
+
+      expect(missing).toEqual(['the whole project']);
+      expect(backgroundSync.syncPendingItems).not.toHaveBeenCalled();
+    });
+
     it('is sent to the project that was created from it, whoever wrote there since', async () => {
       state.update(s => ({ ...s, createdAs: 'p1' }));
       vi.spyOn(service as any, 'readTree').mockResolvedValue(treeWith('Old'));
@@ -345,16 +356,37 @@ describe('ProjectUploadService', () => {
     expect(held).not.toContain(entry('hero'));
   });
 
-  it.each([null, { documents: [] }])(
-    'goes by what arrived when the server does not say what it stored',
-    async answer => {
-      await storeProject(element('one', 'Chapter One'));
-      manifest.getManifest.mockResolvedValue(answer);
+  it('goes by what arrived when an older server does not say what it stored', async () => {
+    await storeProject(element('one', 'Chapter One'));
+    manifest.getManifest.mockResolvedValue({ documents: [] });
 
-      expect(await service.send(KEY)).toEqual({ reached: true, missing: [] });
-      expect(held).toEqual(new Set([TREE, document('one')]));
-    }
-  );
+    expect(await service.send(KEY)).toEqual({ reached: true, missing: [] });
+    expect(held).toEqual(new Set([TREE, document('one')]));
+  });
+
+  it('calls nothing safe when it could not ask what the server stored', async () => {
+    await storeProject(element('one', 'Chapter One'));
+    manifest.getManifest.mockResolvedValue(null);
+
+    const { reached, missing } = await service.send(KEY);
+
+    expect(reached).toBe(false);
+    expect(missing).toContain('Chapter One');
+    expect(held.size).toBe(0);
+    expect(state().contentPending).toBe(true);
+  });
+
+  it('names a cover that waits when the server has no such project', async () => {
+    projectsApi.getProject.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 404 }))
+    );
+    state.update(s => ({ ...s, pendingUploads: ['cover-1'] }));
+
+    const { missing } = await service.send(KEY);
+
+    expect(missing).toHaveLength(1);
+    expect(state().contentPending).toBe(true);
+  });
 
   it('remembers a project until the server has all of it', async () => {
     await storeProject(element('one', 'Chapter One'));

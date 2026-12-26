@@ -261,14 +261,30 @@ describe('UnifiedSnapshotService', () => {
     it('should try to sync to server when online', async () => {
       const ydoc = new Y.Doc();
       documentService.getYDoc.mockResolvedValue(ydoc);
-      localSnapshots.createSnapshot.mockResolvedValue({
-        ...mockStoredSnapshot,
-        yDocState: new Uint8Array([1, 2, 3]),
-      });
+      localSnapshots.createSnapshot.mockResolvedValue(mockStoredSnapshot);
+      localSnapshots.getUnsyncedSnapshots.mockResolvedValue([
+        mockStoredSnapshot,
+        { ...mockStoredSnapshot, id: 'testuser/test-project:doc-1:older' },
+      ]);
 
       await service.createSnapshot('doc-123', 'Test Snapshot');
 
-      expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalled();
+      expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not send what a running pass has sent already', async () => {
+      documentService.getYDoc.mockResolvedValue(new Y.Doc());
+      localSnapshots.createSnapshot.mockResolvedValue(mockStoredSnapshot);
+      localSnapshots.getUnsyncedSnapshots
+        .mockResolvedValueOnce([mockStoredSnapshot])
+        .mockResolvedValue([]);
+
+      await Promise.all([
+        service.sendPendingSnapshots('testuser/test-project'),
+        service.createSnapshot('doc-123', 'Test Snapshot'),
+      ]);
+
+      expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalledTimes(1);
     });
 
     it('should not sync to server when offline', async () => {

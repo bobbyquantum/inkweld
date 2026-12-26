@@ -64,34 +64,34 @@ describe('getProjectDocumentRevisions (Cloudflare path)', () => {
     expect(requests[0].headers.get('Authorization')).toBe('Bearer token-123');
   });
 
-  it('returns an empty list when the DO responds with an error', async () => {
+  it('rejects when the DO responds with an error', async () => {
     const { namespace } = makeNamespace(
       new Response('boom', { status: 500, statusText: 'Server Error' })
     );
 
-    const result = await getProjectDocumentRevisions(
+    const result = getProjectDocumentRevisions(
       'alice',
       'novel',
       { YJS_PROJECTS: namespace },
       'token'
     );
 
-    expect(result).toEqual({ documents: [] });
+    await expect(result).rejects.toThrow('500 boom');
   });
 
-  it('returns an empty list when the DO fetch rejects', async () => {
+  it('rejects when the DO fetch rejects', async () => {
     const { namespace } = makeNamespace(async () => {
       throw new Error('network down');
     });
 
-    const result = await getProjectDocumentRevisions(
+    const result = getProjectDocumentRevisions(
       'alice',
       'novel',
       { YJS_PROJECTS: namespace },
       'token'
     );
 
-    expect(result).toEqual({ documents: [] });
+    await expect(result).rejects.toThrow('network down');
   });
 });
 
