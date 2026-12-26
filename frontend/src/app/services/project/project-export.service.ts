@@ -15,13 +15,12 @@ import { readProseTabs } from '@utils/prose-tabs';
 import { firstValueFrom } from 'rxjs';
 
 import {
-  ARCHIVE_VERSION,
   type ArchiveDocumentContent,
   type ArchiveElement,
-  type ArchiveManifest,
   type ArchiveMediaFile,
   type ArchiveProgress,
   type ArchiveSnapshot,
+  archiveVersionFor,
   type ArchiveWorldbuildingData,
   ExportPhase,
   type ProjectArchive,
@@ -210,8 +209,17 @@ export class ProjectExportService {
         'Creating archive...'
       );
 
+      const archiveElements = elements.map(e => this.elementToArchive(e));
       const archive: ProjectArchive = {
-        manifest: this.createManifest(project.title, slug),
+        manifest: {
+          version: archiveVersionFor({
+            elements: archiveElements,
+            worldbuilding,
+          }),
+          exportedAt: new Date().toISOString(),
+          projectTitle: project.title,
+          originalSlug: slug,
+        },
         project: {
           title: project.title,
           description: project.description ?? undefined,
@@ -221,7 +229,7 @@ export class ProjectExportService {
           coverSource,
           homePage,
         },
-        elements: elements.map(e => this.elementToArchive(e)),
+        elements: archiveElements,
         documents,
         worldbuilding,
         schemas: lists.schemas,
@@ -767,18 +775,6 @@ export class ProjectExportService {
   // ─────────────────────────────────────────────────────────────────────────────
   // Archive Creation
   // ─────────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Create the archive manifest.
-   */
-  private createManifest(title: string, slug: string): ArchiveManifest {
-    return {
-      version: ARCHIVE_VERSION,
-      exportedAt: new Date().toISOString(),
-      projectTitle: title,
-      originalSlug: slug,
-    };
-  }
 
   /**
    * Convert an Element to ArchiveElement.
