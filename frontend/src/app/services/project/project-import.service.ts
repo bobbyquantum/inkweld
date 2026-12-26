@@ -517,7 +517,7 @@ export class ProjectImportService {
         `Archive version ${archiveVersion} is newer than supported version ${ARCHIVE_VERSION}. Please update Inkweld.`
       );
     }
-    if (!(archiveVersion >= 1)) {
+    if (!Number.isInteger(archiveVersion) || archiveVersion < 1) {
       throw new ProjectArchiveError(
         ProjectArchiveErrorType.VersionMismatch,
         `Archive version ${archiveVersion} is not supported. Expected version 1 to ${ARCHIVE_VERSION}.`

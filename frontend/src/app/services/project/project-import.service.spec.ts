@@ -1341,19 +1341,22 @@ describe('ProjectImportService', () => {
       }
     );
 
-    it('should reject a version that never existed', async () => {
-      const oldArchive: ProjectArchive = {
-        ...mockArchive,
-        manifest: { ...mockManifest, version: 0 },
-      };
-      const file = await createTestArchive(oldArchive);
+    it.each([0, 1.5, '1', undefined])(
+      'should reject a version that never existed: %s',
+      async version => {
+        const oldArchive: ProjectArchive = {
+          ...mockArchive,
+          manifest: { ...mockManifest, version: version as number },
+        };
+        const file = await createTestArchive(oldArchive);
 
-      await expect(
-        service.importProject(file, { slug: 'test' })
-      ).rejects.toMatchObject({
-        type: ProjectArchiveErrorType.VersionMismatch,
-      });
-    });
+        await expect(
+          service.importProject(file, { slug: 'test' })
+        ).rejects.toMatchObject({
+          type: ProjectArchiveErrorType.VersionMismatch,
+        });
+      }
+    );
 
     it('should reject archive version above ARCHIVE_VERSION', async () => {
       const futureArchive: ProjectArchive = {
