@@ -37,6 +37,7 @@ import {
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { TutorialService } from '@services/core/tutorial.service';
+import { LocalProjectElementsService } from '@services/local/local-project-elements.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
@@ -45,6 +46,7 @@ import { CoverSyncService } from '@services/sync/cover-sync.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { UserService } from '@services/user/user.service';
+import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { ThemeService } from '@themes/theme.service';
 import { of, throwError } from 'rxjs';
 import {
@@ -1556,6 +1558,30 @@ describe('HomeComponent', () => {
         expect(
           TestBed.inject(CloudSyncEngineService).forgetProject
         ).toHaveBeenCalledWith('testuser', 'test-project');
+      });
+
+      it('closes its open documents before their databases are deleted', async () => {
+        const steps: string[] = [];
+        const closing = (name: string) => () => {
+          steps.push(name);
+          return Promise.resolve();
+        };
+        vi.spyOn(
+          TestBed.inject(LocalProjectElementsService),
+          'closeConnection'
+        ).mockImplementation(closing('tree'));
+        const closeProject = vi
+          .spyOn(TestBed.inject(WorldbuildingService), 'closeProject')
+          .mockImplementation(closing('entries'));
+        vi.spyOn(indexedDB, 'databases').mockImplementation(() => {
+          steps.push('delete');
+          return Promise.resolve([]);
+        });
+
+        await purge();
+
+        expect(steps).toEqual(['tree', 'entries', 'delete']);
+        expect(closeProject).toHaveBeenCalledWith('testuser', 'test-project');
       });
 
       it('leaves Cloud Sync alone on other profiles', async () => {

@@ -1325,29 +1325,38 @@ describe('ProjectImportService', () => {
   });
 
   describe('archive version', () => {
-    it('should import an archive at the current version', async () => {
-      const file = await createTestArchive(mockArchive);
+    it.each([1, ARCHIVE_VERSION])(
+      'should import an archive at version %i',
+      async version => {
+        const file = await createTestArchive({
+          ...mockArchive,
+          manifest: { ...mockManifest, version },
+        });
 
-      const result = await service.importProject(file, {
-        slug: 'imported-project',
-      });
+        const result = await service.importProject(file, {
+          slug: 'imported-project',
+        });
 
-      expect(result).toEqual(mockCreatedProject);
-    });
+        expect(result).toEqual(mockCreatedProject);
+      }
+    );
 
-    it('should reject an archive older than ARCHIVE_VERSION', async () => {
-      const oldArchive: ProjectArchive = {
-        ...mockArchive,
-        manifest: { ...mockManifest, version: ARCHIVE_VERSION - 1 },
-      };
-      const file = await createTestArchive(oldArchive);
+    it.each([0, 1.5, '1', undefined])(
+      'should reject a version that never existed: %s',
+      async version => {
+        const oldArchive: ProjectArchive = {
+          ...mockArchive,
+          manifest: { ...mockManifest, version: version as number },
+        };
+        const file = await createTestArchive(oldArchive);
 
-      await expect(
-        service.importProject(file, { slug: 'test' })
-      ).rejects.toMatchObject({
-        type: ProjectArchiveErrorType.VersionMismatch,
-      });
-    });
+        await expect(
+          service.importProject(file, { slug: 'test' })
+        ).rejects.toMatchObject({
+          type: ProjectArchiveErrorType.VersionMismatch,
+        });
+      }
+    );
 
     it('should reject archive version above ARCHIVE_VERSION', async () => {
       const futureArchive: ProjectArchive = {

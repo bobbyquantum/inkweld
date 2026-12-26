@@ -134,6 +134,31 @@ export class WorldbuildingService {
       this.connections.delete(key);
     }
   }
+
+  /**
+   * Closes every entry of a project, before its databases are deleted: a kept
+   * document would go on showing the old content and store nothing. An entry
+   * opened later is read anew.
+   */
+  async closeProject(username: string, slug: string): Promise<void> {
+    const isOwn = ([key]: [string, unknown]) =>
+      key.startsWith(`${username}:${slug}:`);
+    // One that is being opened would be kept as well.
+    await Promise.allSettled(
+      [...this.pendingConnections].filter(isOwn).map(([, opening]) => opening)
+    );
+    const own = [...this.connections].filter(isOwn);
+    // Forgotten first, so nobody gets one of them while the databases close.
+    for (const [key] of own) this.connections.delete(key);
+    await Promise.allSettled(
+      own.map(async ([, { provider, indexeddbProvider, ydoc }]) => {
+        provider?.destroy();
+        await indexeddbProvider?.destroy();
+        ydoc.destroy();
+      })
+    );
+  }
+
   private readonly setupService = inject(SetupService);
   private readonly syncProviderFactory = inject(ElementSyncProviderFactory);
   private readonly authTokenService = inject(AuthTokenService);

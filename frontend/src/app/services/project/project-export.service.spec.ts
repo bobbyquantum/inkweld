@@ -22,7 +22,6 @@ import * as Y from 'yjs';
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
-  ARCHIVE_VERSION,
   type ArchiveManifest,
   type ArchiveProject,
   ExportPhase,
@@ -359,7 +358,8 @@ describe('ProjectExportService', () => {
       await service.exportProject();
 
       const manifest = await readJsonFromZip<ArchiveManifest>('manifest.json');
-      expect(manifest.version).toBe(ARCHIVE_VERSION);
+      // Importable everywhere, as it holds nothing that older versions drop
+      expect(manifest.version).toBe(1);
       expect(manifest.projectTitle).toBe(mockProject.title);
       expect(manifest.originalSlug).toBe(mockProject.slug);
       expect(manifest.exportedAt).toBeDefined();
@@ -1209,6 +1209,8 @@ describe('ProjectExportService', () => {
       const worldbuilding =
         await readJsonFromZip<Array<{ prose?: unknown }>>('worldbuilding.json');
       expect(worldbuilding[0].prose).toEqual(prose);
+      const manifest = await readJsonFromZip<ArchiveManifest>('manifest.json');
+      expect(manifest.version).toBe(2);
     });
 
     it('should omit the prose key when no prose tab has text', async () => {
@@ -1242,6 +1244,8 @@ describe('ProjectExportService', () => {
       const elements =
         await readJsonFromZip<Array<{ metadata: unknown }>>('elements.json');
       expect(elements[0].metadata).toEqual(metadata);
+      const manifest = await readJsonFromZip<ArchiveManifest>('manifest.json');
+      expect(manifest.version).toBe(2);
     });
 
     it('should omit the appearance key when the element has none', async () => {
