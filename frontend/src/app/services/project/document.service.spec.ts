@@ -2407,7 +2407,7 @@ describe('DocumentService', () => {
           '',
           expect.any(Y.Doc),
           'test-auth-token',
-          {}
+          expect.objectContaining({ disableBc: undefined })
         );
         expect(mockWebSocketProvider.disconnect).toHaveBeenCalledTimes(1);
         expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(1);
@@ -2655,7 +2655,7 @@ describe('DocumentService', () => {
           '',
           expect.any(Y.Doc),
           'test-auth-token',
-          {}
+          expect.objectContaining({ disableBc: undefined })
         );
         expect(mockWebSocketProvider.disconnect).toHaveBeenCalledTimes(1);
         expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(1);
@@ -2808,7 +2808,7 @@ describe('DocumentService', () => {
           '',
           expect.any(Y.Doc),
           'test-auth-token',
-          {}
+          expect.objectContaining({ disableBc: undefined })
         );
         expect(mockWebSocketProvider.disconnect).toHaveBeenCalledTimes(1);
         expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(1);
@@ -2925,6 +2925,65 @@ describe('DocumentService', () => {
       });
     });
 
+    describe('when the server refuses a document opened too often', () => {
+      const THROTTLED = 'access-denied:rate-limited';
+
+      /** Have the server refuse the first `refusals` openings, then sync. */
+      function refuse(refusals: number, message = THROTTLED) {
+        mockCreateAuthWsProvider = vi.fn((...args: any[]) => {
+          const isRefused =
+            mockCreateAuthWsProvider.mock.calls.length <= refusals;
+          const provider = {
+            ...mockWebSocketProvider,
+            synced: !isRefused,
+            on: (event: string, callback: any) => {
+              if (event !== 'status') return;
+              setTimeout(() => {
+                args[4].onTextMessage(message);
+                callback({ status: 'disconnected' });
+              }, 10);
+            },
+          };
+          return Promise.resolve(provider);
+        });
+        service['createAuthWsProvider'] = mockCreateAuthWsProvider as any;
+      }
+
+      beforeEach(() => vi.useFakeTimers());
+      afterEach(() => vi.useRealTimers());
+
+      it('tries again after the cooldown', async () => {
+        refuse(1);
+        const result = service.syncDocumentsToServer([testDocumentId]);
+
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(mockCreateAuthWsProvider).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(2_000);
+
+        expect((await result).success).toEqual([testDocumentId]);
+        expect(mockCreateAuthWsProvider).toHaveBeenCalledTimes(2);
+        expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(2);
+      });
+
+      it('gives up when it is refused again', async () => {
+        refuse(2);
+        const result = service.syncDocumentsToServer([testDocumentId]);
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect((await result).failed).toEqual([testDocumentId]);
+        expect(mockCreateAuthWsProvider).toHaveBeenCalledTimes(2);
+      });
+
+      it('does not try again after another refusal', async () => {
+        refuse(1, 'access-denied:forbidden');
+        const result = service.syncDocumentsToServer([testDocumentId]);
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect((await result).failed).toEqual([testDocumentId]);
+        expect(mockCreateAuthWsProvider).toHaveBeenCalledTimes(1);
+      });
+    });
+
     describe('readServerCopy', () => {
       it('gives what the server has, without help from other tabs', async () => {
         mockWebSocketProvider.synced = true;
@@ -2944,7 +3003,7 @@ describe('DocumentService', () => {
           '',
           expect.any(Y.Doc),
           'test-auth-token',
-          { disableBc: true }
+          expect.objectContaining({ disableBc: true })
         );
         expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(1);
       });

@@ -132,6 +132,13 @@ const STABLE_CONNECTION_MS = 60_000;
 const CIRCUIT_BREAKER_DELAY_MS = 5 * 60_000;
 
 /**
+ * How long a one-off sync waits before it asks again for a document that the
+ * server refused as opened too often: a little longer than the server's
+ * cooldown of 5 s (backend `durable-objects/ws-rate-limiter.ts`).
+ */
+const THROTTLE_COOLDOWN_MS = 6_000;
+
+/**
  * Map a y-websocket status event + the current reconnect-attempt count to a
  * sync-state for the UI. Extracted from the inline nested ternary so the
  * status handler stays under the cognitive-complexity limit.
@@ -3208,20 +3215,58 @@ export class DocumentService {
       throw new Error(`Not connected to a server that has ${documentId}`);
     }
     const ydoc = new Y.Doc();
+    await this.withServerConnection(
+      {
+        wsUrl: `${websocketUrl}/api/v1/ws/yjs?documentId=${documentId}`,
+        ydoc,
+        authToken,
+        // Other tabs would add what this device has.
+        disableBc: true,
+      },
+      waitForWebSocketSync
+    );
+    return ydoc;
+  }
+
+  /**
+   * Open a document on the server for one exchange, and close it again. The
+   * Cloudflare version refuses a document that was opened several times within
+   * seconds, right after it accepted the sign-in. That says nothing about the
+   * document, so the exchange is tried once more after the server's cooldown.
+   */
+  private async withServerConnection<T>(
+    params: {
+      wsUrl: string;
+      ydoc: Y.Doc;
+      authToken: string;
+      disableBc?: boolean;
+    },
+    exchange: (provider: WebsocketProvider) => Promise<T>,
+    isRetry = false
+  ): Promise<T> {
+    let isThrottled = false;
     const provider = await this.createAuthWsProvider(
-      `${websocketUrl}/api/v1/ws/yjs?documentId=${documentId}`,
+      params.wsUrl,
       '',
-      ydoc,
-      authToken,
-      // Other tabs would add what this device has.
-      { disableBc: true }
+      params.ydoc,
+      params.authToken,
+      {
+        disableBc: params.disableBc,
+        onTextMessage: text => {
+          isThrottled ||= parseAccessDeniedReason(text) === 'rate-limited';
+        },
+      }
     );
     try {
-      await waitForWebSocketSync(provider);
-      return ydoc;
+      return await exchange(provider);
+    } catch (error) {
+      if (!isThrottled || isRetry) throw error;
     } finally {
+      provider.disconnect();
       provider.destroy();
     }
+    await new Promise(resolve => setTimeout(resolve, THROTTLE_COOLDOWN_MS));
+    return this.withServerConnection(params, exchange, true);
   }
 
   /**
@@ -3237,62 +3282,58 @@ export class DocumentService {
     confirm?: boolean;
     description: string;
   }): Promise<string> {
-    let provider: WebsocketProvider | null = null;
     // What only comes from the server needs no confirmation.
     const confirm = params.confirm && params.ydoc.store.clients.size > 0;
 
     try {
-      provider = await this.createAuthWsProvider(
-        params.wsUrl,
-        '',
-        params.ydoc,
-        params.authToken,
-        {}
-      );
+      await this.withServerConnection(params, async provider => {
+        await new Promise<void>((resolve, reject) => {
+          const settle = (error?: Error) => {
+            clearTimeout(timeout);
+            provider.off('sync', checkSynced);
+            provider.off('status', checkStatus);
+            if (error) reject(error);
+            else resolve();
+          };
 
-      await new Promise<void>((resolve, reject) => {
-        const settle = (error?: Error) => {
-          clearTimeout(timeout);
-          provider?.off('sync', checkSynced);
-          provider?.off('status', checkStatus);
-          if (error) reject(error);
-          else resolve();
-        };
+          const timeout = globalThis.setTimeout(() => {
+            settle(new Error(`Sync timeout for ${params.description}`));
+          }, params.timeoutMs);
 
-        const timeout = globalThis.setTimeout(() => {
-          settle(new Error(`Sync timeout for ${params.description}`));
-        }, params.timeoutMs);
+          const checkSynced = (isSynced: boolean) => {
+            if (isSynced) settle();
+          };
 
-        const checkSynced = (isSynced: boolean) => {
-          if (isSynced) settle();
-        };
+          // A headless provider has no re-authentication handler, so if the
+          // server closes the socket before the sync completes (e.g. its
+          // reconnect rate limit), y-websocket's reconnects never authenticate
+          // and would sit out the whole timeout. Fail now instead.
+          const checkStatus = ({ status }: { status: string }) => {
+            if (status === 'disconnected') {
+              settle(
+                new Error(
+                  `Connection closed before sync for ${params.description}`
+                )
+              );
+            }
+          };
 
-        // A headless provider has no re-authentication handler, so if the
-        // server closes the socket before the sync completes (e.g. its
-        // reconnect rate limit), y-websocket's reconnects never authenticate
-        // and would sit out the whole timeout. Fail now instead.
-        const checkStatus = ({ status }: { status: string }) => {
-          if (status === 'disconnected') {
-            settle(
-              new Error(
-                `Connection closed before sync for ${params.description}`
-              )
-            );
+          if (provider.synced) {
+            settle();
+            return;
           }
-        };
 
-        if (provider?.synced) {
-          settle();
-          return;
+          provider.on('sync', checkSynced);
+          provider.on('status', checkStatus);
+        });
+
+        if (
+          confirm &&
+          !(await serverHoldsDocument(provider, params.timeoutMs))
+        ) {
+          throw new Error(`The server did not keep ${params.description}`);
         }
-
-        provider?.on('sync', checkSynced);
-        provider?.on('status', checkStatus);
       });
-
-      if (confirm && !(await serverHoldsDocument(provider, params.timeoutMs))) {
-        throw new Error(`The server did not keep ${params.description}`);
-      }
 
       // Digest AFTER the merge, so it reflects exactly the state this device
       // now shares with the server. Callers persist it as the sync checkpoint.
@@ -3305,10 +3346,6 @@ export class DocumentService {
       );
       return digest;
     } finally {
-      if (provider) {
-        provider.disconnect();
-        provider.destroy();
-      }
       await params.indexeddbProvider.destroy();
       params.ydoc.destroy();
     }
