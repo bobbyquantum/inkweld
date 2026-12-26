@@ -10,7 +10,7 @@ titles.
 
 ### ⚠ BREAKING CHANGES
 
-* **deploy:** **Docker: check where your texts are before you update.** If your `.env` file was copied from `.env.example`, your chapters and pictures are inside the container, and this update deletes them. Run this first (`inkweld-backend` instead of `inkweld` if the deployment wizard made the container): `docker exec inkweld sh -c 'find /app /home /tmp -xdev -name .yjs -o -name \*.db'`
+* 🚢 **deploy:** **Docker: check where your texts are before you update.** If your `.env` file was copied from `.env.example`, your chapters and pictures are inside the container, and this update deletes them. Run this first (`inkweld-backend` instead of `inkweld` if the deployment wizard made the container): `docker exec inkweld sh -c 'find /app /home /tmp -xdev -name .yjs -o -name \*.db'`
     - It prints nothing at all: everything is in the data volume, update as usual.
     - It prints paths: follow [Moving texts into the volume](https://inkweld.org/docs/installation/docker#moving-texts-into-the-volume) before you update. Until then don't run `docker compose up`, `docker compose down`, `docker rm`, `deploy.sh` or `deploy.ps1`, and turn off Watchtower.
     - It prints an error: the container has another name (`docker ps` lists it) or is not running. Don't update yet.
@@ -18,34 +18,34 @@ titles.
 
 ### Features
 
-* **canvas:** cut images to the frame in SVG exports ([#1885](https://github.com/bobbyquantum/inkweld/issues/1885)) ([2e2577d](https://github.com/bobbyquantum/inkweld/commit/2e2577d7fd9a9b6929e4508609a4f0142d82c28d))
-* **project:** lay out your own project home page ([#1846](https://github.com/bobbyquantum/inkweld/issues/1846)) ([0d7b7cd](https://github.com/bobbyquantum/inkweld/commit/0d7b7cde29cdac20cff45f2871ad300bf55b7b06))
-* **timeline:** redesign timelines and add date pickers ([#1848](https://github.com/bobbyquantum/inkweld/issues/1848)) ([32b5b84](https://github.com/bobbyquantum/inkweld/commit/32b5b8467b3bda9d920958244b97fdb226e70d31))
-* **worldbuilding:** add prose and canvas tabs to element templates ([#1847](https://github.com/bobbyquantum/inkweld/issues/1847)) ([4bbc873](https://github.com/bobbyquantum/inkweld/commit/4bbc8733a25c2cb9a6bccc9d749da70ee1ddd66d))
+* 🎨 **canvas:** cut images to the frame in SVG exports ([#1885](https://github.com/bobbyquantum/inkweld/issues/1885)) ([2e2577d](https://github.com/bobbyquantum/inkweld/commit/2e2577d7fd9a9b6929e4508609a4f0142d82c28d))
+* 📁 **project:** lay out your own project home page ([#1846](https://github.com/bobbyquantum/inkweld/issues/1846)) ([0d7b7cd](https://github.com/bobbyquantum/inkweld/commit/0d7b7cde29cdac20cff45f2871ad300bf55b7b06))
+* 📅 **timeline:** redesign timelines and add date pickers ([#1848](https://github.com/bobbyquantum/inkweld/issues/1848)) ([32b5b84](https://github.com/bobbyquantum/inkweld/commit/32b5b8467b3bda9d920958244b97fdb226e70d31))
+* 🌍 **worldbuilding:** add prose and canvas tabs to element templates ([#1847](https://github.com/bobbyquantum/inkweld/issues/1847)) ([4bbc873](https://github.com/bobbyquantum/inkweld/commit/4bbc8733a25c2cb9a6bccc9d749da70ee1ddd66d))
 
 
 ### Bug Fixes
 
-* **admin:** show load errors instead of defaults, and fit phones ([#1865](https://github.com/bobbyquantum/inkweld/issues/1865)) ([697239f](https://github.com/bobbyquantum/inkweld/commit/697239f365c3131859d958765fbcc496e2927387))
-* **canvas:** keep every drawing visible when two devices change the layers at once ([#1880](https://github.com/bobbyquantum/inkweld/issues/1880)) ([9cc8ed3](https://github.com/bobbyquantum/inkweld/commit/9cc8ed3e1af85bd5c01f4e6da83b9fbfc31578d1))
-* **canvas:** keep newer layers when a canvas is opened again ([#1874](https://github.com/bobbyquantum/inkweld/issues/1874)) ([f45d008](https://github.com/bobbyquantum/inkweld/commit/f45d0083d2fd4ef59fcc400eaa28dae346a6af79))
-* **cloud-sync:** keep every book when a Browser profile connects to sync ([#1881](https://github.com/bobbyquantum/inkweld/issues/1881)) ([86848ff](https://github.com/bobbyquantum/inkweld/commit/86848ff34b76be8a960330c2343d3138dd84dd4b))
-* **deploy:** keep texts in the data volume, correct the backup commands ([#1876](https://github.com/bobbyquantum/inkweld/issues/1876)) ([720444a](https://github.com/bobbyquantum/inkweld/commit/720444a041b5752e6dcaf904af6446174c967266))
-* **editor:** keep formatting in replace, and repair comments, links and snapshots ([#1868](https://github.com/bobbyquantum/inkweld/issues/1868)) ([bfbefc8](https://github.com/bobbyquantum/inkweld/commit/bfbefc887a2560c161dc5867edf84f6c11a61379))
-* **editor:** keep lists, tables and comments when restoring or importing ([#1870](https://github.com/bobbyquantum/inkweld/issues/1870)) ([33393de](https://github.com/bobbyquantum/inkweld/commit/33393de2a2b89247178a5cac37430a4168fab759))
+* 🎛️ **admin:** show load errors instead of defaults, and fit phones ([#1865](https://github.com/bobbyquantum/inkweld/issues/1865)) ([697239f](https://github.com/bobbyquantum/inkweld/commit/697239f365c3131859d958765fbcc496e2927387))
+* 🎨 **canvas:** keep every drawing visible when two devices change the layers at once ([#1880](https://github.com/bobbyquantum/inkweld/issues/1880)) ([9cc8ed3](https://github.com/bobbyquantum/inkweld/commit/9cc8ed3e1af85bd5c01f4e6da83b9fbfc31578d1))
+* 🎨 **canvas:** keep newer layers when a canvas is opened again ([#1874](https://github.com/bobbyquantum/inkweld/issues/1874)) ([f45d008](https://github.com/bobbyquantum/inkweld/commit/f45d0083d2fd4ef59fcc400eaa28dae346a6af79))
+* ☁️ **cloud-sync:** keep every book when a Browser profile connects to sync ([#1881](https://github.com/bobbyquantum/inkweld/issues/1881)) ([86848ff](https://github.com/bobbyquantum/inkweld/commit/86848ff34b76be8a960330c2343d3138dd84dd4b))
+* 🚢 **deploy:** keep texts in the data volume, correct the backup commands ([#1876](https://github.com/bobbyquantum/inkweld/issues/1876)) ([720444a](https://github.com/bobbyquantum/inkweld/commit/720444a041b5752e6dcaf904af6446174c967266))
+* 📝 **editor:** keep formatting in replace, and repair comments, links and snapshots ([#1868](https://github.com/bobbyquantum/inkweld/issues/1868)) ([bfbefc8](https://github.com/bobbyquantum/inkweld/commit/bfbefc887a2560c161dc5867edf84f6c11a61379))
+* 📝 **editor:** keep lists, tables and comments when restoring or importing ([#1870](https://github.com/bobbyquantum/inkweld/issues/1870)) ([33393de](https://github.com/bobbyquantum/inkweld/commit/33393de2a2b89247178a5cac37430a4168fab759))
 * follow image limits over MCP and return failed GitHub sign-ins to the app ([#1867](https://github.com/bobbyquantum/inkweld/issues/1867)) ([1da41b0](https://github.com/bobbyquantum/inkweld/commit/1da41b086fcf66b22eb09e13c564d4755711d0d6))
 * keep registration errors on screen, readable account pages and phone-sized settings ([#1866](https://github.com/bobbyquantum/inkweld/issues/1866)) ([65f5fbe](https://github.com/bobbyquantum/inkweld/commit/65f5fbe87c52fddd5fac881a8f63f074b383c147))
-* **mcp:** keep the whole document when its text has a raw "&lt;" ([#1852](https://github.com/bobbyquantum/inkweld/issues/1852)) ([4808a28](https://github.com/bobbyquantum/inkweld/commit/4808a285284d6837309b3647316596a4e37ea6ec))
-* **project:** apply collaborator role changes without a second reload ([#1872](https://github.com/bobbyquantum/inkweld/issues/1872)) ([a37d6ad](https://github.com/bobbyquantum/inkweld/commit/a37d6adc8f35653968f507da2ee75996f2d3a32c))
-* **project:** complete exports, media sync that keeps going, safe local data reset ([#1869](https://github.com/bobbyquantum/inkweld/issues/1869)) ([ed64895](https://github.com/bobbyquantum/inkweld/commit/ed6489528537f194c57063b3bbc54ec7f179770a))
-* **project:** keep each project's chapters, title and cover its own ([#1875](https://github.com/bobbyquantum/inkweld/issues/1875)) ([5f5f423](https://github.com/bobbyquantum/inkweld/commit/5f5f4239403fe93165d478839e62a065834afd1f))
-* **security:** keep private files and hidden comments from public readers ([#1845](https://github.com/bobbyquantum/inkweld/issues/1845)) ([3323de6](https://github.com/bobbyquantum/inkweld/commit/3323de6e34d91617d68bec1f2978e9d5e459aa56))
+* 🤖 **mcp:** keep the whole document when its text has a raw "&lt;" ([#1852](https://github.com/bobbyquantum/inkweld/issues/1852)) ([4808a28](https://github.com/bobbyquantum/inkweld/commit/4808a285284d6837309b3647316596a4e37ea6ec))
+* 📁 **project:** apply collaborator role changes without a second reload ([#1872](https://github.com/bobbyquantum/inkweld/issues/1872)) ([a37d6ad](https://github.com/bobbyquantum/inkweld/commit/a37d6adc8f35653968f507da2ee75996f2d3a32c))
+* 📁 **project:** complete exports, media sync that keeps going, safe local data reset ([#1869](https://github.com/bobbyquantum/inkweld/issues/1869)) ([ed64895](https://github.com/bobbyquantum/inkweld/commit/ed6489528537f194c57063b3bbc54ec7f179770a))
+* 📁 **project:** keep each project's chapters, title and cover its own ([#1875](https://github.com/bobbyquantum/inkweld/issues/1875)) ([5f5f423](https://github.com/bobbyquantum/inkweld/commit/5f5f4239403fe93165d478839e62a065834afd1f))
+* 🛡️ **security:** keep private files and hidden comments from public readers ([#1845](https://github.com/bobbyquantum/inkweld/issues/1845)) ([3323de6](https://github.com/bobbyquantum/inkweld/commit/3323de6e34d91617d68bec1f2978e9d5e459aa56))
 * select several canvas objects at once, and print front and back matter ([#1864](https://github.com/bobbyquantum/inkweld/issues/1864)) ([fefefd3](https://github.com/bobbyquantum/inkweld/commit/fefefd3a7946001716c6c010e5c1ec7179725429))
-* **sync:** stop simultaneous edits from duplicating the whole project tree ([#1871](https://github.com/bobbyquantum/inkweld/issues/1871)) ([8971edc](https://github.com/bobbyquantum/inkweld/commit/8971edc268a4b3a3c0d86b8cda625e94f2335a21))
-* **sync:** stop windows on an older version from deleting newer content ([#1877](https://github.com/bobbyquantum/inkweld/issues/1877)) ([320d611](https://github.com/bobbyquantum/inkweld/commit/320d6114c138a32696bde5d33ec9809c4b25ca51))
-* **timeline:** keep room for the tracks when many eras overlap ([#1879](https://github.com/bobbyquantum/inkweld/issues/1879)) ([8ff819b](https://github.com/bobbyquantum/inkweld/commit/8ff819bcd5177ec88ba0df9193b05ce791133a55))
-* **worldbuilding:** line up the delete button with its list item ([#1888](https://github.com/bobbyquantum/inkweld/issues/1888)) ([e76e1a1](https://github.com/bobbyquantum/inkweld/commit/e76e1a1d498e6b2d3120685800db0dba88bb125a))
-* **worldbuilding:** stop losing field edits, and warn before links are deleted ([#1863](https://github.com/bobbyquantum/inkweld/issues/1863)) ([df1dd1d](https://github.com/bobbyquantum/inkweld/commit/df1dd1d62a783ea5f9417310edea48a938bbfe6b))
+* 🔄 **sync:** stop simultaneous edits from duplicating the whole project tree ([#1871](https://github.com/bobbyquantum/inkweld/issues/1871)) ([8971edc](https://github.com/bobbyquantum/inkweld/commit/8971edc268a4b3a3c0d86b8cda625e94f2335a21))
+* 🔄 **sync:** stop windows on an older version from deleting newer content ([#1877](https://github.com/bobbyquantum/inkweld/issues/1877)) ([320d611](https://github.com/bobbyquantum/inkweld/commit/320d6114c138a32696bde5d33ec9809c4b25ca51))
+* 📅 **timeline:** keep room for the tracks when many eras overlap ([#1879](https://github.com/bobbyquantum/inkweld/issues/1879)) ([8ff819b](https://github.com/bobbyquantum/inkweld/commit/8ff819bcd5177ec88ba0df9193b05ce791133a55))
+* 🌍 **worldbuilding:** line up the delete button with its list item ([#1888](https://github.com/bobbyquantum/inkweld/issues/1888)) ([e76e1a1](https://github.com/bobbyquantum/inkweld/commit/e76e1a1d498e6b2d3120685800db0dba88bb125a))
+* 🌍 **worldbuilding:** stop losing field edits, and warn before links are deleted ([#1863](https://github.com/bobbyquantum/inkweld/issues/1863)) ([df1dd1d](https://github.com/bobbyquantum/inkweld/commit/df1dd1d62a783ea5f9417310edea48a938bbfe6b))
 
 ## [1.0.0-beta.11](https://github.com/bobbyquantum/inkweld/compare/v1.0.0-beta.10...v1.0.0-beta.11) (2026-12-18)
 
