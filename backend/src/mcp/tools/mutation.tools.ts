@@ -2190,7 +2190,8 @@ registerTool({
       const userId = ctx.type === 'oauth' ? ctx.userId : 'mcp-api-key';
 
       const snapshot = await documentSnapshotService.create(db, {
-        documentId: elementId,
+        // Under the id that the editor uses for a chapter's own snapshots
+        documentId: element.type === 'ITEM' ? `${username}:${slug}:${elementId}` : elementId,
         projectId,
         userId,
         name,
@@ -2300,12 +2301,15 @@ async function extractSnapshotContentOnWorkers(
   | { xmlContent: string; wordCount: number; worldbuildingData: Record<string, unknown> | null }
   | { error: string }
 > {
-  // Fast-fail for ITEM type immediately
   if (elementType === 'ITEM') {
-    return {
-      error:
-        'Cannot create snapshot on Cloudflare Workers: content extraction is not supported in this environment.',
-    };
+    // A failed read throws, so what comes back is what the chapter holds.
+    const { xmlContent, wordCount } = await runtimeGetDocumentContent(
+      ctx,
+      username,
+      slug,
+      elementId
+    );
+    return { xmlContent, wordCount, worldbuildingData: null };
   }
 
   const worldbuildingData = await readWorldbuildingDataFromWorkers(

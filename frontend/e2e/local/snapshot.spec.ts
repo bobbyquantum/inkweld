@@ -361,6 +361,39 @@ test.describe('Auto-Snapshots', () => {
 
     await closeSnapshotsDialog(page);
   });
+
+  test('brings back a character from its automatic snapshot', async ({
+    localPageWithProject: page,
+  }) => {
+    const height = page.getByRole('textbox', { name: 'Height' });
+    const openHeight = async () => {
+      await page.getByTestId('element-Auto Snapshot Character').click();
+      await page.getByTestId('nav-appearance').click();
+      await expect(height).toBeVisible();
+    };
+    await openProject(page);
+    await createElement(page, 'character-v1', 'Auto Snapshot Character');
+    await openHeight();
+    await height.fill('Six feet tall');
+    await waitForWorldbuildingPersisted(page, 'Six feet tall');
+    await page.getByTestId('sidebar-exit-button').click();
+    await page.waitForURL('/');
+
+    await openProject(page);
+    await openHeight();
+    await height.fill('Tall');
+    await waitForWorldbuildingPersisted(page, 'Tall');
+    await openSnapshotsDialog(page);
+    const snapshotItem = page.locator('[data-testid^="snapshot-"]').first();
+    await expect(snapshotItem.getByTestId('snapshot-name')).toContainText(
+      'Auto-save'
+    );
+    await snapshotItem.locator('[data-testid^="snapshot-menu-"]').click();
+    await page.locator('[data-testid^="restore-snapshot-"]').click();
+    await page.getByTestId('confirm-restore-btn').click();
+    await expect(page.getByTestId('close-snapshots-dialog')).not.toBeVisible();
+    await expect(height).toHaveValue('Six feet tall');
+  });
 });
 
 test.describe('Mobile Layout', () => {

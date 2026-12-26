@@ -1,14 +1,16 @@
 /**
  * Tests for the section-level document tools: `get_document_outline`,
  * `update_document_section`, and `get_document_content` with `section` /
- * `sectionIndex`. The Bun runtime is exercised with a spied `yjsService`;
- * the Workers runtime with a faked Durable Object namespace.
+ * `sectionIndex`; and for `create_snapshot` of a document. The Bun runtime is
+ * exercised with a spied `yjsService`; the Workers runtime with a faked Durable
+ * Object namespace.
  */
 import { describe, it, expect, afterEach, spyOn } from 'bun:test';
 import * as Y from 'yjs';
 import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
 import { yjsService } from '../src/services/yjs.service';
 import { activityService } from '../src/services/activity.service';
+import { documentSnapshotService } from '../src/services/document-snapshot.service';
 import '../src/mcp';
 import { handleMcpRequest } from '../src/mcp/mcp.handler';
 import { MCP_PROTOCOL_VERSION, META_KEYS } from '../src/mcp/mcp.types';
@@ -479,6 +481,36 @@ describe('update_document_section', () => {
   });
 });
 
+/** Records what `create_snapshot` stores. */
+function spySnapshots() {
+  const create = spyOn(documentSnapshotService, 'create').mockResolvedValue({
+    id: 's1',
+    name: 'Before',
+    createdAt: new Date(0),
+  } as never);
+  spies.push(create, spyOn(activityService, 'record').mockResolvedValue(undefined as never));
+  return create;
+}
+
+/** The text of BOOK, filed as the editor files a chapter's own snapshots. */
+const BOOK_SNAPSHOT = {
+  documentId: 'alice:novel:doc-1',
+  projectId: 'id-novel',
+  xmlContent: BOOK,
+  worldbuildingData: undefined,
+  wordCount: 19,
+};
+
+describe('create_snapshot of a document', () => {
+  it("files its text among the chapter's own snapshots", async () => {
+    seedBun();
+    const create = spySnapshots();
+    const json = await call('create_snapshot', { name: 'Before' });
+    expect(json.result?.isError).toBeUndefined();
+    expect(create.mock.calls[0][1]).toMatchObject(BOOK_SNAPSHOT);
+  });
+});
+
 describe('parseSectionEditArgs', () => {
   const base = { elementId: 'doc-1', sectionIndex: 1 };
 
@@ -569,6 +601,10 @@ function fakeProjectObject(serverDoc: Y.Doc, afterStateRead?: () => void) {
       afterStateRead?.();
       return new Response(state, { status: 200 });
     }
+    if (url.pathname === '/api/document' && request.method === 'GET') {
+      expect(url.searchParams.get('documentId')).toBe('alice:novel:doc-1/');
+      return Response.json({ prosemirror: xmlOf(serverDoc) });
+    }
     if (url.pathname === '/api/document' && request.method === 'POST') {
       const body = (await request.json()) as { yUpdate: string };
       posted.push(body.yUpdate);
@@ -584,6 +620,14 @@ function fakeProjectObject(serverDoc: Y.Doc, afterStateRead?: () => void) {
 }
 
 describe('on Cloudflare Workers', () => {
+  it('takes a snapshot of a document', async () => {
+    const { env } = fakeProjectObject(docWith(BOOK));
+    const create = spySnapshots();
+    const json = await call('create_snapshot', { name: 'Before' }, { env });
+    expect(json.result?.isError).toBeUndefined();
+    expect(create.mock.calls[0][1]).toMatchObject(BOOK_SNAPSHOT);
+  });
+
   it('reads the outline and a section from the document state', async () => {
     const { env, posted } = fakeProjectObject(docWith(BOOK));
     const outline = await call('get_document_outline', {}, { env, permissions: READ });

@@ -8,6 +8,7 @@ import {
   SnapshotsService,
 } from '@inkweld/index';
 import { readProseTabs, writeProseTabs } from '@utils/prose-tabs';
+import { xmlFragmentToXmlString } from '@utils/yjs-xml-serializer';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -471,6 +472,25 @@ describe('UnifiedSnapshotService', () => {
       expect(result).toHaveLength(1);
       expect(result[0].documentId).toBe('doc-123');
     });
+
+    it("finds the server's snapshots under any id of the element", async () => {
+      const ids = ['doc-123', 'ann:tides:doc-123', 'ann:waves:doc-123'];
+      localSnapshots.listSnapshotsForDocument.mockResolvedValue([]);
+      snapshotsApi.listProjectSnapshots.mockReturnValue(
+        of(
+          [...ids, 'ann:tides:other-doc'].map(documentId => ({
+            ...mockServerSnapshot,
+            id: `server ${documentId}`,
+            documentId,
+          }))
+        )
+      );
+
+      for (const documentId of ['doc-123', 'ann:tides:doc-123']) {
+        const result = await service.listSnapshots(documentId);
+        expect(result.map(s => s.documentId)).toEqual(ids);
+      }
+    });
   });
 
   describe('listProjectSnapshots', () => {
@@ -616,6 +636,24 @@ describe('UnifiedSnapshotService', () => {
       expect(logger.info).toHaveBeenCalledWith(
         'UnifiedSnapshot',
         expect.stringContaining('using XML content')
+      );
+    });
+
+    it('restores one from before the project was renamed', async () => {
+      localSnapshots.getSnapshotById.mockResolvedValue({
+        ...mockStoredSnapshot,
+        documentId: 'testuser:old-address:doc-123',
+      });
+      const ydoc = new Y.Doc();
+      documentService.getYDoc.mockResolvedValue(ydoc);
+
+      await service.restoreFromSnapshot(
+        'testuser:test-project:doc-123',
+        mockStoredSnapshot.id
+      );
+
+      expect(xmlFragmentToXmlString(ydoc.getXmlFragment('prosemirror'))).toBe(
+        mockStoredSnapshot.xmlContent
       );
     });
 

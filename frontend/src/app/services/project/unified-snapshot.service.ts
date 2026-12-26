@@ -30,6 +30,7 @@ import { LoggerService } from '../core/logger.service';
 import {
   type CreateSnapshotOptions,
   LocalSnapshotService,
+  snapshotElementId,
   type SnapshotInfo,
   type StoredSnapshot,
 } from '../local/local-snapshot.service';
@@ -146,11 +147,7 @@ export class UnifiedSnapshotService {
 
     const projectKey = `${project.username}/${project.slug}`;
 
-    // Extract the element ID from documentId (which may be full ID or just element ID)
-    const expectedPrefix = `${project.username}:${project.slug}:`;
-    const elementId = documentId.startsWith(expectedPrefix)
-      ? documentId.slice(expectedPrefix.length)
-      : documentId;
+    const elementId = snapshotElementId(documentId);
 
     // Check if this is a worldbuilding element
     const element = this.projectState.elements().find(e => e.id === elementId);
@@ -262,8 +259,9 @@ export class UnifiedSnapshotService {
           this.snapshotsApi.listProjectSnapshots(project.username, project.slug)
         );
         // Filter to just this document
+        const elementId = snapshotElementId(documentId);
         serverSnapshots = serverSnapshots.filter(
-          s => s.documentId === documentId
+          s => snapshotElementId(s.documentId) === elementId
         );
       } catch (err) {
         this.logger.warn(
@@ -403,15 +401,12 @@ export class UnifiedSnapshotService {
       throw new Error('No active project');
     }
 
-    const expectedPrefix = `${project.username}:${project.slug}:`;
-    const elementId = this.extractElementId(documentId, expectedPrefix);
-    this.assertSnapshotBelongsToDocument(
-      snapshot,
-      snapshotId,
-      documentId,
-      elementId,
-      expectedPrefix
-    );
+    const elementId = snapshotElementId(documentId);
+    if (snapshotElementId(snapshot.documentId) !== elementId) {
+      throw new Error(
+        `Snapshot ${snapshotId} is for document ${snapshot.documentId}, not ${documentId}`
+      );
+    }
 
     const isWorldbuilding = this.isWorldbuildingElement(elementId);
     await this.restoreProseFromSnapshot(
@@ -424,30 +419,6 @@ export class UnifiedSnapshotService {
     this.restoreWorldbuildingFromSnapshot(snapshot, elementId, isWorldbuilding);
 
     return true;
-  }
-
-  private extractElementId(documentId: string, prefix: string): string {
-    return documentId.startsWith(prefix)
-      ? documentId.slice(prefix.length)
-      : documentId;
-  }
-
-  private assertSnapshotBelongsToDocument(
-    snapshot: StoredSnapshot,
-    snapshotId: string,
-    documentId: string,
-    elementId: string,
-    expectedPrefix: string
-  ): void {
-    const snapshotElementId = this.extractElementId(
-      snapshot.documentId,
-      expectedPrefix
-    );
-    if (snapshotElementId !== elementId) {
-      throw new Error(
-        `Snapshot ${snapshotId} is for document ${snapshot.documentId}, not ${documentId}`
-      );
-    }
   }
 
   private isWorldbuildingElement(elementId: string): boolean {
