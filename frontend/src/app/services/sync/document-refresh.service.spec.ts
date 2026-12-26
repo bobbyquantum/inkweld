@@ -9,7 +9,10 @@ import { PublicProjectContextService } from '../core/public-project-context.serv
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import { DocumentRefreshService } from './document-refresh.service';
-import { DocumentSyncPlannerService } from './document-sync-planner.service';
+import {
+  type DocumentSyncPlan,
+  DocumentSyncPlannerService,
+} from './document-sync-planner.service';
 
 describe('DocumentRefreshService', () => {
   let service: DocumentRefreshService;
@@ -32,6 +35,7 @@ describe('DocumentRefreshService', () => {
         toSync,
         skipped: [],
         before: lists ? new Map() : null,
+        plannedAt: '2026-09-07T00:00:00.000Z',
       })
     );
     documents.syncDocumentToServer.mockImplementation(give);
@@ -78,12 +82,13 @@ describe('DocumentRefreshService', () => {
 
   it('fetches what changed, and nothing that is open or unchanged', async () => {
     documents.getConnectedDocumentIds.mockReturnValue([id('open')]);
-    const before = new Map();
-    planner.plan.mockResolvedValue({
+    const plan: DocumentSyncPlan = {
       toSync: [id('changed')],
       skipped: [id('unchanged')],
-      before,
-    });
+      before: new Map(),
+      plannedAt: '2026-09-07T00:00:00.000Z',
+    };
+    planner.plan.mockResolvedValue(plan);
 
     expect(await refresh('open', 'unchanged', 'changed')).toEqual({
       reached: true,
@@ -101,7 +106,7 @@ describe('DocumentRefreshService', () => {
     expect(planner.record).toHaveBeenCalledWith(
       'ada',
       'novel',
-      before,
+      plan,
       new Map([[id('changed'), `digest of ${id('changed')}`]])
     );
   });

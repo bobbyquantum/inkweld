@@ -26,7 +26,7 @@ import {
   type TrashChange,
   type TrashEntry,
 } from '@models/trash';
-import { BehaviorSubject, EMPTY, of, Subject } from 'rxjs';
+import { BehaviorSubject, EMPTY, of, Subject, Subscription } from 'rxjs';
 import { type Mock, type MockedObject, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -57,6 +57,7 @@ import {
   type IElementSyncProvider,
   type ProjectMeta,
 } from '../sync/index';
+import { UnsentEditsService } from '../sync/unsent-edits.service';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import {
@@ -241,6 +242,7 @@ describe('ProjectStateService', () => {
   let mockProjectSyncService: MockedObject<ProjectSyncService>;
   let mockBackgroundSyncService: MockedObject<BackgroundSyncService>;
   const storagePersistence = { projectOpened: vi.fn() };
+  let unsentEdits: { follow: Mock<UnsentEditsService['follow']> };
 
   const mockDate = new Date('2025-02-22T22:43:16.240Z');
 
@@ -356,6 +358,8 @@ describe('ProjectStateService', () => {
       hasPendingSync: vi.fn().mockReturnValue(false),
     } as unknown as MockedObject<ProjectSyncService>;
 
+    unsentEdits = { follow: vi.fn(() => new Subscription()) };
+
     mockBackgroundSyncService = {
       syncPendingItems: vi.fn().mockResolvedValue(true),
     } as unknown as MockedObject<BackgroundSyncService>;
@@ -392,6 +396,7 @@ describe('ProjectStateService', () => {
           provide: BackgroundSyncService,
           useValue: mockBackgroundSyncService,
         },
+        { provide: UnsentEditsService, useValue: unsentEdits },
       ],
     });
 
@@ -613,6 +618,29 @@ describe('ProjectStateService', () => {
       mockSyncProvider._syncStateSubject.next(DocumentSyncState.Synced);
 
       expect(service.getSyncState()).toBe(DocumentSyncState.Synced);
+    });
+
+    it('follows the edits of a server project until it is left', async () => {
+      const following = new Subscription();
+      unsentEdits.follow.mockReturnValue(following);
+
+      await service.loadProject('testuser', 'test-project');
+
+      expect(unsentEdits.follow).toHaveBeenCalledExactlyOnceWith(
+        'testuser/test-project',
+        mockSyncProvider.syncState$
+      );
+      expect(following.closed).toBe(false);
+      service.disconnectSync();
+      expect(following.closed).toBe(true);
+    });
+
+    it('follows no edits where there is no server', async () => {
+      mockSyncProviderFactory.isLocalMode.mockReturnValue(true);
+
+      await service.loadProject('testuser', 'test-project');
+
+      expect(unsentEdits.follow).not.toHaveBeenCalled();
     });
 
     it('should subscribe to errors from provider', async () => {

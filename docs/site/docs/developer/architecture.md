@@ -79,6 +79,7 @@ export class MyComponent {
 - **UserService** (`services/user/`) - Current user, sign-in state and account actions; passkey, recovery, password-reset and policy-acceptance helpers live in `services/auth/`
 - **DocumentSyncPlannerService** (`services/sync/`) - Decides which documents "Sync All" can skip (see [Bulk Sync Fast Path](#bulk-sync-fast-path))
 - **ProjectUploadService** (`services/sync/`) - Sends a whole project to the server and names what is missing there (see [Sending a Whole Project](#sending-a-whole-project))
+- **UnsentEditsService** (`services/sync/`) - Notes what is edited in an open project, so that it is sent later if it couldn't go out at once (see [What Couldn't Be Sent at Once](#what-couldnt-be-sent-at-once))
 
 ### Public live project sharing
 
@@ -432,12 +433,15 @@ The socket URL also carries the client's sync protocol and app version. Before a
 document. Instead it first asks the server which documents have changed:
 
 - `GET /api/v1/projects/:username/:slug/docs/sync-manifest` returns an opaque
-  `revision` token per document (`document-revision.service.ts`). On Bun it is
-  the document's LevelDB update clock; on Workers it is the newest `update:*`
-  row key in the project's Durable Object, or, once compaction has removed
-  them all, a unique revision marker written with each snapshot. Tokens from
-  the two runtimes are not comparable, and a client only compares tokens from
-  the same server.
+  `revision` token for every document of the project
+  (`document-revision.service.ts`): the tree, the chapters and the
+  worldbuilding entries, those in the Trash too. On Bun it is the clock and a
+  hash of the document's newest LevelDB update; on Workers it is the newest
+  `update:*` row key in the project's Durable Object, or, once compaction has
+  removed them all, a unique revision marker written with each snapshot. A
+  token never comes back, not even when the server's data was lost or replaced
+  by an older backup. Tokens from the two runtimes are not comparable, and a
+  client only compares tokens from the same server.
 - `DocumentSyncPlannerService` skips a document only when its revision is
   unchanged **and** its local Yjs state digest still matches the checkpoint
   stored in IndexedDB — that is, nothing changed on either side since the last
@@ -476,6 +480,10 @@ It returns what the server still lacks, in words for the writer.
   with the id of the server's project. A document that hasn't changed since
   isn't opened again, so a second run takes a few requests however long the
   project is.
+- The checkpoint also holds the revision with which the server confirmed the
+  document. If the sync manifest now lists another one, or no longer lists the
+  document, it is compared again: the server may have gone back to an older
+  backup.
 - A project that isn't complete on the server keeps a mark in its sync state
   (`contentPending`). The app goes on with those when it starts, when the
   connection returns and after a sign-in. This also covers projects made
@@ -487,6 +495,24 @@ profile run `LocalCopyCheckService` before they ask. If everything is safe, the
 question is the plain one. Otherwise it lists what exists only on this device
 and asks for `DELETE` to be typed. With Cloud Sync the check syncs the project
 with the cloud folder instead.
+
+### What Couldn't Be Sent at Once
+
+The tree is connected as long as a project is open, a chapter or entry only
+while it is open itself. What is written in one that is closed before the
+connection returns is sent later:
+
+- `UnsentEditsService` notes in the checkpoints which documents were edited
+  since the server confirmed them.
+- Five seconds after an open project has connected, the app compares the sync
+  manifest with its checkpoints and sends (`ProjectUploadService.sendChanges`)
+  what was edited, what the server no longer has, and what it has in another
+  state than it confirmed. So a server that went back to an older backup also
+  gets back what was written since. While there is nothing to send, this takes
+  two requests.
+- A project that was written in without a connection also gets the mark for
+  projects that aren't complete on the server (`contentPending`). So it is sent
+  even if nobody opens it again.
 
 ## Database Schema
 

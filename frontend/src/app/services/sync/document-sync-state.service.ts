@@ -26,12 +26,30 @@ export interface DocumentSyncRecord {
   documentId: string;
   serverRevision: string | null;
   stateDigest: string;
+  /** When the sync began: what was written here until then is part of it. */
   syncedAt: string;
   /**
    * The server project (its id, not its address) that was asked and holds
    * this state. Missing in records from before the server was asked.
    */
   projectId?: string;
+  /**
+   * The revision with which the server held this state. Unlike
+   * {@link serverRevision} it can include changes of others that this device
+   * doesn't have, so it says what is safe on the server, not what can be
+   * skipped. Missing where both are the same, and in older records.
+   */
+  heldRevision?: string | null;
+  /**
+   * When the document was last edited on this device. Gone as soon as a server
+   * project was asked and holds the edit.
+   */
+  editedAt?: string;
+}
+
+/** Whether the server was asked after this edit, and holds it. */
+function includesEdit(record: DocumentSyncRecord, editedAt: string): boolean {
+  return record.projectId !== undefined && editedAt <= record.syncedAt;
 }
 
 /**
@@ -102,16 +120,53 @@ export class DocumentSyncStateService {
     });
   }
 
-  /** Write many records in a single transaction (used after a batch sync). */
+  /**
+   * Write many records in a single transaction (used after a batch sync).
+   * An edit stays noted unless the record says that the server holds it.
+   */
   async setMany(records: DocumentSyncRecord[]): Promise<void> {
     if (records.length === 0) return;
+    const byId = new Map(records.map(record => [record.documentId, record]));
+    await this.update([...byId.keys()], (documentId, stored) => {
+      const record = byId.get(documentId)!;
+      const editedAt = stored?.editedAt;
+      return editedAt === undefined || includesEdit(record, editedAt)
+        ? record
+        : { ...record, editedAt };
+    });
+  }
+
+  /** Note that a document was edited here, until the server holds the edit. */
+  async noteEdit(documentId: string, editedAt: string): Promise<void> {
+    await this.update([documentId], (_, stored) => {
+      if (stored && includesEdit(stored, editedAt)) return stored;
+      const never = { serverRevision: null, stateDigest: '', syncedAt: '' };
+      return { ...(stored ?? { documentId, ...never }), editedAt };
+    });
+  }
+
+  /** Read and write records in a single transaction. */
+  private async update(
+    documentIds: string[],
+    change: (
+      documentId: string,
+      stored: DocumentSyncRecord | undefined
+    ) => DocumentSyncRecord
+  ): Promise<void> {
     const db = await this.ensureDb();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      for (const record of records) store.put(record);
+      for (const documentId of documentIds) {
+        const request = store.get(documentId);
+        request.onsuccess = () => {
+          const stored = request.result as DocumentSyncRecord | undefined;
+          store.put(change(documentId, stored));
+        };
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(toError(tx.error));
+      tx.onabort = () => reject(toError(tx.error));
     });
   }
 

@@ -483,7 +483,7 @@ export class SyncQueueService {
     await this.syncPlanner.record(
       username,
       slug,
-      plan.before,
+      plan,
       result.digests,
       projectId
     );

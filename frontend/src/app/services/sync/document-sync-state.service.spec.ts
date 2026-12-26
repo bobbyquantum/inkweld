@@ -76,6 +76,55 @@ describe('DocumentSyncStateService', () => {
     expect((await service.get('u:p:empty'))?.serverRevision).toBeNull();
   });
 
+  describe('noteEdit', () => {
+    const before = '2026-09-06T23:59:59.000Z';
+    const after = '2026-09-07T00:00:01.000Z';
+    const held = { ...record('u:p:d'), projectId: 'id-1' };
+
+    it('notes the edit of a document that was never synced', async () => {
+      await service.noteEdit('u:p:d', after);
+
+      expect(await service.get('u:p:d')).toEqual({
+        documentId: 'u:p:d',
+        serverRevision: null,
+        stateDigest: '',
+        syncedAt: '',
+        editedAt: after,
+      });
+    });
+
+    it('adds the edit to what is known of the document', async () => {
+      await service.set(held);
+      await service.noteEdit('u:p:d', after);
+      expect(await service.get('u:p:d')).toEqual({ ...held, editedAt: after });
+    });
+
+    it('passes over an edit that the server was seen to hold', async () => {
+      await service.set(held);
+      await service.noteEdit('u:p:d', before);
+      expect(await service.get('u:p:d')).toEqual(held);
+    });
+
+    it('is settled by a later sync that asked the server', async () => {
+      await service.noteEdit('u:p:d', before);
+      await service.setMany([held]);
+      expect(await service.get('u:p:d')).toEqual(held);
+    });
+
+    it.each([
+      ['a sync that began before the edit', held, after],
+      [
+        'a sync that did not ask what the server holds',
+        record('u:p:d'),
+        before,
+      ],
+    ])('stays through %s', async (_, synced, editedAt) => {
+      await service.noteEdit('u:p:d', editedAt);
+      await service.setMany([synced]);
+      expect(await service.get('u:p:d')).toEqual({ ...synced, editedAt });
+    });
+  });
+
   it('keeps each account context in its own database', async () => {
     const accountA = prefix;
     await service.set(record('u:p:d', 'rA'));

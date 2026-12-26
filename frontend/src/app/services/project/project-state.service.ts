@@ -85,6 +85,7 @@ import {
   type IElementSyncProvider,
   type ProjectMeta,
 } from '../sync/index';
+import { UnsentEditsService } from '../sync/unsent-edits.service';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import {
@@ -173,6 +174,7 @@ export class ProjectStateService implements OnDestroy {
   private readonly ngZone = inject(NgZone);
   private readonly projectSyncService = inject(ProjectSyncService);
   private readonly backgroundSyncService = inject(BackgroundSyncService);
+  private readonly unsentEdits = inject(UnsentEditsService);
   private readonly router = inject(Router);
   private readonly projectService = inject(ProjectService);
   private readonly renameMigration = inject(ProjectRenameMigrationService);
@@ -824,6 +826,11 @@ export class ProjectStateService implements OnDestroy {
 
     // Subscribe to provider observables
     this.setupProviderSubscriptions();
+    if (!this.syncProviderFactory.isLocalMode()) {
+      this.providerSubscriptions.push(
+        this.unsentEdits.follow(`${username}/${slug}`, provider.syncState$)
+      );
+    }
 
     // Connect - Yjs provider is local-first and will load from IndexedDB
     // even if WebSocket fails

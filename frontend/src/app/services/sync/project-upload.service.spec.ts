@@ -22,8 +22,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
-import { DocumentSyncManifestService } from './document-sync-manifest.service';
-import { DocumentSyncPlannerService } from './document-sync-planner.service';
+import {
+  type DocumentSyncManifest,
+  DocumentSyncManifestService,
+} from './document-sync-manifest.service';
+import {
+  DocumentSyncPlannerService,
+  type ServerProject,
+} from './document-sync-planner.service';
 import { ProjectUploadService } from './project-upload.service';
 
 const KEY = 'ada/road';
@@ -34,6 +40,10 @@ describe('ProjectUploadService', () => {
   let service: ProjectUploadService;
   /** What the server project holds as it is here */
   let held: Set<string>;
+  /** What the server project may lack, as the planner finds it */
+  let doubtful: Set<string>;
+  /** Documents with a connection of their own */
+  let connected: string[];
   /** Documents the server doesn't take */
   let refused: Set<string>;
   /** Names of the databases on this device */
@@ -54,6 +64,8 @@ describe('ProjectUploadService', () => {
   const readServerCopy = vi.fn();
   /** Whether the server project is known to have held the tree */
   let wasHeld: boolean;
+  /** What the server said when it was noted that something is safe there */
+  let confirmedBy: ServerProject[];
 
   const element = (id: string, name: string, type = ElementType.Item) =>
     ({ id, name, type, level: 0, parentId: null }) as unknown as Element;
@@ -94,9 +106,12 @@ describe('ProjectUploadService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     held = new Set();
+    doubtful = new Set();
+    connected = [];
     refused = new Set();
     databases = [];
     wasHeld = true;
+    confirmedBy = [];
     state.set({ pendingUploads: [] } as unknown as ProjectSyncState);
     projectsApi.getProject.mockReturnValue(of({ id: 'p1' }));
     backgroundSync.syncPendingItems.mockResolvedValue(true);
@@ -145,7 +160,10 @@ describe('ProjectUploadService', () => {
           useValue: {
             findUnconfirmed: (ids: string[]) =>
               Promise.resolve(ids.filter(id => !held.has(id))),
-            confirm: (_projectId: string, digests: Map<string, string>) => {
+            findDoubtful: (ids: string[]) =>
+              Promise.resolve(ids.filter(id => doubtful.has(id))),
+            confirm: (server: ServerProject, digests: Map<string, string>) => {
+              confirmedBy.push(server);
               for (const id of digests.keys()) held.add(id);
               return Promise.resolve();
             },
@@ -156,6 +174,7 @@ describe('ProjectUploadService', () => {
         {
           provide: DocumentService,
           useValue: {
+            getConnectedDocumentIds: () => connected,
             readServerCopy,
             syncDocumentsToServer: sendDocuments,
             syncWorldbuildingToServerBatch: sendDocuments,
@@ -165,7 +184,7 @@ describe('ProjectUploadService', () => {
         { provide: UnifiedSnapshotService, useValue: snapshots },
         { provide: LocalStorageService, useValue: localStorage },
         { provide: LocalSnapshotService, useValue: localSnapshots },
-        { provide: LoggerService, useValue: { warn: vi.fn() } },
+        { provide: LoggerService, useValue: { info: vi.fn(), warn: vi.fn() } },
       ],
     });
     service = TestBed.inject(ProjectUploadService);
@@ -245,6 +264,7 @@ describe('ProjectUploadService', () => {
 
     expect(await service.send(KEY)).toEqual({ reached: true, missing: [] });
     expect(sent()).toEqual([]);
+    expect(manifest.getManifest).toHaveBeenCalledOnce();
   });
 
   it('sends a document once when it is called twice', async () => {
@@ -444,7 +464,6 @@ describe('ProjectUploadService', () => {
 
     const missing = ['Chapter Two', 'Mira'];
     expect(await service.send(KEY)).toEqual({ reached: true, missing });
-    expect(manifest.getManifest).toHaveBeenCalledExactlyOnceWith('ada', 'road');
     // Not noted, so it is sent again the next time.
     expect(held).not.toContain(entry('hero'));
   });
@@ -457,9 +476,28 @@ describe('ProjectUploadService', () => {
     expect(held).toEqual(new Set([TREE, document('one')]));
   });
 
-  it('calls nothing safe when it could not ask what the server stored', async () => {
+  it('notes what the server says after it got everything', async () => {
+    await storeProject(element('one', 'Chapter One'));
+    const list = (revision: string): DocumentSyncManifest => ({
+      documents: [{ documentId: document('one'), revision }],
+    });
+    manifest.getManifest
+      .mockResolvedValueOnce(list('before'))
+      .mockResolvedValueOnce(list('after'));
+
+    await service.send(KEY);
+
+    expect(manifest.getManifest).toHaveBeenCalledWith('ada', 'road');
+    expect(confirmedBy).toEqual([{ projectId: 'p1', manifest: list('after') }]);
+  });
+
+  it.each([
+    ['at first', []],
+    ['in the end', [{ documents: [] }]],
+  ])('calls nothing safe when the server has no list %s', async (_, lists) => {
     await storeProject(element('one', 'Chapter One'));
     manifest.getManifest.mockResolvedValue(null);
+    for (const list of lists) manifest.getManifest.mockResolvedValueOnce(list);
 
     const { reached, missing } = await service.send(KEY);
 
@@ -539,6 +577,93 @@ describe('ProjectUploadService', () => {
     expect(await service.send(KEY)).toEqual({
       reached: false,
       missing: [TREE_NAME, 'Chapter 1', 'Chapter 2', 'Chapter 3', 'Chapter 4'],
+    });
+  });
+
+  describe('sendChanges', () => {
+    beforeEach(async () => {
+      await storeProject(
+        element('one', 'Chapter One'),
+        element('two', 'Chapter Two'),
+        element('open', 'On the screen'),
+        element('hero', 'Mira', ElementType.Worldbuilding)
+      );
+    });
+
+    it('sends what the server lacks, by name', async () => {
+      doubtful = new Set([document('two'), entry('hero')]);
+
+      await service.sendChanges(KEY);
+
+      expect(sent()).toEqual([entry('hero'), document('two')]);
+      expect(sendDocuments.mock.calls[0][4].get(entry('hero'))).toBe('Mira');
+      expect(held).toEqual(new Set([document('two'), entry('hero')]));
+    });
+
+    it('leaves the tree and open chapters to their own connections', async () => {
+      doubtful = new Set([TREE, document('one'), document('open')]);
+      connected = [document('open')];
+
+      await service.sendChanges(KEY);
+
+      expect(sent()).toEqual([document('one')]);
+    });
+
+    it('passes over what is not on this device either', async () => {
+      vi.spyOn(service as any, 'readElements').mockResolvedValue([
+        element('elsewhere', 'Never opened here'),
+      ]);
+      doubtful = new Set([document('elsewhere')]);
+
+      await service.sendChanges(KEY);
+
+      expect(sent()).toEqual([]);
+    });
+
+    it('sends nothing for somebody who may only read', async () => {
+      doubtful = new Set([document('one')]);
+      const access = { canRead: true, canWrite: false };
+      projectsApi.getProject.mockReturnValue(of({ id: 'p1', access }));
+
+      await service.sendChanges(KEY);
+
+      expect(manifest.getManifest).not.toHaveBeenCalled();
+      expect(sent()).toEqual([]);
+    });
+
+    it('takes two requests when the server has everything', async () => {
+      await service.sendChanges(KEY);
+
+      expect(projectsApi.getProject).toHaveBeenCalledOnce();
+      expect(manifest.getManifest).toHaveBeenCalledOnce();
+      expect(sent()).toEqual([]);
+    });
+
+    it.each([404, 0])(
+      'sends nothing when the server answers with %i',
+      async status => {
+        doubtful = new Set([document('one')]);
+        serverAnswers(status);
+
+        await expect(service.sendChanges(KEY)).resolves.toBeUndefined();
+        expect(sent()).toEqual([]);
+      }
+    );
+
+    it('sends nothing when the server has no list', async () => {
+      doubtful = new Set([document('one')]);
+      manifest.getManifest.mockResolvedValue(null);
+
+      await expect(service.sendChanges(KEY)).resolves.toBeUndefined();
+      expect(sent()).toEqual([]);
+    });
+
+    it('waits until the whole project was sent', async () => {
+      doubtful = new Set([document('one')]);
+
+      await Promise.all([service.send(KEY), service.sendChanges(KEY)]);
+
+      expect(sent().filter(id => id === document('one'))).toHaveLength(1);
     });
   });
 

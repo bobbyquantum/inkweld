@@ -154,7 +154,7 @@ describe('Document Routes', () => {
       expect(response.status).toBe(403);
     });
 
-    it('reports a revision token for each prose document', async () => {
+    it('reports a revision token for each document', async () => {
       const { response, json } = await client.request(
         `/api/v1/projects/${ownerUsername}/${projectSlug}/docs/sync-manifest`
       );

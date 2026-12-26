@@ -6,10 +6,14 @@
  * last synced revision `R` and has no local edits can skip a document whose
  * current revision is still `R`, without opening a WebSocket for it.
  *
+ * A token must not come back either, not even when the store was lost or an
+ * older backup was put in its place: a client takes the token it noted as proof
+ * that the server still has what the client has.
+ *
  * The token is deliberately not interpreted by the client — each runtime picks
- * the cheapest monotonic value it can read:
- *  - Bun/LevelDB: the document's latest update clock (an integer, read with a
- *    single reverse LevelDB scan).
+ * the cheapest value it can read:
+ *  - Bun/LevelDB: the clock and a hash of the document's newest update (read
+ *    with a single reverse LevelDB scan).
  *  - Cloudflare: the newest persisted `update:*` row key, or — once compaction
  *    has removed every update row — a unique marker written with the snapshot.
  */
@@ -30,6 +34,11 @@ export interface DocumentRevisionEntry {
 
 /** The bulk-sync manifest of one project. */
 export interface DocumentManifest {
+  /**
+   * Every document the project has: the tree, the chapters and the
+   * worldbuilding entries, those in the Trash too. Older servers list only the
+   * chapters outside the Trash, which a client can tell from the missing tree.
+   */
   documents: DocumentRevisionEntry[];
   /**
    * Documents whose latest changes are only in the server's memory, because

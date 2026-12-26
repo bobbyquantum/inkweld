@@ -33,7 +33,7 @@ type ServerDeletions = Map<string, string>;
  * - Syncs pending project creations when coming back online
  * - Syncs pending metadata updates
  * - Syncs pending media uploads
- * - Finishes projects whose content never reached the server completely
+ * - Sends projects whose content never reached the server completely
  *
  * The service only activates in 'server' mode and automatically
  * retries sync operations when network connectivity is restored.
@@ -144,12 +144,27 @@ export class BackgroundSyncService implements OnDestroy {
     });
   }
 
-  private async sendUnfinishedProjects(): Promise<void> {
-    const canSend =
+  /** See {@link ProjectUploadService.sendChanges}. Never rejects. */
+  async sendChanges(projectKey: string): Promise<void> {
+    if (!this.canSend()) return;
+    try {
+      const upload = await this.loadProjectUpload();
+      await upload.sendChanges(projectKey);
+    } catch (error) {
+      this.logger.warn('BackgroundSync', 'Could not load the upload', error);
+    }
+  }
+
+  private canSend(): boolean {
+    return (
       navigator.onLine &&
       !this.publicContext.active() &&
-      this.authToken.hasToken();
-    if (!canSend) return;
+      this.authToken.hasToken()
+    );
+  }
+
+  private async sendUnfinishedProjects(): Promise<void> {
+    if (!this.canSend()) return;
     const projectKeys = await this.findUnfinishedProjects();
     if (projectKeys.length === 0) return;
 
@@ -168,9 +183,9 @@ export class BackgroundSyncService implements OnDestroy {
   }
 
   /**
-   * Projects that were created offline, or whose move or import was cut
-   * short. Earlier versions called a project moved as soon as the server had
-   * its record: those are among them until they have been sent once.
+   * Projects that were created or written in offline, or whose move or import
+   * was cut short. Earlier versions called a project moved as soon as the
+   * server had its record: those are among them until they have been sent once.
    */
   private async findUnfinishedProjects(): Promise<string[]> {
     const serverUrl = this.storageContext.getServerUrl();

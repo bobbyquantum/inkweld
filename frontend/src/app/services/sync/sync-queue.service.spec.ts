@@ -429,7 +429,7 @@ describe('SyncQueueService', () => {
       expect(mockSyncPlanner.record).toHaveBeenCalledWith(
         'testuser',
         'project-1',
-        null,
+        expect.objectContaining({ before: null }),
         expect.any(Map),
         '1'
       );
