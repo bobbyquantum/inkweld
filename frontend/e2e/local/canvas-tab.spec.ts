@@ -985,11 +985,14 @@ test.describe('Canvas Tab', () => {
           if (data[i] > 128) red++;
           if (data[i + 2] > 128) blue++;
         }
-        return { red, blue, width: canvas.width };
+        return { red, blue, width: canvas.width, height: canvas.height };
       }, hrefs[0][1]);
       expect(embedded.red).toBe(0);
       expect(embedded.blue).toBeGreaterThan(0);
-      expect(embedded.width).toBeLessThan(600);
+      // The frame's 200×100, and a pixel to spare on each side
+      const scale = Number(/scale\(([\d.]+)/.exec(svg)?.[1] ?? 1);
+      expect(embedded.width).toBeLessThanOrEqual(Math.ceil(200 / scale) + 3);
+      expect(embedded.height).toBeLessThanOrEqual(Math.ceil(100 / scale) + 3);
     });
   });
 

@@ -65,9 +65,10 @@ async function loadPicture(url: string): Promise<HTMLImageElement> {
 
 /** How far to enlarge a drawing so that it stays sharp once it is pixels. */
 function vectorDensity(object: CanvasImage, crop: CanvasImageCrop): number {
-  const scale = Math.max(Math.abs(object.scaleX), Math.abs(object.scaleY));
-  const shownWidth = crop.placed.width * scale * VECTOR_DENSITY;
-  return Math.max(1, shownWidth / Math.max(crop.source.width, 1));
+  const { source, placed } = crop;
+  const across = (placed.width * Math.abs(object.scaleX)) / (source.width || 1);
+  const down = (placed.height * Math.abs(object.scaleY)) / (source.height || 1);
+  return Math.max(1, Math.max(across, down) * VECTOR_DENSITY);
 }
 
 async function cutPicture(

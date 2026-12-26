@@ -75,14 +75,16 @@ export function downloadSvg(
   config: SvgSource,
   elementName: string,
   region?: SvgExportRegion,
-  embedded: EmbeddedImages = { whole: new Map(), parts: new Map() }
+  embedded?: EmbeddedImages
 ): void {
   const svgContent = buildSvgDocument(config, region, {
     ...browserSvgOptions(),
     resolveImage: (src: string, image: CanvasImage) => {
-      const part = embedded.parts.get(image.id);
+      const part = embedded?.parts.get(image.id);
       if (part !== undefined) return part;
-      return embedded.whole.get(src) ?? (src.startsWith('media:') ? null : src);
+      return (
+        embedded?.whole.get(src) ?? (src.startsWith('media:') ? null : src)
+      );
     },
   });
   const blob = new Blob([svgContent], { type: 'image/svg+xml' });

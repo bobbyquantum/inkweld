@@ -12,6 +12,11 @@ export interface ImageSize {
   height: number;
 }
 
+interface Point {
+  x: number;
+  y: number;
+}
+
 /** The part of an image file that an export needs. */
 export interface CanvasImageCrop {
   /** The part to keep, in whole pixels of the file. Empty if nothing shows. */
@@ -22,7 +27,7 @@ export interface CanvasImageCrop {
    * The corners of the exported area, in pixels of the file. A turned image
    * shows less than `source`, which is upright: only what is inside shows.
    */
-  shown: { x: number; y: number }[];
+  shown: Point[];
   /**
    * Whether `source` is the image's full outline, for its shadow to follow.
    * Pixels outside `shown` then need their shape, but not their colours.
@@ -44,7 +49,7 @@ function intersection(a: CanvasRect, b: CanvasRect): CanvasRect {
   };
 }
 
-const corners = ({ x, y, width, height }: CanvasRect) => [
+const corners = ({ x, y, width, height }: CanvasRect): Point[] => [
   { x, y },
   { x: x + width, y },
   { x: x + width, y: y + height },
@@ -76,12 +81,12 @@ function placement(obj: CanvasImage) {
   const scaleX = obj.scaleX || 1;
   const scaleY = obj.scaleY || 1;
   return {
-    toPage: (p: { x: number; y: number }) => {
+    toPage: (p: Point): Point => {
       const x = p.x * scaleX;
       const y = p.y * scaleY;
       return { x: obj.x + x * cos - y * sin, y: obj.y + x * sin + y * cos };
     },
-    fromPage: (p: { x: number; y: number }) => {
+    fromPage: (p: Point): Point => {
       const x = p.x - obj.x;
       const y = p.y - obj.y;
       return {
@@ -129,40 +134,22 @@ export function canvasImageCrop(
 
   const pixelWidth = drawn.width / file.width;
   const pixelHeight = drawn.height / file.height;
-  // One pixel to spare, or the edge of the export would blend with nothing.
-  const spare = Math.max(
-    pixelWidth * Math.abs(obj.scaleX || 1),
-    pixelHeight * Math.abs(obj.scaleY || 1),
-  );
+  const toFile = (p: Point): Point => ({
+    x: (p.x - drawn.x) / pixelWidth,
+    y: (p.y - drawn.y) / pixelHeight,
+  });
   const { fromPage } = placement(obj);
-  const areaCorners = corners({
-    x: area.x - spare,
-    y: area.y - spare,
-    width: area.width + spare * 2,
-    height: area.height + spare * 2,
-  }).map(fromPage);
+  // One pixel to spare, or the edge of the export would blend with nothing.
+  const shown = widened(corners(area).map((p) => toFile(fromPage(p))), 1);
 
+  const boxInFile = {
+    ...toFile(inBox),
+    width: inBox.width / pixelWidth,
+    height: inBox.height / pixelHeight,
+  };
   const outline = !!obj.shadow && obj.shadow.opacity !== 0;
-  const xs = areaCorners.map((p) => p.x);
-  const ys = areaCorners.map((p) => p.y);
-  const kept = outline
-    ? inBox
-    : intersection(inBox, {
-        x: Math.min(...xs),
-        y: Math.min(...ys),
-        width: Math.max(...xs) - Math.min(...xs),
-        height: Math.max(...ys) - Math.min(...ys),
-      });
-
-  const source = wholePixels(
-    {
-      x: (kept.x - drawn.x) / pixelWidth,
-      y: (kept.y - drawn.y) / pixelHeight,
-      width: kept.width / pixelWidth,
-      height: kept.height / pixelHeight,
-    },
-    file,
-  );
+  const kept = outline ? boxInFile : intersection(boxInFile, boundsOf(shown));
+  const source = wholePixels(kept, file);
   return {
     source,
     placed: {
@@ -171,12 +158,35 @@ export function canvasImageCrop(
       width: source.width * pixelWidth,
       height: source.height * pixelHeight,
     },
-    shown: areaCorners.map((p) => ({
-      x: (p.x - drawn.x) / pixelWidth,
-      y: (p.y - drawn.y) / pixelHeight,
-    })),
+    shown,
     outline,
   };
+}
+
+function boundsOf(points: Point[]): CanvasRect {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+/**
+ * Move each side of a parallelogram outwards. Done in the file's own pixels: an
+ * image stretched one way would otherwise keep a wide strip the other way.
+ */
+function widened([a, b, c, d]: Point[], distance: number): Point[] {
+  const along = { x: b.x - a.x, y: b.y - a.y };
+  const down = { x: d.x - a.x, y: d.y - a.y };
+  const size = Math.abs(along.x * down.y - along.y * down.x);
+  if (size === 0) return [a, b, c, d];
+  const alongBy = (distance * Math.hypot(down.x, down.y)) / size;
+  const downBy = (distance * Math.hypot(along.x, along.y)) / size;
+  const move = (p: Point, i: number, j: number): Point => ({
+    x: p.x + i * alongBy * along.x + j * downBy * down.x,
+    y: p.y + i * alongBy * along.y + j * downBy * down.y,
+  });
+  return [move(a, -1, -1), move(b, 1, -1), move(c, 1, 1), move(d, -1, 1)];
 }
 
 /** The whole pixels of a file that an area touches. */

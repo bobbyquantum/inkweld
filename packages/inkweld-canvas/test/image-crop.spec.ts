@@ -54,6 +54,14 @@ describe('canvasImageCrop', () => {
     });
   });
 
+  it('spares one pixel each way however unevenly the image is stretched', () => {
+    const wide = { ...image, x: 0, y: 0, width: 1000, height: 1000, scaleX: 10, scaleY: 0.1 };
+    const area = { x: 0, y: 0, width: 10000, height: 50 };
+    const crop = canvasImageCrop(wide, area, { width: 1000, height: 1000 })!;
+    expect(crop.source).toEqual({ x: 0, y: 0, width: 1000, height: 501 });
+    expect(Math.max(...crop.shown.map((p) => p.y))).toBeCloseTo(501);
+  });
+
   it('follows an image that was turned', () => {
     // A quarter turn: the file's left edge is now at the top.
     const turned = { ...image, x: 200, rotation: 90 };
