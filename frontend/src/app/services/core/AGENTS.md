@@ -117,6 +117,9 @@ described in `backend/AGENTS.md`.
   `inkweld-unfinished-copy` is under its prefix and no profile has its id.
   Records without that key may be somebody's only copy: refuse
   (`ProfileNotEmptyError`).
+- The page reloads into the new profile, so a snackbar at the end of an
+  upgrade is never read. `MovedProjectsBannerComponent` on the home page says
+  what was moved and which of the two profiles is the current one.
 - A move to a server always goes through the profile manager's guided flow
   (`openProfileManagerDialog({ view: 'add-server', sourceProfileId })` from
   the welcome screen, with the `?upgradeFrom` profile). Never add a bare

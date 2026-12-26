@@ -158,6 +158,17 @@ export interface MigrationRecord {
   at: string;
 }
 
+/** The day of a move, as this browser writes dates */
+export function formatMigrationDate(record: MigrationRecord): string {
+  const ms = Date.parse(record.at);
+  if (Number.isNaN(ms)) return record.at;
+  return new Date(ms).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 /** Outcome of {@link StorageContextService.renameProjectInContext} */
 export interface ProjectRenameResult {
   /** Yjs databases copied to the new slug */
@@ -737,6 +748,11 @@ function isServerProfileFor(config: ServerConfig, address: string): boolean {
 
 /** Prefix shared by all cloud sync config IDs */
 export const CLOUD_CONFIG_ID_PREFIX = 'cloud-';
+
+/** Whether an id, also of a profile that was removed, is a Cloud Sync one's */
+export function isCloudConfigId(configId: string): boolean {
+  return configId.startsWith(CLOUD_CONFIG_ID_PREFIX);
+}
 
 /**
  * Build the config ID for a cloud sync configuration.
@@ -1685,6 +1701,8 @@ export class StorageContextService implements OnDestroy {
     const collect = (name: string, kind: 'db' | 'key'): void => {
       const prefix = extractContextPrefix(name);
       if (!prefix || known.has(prefix)) return;
+      // On its own the note is nothing to clean up; it goes with the data
+      if (name === prefix + UNFINISHED_COPY_KEY) return;
       let entry = byPrefix.get(prefix);
       if (!entry) {
         entry = { prefix, databases: [], localStorageKeys: [] };
@@ -1847,6 +1865,10 @@ export class StorageContextService implements OnDestroy {
     // A window that is still copying stops when the note isn't its own
     localStorage.setItem(note, '');
     await this.clearPrefixedData(prefix);
+    // Databases can be left when the browser fails, or when that other window
+    // was in the middle of one. The note stays, so that the next try clears
+    // them; adding the profile removes it.
+    if (!this.isProfile(configId)) localStorage.setItem(note, '');
   }
 
   /** Whether a profile has this id, also one another window has just added */

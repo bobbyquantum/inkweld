@@ -1,0 +1,73 @@
+:host {
+  display: block;
+}
+
+.moved-banner-area {
+  padding: 16px 24px 0;
+}
+
+.moved-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: 1600px;
+  margin: 0 auto 24px;
+  padding: 16px 20px;
+  background: var(--s);
+  border: 1px solid var(--b);
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+
+.moved-icon {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  font-size: 32px;
+  color: var(--sys-primary);
+}
+
+.moved-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.moved-title {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--t1);
+}
+
+.moved-body {
+  margin: 0;
+  color: var(--t2);
+  font-size: 0.875rem;
+}
+
+.moved-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .moved-banner-area {
+    padding: 12px 16px 0;
+  }
+
+  .moved-banner {
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+
+  // Its full width would push it onto a line below the icon
+  .moved-text {
+    flex-basis: 0;
+  }
+
+  .moved-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

@@ -10,7 +10,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { By } from '@angular/platform-browser';
 import { type Event, Router } from '@angular/router';
 import { SwUpdate } from '@angular/service-worker';
-import { Configuration, UsersService } from '@inkweld/index';
+import { Configuration, type Project, UsersService } from '@inkweld/index';
 import { PolicyAcceptanceService } from '@services/auth/policy-acceptance.service';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { BackgroundService } from '@services/core/background.service';
@@ -21,6 +21,8 @@ import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { UpdateService } from '@services/core/update.service';
 import { WhatsNewService } from '@services/core/whats-new.service';
+import { LocalProjectService } from '@services/local/local-project.service';
+import { ProjectStateService } from '@services/project/project-state.service';
 import { AiPreferenceSyncService } from '@services/user/ai-preference-sync.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { WebMcpService } from '@services/webmcp/webmcp.service';
@@ -281,7 +283,10 @@ describe('AppComponent', () => {
   });
 
   describe('when another window moved the projects of this profile', () => {
-    async function moveElsewhere(answer: boolean) {
+    async function moveElsewhere(
+      answer: boolean,
+      to = { configId: 'cloud-dropbox-x', displayName: 'Dropbox' }
+    ) {
       const storageContext = TestBed.inject(StorageContextService);
       const switchToConfig = vi
         .spyOn(storageContext, 'switchToConfig')
@@ -299,8 +304,7 @@ describe('AppComponent', () => {
       expect(ask).not.toHaveBeenCalled();
 
       storageContext.movedMeanwhile.set({
-        configId: 'cloud-dropbox-x',
-        displayName: 'Dropbox',
+        ...to,
         projectCount: 2,
         at: '2026-12-01T12:00:00.000Z',
       });
@@ -331,6 +335,52 @@ describe('AppComponent', () => {
       expect(ask).toHaveBeenCalledOnce();
       expect(switchToConfig).not.toHaveBeenCalled();
       expect(assign).not.toHaveBeenCalled();
+    });
+
+    describe('to a server, which takes them off this bookshelf', () => {
+      const server = { configId: 'srv:1', displayName: 'My server' };
+      const open = { username: 'ann', slug: 'novel' } as Project;
+
+      /** `left` is what the other window left on the bookshelf */
+      function openWith(left: Project[]): void {
+        TestBed.inject(ProjectStateService).project.set(open);
+        const localProjects = TestBed.inject(LocalProjectService);
+        localProjects.projects.set([open]);
+        vi.spyOn(localProjects, 'reloadProjects').mockImplementation(() =>
+          localProjects.projects.set(left)
+        );
+      }
+
+      it('says that writing in the open project leads nowhere', async () => {
+        openWith([]);
+        const { ask } = await moveElsewhere(false, server);
+
+        expect(ask).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            title: 'This project was moved',
+            message: expect.stringContaining("can't be found again") as string,
+            cancelText: 'Stay, only to copy text',
+            confirmText: 'Switch to My server',
+          }),
+          { autoFocus: 'dialog' }
+        );
+      });
+
+      it('leaves alone a window whose project was not moved', async () => {
+        openWith([open]);
+        const { ask } = await moveElsewhere(true, server);
+
+        expect(ask).not.toHaveBeenCalled();
+      });
+
+      it('asks as usual when no project is open', async () => {
+        const { ask } = await moveElsewhere(false, server);
+
+        expect(ask).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ cancelText: 'Stay here' }),
+          expect.anything()
+        );
+      });
     });
   });
 

@@ -18,6 +18,7 @@ import {
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { ProfileManagerService } from '@services/core/profile-manager.service';
 import {
+  buildCloudConfigId,
   ProfileNotEmptyError,
   StorageContextService,
 } from '@services/core/storage-context.service';
@@ -1161,11 +1162,8 @@ describe('SetupComponent', () => {
       ).toBeNull();
       // The Browser profile is the writer's to remove, once all has arrived
       expect(mockProfileManager.disconnect).not.toHaveBeenCalled();
-      expect(mockSnackBar.open).toHaveBeenCalledWith(
-        'Moved 2 projects to Dropbox. The Browser profile stays on this device until you remove it. Syncing now.',
-        'Close',
-        expect.anything()
-      );
+      // The next page says so: a message here would be gone at once
+      expect(mockSnackBar.open).not.toHaveBeenCalled();
       expect(assign).toHaveBeenCalledWith('/');
       expect(mockRouter.navigate).not.toHaveBeenCalled();
     });
@@ -1263,6 +1261,87 @@ describe('SetupComponent', () => {
         expect.any(Function)
       );
       expect(assign).toHaveBeenCalledWith('/');
+    });
+
+    describe('into an account it was copied to before', () => {
+      const author = { name: 'Author A', username: 'authora' };
+
+      async function connectAgain(migratedToId: string): Promise<void> {
+        sessionStorage.setItem('inkweld-profile-upgrade-source', 'local');
+        mockStorageContext.getConfigById.mockReturnValue({
+          id: 'local',
+          type: 'local',
+          userProfile: author,
+          migratedTo: {
+            configId: migratedToId,
+            projectCount: 1,
+            at: '2026-12-01T12:00:00.000Z',
+          },
+        });
+        mockStorageContext.listProjectsForContext.mockReturnValue([
+          { username: 'authora', slug: 'novel', title: 'Novel' },
+        ]);
+        routeParams({ cloud: 'dropbox' });
+        mockCloudSyncConnect.getPendingConnection.mockReturnValue({
+          ...pending,
+          existingProfiles: [{ ...author, slugs: ['novel'] }],
+        });
+        await init();
+        await fixture.whenStable();
+      }
+
+      it('offers the projects that are there first, and copies nothing', async () => {
+        await connectAgain(buildCloudConfigId('dropbox', 'dbid:1'));
+        expect(component['showCloudClash']()).toBe(false);
+        expect(card('cloud-copied-before')?.textContent).toContain(
+          new Date('2026-12-01T12:00:00.000Z').toLocaleDateString(undefined, {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+          })
+        );
+
+        const originalLocation = globalThis.location;
+        const assign = vi.fn();
+        Object.defineProperty(globalThis, 'location', {
+          value: { assign },
+          writable: true,
+          configurable: true,
+        });
+        try {
+          card('cloud-get-current')!.click();
+          await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
+        } finally {
+          Object.defineProperty(globalThis, 'location', {
+            value: originalLocation,
+            writable: true,
+            configurable: true,
+          });
+        }
+
+        expect(mockCloudSyncConnect.adoptExistingProfile).toHaveBeenCalledWith(
+          expect.anything(),
+          author
+        );
+        expect(mockProfileManager.upgradeInto).not.toHaveBeenCalled();
+      });
+
+      it('copies the old ones once more on request', async () => {
+        await connectAgain(buildCloudConfigId('dropbox', 'dbid:1', 'authora'));
+        card('cloud-copy-again')!.click();
+        await fixture.whenStable();
+
+        expect(card('cloud-copied-before')).toBeNull();
+        expect(component['clashes']()).toEqual([
+          { slug: 'novel', title: 'Novel', newSlug: 'novel-2' },
+        ]);
+      });
+
+      it('does not ask when it was copied to another account', async () => {
+        await connectAgain(buildCloudConfigId('dropbox', 'dbid:2'));
+        expect(card('cloud-copied-before')).toBeNull();
+        expect(component['showCloudClash']()).toBe(true);
+      });
     });
 
     it('a rename may not take the address of another source project', async () => {

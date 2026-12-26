@@ -197,6 +197,37 @@ export const ConnectToSyncRefused: Story = {
   },
 };
 
+/** Its projects went to that account before, so the current ones come first. */
+export const ConnectToSyncAgain: Story = {
+  ...signedInTo(
+    {
+      ...CONNECTION,
+      existingProfiles: [
+        { name: 'Ada Quill', username: 'ada', slugs: ['the-salt-road'] },
+      ],
+    },
+    {
+      setup: () => {
+        const storage = inject(StorageContextService);
+        const browser = storage.getActiveConfig()?.id ?? '';
+        const cloud = storage.addCloudConfig({
+          ...CONNECTION,
+          userProfile: { name: 'Ada Quill', username: 'ada' },
+        });
+        storage.recordMigration(browser, cloud.id, { projectCount: 1 });
+        storage.removeConfig(cloud.id);
+        setProfileUpgradeSource(browser);
+        inject(DestroyRef).onDestroy(() => void takeProfileUpgradeSource());
+      },
+    }
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId('cloud-get-current')).toBeVisible();
+    await expect(canvas.getByTestId('cloud-copy-again')).toBeVisible();
+  },
+};
+
 /** Waiting to hear which kinds of profile the server allows. */
 export const Loading: Story = {
   decorators: [

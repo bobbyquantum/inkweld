@@ -321,6 +321,7 @@ describe('CloudSyncEngineService', () => {
       updatedAt: '2026-02-02T00:00:00.000Z',
     });
     store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+    store.seed('/projects/bobby/from-phone/project.json', '{}');
 
     engine.initialize();
     await engine.syncNow();
@@ -351,6 +352,52 @@ describe('CloudSyncEngineService', () => {
         .projects.map(p => p.key)
         .sort()
     ).toEqual(['bobby/from-phone', 'bobby/novel']);
+  });
+
+  it('lists its new projects before it uploads them', async () => {
+    projects.set([project('novel'), project('dormant')]);
+    const during: unknown[] = [];
+    mirror.syncProject.mockImplementation((_s, username, slug) => {
+      during.push(remoteManifest()?.projects.map(p => [p.key, p.title]));
+      return Promise.resolve(summaryFor(`${username}/${slug}`));
+    });
+
+    engine.initialize();
+    await engine.syncNow();
+
+    // The one that isn't activated here isn't uploaded either
+    expect(during[0]).toEqual([['bobby/novel', 'Title novel']]);
+    // What only the upload knows still gets in afterwards
+    expect(remoteManifest()!.projects[0]).toMatchObject({
+      coverMediaId: 'cover-1',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    });
+  });
+
+  it('shows no card for a project another device is still uploading', async () => {
+    const manifest = createCloudManifest(
+      { provider: 'dropbox', accountId: 'dbid:abc' },
+      { name: 'Bobby', username: 'bobby' }
+    );
+    manifest.projects.push({
+      key: 'bobby/from-laptop',
+      slug: 'from-laptop',
+      title: 'On its way',
+      createdAt: '2026-02-01T00:00:00.000Z',
+      updatedAt: '2026-02-02T00:00:00.000Z',
+    });
+    store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+    store.seed('/projects/bobby/from-laptop/elements.yjs', 'tree');
+
+    engine.initialize();
+    await engine.syncNow();
+    expect(localProjects.importProjects).not.toHaveBeenCalled();
+
+    store.seed('/projects/bobby/from-laptop/project.json', '{}');
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(localProjects.importProjects).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ slug: 'from-laptop', title: 'On its way' }),
+    ]);
   });
 
   it('propagates local deletions as tombstones and removes the remote folder', async () => {
@@ -719,10 +766,11 @@ describe('CloudSyncEngineService', () => {
     await engine.syncNow();
     const puts = () =>
       store.log.filter(l => l === `put ${CLOUD_MANIFEST_PATH}`);
-    expect(puts()).toHaveLength(1);
+    // Once to list the new project, once with what its upload brought
+    expect(puts()).toHaveLength(2);
 
     await engine.syncNow();
-    expect(puts()).toHaveLength(1);
+    expect(puts()).toHaveLength(2);
   });
 
   it('merges with a manifest written concurrently by another device', async () => {

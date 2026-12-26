@@ -9,6 +9,7 @@ import { SetupService } from './setup.service';
 import {
   buildCloudConfigId,
   type ContextDataSummary,
+  formatMigrationDate,
   getCloudProviderDisplayName,
   getLocalConfigDisplayName,
   type MigrationRecord,
@@ -394,14 +395,14 @@ function describeHistory(config: ServerConfig): string | undefined {
     parts.push(
       `${countProjects(config.migratedFrom)} moved here from ${nameOf(
         config.migratedFrom
-      )}${asUser(config.migratedFrom)} on ${dateOf(config.migratedFrom)}`
+      )}${asUser(config.migratedFrom)} on ${formatMigrationDate(config.migratedFrom)}`
     );
   }
   if (config.migratedTo) {
     parts.push(
       `${countProjects(config.migratedTo)} moved to ${nameOf(
         config.migratedTo
-      )}${asUser(config.migratedTo)} on ${dateOf(config.migratedTo)}`
+      )}${asUser(config.migratedTo)} on ${formatMigrationDate(config.migratedTo)}`
     );
   }
   return parts.length ? parts.join('. ') : undefined;
@@ -419,14 +420,4 @@ function nameOf(record: MigrationRecord): string {
 
 function asUser(record: MigrationRecord): string {
   return record.username ? ` as @${record.username}` : '';
-}
-
-function dateOf(record: MigrationRecord): string {
-  const ms = Date.parse(record.at);
-  if (Number.isNaN(ms)) return record.at;
-  return new Date(ms).toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
 }

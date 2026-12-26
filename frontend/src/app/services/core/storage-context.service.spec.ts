@@ -865,6 +865,8 @@ describe('StorageContextService', () => {
     const TARGET = buildCloudConfigId('dropbox', 'dbid:1');
     const TO = `${TARGET}:`;
     const NOTE = `${TO}inkweld-unfinished-copy`;
+    /** After a failed copy the note stays, in case something else did */
+    const CLEARED = { 'inkweld-unfinished-copy': '' };
 
     // A fresh factory per test, as for renameProjectInContext below
     beforeEach(() => {
@@ -1234,7 +1236,7 @@ describe('StorageContextService', () => {
         service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
       ).rejects.toMatchObject({ name: 'QuotaExceededError' });
 
-      expect(await stored(TO)).toEqual({});
+      expect(await stored(TO)).toEqual(CLEARED);
       vi.restoreAllMocks();
       expect(await stored('local:')).toEqual(before);
     });
@@ -1247,7 +1249,7 @@ describe('StorageContextService', () => {
         service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
       ).rejects.toMatchObject({ name: 'ConstraintError' });
 
-      expect(await stored(TO)).toEqual({});
+      expect(await stored(TO)).toEqual(CLEARED);
     });
 
     it('does not wait for ever when the last record has no room', async () => {
@@ -1268,7 +1270,7 @@ describe('StorageContextService', () => {
         service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
       ).rejects.toThrow('Activation');
 
-      expect(await stored(TO)).toEqual({});
+      expect(await stored(TO)).toEqual(CLEARED);
     });
 
     it('notices when a record has not arrived', async () => {
@@ -1279,7 +1281,7 @@ describe('StorageContextService', () => {
         service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
       ).rejects.toThrow('ann:novel:chapter');
 
-      expect(await stored(TO)).toEqual({});
+      expect(await stored(TO)).toEqual(CLEARED);
     });
 
     it('fails when a project is added or deleted meanwhile', async () => {
@@ -1293,7 +1295,7 @@ describe('StorageContextService', () => {
         service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
       ).rejects.toThrow('Something changed');
 
-      expect(await stored(TO)).toEqual({});
+      expect(await stored(TO)).toEqual(CLEARED);
     });
 
     it('leaves a profile alone that another window adds meanwhile', async () => {
@@ -1343,6 +1345,40 @@ describe('StorageContextService', () => {
       // Neither cleared nor written over: that is the other window's work now
       expect(mockStorage[NOTE]).toBe('the other window');
       expect(mockStorage[`${TO}inkweld-local-projects`]).toBe('its list');
+    });
+
+    it('clears at the next try what the browser could not delete', async () => {
+      await fillBrowserProfile();
+      onWriteOf('two', () => {
+        // From here on the page is cut off from its databases
+        vi.spyOn(indexedDB, 'databases').mockResolvedValue([]);
+        throw new Error('Connection lost');
+      });
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).rejects.toThrow();
+      vi.restoreAllMocks();
+      const names = (await indexedDB.databases()).map(db => db.name ?? '');
+      expect(names.some(name => name.startsWith(TO))).toBe(true);
+      expect(mockStorage[NOTE]).toBe('');
+
+      await expect(
+        service.cloneContextData(LOCAL_CONFIG_ID, TARGET)
+      ).resolves.toMatchObject({ projectCount: 1 });
+    });
+
+    it('does not list a note that is left alone as data to clean up', async () => {
+      mockStorage[NOTE] = '';
+      expect(await service.findOrphanedData()).toEqual([]);
+
+      await doc(`${TO}ann:novel:chapter`, 'one');
+      expect(await service.findOrphanedData()).toEqual([
+        {
+          prefix: TO,
+          databases: [`${TO}ann:novel:chapter`],
+          localStorageKeys: [],
+        },
+      ]);
     });
 
     it('never clears what a profile holds', async () => {

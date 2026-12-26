@@ -1,0 +1,84 @@
+@if (movedAway(); as move) {
+  <div class="moved-banner-area">
+    <section
+      class="moved-banner"
+      data-testid="moved-away-banner"
+      [attr.aria-label]="'home.movedBanner.oldTitle' | transloco">
+      <mat-icon class="moved-icon" aria-hidden="true">history</mat-icon>
+      <div class="moved-text">
+        <h3 class="moved-title">
+          {{ 'home.movedBanner.oldTitle' | transloco }}
+        </h3>
+        <p class="moved-body">
+          {{
+            'home.movedBanner.oldBody'
+              | transloco: { name: move.name, date: move.date }
+          }}
+        </p>
+      </div>
+      <div class="moved-actions">
+        @if (move.configId; as configId) {
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            (click)="switchTo(configId)"
+            data-testid="moved-away-switch">
+            {{
+              'dialogs.profileManager.switchTo' | transloco: { name: move.name }
+            }}
+          </button>
+        } @else if (move.provider; as provider) {
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            (click)="reconnect(provider)"
+            data-testid="moved-away-reconnect">
+            {{
+              'home.movedBanner.reconnect'
+                | transloco: { provider: move.providerName }
+            }}
+          </button>
+        }
+      </div>
+    </section>
+  </div>
+} @else if (movedHere(); as move) {
+  @let title =
+    (move.count === 1
+      ? 'home.movedBanner.newTitleOne'
+      : 'home.movedBanner.newTitle'
+    ) | transloco: { count: move.count, name: move.name };
+  <div class="moved-banner-area">
+    <section
+      class="moved-banner"
+      data-testid="moved-here-banner"
+      [attr.aria-label]="title">
+      <mat-icon class="moved-icon" aria-hidden="true">cloud_done</mat-icon>
+      <div class="moved-text">
+        <h3 class="moved-title">{{ title }}</h3>
+        <p class="moved-body">
+          {{ 'home.movedBanner.newBody' | transloco: { source: move.source } }}
+        </p>
+      </div>
+      <div class="moved-actions">
+        <button
+          mat-button
+          type="button"
+          (click)="manageProfiles()"
+          data-testid="moved-here-manage">
+          {{ 'settings.connectionTab.manageConnections' | transloco }}
+        </button>
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          (click)="dismiss(move.at)"
+          data-testid="moved-here-dismiss">
+          {{ 'home.movedBanner.dismiss' | transloco }}
+        </button>
+      </div>
+    </section>
+  </div>
+}

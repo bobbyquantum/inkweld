@@ -15,6 +15,7 @@ import { ProjectCoverOpenComponent } from '@components/project-cover-open/projec
 import { TutorialOverlayComponent } from '@components/tutorial-overlay/tutorial-overlay.component';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
+  isCloudConfigId,
   isLocalOrCloudMode,
   type MigrationRecord,
   StorageContextService,
@@ -37,6 +38,8 @@ import { VersionCompatibilityService } from './services/core/version-compatibili
 import { ViewportService } from './services/core/viewport.service';
 import { WhatsNewService } from './services/core/whats-new.service';
 import { BackgroundSyncService } from './services/local/background-sync.service';
+import { LocalProjectService } from './services/local/local-project.service';
+import { ProjectStateService } from './services/project/project-state.service';
 import { AiPreferenceSyncService } from './services/user/ai-preference-sync.service';
 import { UnifiedUserService } from './services/user/unified-user.service';
 import { WebMcpService } from './services/webmcp/webmcp.service';
@@ -64,6 +67,8 @@ export class AppComponent implements OnInit {
   private readonly storageContext = inject(StorageContextService);
   private readonly dialogGateway = inject(DialogGatewayService);
   private readonly transloco = inject(TranslocoService);
+  private readonly localProjects = inject(LocalProjectService);
+  private readonly projectState = inject(ProjectStateService);
   private readonly localeService = inject(LocaleService);
   protected readonly updateService = inject(UpdateService);
   private readonly whatsNew = inject(WhatsNewService);
@@ -172,14 +177,28 @@ export class AppComponent implements OnInit {
     globalThis.location.reload();
   }
 
-  /** Say that writing here doesn't reach the new profile, and offer that one */
+  /**
+   * Say that writing here doesn't reach the new profile, and offer that one.
+   * A move to a server takes the projects off this profile's bookshelf. If
+   * the open one is among them, nothing written in it here can be found
+   * again; if it isn't, the move doesn't concern this window.
+   */
   private async offerMovedProfile(move: MigrationRecord): Promise<void> {
+    let textKey = 'app.profileMoved';
+    if (!isCloudConfigId(move.configId)) {
+      this.localProjects.reloadProjects();
+      const open = this.projectState.project();
+      if (open) {
+        if (this.localProjects.getProject(open.username, open.slug)) return;
+        textKey = 'app.projectMovedAway';
+      }
+    }
     const name = { name: move.displayName };
     const goThere = await this.dialogGateway.openConfirmationDialog(
       {
-        title: this.transloco.translate('app.profileMoved.title'),
-        message: this.transloco.translate('app.profileMoved.message', name),
-        cancelText: this.transloco.translate('app.profileMoved.stay'),
+        title: this.transloco.translate(`${textKey}.title`),
+        message: this.transloco.translate(`${textKey}.message`, name),
+        cancelText: this.transloco.translate(`${textKey}.stay`),
         confirmText: this.transloco.translate(
           'dialogs.profileManager.switchTo',
           name

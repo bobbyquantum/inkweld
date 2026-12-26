@@ -34,7 +34,9 @@ import {
   takeProfileUpgradeSource,
 } from '@services/core/profile-manager.service';
 import {
+  buildCloudConfigId,
   type CloudProvider,
+  formatMigrationDate,
   getCloudProviderDisplayName,
   ProfileNotEmptyError,
   type StorageConfigType,
@@ -175,6 +177,18 @@ export class SetupComponent implements OnInit {
   protected readonly upgradeRefusal = signal<'linked' | 'leftover' | null>(
     null
   );
+  /**
+   * The author to connect to when this Browser profile was copied to them
+   * before. The account then has the current projects, so ask for those first
+   * instead of copying the old ones a second time.
+   */
+  protected readonly copiedBefore = signal<{
+    name: string;
+    username: string;
+    slugs: string[];
+  } | null>(null);
+  /** When that copy was made */
+  protected readonly copiedBeforeOn = signal('');
   /**
    * Addresses a rename may not take: what the destination author already has
    * plus the source's own non-clashing projects, which are copied as they are
@@ -356,6 +370,7 @@ export class SetupComponent implements OnInit {
       !this.showCloudProfileSetup() &&
       !this.showCloudChooseProfile() &&
       !this.showCloudClash() &&
+      !this.copiedBefore() &&
       !this.upgradeRefusal() &&
       !this.isMoving()
     );
@@ -396,6 +411,7 @@ export class SetupComponent implements OnInit {
       this.showCloudProfileSetup() ||
       this.showCloudChooseProfile() ||
       this.showCloudClash() ||
+      this.copiedBefore() !== null ||
       this.upgradeRefusal() !== null
     );
   }
@@ -708,7 +724,7 @@ export class SetupComponent implements OnInit {
 
     this.isConnectingCloud.set(true);
     try {
-      if (await this.finishUpgradeInto(pending, profile, providerName)) {
+      if (await this.finishUpgradeInto(pending, profile)) {
         return;
       }
       await this.cloudSyncConnect.finishNewConnection(pending, profile);
@@ -786,7 +802,8 @@ export class SetupComponent implements OnInit {
    * - Fresh account: name the first profile.
    * - Account with authors, plain add: choose one or add a new one.
    * - Account with authors, upgrading: if the source's username is already
-   *   there, copy into it (after resolving clashing project addresses);
+   *   there, copy into it (after resolving clashing project addresses, or
+   *   asking first if that has been done before);
    *   otherwise add the source as a new author.
    * - Upgrading an author who has a profile for this account here: refuse.
    */
@@ -810,6 +827,15 @@ export class SetupComponent implements OnInit {
         sameUsername(p.username, source.userProfile!.username)
       );
       if (match) {
+        const { migratedTo } = source;
+        const ids = [undefined, match.username].map(username =>
+          buildCloudConfigId(pending.provider, pending.accountId, username)
+        );
+        if (migratedTo && ids.includes(migratedTo.configId)) {
+          this.copiedBeforeOn.set(formatMigrationDate(migratedTo));
+          this.copiedBefore.set(match);
+          return;
+        }
         this.prepareClashStep(source.id, match);
         return;
       }
@@ -818,6 +844,23 @@ export class SetupComponent implements OnInit {
       return;
     }
     this.showCloudChooseProfile.set(true);
+  }
+
+  /** Copied before: open what the account has now, and copy nothing */
+  protected async getCurrentProjects(): Promise<void> {
+    const author = this.copiedBefore();
+    if (!author || this.isConnectingCloud()) return;
+    this.forgetUpgrade();
+    await this.continueAsExisting(author);
+  }
+
+  /** Copied before, and the projects are to be copied once more */
+  protected copyAgain(): void {
+    const author = this.copiedBefore();
+    const source = this.upgradeSourceConfig();
+    if (!author || !source) return;
+    this.copiedBefore.set(null);
+    this.prepareClashStep(source.id, author);
   }
 
   /** Work out which source projects collide with the destination author */
@@ -905,9 +948,7 @@ export class SetupComponent implements OnInit {
     const providerName = getCloudProviderDisplayName(pending.provider);
     const { name, username } = profile;
     try {
-      if (
-        await this.finishUpgradeInto(pending, { name, username }, providerName)
-      ) {
+      if (await this.finishUpgradeInto(pending, { name, username })) {
         return;
       }
       this.cloudSyncConnect.adoptExistingProfile(pending, { name, username });
@@ -952,8 +993,7 @@ export class SetupComponent implements OnInit {
    */
   private async finishUpgradeInto(
     pending: PendingCloudConnection,
-    profile: { name: string; username: string },
-    providerName: string
+    profile: { name: string; username: string }
   ): Promise<boolean> {
     const newId = (): string =>
       this.storageContext.resolveCloudConfigId(
@@ -980,7 +1020,7 @@ export class SetupComponent implements OnInit {
         this.prepareClashStep(source.id, { ...profile, slugs });
         return true;
       }
-      const { projectCount } = await this.profileManager.upgradeInto(
+      await this.profileManager.upgradeInto(
         source.id,
         targetId,
         profile.username,
@@ -999,19 +1039,8 @@ export class SetupComponent implements OnInit {
         }
       );
       takeProfileUpgradeSource();
-      const messages = [
-        this.transloco.translate(
-          projectCount === 1 ? 'app.setup.movedOne' : 'app.setup.moved',
-          { count: projectCount, provider: providerName }
-        ),
-        this.transloco.translate('app.setup.browserCopyKept'),
-        this.transloco.translate('app.setup.syncingNow'),
-      ];
-      this.snackBar.open(
-        messages.join(' '),
-        this.transloco.translate('close'),
-        { duration: 5000 }
-      );
+      // The new bookshelf says what was moved (MovedProjectsBannerComponent):
+      // a message here would be gone with the page
       globalThis.location.assign(appUrl('/'));
     } catch (error) {
       this.showUpgradeFailure(error, profile);
@@ -1072,6 +1101,7 @@ export class SetupComponent implements OnInit {
     this.showCloudProfileSetup.set(false);
     this.showCloudChooseProfile.set(false);
     this.showCloudClash.set(false);
+    this.copiedBefore.set(null);
     this.upgradeRefusal.set(null);
   }
 
@@ -1166,6 +1196,7 @@ export class SetupComponent implements OnInit {
       this.showCloudProfileSetup() ||
       this.showCloudChooseProfile() ||
       this.showCloudClash() ||
+      this.copiedBefore() ||
       this.upgradeRefusal()
     ) {
       // Abandoning also drops provider credentials obtained for an account

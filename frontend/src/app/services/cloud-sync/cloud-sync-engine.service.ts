@@ -46,6 +46,7 @@ import { CloudSyncConnectService } from './cloud-sync-connect.service';
 import {
   CLOUD_PROJECTS_ROOT,
   projectFolder,
+  projectJsonPath,
   projectKeyFromDocId,
   projectKeyOf,
   splitProjectKey,
@@ -434,7 +435,8 @@ export class CloudSyncEngineService {
 
     let manifest = await this.readRemoteManifest(store);
     manifest = await this.applyLocalTombstones(store, manifest);
-    await this.adoptRemoteEntries(store, manifest);
+    await this.adoptRemoteEntries(store, manifest, files);
+    manifest = await this.reserveAddresses(store, manifest);
     const summaries = await this.mirrorActivatedProjects(store, files);
 
     await this.writeManifest(store, this.applySummaries(manifest, summaries));
@@ -479,10 +481,51 @@ export class CloudSyncEngineService {
     return next;
   }
 
+  /**
+   * List this device's new projects in the manifest before their files are
+   * uploaded, which can take minutes. A device that connects meanwhile then
+   * sees that the addresses are taken, instead of mixing its own project with
+   * the same address into this one.
+   */
+  private async reserveAddresses(
+    store: RemoteStore,
+    manifest: CloudManifest
+  ): Promise<CloudManifest> {
+    const listed = new Set(
+      manifest.projects.filter(p => !p.deletedAt).map(p => p.key)
+    );
+    const reserved = this.localProjects
+      .projects()
+      .map(project => ({
+        project,
+        projectKey: projectKeyOf(project.username, project.slug),
+      }))
+      .filter(
+        ({ projectKey }) =>
+          !listed.has(projectKey) && this.activation.isActivated(projectKey)
+      )
+      .map(({ project, projectKey }) => ({
+        projectKey,
+        title: project.title,
+        // Just before the project's own date, so that the entry with the
+        // cover, written after the upload, counts as the newer one
+        updatedAt: new Date(
+          (Date.parse(project.updatedDate) || Date.now()) - 1
+        ).toISOString(),
+        pushed: 0,
+        pulled: 0,
+      }));
+    if (reserved.length === 0) return manifest;
+    const next = this.applySummaries(manifest, reserved);
+    await this.writeManifest(store, next);
+    return next;
+  }
+
   /** Adopt projects created elsewhere as cards; apply remote deletions */
   private async adoptRemoteEntries(
     store: RemoteStore,
-    manifest: CloudManifest
+    manifest: CloudManifest,
+    files: Map<string, RemoteFileInfo>
   ): Promise<void> {
     const localProjects = this.localProjects.projects();
     const me = this.storageContext.getActiveConfig()?.userProfile?.username;
@@ -500,6 +543,10 @@ export class CloudSyncEngineService {
       // adopted for this profile's own author; projects already on this
       // device keep following remote changes whoever wrote them.
       if (!local && me && !sameUsername(parts.username, me)) return;
+      // Its project.json is uploaded last. Without it the address is only
+      // reserved, and the device that has the project is still uploading.
+      const jsonPath = projectJsonPath(parts.username, parts.slug);
+      if (!local && !files.has(jsonPath)) return;
       await this.adoptRemoteEntry(store, entry, parts, local);
     });
   }

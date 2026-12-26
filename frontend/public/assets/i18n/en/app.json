@@ -20,6 +20,11 @@
     "message": "Projects of this profile were moved to {{name}} in another window. What you wrote here during the move may be missing in the new profile, and what you write here from now on doesn't reach it.",
     "stay": "Stay here"
   },
+  "projectMovedAway": {
+    "title": "This project was moved",
+    "message": "This project was moved to {{name}} in another window and is no longer on the bookshelf of this profile. What you wrote here during the move may be missing in the new profile, and what you write here from now on can't be found again.",
+    "stay": "Stay, only to copy text"
+  },
   "whatsNew": {
     "updated": "Updated to Inkweld {{version}}",
     "action": "What's new"
@@ -117,11 +122,12 @@
     "cloudExpired": "Your cloud connection expired. Please connect again.",
     "cloudConnected": "Connected to {{ provider }}!",
     "cloudFailed": "Failed to set up {{ provider }} sync. Please try again.",
-    "movedOne": "Moved 1 project to {{ provider }}.",
-    "moved": "Moved {{ count }} projects to {{ provider }}.",
-    "syncingNow": "Syncing now.",
     "upgradeIntro": "Your projects from {{source}} will be copied into {{provider}} and kept in sync there. The Browser profile stays on this device as it is, without syncing, until you remove it under Manage profiles.",
-    "browserCopyKept": "The Browser profile stays on this device until you remove it.",
+    "copiedBeforeIntro": "The projects of {{source}} were copied to this {{provider}} account on {{date}}. What you wrote in the {{provider}} profile since then is only in {{provider}}.",
+    "getCurrent": "Open the projects in {{provider}}",
+    "getCurrentDesc": "Brings the projects of @{{username}} to this device as they are there now. Nothing is copied.",
+    "copyAgain": "Copy the Browser profile once more",
+    "copyAgainDesc": "Adds its projects as they are on this device, next to the ones already there.",
     "moving": "Copying your projects into {{provider}}. Please keep this page open, and don't write in another window until it's done.",
     "moveFailed": "Your projects couldn't be copied into {{provider}}. Everything is still in the Browser profile. Please try again.",
     "moveStorageFull": "This browser doesn't have enough storage left for a copy of your projects. Everything is still in the Browser profile. Free up some space and try again.",

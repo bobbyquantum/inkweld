@@ -120,7 +120,8 @@ user-menu switcher and the Profile settings tab are thin views over it.
   them, and they are activated (`activateProjectsInContext`), so the engine's
   first full pass pushes every project to the cloud folder.
 - **An upgrade that was cut off** starts over. While a copy runs, the key
-  `inkweld-unfinished-copy` stands under the target prefix. The next attempt
+  `inkweld-unfinished-copy` stands under the target prefix. It stays after a
+  failed one, in case clearing up failed as well. The next attempt
   clears that prefix only if the key is there and no profile has its id
   (`discardUnfinishedCopy`), and saving the configuration removes the key for
   every profile in it.
@@ -128,7 +129,15 @@ user-menu switcher and the Profile settings tab are thin views over it.
   until the user removes it. Another window that still has it open goes on
   writing there. What it wrote during the copy may be missing in the new
   profile, too, so it says both and asks whether to switch
-  (`StorageContextService.movedMeanwhile`, set from the `storage` event).
+  (`StorageContextService.movedMeanwhile`, set from the `storage` event). After
+  a move to a server, which takes projects off the old bookshelf, it asks only
+  if the open project is among them, and says that writing in it leads nowhere.
+- **Which bookshelf is the current one** is said by
+  `MovedProjectsBannerComponent` on the home page: in the Browser profile for
+  as long as it exists (removing the Cloud Sync profile leads back to it), in
+  the new profile until it is dismissed. Upgrading the same Browser profile
+  into the same account again (`migratedTo`) first offers to continue as the
+  author there, without copying.
 - **The pending upgrade** is remembered in sessionStorage across the OAuth
   redirect. The welcome screen honours it only on a visit that names it
   (`?upgradeFrom=`, also in the link back from a cancelled sign-in) or returns
@@ -215,6 +224,10 @@ under new paths.
 ### The manifest
 
 `manifest.json` is read before any project and written last in every full pass.
+Projects it doesn't list yet are also written to it before their upload, which
+can take minutes: a device that connects meanwhile then sees that the address is
+taken. Such an entry gets no card on other devices until the project's
+`project.json` is there, which is uploaded last.
 It carries the provider account that owns the folder (`owner`), the author
 profiles that sync through this account (`profiles`), the project list with
 covers, deletion tombstones, and a `revision` counter bumped on every write.

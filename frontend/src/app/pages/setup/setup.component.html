@@ -412,6 +412,59 @@
           </div>
         }
 
+        @if (copiedBefore(); as author) {
+          <!-- Copied to this author before: the account has the newer texts -->
+          <div class="setup-form" data-testid="cloud-copied-before">
+            <p class="field-hint profile-intro">
+              {{
+                'app.setup.copiedBeforeIntro'
+                  | transloco
+                    : {
+                        source: upgradeSourceName(),
+                        provider: pendingProviderName(),
+                        date: copiedBeforeOn(),
+                      }
+              }}
+            </p>
+            <div class="provider-list">
+              <button
+                class="provider-card"
+                (click)="getCurrentProjects()"
+                [disabled]="isConnectingCloud()"
+                data-testid="cloud-get-current">
+                <mat-icon class="provider-icon">cloud_download</mat-icon>
+                <div class="provider-text">
+                  <h3>
+                    {{
+                      'app.setup.getCurrent'
+                        | transloco: { provider: pendingProviderName() }
+                    }}
+                  </h3>
+                  <p>
+                    {{
+                      'app.setup.getCurrentDesc'
+                        | transloco: { username: author.username }
+                    }}
+                  </p>
+                </div>
+                <mat-icon class="provider-chevron">chevron_right</mat-icon>
+              </button>
+              <button
+                class="provider-card"
+                (click)="copyAgain()"
+                [disabled]="isConnectingCloud()"
+                data-testid="cloud-copy-again">
+                <mat-icon class="provider-icon">content_copy</mat-icon>
+                <div class="provider-text">
+                  <h3>{{ 'app.setup.copyAgain' | transloco }}</h3>
+                  <p>{{ 'app.setup.copyAgainDesc' | transloco }}</p>
+                </div>
+                <mat-icon class="provider-chevron">chevron_right</mat-icon>
+              </button>
+            </div>
+          </div>
+        }
+
         @if (showCloudClash()) {
           <!-- Upgrading into an existing author: rename colliding projects -->
           <div class="setup-form" data-testid="cloud-clash">
