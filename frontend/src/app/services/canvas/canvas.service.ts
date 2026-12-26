@@ -44,6 +44,7 @@ import {
   diffCanvasContents,
   isEmptyCanvasEdit,
   parseCanvasContents,
+  seedCanvasEdit,
 } from '@models/canvas-edit';
 import { UndoHistory } from '@services/canvas/canvas-history';
 import { LoggerService } from '@services/core/logger.service';
@@ -338,11 +339,28 @@ export class CanvasService {
   }
 
   /**
+   * When the first change of a canvas that is not stored yet deletes something,
+   * store what was shown before it. Otherwise the deletion is nowhere, and
+   * another device that stores the same canvas brings the objects back.
+   */
+  private storeBeforeDeleting(next: CanvasConfig): void {
+    const shown = this.activeConfigSignal();
+    if (shown?.elementId !== next.elementId) return;
+    const kept = new Set(next.objects.map(o => o.id));
+    if (shown.objects.every(o => kept.has(o.id))) return;
+
+    const { elementId, ...contents } = shown;
+    this.projectState.applyCanvasEdit(elementId, seedCanvasEdit(contents));
+    this.lastSyncedContents = contents;
+  }
+
+  /**
    * Push a config into local state and send only what changed to the sync
    * provider — the added, modified and removed objects rather than the whole
    * canvas.
    */
   private applyConfig(config: CanvasConfig): void {
+    if (!this.lastSyncedContents) this.storeBeforeDeleting(config);
     this.activeConfigSignal.set(config);
 
     const contents: CanvasContents = {

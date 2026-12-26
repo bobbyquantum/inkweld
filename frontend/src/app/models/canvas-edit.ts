@@ -8,4 +8,5 @@ export {
   emptyCanvasContents,
   isEmptyCanvasEdit,
   parseCanvasContents,
+  seedCanvasEdit,
 } from '@inkweld/canvas';

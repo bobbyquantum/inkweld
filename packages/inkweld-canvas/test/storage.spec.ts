@@ -471,15 +471,61 @@ describe('devices changing the layers of one canvas while apart', () => {
     expect(ids(read(doc))).toEqual(['ground']);
   });
 
-  it('puts a lost background picture behind the drawings, not over them', () => {
-    const map: CanvasObject = {
+  function mapImage(isBackground: boolean): CanvasObject {
+    return {
       ...stroke('map', 'l2'),
       type: 'image',
       src: 'media://map.png',
       width: 1600,
       height: 900,
-      isBackground: true,
+      isBackground,
     };
+  }
+
+  /** A canvas whose stored list lacks the layer of these objects. */
+  function withLostLayer(...lost: CanvasObject[]): Y.Doc {
+    const doc = new Y.Doc();
+    writeCanvasEdit(Y, doc, 'c', { layers: [LAYER] });
+    const objects = doc
+      .getMap<Y.Map<Y.Map<string>>>(CANVASES_KEY)
+      .get('c')!
+      .get('objects')!;
+    for (const o of lost) objects.set(o.id, JSON.stringify(o));
+    return doc;
+  }
+
+  it.each([
+    ['detached', true, { upserts: [mapImage(false)] }],
+    ['set as background', false, { upserts: [mapImage(true)] }],
+    ['deleted', true, { deletes: ['map'] }],
+    [
+      'added',
+      false,
+      { deletes: ['map'], upserts: [{ ...mapImage(true), id: 'new' }] },
+    ],
+  ])(
+    'keeps a recovered layer in place when its background is %s',
+    (_change, isBackground, edit) => {
+      const doc = withLostLayer(mapImage(isBackground), stroke('river', 'l2'));
+      const shown = read(doc).layers;
+      expect(shown.map((l) => l.id)).toEqual(['l1', 'l2']);
+
+      writeCanvasEdit(Y, doc, 'c', edit);
+
+      expect(read(doc).layers).toEqual(shown);
+    },
+  );
+
+  it('leaves the list alone when the layer of a background is in it', () => {
+    const doc = withLostLayer(stroke('river', 'l2'));
+    writeCanvasEdit(Y, doc, 'c', {
+      upserts: [{ ...mapImage(true), layerId: 'l1' }],
+    });
+    expect(storedLayers(doc)).toEqual(['l1']);
+  });
+
+  it('puts a lost background picture behind the drawings, not over them', () => {
+    const map = mapImage(true);
     const doc = new Y.Doc();
     writeCanvasEdit(Y, doc, 'c', {
       layers: [LAYER],
