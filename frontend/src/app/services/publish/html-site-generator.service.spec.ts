@@ -737,6 +737,31 @@ describe('HtmlSiteGeneratorService', () => {
       expect(intro).not.toContain('ink-page-toc');
     });
 
+    it('keeps the words of a heading on two lines apart in the outline', async () => {
+      const heading = (...content: unknown[]): unknown => ({
+        type: 'heading',
+        attrs: { level: 2 },
+        content,
+      });
+      documentServiceMock.getDocumentContent.mockResolvedValue([
+        heading(
+          { text: 'Book One' },
+          { type: 'hard_break' },
+          { text: 'The Beginning' }
+        ),
+        heading({ text: 'Book Two' }),
+      ]);
+
+      const result = await service.generateSite(
+        buildPlan([elementItem('doc-5')])
+      );
+      const { read } = await unzip(result.file!);
+
+      expect(await read('reference.html')).toContain(
+        '<a href="#book-one-the-beginning">Book One The Beginning</a>'
+      );
+    });
+
     it('should keep heading ids independent per page', async () => {
       const result = await service.generateSite(
         buildPlan([elementItem('doc-5'), elementItem('doc-5')])

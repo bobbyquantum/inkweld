@@ -1522,11 +1522,116 @@ describe('EpubGeneratorService', () => {
       );
     });
 
+    it('numbers the entries for older readers in the order of the text', async () => {
+      projectStateMock.elements.set([
+        { id: 'f1', name: 'Part One', type: ElementType.Folder, level: 0 },
+        { id: 'c1', name: 'Arrival', type: ElementType.Item, level: 1 },
+        { id: 'c2', name: 'Departure', type: ElementType.Item, level: 1 },
+        { id: 'f2', name: 'Part Two', type: ElementType.Folder, level: 0 },
+        { id: 'c3', name: 'Return', type: ElementType.Item, level: 1 },
+      ] as Element[]);
+      contentByDoc({
+        c1: [
+          {
+            type: 'heading',
+            attrs: { level: 2 },
+            content: [{ type: 'text', text: 'At the Gate' }],
+          },
+          para('text'),
+        ],
+        c2: [para('more')],
+        c3: [para('the end')],
+      });
+      const { read } = await build(
+        planWith(
+          ['f1', 'f2'].map(elementId => ({
+            ...chapterItem(elementId, elementId),
+            includeChildren: true,
+            isChapter: false,
+          }))
+        )
+      );
+
+      const ncx = await read('OEBPS/toc.ncx');
+      const entries = [
+        ...ncx.matchAll(
+          /<navPoint id="([^"]+)" playOrder="(\d+)">\s*<navLabel>\s*<text>([^<]*)<\/text>\s*<\/navLabel>\s*<content src="([^"]+)"\/>/g
+        ),
+      ].map(match => match.slice(1).join(' | '));
+      // A folder leads to its first chapter, so both have the same number
+      expect(entries).toEqual([
+        'navPoint-1 | 1 | Part One | chapter_001.xhtml',
+        'navPoint-2 | 1 | Arrival | chapter_001.xhtml',
+        'navPoint-3 | 2 | At the Gate | chapter_001.xhtml#ink-h-1',
+        'navPoint-4 | 3 | Departure | chapter_002.xhtml',
+        'navPoint-5 | 4 | Part Two | chapter_003.xhtml',
+        'navPoint-6 | 4 | Return | chapter_003.xhtml',
+      ]);
+    });
+
+    it('keeps the words of a title on two lines apart', async () => {
+      contentByDoc({
+        'doc-1': [
+          {
+            type: 'heading',
+            attrs: { level: 2 },
+            content: [
+              { type: 'text', text: 'Book One' },
+              { type: 'hard_break' },
+              { type: 'text', text: 'The Beginning' },
+            ],
+          },
+          para('text'),
+        ],
+      });
+      const { read } = await build(planWith([chapterItem('i1', 'doc-1')]));
+
+      expect(await read('OEBPS/nav.xhtml')).toContain(
+        '>Book One The Beginning</a>'
+      );
+      expect(await read('OEBPS/toc.ncx')).toContain(
+        '<text>Book One The Beginning</text>'
+      );
+    });
+
     it('does not put the visible TOC in the spine without a TOC item', async () => {
       const { read } = await build(planWith([chapterItem('i1', 'doc-1')]));
       const opf = await read('OEBPS/content.opf');
       expect(opf).not.toContain('<itemref idref="nav"/>');
       expect(opf).toContain('properties="nav"');
+      // A landmark may only lead to a page of the book
+      const landmarks = (await read('OEBPS/nav.xhtml')).split(
+        'epub:type="landmarks"'
+      )[1];
+      expect(landmarks).not.toContain('nav.xhtml');
+      expect(landmarks).toContain(
+        '<a epub:type="bodymatter" href="chapter_001.xhtml">'
+      );
+    });
+
+    it('has one contents page, also when the plan has two', async () => {
+      const contents = (id: string) => ({
+        id,
+        type: PublishPlanItemType.TableOfContents as const,
+        title: 'Contents',
+        depth: 2,
+        includePageNumbers: false,
+      });
+      const { read } = await build(
+        planWith([
+          contents('toc-1'),
+          chapterItem('i1', 'doc-1'),
+          contents('toc-2'),
+        ])
+      );
+
+      const opf = await read('OEBPS/content.opf');
+      expect(
+        [...opf.matchAll(/<itemref idref="([^"]+)"/g)].map(match => match[1])
+      ).toEqual(['nav', 'chapter0']);
+      expect(await read('OEBPS/nav.xhtml')).toContain(
+        '<a epub:type="toc" href="nav.xhtml">Contents</a>'
+      );
     });
 
     it('attaches scene breaks to the preceding chapter', async () => {

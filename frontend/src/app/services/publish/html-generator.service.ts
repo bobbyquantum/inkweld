@@ -1306,6 +1306,7 @@ export class HtmlGeneratorService {
     if (typeof node === 'string') return node;
     if (Array.isArray(node)) return node.map(n => this.plainText(n)).join('');
     if ('text' in node && typeof node['text'] === 'string') return node['text'];
+    if (this.getNodeTypeName(node).toLowerCase() === 'hard_break') return ' ';
     return this.getChildren(node)
       .map(c => this.plainText(c))
       .join('');

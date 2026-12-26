@@ -1115,6 +1115,7 @@ export class EpubGeneratorService {
     if (typeof node === 'string') return node;
     if (Array.isArray(node)) return node.map(n => this.plainText(n)).join('');
     if ('text' in node && typeof node['text'] === 'string') return node['text'];
+    if (epubNodeName(node) === 'hard_break') return ' ';
     if (epubNodeName(node) === 'elementref') {
       const displayText = node.attrs?.['displayText'];
       return typeof displayText === 'string' ? displayText : '';
@@ -1883,10 +1884,12 @@ export class EpubGeneratorService {
       spineParts.push(`    <itemref idref="cover"/>`);
     }
     let chapterIndex = 0;
+    // A file can only be in the reading order once: the first contents page
+    const contentsPage = slots.find(slot => slot.type === 'toc');
     for (const slot of slots) {
       if (slot.type === 'chapter') {
         spineParts.push(`    <itemref idref="chapter${chapterIndex++}"/>`);
-      } else if (slot.type === 'toc') {
+      } else if (slot === contentsPage) {
         spineParts.push(`    <itemref idref="nav"/>`);
       }
     }
@@ -2064,16 +2067,22 @@ ${this.opfGuide(slots, hasCover)}
     metadata: PublishMetadata,
     identifier: string
   ): string {
-    let playOrder = 0;
+    let entries = 0;
+    // A folder leads to its first chapter. Entries that lead to the same place
+    // must have the same number in the reading order.
+    const playOrders = new Map<string, number>();
     const render = (nodes: NavNode[], indent: string): string =>
       nodes
         .map(node => {
           const href = firstHref(node);
           if (!href) return '';
-          playOrder++;
+          // Before the children take theirs
+          const id = ++entries;
+          const playOrder = playOrders.get(href) ?? playOrders.size + 1;
+          playOrders.set(href, playOrder);
           const children = render(node.children, `${indent}  `);
           return `
-${indent}<navPoint id="navPoint-${playOrder}" playOrder="${playOrder}">
+${indent}<navPoint id="navPoint-${id}" playOrder="${playOrder}">
 ${indent}  <navLabel>
 ${indent}    <text>${escapeXml(node.title)}</text>
 ${indent}  </navLabel>
@@ -2137,9 +2146,13 @@ ${indent}</navPoint>`;
         `      <li><a epub:type="cover" href="cover.xhtml">Cover</a></li>`
       );
     }
-    landmarks.push(
-      `      <li><a epub:type="toc" href="nav.xhtml">${escapeXml(title)}</a></li>`
-    );
+    // Without a contents page this file is not one of the book's pages, and a
+    // landmark may only lead to those
+    if (tocItem) {
+      landmarks.push(
+        `      <li><a epub:type="toc" href="nav.xhtml">${escapeXml(title)}</a></li>`
+      );
+    }
     const start = this.startOfContent(chapters);
     if (start) {
       landmarks.push(
