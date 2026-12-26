@@ -1164,7 +1164,7 @@ registerTool({
     title: 'Get Document Content',
     annotations: READ_ONLY_TOOL,
     description:
-      'Get the prose content of a document element, or of a worldbuilding element\'s prose tab (tabKey). Defaults to ProseMirror XML, the canonical Inkweld format. Use "markdown" for a human-friendly round-trippable form (lossy marks like comments and colors are preserved as inline HTML spans). A comment mark only caches a short preview of its thread; read comments with list_comments. Use "text" for plain text without structure. Pass section or sectionIndex to read one section (a heading and everything under it, see get_document_outline) instead of the whole document; update_document_section with operation "replace" accepts the result back.',
+      'Get the prose content of a document element, or of a worldbuilding element\'s prose tab (tabKey). Defaults to ProseMirror XML, the canonical Inkweld format. Use "markdown" for a human-friendly round-trippable form (lossy marks like comments and colors are preserved as inline HTML spans), but not for a conversation: speeches, choices, passages and story steps have no Markdown form. A comment mark only caches a short preview of its thread; read comments with list_comments. Use "text" for plain text without structure. Pass section or sectionIndex to read one section (a heading and everything under it, see get_document_outline) instead of the whole document; update_document_section with operation "replace" accepts the result back.',
     inputSchema: {
       type: 'object',
       properties: {

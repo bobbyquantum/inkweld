@@ -13,6 +13,7 @@
 import * as Y from 'yjs';
 import {
   SECTION_OPERATIONS,
+  describeMarkdownLoss,
   describeSection,
   describeUnreadableXml,
   findSection,
@@ -229,7 +230,7 @@ Content uses the same formats as update_document_content: "prosemirror_xml" (def
     try {
       const problem = await checkWritableProse(ctx, username, slug, element, tabKey);
       if (problem) return errorResult(problem);
-      const { editable, fragment, sections } = await openSectionedDocument(
+      const { editable, fragment, blocks, sections } = await openSectionedDocument(
         ctx,
         username,
         slug,
@@ -242,6 +243,11 @@ Content uses the same formats as update_document_content: "prosemirror_xml" (def
 
       const previousWordCount = countXmlWords(yjsFragmentToXml(fragment));
       const { index, deleteCount } = sectionEditRange(section, operation);
+      if (format === 'markdown' && nodes.length > 0) {
+        const replaced = blocks.slice(index, index + deleteCount);
+        const loss = describeMarkdownLoss(replaced.map((block) => block.xml).join(''));
+        if (loss) return errorResult(loss);
+      }
       editable.doc.transact(() => {
         if (deleteCount > 0) fragment.delete(index, deleteCount);
         if (nodes.length > 0) fragment.insert(index, nodes);

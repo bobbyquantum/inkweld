@@ -19,6 +19,7 @@ import {
   countWords,
   parseSectionContent,
   readSections,
+  requireMarkdownCanReplace,
   requireReadableXml,
   requireSection,
   SECTION_ADDRESS_PROPERTIES,
@@ -36,7 +37,7 @@ const READ_FORMATS = ['markdown', 'xml', 'text'] as const;
 const WRITE_FORMATS = ['markdown', 'xml'] as const;
 const WRITE_MODES = ['replace', 'append', 'prepend'] as const;
 
-const XML_HELP = `Inkweld XML uses <paragraph>, <heading level="1">, <blockquote>, <bullet_list>/<ordered_list> with <list_item>, <horizontal_rule/>, marks such as <strong> and <em>, and <table><table_row><table_cell><paragraph>…</paragraph></table_cell></table_row></table>. Conversation documents hold one <speech speakerName="Mara" speakerId="<worldbuilding element id>"><parenthetical>quietly</parenthetical><dialogue>Then fix it.</dialogue></speech> per line, with descriptions as <paragraph>; Markdown cannot express speeches, so use xml for them. ${STORY_XML_HELP}`;
+const XML_HELP = `Inkweld XML uses <paragraph>, <heading level="1">, <blockquote>, <bullet_list>/<ordered_list> with <list_item>, <horizontal_rule/>, marks such as <strong> and <em>, and <table><table_row><table_cell><paragraph>…</paragraph></table_cell></table_row></table>. Conversation documents hold one <speech speakerName="Mara" speakerId="<worldbuilding element id>"><parenthetical>quietly</parenthetical><dialogue>Then fix it.</dialogue></speech> per line, with descriptions as <paragraph>. Markdown cannot express speeches or story blocks, so use xml for them; Markdown is refused in place of a text that has any. ${STORY_XML_HELP}`;
 
 function markdownToInkweldXml(markdown: string): string {
   return markdownToXml(markdown, {
@@ -103,7 +104,7 @@ export function documentTools(
       name: 'get_document_content',
       title: 'Read document',
       description:
-        'The text of a document (ITEM), or of a prose tab of a worldbuilding element (tabKey). Markdown is easiest to read; xml is lossless (comments, colours, conversation speeches) and is what you should edit and write back when the document uses those. Pass section or sectionIndex to read one section (a heading and everything under it, see get_document_outline) instead of the whole document; update_document_section with operation "replace" accepts the result back.',
+        'The text of a document (ITEM), or of a prose tab of a worldbuilding element (tabKey). Markdown is easiest to read; xml is lossless (comments, colours, conversation speeches, the choices and steps of a visual novel) and is what you should edit and write back when the document uses those. Pass section or sectionIndex to read one section (a heading and everything under it, see get_document_outline) instead of the whole document; update_document_section with operation "replace" accepts the result back.',
       inputSchema: schema(
         {
           elementId: { type: 'string' },
@@ -233,7 +234,13 @@ Use it before get_document_content or update_document_section with a section, to
           previousWords = countWords(current);
           xml = mode === 'append' ? current + addition : addition + current;
         }
-        await access.writeXml(documentId, xml);
+        const convertsText =
+          mode === 'replace' && format === 'markdown' && addition !== '';
+        await access.writeXml(
+          documentId,
+          xml,
+          convertsText ? requireMarkdownCanReplace : undefined
+        );
         const wordCount = countWords(xml);
         return {
           elementId: element.id,
@@ -306,6 +313,10 @@ Content uses the same formats as update_document_content: "markdown" (default; "
           const before = readSections(fragment);
           const section = requireSection(before.sections, edit.address);
           const { index, deleteCount } = sectionEditRange(section, operation);
+          if (edit.format === 'markdown' && nodes.length > 0) {
+            const replaced = before.blocks.slice(index, index + deleteCount);
+            requireMarkdownCanReplace(replaced.map(b => b.xml).join(''));
+          }
           if (deleteCount > 0) fragment.delete(index, deleteCount);
           if (nodes.length > 0) fragment.insert(index, nodes);
 

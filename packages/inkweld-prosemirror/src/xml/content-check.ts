@@ -97,6 +97,22 @@ export function describeUnreadableXml(xml: string): string | null {
   return findProblem(nodes, 'doc');
 }
 
+const CONVERSATION_BLOCK = /<(?:speech|choice|passage|story_step)[\s/>]/;
+
+/**
+ * Why Markdown must not take the place of the text `xml`, for the assistant
+ * that sent it, or `null` when it may.
+ *
+ * Markdown has no form for the blocks of a conversation: read as Markdown, a
+ * choice is a list item without its target, and a story step is missing. An
+ * assistant that wrote back what it read would delete them unseen.
+ */
+export function describeMarkdownLoss(xml: string): string | null {
+  return CONVERSATION_BLOCK.test(xml)
+    ? "Markdown can't replace this text: it holds speeches, choices, passages or story steps, which Markdown has no form for. Read it as XML and write it back as XML"
+    : null;
+}
+
 function findProblem(nodes: AstNode[], parent: string): string | null {
   const problem = describeWrongChildren(
     parent,

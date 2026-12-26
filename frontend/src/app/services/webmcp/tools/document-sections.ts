@@ -7,6 +7,7 @@
  * (`backend/src/mcp/tools/document-section.tools.ts`).
  */
 import {
+  describeMarkdownLoss,
   describeUnreadableXml,
   type DocumentSection,
   findSection,
@@ -205,6 +206,12 @@ export function parseSectionContent(xml: string): Y.XmlElement[] {
 export function requireReadableXml(xml: string): void {
   const unreadable = describeUnreadableXml(xml);
   if (unreadable) throw new ToolError(unreadable);
+}
+
+/** Refuse Markdown in place of a text that has blocks Markdown can't hold. */
+export function requireMarkdownCanReplace(xml: string): void {
+  const loss = describeMarkdownLoss(xml);
+  if (loss) throw new ToolError(loss);
 }
 
 /** Hints about what an edit did to the document's structure. */

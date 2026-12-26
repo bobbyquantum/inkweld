@@ -59,6 +59,7 @@ export { typedMarkAttrs, typedNodeAttrs } from './typed-attrs';
 export {
   MARK_NAMES,
   NODE_CHILDREN,
+  describeMarkdownLoss,
   describeUnreadableXml,
   describeWrongChildren,
 } from './content-check';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { markdownToXml } from '../src/markdown';
-import { describeUnreadableXml } from '../src/xml';
+import { markdownToXml, xmlToMarkdown } from '../src/markdown';
+import { describeMarkdownLoss, describeUnreadableXml, NODE_CHILDREN } from '../src/xml';
 
 describe('describeUnreadableXml', () => {
   it.each([
@@ -69,4 +69,41 @@ describe('describeUnreadableXml', () => {
       expect(describeUnreadableXml(markdownToXml(markdown))).toBeNull();
     },
   );
+});
+
+describe('describeMarkdownLoss', () => {
+  /** One of every block that can stand at the top of a text. */
+  const BLOCKS: Record<string, string> = {
+    paragraph: '<paragraph>&lt;choice&gt; a</paragraph>',
+    blockquote: '<blockquote><paragraph>a</paragraph></blockquote>',
+    horizontal_rule: '<horizontal_rule/>',
+    heading: '<heading level="2">a</heading>',
+    code_block: '<code_block>a</code_block>',
+    ordered_list: '<ordered_list><list_item><paragraph>a</paragraph></list_item></ordered_list>',
+    bullet_list: '<bullet_list><list_item><paragraph>a</paragraph></list_item></bullet_list>',
+    table:
+      '<table><table_row><table_header><paragraph>a</paragraph></table_header></table_row></table>',
+    speech: '<speech speakerName="Mara"><dialogue>a</dialogue></speech>',
+    choice: '<choice target="a">Go.</choice>',
+    passage: '<passage id="a">A</passage>',
+    story_step: '<story_step kind="jump" target="@end"/>',
+  };
+
+  it('knows an example of every block', () => {
+    expect(Object.keys(BLOCKS)).toEqual([...NODE_CHILDREN['doc']]);
+  });
+
+  it.each(Object.entries(BLOCKS))('names %s only when Markdown drops it', (name, xml) => {
+    const survives = markdownToXml(xmlToMarkdown(xml)).includes(`<${name}`);
+    expect(describeMarkdownLoss(xml) === null).toBe(survives);
+  });
+
+  it('finds a story block inside another block', () => {
+    const xml = `<paragraph>a</paragraph><blockquote>${BLOCKS['choice']}</blockquote>`;
+    expect(describeMarkdownLoss(xml)).toContain('Read it as XML');
+  });
+
+  it('has nothing to say about an empty text', () => {
+    expect(describeMarkdownLoss('')).toBeNull();
+  });
 });

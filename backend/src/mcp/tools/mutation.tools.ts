@@ -128,7 +128,7 @@ import {
 import { describeUnreadableXml } from '@inkweld/prosemirror/xml';
 import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
 import { schemaContentHash } from '../../utils/schema-hash';
-import { countXmlWords, markdownInputToXml } from './document-sections';
+import { checkMarkdownReplace, countXmlWords, markdownInputToXml } from './document-sections';
 import { DESTRUCTIVE_TOOL, IDEMPOTENT_WRITE_TOOL, WRITE_TOOL } from '../tool-annotations';
 
 /**
@@ -1700,7 +1700,7 @@ registerTool({
 - "prosemirror_xml" (default): Inkweld's canonical XML format. Use tags like <paragraph>, <heading level="1">, <blockquote>, <bullet_list><list_item>...</list_item></bullet_list>, <table><table_row><table_header>...</table_header></table_row></table>, etc.
   Example: <paragraph>Hello <bold>world</bold></paragraph>
   Table cells hold block content, so each one wraps its text in a <paragraph>; an optional align="left|center|right" attribute on a cell sets column alignment.
-  Conversation documents (element metadata format="conversation") hold one <speech> per spoken line, with descriptions as <paragraph> and scene breaks as <horizontal_rule/>: <speech speakerName="Mara" speakerId="el-123" extension="os"><parenthetical>not turning</parenthetical><dialogue>Then fix it.</dialogue></speech>. speakerName is required; speakerId (a worldbuilding element id) and the <parenthetical> (how the line is said) are optional. extension is optional and must be exactly "os" (off-screen) or "vo" (voice-over). Markdown input cannot express <speech>, so use prosemirror_xml for conversations.
+  Conversation documents (element metadata format="conversation") hold one <speech> per spoken line, with descriptions as <paragraph> and scene breaks as <horizontal_rule/>: <speech speakerName="Mara" speakerId="el-123" extension="os"><parenthetical>not turning</parenthetical><dialogue>Then fix it.</dialogue></speech>. speakerName is required; speakerId (a worldbuilding element id) and the <parenthetical> (how the line is said) are optional. extension is optional and must be exactly "os" (off-screen) or "vo" (voice-over). Markdown input cannot express <speech> or the story blocks below, so use prosemirror_xml for conversations; Markdown is refused in place of a text that has any.
   ${STORY_XML_HELP}
 - "markdown": Standard CommonMark-style Markdown, plus GFM tables (including :--- / :---: / ---: column alignment). Lossy formatting (comments, text colors) can be expressed via inline <span data-mark="..."> elements. Element references use <code>[label](inkweld://username/slug/element/{id})</code> links.
 
@@ -1794,6 +1794,10 @@ The content replaces the entire document. To change one part of a long document,
       const xmlContent = proseInputToXml(content, format);
       const unreadable = describeUnreadableXml(xmlContent);
       if (unreadable) return toErrorResult(`Error: ${unreadable}`);
+      if (format === 'markdown' && xmlContent !== '') {
+        const loss = await checkMarkdownReplace(ctx, username, slug, elementId, tabKey);
+        if (loss) return toErrorResult(`Error: ${loss}`);
+      }
 
       const { preWordCount, reliable: preWordCountReliable } = await replaceProse(
         ctx,

@@ -238,9 +238,17 @@ export class DocumentAccess {
     }
   }
 
-  /** Replace the whole document with `xml`. */
-  async writeXml(documentId: string, xml: string): Promise<void> {
+  /**
+   * Replace the whole document with `xml`. `check` is given the text that it
+   * replaces first, and throws to keep it.
+   */
+  async writeXml(
+    documentId: string,
+    xml: string,
+    check?: (current: string) => void
+  ): Promise<void> {
     await this.change(documentId, (doc, fragment, isLive) => {
+      check?.(xmlFragmentToXmlString(fragment));
       applyXmlToFragment(doc, fragment, xml);
       if (isLive) return;
       // Pending import content would otherwise be applied over this text

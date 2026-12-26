@@ -15,6 +15,7 @@ import { proseFragmentName } from '@inkweld/project-library';
 import { markdownToXml, xmlToMarkdown } from '@inkweld/prosemirror/markdown';
 import { decodeInkweldUri, encodeInkweldUri } from '@inkweld/prosemirror/uri';
 import {
+  describeMarkdownLoss,
   outlineSections,
   readSectionBlocks,
   sectionXml,
@@ -68,6 +69,18 @@ export async function openSectionedDocument(
   const fragment = editable.doc.getXmlFragment(proseFragmentName({ documentId, tabKey }));
   const blocks = readSectionBlocks(fragment, yjsNodeToXml);
   return { editable, fragment, blocks, sections: outlineSections(blocks) };
+}
+
+/** Why Markdown must not replace an element's whole text, or `null` when it may. */
+export async function checkMarkdownReplace(
+  ctx: McpContext,
+  username: string,
+  slug: string,
+  elementId: string,
+  tabKey: string | null
+): Promise<string | null> {
+  const { blocks } = await openSectionedDocument(ctx, username, slug, elementId, tabKey);
+  return describeMarkdownLoss(blocks.map((block) => block.xml).join(''));
 }
 
 /**

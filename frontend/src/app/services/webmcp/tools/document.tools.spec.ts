@@ -315,6 +315,58 @@ describe('document tools', () => {
       expect(read.data.content).toBe(content);
     });
 
+    it('refuses Markdown in place of a story, which it would drop', async () => {
+      const chapter =
+        '<choice target="foundry">Where is it?</choice><story_step kind="jump" target="@end"/>';
+      const notes =
+        '<heading level="2">Notes</heading><paragraph>Check the tide.</paragraph>';
+      const talk = { elementId: 'talk' };
+      const story = { ...talk, sectionIndex: 0 };
+      const read = async (format: string): Promise<unknown> =>
+        (await callTool(tools, 'get_document_content', { ...talk, format }))
+          .data.content;
+      await callTool(tools, 'update_document_content', {
+        ...talk,
+        content: chapter + notes,
+        format: 'xml',
+      });
+
+      const content = await read('markdown');
+      expect(content).toContain('Where is it?');
+      const answers = [
+        await callTool(tools, 'update_document_content', { ...talk, content }),
+        await callTool(tools, 'update_document_section', {
+          ...story,
+          operation: 'replace',
+          content,
+        }),
+      ];
+      for (const { error } of answers)
+        expect(error).toContain('Read it as XML');
+      expect(await read('xml')).toBe(chapter + notes);
+
+      // Beside the story, and in a section without one, nothing is dropped.
+      await callTool(tools, 'update_document_content', {
+        ...talk,
+        content: 'The end.',
+        mode: 'append',
+      });
+      await callTool(tools, 'update_document_section', {
+        ...talk,
+        section: 'Notes',
+        operation: 'replace',
+        content: 'Later.',
+      });
+      expect(await read('xml')).toBe(`${chapter}<paragraph>Later.</paragraph>`);
+
+      // Removing it on purpose needs no format.
+      await callTool(tools, 'update_document_section', {
+        ...story,
+        operation: 'delete',
+      });
+      expect(await read('xml')).toBe('');
+    });
+
     it('requires content', async () => {
       const { error } = await callTool(tools, 'update_document_content', {
         elementId: 'ch1',

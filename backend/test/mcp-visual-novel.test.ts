@@ -347,6 +347,54 @@ describe('making a novel with the other tools', () => {
   });
 });
 
+describe('Markdown in place of a chapter', () => {
+  const NOTES = '<heading level="2">Notes</heading><paragraph>Check the tide.</paragraph>';
+  const story = { sectionIndex: 0 };
+  const notes = { section: 'Notes' };
+
+  /** Serve a chapter that ends in a section of plain notes. */
+  function seedChapter() {
+    const { docs, activity } = seedBun();
+    const chapter = docs.get('alice:novel:ch1/')!;
+    const fragment = chapter.getXmlFragment('prosemirror');
+    applyXmlToYjsFragment(Y, chapter, fragment, CHAPTER + NOTES);
+    return { activity, xml: () => serializeYjsFragmentToXml(Y, fragment) };
+  }
+
+  const editSection = (args: Record<string, unknown>) =>
+    call('update_document_section', { elementId: 'ch1', format: 'markdown', ...args });
+
+  it('is refused, or what was read as Markdown would come back without its story', async () => {
+    const { activity, xml } = seedChapter();
+    const read = await call('get_document_content', { elementId: 'ch1', format: 'markdown' });
+    const content = read.result?.structuredContent?.content;
+    expect(content).toContain('Where is it?');
+    const answers = [
+      await call('update_document_content', { elementId: 'ch1', format: 'markdown', content }),
+      await editSection({ ...story, operation: 'replace', content }),
+    ];
+    for (const json of answers) expect(errorOf(json)).toContain('Read it as XML');
+    expect(xml()).toBe(CHAPTER + NOTES);
+    expect(activity).not.toHaveBeenCalled();
+  });
+
+  it('is welcome beside the story, and in a section without one', async () => {
+    const { xml } = seedChapter();
+    await editSection({ ...story, operation: 'append', content: 'The bell rings.' });
+    await editSection({ ...notes, operation: 'replace_body', content: 'Check the *moon*.' });
+    expect(xml()).toBe(
+      `${CHAPTER}<paragraph>The bell rings.</paragraph>` +
+        '<heading level="2">Notes</heading><paragraph>Check the <em>moon</em>.</paragraph>'
+    );
+  });
+
+  it('does not keep a story from being removed on purpose', async () => {
+    const { xml } = seedChapter();
+    await editSection({ ...story, operation: 'delete' });
+    expect(xml()).toBe(NOTES);
+  });
+});
+
 describe('on Cloudflare Workers', () => {
   type DoFetch = (request: Request) => Promise<Response> | Response;
 
@@ -396,6 +444,13 @@ describe('on Cloudflare Workers', () => {
     expect(replaced).toHaveLength(1);
     expect(replaced[0].map((e) => e.id)).toEqual(['vn', 'ch1', 'ch2', 'juno']);
     expect(readNovelConfig(replaced[0][0].metadata).chapters).toEqual(['ch1']);
+  });
+
+  it('refuses Markdown in place of a chapter', async () => {
+    const { env } = fakeProjectObject(makeDocs());
+    const args = { elementId: 'ch1', format: 'markdown', content: 'Well?' };
+    const json = await call('update_document_content', args, { env });
+    expect(errorOf(json)).toContain('Read it as XML');
   });
 
   it('writes nothing when a chapter cannot be read', async () => {
