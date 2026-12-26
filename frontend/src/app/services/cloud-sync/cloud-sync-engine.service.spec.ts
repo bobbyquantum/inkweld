@@ -216,14 +216,23 @@ describe('CloudSyncEngineService', () => {
         { provide: LocalProjectService, useValue: localProjects },
         {
           provide: LocalProjectElementsService,
-          useValue: { getYjsDocument: vi.fn().mockResolvedValue(elementsDoc) },
+          useValue: {
+            getYjsDocument: vi.fn().mockResolvedValue(elementsDoc),
+            closeConnection: vi.fn().mockResolvedValue(undefined),
+          },
         },
         { provide: LocalStorageService, useValue: media },
         { provide: ProjectActivationService, useValue: activation },
         { provide: ProjectSyncService, useValue: projectSync },
         { provide: ProjectStateService, useValue: { project: currentProject } },
         { provide: LiveDocumentRegistryService, useValue: { localEdit$ } },
-        { provide: WorldbuildingService, useValue: { localEdit$: wbEdit$ } },
+        {
+          provide: WorldbuildingService,
+          useValue: {
+            localEdit$: wbEdit$,
+            closeProject: vi.fn().mockResolvedValue(undefined),
+          },
+        },
         {
           provide: LoggerService,
           useValue: {
@@ -447,6 +456,13 @@ describe('CloudSyncEngineService', () => {
     expect(activation.deactivate).toHaveBeenCalledWith('bobby/gone');
     expect(state.deleteByPrefix).toHaveBeenCalledWith('/projects/bobby/gone/');
     expect(mirror.syncProject.mock.calls.map(c => c[2])).not.toContain('gone');
+    // Or the documents kept in memory would answer when it comes back
+    expect(
+      TestBed.inject(LocalProjectElementsService).closeConnection
+    ).toHaveBeenCalledWith('bobby', 'gone');
+    expect(
+      TestBed.inject(WorldbuildingService).closeProject
+    ).toHaveBeenCalledWith('bobby', 'gone');
   });
 
   it('forgets what it synced for a project removed from this device', async () => {

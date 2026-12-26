@@ -69,6 +69,7 @@ import { ProjectServiceError } from '@services/project/project.service';
 import { CoverSyncService } from '@services/sync/cover-sync.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
+import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { formatBytes } from '@utils/format-bytes';
 import { firstValueFrom, Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
@@ -151,6 +152,7 @@ export class HomeComponent implements OnInit, OnDestroy {
   private readonly localElementsService = inject(LocalProjectElementsService);
   private readonly tutorialService = inject(TutorialService);
   private readonly network = inject(NetworkStatusService);
+  private readonly worldbuilding = inject(WorldbuildingService);
 
   /** True when the app is running in local-only mode (no backend). */
   protected readonly isLocalMode = this.storageContext.isLocalMode;
@@ -956,11 +958,13 @@ export class HomeComponent implements OnInit, OnDestroy {
     const prefix = this.storageContext.getPrefix();
     const projectKey = `${username}/${slug}`;
 
-    // Close the in-memory elements Y.Doc/provider so its IndexedDB connection
-    // doesn't block database deletion.
+    // Close the in-memory documents so their IndexedDB connections don't block
+    // database deletion, and nobody writes into a document that isn't stored
+    // when the project is downloaded or imported again.
     await this.localElementsService
       .closeConnection(username, slug)
       .catch(() => {});
+    await this.worldbuilding.closeProject(username, slug);
 
     // Delete every IndexedDB database that belongs to this project:
     //  - elements/metadata:  {prefix}username:slug:elements

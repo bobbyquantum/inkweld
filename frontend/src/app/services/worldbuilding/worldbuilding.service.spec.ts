@@ -2086,6 +2086,63 @@ describe('WorldbuildingService', () => {
     });
   });
 
+  describe('closeProject', () => {
+    const open = (id: string, project = slug) =>
+      service.getWorldbuildingData(id, username, project);
+    const documentOf = (id: string, project = slug) =>
+      service.getYDoc(id, username, project);
+    const closingOf = (id: string) =>
+      vi.spyOn(
+        service['connections'].get(`${username}:${slug}:${id}`)!
+          .indexeddbProvider!,
+        'destroy'
+      );
+
+    it('lets go of its entries, so that they are read anew', async () => {
+      await open('hero');
+      await open('villain');
+      const closing = ['hero', 'villain'].map(closingOf);
+      const old = documentOf('hero')!;
+
+      await service.closeProject(username, slug);
+
+      for (const close of closing) expect(close).toHaveBeenCalledOnce();
+      expect(documentOf('hero')).toBeNull();
+      await open('hero');
+      expect(documentOf('hero')).not.toBe(old);
+    });
+
+    it('also closes one that was still being opened', async () => {
+      const opening = open('late');
+
+      await service.closeProject(username, slug);
+
+      await opening;
+      expect(documentOf('late')).toBeNull();
+    });
+
+    it("leaves other projects' entries open", async () => {
+      await open('hero', `${slug}-2`);
+      const other = documentOf('hero', `${slug}-2`);
+
+      await service.closeProject(username, slug);
+
+      expect(documentOf('hero', `${slug}-2`)).toBe(other);
+    });
+
+    it('closes the others when a database fails', async () => {
+      await open('broken');
+      await open('hero');
+      closingOf('broken').mockRejectedValueOnce(new Error('no database'));
+      const close = closingOf('hero');
+
+      await service.closeProject(username, slug);
+
+      expect(close).toHaveBeenCalledOnce();
+      expect(documentOf('broken')).toBeNull();
+    });
+  });
+
   describe('openElementDocument', () => {
     it("opens the document that holds the element's fields", async () => {
       await service.saveWorldbuildingData(
