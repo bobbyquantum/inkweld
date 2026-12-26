@@ -45,6 +45,9 @@
             class="tile-radio"
             [checked]="selection() === preset.id"
             [disabled]="isBusy()"
+            [attr.aria-description]="
+              preset.scene ? ('settings.background.animated' | transloco) : null
+            "
             (change)="selectPreset(preset.id)" />
           <span
             class="swatch"

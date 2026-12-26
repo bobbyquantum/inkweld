@@ -88,6 +88,17 @@ describe('BackgroundPickerComponent', () => {
     ).not.toBeNull();
   });
 
+  it('tells screen readers which presets are animated', () => {
+    fixture.detectChanges();
+
+    const description = (id: string) =>
+      (fixture.nativeElement as HTMLElement)
+        .querySelector(`[data-testid="background-tile-${id}"] input`)
+        ?.getAttribute('aria-description');
+    expect(description('foundry')).toBe('Animated');
+    expect(description('forest')).toBeNull();
+  });
+
   it('reflects the stored preference as the selected tile', () => {
     mockBackgroundService.preference.set({
       kind: 'preset',
