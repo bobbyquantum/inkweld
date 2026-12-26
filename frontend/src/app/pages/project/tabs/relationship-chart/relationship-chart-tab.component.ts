@@ -907,6 +907,11 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
       nodeImages: images.size,
     });
 
+    // Track layout activity on the chart-area element so tests can
+    // synchronize on `data-layout-running` instead of fixed delays.
+    // Registered before the first layout runs, or its start would be missed.
+    this.registerLayoutActivityHandlers(this.cy);
+
     // Run layout (unless restoring saved positions)
     if (hasSavedPositions) {
       this.cy.fit(undefined, 40);
@@ -916,10 +921,6 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
       const layoutOpts = this.getLayoutOptions(layout, data.nodes.length);
       this.cy.layout(layoutOpts).run();
     }
-
-    // Track layout activity on the chart-area element so tests can
-    // synchronize on `data-layout-running` instead of fixed delays.
-    this.registerLayoutActivityHandlers(this.cy);
 
     // ── Interactivity ──────────────────────────────────────────────────
 

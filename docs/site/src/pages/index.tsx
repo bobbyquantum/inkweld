@@ -68,6 +68,46 @@ function HomepageHeader(): ReactNode {
   );
 }
 
+function DemoTour(): ReactNode {
+  return (
+    <section className={styles.demo}>
+      <div className="container">
+        <Heading as="h2" className={styles.demoTitle}>
+          See It in Action
+        </Heading>
+        <p className={styles.demoText}>
+          Mention a character as you write, then open their page, your timeline,
+          and the web of relationships around them.
+        </p>
+        {(['light', 'dark'] as const).map((scheme) => (
+          <picture
+            key={scheme}
+            className={
+              scheme === 'light'
+                ? styles.screenshotLight
+                : styles.screenshotDark
+            }
+          >
+            <source
+              media="(prefers-reduced-motion: reduce)"
+              srcSet={`/img/generated/demo-tour-${scheme}.png`}
+            />
+            {/* Lazy, so the hidden color scheme is never downloaded */}
+            <img
+              src={`/img/generated/demo-tour-${scheme}.gif`}
+              alt="A tour of Inkweld: linking a character while writing a scene, then opening the character's page, the timeline, and the relationship chart"
+              className={styles.demoImage}
+              width={1620}
+              height={990}
+              loading="lazy"
+            />
+          </picture>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export default function Home(): ReactNode {
   return (
     <Layout
@@ -76,6 +116,7 @@ export default function Home(): ReactNode {
     >
       <HomepageHeader />
       <main>
+        <DemoTour />
         <HomepageFeatures />
       </main>
     </Layout>
