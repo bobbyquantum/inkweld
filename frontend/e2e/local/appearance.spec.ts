@@ -90,6 +90,25 @@ test.describe('Background personalisation (local mode)', () => {
       await expect(scene).toHaveCount(0);
     });
 
+    await test.step('covers a page taller than the window', async () => {
+      await page.setViewportSize({ width: 390, height: 600 });
+      await page.goto('/create-project');
+      const backdrop = page.getByTestId('animated-backdrop');
+      await expect(page.locator('main')).toBeVisible();
+      await expect
+        .poll(() =>
+          backdrop.evaluate(element => {
+            const surface = element.parentElement!;
+            return {
+              tall: surface.offsetHeight > window.innerHeight,
+              gap: surface.offsetHeight - (element as HTMLElement).offsetHeight,
+            };
+          })
+        )
+        .toEqual({ tall: true, gap: 0 });
+      await page.goto('/');
+    });
+
     await test.step('the plain preset drops the image entirely', async () => {
       await seedPreference(page, { kind: 'preset', presetId: 'none' });
       await page.reload();
