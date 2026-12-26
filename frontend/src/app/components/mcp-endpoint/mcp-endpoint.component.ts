@@ -1,3 +1,4 @@
+import { Clipboard } from '@angular/cdk/clipboard';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -12,6 +13,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { SetupService } from '@services/core/setup.service';
+import { copyText } from '@utils/copy-text';
 
 /**
  * The address an MCP app connects to, with a copy button. Only for an Inkweld
@@ -32,6 +34,7 @@ import { SetupService } from '@services/core/setup.service';
   styleUrl: './mcp-endpoint.component.scss',
 })
 export class McpEndpointComponent {
+  private readonly clipboard = inject(Clipboard);
   private readonly setupService = inject(SetupService);
   private readonly snackBar = inject(MatSnackBar);
   private readonly transloco = inject(TranslocoService);
@@ -43,7 +46,7 @@ export class McpEndpointComponent {
   protected async copyUrl(): Promise<void> {
     let messageKey = 'settings.mcp.urlCopied';
     try {
-      await navigator.clipboard.writeText(this.url());
+      await copyText(this.url(), this.clipboard);
     } catch {
       messageKey = 'settings.mcp.copyFailed';
     }

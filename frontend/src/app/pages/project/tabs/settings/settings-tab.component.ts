@@ -1,3 +1,4 @@
+import { Clipboard } from '@angular/cdk/clipboard';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
@@ -65,6 +66,7 @@ import {
 import { ProjectStateService } from '@services/project/project-state.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { appUrl } from '@utils/app-base';
+import { copyText } from '@utils/copy-text';
 import { formatBytes } from '@utils/format-bytes';
 import { publicProjectUrl } from '@utils/public-project-link';
 import { firstValueFrom } from 'rxjs';
@@ -132,6 +134,7 @@ function serverErrorMessage(error: unknown): string | null {
 })
 export class SettingsTabComponent implements OnDestroy {
   protected readonly publicContext = inject(PublicProjectContextService);
+  private readonly clipboard = inject(Clipboard);
   // Sidenav / responsive layout
   protected useSidenav = signal(true);
   protected readonly selectedSection = signal<string>('actions');
@@ -549,7 +552,7 @@ export class SettingsTabComponent implements OnDestroy {
     if (!url) return;
 
     try {
-      await navigator.clipboard.writeText(url);
+      await copyText(url, this.clipboard);
       this.snackBar.open(
         this.transloco.translate('project.publicSharing.linkCopied'),
         this.transloco.translate('close'),

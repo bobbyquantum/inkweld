@@ -5,6 +5,8 @@ import { LocalStorageService } from '@services/local/local-storage.service';
 import { MediaAutoSyncService } from '@services/sync/media-auto-sync.service';
 import { base64ToBlob } from '@utils/base64-utils';
 import { buildMediaReference } from '@utils/media-reference';
+import { toHex } from '@utils/web-crypto';
+import { digest as sha256 } from 'lib0/hash/sha256';
 
 import { WorldbuildingService } from './worldbuilding.service';
 
@@ -186,12 +188,7 @@ function inlineImageBlob(value: string): Blob | null {
 
 /** A media id derived from the image bytes (SHA-256, 128 bits). */
 async function contentMediaId(blob: Blob): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    await blob.arrayBuffer()
-  );
-  const hex = Array.from(new Uint8Array(digest).subarray(0, 16), byte =>
-    byte.toString(16).padStart(2, '0')
-  ).join('');
-  return `${IDENTITY_IMAGE_MEDIA_PREFIX}${hex}`;
+  // Not crypto.subtle: browsers leave it out on pages opened over plain http.
+  const hash = sha256(new Uint8Array(await blob.arrayBuffer()));
+  return `${IDENTITY_IMAGE_MEDIA_PREFIX}${toHex(hash.subarray(0, 16))}`;
 }

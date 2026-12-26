@@ -18,6 +18,8 @@ The app is a thin layer over the published Inkweld Docker image and lives in its
 - Every HA user gets their own Inkweld account. Two people using the same browser each see their own account: a session is only valid for the HA user making the request, and Inkweld signs the other user in when they switch.
 - Sign-out, the account and server switcher, and the server-info bubble are hidden, because Home Assistant decides who is signed in.
 
+Opening Home Assistant over plain `http://`, for example as `http://homeassistant.local:8123`, is enough for writing, pictures, comments and publishing. Passkeys, installing Inkweld as an app and opening it without a connection need `https://`, because browsers keep these features for secure pages.
+
 ## Choosing administrators
 
 Set **`INGRESS_ADMINS`** to a comma-separated list of Home Assistant usernames that should be Inkweld administrators, for example `alice,bob`. It is applied on every sign-in, in both directions: listed users are promoted and unlisted users lose admin rights. The last active administrator is never demoted. Only Home Assistant admins can edit the app's options, which is why the list is trusted.

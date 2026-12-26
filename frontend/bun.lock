@@ -36,6 +36,7 @@
         "cytoscape-fcose": "^2.2.0",
         "fracticons": "^1.0.0",
         "konva": "^10.2.0",
+        "lib0": "^0.2.117",
         "marked": "^18.0.0",
         "material-icons": "1.13.14",
         "material-symbols": "0.51.0",
