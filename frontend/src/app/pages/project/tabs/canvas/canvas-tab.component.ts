@@ -633,7 +633,9 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   /** Handlers injected into CanvasRendererService for Konva node events */
   private readonly nodeHandlers = {
-    onSelect: (objId: string) => this.onSelectObject(objId),
+    onSelect: (objId: string) => {
+      if (!this.isMenuOpen()) this.onSelectObject(objId);
+    },
     onSelectKonvaNode: (node: Konva.Node) => this.selectKonvaNode(node),
     onGestureStart: () => this.beginGesture(),
     onDragEnd: (objId: string, x: number, y: number) =>
@@ -915,6 +917,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   private handleStageClick(
     _e: Konva.KonvaEventObject<MouseEvent | TouchEvent>
   ): void {
+    if (this.isMenuOpen()) return;
     const tool = this.activeTool();
 
     // This click is the tail of a drag that already did its work.
@@ -1948,8 +1951,16 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     this.cancelLongPress();
     // Android also fires contextmenu for a long-press, which the timer below
     // may already have handled.
-    if (this.contextMenuTrigger()?.menuOpen) return;
+    if (this.isMenuOpen()) return;
     this.openContextMenuAt(event.clientX, event.clientY);
+  }
+
+  /**
+   * Whether the context menu is open. Lifting the finger that opened it is a
+   * tap for Konva, which must not change the selection the menu is for.
+   */
+  private isMenuOpen(): boolean {
+    return !!this.contextMenuTrigger()?.menuOpen;
   }
 
   /**
@@ -1958,6 +1969,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
    */
   protected onStagePointerDown(event: PointerEvent): void {
     this.cancelLongPress();
+    if (!this.projectState.canWrite()) return;
     if (event.pointerType !== 'touch') return;
     if (this.activeTool() !== 'select') return;
     const { clientX, clientY } = event;

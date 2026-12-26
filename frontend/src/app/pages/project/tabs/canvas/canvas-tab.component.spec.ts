@@ -3651,6 +3651,50 @@ describe('CanvasTabComponent', () => {
     });
   });
 
+  describe('with several objects selected', () => {
+    beforeEach(() => {
+      component['setSelectedIds'](['a', 'b', 'c']);
+    });
+
+    it('keeps them when the finger that opened the menu is lifted', () => {
+      vi.spyOn(
+        component['contextMenuTrigger']()!,
+        'menuOpen',
+        'get'
+      ).mockReturnValue(true);
+
+      component['nodeHandlers'].onSelect('b');
+      component['handleStageClick'](
+        {} as unknown as Parameters<(typeof component)['handleStageClick']>[0]
+      );
+
+      expect(component['selectedIds']()).toEqual(['a', 'b', 'c']);
+    });
+
+    it('selects one of them by a tap', () => {
+      component['nodeHandlers'].onSelect('b');
+      expect(component['selectedIds']()).toEqual(['b']);
+    });
+  });
+
+  it('opens no menu on a long press for someone who can only look', () => {
+    vi.useFakeTimers();
+    try {
+      mockProjectState.canWrite.set(false);
+      const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
+      component['onStagePointerDown']({
+        pointerType: 'touch',
+        clientX: 40,
+        clientY: 50,
+      } as PointerEvent);
+      vi.advanceTimersByTime(600);
+      expect(openAt).not.toHaveBeenCalled();
+    } finally {
+      mockProjectState.canWrite.set(true);
+      vi.useRealTimers();
+    }
+  });
+
   describe('guided tour', () => {
     it('offers the canvas tour once the view is ready', () => {
       component.ngAfterViewInit();

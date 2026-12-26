@@ -32,6 +32,7 @@ import {
   canvasGradientBox,
   imageFitAttrs,
   isGradientFill,
+  isMiddleOrRightButton,
   linearGradientLine,
   parseCssGradient,
 } from '../../pages/project/tabs/canvas/canvas-utils';
@@ -1195,9 +1196,8 @@ export class CanvasRendererService {
 
     if (node) {
       const n: Konva.Node = node;
-      n.on('click tap', () => {
-        handlers.onSelect(obj.id);
-        handlers.onSelectKonvaNode(n);
+      n.on('click tap', e => {
+        if (!isMiddleOrRightButton(e)) handlers.onSelect(obj.id);
       });
 
       n.on('dragstart transformstart', () => {
@@ -1231,7 +1231,9 @@ export class CanvasRendererService {
     handlers: CanvasNodeHandlers
   ): void {
     if (!obj.linkedElementId) return;
-    node.on('dblclick dbltap', () => handlers.onOpenLinkedObject?.(obj));
+    node.on('dblclick dbltap', e => {
+      if (!isMiddleOrRightButton(e)) handlers.onOpenLinkedObject?.(obj);
+    });
     node.on('mouseenter', () => {
       this.setStageCursor('pointer');
       const name = obj.linkedElementId
@@ -1387,8 +1389,8 @@ export class CanvasRendererService {
     CanvasRendererService.redrawWhenFontLoads(textNode, obj);
 
     if (onDblClick) {
-      textNode.on('dblclick dbltap', () => {
-        onDblClick(obj, textNode);
+      textNode.on('dblclick dbltap', e => {
+        if (!isMiddleOrRightButton(e)) onDblClick(obj, textNode);
       });
     }
 
