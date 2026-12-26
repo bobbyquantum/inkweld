@@ -30,7 +30,7 @@ export async function applyColorScheme(
   page: Page,
   scheme: ColorScheme
 ): Promise<void> {
-  await page.evaluate(mode => {
+  await page.evaluate(async mode => {
     const themeClass = mode === 'dark' ? 'dark-theme' : 'light-theme';
     const oppositeClass = mode === 'dark' ? 'light-theme' : 'dark-theme';
 
@@ -62,6 +62,28 @@ export async function applyColorScheme(
     // and would otherwise confuse a human reviewer of the DOM.
     document.documentElement.classList.remove('light-mode', 'dark-mode');
     document.body.classList.remove('light-mode', 'dark-mode');
+
+    // The app background is a large image; without waiting for it, a
+    // screenshot can show a plain page instead.
+    const background = new Set(
+      [...document.querySelectorAll('*')].flatMap(element =>
+        [null, '::before'].flatMap(pseudo =>
+          Array.from(
+            getComputedStyle(element, pseudo).backgroundImage.matchAll(
+              /url\("([^"]+)"\)/g
+            ),
+            match => match[1]
+          )
+        )
+      )
+    );
+    await Promise.all(
+      [...background].map(src => {
+        const image = new Image();
+        image.src = src;
+        return image.decode().catch(() => {});
+      })
+    );
   }, scheme);
 }
 
