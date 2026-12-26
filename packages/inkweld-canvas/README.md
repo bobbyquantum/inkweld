@@ -5,7 +5,9 @@ MCP tools and the browser's WebMCP tools cannot disagree about a canvas.
 
 - `model` and `edit`: the data model and granular edits. Pure.
 - `storage`: the Yjs layout of a canvas in the project's elements document, and
-  the `canvasConfig` snapshot mirrored onto its element.
+  the `canvasConfig` snapshot mirrored onto its element. Both are read with a
+  stand-in for each layer that artwork is on and the list lacks
+  (`withMissingLayers`).
 - `links`: the relationships behind linked pins and regions.
 - `agent-*`: what `get_canvas` and `edit_canvas` accept and return, including
   their descriptions. `planCanvasEdit` validates a whole request and returns the

@@ -67,6 +67,10 @@ Layers let you organize objects independently, similar to illustration software.
 | **Add a background image** | Click **⋮** → **Add background image…** (see [Interactive Maps](./interactive-maps#background-images))            |
 | **Delete a layer**         | Click **⋮** → **Delete** (requires at least 2 layers). After you confirm, the layer's objects are deleted with it |
 
+When the layers of a canvas are changed on two devices at once, for example while one of them is offline, only one of the two layer lists is kept. The drawings are not lost: whatever is on a layer that is missing from that list appears on a **Recovered layer**, in front of the others, or behind them when a background image is on it. Rename it, move it or delete it like any other layer.
+
+This works with an Inkweld Server. With **Cloud Sync** a canvas is stored in one piece. When it is changed on two devices before they sync, only the canvas of one device is kept, and what was drawn on the other is lost. Let one device finish syncing before you draw on the other.
+
 ### Layer Visibility, Lock & Opacity
 
 Each layer row has quick controls:
@@ -266,6 +270,8 @@ Right-click anywhere on the canvas (or on a selected object) to open the context
 | **Open linked element**                            | Open the element a pin or region points at                                  |
 
 Standard keyboard shortcuts also work: `Ctrl+C` / `Cmd+C` to copy, `Ctrl+X` / `Cmd+X` to cut, `Ctrl+V` / `Cmd+V` to paste, `Ctrl+D` / `Cmd+D` to duplicate, and `Delete` or `Backspace` to remove. With several objects selected by **Rectangle Select**, these commands, **Send to Layer** and dragging act on all of them, and one undo takes the whole action back. The other context menu actions need a single selected object.
+
+What you cut or copy stays ready to paste, on the same canvas or on another one of the project, until you cut or copy something else or reload the page.
 
 ## Text
 

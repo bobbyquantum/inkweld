@@ -625,8 +625,8 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
         },
         { coalesceKey: this.gestureKey ?? undefined }
       ),
-    onDblClickText: (obj: CanvasText, textNode: Konva.Text) =>
-      this.openTextEditDialog(obj, textNode),
+    onDblClickText: (obj: CanvasText) =>
+      this.canvasPlacement.openTextEditDialog(obj.id),
     onOpenLinkedObject: (obj: CanvasPin | CanvasShape) =>
       this.openElementLink(obj.linkedElementId),
     getElementName: (elementId: string) =>
@@ -1071,11 +1071,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       this.placementHandlers,
       this.toolSettings()
     );
-  }
-
-  /** Open a dialog to edit an existing text node's content and color. */
-  private openTextEditDialog(obj: CanvasText, textNode: Konva.Text): void {
-    this.canvasPlacement.openTextEditDialog(obj, textNode);
   }
 
   // ─────────────────────────────────────────────────────────────────────────

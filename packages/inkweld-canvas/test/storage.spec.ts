@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
-import type { CanvasContents } from '../src/edit';
+import { type CanvasContents, diffCanvasContents } from '../src/edit';
 import { canvasLinkRelationshipType, writeCanvasLinks } from '../src/links';
 import type { CanvasLayer, CanvasObject } from '../src/model';
 import {
@@ -298,6 +298,207 @@ describe('two writers starting the same canvas', () => {
     expect(clients).toEqual(
       [...state.keys(), doc.clientID].sort((a, b) => a - b),
     );
+  });
+});
+
+describe('devices changing the layers of one canvas while apart', () => {
+  const RIVERS: CanvasLayer = { ...LAYER, id: 'l2', name: 'Rivers', order: 1 };
+
+  function stroke(id: string, layerId: string): CanvasObject {
+    return {
+      id,
+      layerId,
+      type: 'path',
+      x: 0,
+      y: 0,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      visible: true,
+      locked: false,
+      points: [0, 0, 10, 10],
+      stroke: '#000',
+      strokeWidth: 2,
+      closed: false,
+      tension: 0,
+    };
+  }
+
+  /** Devices holding the same canvas. Yjs keeps the list of the highest id. */
+  function devices(...clientIds: number[]): Y.Doc[] {
+    const first = new Y.Doc();
+    writeCanvasEdit(Y, first, 'c', {
+      layers: [LAYER],
+      upserts: [stroke('ground', 'l1')],
+    });
+    return clientIds.map((clientId) => {
+      const doc = new Y.Doc();
+      doc.clientID = clientId;
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(first));
+      return doc;
+    });
+  }
+
+  function sync(...docs: Y.Doc[]): void {
+    for (const from of docs) {
+      for (const to of docs) {
+        if (from !== to) Y.applyUpdate(to, Y.encodeStateAsUpdate(from));
+      }
+    }
+  }
+
+  function read(doc: Y.Doc): CanvasContents {
+    return readCanvasContents(doc, 'c') as CanvasContents;
+  }
+
+  function storedLayers(doc: Y.Doc): string[] {
+    const canvas = doc.getMap<Y.Map<string>>(CANVASES_KEY).get('c');
+    const layers = JSON.parse(canvas?.get('layers') ?? '[]') as CanvasLayer[];
+    return layers.map((l) => l.id);
+  }
+
+  /** One device draws on a new layer, the other one hides a layer. */
+  function drawnOnALostLayer(): Y.Doc {
+    const [drawing, hiding] = devices(1, 2);
+    writeCanvasEdit(Y, drawing, 'c', {
+      layers: [LAYER, RIVERS],
+      upserts: [stroke('river', 'l2'), stroke('ford', 'l2')],
+    });
+    writeCanvasEdit(Y, hiding, 'c', {
+      layers: [{ ...LAYER, visible: false }],
+    });
+    sync(drawing, hiding);
+    expect(storedLayers(drawing)).toEqual(['l1']);
+    expect(read(hiding)).toEqual(read(drawing));
+    return drawing;
+  }
+
+  it('shows what was drawn on a layer that only the other list had', () => {
+    const contents = read(drawnOnALostLayer());
+
+    expect(ids(contents)).toEqual(['ground', 'river', 'ford']);
+    expect(contents.layers).toEqual([
+      { ...LAYER, visible: false },
+      {
+        id: 'l2',
+        name: 'Recovered layer',
+        visible: true,
+        locked: false,
+        opacity: 1,
+        order: 1,
+      },
+    ]);
+  });
+
+  it('keeps the layer as it was when its own list is kept', () => {
+    const [drawing, hiding] = devices(2, 1);
+    writeCanvasEdit(Y, drawing, 'c', {
+      layers: [LAYER, RIVERS],
+      upserts: [stroke('river', 'l2')],
+    });
+    writeCanvasEdit(Y, hiding, 'c', {
+      layers: [{ ...LAYER, visible: false }],
+    });
+    sync(drawing, hiding);
+
+    expect(read(hiding).layers).toEqual([LAYER, RIVERS]);
+  });
+
+  it('gives several lost layers the same place everywhere', () => {
+    const [one, two, three] = devices(1, 2, 3);
+    writeCanvasEdit(Y, one, 'c', {
+      layers: [LAYER, { ...RIVERS, id: 'z' }],
+      upserts: [stroke('on-z', 'z')],
+    });
+    writeCanvasEdit(Y, two, 'c', {
+      layers: [LAYER, { ...RIVERS, id: 'a' }],
+      upserts: [stroke('on-a', 'a')],
+    });
+    writeCanvasEdit(Y, three, 'c', { layers: [{ ...LAYER, name: 'Ground' }] });
+    sync(one, two, three);
+    const places = () =>
+      [one, two, three].map((doc) =>
+        read(doc).layers.map((l) => `${l.id} ${l.order}`),
+      );
+    const same = ['l1 0', 'a 1', 'z 2'];
+    expect(places()).toEqual([same, same, same]);
+
+    writeCanvasEdit(Y, one, 'c', { order: ['on-a', 'on-z', 'ground'] });
+    writeCanvasEdit(Y, two, 'c', { order: ['on-z', 'on-a', 'ground'] });
+    sync(one, two, three);
+    expect(places()).toEqual([same, same, same]);
+  });
+
+  it('stores the recovered layer with the next change of the layers', () => {
+    const doc = drawnOnALostLayer();
+    const opened = read(doc);
+
+    const drawn = {
+      ...opened,
+      objects: [...opened.objects, stroke('bridge', 'l2')],
+    };
+    const drawing = diffCanvasContents(opened, drawn);
+    expect(Object.keys(drawing)).toEqual(['upserts']);
+    writeCanvasEdit(Y, doc, 'c', drawing);
+    expect(storedLayers(doc)).toEqual(['l1']);
+
+    const renamed = {
+      ...drawn,
+      layers: drawn.layers.map((l) =>
+        l.id === 'l2' ? { ...l, name: 'Rivers' } : l,
+      ),
+    };
+    writeCanvasEdit(Y, doc, 'c', diffCanvasContents(drawn, renamed));
+    expect(storedLayers(doc)).toEqual(['l1', 'l2']);
+    expect(read(doc).layers[1].name).toBe('Rivers');
+  });
+
+  it('brings nothing back once the recovered layer is deleted', () => {
+    const doc = drawnOnALostLayer();
+    const opened = read(doc);
+    writeCanvasEdit(
+      Y,
+      doc,
+      'c',
+      diffCanvasContents(opened, {
+        ...opened,
+        layers: opened.layers.filter((l) => l.id !== 'l2'),
+        objects: opened.objects.filter((o) => o.layerId !== 'l2'),
+      }),
+    );
+
+    expect(read(doc).layers.map((l) => l.id)).toEqual(['l1']);
+    expect(ids(read(doc))).toEqual(['ground']);
+  });
+
+  it('puts a lost background picture behind the drawings, not over them', () => {
+    const map: CanvasObject = {
+      ...stroke('map', 'l2'),
+      type: 'image',
+      src: 'media://map.png',
+      width: 1600,
+      height: 900,
+      isBackground: true,
+    };
+    const doc = new Y.Doc();
+    writeCanvasEdit(Y, doc, 'c', {
+      layers: [LAYER],
+      upserts: [stroke('ground', 'l1'), map, stroke('river', 'l3')],
+    });
+    expect(read(doc).layers.map((l) => `${l.id} ${l.order}`)).toEqual([
+      'l1 0',
+      'l2 -1',
+      'l3 1',
+    ]);
+  });
+
+  it('adds no layer for a pin, which is drawn above all of them', () => {
+    const doc = new Y.Doc();
+    writeCanvasEdit(Y, doc, 'c', {
+      layers: [LAYER],
+      upserts: [{ ...pin('p'), layerId: 'gone' }],
+    });
+    expect(read(doc).layers).toEqual([LAYER]);
   });
 });
 

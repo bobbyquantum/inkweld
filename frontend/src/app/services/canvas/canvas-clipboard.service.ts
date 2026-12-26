@@ -1,6 +1,7 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
 import { type CanvasObject, isLinkableObject } from '@models/canvas.model';
 import { CanvasService } from '@services/canvas/canvas.service';
+import { CanvasClipboardContentsService } from '@services/canvas/canvas-clipboard-contents.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { nanoid } from 'nanoid';
 
@@ -10,8 +11,7 @@ const PASTE_OFFSET = 20;
 const DUPLICATE_OFFSET = 20;
 
 /**
- * Owns clipboard state (the copied objects and whether the last op was a cut)
- * and the copy/cut/paste/duplicate operations on canvas objects.
+ * Owns the copy/cut/paste/duplicate operations on canvas objects.
  *
  * The host component still owns the selection signals and decides where to
  * paste; this service is purely the data plane.
@@ -19,20 +19,21 @@ const DUPLICATE_OFFSET = 20;
 @Injectable()
 export class CanvasClipboardService {
   private readonly canvasService = inject(CanvasService);
+  private readonly contents = inject(CanvasClipboardContentsService);
   private readonly relationshipService = inject(RelationshipService);
 
-  /** The most recently copied/cut objects, or null if the clipboard is empty. */
-  readonly clipboard = signal<readonly CanvasObject[] | null>(null);
-
-  /** Whether {@link clipboard} originated from a cut (consumed on first paste). */
-  private cut = false;
+  /**
+   * The most recently copied/cut objects, or null if the clipboard is empty.
+   * Pasting leaves them there after a cut too: undoing that paste on another
+   * canvas would lose the objects otherwise.
+   */
+  readonly clipboard = this.contents.objects;
 
   /** Copy objects onto the clipboard. No-op when none of them exist. */
   copy(objectIds: readonly string[]): void {
     const objects = this.findObjects(objectIds);
     if (objects.length === 0) return;
-    this.clipboard.set(objects.map(obj => this.stripRelationshipId(obj)));
-    this.cut = false;
+    this.contents.set(objects.map(obj => this.stripRelationshipId(obj)));
   }
 
   /**
@@ -44,8 +45,7 @@ export class CanvasClipboardService {
     const objects = this.findObjects(objectIds);
     if (objects.length === 0) return false;
 
-    this.clipboard.set(objects.map(obj => this.stripRelationshipId(obj)));
-    this.cut = true;
+    this.contents.set(objects.map(obj => this.stripRelationshipId(obj)));
     this.canvasService.removeObjects(objects.map(obj => obj.id));
     return true;
   }
@@ -65,18 +65,11 @@ export class CanvasClipboardService {
 
     const left = Math.min(...sources.map(obj => obj.x));
     const top = Math.min(...sources.map(obj => obj.y));
-    const ids = this.addCopies(sources, elementId, obj => ({
+    return this.addCopies(sources, elementId, obj => ({
       layerId,
       x: position.x + (obj.x - left) + PASTE_OFFSET,
       y: position.y + (obj.y - top) + PASTE_OFFSET,
     }));
-
-    if (this.cut) {
-      this.clipboard.set(null);
-      this.cut = false;
-    }
-
-    return ids;
   }
 
   /** Duplicate objects with a small offset. Returns the new ids. */

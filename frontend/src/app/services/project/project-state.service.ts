@@ -1541,7 +1541,7 @@ export class ProjectStateService implements OnDestroy {
     elementId: string,
     metadata: Record<string, string>
   ): void {
-    if (this.publicContext.active()) {
+    if (!this.canWrite()) {
       this.logger.warn(
         'ProjectState',
         'Cannot edit read-only element metadata'

@@ -19,11 +19,12 @@ import {
   type CanvasContents,
   type CanvasEdit,
 } from './edit';
-import type {
-  CanvasFrame,
-  CanvasLayer,
-  CanvasObject,
-  CanvasPageSettings,
+import {
+  type CanvasFrame,
+  type CanvasLayer,
+  type CanvasObject,
+  type CanvasPageSettings,
+  withMissingLayers,
 } from './model';
 
 /** The Yjs constructors a writer needs. */
@@ -91,7 +92,11 @@ export function readCanvasMap(canvas: YjsTypes.Map<unknown>): CanvasContents {
     if (object) objects.push(object);
   }
 
-  const contents: CanvasContents = { layers, objects, ...page };
+  const contents: CanvasContents = {
+    layers: withMissingLayers(layers, objects),
+    objects,
+    ...page,
+  };
   if (frames !== undefined) contents.frames = frames;
   return contents;
 }
