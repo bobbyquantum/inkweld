@@ -203,17 +203,17 @@ export class ProfileNotEmptyError extends Error {
  * what this device noted about the old profile, and wrong in the new one: a
  * deletion record would delete that book from the cloud.
  */
-const SHARED_CONTENT_DATABASES = [
+const SHARED_CONTENT_DATABASES = new Set([
   'inkweld-media',
   'inkweld-snapshots',
   'documentCache',
-];
+]);
 
 /** localStorage key (after the profile prefix) of a profile's project list */
 const PROJECT_LIST_KEY = 'inkweld-local-projects';
 
 /** Not copied as they are: the list is written last, the marks don't apply */
-const UNCOPIED_KEYS = [PROJECT_LIST_KEY, 'inkweld-migrated-projects'];
+const UNCOPIED_KEYS = new Set([PROJECT_LIST_KEY, 'inkweld-migrated-projects']);
 
 /**
  * localStorage key (after the profile prefix) that exists while a copy into a
@@ -637,7 +637,7 @@ async function copyProjectDatabases(
   // Sequential: databases are copied one at a time to bound memory use.
   await forEachSequential(names, async name => {
     const base = name.slice(from.length);
-    const isShared = SHARED_CONTENT_DATABASES.includes(base);
+    const isShared = SHARED_CONTENT_DATABASES.has(base);
     const newBase = isShared ? base : nameInCopy(base, renames);
     if (newBase === null) return;
     const count = await cloneDatabase(
@@ -1792,7 +1792,7 @@ export class StorageContextService implements OnDestroy {
       // Only the keys of projects have a slash in them
       const newName =
         nameInCopy(name, renames) ?? (name.includes('/') ? null : name);
-      if (newName === null || UNCOPIED_KEYS.includes(name)) continue;
+      if (newName === null || UNCOPIED_KEYS.has(name)) continue;
       localStorage.setItem(to + newName, localStorage.getItem(key) ?? '');
       localStorageKeys++;
     }
