@@ -159,6 +159,23 @@ function refreshRetryDelay(
     : throwError(() => error);
 }
 
+/** Stands for a project until the server has it. */
+function localPlaceholder(
+  projectData: { title: string; slug: string; description?: string },
+  username: string,
+  createdDate: string
+): Project {
+  return {
+    id: `local-pending-${crypto.randomUUID()}`,
+    username,
+    slug: projectData.slug,
+    title: projectData.title,
+    description: projectData.description ?? '',
+    createdDate,
+    updatedDate: createdDate,
+  };
+}
+
 const PROJECT_CACHE_DB_BASE_NAME = 'projectCache';
 
 const PROJECTS_LIST_CACHE_KEY = 'allProjects';
@@ -239,8 +256,10 @@ export class ProjectService {
 
       // Get cached projects if available to display immediately
       if (this.storage.isAvailable()) {
-        cachedProjects = await this.getCachedProjects();
-        if (cachedProjects && cachedProjects.length > 0) {
+        cachedProjects = await this.withWaitingProjects(
+          (await this.getCachedProjects()) ?? []
+        );
+        if (cachedProjects.length > 0) {
           this.projects.set(cachedProjects);
           this.listLoaded = true;
           // Don't return - continue to fetch fresh data
@@ -295,7 +314,7 @@ export class ProjectService {
       );
 
       if (projects) {
-        await this.setProjects(projects);
+        await this.setProjects(await this.withWaitingProjects(projects));
       }
     } catch (err) {
       const canRecover =
@@ -306,6 +325,34 @@ export class ProjectService {
       } else if (!canRecover) {
         throw err;
       }
+    }
+  }
+
+  /**
+   * Add the projects that still wait to be created on the server. Its list
+   * can't name them, and this device may hold the only copy.
+   */
+  private async withWaitingProjects(projects: Project[]): Promise<Project[]> {
+    const listed = new Set(projects.map(p => `${p.username}/${p.slug}`));
+    try {
+      const waiting = await this.projectSync.getProjectsWithPendingCreations();
+      const added = await Promise.all(
+        waiting
+          .filter(({ projectKey }) => !listed.has(projectKey))
+          .map(
+            async ({ projectKey, creation }) =>
+              (await this.getCachedProject(projectKey)) ??
+              localPlaceholder(
+                creation.projectData,
+                projectKey.split('/')[0],
+                creation.queuedAt
+              )
+          )
+      );
+      return [...projects, ...added];
+    } catch (error) {
+      console.warn('Failed to read the projects waiting for creation:', error);
+      return projects;
     }
   }
 
@@ -534,16 +581,11 @@ export class ProjectService {
     projectData: { title: string; slug: string; description?: string },
     username: string
   ): Promise<Project> {
-    const now = new Date().toISOString();
-    const localProject: Project = {
-      id: `local-pending-${crypto.randomUUID()}`,
+    const localProject = localPlaceholder(
+      projectData,
       username,
-      slug: projectData.slug,
-      title: projectData.title,
-      description: projectData.description ?? '',
-      createdDate: now,
-      updatedDate: now,
-    };
+      new Date().toISOString()
+    );
 
     // Add to local cache and projects list
     await this.mutateProjectList(projects => [...projects, localProject]);

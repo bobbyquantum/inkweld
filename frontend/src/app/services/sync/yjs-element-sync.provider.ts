@@ -2054,13 +2054,10 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
    * Extract ProjectMeta from a Yjs Map.
    */
   private extractProjectMeta(metaMap: Y.Map<string>): ProjectMeta | undefined {
-    const name = metaMap.get('name');
-    // If no name is set, metadata hasn't been initialized yet
-    if (name === undefined) {
-      return undefined;
-    }
+    // Not by the name: pins and covers saved in a Browser profile have none.
+    if (metaMap.size === 0) return undefined;
     return {
-      name: name ?? '',
+      name: metaMap.get('name') ?? '',
       description: metaMap.get('description') ?? '',
       coverMediaId: metaMap.get('coverMediaId'),
       pinnedElementIds: (() => {

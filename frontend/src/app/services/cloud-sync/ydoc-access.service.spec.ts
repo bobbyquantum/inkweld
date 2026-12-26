@@ -67,7 +67,8 @@ describe('YDocAccessService', () => {
     documentService.hasLocalContent.mockResolvedValue(true);
     expect(await service.documentExists('bobby:novel:e1')).toBe(true);
     expect(documentService.hasLocalContent).toHaveBeenCalledWith(
-      'bobby:novel:e1'
+      'bobby:novel:e1',
+      'reject'
     );
   });
 
@@ -77,7 +78,8 @@ describe('YDocAccessService', () => {
       await service.worldbuildingExists('worldbuilding:bobby:novel:w1')
     ).toBe(true);
     expect(documentService.databaseHasContent).toHaveBeenCalledWith(
-      'cloud-x:worldbuilding:bobby:novel:w1'
+      'cloud-x:worldbuilding:bobby:novel:w1',
+      'reject'
     );
   });
 

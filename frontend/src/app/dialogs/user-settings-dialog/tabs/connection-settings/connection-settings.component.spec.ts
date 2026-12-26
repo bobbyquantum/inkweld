@@ -9,6 +9,7 @@ import {
   ProfileManagerService,
 } from '@services/core/profile-manager.service';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -52,6 +53,8 @@ describe('ConnectionSettingsComponent', () => {
   };
   let gateway: { openProfileManagerDialog: ReturnType<typeof vi.fn> };
   let router: { navigate: ReturnType<typeof vi.fn> };
+  const found = { requireConfirmationText: 'DELETE' };
+  const localCopyCheck = { checkProfile: vi.fn().mockResolvedValue(found) };
 
   const current = info({
     id: 'cloud-dropbox-1',
@@ -100,6 +103,7 @@ describe('ConnectionSettingsComponent', () => {
           },
         },
         { provide: DialogGatewayService, useValue: gateway },
+        { provide: LocalCopyCheckService, useValue: localCopyCheck },
         { provide: MatDialog, useValue: dialog },
         { provide: Router, useValue: router },
         { provide: MatSnackBar, useValue: { open: vi.fn() } },
@@ -158,7 +162,14 @@ describe('ConnectionSettingsComponent', () => {
       const data = dialog.open.mock.calls[0][1].data;
       expect(data.title).toContain('Dropbox');
       expect(data.details[0]).toContain('databases 2');
+      // What has to be typed depends on what the check finds
       expect(data.requireConfirmationText).toBeUndefined();
+      const onProgress = vi.fn();
+      await expect(data.check(onProgress)).resolves.toBe(found);
+      expect(localCopyCheck.checkProfile).toHaveBeenCalledWith(
+        current,
+        onProgress
+      );
       expect(manager.disconnect).toHaveBeenCalledWith('cloud-dropbox-1');
       expect(window.location.href).toBe('/setup');
     });
@@ -171,9 +182,9 @@ describe('ConnectionSettingsComponent', () => {
 
       await component.disconnectCurrent();
 
-      expect(dialog.open.mock.calls[0][1].data.requireConfirmationText).toBe(
-        'DELETE'
-      );
+      const data = dialog.open.mock.calls[0][1].data;
+      expect(data.requireConfirmationText).toBe('DELETE');
+      expect(data.check).toBeUndefined();
       expect(manager.disconnect).not.toHaveBeenCalled();
     });
 

@@ -1,9 +1,10 @@
 import 'fake-indexeddb/auto';
 
-import { provideZonelessChangeDetection } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ProjectsService } from '@inkweld/index';
-import { of, throwError } from 'rxjs';
+import { defer, of, throwError } from 'rxjs';
 import {
   afterEach,
   beforeEach,
@@ -15,9 +16,16 @@ import {
 } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { AuthTokenService } from '../auth/auth-token.service';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
+import {
+  type ServerConfig,
+  StorageContextService,
+} from '../core/storage-context.service';
 import { ProjectService } from '../project/project.service';
+import { ProjectUploadService } from '../sync/project-upload.service';
+import { UserService } from '../user/user.service';
 import { BackgroundSyncService } from './background-sync.service';
 import { LocalProjectService } from './local-project.service';
 import { ProjectActivationService } from './project-activation.service';
@@ -47,7 +55,12 @@ describe('BackgroundSyncService', () => {
 
   const mockLocalProjectService = {
     deleteProject: vi.fn(),
+    getMigratedProjectsInConfig: vi.fn(),
   };
+
+  const mockProjectUpload = { send: vi.fn(), findCreated: vi.fn() };
+
+  const mockUserService = { isAuthenticated: signal(true) };
 
   const mockActivationService = {
     activate: vi.fn().mockResolvedValue(undefined),
@@ -72,6 +85,8 @@ describe('BackgroundSyncService', () => {
 
     // Default mock for tombstones check - no tombstones by default
     mockProjectsApi.checkTombstones.mockReturnValue(of({ tombstones: [] }));
+    mockLocalProjectService.getMigratedProjectsInConfig.mockReturnValue([]);
+    mockUserService.isAuthenticated.set(true);
 
     // Mock navigator.onLine
     Object.defineProperty(navigator, 'onLine', {
@@ -91,6 +106,8 @@ describe('BackgroundSyncService', () => {
         { provide: ProjectService, useValue: mockProjectService },
         { provide: LocalProjectService, useValue: mockLocalProjectService },
         { provide: ProjectActivationService, useValue: mockActivationService },
+        { provide: ProjectUploadService, useValue: mockProjectUpload },
+        { provide: UserService, useValue: mockUserService },
         { provide: LoggerService, useValue: mockLoggerService },
       ],
     });
@@ -157,16 +174,29 @@ describe('BackgroundSyncService', () => {
       expect(result).toBe(true);
     });
 
-    it('should prevent concurrent syncs', async () => {
-      // Start two syncs simultaneously
-      const sync1 = service.syncPendingItems();
-      const sync2 = service.syncPendingItems();
+    it('should sync what was queued during another sync after it', async () => {
+      const queue = (slug: string) =>
+        projectSyncService.markPendingCreation(`alice/${slug}`, {
+          title: slug,
+          slug,
+        });
+      let late: Promise<boolean> | undefined;
+      mockProjectsApi.createProject
+        .mockImplementationOnce(({ slug }) =>
+          defer(async () => {
+            await queue('late');
+            late = service.syncPendingItems();
+            return { slug, username: 'alice' };
+          })
+        )
+        .mockImplementationOnce(({ slug }) => of({ slug, username: 'alice' }));
+      await queue('early');
 
-      const [result1, result2] = await Promise.all([sync1, sync2]);
-
-      // One should succeed, one should skip
-      expect([result1, result2]).toContain(true);
-      expect([result1, result2]).toContain(false);
+      await expect(service.syncPendingItems()).resolves.toBe(true);
+      expect(mockProjectsApi.createProject).toHaveBeenCalledTimes(1);
+      await expect(late).resolves.toBe(true);
+      expect(mockProjectsApi.createProject).toHaveBeenCalledTimes(2);
+      expect(projectSyncService.hasPendingCreation('alice/late')).toBe(false);
     });
   });
 
@@ -236,6 +266,47 @@ describe('BackgroundSyncService', () => {
       // Should have marked sync error
       const state = projectSyncService.getSyncState(projectKey);
       expect(state().lastError).toBe('Server error');
+    });
+
+    describe('when the server says that the address is taken', () => {
+      const projectKey = 'alice/novel';
+
+      beforeEach(async () => {
+        await projectSyncService.markPendingCreation(projectKey, {
+          title: 'Novel',
+          slug: 'novel',
+        });
+        mockProjectsApi.createProject.mockReturnValue(
+          throwError(() => new HttpErrorResponse({ status: 400 }))
+        );
+      });
+
+      it('goes on with the project that an earlier try created', async () => {
+        const created = { id: 'server-1', title: 'Novel', slug: 'novel' };
+        mockProjectUpload.findCreated.mockResolvedValue(created);
+
+        await expect(service.syncPendingItems()).resolves.toBe(true);
+
+        expect(mockProjectUpload.findCreated).toHaveBeenCalledWith(
+          projectKey,
+          'Novel'
+        );
+        expect(
+          mockProjectService.updateLocalProjectWithServerData
+        ).toHaveBeenCalledWith('alice', 'novel', created);
+        const state = projectSyncService.getSyncState(projectKey);
+        expect(state().pendingCreation).toBeUndefined();
+        expect(state().createdAs).toBe('server-1');
+      });
+
+      it('leaves another project alone and keeps waiting', async () => {
+        mockProjectUpload.findCreated.mockResolvedValue(null);
+
+        await expect(service.syncPendingItems()).resolves.toBe(false);
+
+        const state = projectSyncService.getSyncState(projectKey);
+        expect(state().pendingCreation).toBeDefined();
+      });
     });
   });
 
@@ -349,6 +420,136 @@ describe('BackgroundSyncService', () => {
     });
   });
 
+  describe('unfinished projects', () => {
+    let signedIn: boolean;
+    const sent = () => mockProjectUpload.send.mock.calls.map(([key]) => key);
+
+    /** Start the app and wait until the queue and what follows it is done. */
+    async function start(): Promise<void> {
+      const lookup = vi.spyOn(service as any, 'sendUnfinishedProjects');
+      service.initialize();
+      await vi.waitFor(() => expect(lookup).toHaveBeenCalled());
+      await lookup.mock.results[0].value;
+    }
+
+    beforeEach(() => {
+      signedIn = true;
+      vi.spyOn(TestBed.inject(AuthTokenService), 'hasToken').mockImplementation(
+        () => signedIn
+      );
+      const context = TestBed.inject(StorageContextService);
+      vi.spyOn(context, 'getServerUrl').mockReturnValue('https://ink.test');
+      vi.spyOn(context, 'getConfigurations').mockReturnValue([
+        { id: 'local', type: 'local' } as ServerConfig,
+      ]);
+      mockProjectUpload.send.mockImplementation(async (key: string) => {
+        await projectSyncService.setContentPending(key, false);
+        return { reached: true, missing: [] };
+      });
+    });
+
+    it('are sent when the app starts', async () => {
+      await projectSyncService.setContentPending('ada/half', true);
+      await projectSyncService.setContentPending('ada/whole', false);
+
+      await start();
+
+      expect(sent()).toEqual(['ada/half']);
+    });
+
+    it('are sent once more when the connection comes back often meanwhile', async () => {
+      await projectSyncService.setContentPending('ada/half', true);
+      let finish = () => {};
+      const running = new Promise<void>(resolve => (finish = resolve));
+      mockProjectUpload.send.mockImplementation(async () => {
+        await running;
+        return { reached: true, missing: ['pictures and files (1)'] };
+      });
+      service.initialize();
+      await vi.waitFor(() => expect(sent()).toHaveLength(1));
+
+      for (let i = 0; i < 4; i++) window.dispatchEvent(new Event('online'));
+      // Longer than a pass takes to get to the project
+      await new Promise(resolve => setTimeout(resolve, 100));
+      expect(sent()).toHaveLength(1);
+
+      finish();
+      await vi.waitFor(() => expect(sent()).toHaveLength(2));
+      await new Promise(resolve => setTimeout(resolve, 100));
+      expect(sent()).toHaveLength(2);
+    });
+
+    it('include one that was just created from this device', async () => {
+      await projectSyncService.markPendingCreation('ada/offline', {
+        title: 'Offline',
+        slug: 'offline',
+      });
+      mockProjectsApi.createProject.mockReturnValue(of({ id: 'p1' }));
+
+      await start();
+
+      expect(sent()).toEqual(['ada/offline']);
+    });
+
+    it('include those an earlier version moved to this server, once', async () => {
+      const moved = {
+        originalSlug: 'road',
+        migratedSlug: 'the-road',
+        migratedUsername: 'ada',
+      };
+      mockLocalProjectService.getMigratedProjectsInConfig.mockReturnValue([
+        { ...moved, serverUrl: 'https://ink.test' },
+        { ...moved, migratedSlug: 'sea', serverUrl: 'https://other.test' },
+      ]);
+
+      await start();
+      expect(sent()).toEqual(['ada/the-road']);
+
+      await service['sendUnfinishedProjects']();
+      expect(sent()).toEqual(['ada/the-road']);
+    });
+
+    describe('while nobody is signed in', () => {
+      let activeProfile: string;
+
+      beforeEach(async () => {
+        activeProfile = 'srv-1';
+        vi.spyOn(
+          TestBed.inject(StorageContextService),
+          'getActiveConfig'
+        ).mockImplementation(() => ({ id: activeProfile }) as ServerConfig);
+        await projectSyncService.setContentPending('ada/half', true);
+        signedIn = false;
+        mockUserService.isAuthenticated.set(false);
+        await start();
+      });
+
+      const signIn = () => {
+        signedIn = true;
+        mockUserService.isAuthenticated.set(true);
+        TestBed.tick();
+      };
+
+      it('wait, and are sent after the sign-in', async () => {
+        expect(sent()).toEqual([]);
+
+        signIn();
+
+        await vi.waitFor(() => expect(sent()).toEqual(['ada/half']));
+      });
+
+      it('stay when the sign-in belongs to another profile', async () => {
+        activeProfile = 'srv-2';
+        const sync = vi.spyOn(service, 'syncPendingItems');
+
+        signIn();
+        await Promise.resolve();
+
+        expect(sync).not.toHaveBeenCalled();
+      });
+    });
+  });
+
   describe('ngOnDestroy', () => {
     it('should clean up event listeners', () => {
       const removeEventListenerSpy = vi.spyOn(window, 'removeEventListener');
@@ -443,7 +644,7 @@ describe('BackgroundSyncService', () => {
             {
               username: 'alice',
               slug: 'deleted-project',
-              deletedAt: '2024-01-15T10:00:00Z',
+              deletedAt: new Date(Date.now() + 60_000).toISOString(),
             },
           ],
         })
@@ -478,6 +679,32 @@ describe('BackgroundSyncService', () => {
         slug: 'existing-project',
         description: undefined,
       });
+      expect(mockProjectsApi.createProject).toHaveBeenCalledTimes(1);
+    });
+
+    it('should keep a project whose address belonged to a deleted one', async () => {
+      const earlier = new Date(Date.now() - 60_000).toISOString();
+      vi.spyOn(projectSyncService, 'getAllTombstones').mockResolvedValue([
+        { projectKey: 'alice/reused', deletedAt: earlier },
+      ]);
+      mockProjectsApi.checkTombstones.mockReturnValue(
+        of({
+          tombstones: [
+            { username: 'alice', slug: 'reused', deletedAt: earlier },
+          ],
+        })
+      );
+      mockProjectsApi.createProject.mockReturnValue(
+        of({ slug: 'reused', username: 'alice' })
+      );
+      await projectSyncService.markPendingCreation('alice/reused', {
+        title: 'Another book',
+        slug: 'reused',
+      });
+
+      await service.syncPendingItems();
+
+      expect(mockLocalProjectService.deleteProject).not.toHaveBeenCalled();
       expect(mockProjectsApi.createProject).toHaveBeenCalledTimes(1);
     });
 

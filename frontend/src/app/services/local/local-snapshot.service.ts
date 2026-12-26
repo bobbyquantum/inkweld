@@ -1,4 +1,5 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
+import { forEachSequential } from '@inkweld/async';
 
 import { LoggerService } from '../core/logger.service';
 import { StorageContextService } from '../core/storage-context.service';
@@ -91,6 +92,22 @@ function toSnapshotInfo(s: StoredSnapshot): SnapshotInfo {
   };
 }
 
+/**
+ * A chapter's snapshots carry its project's address too, as
+ * `username:slug:elementId`: the same id at the address of `projectKey`.
+ */
+function documentIdIn(projectKey: string, documentId: string): string {
+  const parts = documentId.split(':');
+  return parts.length < 3
+    ? documentId
+    : [...projectKey.split('/'), ...parts.slice(2)].join(':');
+}
+
+/** The last part of a snapshot's composite id. */
+function uuidOf(snapshot: { id: string }): string {
+  return snapshot.id.slice(snapshot.id.lastIndexOf(':') + 1);
+}
+
 function byCreatedAtDesc(a: SnapshotInfo, b: SnapshotInfo): number {
   return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
 }
@@ -132,11 +149,6 @@ export class LocalSnapshotService {
   private readonly storageService = inject(StorageService);
   private readonly storageContext = inject(StorageContextService);
   private readonly logger = inject(LoggerService);
-  private db: IDBDatabase | null = null;
-  private initPromise: Promise<IDBDatabase> | null = null;
-
-  /** Signal indicating sync status */
-  readonly hasPendingSync = signal(false);
 
   /**
    * Get the database config with the prefixed database name
@@ -152,25 +164,11 @@ export class LocalSnapshotService {
   }
 
   /**
-   * Initialize the snapshot database. Called automatically on first use.
+   * The active profile's snapshot database. StorageService keeps the
+   * connection: the move to a server changes the profile without a reload.
    */
   private ensureDb(): Promise<IDBDatabase> {
-    if (this.db) {
-      return Promise.resolve(this.db);
-    }
-
-    if (this.initPromise) {
-      return this.initPromise;
-    }
-
-    this.initPromise = this.storageService
-      .initializeDatabase(this.dbConfig)
-      .then(db => {
-        this.db = db;
-        return db;
-      });
-
-    return this.initPromise;
+    return this.storageService.initializeDatabase(this.dbConfig);
   }
 
   /**
@@ -221,7 +219,6 @@ export class LocalSnapshotService {
       `Created snapshot ${snapshotId} for ${projectKey}/${documentId}`
     );
 
-    void this.updatePendingSync();
     return snapshot;
   }
 
@@ -330,7 +327,6 @@ export class LocalSnapshotService {
       snapshot.synced = true;
       snapshot.serverId = serverId;
       await this.storageService.put(db, STORE_NAME, snapshot);
-      void this.updatePendingSync();
     }
   }
 
@@ -350,7 +346,6 @@ export class LocalSnapshotService {
     const id = this.makeKey(projectKey, documentId, snapshotId);
     await this.storageService.delete(db, STORE_NAME, id);
     this.logger.debug('LocalSnapshot', `Deleted snapshot ${snapshotId}`);
-    void this.updatePendingSync();
   }
 
   /**
@@ -362,7 +357,6 @@ export class LocalSnapshotService {
     const db = await this.ensureDb();
     await this.storageService.delete(db, STORE_NAME, id);
     this.logger.debug('LocalSnapshot', `Deleted snapshot ${id}`);
-    void this.updatePendingSync();
   }
 
   /**
@@ -389,7 +383,6 @@ export class LocalSnapshotService {
               'LocalSnapshot',
               `Deleted ${toDelete.length} snapshots for ${projectKey}`
             );
-            void this.updatePendingSync();
             resolve();
           })
           .catch(reject);
@@ -449,12 +442,14 @@ export class LocalSnapshotService {
   ): Promise<StoredSnapshot> {
     const db = await this.ensureDb();
     const snapshotId = options.snapshotId ?? crypto.randomUUID();
-    const id = this.makeKey(projectKey, snapshot.documentId, snapshotId);
+    // The snapshots may come from another address: lists look for this one
+    const documentId = documentIdIn(projectKey, snapshot.documentId);
+    const id = this.makeKey(projectKey, documentId, snapshotId);
 
     const stored: StoredSnapshot = {
       id,
       projectKey,
-      documentId: snapshot.documentId,
+      documentId,
       name: snapshot.name,
       description: snapshot.description,
       xmlContent: snapshot.xmlContent ?? '',
@@ -471,8 +466,38 @@ export class LocalSnapshotService {
       `Imported snapshot ${snapshotId} for ${projectKey}/${snapshot.documentId}`
     );
 
-    void this.updatePendingSync();
     return stored;
+  }
+
+  /**
+   * Copy one project's snapshots from another profile into the active one,
+   * under the project's new address. One that is here already is left alone:
+   * the server may have it by now.
+   */
+  async copyFromProfile(
+    configId: string,
+    fromProjectKey: string,
+    toProjectKey: string
+  ): Promise<void> {
+    const dbName = `${this.storageContext.getPrefixForConfig(configId)}${SNAPSHOT_DB_BASE_NAME}`;
+    const source = await this.storageService.initializeDatabase({
+      ...this.dbConfig,
+      dbName,
+    });
+    const all = await this.storageService.getAll<StoredSnapshot>(
+      source,
+      STORE_NAME
+    );
+    const here = new Set(
+      (await this.listSnapshotsForProject(toProjectKey)).map(uuidOf)
+    );
+    // Sequential: one IndexedDB write at a time; the first failure stops it.
+    await forEachSequential(all, async snapshot => {
+      const snapshotId = uuidOf(snapshot);
+      if (!snapshot.id.startsWith(`${fromProjectKey}:`)) return;
+      if (here.has(snapshotId)) return;
+      await this.importSnapshot(toProjectKey, snapshot, { snapshotId });
+    });
   }
 
   /**
@@ -506,21 +531,5 @@ export class LocalSnapshotService {
       transaction.onerror = () =>
         reject(new Error(transaction.error?.message ?? 'Transaction failed'));
     });
-  }
-
-  /**
-   * Update the pending sync signal by checking for unsynced snapshots.
-   */
-  private async updatePendingSync(): Promise<void> {
-    try {
-      const unsynced = await this.getUnsyncedSnapshots();
-      this.hasPendingSync.set(unsynced.length > 0);
-    } catch (err) {
-      this.logger.warn(
-        'LocalSnapshot',
-        'Failed to check pending sync status',
-        err
-      );
-    }
   }
 }

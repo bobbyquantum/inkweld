@@ -80,6 +80,8 @@ Choose a **project slug** — the short name used in the project's URL. Inkweld 
 
 Click **Import** and watch the progress bar. Elements are created first, then documents, worldbuilding data, snapshots, and finally media. If anything fails, the partially created project is removed so you can fix the problem and try again.
 
+With a Server profile, the whole project is then sent to the server, so that your other devices have it too. If some of it doesn't arrive, the dialog names what is missing. The project is complete on this device all the same, and Inkweld sends the rest every time it starts here.
+
 ### Step 4 — Done
 
 The new project appears on your Bookshelf. Elements keep their original internal IDs, so the copy is independent of the original because it has its own slug (and, on a server, its own project), not because its IDs were regenerated.

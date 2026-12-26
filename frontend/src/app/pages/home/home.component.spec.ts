@@ -17,6 +17,7 @@ import {
   Router,
 } from '@angular/router';
 import { type ProjectCardComponent } from '@components/project-card/project-card.component';
+import { type ConfirmationDialogData } from '@dialogs/confirmation-dialog/confirmation-dialog.component';
 import { LoginDialogComponent } from '@dialogs/login-dialog/login-dialog.component';
 import { RegisterDialogComponent } from '@dialogs/register-dialog/register-dialog.component';
 import { CollaborationService as CollaborationApiService } from '@inkweld/api/collaboration.service';
@@ -42,6 +43,7 @@ import { ProjectActivationService } from '@services/local/project-activation.ser
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { ProjectServiceError } from '@services/project/project.service';
 import { CoverSyncService } from '@services/sync/cover-sync.service';
+import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { UserService } from '@services/user/user.service';
@@ -97,6 +99,7 @@ describe('HomeComponent', () => {
     statusVersion: ReturnType<typeof signal<number>>;
     getProjectStatus: ReturnType<typeof vi.fn>;
   };
+  let localCopyCheck: { checkProject: ReturnType<typeof vi.fn> };
   let mockActivationService: {
     initialize: ReturnType<typeof vi.fn>;
     isActivated: ReturnType<typeof vi.fn>;
@@ -299,6 +302,8 @@ describe('HomeComponent', () => {
       getProjectStatus: vi.fn().mockReturnValue(undefined),
     };
 
+    localCopyCheck = { checkProject: vi.fn().mockResolvedValue({}) };
+
     mockActivationService = {
       initialize: vi.fn().mockResolvedValue(undefined),
       isActivated: vi.fn().mockReturnValue(true),
@@ -317,7 +322,7 @@ describe('HomeComponent', () => {
             status: () => 'disabled',
             initialize: () => undefined,
             syncNow: vi.fn().mockResolvedValue(undefined),
-            syncProject: vi.fn().mockResolvedValue(undefined),
+            syncProject: vi.fn().mockResolvedValue(true),
             forgetProject: vi.fn().mockResolvedValue(undefined),
           },
         },
@@ -345,6 +350,7 @@ describe('HomeComponent', () => {
         { provide: CoverSyncService, useValue: coverSyncService },
         { provide: ProjectsService, useValue: projectsService },
         { provide: SyncQueueService, useValue: mockSyncQueueService },
+        { provide: LocalCopyCheckService, useValue: localCopyCheck },
         {
           provide: NetworkStatusService,
           useValue: { online: networkOnline.asReadonly() },
@@ -1308,7 +1314,7 @@ describe('HomeComponent', () => {
           const cloudSync = TestBed.inject(CloudSyncEngineService);
           let pulled!: () => void;
           vi.mocked(cloudSync.syncProject).mockReturnValue(
-            new Promise<void>(resolve => (pulled = resolve))
+            new Promise(resolve => (pulled = () => resolve(true)))
           );
 
           let finished = false;
@@ -1509,6 +1515,30 @@ describe('HomeComponent', () => {
           unknown
         >;
         expect(dialogData['title']).toBe('Deactivate Project');
+      });
+
+      it('should have the copy sent before the question can be answered', async () => {
+        mockActivationService.isActivated.mockReturnValue(true);
+        mockActivationService.isActivationRequired.mockReturnValue(true);
+        matDialog.open.mockReturnValue({
+          afterClosed: () => ({ subscribe: vi.fn() }),
+        } as unknown as MatDialogRef<unknown>);
+        const found = {
+          message: 'Only here',
+          requireConfirmationText: 'DELETE',
+        };
+        localCopyCheck.checkProject.mockResolvedValue(found);
+
+        component.onProjectDeactivateRequested(mockProjects[0]);
+
+        const { check } = matDialog.open.mock.calls[0][1]
+          ?.data as ConfirmationDialogData;
+        const onProgress = vi.fn();
+        await expect(check!(onProgress)).resolves.toBe(found);
+        expect(localCopyCheck.checkProject).toHaveBeenCalledWith(
+          mockProjects[0],
+          onProgress
+        );
       });
 
       it('should deactivate when dialog confirmed', async () => {

@@ -533,12 +533,19 @@
   color: var(--sys-success);
 }
 
-.migration-failed .error-icon {
+.migration-failed .warning-icon {
   color: var(--sys-error);
 }
 
-.migration-failed .warning-icon {
-  color: var(--sys-error);
+.migration-failed .unfinished-projects {
+  max-height: 200px;
+  margin: 12px 0;
+  overflow-y: auto;
+  text-align: start;
+}
+
+.migration-failed button {
+  margin-top: 16px;
 }
 
 .redirect-notice {
@@ -691,6 +698,12 @@
       border-color: var(--sys-primary);
     }
   }
+}
+
+.slug-problem {
+  margin: 4px 0 0;
+  color: var(--sys-error);
+  font-size: 0.75rem;
 }
 
 @keyframes spin {

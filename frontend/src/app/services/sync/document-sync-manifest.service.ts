@@ -21,6 +21,12 @@ export interface DocumentRevisionEntry {
 
 export interface DocumentSyncManifest {
   documents: DocumentRevisionEntry[];
+  /**
+   * Documents of which the latest changes are only in the server's memory,
+   * because it could not store them: on a full disk, say, or when they are too
+   * large. The tree and entries can be among them. Missing on older servers.
+   */
+  unsaved?: string[];
 }
 
 /**

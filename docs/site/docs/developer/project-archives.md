@@ -316,9 +316,13 @@ The import process (`project-import.service.ts`):
    becomes the project cover the way choosing one in project settings does:
    uploaded in server mode, saved locally otherwise, and recorded as the
    project's `coverMediaId`. A cover that can't be set doesn't fail the import
+8. **Sending** (server mode): Send the whole project to the server
+   ([Sending a Whole Project](./architecture.md#sending-a-whole-project)). What
+   doesn't arrive is named in the dialog and sent the next time the app starts;
+   it doesn't fail the import
 
-If a step fails after the project was created, the partly imported project is
-deleted.
+If a step before that one fails after the project was created, the partly
+imported project is deleted.
 
 ### Error Handling
 

@@ -271,7 +271,9 @@ interface StoreShape {
 }
 
 /** Open `name` only if it already exists; never creates an empty shell */
-function openExistingDatabase(name: string): Promise<IDBDatabase | null> {
+export function openExistingDatabase(
+  name: string
+): Promise<IDBDatabase | null> {
   return new Promise((resolve, reject) => {
     let created = false;
     const request = indexedDB.open(name);
@@ -494,6 +496,60 @@ async function rekeyProjectRecords(
   }
 }
 
+/** The records of a project in a database keyed like the one above. */
+function recordsOf(projectKey: string): IDBKeyRange {
+  return IDBKeyRange.bound(`${projectKey}:`, `${projectKey}:\uffff`);
+}
+
+async function hasProjectRecords(
+  dbName: string,
+  projectKey: string
+): Promise<boolean> {
+  const db = await openExistingDatabase(dbName);
+  if (!db) return false;
+  try {
+    const counts = await Promise.all(
+      Array.from(db.objectStoreNames, name =>
+        requestToPromise(
+          db
+            .transaction(name, 'readonly')
+            .objectStore(name)
+            .count(recordsOf(projectKey))
+        )
+      )
+    );
+    return counts.some(count => count > 0);
+  } finally {
+    db.close();
+  }
+}
+
+/** Delete a project's records from a database keyed like the one above. */
+async function deleteProjectRecords(
+  dbName: string,
+  projectKey: string
+): Promise<void> {
+  const db = await openExistingDatabase(dbName);
+  if (!db) return;
+  try {
+    const storeNames = Array.from(db.objectStoreNames);
+    if (storeNames.length === 0) return;
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeNames, 'readwrite');
+      for (const name of storeNames) {
+        tx.objectStore(name).delete(recordsOf(projectKey));
+      }
+      const fail = () =>
+        reject(tx.error ?? new Error('IndexedDB delete failed'));
+      tx.oncomplete = () => resolve();
+      tx.onerror = fail;
+      tx.onabort = fail;
+    });
+  } finally {
+    db.close();
+  }
+}
+
 /**
  * Move the cached project record (ProjectService's `projects` store, keyed by
  * `username/slug`) to its new key with the new slug. A missing database or
@@ -691,6 +747,9 @@ function deleteDatabase(name: string): Promise<void> {
     };
   });
 }
+
+/** Databases with files and snapshots of all of a profile's projects */
+const PROJECT_CONTENT_DATABASES = ['inkweld-media', 'inkweld-snapshots'];
 
 /** Storage key for app configuration */
 export const APP_CONFIG_STORAGE_KEY = 'inkweld-app-config';
@@ -1678,7 +1737,10 @@ export class StorageContextService implements OnDestroy {
   async describeContextData(configId: string): Promise<ContextDataSummary> {
     return {
       prefix: this.getPrefixForConfig(configId),
-      databases: await this.listDatabasesForContext(configId),
+      databases: await this.listDatabasesForContext(configId).catch(error => {
+        console.warn('[StorageContext] Failed to list databases:', error);
+        return [];
+      }),
       localStorageKeys: this.listLocalStorageKeysForContext(configId),
     };
   }
@@ -1918,8 +1980,9 @@ export class StorageContextService implements OnDestroy {
    * 1. Yjs databases: elements and prose docs (`<prefix>user:slug:id`) and
    *    worldbuilding docs (`<prefix>worldbuilding:user:slug:id`) are merged
    *    into their new name and the original deleted.
-   * 2. Composite keys in the media, snapshot and activation stores, and the
-   *    saved tabs in the document cache.
+   * 2. Composite keys in the media, snapshot and activation stores, the note
+   *    of what still has to be sent to the server, and the saved tabs in the
+   *    document cache.
    * 3. The cached project record, the project list entry and the project
    *    tree's saved state.
    *
@@ -1964,13 +2027,15 @@ export class StorageContextService implements OnDestroy {
       await deleteDatabase(name);
     });
 
-    // 2. Composite-key stores: media, snapshots, activations, saved tabs
+    // 2. Composite-key stores: media, snapshots, activations, what still has
+    //    to be sent, saved tabs
     // Sequential: separate stores, but one rename step at a time.
     await forEachSequential(
       [
         'inkweld-media',
         'inkweld-snapshots',
         'inkweld-activations',
+        'inkweld-sync',
         'documentCache',
       ],
       base => rekeyProjectRecords(`${prefix}${base}`, oldKey, newKey)
@@ -2011,6 +2076,71 @@ export class StorageContextService implements OnDestroy {
     }
 
     return result;
+  }
+
+  /**
+   * Remove what a profile stores of a project's content: its documents, files,
+   * snapshots and the list of its published files. The project list isn't
+   * changed.
+   */
+  async removeProjectInContext(
+    configId: string,
+    username: string,
+    slug: string
+  ): Promise<void> {
+    const prefix = this.getPrefixForConfig(configId);
+    const projectKey = `${username}/${slug}`;
+    // Sequential: one database deletion at a time.
+    await forEachSequential(
+      await this.listProjectDatabases(configId, username, slug),
+      name => deleteDatabase(name)
+    );
+    await forEachSequential(PROJECT_CONTENT_DATABASES, base =>
+      deleteProjectRecords(`${prefix}${base}`, projectKey)
+    );
+    localStorage.removeItem(`${prefix}${projectKey}:published-files`);
+  }
+
+  /**
+   * Whether a profile stores any of what {@link removeProjectInContext}
+   * removes. Rejects when that can't be found out.
+   */
+  async hasProjectInContext(
+    configId: string,
+    username: string,
+    slug: string
+  ): Promise<boolean> {
+    const prefix = this.getPrefixForConfig(configId);
+    const projectKey = `${username}/${slug}`;
+    const databases = await this.listProjectDatabases(configId, username, slug);
+    if (
+      databases.length > 0 ||
+      localStorage.getItem(`${prefix}${projectKey}:published-files`) !== null
+    ) {
+      return true;
+    }
+    const found = await Promise.all(
+      PROJECT_CONTENT_DATABASES.map(base =>
+        hasProjectRecords(`${prefix}${base}`, projectKey)
+      )
+    );
+    return found.includes(true);
+  }
+
+  /** The databases with a project's tree, chapters and entries */
+  private async listProjectDatabases(
+    configId: string,
+    username: string,
+    slug: string
+  ): Promise<string[]> {
+    const prefix = this.getPrefixForConfig(configId);
+    const markers = [
+      `${prefix}${username}:${slug}:`,
+      `${prefix}worldbuilding:${username}:${slug}:`,
+    ];
+    return (await this.listDatabasesForContext(configId)).filter(name =>
+      markers.some(marker => name.startsWith(marker))
+    );
   }
 
   /**
@@ -2092,26 +2222,14 @@ export class StorageContextService implements OnDestroy {
   }
 
   /**
-   * List all IndexedDB databases for a given context prefix
+   * List all IndexedDB databases for a given context prefix. Rejects when the
+   * browser can't list them, which doesn't mean that there are none.
    */
   async listDatabasesForContext(configId: string): Promise<string[]> {
     const prefix = this.getPrefixForConfig(configId);
-    const databases: string[] = [];
-
-    if ('databases' in indexedDB) {
-      try {
-        const allDbs = await indexedDB.databases();
-        for (const db of allDbs) {
-          if (db.name?.startsWith(prefix)) {
-            databases.push(db.name);
-          }
-        }
-      } catch (error) {
-        console.warn('[StorageContext] Failed to list databases:', error);
-      }
-    }
-
-    return databases;
+    if (!('databases' in indexedDB)) return [];
+    const all = await indexedDB.databases();
+    return all.flatMap(({ name }) => (name?.startsWith(prefix) ? [name] : []));
   }
 
   /**

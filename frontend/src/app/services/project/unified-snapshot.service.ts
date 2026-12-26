@@ -24,6 +24,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import * as Y from 'yjs';
 
+import { withLock } from '../../utils/with-lock';
 import { LoggerService } from '../core/logger.service';
 import {
   type CreateSnapshotOptions,
@@ -122,8 +123,8 @@ export class UnifiedSnapshotService {
   /** Whether a sync operation is in progress */
   readonly isSyncing = signal(false);
 
-  /** Number of pending snapshots to sync */
-  readonly pendingCount = signal(0);
+  /** The last call of {@link sendPendingSnapshots}, which the next waits for */
+  private lastPass: Promise<unknown> = Promise.resolve();
 
   // ─────────────────────────────────────────────────────────────────────────────
   // Create Snapshot
@@ -191,12 +192,16 @@ export class UnifiedSnapshotService {
       `Created local snapshot "${name}" for ${documentId}`
     );
 
-    // Try to sync to server if online
+    // Not awaited: it is stored here, and its turn may come only when a long
+    // pass over other snapshots is through, maybe in another window.
     if (!this.syncFactory.isLocalMode()) {
-      await this.syncSnapshotToServer(localSnapshot);
+      this.oneAtATime(() =>
+        this.sendSnapshots(projectKey, localSnapshot.id)
+      ).catch(error =>
+        this.logger.warn('UnifiedSnapshot', 'Could not send snapshot', error)
+      );
     }
 
-    await this.updatePendingCount();
     return localSnapshot;
   }
 
@@ -255,12 +260,6 @@ export class UnifiedSnapshotService {
 
     const projectKey = `${project.username}/${project.slug}`;
 
-    // Get local snapshots
-    const localSnapshots = await this.localSnapshots.listSnapshotsForDocument(
-      projectKey,
-      documentId
-    );
-
     // Get server snapshots if online
     let serverSnapshots: DocumentSnapshot[] = [];
     if (!this.syncFactory.isLocalMode()) {
@@ -281,6 +280,13 @@ export class UnifiedSnapshotService {
       }
     }
 
+    // Get local snapshots, after the server's: one that has arrived there
+    // meanwhile must be known here as sent, or it would be listed twice
+    const localSnapshots = await this.localSnapshots.listSnapshotsForDocument(
+      projectKey,
+      documentId
+    );
+
     // Merge local and server snapshots
     return this.mergeSnapshots(localSnapshots, serverSnapshots);
   }
@@ -298,10 +304,6 @@ export class UnifiedSnapshotService {
 
     const projectKey = `${project.username}/${project.slug}`;
 
-    // Get local snapshots
-    const localSnapshots =
-      await this.localSnapshots.listSnapshotsForProject(projectKey);
-
     // Get server snapshots if online
     let serverSnapshots: DocumentSnapshot[] = [];
     if (!this.syncFactory.isLocalMode()) {
@@ -317,6 +319,11 @@ export class UnifiedSnapshotService {
         );
       }
     }
+
+    // Get local snapshots, after the server's: one that has arrived there
+    // meanwhile must be known here as sent, or it would be listed twice
+    const localSnapshots =
+      await this.localSnapshots.listSnapshotsForProject(projectKey);
 
     // Merge local and server snapshots
     return this.mergeSnapshots(localSnapshots, serverSnapshots);
@@ -607,7 +614,17 @@ export class UnifiedSnapshotService {
     }
 
     // Get local snapshot to check if it's synced
-    const localSnapshot = await this.localSnapshots.getSnapshotById(snapshotId);
+    const readLocal = () => this.localSnapshots.getSnapshotById(snapshotId);
+    let localSnapshot = await readLocal();
+    if (
+      localSnapshot &&
+      !localSnapshot.synced &&
+      !requireServer &&
+      !this.syncFactory.isLocalMode()
+    ) {
+      // It may be on its way to the server, which then has a copy to delete.
+      localSnapshot = await this.oneAtATime(readLocal);
+    }
 
     // Delete from local storage
     if (!requireServer) {
@@ -625,7 +642,6 @@ export class UnifiedSnapshotService {
       await this.localSnapshots.deleteSnapshotById(snapshotId);
     }
 
-    await this.updatePendingCount();
     this.logger.info('UnifiedSnapshot', `Deleted snapshot ${snapshotId}`);
   }
 
@@ -677,35 +693,72 @@ export class UnifiedSnapshotService {
     this.isSyncing.set(true);
 
     try {
-      const unsynced = await this.localSnapshots.getUnsyncedSnapshots();
-      const projectKey = `${project.username}/${project.slug}`;
-
-      // Filter to current project
-      const projectUnsynced = unsynced.filter(s =>
-        s.id.startsWith(`${projectKey}:`)
-      );
-
-      // Sequential: snapshots are sent to the server one at a time, in order.
-      await forEachSequential(projectUnsynced, snapshot =>
-        this.syncSnapshotToServer(snapshot)
-      );
-
-      await this.updatePendingCount();
-      this.logger.info(
-        'UnifiedSnapshot',
-        `Synced ${projectUnsynced.length} snapshots to server`
-      );
+      await this.sendPendingSnapshots(`${project.username}/${project.slug}`);
     } finally {
       this.isSyncing.set(false);
     }
   }
 
-  /** Sync a single snapshot to server. */
-  private async syncSnapshotToServer(snapshot: StoredSnapshot): Promise<void> {
-    const project = this.projectState.project();
-    if (!project || this.syncFactory.isLocalMode()) {
-      return;
-    }
+  /**
+   * Send a project's snapshots that only this device has, whether or not the
+   * project is open. One pass runs at a time, also when the app is open in
+   * several windows: the server would store what two of them send twice.
+   *
+   * @returns The snapshots the server didn't take
+   */
+  sendPendingSnapshots(
+    projectKey: string,
+    onProgress?: (done: number, total: number) => void
+  ): Promise<StoredSnapshot[]> {
+    return this.oneAtATime(() =>
+      this.sendSnapshots(projectKey, undefined, onProgress)
+    );
+  }
+
+  /** The snapshots of a project that only this device has. */
+  async findUnsentSnapshots(projectKey: string): Promise<StoredSnapshot[]> {
+    const unsynced = await this.localSnapshots.getUnsyncedSnapshots();
+    return unsynced.filter(s => s.id.startsWith(`${projectKey}:`));
+  }
+
+  private oneAtATime<T>(send: () => Promise<T>): Promise<T> {
+    const pass = this.lastPass.then(() =>
+      withLock('inkweld-send-snapshots', send)
+    );
+    this.lastPass = pass.catch(() => undefined);
+    return pass;
+  }
+
+  /** Send what a project still has to send, or only the snapshot `onlyId`. */
+  private async sendSnapshots(
+    projectKey: string,
+    onlyId?: string,
+    onProgress?: (done: number, total: number) => void
+  ): Promise<StoredSnapshot[]> {
+    const unsynced = (await this.findUnsentSnapshots(projectKey))
+      .filter(s => onlyId === undefined || s.id === onlyId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const failed: StoredSnapshot[] = [];
+
+    // Sequential: snapshots are sent to the server one at a time, in order,
+    // since it dates them by their arrival.
+    await forEachSequential(unsynced, async (snapshot, index) => {
+      onProgress?.(index, unsynced.length);
+      if (!(await this.syncSnapshotToServer(snapshot))) failed.push(snapshot);
+    });
+
+    this.logger.info(
+      'UnifiedSnapshot',
+      `Synced ${unsynced.length - failed.length} of ${unsynced.length} snapshots to server`
+    );
+    return failed;
+  }
+
+  /** Sync a single snapshot to server. Resolves to whether it took it. */
+  private async syncSnapshotToServer(
+    snapshot: StoredSnapshot
+  ): Promise<boolean> {
+    const [username, slug] = snapshot.projectKey.split('/');
 
     // Sync to server
     try {
@@ -714,17 +767,15 @@ export class UnifiedSnapshotService {
         name: snapshot.name,
         description: snapshot.description,
         xmlContent: snapshot.xmlContent,
-        worldbuildingData: snapshot.worldbuildingData,
+        // A backup keeps the null that the server answers with for what isn't
+        // there, and the server refuses it.
+        worldbuildingData: snapshot.worldbuildingData ?? undefined,
         wordCount: snapshot.wordCount,
-        metadata: snapshot.metadata,
+        metadata: snapshot.metadata ?? undefined,
       };
 
       const serverSnapshot = await firstValueFrom(
-        this.snapshotsApi.createProjectSnapshot(
-          project.username,
-          project.slug,
-          request
-        )
+        this.snapshotsApi.createProjectSnapshot(username, slug, request)
       );
 
       // Mark as synced with server ID
@@ -734,6 +785,7 @@ export class UnifiedSnapshotService {
         'UnifiedSnapshot',
         `Synced snapshot ${snapshot.id} to server as ${serverSnapshot.id}`
       );
+      return true;
     } catch (err) {
       this.logger.warn(
         'UnifiedSnapshot',
@@ -741,6 +793,7 @@ export class UnifiedSnapshotService {
         err
       );
       // Don't throw - we'll try again later
+      return false;
     }
   }
 
@@ -808,18 +861,6 @@ export class UnifiedSnapshotService {
   // ─────────────────────────────────────────────────────────────────────────────
   // Helper Methods
   // ─────────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Update the pending sync count signal.
-   */
-  private async updatePendingCount(): Promise<void> {
-    try {
-      const unsynced = await this.localSnapshots.getUnsyncedSnapshots();
-      this.pendingCount.set(unsynced.length);
-    } catch {
-      // Ignore errors
-    }
-  }
 
   /**
    * Get the Yjs document for a prose document.

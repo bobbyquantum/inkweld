@@ -37,7 +37,9 @@ import { LocalProjectService } from '../local/local-project.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
+import { ProjectActivationService } from '../local/project-activation.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
+import { ProjectUploadService } from '../sync/project-upload.service';
 import { coverTimestamp, resolveMediaType } from './archive-media';
 import { DocumentImportService } from './document-import.service';
 import { ProjectService } from './project.service';
@@ -67,7 +69,8 @@ export interface ImportOptions {
  *
  * Import behavior:
  * - Offline mode: Creates project locally using LocalProjectService
- * - Server mode: Creates project via API, uploads media, syncs documents
+ * - Server mode: Creates project via API, imports on this device, then sends
+ *   the whole project to the server
  *
  * The import process:
  * 1. Validate and extract archive
@@ -78,6 +81,7 @@ export interface ImportOptions {
  * 6. Import worldbuilding data
  * 7. Import schemas, relationships, publish plans
  * 8. Import media files
+ * 9. Send the project to the server (server mode)
  */
 /** The sidebar pins an archive names, or undefined when it names none. */
 function parsePinnedIds(raw: unknown): string[] | undefined {
@@ -98,6 +102,8 @@ export class ProjectImportService {
   private readonly projectsService = inject(ProjectsService);
   private readonly documentImport = inject(DocumentImportService);
   private readonly projectService = inject(ProjectService);
+  private readonly projectUpload = inject(ProjectUploadService);
+  private readonly projectActivation = inject(ProjectActivationService);
 
   /** Current import progress */
   readonly progress = signal<ArchiveProgress>({
@@ -113,6 +119,12 @@ export class ProjectImportService {
   readonly error = signal<string | undefined>(undefined);
 
   /**
+   * What the last import couldn't send to the server, as a line to show. The
+   * project is complete on this device all the same.
+   */
+  readonly unsent = signal<string | undefined>(undefined);
+
+  /**
    * Import a project from a ZIP archive file.
    *
    * @param file - The ZIP file to import
@@ -126,6 +138,7 @@ export class ProjectImportService {
   ): Promise<Project> {
     this.isImporting.set(true);
     this.error.set(undefined);
+    this.unsent.set(undefined);
 
     try {
       // Phase 1: Load archive
@@ -227,14 +240,6 @@ export class ProjectImportService {
           project.username,
           project.slug
         );
-
-        this.updateProgress(ImportPhase.Complete, 100, 'Import complete!');
-        this.logger.info(
-          'ProjectImport',
-          `Imported project ${projectKey} from ${file.name}`
-        );
-
-        return project;
       } catch (err) {
         // Cleanup on failure - try to delete the partially created project
         this.logger.warn(
@@ -245,6 +250,24 @@ export class ProjectImportService {
         await this.cleanupFailedImport(project.username, project.slug);
         throw err;
       }
+
+      // Before it is sent, which can take minutes: whoever closes the window
+      // meanwhile finds it on this device's bookshelf.
+      await this.projectActivation.activate(projectKey).catch(() => {});
+
+      // Phase 11: Send it. No longer part of what can fail the import: the
+      // project is here, and what the server doesn't get now it gets later.
+      if (!this.syncFactory.isLocalMode()) {
+        await this.sendToServer(projectKey, project.title);
+      }
+
+      this.updateProgress(ImportPhase.Complete, 100, 'Import complete!');
+      this.logger.info(
+        'ProjectImport',
+        `Imported project ${projectKey} from ${file.name}`
+      );
+
+      return project;
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Import failed';
       this.error.set(message);
@@ -260,6 +283,16 @@ export class ProjectImportService {
       );
     } finally {
       this.isImporting.set(false);
+    }
+  }
+
+  private async sendToServer(projectKey: string, title: string): Promise<void> {
+    const { reached, missing } = await this.projectUpload.send(
+      projectKey,
+      step => this.updateProgress(ImportPhase.Finalizing, 95, step)
+    );
+    if (!reached || missing.length > 0) {
+      this.unsent.set(this.projectUpload.describe(title, missing));
     }
   }
 

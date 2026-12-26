@@ -109,6 +109,7 @@ describe('ProjectService', () => {
 
     // Project sync baseline
     projectSync.markPendingUpload.mockResolvedValue(undefined);
+    projectSync.getProjectsWithPendingCreations.mockResolvedValue([]);
 
     // API baseline
     api.listUserProjects.mockReturnValue(apiOk(BASE));
@@ -196,6 +197,86 @@ describe('ProjectService', () => {
     );
     expect(service.projects()).toEqual(BASE);
     expect(service.error()).toBeUndefined();
+  });
+
+  describe('projects that wait to be created on the server', () => {
+    const projectKey = 'alice/night-train';
+
+    beforeEach(() => {
+      projectSync.getProjectsWithPendingCreations.mockResolvedValue([
+        {
+          projectKey,
+          creation: {
+            projectData: { title: 'Night Train', slug: 'night-train' },
+            queuedAt: date,
+          },
+        },
+      ]);
+    });
+
+    it('stay in the list, which the server cannot fill in', async () => {
+      store.get.mockResolvedValue(undefined);
+
+      await service.loadAllProjects();
+
+      expect(service.projects().map(p => p.title)).toEqual([
+        'Project 1',
+        'Project 2',
+        'Night Train',
+      ]);
+      // The project page looks a project up under its own key.
+      expect(store.put).toHaveBeenCalledWith(
+        DB,
+        'projects',
+        expect.objectContaining({ username: 'alice', title: 'Night Train' }),
+        projectKey
+      );
+    });
+
+    it('keep what is stored about them on this device', async () => {
+      const stored = { ...BASE[0], slug: 'night-train', coverImage: 'c.jpg' };
+      store.get.mockImplementation(((
+        _db: IDBDatabase,
+        _store: string,
+        key: string
+      ) => Promise.resolve(key === projectKey ? stored : undefined)) as never);
+
+      await service.loadAllProjects();
+
+      expect(service.projects().at(-1)).toEqual(stored);
+    });
+
+    it('are listed while the server is out of reach', async () => {
+      store.get.mockResolvedValue(undefined);
+      api.listUserProjects.mockReturnValue(
+        apiErr(new HttpErrorResponse({ status: 0, statusText: 'Offline' }))
+      );
+
+      await service.loadAllProjects();
+
+      expect(service.projects().map(p => p.title)).toEqual(['Night Train']);
+    });
+
+    it('give way to a project of the server at their address', async () => {
+      store.get.mockResolvedValue(undefined);
+      const taken = { ...BASE[0], slug: 'night-train', title: 'Another one' };
+      api.listUserProjects.mockReturnValue(apiOk([taken]));
+
+      await service.loadAllProjects();
+
+      expect(service.projects()).toEqual([taken]);
+    });
+
+    it('do not keep the others from being listed', async () => {
+      store.get.mockResolvedValue(undefined);
+      projectSync.getProjectsWithPendingCreations.mockRejectedValue(
+        new Error('storage gone')
+      );
+
+      await service.loadAllProjects();
+
+      expect(service.projects()).toEqual(BASE);
+    });
   });
 
   describe('getProjectByUsernameAndSlug', () => {

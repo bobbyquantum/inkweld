@@ -27,6 +27,11 @@ export interface DocumentSyncRecord {
   serverRevision: string | null;
   stateDigest: string;
   syncedAt: string;
+  /**
+   * The server project (its id, not its address) that was asked and holds
+   * this state. Missing in records from before the server was asked.
+   */
+  projectId?: string;
 }
 
 /**

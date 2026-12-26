@@ -67,6 +67,7 @@ import { ProjectSyncService } from '@services/local/project-sync.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { ProjectServiceError } from '@services/project/project.service';
 import { CoverSyncService } from '@services/sync/cover-sync.service';
+import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { formatBytes } from '@utils/format-bytes';
@@ -149,6 +150,7 @@ export class HomeComponent implements OnInit, OnDestroy {
   private readonly localStorageService = inject(LocalStorageService);
   private readonly localSnapshotService = inject(LocalSnapshotService);
   private readonly localElementsService = inject(LocalProjectElementsService);
+  private readonly localCopyCheck = inject(LocalCopyCheckService);
   private readonly tutorialService = inject(TutorialService);
   private readonly network = inject(NetworkStatusService);
 
@@ -854,7 +856,8 @@ export class HomeComponent implements OnInit, OnDestroy {
    * once the answer has been acted on, so a lifted cover can show the project
    * as gone from this device the moment it is.
    *
-   * Dropping a project only makes sense where something else is holding it.
+   * Dropping a project only makes sense where something else is holding it,
+   * so whatever only this device has is sent before the question is asked.
    * A browser-only profile has no server behind it, so there the purge would
    * take the only copy there is — the menus do not offer it, and neither
    * does this.
@@ -872,6 +875,8 @@ export class HomeComponent implements OnInit, OnDestroy {
         }),
         confirmText: this.transloco.translate('home.dialogs.deactivate'),
         cancelText: this.transloco.translate('cancel'),
+        check: onProgress =>
+          this.localCopyCheck.checkProject(project, onProgress),
       } satisfies ConfirmationDialogData,
     });
 

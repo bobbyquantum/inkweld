@@ -1868,6 +1868,21 @@ describe('YjsElementSyncProvider', () => {
 
       expect(provider.getProjectMeta()?.pinnedElementIds).toBeUndefined();
     });
+
+    it('keeps what a Browser profile saved, which stores no name', () => {
+      const doc = attachDoc();
+      const stored = doc.getMap<string>('projectMeta');
+      stored.set('pinnedElementIds', '["elem-1"]');
+      stored.set('coverMediaId', 'cover-1');
+      (
+        provider as unknown as { loadElementsFromDoc: () => void }
+      ).loadElementsFromDoc();
+
+      expect(provider.getProjectMeta()?.pinnedElementIds).toEqual(['elem-1']);
+
+      provider.updateProjectMeta({ pinnedElementIds: ['elem-1', 'elem-2'] });
+      expect(stored.get('coverMediaId')).toBe('cover-1');
+    });
   });
 
   describe('Time Systems', () => {

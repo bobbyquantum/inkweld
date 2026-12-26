@@ -27,3 +27,15 @@ export interface DocumentRevisionEntry {
    */
   unknown?: boolean;
 }
+
+/** The bulk-sync manifest of one project. */
+export interface DocumentManifest {
+  documents: DocumentRevisionEntry[];
+  /**
+   * Documents whose latest changes are only in the server's memory, because
+   * writing them failed: the tree and worldbuilding entries, too. A client
+   * gets them back when it asks for the document, but must not call them
+   * saved. Undefined when the server can't tell.
+   */
+  unsaved?: string[];
+}

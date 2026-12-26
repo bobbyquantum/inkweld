@@ -1,7 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 import { type Element, ElementType, type Project } from '@inkweld/index';
-import { elementsWithDocuments } from '@models/trash';
+import { elementsIncludingTrash } from '@models/trash';
 import { LoggerService } from '@services/core/logger.service';
 import { LocalProjectService } from '@services/local/local-project.service';
 import {
@@ -356,7 +356,10 @@ export class CloudProjectMirrorService {
 
   // ───────────────────────────────────────────────────────────────────────────
 
-  /** Sync the elements doc and return its element list */
+  /**
+   * Sync the elements doc and return its element list. What is in the Trash is
+   * on it too: restored on a device without its document, it would be empty.
+   */
   private async syncElements(
     store: RemoteStore,
     username: string,
@@ -375,7 +378,7 @@ export class CloudProjectMirrorService {
       );
       const meta = elements.doc.getMap<string>('projectMeta');
       summary.coverMediaId = meta.get('coverMediaId') ?? undefined;
-      return elementsWithDocuments(elements.doc);
+      return elementsIncludingTrash(elements.doc);
     } finally {
       await elements.release();
     }

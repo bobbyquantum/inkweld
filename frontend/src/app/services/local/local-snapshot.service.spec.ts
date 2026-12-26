@@ -5,6 +5,7 @@ import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { LoggerService } from '../core/logger.service';
+import { StorageContextService } from '../core/storage-context.service';
 import {
   LocalSnapshotService,
   type StoredSnapshot,
@@ -172,6 +173,69 @@ describe('LocalSnapshotService', () => {
       expect(result.xmlContent).toBe('<doc><p>Imported</p></doc>');
       expect(result.synced).toBe(false);
       expect(storageService.put).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['another:address:doc-1', 'testuser:test-project:doc-1'],
+      ['character-1', 'character-1'],
+      ['template:character-v1', 'template:character-v1'],
+    ])('should list %s under %s', async (documentId, expected) => {
+      storageService.getAll.mockResolvedValue([]);
+
+      const result = await service.importSnapshot('testuser/test-project', {
+        documentId,
+        name: 'Imported Snapshot',
+        createdAt: '2024-01-01T00:00:00.000Z',
+      });
+
+      expect(result.documentId).toBe(expected);
+      expect(result.id).toMatch(`testuser/test-project:${expected}:`);
+    });
+  });
+
+  describe('copyFromProfile', () => {
+    const sourceDb = {} as IDBDatabase;
+    const chapterSnapshot = (uuid: string): StoredSnapshot => ({
+      ...mockSnapshot,
+      id: `writer/draft:writer:draft:doc-1:${uuid}`,
+      projectKey: 'writer/draft',
+      documentId: 'writer:draft:doc-1',
+      synced: true,
+      serverId: 'id-on-the-old-server',
+    });
+
+    it('should copy a project under its new address, to be sent from there', async () => {
+      storageService.initializeDatabase.mockImplementation(({ dbName }) =>
+        Promise.resolve(
+          dbName === 'cloud-1:inkweld-snapshots' ? sourceDb : mockDb
+        )
+      );
+      vi.spyOn(
+        TestBed.inject(StorageContextService),
+        'getPrefixForConfig'
+      ).mockImplementation(configId => `${configId}:`);
+      storageService.getAll.mockImplementation(db =>
+        Promise.resolve(
+          db === sourceDb
+            ? [chapterSnapshot('a'), chapterSnapshot('b'), mockSnapshot]
+            : [{ ...mockSnapshot, id: 'jane/book:jane:book:doc-1:b' }]
+        )
+      );
+
+      await service.copyFromProfile('cloud-1', 'writer/draft', 'jane/book');
+
+      expect(storageService.put).toHaveBeenCalledTimes(1);
+      const [db, , copy] = storageService.put.mock.calls[0];
+      expect(db).toBe(mockDb);
+      expect(copy).toMatchObject({
+        id: 'jane/book:jane:book:doc-1:a',
+        projectKey: 'jane/book',
+        documentId: 'jane:book:doc-1',
+        name: mockSnapshot.name,
+        createdAt: mockSnapshot.createdAt,
+        synced: false,
+      });
+      expect(copy).not.toHaveProperty('serverId');
     });
   });
 
@@ -397,44 +461,6 @@ describe('LocalSnapshotService', () => {
       // Should be sorted by createdAt ascending (oldest first for export)
       expect(result[0].createdAt).toBe('2024-01-01T00:00:00.000Z');
       expect(result[1].createdAt).toBe('2024-01-02T00:00:00.000Z');
-    });
-  });
-
-  describe('hasPendingSync signal', () => {
-    it('should update to true when unsynced snapshots exist', async () => {
-      storageService.put.mockResolvedValue(undefined);
-
-      const unsyncedSnapshot = { ...mockSnapshot, synced: false };
-      storageService.getAll.mockResolvedValue([unsyncedSnapshot]);
-
-      await service.createSnapshot('testuser/test-project', 'doc-1', {
-        name: 'Test',
-        xmlContent: '<doc></doc>',
-      });
-
-      // Wait a tick for updatePendingSync to complete
-      await new Promise(resolve => setTimeout(resolve, 10));
-
-      expect(service.hasPendingSync()).toBe(true);
-    });
-
-    it('should handle updatePendingSync errors gracefully', async () => {
-      storageService.put.mockResolvedValue(undefined);
-      storageService.getAll.mockRejectedValue(new Error('Test error'));
-
-      await service.createSnapshot('testuser/test-project', 'doc-1', {
-        name: 'Test',
-        xmlContent: '<doc></doc>',
-      });
-
-      // Wait for updatePendingSync error handling
-      await new Promise(resolve => setTimeout(resolve, 10));
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        'LocalSnapshot',
-        'Failed to check pending sync status',
-        expect.anything()
-      );
     });
   });
 });

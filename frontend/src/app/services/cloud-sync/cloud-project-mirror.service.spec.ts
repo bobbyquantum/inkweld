@@ -1,6 +1,7 @@
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ElementType, type Project } from '@inkweld/index';
+import { TRASH_MAP_KEY } from '@models/trash';
 import { LoggerService } from '@services/core/logger.service';
 import { LocalProjectService } from '@services/local/local-project.service';
 import {
@@ -284,6 +285,36 @@ describe('CloudProjectMirrorService', () => {
     expect(docs.released).toEqual(
       expect.arrayContaining([elementsId, documentDocId(username, slug, 'e1')])
     );
+  });
+
+  it('pushes a chapter in the Trash, which can be restored', async () => {
+    seedElements([]);
+    const chapter = {
+      id: 'e1',
+      type: ElementType.Item,
+      name: 'One',
+      level: 0,
+      parentId: null,
+    };
+    docs
+      .doc(elementsId)
+      .getMap<unknown>(TRASH_MAP_KEY)
+      .set('e1', {
+        id: 'e1',
+        elements: [chapter],
+        parentId: null,
+        previousSiblingId: null,
+        siblingIndex: 0,
+        trashedAt: '2026-01-02T00:00:00.000Z',
+      });
+    docs
+      .doc(documentDocId(username, slug, 'e1'))
+      .getXmlFragment('prosemirror')
+      .insert(0, [new Y.XmlText('Written offline')]);
+
+    await service.syncProject(store, username, slug);
+
+    expect(store.files.has(documentPath(username, slug, 'e1'))).toBe(true);
   });
 
   describe('the sync-complete marker', () => {

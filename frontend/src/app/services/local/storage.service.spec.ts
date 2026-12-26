@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { StorageService } from './storage.service';
@@ -79,6 +79,30 @@ describe('StorageService', () => {
       await service.put(db, STORE_NAME, TEST_VALUE, TEST_KEY);
       const result = await service.get(db, STORE_NAME, TEST_KEY);
       expect(result).toEqual(TEST_VALUE);
+    });
+
+    it('should fail when the browser takes the write back', async () => {
+      // As with a full storage: the request succeeds, the commit doesn't.
+      const put = IDBObjectStore.prototype.put;
+      const spy = vi
+        .spyOn(IDBObjectStore.prototype, 'put')
+        .mockImplementation(function (
+          this: IDBObjectStore,
+          ...args: Parameters<IDBObjectStore['put']>
+        ) {
+          const request = put.apply(this, args);
+          request.addEventListener('success', () => this.transaction.abort());
+          return request;
+        });
+
+      try {
+        await expect(
+          service.put(db, STORE_NAME, TEST_VALUE, TEST_KEY)
+        ).rejects.toThrow();
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await service.get(db, STORE_NAME, TEST_KEY)).toBeUndefined();
     });
 
     it('should delete data', async () => {

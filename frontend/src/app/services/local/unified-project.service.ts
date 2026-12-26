@@ -10,13 +10,13 @@ import {
   isLocalOrCloudMode,
   type StorageConfigType,
 } from '../core/storage-context.service';
-import type { DocumentService } from '../project/document.service';
 import { DocumentImportService } from '../project/document-import.service';
 import {
   ProjectService,
   ProjectServiceError,
 } from '../project/project.service';
 import { ProjectTemplateService } from '../project/project-template.service';
+import type { ProjectUploadService } from '../sync/project-upload.service';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { LocalProjectService } from './local-project.service';
 import { LocalProjectElementsService } from './local-project-elements.service';
@@ -40,19 +40,15 @@ export class UnifiedProjectService {
   private readonly logger = inject(LoggerService);
 
   // Lazily injected to break circular dependency:
-  // ProjectStateService -> UnifiedProjectService -> DocumentService -> ProjectStateService
+  // ProjectStateService -> UnifiedProjectService -> ProjectUploadService ->
+  // DocumentService -> ProjectStateService
   // The module is also loaded on demand (dynamic import) because
   // DocumentService drags the whole ProseMirror editor stack with it and this
   // service is reachable from the app shell at bootstrap.
-  private _documentService: DocumentService | null = null;
-
-  private async getDocumentService(): Promise<DocumentService> {
-    if (!this._documentService) {
-      const { DocumentService } = await import('../project/document.service');
-      // Lazy inject at runtime to break constructor-time circular dependency
-      this._documentService = this.injector.get(DocumentService);
-    }
-    return this._documentService;
+  private async getProjectUploadService(): Promise<ProjectUploadService> {
+    const { ProjectUploadService } =
+      await import('../sync/project-upload.service');
+    return this.injector.get(ProjectUploadService);
   }
 
   readonly projects = computed(() => {
@@ -137,7 +133,7 @@ export class UnifiedProjectService {
    * 1. Try to create on the server first
    * 2. If the server is unavailable, create locally and queue for sync
    * 3. Apply template if specified
-   * 4. Sync all template documents to the server
+   * 4. Send all of it to the server
    *
    * In local mode, this creates the project locally only.
    */
@@ -163,63 +159,13 @@ export class UnifiedProjectService {
     // this is also where the 'empty' template's README comes from.
     if (templateId) {
       try {
-        const { documentIds, worldbuildingIds } = await this.applyTemplate(
-          project.username,
-          project.slug,
-          templateId
-        );
+        await this.applyTemplate(project.username, project.slug, templateId);
 
-        // Sync template data to server (only in server mode)
         if (mode === 'server') {
-          const documentService = await this.getDocumentService();
-
-          // Sync documents in background - don't block project creation
-          if (documentIds.length > 0) {
-            this.logger.info(
-              'UnifiedProject',
-              `Syncing ${documentIds.length} template documents to server...`
-            );
-
-            documentService
-              .syncDocumentsToServer(documentIds)
-              .then(result => {
-                this.logger.info(
-                  'UnifiedProject',
-                  `Document sync complete: ${result.success.length} synced, ${result.failed.length} failed`
-                );
-              })
-              .catch(error => {
-                this.logger.error(
-                  'UnifiedProject',
-                  'Failed to sync template documents',
-                  error
-                );
-              });
-          }
-
-          // Sync worldbuilding elements in background - don't block project creation
-          if (worldbuildingIds.length > 0) {
-            this.logger.info(
-              'UnifiedProject',
-              `Syncing ${worldbuildingIds.length} template worldbuilding elements to server...`
-            );
-
-            documentService
-              .syncWorldbuildingToServerBatch(worldbuildingIds)
-              .then(result => {
-                this.logger.info(
-                  'UnifiedProject',
-                  `Worldbuilding sync complete: ${result.success.length} synced, ${result.failed.length} failed`
-                );
-              })
-              .catch(error => {
-                this.logger.error(
-                  'UnifiedProject',
-                  'Failed to sync template worldbuilding elements',
-                  error
-                );
-              });
-          }
+          const upload = await this.getProjectUploadService();
+          // In the background: the project can be opened meanwhile, and the
+          // next start of the app sends what doesn't arrive.
+          void upload.send(`${project.username}/${project.slug}`);
         }
       } catch (error) {
         console.warn(
@@ -316,17 +262,13 @@ export class UnifiedProjectService {
   /**
    * Apply a template to a newly created project.
    * This imports elements, documents, schemas, relationships, etc.
-   *
-   * @returns Object containing document IDs and worldbuilding IDs for syncing
    */
   private async applyTemplate(
     username: string,
     slug: string,
     templateId: string
-  ): Promise<{ documentIds: string[]; worldbuildingIds: string[] }> {
+  ): Promise<void> {
     const archive = await this.templateService.loadTemplate(templateId);
-    const documentIds: string[] = [];
-    const worldbuildingIds: string[] = [];
 
     // Import elements
     if (archive.elements.length > 0) {
@@ -346,22 +288,18 @@ export class UnifiedProjectService {
     }
 
     // Import documents
-    // Sequential: each write opens an IndexedDB-backed Yjs document, and the
-    // ids are reported in archive order.
-    await forEachSequential(archive.documents, async doc => {
-      const documentId = `${username}:${slug}:${doc.elementId}`;
-      await this.documentImport.writeDocumentContent(documentId, doc.content);
-      documentIds.push(documentId);
-    });
+    // Sequential: each write opens an IndexedDB-backed Yjs document.
+    await forEachSequential(archive.documents, doc =>
+      this.documentImport.writeDocumentContent(
+        `${username}:${slug}:${doc.elementId}`,
+        doc.content
+      )
+    );
 
     // Import worldbuilding data
-    await forEachSequential(archive.worldbuilding, async wb => {
-      await this.documentImport.writeWorldbuildingData(wb, username, slug);
-      // Track the bare worldbuilding ID for syncing (worldbuilding:username:slug:elementId);
-      // the sync resolves the profile-scoped database name from it
-      const worldbuildingId = `worldbuilding:${username}:${slug}:${wb.elementId}`;
-      worldbuildingIds.push(worldbuildingId);
-    });
+    await forEachSequential(archive.worldbuilding, wb =>
+      this.documentImport.writeWorldbuildingData(wb, username, slug)
+    );
 
     // Import schemas
     if (archive.schemas.length > 0) {
@@ -434,8 +372,6 @@ export class UnifiedProjectService {
 
     await this.importTemplateMedia(username, slug, archive.media);
     await this.applyTemplateCover(username, slug, archive.media);
-
-    return { documentIds, worldbuildingIds };
   }
 
   /** Whether a template media file is the project's cover. */

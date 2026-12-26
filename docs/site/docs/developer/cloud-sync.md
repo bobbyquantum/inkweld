@@ -68,7 +68,10 @@ user-menu switcher and the Profile settings tab are thin views over it.
   carried across, and the app reloads into the new storage context. The
   migration dialog avoids the fork by passing the username to
   `configureServerMode` before logging in.
-- **Remove** clears the profile's credentials (auth token or cloud token),
+- **Remove** first sends what only this device has, and names in its question
+  what it couldn't send
+  ([Sending a Whole Project](./architecture.md#sending-a-whole-project)). It
+  then clears the profile's credentials (auth token or cloud token),
   deletes every IndexedDB database and localStorage key under its prefix
   (first closing this tab's cached connections to an inactive profile's
   databases, which would block the delete), then removes the configuration. Remote data is never touched. If the
@@ -168,8 +171,11 @@ user-menu switcher and the Profile settings tab are thin views over it.
   device stops the move. A moved project's cover is queued as a pending cover upload
   (creating the project doesn't send it) and the project is activated in
   the server profile straight away, so it opens before the server has it.
-  A project is marked migrated in its source profile only after it is
-  registered for sync, so a failed move can be retried.
+  Then the copies are sent completely
+  ([Sending a Whole Project](./architecture.md#sending-a-whole-project)). A
+  project is marked migrated in its source profile, and leaves its list, only
+  when the server has all of it. Otherwise the dialog names what is missing and
+  offers another try, and the server profile goes on sending the rest.
 - **Migration history** is recorded with `StorageContextService.recordMigration`
   when projects are copied from one profile to another (e.g. Browser to a
   server): both configurations get a `MigrationRecord` with the other side's

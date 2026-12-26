@@ -25,14 +25,53 @@ export const Default: Story = confirm({
   confirmText: 'Revert',
 });
 
-/** With a list of what is affected. */
-export const WithDetails: Story = confirm({
+const removeProfile: ConfirmationDialogData = {
   title: 'Remove Lantern Reach Writers?',
   message:
     'The projects stay on the server; only the cached copy and login on this device are removed.',
   confirmText: 'Remove profile',
   details: ['14 database(s), 23 stored setting(s) on this device'],
-});
+};
+
+/** With a list of what is affected. */
+export const WithDetails: Story = confirm(removeProfile);
+
+/** Work that has to be done first shows its steps in place of the question. */
+export const Checking: Story = {
+  ...confirm({
+    ...removeProfile,
+    check: onProgress => {
+      onProgress('The Hollow Crown: Sending chapters and entries: 3 of 12');
+      return new Promise(() => {});
+    },
+  }),
+  play: async () => {
+    await screen.findByTestId('confirmation-dialog-checking');
+    await expect(screen.getByTestId('confirm-delete-button')).toBeDisabled();
+    await expect(screen.getByTestId('cancel-dialog-button')).toBeEnabled();
+  },
+};
+
+/** What that work found out can change the question. */
+export const CheckFoundUnsentWriting: Story = {
+  ...confirm({
+    ...removeProfile,
+    check: () =>
+      Promise.resolve({
+        message:
+          'What is listed here exists only on this device, and will be deleted for good. Export anything you want to keep first.',
+        details: [
+          'The Hollow Crown: Chapter Five, Mira Voss',
+          'Notes for Spring: the whole project',
+        ],
+        requireConfirmationText: 'DELETE',
+      }),
+  }),
+  play: async () => {
+    await screen.findByTestId('confirm-dialog-input');
+    await expect(screen.getByTestId('confirm-delete-button')).toBeDisabled();
+  },
+};
 
 const deleteAccount = confirm({
   title: 'Delete your account?',

@@ -761,6 +761,26 @@ describe('CloudSyncEngineService', () => {
     expect(connect.disconnect).not.toHaveBeenCalled();
   });
 
+  it('says whether a project went through', async () => {
+    expect(await engine.syncProject('bobby/novel')).toBe(false);
+
+    engine.initialize({ runStartupPass: false });
+    expect(await engine.syncProject('bobby/novel')).toBe(true);
+
+    // Calls for a pause aren't an error for the status, but nothing is saved.
+    mirror.syncProject.mockRejectedValueOnce(new RemoteRateLimitError(60_000));
+    expect(await engine.syncProject('bobby/novel')).toBe(false);
+    expect(engine.status()).toBe('synced');
+
+    // Without its entry in the manifest no other device finds the project.
+    vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('folder full'));
+    mirror.syncProject.mockResolvedValueOnce({
+      ...summaryFor('bobby/novel'),
+      updatedAt: '2026-01-03T00:00:00.000Z',
+    });
+    expect(await engine.syncProject('bobby/novel')).toBe(false);
+  });
+
   it('does not push an unchanged manifest twice', async () => {
     engine.initialize();
     await engine.syncNow();
