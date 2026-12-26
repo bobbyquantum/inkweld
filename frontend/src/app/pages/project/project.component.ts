@@ -194,6 +194,8 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
 
   public readonly isMobile = signal(false);
   public readonly isZenMode = signal(false);
+  /** Zen mode's editor has taken over: nothing behind it can be reached. */
+  protected readonly isBehindZenMode = this.zenModeService.editorOpen;
   public readonly showSidebar = signal(true);
   public readonly sidebarCollapsed = signal(false);
 
@@ -945,30 +947,26 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   toggleZenMode(): void {
-    if (!this.canEnableZenMode() && !this.isZenMode()) {
+    const open = !this.isZenMode();
+    if (open && !this.canEnableZenMode()) {
       return;
     }
+    this.isZenMode.set(open);
 
-    this.isZenMode.update(current => {
-      const newValue = !current;
+    // An iPhone has no full screen; zen mode fills the page there
+    const fullscreenEnabled =
+      document.fullscreenEnabled &&
+      this.settingsService.getSetting<boolean>('zenModeFullscreen', true);
 
-      const fullscreenEnabled = this.settingsService.getSetting<boolean>(
-        'zenModeFullscreen',
-        true
-      );
-
-      if (newValue && fullscreenEnabled) {
-        document.documentElement.requestFullscreen().catch(err => {
-          console.warn('Error attempting to enable fullscreen:', err);
-        });
-      } else if (!newValue && document.fullscreenElement) {
-        document.exitFullscreen().catch(err => {
-          console.warn('Error attempting to exit fullscreen:', err);
-        });
-      }
-
-      return newValue;
-    });
+    if (open && fullscreenEnabled) {
+      document.documentElement.requestFullscreen().catch(err => {
+        console.warn('Error attempting to enable fullscreen:', err);
+      });
+    } else if (!open && document.fullscreenElement) {
+      document.exitFullscreen().catch(err => {
+        console.warn('Error attempting to exit fullscreen:', err);
+      });
+    }
   }
 
   canEnableZenMode(): boolean {

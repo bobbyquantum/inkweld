@@ -1,10 +1,11 @@
-<!-- Only render when editor exists -->
-@if (editor) {
+<!-- Built anew for each editor: ngx-editor puts the one it starts with on the
+     page and never another, and the toolbar listens to that one only -->
+@for (current of editor ? [editor] : []; track current) {
   <div class="editor-layout">
     <!-- Main editor section -->
     <div class="editor-section" [class.no-tabs]="tabsDisabled">
       <!-- Find in document bar (Ctrl/Cmd + F) -->
-      @if (findService.isOpen()) {
+      @if (isInFront() && findService.isOpen()) {
         <app-find-in-document></app-find-in-document>
       }
       <!-- Only show toolbar when not in zen mode. A reader's toolbar holds
@@ -31,27 +32,25 @@
         [class.conversation-script]="isConversationDoc() && scriptView()">
         <div class="scaled-content">
           <div class="editor-wrapper" data-testid="document-editor">
-            @if (editorKey > 0) {
-              <ngx-editor
+            <ngx-editor
+              [editor]="editor"
+              [placeholder]="
+                (isConversationDoc()
+                  ? 'editor.conversation.placeholder'
+                  : 'editor.document.placeholder'
+                ) | transloco
+              "
+              class="editor-content">
+            </ngx-editor>
+            <!-- Custom floating menu for formatting + comments; a reader
+                 can do neither, so selecting text shows nothing -->
+            @if (projectState.canWrite()) {
+              <app-editor-floating-menu
                 [editor]="editor"
-                [placeholder]="
-                  (isConversationDoc()
-                    ? 'editor.conversation.placeholder'
-                    : 'editor.document.placeholder'
-                  ) | transloco
-                "
-                class="editor-content">
-              </ngx-editor>
-              <!-- Custom floating menu for formatting + comments; a reader
-                   can do neither, so selecting text shows nothing -->
-              @if (projectState.canWrite()) {
-                <app-editor-floating-menu
-                  [editor]="editor"
-                  (addComment)="addComment()"
-                  (insertLink)="
-                    openInsertLinkDialog()
-                  "></app-editor-floating-menu>
-              }
+                (addComment)="addComment()"
+                (insertLink)="
+                  openInsertLinkDialog()
+                "></app-editor-floating-menu>
             }
           </div>
         </div>
@@ -209,7 +208,7 @@
   </div>
 
   <!-- Element Reference Popup (@ mentions) -->
-  @if (elementRefService.isPopupOpen()) {
+  @if (isInFront() && elementRefService.isPopupOpen()) {
     <app-element-ref-popup
       [position]="elementRefService.popupPosition()!"
       [initialQuery]="elementRefService.searchQuery()"

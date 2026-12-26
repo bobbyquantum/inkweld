@@ -2467,6 +2467,12 @@ export class DocumentService {
     return `rgba(${Number.parseInt(hex[1], 16)}, ${Number.parseInt(hex[2], 16)}, ${Number.parseInt(hex[3], 16)}, ${alpha})`;
   }
 
+  /** The other editor on an open document: in zen mode there are two. */
+  otherEditor(documentId: string, editor: Editor): Editor | undefined {
+    const editors = this.connections.get(documentId)?.editors ?? [];
+    return [...editors].find(other => other !== editor);
+  }
+
   /**
    * Disconnects from a specific document or all documents
    * @param documentId - Optional document ID to disconnect from. If not provided,

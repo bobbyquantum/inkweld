@@ -657,6 +657,24 @@ describe('ProjectComponent', () => {
   });
 
   describe('zen mode', () => {
+    function showDocumentTab(): void {
+      selectedTabIndexSignal.set(1);
+      openTabsSignal.set([
+        {
+          id: 'system-home',
+          name: 'Home',
+          type: 'system',
+          systemType: 'home',
+        },
+        {
+          type: 'document',
+          element: mockElement,
+          id: mockElement.id,
+          name: 'Test',
+        },
+      ]);
+    }
+
     it('should not enable zen mode when on home tab', () => {
       openTabsSignal.set([
         {
@@ -678,26 +696,90 @@ describe('ProjectComponent', () => {
     });
 
     it('should toggle zen mode when a tab requests it via ZenModeService', () => {
-      selectedTabIndexSignal.set(1);
-      openTabsSignal.set([
-        {
-          id: 'system-home',
-          name: 'Home',
-          type: 'system',
-          systemType: 'home',
-        },
-        {
-          type: 'document',
-          element: mockElement,
-          id: mockElement.id,
-          name: 'Test',
-        },
-      ]);
+      showDocumentTab();
       vi.mocked(settingsService.getSetting!).mockReturnValue(false);
 
       TestBed.inject(ZenModeService).requestToggle();
 
       expect(component['isZenMode']()).toBe(true);
+    });
+
+    it('opens in the window where the browser has no full screen', () => {
+      // An iPhone, or jsdom
+      showDocumentTab();
+
+      component.toggleZenMode();
+
+      expect(component.isZenMode()).toBe(true);
+    });
+
+    describe('with full screen', () => {
+      const root = document.documentElement;
+      const request = vi.fn().mockResolvedValue(undefined);
+      const exit = vi.fn().mockResolvedValue(undefined);
+
+      beforeEach(() => {
+        Object.assign(document, {
+          fullscreenEnabled: true,
+          exitFullscreen: exit,
+        });
+        Object.assign(root, { requestFullscreen: request });
+        showDocumentTab();
+      });
+
+      afterEach(() => {
+        Reflect.deleteProperty(document, 'fullscreenEnabled');
+        Reflect.deleteProperty(document, 'fullscreenElement');
+        Reflect.deleteProperty(document, 'exitFullscreen');
+        Reflect.deleteProperty(root, 'requestFullscreen');
+      });
+
+      it('fills the screen, and gives it back', () => {
+        component.toggleZenMode();
+        expect(request).toHaveBeenCalledOnce();
+
+        Object.assign(document, { fullscreenElement: root });
+        component.toggleZenMode();
+        expect(component.isZenMode()).toBe(false);
+        expect(exit).toHaveBeenCalledOnce();
+      });
+
+      it('stays in the window when the writer prefers that', () => {
+        request.mockClear();
+        vi.mocked(settingsService.getSetting!).mockReturnValue(false);
+
+        component.toggleZenMode();
+
+        expect(component.isZenMode()).toBe(true);
+        expect(request).not.toHaveBeenCalled();
+      });
+    });
+
+    it('keeps the keyboard out of the page behind its editor', () => {
+      const behind = (fixture.nativeElement as HTMLElement).querySelector(
+        '.main-container'
+      )!;
+      const { editorOpen } = TestBed.inject(ZenModeService);
+      expect(behind.hasAttribute('inert')).toBe(false);
+
+      editorOpen.set(true);
+      TestBed.tick();
+      expect(behind.hasAttribute('inert')).toBe(true);
+
+      editorOpen.set(false);
+      TestBed.tick();
+      expect(behind.hasAttribute('inert')).toBe(false);
+    });
+
+    it('is dark in every part, whatever the theme', () => {
+      showDocumentTab();
+      component.toggleZenMode();
+      TestBed.tick();
+
+      const overlay = (fixture.nativeElement as HTMLElement).querySelector(
+        '.zen-mode-overlay'
+      );
+      expect(overlay?.classList).toContain('dark-theme');
     });
   });
 

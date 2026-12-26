@@ -1977,6 +1977,24 @@ describe('DocumentService', () => {
         expect(service.isConnected(testDocumentId)).toBe(false);
       });
 
+      it('knows the other editor on the same document', async () => {
+        const [tab, zen, elsewhere] = [
+          makeEditor(),
+          makeEditor(),
+          makeEditor(),
+        ].map(({ editor }) => editor);
+        expect(service.otherEditor(testDocumentId, zen)).toBeUndefined();
+
+        await service.setupCollaboration(tab, testDocumentId);
+        await service.setupCollaboration(zen, testDocumentId);
+        await service.setupCollaboration(elsewhere, 'testuser:test-project:b');
+
+        expect(service.otherEditor(testDocumentId, zen)).toBe(tab);
+        expect(service.otherEditor(testDocumentId, tab)).toBe(zen);
+        service.disconnect(testDocumentId, tab);
+        expect(service.otherEditor(testDocumentId, zen)).toBeUndefined();
+      });
+
       it('does not open a document that was left while it was loading', async () => {
         const copies = holdLocalCopies();
         const { editor, types } = makeEditor();
