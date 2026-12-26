@@ -17,7 +17,7 @@ export function djb2Hex(input: string): string {
  * Code-point key ordering. Deliberately not locale-aware so the hash is
  * identical in every runtime and locale (frontend and backend must agree).
  */
-function compareKeys(a: string, b: string): number {
+export function compareKeys(a: string, b: string): number {
   if (a < b) return -1;
   if (a > b) return 1;
   return 0;

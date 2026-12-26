@@ -1,5 +1,9 @@
 import type { ElementTypeSchema } from '@models/schema-types';
-import { schemaContentHash, stableStringify } from '@utils/schema-hash';
+import {
+  compareKeys,
+  schemaContentHash,
+  stableStringify,
+} from '@utils/schema-hash';
 import type { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
@@ -77,9 +81,9 @@ export function createEntryDoc(
         keepChangedSchema(transaction, type);
         continue;
       }
-      for (const key of [...keys].sort()) {
-        for (const lost of displacedValues(transaction, type, key!)) {
-          putBack(type, key!, lost, rowName());
+      for (const key of ([...keys] as string[]).sort(compareKeys)) {
+        for (const lost of displacedValues(transaction, type, key)) {
+          putBack(type, key, lost, rowName());
         }
       }
     }
@@ -192,7 +196,7 @@ export function storeValue(
 }
 
 /** Values the app keeps for itself, which no form shows. */
-const OWN_KEYS = ['id', 'schemaId', 'createdDate', 'lastModified'];
+const OWN_KEYS = new Set(['id', 'schemaId', 'createdDate', 'lastModified']);
 
 /**
  * Puts all fields back to what a snapshot holds. A field that it lacks was
@@ -209,7 +213,7 @@ export function restoreValues(
     const empty = emptied(stored);
     if (isRecord(kept) && isRecord(empty)) {
       target[key] = { ...empty, ...kept };
-    } else if (kept === undefined && !OWN_KEYS.includes(key)) {
+    } else if (kept === undefined && !OWN_KEYS.has(key)) {
       target[key] = empty;
     }
   }
@@ -274,7 +278,7 @@ export function openGroup(map: Y.Map<unknown>, key: string): Y.Map<unknown> {
   // Older versions stored a plain object when they restored a snapshot.
   const fields = isRecord(stored) ? stored : {};
   const addFields = () => {
-    for (const name of Object.keys(fields).sort()) {
+    for (const name of Object.keys(fields).sort(compareKeys)) {
       group.set(name, toFieldValue(fields[name]));
     }
   };
@@ -452,7 +456,7 @@ function putFieldsBack(
   rowName: string | undefined
 ): void {
   const group = openGroup(map, key);
-  for (const name of Object.keys(fields).sort()) {
+  for (const name of Object.keys(fields).sort(compareKeys)) {
     putBack(group, name, fields[name], rowName);
   }
 }
