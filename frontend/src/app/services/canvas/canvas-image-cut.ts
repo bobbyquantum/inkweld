@@ -46,6 +46,11 @@ export async function cutImages(
   for (const object of objects) {
     const crop = canvasImageCrop(object, region, size);
     if (!crop) continue;
+    if (crop.source.width === 0 || crop.source.height === 0) {
+      // Only the empty strip beside a picture that fits inside its box shows
+      parts.set(object.id, { href: '', ...crop.placed });
+      continue;
+    }
     const density =
       mimeType === 'image/svg+xml' ? vectorDensity(object, crop) : 1;
     const href = await cutPicture(picture, mimeType, crop, density);
@@ -69,7 +74,6 @@ async function cutPicture(
   density: number
 ): Promise<string | null> {
   const { source } = crop;
-  if (source.width === 0 || source.height === 0) return null;
   for (const limit of PIXEL_LIMITS) {
     const byLimit = Math.sqrt(limit / (source.width * source.height));
     const ratio = Math.min(clampPixelRatio(source, density), byLimit);

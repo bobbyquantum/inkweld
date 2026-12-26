@@ -526,6 +526,15 @@ describe('CanvasExportService', () => {
       expect(svg).toContain('fill="#ccc"');
     });
 
+    it('draws nothing where a picture leaves its box empty', async () => {
+      // The box reaches 50 into the frame, the picture ends 100 above it
+      const boxed = { ...image, y: -150, height: 400, fit: 'contain' };
+      const svg = await exported(boxed);
+      expect(svg).toContain('width="0" height="0"');
+      expect(svg).not.toContain('fill="#ccc"');
+      expect(svg).not.toContain('V0hPTEU=');
+    });
+
     it('tries a smaller size when the browser refuses a large one', async () => {
       const toBlob = vi
         .spyOn(HTMLCanvasElement.prototype, 'toBlob')
