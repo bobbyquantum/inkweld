@@ -777,6 +777,7 @@ export class EpubGeneratorService {
     const children = this.getChildElements(element, elements);
     // Sequential: slots keep the project's reading order.
     await forEachSequential(children, async child => {
+      if (this.isCancelled) return;
       const level = Math.max(1, child.level - element.level);
       if (
         child.type === ElementType.Item &&

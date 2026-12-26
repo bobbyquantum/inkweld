@@ -5,6 +5,7 @@ import {
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
+import { Router } from '@angular/router';
 import {
   type Element,
   ElementType,
@@ -46,6 +47,7 @@ import {
 } from '../core/storage-context.service';
 import { BackgroundSyncService } from '../local/background-sync.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
+import { ProjectRenameMigrationService } from '../local/project-rename-migration.service';
 import { ProjectSyncService } from '../local/project-sync.service';
 import { StorageService } from '../local/storage.service';
 import { UnifiedProjectService } from '../local/unified-project.service';
@@ -55,7 +57,11 @@ import {
   type ProjectMeta,
 } from '../sync/index';
 import { UnifiedUserService } from '../user/unified-user.service';
-import { type ProjectAccessUpdate, ProjectService } from './project.service';
+import {
+  type ProjectAccessUpdate,
+  ProjectRenamedError,
+  ProjectService,
+} from './project.service';
 import { ProjectStateService } from './project-state.service';
 import { RecentFilesService } from './recent-files.service';
 import { type AppTab, TabManagerService } from './tab-manager.service';
@@ -450,6 +456,31 @@ describe('ProjectStateService', () => {
       // Should set offline state
       expect(service.getSyncState()).toBe(DocumentSyncState.Local);
       expect(service.error()).toBeFalsy();
+    });
+
+    it('opens the copy on this device as the project asked for, not as the last one', async () => {
+      await service.loadProject('testuser', 'test-project');
+      mockUnifiedProjectService.getProject.mockRejectedValue(
+        new Error('Server unavailable')
+      );
+      mockSyncProvider.isConnected.mockReturnValue(false);
+      let whileConnecting: string | null = null;
+      mockSyncProvider.connect.mockImplementation(() => {
+        whileConnecting = service.projectKey();
+        mockSyncProvider._projectMetaSubject.next({
+          name: 'Other book',
+          description: '',
+          updatedAt: mockDate.toISOString(),
+        });
+        return Promise.resolve({ success: true });
+      });
+
+      await service.loadProject('testuser', 'other');
+
+      expect(whileConnecting).toBe('testuser/other');
+      expect(service.projectKey()).toBe('testuser/other');
+      expect(service.project()?.title).toBe('Other book');
+      expect(service.error()).toBeUndefined();
     });
   });
 
@@ -2125,6 +2156,38 @@ describe('ProjectStateService', () => {
       );
     });
 
+    it('leaves the next project alone while its record is still loading', async () => {
+      await service.loadProject('testuser', 'test-project');
+      const edited = { ...service.project()!, title: 'Edited' };
+      let answer!: (project: Project) => void;
+      mockUnifiedProjectService.getProject.mockReturnValueOnce(
+        new Promise(resolve => (answer = resolve))
+      );
+      const load = service.loadProject('testuser', 'next');
+      await vi.waitFor(() => expect(answer).toBeDefined());
+
+      expect(service.updateProject(edited, 'cover-of-the-last')).toBe(false);
+
+      answer({ ...mockProject, slug: 'next' });
+      await load;
+      expect(service.coverMediaId()).toBeUndefined();
+    });
+
+    it('leaves the open project alone when another one was edited', async () => {
+      await service.loadProject('testuser', 'test-project');
+      const open = service.project();
+
+      // A cover upload that ends after the user moved on, for example.
+      service.updateProject(
+        { ...open!, slug: 'other', title: 'Other' },
+        'cover-of-other'
+      );
+
+      expect(service.project()).toBe(open);
+      expect(service.coverMediaId()).toBeUndefined();
+      expect(mockSyncProvider.updateProjectMeta).not.toHaveBeenCalled();
+    });
+
     it('should not sync to Yjs if metadata unchanged', async () => {
       await service.loadProject('testuser', 'test-project');
       const originalProject = service.project();
@@ -2502,6 +2565,17 @@ describe('ProjectStateService', () => {
 
       expect(service.coverMediaId()).toBe('cover-xyz789');
     });
+
+    it("forgets the last project's cover when another is opened", async () => {
+      await service.loadProject('testuser', 'test-project');
+      service.coverMediaId.set('cover-xyz789');
+
+      mockSyncProvider.isConnected.mockReturnValue(false);
+      const load = service.loadProject('testuser', 'other');
+
+      expect(service.coverMediaId()).toBeUndefined();
+      await load;
+    });
   });
 
   describe('Cleanup', () => {
@@ -2611,6 +2685,118 @@ describe('ProjectStateService', () => {
         (service as unknown as { syncProvider: unknown }).syncProvider
       ).toBeNull();
     });
+
+    it('keeps the provider open for the project opened while the last one was connecting', async () => {
+      mockSetupService.getMode.mockReturnValue('local');
+      mockUnifiedProjectService.getProject.mockImplementation(
+        (username, slug) => Promise.resolve({ ...mockProject, username, slug })
+      );
+      // The factory hands out one provider per mode, so both loads share it.
+      const connects: ((result: { success: boolean }) => void)[] = [];
+      mockSyncProvider.connect.mockImplementation(
+        () => new Promise(resolve => connects.push(resolve))
+      );
+
+      const slow = service.loadProject('testuser', 'slow');
+      await vi.waitFor(() => expect(connects).toHaveLength(1));
+      const next = service.loadProject('testuser', 'next');
+      await vi.waitFor(() => expect(connects).toHaveLength(2));
+      mockSyncProvider.disconnect.mockClear();
+
+      connects[0]({ success: false });
+      await slow;
+      expect(service.isLoading()).toBe(true);
+      expect(service.error()).toBeUndefined();
+
+      connects[1]({ success: true });
+      await next;
+      expect(mockSyncProvider.disconnect).not.toHaveBeenCalled();
+      expect(service.projectKey()).toBe('testuser/next');
+      expect(service.isLoading()).toBe(false);
+      expect(service.error()).toBeUndefined();
+    });
+
+    it('stays where the user went while a renamed project was moved', async () => {
+      const navigate = vi
+        .spyOn(TestBed.inject(Router), 'navigate')
+        .mockResolvedValue(true);
+      let endMove!: () => void;
+      const move = vi
+        .spyOn(TestBed.inject(ProjectRenameMigrationService), 'migrateProject')
+        .mockImplementation(
+          () =>
+            new Promise(resolve => {
+              endMove = () =>
+                resolve({
+                  success: true,
+                  documentsMigrated: 1,
+                  documentsFailed: 0,
+                  errors: [],
+                });
+            })
+        );
+      mockUnifiedProjectService.getProject.mockRejectedValue(
+        new ProjectRenamedError('old', 'renamed', 'testuser', '2026-01-01')
+      );
+
+      const load = service.loadProject('testuser', 'old');
+      await vi.waitFor(() => expect(move).toHaveBeenCalled());
+      service.disconnectSync();
+      endMove();
+      await load;
+
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('saves no tabs for a project left before its own were restored', async () => {
+      let endRestore!: () => void;
+      vi.spyOn(
+        service,
+        'restoreOpenedDocumentsFromCache'
+      ).mockImplementationOnce(
+        () => new Promise(resolve => (endRestore = resolve))
+      );
+
+      const load = service.loadProject('testuser', 'test-project');
+      await vi.waitFor(() => expect(endRestore).toBeDefined());
+      service.disconnectSync();
+      endRestore();
+      await load;
+
+      expect(service.restoredTabsProjectKey()).toBeNull();
+    });
+
+    it.each([
+      ['local', new Error('Storage unavailable')],
+      [
+        'server',
+        new ProjectRenamedError('slow', 'renamed', 'testuser', '2026-01-01'),
+      ],
+    ] as const)(
+      'ignores the late failure of a project no longer wanted (%s)',
+      async (mode, failure) => {
+        mockSetupService.getMode.mockReturnValue(mode);
+        const navigate = vi
+          .spyOn(TestBed.inject(Router), 'navigate')
+          .mockResolvedValue(true);
+        let failSlow!: (error: Error) => void;
+        mockUnifiedProjectService.getProject
+          .mockImplementationOnce(
+            () => new Promise((_resolve, reject) => (failSlow = reject))
+          )
+          .mockResolvedValue({ ...mockProject, slug: 'next' });
+
+        const slow = service.loadProject('testuser', 'slow');
+        await vi.waitFor(() => expect(failSlow).toBeDefined());
+        await service.loadProject('testuser', 'next');
+        failSlow(failure);
+        await slow;
+
+        expect(service.projectKey()).toBe('testuser/next');
+        expect(service.error()).toBeUndefined();
+        expect(navigate).not.toHaveBeenCalled();
+      }
+    );
   });
 
   describe('deletePublishPlan', () => {
@@ -2715,6 +2901,7 @@ describe('ProjectStateService', () => {
       await service.loadProject('testuser', 'test-project');
 
       expect(service.error()).toBeTruthy();
+      expect(service.project()).toBeUndefined();
     });
   });
 

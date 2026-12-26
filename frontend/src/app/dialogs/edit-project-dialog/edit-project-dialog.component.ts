@@ -446,6 +446,13 @@ export class EditProjectDialogComponent implements OnInit {
     const projectKey = `${this.project.username}/${this.project.slug}`;
 
     try {
+      // Taken out of the project before the files go: deleting them can take a
+      // while, and once another project is open this one can't be changed.
+      const currentProject = this.projectState.project();
+      if (currentProject && this.projectState.projectKey() === projectKey) {
+        this.projectState.updateProject(currentProject, '');
+      }
+
       // Delete from local storage first (offline-first)
       if (this.currentCoverMediaId) {
         await this.localStorage.deleteMedia(
@@ -473,12 +480,6 @@ export class EditProjectDialogComponent implements OnInit {
       this.coverImageUrl = undefined;
       this.hasCoverImage = false;
       this.currentCoverMediaId = undefined;
-
-      // Update project state to clear coverMediaId via Yjs
-      const currentProject = this.projectState.project();
-      if (currentProject) {
-        this.projectState.updateProject(currentProject, '');
-      }
 
       this.showSuccess(
         this.transloco.translate('dialogs.editProject.coverRemoved')
@@ -521,6 +522,9 @@ export class EditProjectDialogComponent implements OnInit {
         throw new Error('Project slug is required');
       }
 
+      // Title and description first: a big cover can upload for so long that
+      // the user goes on to another project before the state update below.
+      this.projectState.updateProject(updatedProject);
       const newCoverMediaId = await this.uploadPickedCover(updatedProject);
 
       // Use UnifiedProjectService for update - handles both online and offline modes.
@@ -557,12 +561,18 @@ export class EditProjectDialogComponent implements OnInit {
       const keepLiveCover =
         this.liveCoverSource() !== undefined &&
         !(this.coverImage instanceof File);
-      this.projectState.updateProject(
+      const stillOpen = this.projectState.updateProject(
         response,
         keepLiveCover ? undefined : newCoverMediaId
       );
 
-      if (recordUpdateError) {
+      if (!stillOpen && this.coverImage instanceof File) {
+        this.showError(
+          this.transloco.translate('dialogs.editProject.coverNotSet', {
+            title: response.title,
+          })
+        );
+      } else if (recordUpdateError) {
         this.showError(
           this.transloco.translate('dialogs.editProject.savedLocallyOnly', {
             error: recordUpdateError,

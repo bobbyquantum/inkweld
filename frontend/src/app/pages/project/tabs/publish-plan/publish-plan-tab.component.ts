@@ -1011,7 +1011,10 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
 
   /** Open the sharing options and link of an earlier version. */
   openPublishedFile(file: PublishedFile): void {
-    this.showPublishDialog({ file, existing: true });
+    const projectKey = this.projectState.projectKey();
+    if (projectKey) {
+      this.showPublishDialog({ file, projectKey, existing: true });
+    }
   }
 
   /** Delete a published file */
@@ -1075,6 +1078,8 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     // Prevent double-click
     if (this.isGenerating()) return;
     this.isGenerating.set(true);
+    // Another project can be open once the book is made and uploaded.
+    const projectKey = this.projectState.projectKey();
 
     try {
       // Show starting message
@@ -1094,7 +1099,7 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
         }
       );
 
-      this.handlePublishResult(result, plan);
+      this.handlePublishResult(result, plan, projectKey);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       this.snackBar.open(
@@ -1111,14 +1116,16 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
 
   private handlePublishResult(
     result: PublishingResult,
-    plan: Pick<PublishPlan, 'format' | 'id'>
+    plan: Pick<PublishPlan, 'format' | 'id'>,
+    projectKey: string | null
   ): void {
     const savedFile: PublishedFile | undefined = result.savedFile;
     const blob: Blob | undefined = result.blob;
 
-    if (result.success && savedFile && blob) {
+    if (result.success && savedFile && blob && projectKey) {
       this.showPublishDialog({
         file: savedFile,
+        projectKey,
         blob,
         warnings: result.warnings,
       });
@@ -1166,20 +1173,7 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     }
   }
 
-  private showPublishDialog(
-    data: Omit<PublishCompleteDialogData, 'projectKey'>
-  ): void {
-    const currentProject = this.projectState.project();
-    if (!currentProject) {
-      throw new Error('No active project');
-    }
-    const projectKey = `${currentProject.username}/${currentProject.slug}`;
-
-    const dialogData: PublishCompleteDialogData = {
-      ...data,
-      projectKey,
-    };
-
+  private showPublishDialog(dialogData: PublishCompleteDialogData): void {
     const dialogRef = this.dialog.open<
       PublishCompleteDialogComponent,
       PublishCompleteDialogData,

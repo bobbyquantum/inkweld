@@ -1782,12 +1782,15 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       // The filename stem is the coverMediaId — same convention as the
       // edit-project dialog and the home tab's AI cover flow.
       const coverMediaId = coverFilename.replace(/\.[^.]+$/, '');
-      this.projectState.updateProject(project, coverMediaId);
+      const stillOpen = this.projectState.updateProject(project, coverMediaId);
 
       this.snackBar.open(
-        this.transloco.translate('canvas.frames.coverSaved'),
+        this.transloco.translate(
+          stillOpen ? 'canvas.frames.coverSaved' : 'canvas.frames.coverNotSet',
+          { title: project.title }
+        ),
         undefined,
-        { duration: 3000 }
+        { duration: stillOpen ? 3000 : 8000 }
       );
     } catch (error) {
       console.error('Error setting frame as project cover:', error);

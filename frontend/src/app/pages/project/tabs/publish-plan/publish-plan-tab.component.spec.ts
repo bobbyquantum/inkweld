@@ -72,6 +72,7 @@ describe('PublishPlanTabComponent', () => {
     canWrite: ReturnType<typeof signal<boolean>>;
     elements: ReturnType<typeof signal<any[]>>;
     project: ReturnType<typeof signal<any>>;
+    projectKey: () => string;
     getPublishPlan: ReturnType<typeof vi.fn>;
     updatePublishPlan: ReturnType<typeof vi.fn>;
     setDocumentRole: ReturnType<typeof vi.fn>;
@@ -168,7 +169,16 @@ describe('PublishPlanTabComponent', () => {
         { id: 'elem-2', name: 'Chapter 2', type: ElementType.Item },
         { id: 'folder-1', name: 'Folder', type: ElementType.Folder },
       ]),
-      project: signal({ title: 'Test Project', coverImage: null }),
+      project: signal({
+        username: 'testuser',
+        slug: 'test-project',
+        title: 'Test Project',
+        coverImage: null,
+      }),
+      projectKey: () => {
+        const project = mockProjectState.project();
+        return `${project?.username}/${project?.slug}`;
+      },
       getPublishPlan: vi.fn().mockImplementation(() => currentPlan()),
       updatePublishPlan: vi.fn().mockImplementation((plan: PublishPlan) => {
         currentPlan.set(plan);
@@ -1080,6 +1090,25 @@ describe('PublishPlanTabComponent', () => {
       );
     });
 
+    it('opens the finished book as one of the project it was made in', async () => {
+      let end!: (result: unknown) => void;
+      mockPublishService.publish.mockReturnValue(new Promise(r => (end = r)));
+      const open = vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue({
+        afterClosed: () => of(undefined),
+      } as MatDialogRef<unknown>);
+      component.addElement('elem-1');
+
+      const run = component.generatePublication();
+      // Another project is opened while the book is being uploaded.
+      mockProjectState.project.set({ username: 'testuser', slug: 'other' });
+      end({ success: true, savedFile: { id: 'f' }, blob: new Blob(['x']) });
+      await run;
+
+      expect(open.mock.calls[0][1]?.data).toMatchObject({
+        projectKey: 'testuser/test-project',
+      });
+    });
+
     it('should show generating format notification', async () => {
       mockPublishService.publish.mockResolvedValue({
         success: true,
@@ -1458,7 +1487,11 @@ describe('PublishPlanTabComponent', () => {
       const mockFile = { id: 'file-1', name: 'test.docx' } as never;
       const mockBlob = new Blob(['test']);
 
-      component['showPublishDialog']({ file: mockFile, blob: mockBlob });
+      component['showPublishDialog']({
+        file: mockFile,
+        projectKey: 'testuser/test-project',
+        blob: mockBlob,
+      });
       afterClosed$.next(undefined);
       afterClosed$.complete();
 

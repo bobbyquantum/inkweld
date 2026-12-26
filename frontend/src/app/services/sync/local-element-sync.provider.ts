@@ -323,7 +323,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
 
     // Disconnect any existing session first
     this.disconnect();
-    this.session++;
+    const session = ++this.session;
 
     this.logger.info(
       'OfflineSync',
@@ -333,6 +333,12 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
     try {
       // Load all project data from the unified offline service
       await this.localService.loadElements(username, slug);
+
+      // This provider serves every project in turn. When another one was
+      // opened during the load, its lists are here now, not this project's.
+      if (session !== this.session) {
+        return { success: false, error: 'Another project was opened' };
+      }
 
       this.currentUsername = username;
       this.currentSlug = slug;

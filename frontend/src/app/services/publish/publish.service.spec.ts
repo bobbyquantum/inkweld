@@ -1,5 +1,6 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { type Element } from '@inkweld/index';
 import { createDefaultPublishStyles } from '@models/publish-style';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
@@ -11,6 +12,7 @@ import {
   type PublishPlan,
   PublishPlanItemType,
 } from '../../models/publish-plan';
+import { ProjectStateService } from '../project/project-state.service';
 import {
   EpubGeneratorService,
   EpubPhase,
@@ -48,6 +50,7 @@ import {
 } from './project-sync.service';
 import { PublishingPhase, PublishService } from './publish.service';
 import { PublishPlanService } from './publish-plan.service';
+import { PublishedFilesService } from './published-files.service';
 
 describe('PublishService', () => {
   let service: PublishService;
@@ -76,6 +79,7 @@ describe('PublishService', () => {
     progress$: BehaviorSubject<HtmlProgress>;
     complete$: Subject<HtmlResult>;
     generateHtml: ReturnType<typeof vi.fn>;
+    cancel: ReturnType<typeof vi.fn>;
   };
   let htmlSiteGeneratorMock: {
     progress$: BehaviorSubject<HtmlSiteProgress>;
@@ -86,6 +90,7 @@ describe('PublishService', () => {
     progress$: BehaviorSubject<MarkdownProgress>;
     complete$: Subject<MarkdownResult>;
     generateMarkdown: ReturnType<typeof vi.fn>;
+    cancel: ReturnType<typeof vi.fn>;
   };
 
   const mockPlan: PublishPlan = {
@@ -285,6 +290,7 @@ describe('PublishService', () => {
     htmlGeneratorMock = {
       progress$: htmlProgressSubject,
       complete$: new Subject<HtmlResult>(),
+      cancel: vi.fn(),
       generateHtml: vi.fn().mockImplementation(() => {
         setTimeout(() => {
           htmlProgressSubject.next({
@@ -322,6 +328,7 @@ describe('PublishService', () => {
     markdownGeneratorMock = {
       progress$: markdownProgressSubject,
       complete$: new Subject<MarkdownResult>(),
+      cancel: vi.fn(),
       generateMarkdown: vi.fn().mockImplementation(() => {
         setTimeout(() => {
           markdownProgressSubject.next({
@@ -400,6 +407,197 @@ describe('PublishService', () => {
       expect(service.currentProgress.phase).toBe(PublishingPhase.CANCELLED);
       expect(epubGeneratorMock.generateEpub).not.toHaveBeenCalled();
     });
+
+    it('stops only the generator of the running publish', async () => {
+      publishPlanServiceMock.getPlan.mockReturnValueOnce({
+        ...mockPlan,
+        format: PublishFormat.HTML,
+      });
+      await service.publish('plan-1', { skipSync: true, skipDownload: true });
+      let endGeneration!: (result: unknown) => void;
+      epubGeneratorMock.generateEpub.mockReturnValueOnce(
+        new Promise(resolve => (endGeneration = resolve))
+      );
+      const second = service.publish('plan-1', { skipSync: true });
+
+      service.cancel();
+      endGeneration({ success: false, error: 'cancelled', warnings: [] });
+
+      expect((await second).cancelled).toBe(true);
+      expect(epubGeneratorMock.cancel).toHaveBeenCalledOnce();
+      // The preview uses the same HTML generator and may be busy with it.
+      expect(htmlGeneratorMock.cancel).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when another project is opened during a run', () => {
+    let projectState: ProjectStateService;
+    let saveFile: Mock<PublishedFilesService['savePublishedFile']>;
+
+    const open = (slug: string, elementIds = ['doc-1']): void => {
+      projectState.project.set({
+        id: slug,
+        username: 'anna',
+        slug,
+        title: slug,
+        createdDate: '2026-01-01T00:00:00.000Z',
+        updatedDate: '2026-01-01T00:00:00.000Z',
+      });
+      projectState.elements.set(elementIds.map(id => ({ id }) as Element));
+      TestBed.tick();
+    };
+
+    beforeEach(() => {
+      projectState = TestBed.inject(ProjectStateService);
+      saveFile = vi.fn().mockResolvedValue(undefined);
+      TestBed.inject(PublishedFilesService).savePublishedFile = saveFile;
+      open('novel');
+    });
+
+    it('stops before the book is made while the chapters are loading', async () => {
+      let endSync!: () => void;
+      projectSyncServiceMock.syncDocuments.mockReturnValue(
+        new Promise<void>(resolve => (endSync = resolve))
+      );
+
+      const pending = service.publish('plan-1');
+      open('diary');
+      expect(projectSyncServiceMock.cancel).toHaveBeenCalled();
+      endSync();
+      const result = await pending;
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe(
+        'The project was closed before "Test Plan" was finished'
+      );
+      expect(service.currentProgress.phase).toBe(PublishingPhase.ERROR);
+      expect(epubGeneratorMock.generateEpub).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [PublishFormat.EPUB, () => epubGeneratorMock, 'generateEpub'],
+      [PublishFormat.PDF_SIMPLE, () => pdfGeneratorMock, 'generatePdf'],
+      [PublishFormat.HTML, () => htmlGeneratorMock, 'generateHtml'],
+      [PublishFormat.HTML_SITE, () => htmlSiteGeneratorMock, 'generateSite'],
+      [PublishFormat.MARKDOWN, () => markdownGeneratorMock, 'generateMarkdown'],
+    ])(
+      'stops the %s generator and stores nothing in either project',
+      async (format, mock, method) => {
+        publishPlanServiceMock.getPlan.mockReturnValue({ ...mockPlan, format });
+        const generator = mock() as unknown as Record<string, Mock>;
+        let endGeneration!: (result: unknown) => void;
+        generator[method].mockReturnValue(
+          new Promise(resolve => (endGeneration = resolve))
+        );
+
+        const pending = service.publish('plan-1', { skipSync: true });
+        await vi.waitFor(() => expect(generator[method]).toHaveBeenCalled());
+        open('diary');
+        expect(generator['cancel']).toHaveBeenCalled();
+        // Too late to stop: the book was finished with chapters missing.
+        endGeneration({ success: true, file: new Blob(['x']), warnings: [] });
+        const result = await pending;
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('was closed before');
+        expect(saveFile).not.toHaveBeenCalled();
+      }
+    );
+
+    it('makes no book without chapters while the project is opened again', async () => {
+      const pending = service.publish('plan-1');
+      open('novel', []);
+      const result = await pending;
+
+      expect(result.error).toContain('was closed before');
+      expect(epubGeneratorMock.generateEpub).not.toHaveBeenCalled();
+    });
+
+    it('finishes when the project is only left', async () => {
+      const pending = service.publish('plan-1', { skipDownload: true });
+      projectState.disconnectSync();
+      TestBed.tick();
+      const result = await pending;
+
+      expect(result.success).toBe(true);
+      expect(saveFile.mock.calls.map(([key]) => key)).toEqual(['anna/novel']);
+    });
+
+    it('ends only once the stopped generator has', async () => {
+      let endGeneration!: (result: unknown) => void;
+      epubGeneratorMock.generateEpub.mockReturnValueOnce(
+        new Promise(resolve => (endGeneration = resolve))
+      );
+      let ended = false;
+      const stopped = service.publish('plan-1', { skipSync: true });
+      void stopped.then(() => (ended = true));
+      open('diary');
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(ended).toBe(false);
+      expect(service.isActive).toBe(true);
+
+      endGeneration({ success: false, error: 'cancelled', warnings: [] });
+      await stopped;
+      expect(service.isActive).toBe(false);
+    });
+
+    it('ends only once the stopped sync has', async () => {
+      let endSync!: () => void;
+      projectSyncServiceMock.syncDocuments.mockReturnValueOnce(
+        new Promise<void>(resolve => (endSync = resolve))
+      );
+      let ended = false;
+      const stopped = service.publish('plan-1');
+      void stopped.then(() => (ended = true));
+      open('diary');
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(ended).toBe(false);
+
+      endSync();
+      expect((await stopped).success).toBe(false);
+    });
+
+    it.each([
+      ['another project was open for a moment', 'diary', ['doc-1']],
+      ['it was left and opened again', 'novel', []],
+    ])('stays stopped when %s', async (_name, slug, elementIds) => {
+      let endGeneration!: (result: unknown) => void;
+      epubGeneratorMock.generateEpub.mockReturnValueOnce(
+        new Promise(resolve => (endGeneration = resolve))
+      );
+      const stopped = service.publish('plan-1', { skipSync: true });
+      open(slug, elementIds);
+      open('novel');
+      endGeneration({ success: true, file: new Blob(['x']), warnings: [] });
+
+      expect((await stopped).error).toContain('was closed before');
+      expect(saveFile).not.toHaveBeenCalled();
+    });
+
+    it('notices a switch right before the end', async () => {
+      let endGeneration!: (result: unknown) => void;
+      epubGeneratorMock.generateEpub.mockReturnValueOnce(
+        new Promise(resolve => (endGeneration = resolve))
+      );
+      const stopped = service.publish('plan-1', { skipSync: true });
+      // No tick: the effect has not run yet.
+      projectState.project.update(p => ({ ...p!, slug: 'diary' }));
+      endGeneration({ success: true, file: new Blob(['x']), warnings: [] });
+
+      expect((await stopped).error).toContain('was closed before');
+      expect(saveFile).not.toHaveBeenCalled();
+    });
+
+    it('can publish the project opened next', async () => {
+      const stopped = service.publish('plan-1');
+      open('diary');
+      await stopped;
+
+      const result = await service.publish('plan-1', { skipDownload: true });
+
+      expect(result.success).toBe(true);
+      expect(saveFile.mock.calls.map(([key]) => key)).toEqual(['anna/diary']);
+    });
   });
 
   describe('reset', () => {
@@ -429,6 +627,7 @@ describe('PublishService', () => {
 
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
+        imports: [translocoTestProvider()],
         providers: [
           provideZonelessChangeDetection(),
           PublishService,
