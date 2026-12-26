@@ -4,6 +4,26 @@
     "description": "Bookshelf, project home, create-project flow, and the first-run setup wizard.",
     "screenshots": [
       {
+        "file": "demo-tour-light.gif",
+        "dir": "generated",
+        "label": "Demo tour (animated) — light"
+      },
+      {
+        "file": "demo-tour-dark.gif",
+        "dir": "generated",
+        "label": "Demo tour (animated) — dark"
+      },
+      {
+        "file": "demo-tour-light.png",
+        "dir": "generated",
+        "label": "Demo tour, still for reduced motion — light"
+      },
+      {
+        "file": "demo-tour-dark.png",
+        "dir": "generated",
+        "label": "Demo tour, still for reduced motion — dark"
+      },
+      {
         "file": "bookshelf-desktop-light.png",
         "dir": "generated",
         "label": "Project bookshelf — desktop, light"

@@ -530,10 +530,16 @@ describe('RelationshipChartTabComponent', () => {
     expect(component['layoutRunning']()).toBe(false);
     const cy = component['cy'] as unknown as {
       on: ReturnType<typeof vi.fn>;
+      layout: ReturnType<typeof vi.fn>;
     };
     const registered = cy.on.mock.calls.map((call: unknown[]) => call[0]);
     expect(registered).toContain('layoutstart');
     expect(registered).toContain('layoutstop');
+
+    // They are in place before the first layout runs, so its start is seen.
+    const startOrder =
+      cy.on.mock.invocationCallOrder[registered.indexOf('layoutstart')];
+    expect(startOrder).toBeLessThan(cy.layout.mock.invocationCallOrder[0]);
 
     // Fitting stops at a readable size, and the user can zoom on from there.
     expect(vi.mocked(cytoscape)).toHaveBeenLastCalledWith(

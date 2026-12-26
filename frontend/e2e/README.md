@@ -51,6 +51,8 @@ Tests that generate **promotional screenshots** for documentation.
 - **Multiple Viewports**: Desktop (1280 to 1440 px wide) and mobile (mostly 375x667)
 - **Output**: Screenshots saved to `docs/site/static/img/generated/` and
   `docs/site/static/img/features/` (`getScreenshotsDir()`), both gitignored
+- **Demo tour**: `demo-recording.spec.ts` records the animated GIF on the docs
+  home page, frame by frame, with `DemoRecorder`
 
 ```bash
 npm run e2e:screenshots   # Generate all screenshots
@@ -108,6 +110,8 @@ e2e/
 ├── screenshots/           # Screenshot generation tests
 │   ├── fixtures.ts        # Screenshot test fixtures
 │   ├── screenshot-helpers.ts # Output folder and element captures
+│   ├── demo-recorder.ts   # Records a GIF as a series of screenshots
+│   ├── demo-recording.spec.ts # The docs home page tour
 │   ├── theme-helpers.ts
 │   ├── mock-api/          # Mock API handlers
 │   └── *-screenshots.spec.ts
