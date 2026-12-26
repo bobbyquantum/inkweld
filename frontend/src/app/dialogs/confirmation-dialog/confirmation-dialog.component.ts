@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   inject,
+  type OnInit,
   signal,
 } from '@angular/core';
 import { form, FormField } from '@angular/forms/signals';
@@ -55,7 +56,7 @@ interface ConfirmationFormValue {
     TranslocoModule,
   ],
 })
-export class ConfirmationDialogComponent {
+export class ConfirmationDialogComponent implements OnInit {
   protected data = inject<ConfirmationDialogData>(MAT_DIALOG_DATA);
   private readonly dialogRef = inject(
     MatDialogRef<ConfirmationDialogComponent>
@@ -69,7 +70,7 @@ export class ConfirmationDialogComponent {
   /** What the check is doing; null once there is a question to answer. */
   protected readonly checkStep = signal<string | null>(null);
 
-  constructor() {
+  ngOnInit(): void {
     if (this.data.check) void this.runCheck(this.data.check);
   }
 

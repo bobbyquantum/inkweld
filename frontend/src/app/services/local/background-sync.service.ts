@@ -2,7 +2,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, Injector, type OnDestroy } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { forEachSequential, mapSequential } from '@inkweld/async';
-import { type Project, ProjectsService } from '@inkweld/index';
+import {
+  type Project,
+  ProjectsService,
+  type ProjectTombstone,
+} from '@inkweld/index';
 import { filter, firstValueFrom, skip } from 'rxjs';
 
 import { AuthTokenService } from '../auth/auth-token.service';
@@ -277,41 +281,46 @@ export class BackgroundSyncService implements OnDestroy {
       }
     }
 
-    // Check server tombstones (only if online and in server mode)
-    if (navigator.onLine && this.setupService.getMode() === 'server') {
-      const projectKeys = pendingCreations.map(({ projectKey }) => projectKey);
-
-      if (projectKeys.length > 0) {
+    // Check server tombstones
+    const projectKeys = pendingCreations.map(({ projectKey }) => projectKey);
+    for (const tombstone of await this.findServerTombstones(projectKeys)) {
+      const projectKey = `${tombstone.username}/${tombstone.slug}`;
+      if (isDeleted(projectKey, tombstone.deletedAt)) {
+        tombstonedProjectKeys.add(projectKey);
         this.logger.debug(
           'BackgroundSync',
-          `Checking ${projectKeys.length} project(s) for server tombstones`
+          `Found server tombstone for: ${projectKey}`
         );
-
-        try {
-          const response = await firstValueFrom(
-            this.projectsApi.checkTombstones({ projectKeys })
-          );
-
-          for (const tombstone of response.tombstones) {
-            const projectKey = `${tombstone.username}/${tombstone.slug}`;
-            if (!isDeleted(projectKey, tombstone.deletedAt)) continue;
-            tombstonedProjectKeys.add(projectKey);
-            this.logger.debug(
-              'BackgroundSync',
-              `Found server tombstone for: ${projectKey}`
-            );
-          }
-        } catch (error) {
-          this.logger.error(
-            'BackgroundSync',
-            'Failed to check server tombstones',
-            error
-          );
-        }
       }
     }
 
     return tombstonedProjectKeys;
+  }
+
+  /** Which of these projects the server knows as deleted, if it can be asked. */
+  private async findServerTombstones(
+    projectKeys: string[]
+  ): Promise<ProjectTombstone[]> {
+    const canAsk = navigator.onLine && this.setupService.getMode() === 'server';
+    if (!canAsk || projectKeys.length === 0) return [];
+
+    this.logger.debug(
+      'BackgroundSync',
+      `Checking ${projectKeys.length} project(s) for server tombstones`
+    );
+    try {
+      const response = await firstValueFrom(
+        this.projectsApi.checkTombstones({ projectKeys })
+      );
+      return response.tombstones;
+    } catch (error) {
+      this.logger.error(
+        'BackgroundSync',
+        'Failed to check server tombstones',
+        error
+      );
+      return [];
+    }
   }
 
   private async removeTombstonedProjects(
