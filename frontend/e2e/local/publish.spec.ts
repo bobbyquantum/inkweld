@@ -259,6 +259,13 @@ test.describe('Local Publishing Workflow', () => {
       await expect(rows).toHaveCount(count);
 
       await text.fill('Thanks, Ann.');
+      await page.reload();
+      await selectSection(page, 'contents');
+      const thanks = rows.filter({ hasText: 'Acknowledgments' });
+      await thanks.hover();
+      await thanks.getByTestId('edit-item-button').click();
+      await expect(text).toHaveValue('Thanks, Ann.');
+
       await row.hover();
       await row.getByTestId('remove-item-button').click();
       await page.getByTestId('cancel-dialog-button').click();

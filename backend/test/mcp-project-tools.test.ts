@@ -3,6 +3,7 @@
  */
 import { describe, it, expect, afterEach, spyOn } from 'bun:test';
 import * as Y from 'yjs';
+import { PLAN_TEXTS_MAP_KEY } from '@inkweld/project-library';
 import { yjsService } from '../src/services/yjs.service';
 import '../src/mcp';
 import { handleMcpRequest } from '../src/mcp/mcp.handler';
@@ -244,6 +245,22 @@ describe('MCP tools reading the elements doc', () => {
       arguments: { project: 'alice/novel', planId: 'plan-2' },
     });
     expect(JSON.parse(textOf(one))).toEqual({ id: 'plan-2', name: 'PDF' });
+  });
+
+  it('get_publish_plans puts what was typed into a page back in', async () => {
+    const page = { id: 'thanks', type: 'backmatter', contentType: 'acknowledgments' };
+    seedElementsDoc((doc) => {
+      doc.getArray('publishPlans').push([{ id: 'plan-1', items: [page] }]);
+      doc.getMap(PLAN_TEXTS_MAP_KEY).set('plan-1/thanks/customContent', 'To Mira.');
+    });
+    const json = await rpc(grants, 'tools/call', {
+      name: 'get_publish_plans',
+      arguments: { project: 'alice/novel', planId: 'plan-1' },
+    });
+    expect(JSON.parse(textOf(json))).toEqual({
+      id: 'plan-1',
+      items: [{ ...page, customContent: 'To Mira.' }],
+    });
   });
 
   it('get_project_metadata returns projectMeta with pinned ids parsed', async () => {

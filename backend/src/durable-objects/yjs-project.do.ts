@@ -45,6 +45,7 @@ import {
 } from '../utils/relationship-field-reconcile';
 import { mirrorCanvasToElement } from '@inkweld/canvas';
 import {
+  PLAN_TEXTS_MAP_KEY,
   type OrderedRow,
   proseTabFragmentName,
   readElementRows,
@@ -158,9 +159,16 @@ const projDOLog = logger.child('YjsProjectDO');
 /**
  * Top-level Y.Maps returned by `GET /api/document`: worldbuilding element data
  * (`root`, `identity`, `worldbuilding`, the per-element `schema` copy) and the
- * elements doc's `projectMeta`.
+ * elements doc's `projectMeta` and the texts of its publish plans.
  */
-const HTTP_DOCUMENT_MAPS = ['root', 'identity', 'worldbuilding', 'schema', 'projectMeta'] as const;
+const HTTP_DOCUMENT_MAPS = [
+  'root',
+  'identity',
+  'worldbuilding',
+  'schema',
+  'projectMeta',
+  PLAN_TEXTS_MAP_KEY,
+] as const;
 
 /**
  * Top-level Y.Arrays of records returned by `GET /api/document`, all from the

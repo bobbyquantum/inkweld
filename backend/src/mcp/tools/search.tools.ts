@@ -17,7 +17,12 @@ import { getProjectByKey, hasProjectPermission } from '../mcp.types';
 import { registerTool } from '../mcp.handler';
 import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { yjsService } from '../../services/yjs.service';
-import { proseFragmentName, uniqueRows } from '@inkweld/project-library';
+import {
+  PLAN_TEXTS_MAP_KEY,
+  proseFragmentName,
+  uniqueRows,
+  withPlanTexts,
+} from '@inkweld/project-library';
 import { decodeXmlEntities, yjsFragmentToXml } from '../../utils/xml-utils';
 import { YjsWorkerService, rethrowDocumentReadError } from '../../services/yjs-worker.service';
 import { getStorageService } from '../../services/storage.service';
@@ -1818,7 +1823,8 @@ registerTool({
 
     const planId = args.planId as string | undefined;
 
-    // Publish plans live in the `publishPlans` array of the project elements doc
+    // Publish plans live in the `publishPlans` array of the project elements doc,
+    // and what was typed into their pages in a map beside it
     const docId = `${username}:${slug}:elements/`;
     const service = getYjsService(ctx);
 
@@ -1830,7 +1836,8 @@ registerTool({
       plansArray.forEach((value) => {
         storedPlans.push(convertYjsValue(value));
       });
-      const allPlans = uniqueRows(storedPlans);
+      const planTexts = sharedDoc.doc.getMap(PLAN_TEXTS_MAP_KEY);
+      const allPlans = uniqueRows(storedPlans).map((plan) => withPlanTexts(plan, planTexts));
 
       if (planId) {
         const plan = (allPlans as Array<Record<string, unknown>>).find((p) => p.id === planId);

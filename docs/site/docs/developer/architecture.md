@@ -323,6 +323,12 @@ one element, or two moves of it, leave one of the two. Its folder is the one
 level. Projects that an earlier version left with every element twice are
 repaired the same way.
 
+What somebody types into the front or back matter of a publish plan is kept out
+of the plan's row, in the `planTexts` Y.Map: one entry per text, with the ids of
+the plan and the page in its key (`plan-texts.ts`). So a page written on one
+device and a setting changed on another both stay. The app, the archives and
+the MCP tools still get whole plans.
+
 Versions up to 1.0.0-beta.11 replace the whole list instead. While someone
 still uses one, its copy can hide a change made elsewhere at the same moment,
 and that version can itself show duplicates.
