@@ -22,16 +22,23 @@ export const MARK_TAGS: Record<string, [string, string]> = {
   comment: ['', ''],
 };
 
+/**
+ * Marks as Typst calls. The short forms `*bold*` and `_italic_` only count as
+ * marks beside a space or a punctuation mark: inside a word ("*re*write") the
+ * closing sign is an ordinary letter, the mark stays open, and the whole book
+ * fails to compile. The `;` ends a call, or Typst would read a `(`, `[` or
+ * `.word` that follows as part of it.
+ */
 export const TYPST_MARK_TAGS: Record<string, [string, string]> = {
-  bold: ['*', '*'],
-  strong: ['*', '*'],
-  italic: ['_', '_'],
-  em: ['_', '_'],
-  underline: ['#underline[', ']'],
-  strike: ['#strike[', ']'],
+  bold: ['#strong[', '];'],
+  strong: ['#strong[', '];'],
+  italic: ['#emph[', '];'],
+  em: ['#emph[', '];'],
+  underline: ['#underline[', '];'],
+  strike: ['#strike[', '];'],
   code: ['`', '`'],
-  subscript: ['#sub[', ']'],
-  superscript: ['#super[', ']'],
+  subscript: ['#sub[', '];'],
+  superscript: ['#super[', '];'],
   link: ['', ''], // link wrapping is handled by callers using #link()
   comment: ['', ''], // comments are stripped from PDF output
 };

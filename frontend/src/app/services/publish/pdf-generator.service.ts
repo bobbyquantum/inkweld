@@ -1401,7 +1401,8 @@ export class PdfGeneratorService {
     const src = this.imageSrc(node);
     const asset = src ? this.resolvedImages.get(src) : undefined;
     if (!asset) return '';
-    return `#box(height: 2em, ${this.imageCallTypst(asset, 'height: 100%', node)})`;
+    // The `;` ends the call, or a bracket behind the image would belong to it.
+    return `#box(height: 2em, ${this.imageCallTypst(asset, 'height: 100%', node)});`;
   }
 
   /**

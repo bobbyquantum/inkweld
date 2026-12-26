@@ -5,11 +5,20 @@ import { applyMarks, MARK_TAGS, TYPST_MARK_TAGS } from './publish-marks-helper';
 describe('publish-marks-helper', () => {
   describe('TYPST_MARK_TAGS', () => {
     it('should define Typst tag pairs for standard marks', () => {
-      expect(TYPST_MARK_TAGS['bold']).toEqual(['*', '*']);
-      expect(TYPST_MARK_TAGS['italic']).toEqual(['_', '_']);
+      expect(TYPST_MARK_TAGS['bold']).toEqual(['#strong[', '];']);
+      expect(TYPST_MARK_TAGS['italic']).toEqual(['#emph[', '];']);
       expect(TYPST_MARK_TAGS['code']).toEqual(['`', '`']);
-      expect(TYPST_MARK_TAGS['underline']).toEqual(['#underline[', ']']);
-      expect(TYPST_MARK_TAGS['strike']).toEqual(['#strike[', ']']);
+      expect(TYPST_MARK_TAGS['underline']).toEqual(['#underline[', '];']);
+      expect(TYPST_MARK_TAGS['strike']).toEqual(['#strike[', '];']);
+    });
+
+    it('should end every call, so that a bracket behind it stays text', () => {
+      const calls = Object.values(TYPST_MARK_TAGS).filter(([open]) =>
+        open.startsWith('#')
+      );
+
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.map(([, close]) => close)).toEqual(calls.map(() => '];'));
     });
   });
 
@@ -41,7 +50,7 @@ describe('publish-marks-helper', () => {
         ['bold', 'underline'],
         TYPST_MARK_TAGS
       );
-      expect(result).toBe('#underline[*hello*]');
+      expect(result).toBe('#underline[#strong[hello];];');
     });
   });
 });

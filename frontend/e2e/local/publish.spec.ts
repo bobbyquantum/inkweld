@@ -59,6 +59,35 @@ test.describe('Local Publishing Workflow', () => {
   }
 
   /**
+   * Helper to generate the open plan and wait for the dialog that says so.
+   */
+  async function generatePublication(page: Page): Promise<void> {
+    await selectSection(page, 'publish');
+    await page.getByTestId('generate-button').click();
+
+    const dialogOrError = await Promise.race([
+      page
+        .getByTestId('publish-complete-dialog-title')
+        .waitFor({ timeout: 60000 })
+        .then(() => 'dialog' as const),
+      page
+        .locator('.mat-mdc-snack-bar-label')
+        .filter({ hasText: /error/i })
+        .first()
+        .waitFor({ timeout: 60000 })
+        .then(() => 'error' as const),
+    ]);
+
+    if (dialogOrError === 'error') {
+      const errorText = await page
+        .locator('.mat-mdc-snack-bar-label')
+        .first()
+        .textContent();
+      throw new Error(`Publication generation failed with error: ${errorText}`);
+    }
+  }
+
+  /**
    * Helper to create a folder element in the project tree.
    */
   async function createFolderElement(page: Page, name: string): Promise<void> {
@@ -192,30 +221,7 @@ test.describe('Local Publishing Workflow', () => {
     });
 
     await test.step('generate publication shows complete dialog with file info', async () => {
-      await selectSection(page, 'publish');
-      await page.getByTestId('generate-button').click();
-
-      const dialogOrError = await Promise.race([
-        page
-          .getByTestId('publish-complete-dialog-title')
-          .waitFor({ timeout: 60000 })
-          .then(() => 'dialog' as const),
-        page
-          .locator('.mat-mdc-snack-bar-label')
-          .filter({ hasText: /error/i })
-          .waitFor({ timeout: 60000 })
-          .then(() => 'error' as const),
-      ]);
-
-      if (dialogOrError === 'error') {
-        const errorText = await page
-          .locator('.mat-mdc-snack-bar-label')
-          .first()
-          .textContent();
-        throw new Error(
-          `Publication generation failed with error: ${errorText}`
-        );
-      }
+      await generatePublication(page);
 
       await expect(page.getByTestId('filename')).toBeVisible();
       await expect(page.getByTestId('format-name')).toBeVisible();
@@ -421,5 +427,44 @@ test.describe('Local Publishing Workflow', () => {
     expect(names).toContain('PartOne');
     // The scene is published through its folder, not listed on its own.
     expect(names).not.toContain('InsideScene');
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Test D: marks that end inside a word
+  // ───────────────────────────────────────────────────────────────────────────
+
+  test('makes a PDF of words that are only partly bold or italic', async ({
+    localPageWithProject: page,
+  }) => {
+    await openProjectFromGrid(page);
+    await page.waitForURL(/\/.+\/.+/);
+    await createDocumentElement(page, 'Proofs');
+
+    const prose = page.getByTestId('document-editor').locator('.ProseMirror');
+    await prose.click();
+    for (const [key, marked, rest] of [
+      ['i', 're', 'write it, or leave it '],
+      ['b', 'un', 'done (for now)'],
+    ]) {
+      await page.keyboard.press(`ControlOrMeta+${key}`);
+      await page.keyboard.type(marked);
+      await page.keyboard.press(`ControlOrMeta+${key}`);
+      await page.keyboard.type(rest);
+    }
+    await expect(prose.locator('em')).toHaveText('re');
+    await expect(prose.locator('strong')).toHaveText('un');
+
+    await navigateToPublishingTab(page);
+    await page.getByTestId('create-publish-plan-button').click();
+    await expect(page.getByTestId('publish-plan-container')).toBeVisible();
+    await page.getByTestId('format-select').click();
+    await page.getByTestId('format-option-PDF_SIMPLE').click();
+    await selectSection(page, 'contents');
+    await page.getByTestId('add-everything-button').click();
+    await expect(page.getByTestId('content-item-0')).toBeVisible();
+
+    await generatePublication(page);
+
+    await expect(page.getByTestId('filename')).toContainText('.pdf');
   });
 });

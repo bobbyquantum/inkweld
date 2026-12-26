@@ -253,7 +253,7 @@ describe('PdfGeneratorService', () => {
 
     it('keeps other marks around inline code', () => {
       expect(marked({ text: 'x*y', marks: ['code', 'bold'] })).toBe(
-        '*#raw("x*y");*'
+        '#strong[#raw("x*y");];'
       );
     });
   });
@@ -847,15 +847,41 @@ describe('PdfGeneratorService', () => {
         [[{ type: 'paragraph', content: [{ text: 'Nested' }] }]],
         '\nNested\n',
       ],
-      ['bold', [marked(['bold'])], '\n*Styled*\n'],
-      ['italic', [marked(['italic'])], '\n_Styled_\n'],
+      ['bold', [marked(['bold'])], '\n#strong[Styled];\n'],
+      ['italic', [marked(['italic'])], '\n#emph[Styled];\n'],
       ['code', [marked(['code'])], '\n#raw("Styled");\n'],
-      ['strike', [marked(['strike'])], '\n#strike[Styled]\n'],
-      ['underline', [marked(['underline'])], '\n#underline[Styled]\n'],
+      ['strike', [marked(['strike'])], '\n#strike[Styled];\n'],
+      ['underline', [marked(['underline'])], '\n#underline[Styled];\n'],
+      [
+        'a word that is only partly marked',
+        [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 're', marks: [{ type: 'em' }] },
+              { type: 'text', text: 'write' },
+            ],
+          },
+        ],
+        '\n#emph[re];write\n',
+      ],
+      [
+        'a bracket behind a marked word',
+        [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'Titanic', marks: [{ type: 'strong' }] },
+              { type: 'text', text: '(1912)' },
+            ],
+          },
+        ],
+        '\n#strong[Titanic];(1912)\n',
+      ],
       [
         'several marks',
         [marked(['bold', 'italic', 'code'])],
-        '\n_*#raw("Styled");*_\n',
+        '\n#emph[#strong[#raw("Styled");];];\n',
       ],
       ['an unknown mark', [marked(['unknown-mark'])], '\nStyled\n'],
       [
@@ -1442,6 +1468,24 @@ describe('PdfGeneratorService', () => {
         'image("/images/img-1.png", width: 80%, fit: "contain", alt: "Map of Saltmere")'
       );
       expect(markup).toContain('#block(breakable: false');
+    });
+
+    it('keeps a bracket behind an image in a line of text', async () => {
+      localStorageMock.getMedia.mockResolvedValue(pngBlob());
+      documentServiceMock.getDocumentContent.mockResolvedValue([
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Her seal ' },
+            { type: 'image', attrs: { src: 'media:seal', alt: 'Seal' } },
+            { type: 'text', text: '(in wax)' },
+          ],
+        },
+      ]);
+
+      expect(await compiledMarkup(mockPlan)).toContain(
+        'Her seal #box(height: 2em, image("/images/img-1.png", height: 100%, alt: "Seal"));(in wax)'
+      );
     });
 
     it('leaves out an image that cannot be loaded', async () => {
