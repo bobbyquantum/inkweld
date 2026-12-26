@@ -16,6 +16,10 @@
  * A text that only the row has was typed before they were stored apart. It
  * counts, and stays there, until somebody changes it.
  *
+ * Deleting a page or a plan leaves its texts in the map, where nothing shows
+ * them. Another device may have changed the plan before it heard of that. Its
+ * row then stays, and must not come back without what was written there.
+ *
  * No dependencies: the map is described structurally, and a `Y.Map` fits.
  */
 
@@ -28,7 +32,6 @@ export const PLAN_TEXTS_MAP_KEY = 'planTexts';
 export interface PlanTextMap {
   get(key: string): unknown;
   set(key: string, text: string): unknown;
-  delete(key: string): void;
 }
 
 /** One entry of a plan: a page of front or back matter, a chapter, ... */
@@ -82,7 +85,8 @@ export function readPlanRows<P>(
 /**
  * Like `writeRows`, for `publishPlans`. Writes only the texts that changed,
  * and a row only when something else changed too. When the plan was changed
- * doesn't count as something else. Call inside a transaction.
+ * doesn't count as something else. A page handed in without a text it has
+ * keeps it: emptying one is writing `''`. Call inside a transaction.
  */
 export function writePlanRows<P>(
   rows: RowArray<P>,
@@ -97,10 +101,6 @@ export function writePlanRows<P>(
     return before && sameSettings(before, row) ? before : row;
   });
 
-  const kept = textKeys(plans);
-  for (const key of textKeys(stored)) {
-    if (!kept.has(key) && texts.get(key) !== undefined) texts.delete(key);
-  }
   writeRows(rows, next);
 }
 
@@ -125,17 +125,6 @@ function moveTexts<P>(plan: P, before: P | undefined, texts: PlanTextMap): P {
     return bare;
   });
   return { ...plan, items };
-}
-
-/** The keys of every text that `plans` can have. */
-function textKeys(plans: readonly unknown[]): Set<string> {
-  return new Set(
-    plans.flatMap((plan) =>
-      itemsOf(plan).flatMap((item) =>
-        textFields(plan, item).map(({ key }) => key),
-      ),
-    ),
-  );
 }
 
 function sameSettings(a: unknown, b: unknown): boolean {

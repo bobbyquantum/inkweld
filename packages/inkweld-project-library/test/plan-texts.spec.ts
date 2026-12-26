@@ -120,6 +120,30 @@ describe('plans with texts', () => {
           'chapter',
         ]);
       });
+
+      it.each([
+        ['the plan', () => []],
+        ['the page', ([epub]: Plan[]) => [{ ...epub, items: [epub.items[0]] }]],
+      ])(
+        'keeps the text if %s is deleted while the plan is changed elsewhere',
+        (_what, without) => {
+          const [a, b] = twoDevices(clients);
+          typeThanks(a, 'To Mira.');
+          sync(a, b);
+          write(a, without(read(a)));
+          change(b, { author: 'Anna' });
+          sync(a, b);
+          expect(read(a)).toEqual(read(b));
+          const [epub] = read(a);
+          // Either row may win, but the page never comes back empty.
+          const page = epub.items.find(({ id }) => id === 'thanks');
+          if (epub.author === 'Anna') {
+            expect(page?.customContent).toBe('To Mira.');
+          } else {
+            expect(page).toBeUndefined();
+          }
+        },
+      );
     });
   }
 
@@ -150,7 +174,7 @@ describe('plans with texts', () => {
     expect(thanksIn(doc)).toBe('');
   });
 
-  it('deletes the texts of a page or a plan that is deleted, and no others', () => {
+  it('no longer shows the texts of a page or a plan that is deleted', () => {
     const doc = new Y.Doc();
     write(doc, [
       plan({ items: [thanks('One'), { ...thanks('Two'), id: 'about' }] }),
@@ -158,9 +182,16 @@ describe('plans with texts', () => {
     ]);
     const [epub, pdf] = read(doc);
     write(doc, [{ ...epub, items: [epub.items[1]] }, pdf]);
-    expect([...textsOf(doc).values()].sort()).toEqual(['Three', 'Two']);
+    expect(read(doc)).toEqual([{ ...epub, items: [epub.items[1]] }, pdf]);
     write(doc, [read(doc)[0]]);
-    expect([...textsOf(doc).values()]).toEqual(['Two']);
+    expect(read(doc)).toEqual([{ ...epub, items: [epub.items[1]] }]);
+  });
+
+  it('keeps a text that a page is handed in without', () => {
+    const doc = new Y.Doc();
+    write(doc, [plan({ items: [thanks('To Mira.')] })]);
+    change(doc, { items: [thanks()] });
+    expect(thanksIn(doc)).toBe('To Mira.');
   });
 });
 

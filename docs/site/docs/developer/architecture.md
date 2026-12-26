@@ -326,8 +326,9 @@ repaired the same way.
 What somebody types into the front or back matter of a publish plan is kept out
 of the plan's row, in the `planTexts` Y.Map: one entry per text, with the ids of
 the plan and the page in its key (`plan-texts.ts`). So a page written on one
-device and a setting changed on another both stay. The app, the archives and
-the MCP tools still get whole plans.
+device and a setting changed on another both stay. The texts of a deleted page
+or plan stay in the map, unseen, as another device may still bring its row back.
+The app, the archives and the MCP tools still get whole plans.
 
 Versions up to 1.0.0-beta.11 replace the whole list instead. While someone
 still uses one, its copy can hide a change made elsewhere at the same moment,
