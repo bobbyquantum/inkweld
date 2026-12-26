@@ -151,7 +151,15 @@ export class MarkdownGeneratorService {
   readonly complete$: Observable<MarkdownResult> =
     this.completeSubject.asObservable();
 
+  private isCancelled = false;
+
+  /** Stop the running {@link generateMarkdown} before its next item. */
+  cancel(): void {
+    this.isCancelled = true;
+  }
+
   async generateMarkdown(sourcePlan: PublishPlan): Promise<MarkdownResult> {
+    this.isCancelled = false;
     const plan = typesetPlan(sourcePlan);
     this.typography = typographyLanguageFor(plan);
     const startTime = Date.now();
@@ -170,6 +178,11 @@ export class MarkdownGeneratorService {
 
       const mdContent = await this.buildMarkdown(plan, result);
       result.warnings.push(...this.pendingWarnings);
+      if (this.isCancelled) {
+        result.error = 'Generation cancelled';
+        this.completeSubject.next(result);
+        return result;
+      }
       const blob = new Blob([mdContent], {
         type: 'text/markdown;charset=utf-8',
       });
@@ -231,6 +244,7 @@ export class MarkdownGeneratorService {
     // Sequential: chapter numbers depend on the items before them, and output
     // keeps the plan's order.
     await forEachSequential(plan.items, async item => {
+      if (this.isCancelled) return;
       const content = await this.processItem(
         item,
         elements,
@@ -381,6 +395,7 @@ export class MarkdownGeneratorService {
     const children = this.getChildElements(element, elements);
     // Sequential: sections keep the project's reading order.
     await forEachSequential(children, async child => {
+      if (this.isCancelled) return;
       if (
         child.type === ElementType.Item &&
         isPublishableByDefault(child.metadata)

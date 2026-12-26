@@ -215,6 +215,8 @@ export class ProjectStateService implements OnDestroy {
   // so an in-flight load that resumes after teardown can detect it was
   // superseded/abandoned and stop instead of connecting an orphaned provider.
   private loadGeneration = 0;
+  /** The newest loadProject() run; an older one must not end its loading state. */
+  private currentLoad: symbol | null = null;
 
   // Document cache
   private documentCacheDb: Promise<IDBDatabase> | null = null;
@@ -542,6 +544,8 @@ export class ProjectStateService implements OnDestroy {
       return;
     }
 
+    const load = Symbol(slug);
+    this.currentLoad = load;
     this.isLoading.set(true);
     this.error.set(undefined);
 
@@ -572,13 +576,15 @@ export class ProjectStateService implements OnDestroy {
       if (loadId !== this.loadGeneration) return;
 
       // Restore opened documents from cache
-      if (!this.publicContext.active())
+      if (!this.publicContext.active()) {
         await this.restoreOpenedDocumentsFromCache();
+        if (loadId !== this.loadGeneration) return;
+      }
       this.tabCacheProjectKey.set(`${username}/${slug}`);
     } catch (err) {
-      this.handleLoadError(err);
+      if (this.currentLoad === load) this.handleLoadError(err);
     } finally {
-      this.isLoading.set(false);
+      if (this.currentLoad === load) this.isLoading.set(false);
     }
   }
 
@@ -643,8 +649,9 @@ export class ProjectStateService implements OnDestroy {
     try {
       project = await this.unifiedProjectService.getProject(username, slug);
     } catch (err) {
+      if (loadId !== this.loadGeneration) return;
       if (err instanceof ProjectRenamedError) {
-        await this.handleProjectRenamed(err);
+        await this.handleProjectRenamed(err, loadId);
         return;
       }
       serverError = err instanceof Error ? err : new Error('Unknown error');
@@ -655,20 +662,28 @@ export class ProjectStateService implements OnDestroy {
     }
     if (loadId !== this.loadGeneration) return;
 
-    if (project) {
-      this.project.set(project);
-    } else if (!serverError) {
+    if (!project && !serverError) {
       throw new Error('Project not found');
     }
 
+    // Set before connecting, also without the project's details: the project
+    // being left must not stand beside the elements of this one.
+    this.project.set(project ?? this.placeholderProject(username, slug));
+
     const connected = await this.connectSyncProvider(username, slug, loadId);
-    if (loadId !== this.loadGeneration) return;
+    if (loadId !== this.loadGeneration || project) return;
 
     // Handle offline/degraded mode
-    if (!project && !connected) {
+    if (!connected) {
+      this.project.set(undefined);
       throw serverError || new Error('Failed to load project');
-    } else if (connected) {
-      this.applyOfflineFallback(project, username, slug);
+    }
+    this.logger.info(
+      'ProjectState',
+      'Operating in offline mode - server unavailable but local data loaded'
+    );
+    if (this.syncProvider?.isConnected()) {
+      this.docSyncState.set(DocumentSyncState.Local);
     }
   }
 
@@ -702,27 +717,20 @@ export class ProjectStateService implements OnDestroy {
     }
   }
 
-  private applyOfflineFallback(
-    project: Project | null,
-    username: string,
-    slug: string
-  ): void {
-    if (!project && this.syncProvider?.isConnected()) {
-      this.logger.info(
-        'ProjectState',
-        'Operating in offline mode - server unavailable but local data loaded'
-      );
-      this.project.set({
-        id: `local-${username}-${slug}`,
-        username,
-        slug,
-        title: slug,
-        description: '',
-        createdDate: new Date().toISOString(),
-        updatedDate: new Date().toISOString(),
-      });
-      this.docSyncState.set(DocumentSyncState.Local);
-    }
+  /**
+   * Stands in for a project whose details neither the server nor this device
+   * can give. The title comes from the project's own document, if it has one.
+   */
+  private placeholderProject(username: string, slug: string): Project {
+    return {
+      id: `local-${username}-${slug}`,
+      username,
+      slug,
+      title: slug,
+      description: '',
+      createdDate: new Date().toISOString(),
+      updatedDate: new Date().toISOString(),
+    };
   }
 
   /**
@@ -734,7 +742,8 @@ export class ProjectStateService implements OnDestroy {
    * 3. The new URL will trigger a fresh load with the new slug
    */
   private async handleProjectRenamed(
-    error: ProjectRenamedError
+    error: ProjectRenamedError,
+    loadId: number
   ): Promise<void> {
     const { username, oldSlug, newSlug } = error;
 
@@ -779,6 +788,9 @@ export class ProjectStateService implements OnDestroy {
       // Continue anyway - sync will rebuild from server
     }
 
+    // The user may have left or opened another project meanwhile.
+    if (loadId !== this.loadGeneration) return;
+
     // Navigate to the new project URL
     // This will trigger a fresh loadProject with the new slug
     await this.router.navigate(['/', username, newSlug], { replaceUrl: true });
@@ -822,8 +834,11 @@ export class ProjectStateService implements OnDestroy {
     // already cleared the shared references (and, for a plain disconnect,
     // already disconnected this provider); a concurrent new load has replaced
     // them. Either way this provider is now an orphan — close it defensively
-    // (idempotent) and report failure so the caller stops.
+    // (idempotent) and report failure so the caller stops. Unless the new load
+    // was handed the same provider, which each mode has only one of: closing
+    // it now would close the project that is open.
     if (loadId !== this.loadGeneration) {
+      if (this.syncProvider === provider) return false;
       try {
         provider.disconnect();
       } catch (error) {
@@ -1072,6 +1087,7 @@ export class ProjectStateService implements OnDestroy {
     this.expandedNodeIds.set(new Set());
     this.treeScrollTop = 0;
     this.pinnedElementIds.set([]);
+    this.coverMediaId.set(undefined);
     this.coverSource.set(undefined);
     this.homePage.set(undefined);
 
@@ -1941,12 +1957,22 @@ export class ProjectStateService implements OnDestroy {
   /**
    * Update project state and sync metadata via Yjs.
    * This enables offline-first editing of project name, description, and cover.
+   * Does nothing when another project is open: callers get here after an
+   * upload or a request, and by then the user may have moved on.
    *
    * @param project The updated project
    * @param coverMediaId Optional cover media ID (stored separately in Yjs)
+   * @returns Whether the project was still open
    */
-  updateProject(project: Project, coverMediaId?: string): void {
+  updateProject(project: Project, coverMediaId?: string): boolean {
     const previousProject = this.project();
+    // Not `projectKey()`: that is still the old project's while the next one loads.
+    if (
+      previousProject &&
+      this.openProjectKey() !== `${project.username}/${project.slug}`
+    ) {
+      return false;
+    }
     const previousCoverMediaId = this.coverMediaId();
     this.project.set(project);
 
@@ -1988,6 +2014,7 @@ export class ProjectStateService implements OnDestroy {
         this.writeProjectMeta(meta);
       }
     }
+    return true;
   }
 
   /**
@@ -2004,9 +2031,13 @@ export class ProjectStateService implements OnDestroy {
   /**
    * Record a freshly rendered cover raster together with the source state it
    * was rendered from, in one metadata write so collaborators never observe a
-   * new image without its hash (or vice versa).
+   * new image without its hash (or vice versa). Without a source the raster
+   * stays as a plain image.
    */
-  setRenderedCover(coverMediaId: string, source: CoverSource): void {
+  setRenderedCover(
+    coverMediaId: string,
+    source: CoverSource | undefined
+  ): void {
     this.coverMediaId.set(coverMediaId);
     this.coverSource.set(source);
     if (!this.syncProvider?.isConnected()) return;

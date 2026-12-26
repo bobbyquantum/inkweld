@@ -14,6 +14,7 @@ import {
   worldbuildingTabType,
 } from '@inkweld/project-library';
 import { type ElementAppearance } from '@models/element-appearance';
+import { type ElementRelationship } from '@models/element-ref.model';
 import { type WorldbuildingItem } from '@models/publish-plan';
 import { type WorldbuildingLayout } from '@models/publish-style';
 import {
@@ -139,6 +140,21 @@ export class WorldbuildingPublishRendererService {
   private readonly worldbuilding = inject(WorldbuildingService);
   private readonly relationshipService = inject(RelationshipService);
   private readonly rasterizer = inject(CanvasRasterizerService);
+
+  /** Relationships of the running publish, see {@link holdRelationships}. */
+  private heldRelationships: ElementRelationship[] | null = null;
+
+  /**
+   * Keep the relationships as they are now: leaving the project empties the
+   * live list, and a book that is still being made would miss them.
+   */
+  holdRelationships(): void {
+    this.heldRelationships = this.relationshipService.relationships();
+  }
+
+  releaseRelationships(): void {
+    this.heldRelationships = null;
+  }
 
   /**
    * Renders the entries selected by the publish item, in element order.
@@ -524,8 +540,9 @@ export class WorldbuildingPublishRendererService {
     const typeId = field.relationshipTypeId;
     if (!typeId) return [];
     const elements = this.projectState.elements();
-    return this.relationshipService
-      .relationships()
+    const live = this.relationshipService.relationships();
+    const all = live.length > 0 ? live : (this.heldRelationships ?? live);
+    return all
       .filter(
         r => r.sourceElementId === elementId && r.relationshipTypeId === typeId
       )

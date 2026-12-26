@@ -317,6 +317,27 @@ describe('LocalElementSyncProvider', () => {
       expect(result.success).toBe(false);
       expect(result.error).toBe('Storage error');
     });
+
+    it('stays with the project that was opened during a slow load', async () => {
+      let finishLoad!: () => void;
+      mockOfflineElementsService.loadElements.mockReturnValueOnce(
+        new Promise<void>(resolve => (finishLoad = resolve))
+      );
+      const slow = provider.connect({ username: 'testuser', slug: 'slow' });
+      await provider.connect(config);
+
+      finishLoad();
+      expect((await slow).success).toBe(false);
+
+      // The next change is stored in the open project, not in the slow one.
+      provider.updateElements([mockElement]);
+      expect(mockOfflineElementsService.saveElements).toHaveBeenCalledOnce();
+      expect(mockOfflineElementsService.saveElements).toHaveBeenCalledWith(
+        'testuser',
+        'test-project',
+        [mockElement]
+      );
+    });
   });
 
   describe('disconnect()', () => {

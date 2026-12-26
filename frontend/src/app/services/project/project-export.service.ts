@@ -9,8 +9,6 @@ import {
 } from '@inkweld/index';
 import { canvasMetadataKey, parseCanvasId } from '@models/canvas-edit';
 import { type ElementAppearance } from '@models/element-appearance';
-import { type ElementRelationship } from '@models/element-ref.model';
-import { type Generator } from '@models/generator';
 import JSZip from '@progress/jszip-esm';
 import { mediaExtension } from '@utils/media-extension';
 import { readProseTabs } from '@utils/prose-tabs';
@@ -30,9 +28,6 @@ import {
   ProjectArchiveError,
   ProjectArchiveErrorType,
 } from '../../models/project-archive';
-import { type PublishPlan } from '../../models/publish-plan';
-import { type ElementTypeSchema } from '../../models/schema-types';
-import { type TimeSystem } from '../../models/time-system';
 import { LoggerService } from '../core/logger.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { LocalSnapshotService } from '../local/local-snapshot.service';
@@ -141,31 +136,37 @@ export class ProjectExportService {
       const isOffline = this.syncFactory.isLocalMode();
       const projectKey = `${username}/${slug}`;
 
-      // Everything held for the open project, read before the slow steps:
-      // another project may be open by the time they end.
+      // Phase 1: In server mode, ensure everything is synced
       if (!isOffline) this.ensureDocumentsSynced(username, slug);
-      const pinnedElementIds = this.projectState.pinnedElementIds();
-      const coverSource = this.projectState.coverSource();
-      const homePage = this.projectState.homePage();
-      const trashedIds = [...this.projectState.trashedElementIds()];
-      const elements = await this.getElements(username, slug);
-      const schemas = await this.getSchemas();
 
-      // Phase 1: In server mode, ensure the media is here
-      const mediaIncomplete =
-        !isOffline && !(await this.ensureMediaDownloaded(project, projectKey));
-
-      // Phase 2: Gather all project data
+      // Phase 2: Gather all project data. What is held for the open project is
+      // read before the slow steps: another one may be open by their end.
       this.updateProgress(
         ExportPhase.PackagingElements,
         20,
         'Packaging elements...'
       );
+      const pinnedElementIds = this.projectState.pinnedElementIds();
+      const coverSource = this.projectState.coverSource();
+      const homePage = this.projectState.homePage();
+      const trashedIds = [...this.projectState.trashedElementIds()];
+      const lists = await this.readLists(username, slug);
+      const { elements } = lists;
       // Elements in the Trash are not exported, so links and tags of theirs
       // are left out too, but not those of any element that is in the export
       // (an entry an older build's restore left behind).
       const exportedIds = new Set(elements.map(e => e.id));
       const trashed = new Set(trashedIds.filter(id => !exportedIds.has(id)));
+      const relationships = lists.relationships.filter(
+        r => !trashed.has(r.sourceElementId) && !trashed.has(r.targetElementId)
+      );
+      const elementTags = lists.elementTags.filter(
+        t => !trashed.has(t.elementId)
+      );
+      const mediaTags = lists.mediaTags.filter(t => !trashed.has(t.elementId));
+
+      const mediaIncomplete =
+        !isOffline && !(await this.ensureMediaDownloaded(project, projectKey));
 
       this.updateProgress(
         ExportPhase.PackagingDocuments,
@@ -184,27 +185,6 @@ export class ProjectExportService {
         username,
         slug
       );
-
-      // Get additional project data
-      const timeSystems = await this.getTimeSystems(username, slug);
-      const generators = await this.getGenerators(username, slug);
-      const relationships = (
-        await this.getRelationships(username, slug)
-      ).filter(
-        r => !trashed.has(r.sourceElementId) && !trashed.has(r.targetElementId)
-      );
-      const customRelationshipTypes = await this.getCustomRelationshipTypes(
-        username,
-        slug
-      );
-      const tags = await this.getTags(username, slug);
-      const elementTags = (await this.getElementTags(username, slug)).filter(
-        t => !trashed.has(t.elementId)
-      );
-      const mediaTags = (await this.getMediaTags(username, slug)).filter(
-        t => !trashed.has(t.elementId)
-      );
-      const publishPlans = await this.getPublishPlans(username, slug);
 
       // Phase 3: Get snapshots
       this.updateProgress(
@@ -244,15 +224,15 @@ export class ProjectExportService {
         elements: elements.map(e => this.elementToArchive(e)),
         documents,
         worldbuilding,
-        schemas,
-        timeSystems,
-        generators,
+        schemas: lists.schemas,
+        timeSystems: lists.timeSystems,
+        generators: lists.generators,
         relationships,
-        customRelationshipTypes,
-        tags,
+        customRelationshipTypes: lists.customRelationshipTypes,
+        tags: lists.tags,
         elementTags,
         mediaTags,
-        publishPlans,
+        publishPlans: lists.publishPlans,
         media: mediaManifest,
         snapshots,
       };
@@ -342,7 +322,7 @@ export class ProjectExportService {
     projectKey: string
   ): Promise<boolean> {
     let complete = true;
-    this.updateProgress(ExportPhase.DownloadingMedia, 10, 'Checking media...');
+    this.updateProgress(ExportPhase.DownloadingMedia, 25, 'Checking media...');
 
     try {
       await this.mediaSync.checkSyncStatus(projectKey);
@@ -366,7 +346,7 @@ export class ProjectExportService {
     if (!hasCover) {
       this.updateProgress(
         ExportPhase.DownloadingMedia,
-        12,
+        27,
         'Downloading cover image...'
       );
       try {
@@ -399,17 +379,38 @@ export class ProjectExportService {
   // ─────────────────────────────────────────────────────────────────────────────
 
   /**
-   * Get project elements from the appropriate source.
+   * The open project's lists, all read at the same moment: another project can
+   * be opened during any wait, and the services show its lists from then on.
+   *
+   * In server mode, too, most of them come from localElements. The provider
+   * stores the same Yjs doc in IndexedDB, so the local mirror is as good.
    */
-  private async getElements(
-    username: string,
-    slug: string
-  ): Promise<Element[]> {
-    if (this.syncFactory.isLocalMode()) {
-      await this.localElements.loadElements(username, slug);
-      return this.localElements.elements();
+  private async readLists(username: string, slug: string) {
+    const fromServer = this.syncFactory.isLocalMode()
+      ? undefined
+      : {
+          elements: this.withLiveCanvases(this.projectState.elements()),
+          schemas: this.worldbuildingService.getAllSchemas(),
+        };
+    const local = this.localElements;
+    if (!(await local.loadElements(username, slug))) {
+      throw new ProjectArchiveError(
+        ProjectArchiveErrorType.StorageError,
+        'The project could not be read, or another one was opened meanwhile'
+      );
     }
-    return this.withLiveCanvases(this.projectState.elements());
+    return {
+      elements: fromServer?.elements ?? local.elements(),
+      schemas: fromServer?.schemas ?? local.schemas(),
+      timeSystems: local.timeSystems(),
+      generators: local.generators(),
+      relationships: local.relationships(),
+      customRelationshipTypes: local.customRelationshipTypes(),
+      tags: local.customTags(),
+      elementTags: local.elementTags(),
+      mediaTags: local.mediaTags(),
+      publishPlans: local.publishPlans(),
+    };
   }
 
   /**
@@ -646,121 +647,6 @@ export class ProjectExportService {
     }
 
     return result;
-  }
-
-  /**
-   * Get worldbuilding schemas.
-   */
-  private getSchemas(): ElementTypeSchema[] | Promise<ElementTypeSchema[]> {
-    if (this.syncFactory.isLocalMode()) {
-      return this.localElements.schemas();
-    }
-    return this.worldbuildingService.getAllSchemas();
-  }
-
-  /**
-   * Get time systems for the project.
-   * Reads through localElements in both modes (the online sync provider
-   * persists the same Yjs doc to IndexedDB via y-indexeddb, so reading the
-   * local mirror is safe and consistent).
-   */
-  private async getTimeSystems(
-    username: string,
-    slug: string
-  ): Promise<TimeSystem[]> {
-    if (this.syncFactory.isLocalMode()) {
-      return this.localElements.timeSystems();
-    }
-    await this.localElements.loadElements(username, slug);
-    return this.localElements.timeSystems();
-  }
-
-  /**
-   * Get random generators for the project. Read through localElements for the
-   * same reason as {@link getTimeSystems}.
-   */
-  private async getGenerators(
-    username: string,
-    slug: string
-  ): Promise<Generator[]> {
-    if (this.syncFactory.isLocalMode()) {
-      return this.localElements.generators();
-    }
-    await this.localElements.loadElements(username, slug);
-    return this.localElements.generators();
-  }
-
-  /**
-   * Get element relationships.
-   */
-  private async getRelationships(
-    username: string,
-    slug: string
-  ): Promise<ElementRelationship[]> {
-    if (this.syncFactory.isLocalMode()) {
-      return this.localElements.relationships();
-    }
-    // In server mode, relationships are also in the sync provider
-    await this.localElements.loadElements(username, slug);
-    return this.localElements.relationships();
-  }
-
-  /**
-   * Get custom relationship types.
-   */
-  private async getCustomRelationshipTypes(username: string, slug: string) {
-    if (this.syncFactory.isLocalMode()) {
-      return this.localElements.customRelationshipTypes();
-    }
-    await this.localElements.loadElements(username, slug);
-    return this.localElements.customRelationshipTypes();
-  }
-
-  /**
-   * Get tag definitions.
-   */
-  private async getTags(username: string, slug: string) {
-    if (this.syncFactory.isLocalMode()) {
-      return this.localElements.customTags();
-    }
-    await this.localElements.loadElements(username, slug);
-    return this.localElements.customTags();
-  }
-
-  /**
-   * Get element tag assignments.
-   */
-  private async getElementTags(username: string, slug: string) {
-    if (this.syncFactory.isLocalMode()) {
-      return this.localElements.elementTags();
-    }
-    await this.localElements.loadElements(username, slug);
-    return this.localElements.elementTags();
-  }
-
-  /**
-   * Get media tag assignments (media-to-element associations).
-   */
-  private async getMediaTags(username: string, slug: string) {
-    if (this.syncFactory.isLocalMode()) {
-      return this.localElements.mediaTags();
-    }
-    await this.localElements.loadElements(username, slug);
-    return this.localElements.mediaTags();
-  }
-
-  /**
-   * Get publish plans.
-   */
-  private async getPublishPlans(
-    username: string,
-    slug: string
-  ): Promise<PublishPlan[]> {
-    if (this.syncFactory.isLocalMode()) {
-      return this.localElements.publishPlans();
-    }
-    await this.localElements.loadElements(username, slug);
-    return this.localElements.publishPlans();
   }
 
   /**

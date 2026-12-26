@@ -137,6 +137,12 @@ export class PublishedFilesService {
   private currentProjectKey: string | null = null;
 
   /**
+   * Lists that could not be stored (the browser's storage is full), by storage
+   * key. They stand in for the stored ones until a later write succeeds.
+   */
+  private readonly unstoredFiles = new Map<string, PublishedFile[]>();
+
+  /**
    * Check if we're in online (server) mode
    */
   private isOnline(): boolean {
@@ -195,25 +201,26 @@ export class PublishedFilesService {
         const files = await this.fetchFromServer(projectKey);
         if (!files)
           throw new Error('Public published files could not be loaded');
-        this.filesSubject.next(files);
+        if (this.currentProjectKey === projectKey)
+          this.filesSubject.next(files);
         return files;
       }
       // Load from offline storage first (fast, always available)
-      const offlineFiles = this.loadOfflineMetadata(projectKey);
-      this.filesSubject.next(offlineFiles);
+      this.filesSubject.next(this.loadOfflineMetadata(projectKey));
 
       // If online, fetch from server and merge
       if (this.isOnline()) {
         const serverFiles = await this.fetchFromServer(projectKey);
         if (serverFiles) {
           // Merge: server is source of truth for synced files
-          const merged = this.mergeFiles(offlineFiles, serverFiles);
-          this.filesSubject.next(merged);
-          this.saveOfflineMetadata(projectKey, merged);
+          return this.changeFiles(projectKey, files =>
+            this.mergeFiles(files, serverFiles)
+          );
         }
       }
 
-      return this.filesSubject.value;
+      // Not the list from before the request: a book may be finished since.
+      return this.loadOfflineMetadata(projectKey);
     } catch (err) {
       this.logger.error('Failed to load published files', String(err));
       this.error.set('Failed to load published files');
@@ -266,9 +273,7 @@ export class PublishedFilesService {
     );
 
     // Update metadata list, newest first like the server's
-    const files = [file, ...this.filesSubject.value];
-    this.saveOfflineMetadata(projectKey, files);
-    this.filesSubject.next(files);
+    this.changeFiles(projectKey, files => [file, ...files]);
 
     // Upload to server if online
     this.lastUploadRefusedForQuota.set(false);
@@ -355,11 +360,9 @@ export class PublishedFilesService {
       }
     }
 
-    const updated = this.filesSubject.value.map(f =>
-      f.id === localId ? serverFile : f
+    this.changeFiles(projectKey, files =>
+      files.map(f => (f.id === localId ? serverFile : f))
     );
-    this.saveOfflineMetadata(projectKey, updated);
-    this.filesSubject.next(updated);
     return serverFile;
   }
 
@@ -391,7 +394,7 @@ export class PublishedFilesService {
    * Download a published file (triggers browser download)
    */
   async downloadFile(projectKey: string, fileId: string): Promise<void> {
-    const file = this.filesSubject.value.find(f => f.id === fileId);
+    const file = this.findFile(projectKey, fileId);
     if (!file) {
       throw new Error('File not found');
     }
@@ -434,7 +437,7 @@ export class PublishedFilesService {
     fileId: string,
     permission: SharePermission
   ): Promise<PublishedFile | null> {
-    const file = this.filesSubject.value.find(f => f.id === fileId);
+    const file = this.findFile(projectKey, fileId);
     if (!file) {
       return null;
     }
@@ -451,11 +454,9 @@ export class PublishedFilesService {
           shareToken: undefined,
         };
 
-    const newFiles = this.filesSubject.value.map(f =>
-      f.id === fileId ? updated : f
+    this.changeFiles(projectKey, files =>
+      files.map(f => (f.id === fileId ? updated : f))
     );
-    this.saveOfflineMetadata(projectKey, newFiles);
-    this.filesSubject.next(newFiles);
 
     return updated;
   }
@@ -494,9 +495,7 @@ export class PublishedFilesService {
       `${PUBLISHED_BLOB_PREFIX}${fileId}`
     );
 
-    const files = this.filesSubject.value.filter(f => f.id !== fileId);
-    this.saveOfflineMetadata(projectKey, files);
-    this.filesSubject.next(files);
+    this.changeFiles(projectKey, files => files.filter(f => f.id !== fileId));
   }
 
   // ============================================
@@ -504,10 +503,12 @@ export class PublishedFilesService {
   // ============================================
 
   private loadOfflineMetadata(projectKey: string): PublishedFile[] {
+    const key = this.storageContext.prefixKey(
+      `${projectKey}:${PUBLISHED_FILES_KEY}`
+    );
+    const unstored = this.unstoredFiles.get(key);
+    if (unstored) return unstored;
     try {
-      const key = this.storageContext.prefixKey(
-        `${projectKey}:${PUBLISHED_FILES_KEY}`
-      );
       const stored = localStorage.getItem(key);
       if (stored) {
         return JSON.parse(stored) as PublishedFile[];
@@ -521,16 +522,52 @@ export class PublishedFilesService {
     return [];
   }
 
+  /**
+   * Change the stored list of `projectKey`. The list on screen can be that of
+   * another project by now (an upload takes a while), so it is neither the
+   * source of the change nor replaced by it then.
+   *
+   * @returns The project's new list
+   */
+  private changeFiles(
+    projectKey: string,
+    change: (files: PublishedFile[]) => PublishedFile[]
+  ): PublishedFile[] {
+    const files = change(this.loadOfflineMetadata(projectKey));
+    this.saveOfflineMetadata(projectKey, files);
+    if ((this.currentProjectKey ?? projectKey) === projectKey) {
+      this.filesSubject.next(files);
+    }
+    return files;
+  }
+
+  /**
+   * Find a file of `projectKey`, also when the list on screen is that of
+   * another project by now.
+   */
+  private findFile(
+    projectKey: string,
+    fileId: string
+  ): PublishedFile | undefined {
+    const wanted = (f: PublishedFile) => f.id === fileId;
+    return (
+      this.filesSubject.value.find(wanted) ??
+      this.loadOfflineMetadata(projectKey).find(wanted)
+    );
+  }
+
   private saveOfflineMetadata(
     projectKey: string,
     files: PublishedFile[]
   ): void {
+    const key = this.storageContext.prefixKey(
+      `${projectKey}:${PUBLISHED_FILES_KEY}`
+    );
     try {
-      const key = this.storageContext.prefixKey(
-        `${projectKey}:${PUBLISHED_FILES_KEY}`
-      );
       localStorage.setItem(key, JSON.stringify(files));
+      this.unstoredFiles.delete(key);
     } catch (err) {
+      this.unstoredFiles.set(key, files);
       this.logger.warn(
         'Failed to save offline published files metadata',
         String(err)

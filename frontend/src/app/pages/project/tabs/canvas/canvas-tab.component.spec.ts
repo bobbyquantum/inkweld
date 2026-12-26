@@ -173,7 +173,7 @@ describe('CanvasTabComponent', () => {
     }),
     updateElementMetadata: vi.fn(),
     coverMediaId: signal<string | undefined>(undefined),
-    updateProject: vi.fn(),
+    updateProject: vi.fn(() => true),
     openDocument: vi.fn(),
   };
 
@@ -3173,6 +3173,22 @@ describe('CanvasTabComponent', () => {
       expect(mockProjectState.updateProject).toHaveBeenCalledWith(
         expect.anything(),
         'cover-123'
+      );
+    });
+
+    it('says that the cover is not set when the project was closed during the upload', async () => {
+      vi.spyOn(component['canvasExport'], 'exportRegionBlob').mockResolvedValue(
+        new Blob(['x'])
+      );
+      mockProjectState.updateProject.mockReturnValueOnce(false);
+      const snack = vi.spyOn(component['snackBar'], 'open');
+
+      await component['onSetFrameAsCover'](frame);
+
+      expect(snack).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('Please set the cover again.'),
+        undefined,
+        expect.anything()
       );
     });
 

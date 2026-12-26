@@ -196,7 +196,7 @@ describe('ProjectExportService', () => {
     localElements.relationships.mockReturnValue([]);
     localElements.customRelationshipTypes.mockReturnValue([]);
     localElements.publishPlans.mockReturnValue([]);
-    localElements.loadElements.mockResolvedValue(undefined);
+    localElements.loadElements.mockResolvedValue(true);
     localStorage.listMedia.mockResolvedValue([]);
     localSnapshots.getSnapshotsForExport.mockResolvedValue([]);
     documentService.getDocumentContent.mockResolvedValue(null);
@@ -471,6 +471,71 @@ describe('ProjectExportService', () => {
       expect(await fileExistsInZip('media/cover.jpg')).toBe(true);
       const mediaBlob = await getBlobFromZip('media/cover.jpg');
       expect(mediaBlob).not.toBeNull();
+    });
+
+    it('packs the project it started with when another is opened meanwhile', async () => {
+      const lists = {
+        'schemas.json': localElements.schemas,
+        'time-systems.json': localElements.timeSystems,
+        'generators.json': localElements.generators,
+        'relationships.json': localElements.relationships,
+        'relationship-types.json': localElements.customRelationshipTypes,
+        'tags.json': localElements.customTags,
+        'element-tags.json': localElements.elementTags,
+        'media-tags.json': localElements.mediaTags,
+        'publish-plans.json': localElements.publishPlans,
+      };
+      const open = (id: string) => {
+        for (const list of Object.values(lists))
+          list.mockReturnValue([{ id }] as never);
+        projectState.homePage.mockReturnValue({ id } as never);
+      };
+      open('mine');
+      documentService.getDocumentContent.mockImplementation(() => {
+        open('other');
+        return Promise.resolve(null);
+      });
+
+      await service.exportProject();
+
+      for (const file of Object.keys(lists)) {
+        expect(await readJsonFromZip(file), file).toEqual([{ id: 'mine' }]);
+      }
+      expect(
+        await readJsonFromZip<ArchiveProject>('project.json')
+      ).toMatchObject({ homePage: { id: 'mine' } });
+    });
+
+    it('packs the elements and schemas it started with when another is opened during the load', async () => {
+      const open = (id: string) => {
+        projectState.elements.mockReturnValue([{ ...mockElements[0], id }]);
+        worldbuildingService.getAllSchemas.mockReturnValue([{ id }] as never);
+      };
+      syncFactory.isLocalMode.mockReturnValue(false);
+      open('mine');
+      localElements.loadElements.mockImplementation(() => {
+        open('other');
+        return Promise.resolve(true);
+      });
+
+      await service.exportProject();
+
+      expect(localElements.loadElements).toHaveBeenCalledOnce();
+      for (const file of ['elements.json', 'schemas.json']) {
+        expect(await readJsonFromZip(file), file).toMatchObject([
+          { id: 'mine' },
+        ]);
+      }
+    });
+
+    it('makes no archive of lists that could not be read or are of another project', async () => {
+      localElements.loadElements.mockResolvedValue(false);
+
+      await expect(service.exportProject()).rejects.toMatchObject({
+        type: ProjectArchiveErrorType.StorageError,
+      });
+
+      expect(capturedBlob).toBeNull();
     });
 
     it('should set error on failure', async () => {

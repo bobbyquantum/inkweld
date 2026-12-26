@@ -579,6 +579,37 @@ describe('WorldbuildingPublishRendererService', () => {
       expect(motherField?.rawValue).toEqual(['mother-1']);
     });
 
+    it('keeps the relationships of a run whose project is left', async () => {
+      worldbuilding.getSchemaForElement.mockResolvedValue(relationshipSchema);
+      projectState.elements.set([
+        { id: 'mother-1', name: 'Maria', type: ElementType.Worldbuilding },
+      ] as never[]);
+      relationshipService.relationships.set([
+        {
+          id: 'r1',
+          sourceElementId: 'e1',
+          targetElementId: 'mother-1',
+          relationshipTypeId: 'fieldrel-mother',
+          createdAt: '',
+          updatedAt: '',
+        },
+      ]);
+      const mother = async (): Promise<string | undefined> => {
+        const [entry] = await service.renderItem(makeItem(), [
+          wbElement('e1', 'Alice'),
+        ]);
+        return entry.tabs[0]?.fields.find(f => f.key === 'mother')
+          ?.displayValue;
+      };
+
+      service.holdRelationships();
+      relationshipService.relationships.set([]);
+      expect(await mother()).toBe('Maria');
+
+      service.releaseRelationships();
+      expect(await mother()).toBeUndefined();
+    });
+
     it('omits empty relationship fields unless includeEmptyFields', async () => {
       worldbuilding.getSchemaForElement.mockResolvedValue(relationshipSchema);
       worldbuilding.getWorldbuildingData.mockResolvedValue({ name: 'Alice' });
