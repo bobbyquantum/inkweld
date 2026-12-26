@@ -576,6 +576,19 @@ describe('entry values', () => {
       ]);
     });
 
+    // Like those of a group: if these change, versions stop being compatible.
+    it('puts values back under ids that stay the same in every version', () => {
+      const here = device({ age: '42', lastModified: '1' });
+      send(olderDevice({ age: '', lastModified: '2' }), here);
+
+      const idOf = (key: string) => valuesOf(here)._map.get(key)!.id;
+      expect(valuesOf(here).toJSON()).toEqual({ age: '42', lastModified: '2' });
+      expect([idOf('age'), idOf('lastModified')]).toEqual([
+        Y.createID(7621737, 0),
+        Y.createID(4269261, 0),
+      ]);
+    });
+
     it('notes no more each time a box is ticked and unticked', () => {
       const here = device({ isAlive: true });
       const there = device({}, LOWEST_DEVICE + 1);
@@ -728,6 +741,60 @@ describe('entry values', () => {
     for (const ydoc of [here, away, server]) {
       expect(schemaOf(ydoc).get(SCHEMA_SNAPSHOT_KEY)).toEqual(TEMPLATE);
     }
+  });
+
+  // Devices with different versions must compute the same ids: if these numbers
+  // change, two of them store different things under one id for good.
+  describe('the ids of a group', () => {
+    const DEFAULTS = { menu: { mode: 'auto' }, content: 'blue' };
+
+    const prepared = (defaults: Record<string, unknown>) => {
+      const ydoc = device({}, 1);
+      const identity = identityOf(ydoc);
+      identity.set('appearance', defaults);
+      ydoc.clientID = LOWEST_DEVICE;
+      return identity;
+    };
+
+    /** The id of the group under `key`, then those of its fields. */
+    const idsOf = (map: Y.Map<unknown>, key: string) => {
+      const group = openGroup(map, key);
+      const fields = [...group._map].map(([name, { id }]) => [
+        name,
+        id.client,
+        id.clock,
+      ]);
+      return [group._item!.id.client, ...fields];
+    };
+
+    it('stay the same in every version', () => {
+      const restored = valuesOf(device());
+      restored.set('appearance', DEFAULTS);
+      const outer = openGroup(valuesOf(device()), 'appearance');
+
+      expect({
+        empty: idsOf(identityOf(device()), 'appearance'),
+        withDefaults: idsOf(prepared(DEFAULTS), 'appearance'),
+        restored: idsOf(restored, 'appearance'),
+        nested: idsOf(outer, 'menu'),
+      }).toEqual({
+        empty: [2667889861],
+        withDefaults: [2667889861, ['content', 6881, 0], ['menu', 6881, 1]],
+        restored: [
+          2174804054,
+          ['content', 2174804054, 1],
+          ['menu', 2174804054, 2],
+        ],
+        nested: [2615916787],
+      });
+    });
+
+    it('differ for the copies of different defaults, not for the group', () => {
+      const [group, field] = idsOf(prepared({ menu: 'red' }), 'appearance');
+      const [same, other] = idsOf(prepared({ menu: 'blue' }), 'appearance');
+      expect(same).toBe(group);
+      expect(other).not.toEqual(field);
+    });
   });
 
   it('restores a snapshot: a field that it lacks was empty', () => {
