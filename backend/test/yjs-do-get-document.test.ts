@@ -326,6 +326,38 @@ describe('YjsProject DO GET /api/document and /api/document-state', () => {
     expect(after.getMap('worldbuilding').toJSON()).toEqual({ description: 'Legacy text' });
   });
 
+  it('refuses a value in place of nested ones with a 400 and applies nothing', async () => {
+    const doc = new Y.Doc();
+    doc.getMap('worldbuilding').set('personality', new Y.Map([['traits', ['Curious']]]));
+
+    const { status, body, after } = await postPathUpdates(doc, [
+      { path: 'worldbuilding.summary', value: 'New' },
+      { path: 'worldbuilding.personality', value: 'Curious, kind and stubborn.' },
+    ]);
+
+    expect(status).toBe(400);
+    expect((body as { error: string }).error).toContain(
+      '"personality": it holds nested values that would be lost (traits)'
+    );
+    expect(after.getMap('worldbuilding').toJSON()).toEqual({
+      personality: { traits: ['Curious'] },
+    });
+  });
+
+  it('replaces a stored object with another one', async () => {
+    const doc = new Y.Doc();
+    doc.getMap('schema').set('snapshot', { id: 'planet-v1', version: 1 });
+
+    const { status, after } = await postPathUpdates(doc, [
+      { path: 'schema.snapshot', value: { id: 'planet-v1', version: 2 } },
+    ]);
+
+    expect(status).toBe(200);
+    expect(after.getMap('schema').toJSON()).toEqual({
+      snapshot: { id: 'planet-v1', version: 2 },
+    });
+  });
+
   describe('GET /api/documents (batch)', () => {
     /** A DO holding one snapshot per `docs` entry, keyed by element id. */
     async function batchFetch(

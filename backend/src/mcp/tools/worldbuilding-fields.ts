@@ -13,7 +13,7 @@ import {
   type RelationshipFieldDefinition,
   relationshipFieldsOfSchema,
 } from '@inkweld/project-library';
-import { flattenToPaths } from '../../utils/yjs-map-path';
+import { expandWorldbuildingPaths, flattenToPaths } from '../../utils/yjs-map-path';
 
 /** Identity keys a bare field name can address when the schema doesn't claim it. */
 export const IDENTITY_FIELD_KEYS: ReadonlySet<string> = new Set(['description', 'image']);
@@ -68,6 +68,24 @@ export function routeWorldbuildingFields(
     }
   }
   return routed;
+}
+
+/**
+ * What can't be written because its key names a group of the template's fields
+ * (`personality` for `personality.traits`) and the value isn't an object with
+ * some of them. The app reads the fields only, so text or a list for the group
+ * would show nowhere, and it would take the place of all that they hold.
+ */
+export function fieldGroupErrors(
+  updates: Record<string, unknown>,
+  schemaKeys: ReadonlySet<string>
+): string[] {
+  return expandWorldbuildingPaths(updates).flatMap(({ path, value }) => {
+    if (isRecord(value) || schemaKeys.has(path)) return [];
+    const fields = [...schemaKeys].filter((key) => key.startsWith(`${path}.`));
+    if (fields.length === 0) return [];
+    return [`"${path}" is a group of fields, not a field. Write its fields: ${fields.join(', ')}.`];
+  });
 }
 
 export interface WorldbuildingDefaults {

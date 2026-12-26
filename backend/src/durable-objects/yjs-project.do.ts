@@ -1545,12 +1545,13 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       // Apply structured updates
       const updates = body.updates;
       // Refuse the whole batch up front if a nested path runs into a non-map
-      // value, so the agent gets the reason and nothing is half applied.
+      // value, or a value would take the place of nested ones, so the agent
+      // gets the reason and nothing is half applied.
       const conflict = updates
-        .map(({ path }) => {
+        .map(({ path, value }) => {
           const parts = path.split('.');
-          return parts.length > 2
-            ? yMapPathConflict(sharedDoc.getMap(parts[0]), parts.slice(1))
+          return parts.length > 1
+            ? yMapPathConflict(sharedDoc.getMap(parts[0]), parts.slice(1), value)
             : null;
         })
         .find((reason) => reason !== null);

@@ -53,6 +53,7 @@ import {
   PROSE_TABS_SNAPSHOT_KEY,
 } from '@inkweld/project-library';
 import {
+  fieldGroupErrors,
   routeWorldbuildingFields,
   schemaFieldKeys,
   splitRelationshipUpdates,
@@ -1497,6 +1498,7 @@ registerTool({
           type: 'object',
           description:
             'Key-value pairs of fields to update, keyed by template field key (e.g. "age", "occupation"). ' +
+            'A dotted key is one field of a group ("personality.traits"); the group itself only takes an object with some of its fields, and keeps the others. ' +
             'A bare "description" or "image" writes the identity field unless the element\'s template defines a field with that key. ' +
             '"identity.description" / "identity.image" always write the identity field; "worldbuilding.<key>" always writes the template field. ' +
             'Relationship fields take an element id or an array of element ids.',
@@ -1535,10 +1537,16 @@ registerTool({
 
     try {
       const schema = await readElementSchema(ctx, username, slug, elementId);
-      const routed = routeWorldbuildingFields(fields, schemaFieldKeys(schema));
+      const schemaKeys = schemaFieldKeys(schema);
+      const routed = routeWorldbuildingFields(fields, schemaKeys);
       const identityUpdates = routed.identity;
       const { relationship: relationshipValues, rest: worldbuildingUpdates } =
         splitRelationshipUpdates(routed.worldbuilding, relationshipFieldsOfSchema(schema));
+
+      const groupErrors = fieldGroupErrors(worldbuildingUpdates, schemaKeys);
+      if (groupErrors.length > 0) {
+        return toErrorResult(`Error: nothing was changed. ${groupErrors.join(' ')}`);
+      }
 
       // Check every relationship field before writing anything
       let relationshipTargets: RelationshipFieldTarget[] = [];

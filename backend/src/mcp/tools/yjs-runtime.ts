@@ -249,7 +249,7 @@ export async function updateWorldbuilding(
     const targetMap = sharedDoc.doc.getMap(mapName);
 
     const conflict = pathUpdates
-      .map(({ path }) => yMapPathConflict(targetMap, path.split('.')))
+      .map(({ path, value }) => yMapPathConflict(targetMap, path.split('.'), value))
       .find((reason) => reason !== null);
     if (conflict) throw new Error(conflict);
 

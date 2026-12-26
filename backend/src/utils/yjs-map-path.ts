@@ -21,27 +21,38 @@ function yMapClass(root: Y.Map<unknown>): new () => Y.Map<unknown> {
 }
 
 /**
- * Why `parts` can't be written below `root`, or null when it can: a parent
- * that holds a value other than a map or plain object (e.g. a legacy text
- * field `description` when writing `description.terrain`). Check every path
- * before a transaction so a batch is never half applied.
+ * Why `value` can't be written at `parts` below `root`, or null when it can:
+ *
+ * - a parent holds a value other than a map or plain object (e.g. a legacy text
+ *   field `description` when writing `description.terrain`);
+ * - nested values are stored there, and `value` isn't an object: it would take
+ *   the place of all of them (e.g. text for `personality`, which holds
+ *   `personality.traits` and others).
+ *
+ * Check every path before a transaction so a batch is never half applied.
  */
-export function yMapPathConflict(root: Y.Map<unknown>, parts: string[]): string | null {
+export function yMapPathConflict(
+  root: Y.Map<unknown>,
+  parts: string[],
+  value: unknown
+): string | null {
   if (parts.length === 0) return 'Empty path';
   const YMap = yMapClass(root);
-  let container: unknown = root;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const existing: unknown =
-      container instanceof YMap
-        ? container.get(parts[i])
-        : (container as Record<string, unknown>)[parts[i]];
+  let existing: unknown = root;
+  for (const [i, part] of parts.entries()) {
     if (existing === undefined || existing === null) return null;
     if (!(existing instanceof YMap) && !isPlainObject(existing)) {
-      return `Cannot write "${parts.join('.')}": "${parts.slice(0, i + 1).join('.')}" holds a ${typeof existing} value, not a nested object`;
+      return `Cannot write "${parts.join('.')}": "${parts.slice(0, i).join('.')}" holds a ${typeof existing} value, not a nested object`;
     }
-    container = existing;
+    existing = existing instanceof YMap ? existing.get(part) : existing[part];
   }
-  return null;
+
+  if (isPlainObject(value)) return null;
+  let nested: string[] = [];
+  if (existing instanceof YMap) nested = [...existing.keys()];
+  else if (isPlainObject(existing)) nested = Object.keys(existing);
+  if (nested.length === 0) return null;
+  return `Cannot write "${parts.join('.')}": it holds nested values that would be lost (${nested.join(', ')}). Write those instead`;
 }
 
 /**
@@ -49,11 +60,12 @@ export function yMapPathConflict(root: Y.Map<unknown>, parts: string[]): string 
  *
  * A parent stored as a plain object (an older MCP write of a whole nested
  * object) is upgraded to a Y.Map holding the same entries. A parent holding
- * any other value is never overwritten, since that would lose data: this
- * throws instead (see `yMapPathConflict`).
+ * any other value is never overwritten, nor are nested values by one that
+ * isn't an object, since that would lose data: this throws instead (see
+ * `yMapPathConflict`).
  */
 export function setYMapPath(root: Y.Map<unknown>, parts: string[], value: unknown): void {
-  const conflict = yMapPathConflict(root, parts);
+  const conflict = yMapPathConflict(root, parts, value);
   if (conflict) throw new Error(conflict);
   const YMap = yMapClass(root);
 
