@@ -5,7 +5,7 @@ import {
   documentDbName,
   waitForIndexedDBPersisted,
 } from '../common/test-helpers';
-import { expect, getApiBaseUrl, test } from './fixtures';
+import { controlServer, expect, getApiBaseUrl, test } from './fixtures';
 
 /**
  * Starting the app while the server is unreachable used to leave a project
@@ -18,39 +18,6 @@ import { expect, getApiBaseUrl, test } from './fixtures';
  * the API: Docker serves the app itself from the same origin. The browser is
  * then taken offline and back online to fire the real events.
  */
-
-/** Makes the API server unreachable for one page: refusing, or just silent. */
-async function controlServer(page: Page) {
-  const apiRoutes = `${getApiBaseUrl()}/api/**`;
-  let state: 'up' | 'down' | 'silent' = 'up';
-  const abortApi = (route: { abort: (code: string) => Promise<void> }) =>
-    route.abort('connectionfailed');
-  const leaveWaiting = (): void => {};
-
-  await page.routeWebSocket(/\/api\/v1\/ws\/yjs/, ws => {
-    if (state === 'up') {
-      ws.connectToServer();
-    } else if (state === 'down') {
-      void ws.close();
-    }
-  });
-
-  return {
-    async takeDown(): Promise<void> {
-      state = 'down';
-      await page.route(apiRoutes, abortApi);
-    },
-    /** What an address out of reach is like: no refusal and no answer. */
-    async fallSilent(): Promise<void> {
-      state = 'silent';
-      await page.route(apiRoutes, leaveWaiting);
-    },
-    async bringUp(): Promise<void> {
-      state = 'up';
-      await page.unroute(apiRoutes, abortApi);
-    },
-  };
-}
 
 /** The sidebar strap: shown only while the project is not synced. */
 function offlineStrap(page: Page) {
