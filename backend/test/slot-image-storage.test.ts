@@ -175,6 +175,26 @@ describe('FileStorageService slot images', () => {
     expect(files.filter((name) => name.startsWith(key))).toEqual([`${key}.webp`]);
   });
 
+  it('keeps the image it has when the next one cannot be written', async () => {
+    function* diskFillsUp() {
+      yield HEADERS.webp;
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    }
+    await service.saveSlotImage('branding', key, HEADERS.png, 'image/png');
+
+    for (const contentType of ['image/webp', 'image/png']) {
+      await expect(
+        service.saveSlotImage('branding', key, diskFillsUp() as never, contentType)
+      ).rejects.toThrow('disk full');
+    }
+
+    const stored = await service.getSlotImage('branding', key);
+    expect(stored?.contentType).toBe('image/png');
+    expect(Buffer.from(stored!.data).equals(HEADERS.png)).toBe(true);
+    const files = await fs.readdir(path.join(TEST_DATA_DIR, 'branding'));
+    expect(files.filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
   it('deletes idempotently', async () => {
     await service.saveSlotImage('branding', key, HEADERS.png, 'image/png');
     await service.deleteSlotImage('branding', key);

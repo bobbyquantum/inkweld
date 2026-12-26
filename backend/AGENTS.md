@@ -95,6 +95,11 @@ LevelDB per project for Yjs documents (Durable Objects on Workers). The root
   `createProjectFile` only stores a file that isn't there; checking first is not
   enough. A tool's links for its caller use `ctx.requestOrigin`, not BASE_URL,
   which can be out of date. Details: `docs/site/docs/developer/mcp-oauth.md`.
+- **Files on disk** (`services/file-storage.service.ts`) go through
+  `writeWhole`: into a dot file beside their place, then renamed. Written
+  straight to its name, a file is empty or cut off when the disk is full, and
+  devices take that for a newer version of their own whole picture. When one
+  file replaces another, delete the old one last.
 - **Serializing a document to XML**: use `yjsFragmentToXml` / `yjsNodeToXml`
   (`utils/xml-utils.ts`), never `Y.XmlFragment.toString()`. Yjs writes mark
   attributes unescaped, so a comment preview with a `"` and a `<` breaks the

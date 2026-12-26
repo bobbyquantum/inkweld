@@ -135,6 +135,16 @@ function isPublishedOutput(mediaId: string, mimeType?: string): boolean {
   );
 }
 
+/**
+ * Whether a listed file holds anything. An empty one is what is left of a copy
+ * that broke off: a server whose disk was full used to keep such files. It
+ * counts as no file, so that a whole copy elsewhere takes its place, and never
+ * the other way round.
+ */
+function hasContent(item: { size: number }): boolean {
+  return item.size > 0;
+}
+
 const DEFAULT_STATE: MediaSyncState = {
   isSyncing: false,
   lastChecked: null,
@@ -289,6 +299,7 @@ export class MediaSyncService {
       const localMap = new Map<string, MediaInfo>();
       for (const item of localMedia) {
         if (
+          hasContent(item) &&
           isSafeMediaFilename(item.mediaId) &&
           !isPublishedOutput(item.mediaId, item.mimeType)
         ) {
@@ -300,7 +311,7 @@ export class MediaSyncService {
       const serverMap = new Map<string, ServerMediaItem>();
       for (const item of serverResponse.items) {
         const mediaId = this.filenameToMediaId(item.filename);
-        if (!isPublishedOutput(mediaId, item.mimeType)) {
+        if (hasContent(item) && !isPublishedOutput(mediaId, item.mimeType)) {
           serverMap.set(mediaId, item);
         }
       }
@@ -374,8 +385,7 @@ export class MediaSyncService {
         this.http.get(url, { responseType: 'blob' })
       );
 
-      // Save to IndexedDB
-      await this.localStorage.saveMedia(projectKey, mediaId, blob, filename);
+      await this.keepDownload(projectKey, filename, blob);
 
       // Update state
       state.update(s => ({
@@ -396,6 +406,23 @@ export class MediaSyncService {
       }));
       throw error;
     }
+  }
+
+  /** Store a file that was fetched. An empty one never replaces anything. */
+  private async keepDownload(
+    projectKey: string,
+    filename: string,
+    blob: Blob
+  ): Promise<void> {
+    if (!hasContent(blob)) {
+      throw new Error(`${filename} is empty on the server`);
+    }
+    await this.localStorage.saveMedia(
+      projectKey,
+      this.filenameToMediaId(filename),
+      blob,
+      filename
+    );
   }
 
   /**
@@ -455,12 +482,7 @@ export class MediaSyncService {
           })
           .pipe(timeout(MISSING_MEDIA_TIMEOUT_MS))
       );
-      await this.localStorage.saveMedia(
-        projectKey,
-        this.filenameToMediaId(filename),
-        blob,
-        filename
-      );
+      await this.keepDownload(projectKey, filename, blob);
       this.mediaSyncVersion.update(v => v + 1);
       return true;
     } catch {

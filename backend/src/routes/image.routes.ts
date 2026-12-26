@@ -158,20 +158,22 @@ imageRoutes.openapi(uploadCoverRoute, async (c) => {
     previousCoverBytes
   );
 
-  // Delete old cover file if it exists (different filename)
-  if (project.coverImage && project.coverImage !== coverFilename) {
-    try {
-      await storage.deleteProjectFile(username, slug, project.coverImage);
-    } catch {
-      // Old file may not exist, that's fine
-    }
-  }
+  /** Remove a cover that no project points at; it may be gone already. */
+  const discard = (filename: string) =>
+    storage.deleteProjectFile(username, slug, filename).catch(() => undefined);
 
-  // Save image to storage (R2 or filesystem)
+  // Save image to storage (R2 or filesystem). The previous cover goes last, so
+  // that a failure on the way leaves the project with it.
   await storage.saveProjectFile(username, slug, coverFilename, processedImage, 'image/jpeg');
-
-  // Update project to set coverImage field
-  await projectService.update(db, project.id, { coverImage: coverFilename });
+  try {
+    await projectService.update(db, project.id, { coverImage: coverFilename });
+  } catch (error) {
+    await discard(coverFilename);
+    throw error;
+  }
+  if (project.coverImage && project.coverImage !== coverFilename) {
+    await discard(project.coverImage);
+  }
 
   return c.json({ message: 'Cover image uploaded successfully', coverImage: coverFilename });
 });

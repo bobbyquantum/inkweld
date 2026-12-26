@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { extension, lookup } from 'mime-types';
@@ -66,8 +67,32 @@ export class FileStorageService {
     data: Buffer | string
   ): Promise<string> {
     const filePath = await this.prepareProjectFilePath(username, projectSlug, filename);
-    await fs.writeFile(filePath, data);
+    await this.writeWhole(filePath, data);
     return filePath;
+  }
+
+  /**
+   * Write a file under another name beside its place, and move it there once it
+   * is on the disk. A write that breaks off, as on a full disk, leaves what the
+   * name held before: never half a file or an empty one, which devices would
+   * take for a newer version of their own whole copy.
+   */
+  private async writeWhole(filePath: string, data: Buffer | string): Promise<void> {
+    // The dot keeps it out of the lists of the project's files.
+    const partPath = path.join(path.dirname(filePath), `.${randomUUID()}.tmp`);
+    try {
+      const file = await fs.open(partPath, 'w');
+      try {
+        await file.writeFile(data);
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await fs.rename(partPath, filePath);
+    } catch (error) {
+      await fs.rm(partPath, { force: true });
+      throw error;
+    }
   }
 
   /**
@@ -259,8 +284,7 @@ export class FileStorageService {
   async saveUserAvatar(username: string, data: Buffer): Promise<void> {
     const avatarDir = path.join(this.basePath, 'avatars');
     await fs.mkdir(avatarDir, { recursive: true });
-    const avatarPath = this.getUserAvatarPath(username);
-    await fs.writeFile(avatarPath, data);
+    await this.writeWhole(this.getUserAvatarPath(username), data);
   }
 
   /**
@@ -382,8 +406,9 @@ export class FileStorageService {
   }
 
   /**
-   * Write a single-slot image, removing any previously stored variant so a
-   * format change (png → webp) does not leave two files fighting to be found.
+   * Write a single-slot image, then remove any variant stored before, so a
+   * format change (png → webp) does not leave two files fighting to be found
+   * and a failed write leaves the previous image.
    */
   async saveSlotImage(
     namespace: SlotNamespace,
@@ -393,8 +418,12 @@ export class FileStorageService {
   ): Promise<void> {
     const ext = this.extensionForContentType(contentType);
     await fs.mkdir(this.slotDir(namespace), { recursive: true });
-    await this.deleteSlotImage(namespace, key);
-    await fs.writeFile(this.slotPath(namespace, key, ext), data);
+    await this.writeWhole(this.slotPath(namespace, key, ext), data);
+    await this.deleteSlotVariants(
+      namespace,
+      key,
+      FileStorageService.SLOT_EXTENSIONS.filter((variant) => variant !== ext)
+    );
   }
 
   /**
@@ -441,9 +470,17 @@ export class FileStorageService {
 
   /** Delete every stored variant for a slot. Missing files are not an error. */
   async deleteSlotImage(namespace: SlotNamespace, key: string): Promise<void> {
+    await this.deleteSlotVariants(namespace, key, FileStorageService.SLOT_EXTENSIONS);
+  }
+
+  private async deleteSlotVariants(
+    namespace: SlotNamespace,
+    key: string,
+    extensions: readonly string[]
+  ): Promise<void> {
     // Each variant is a separate file, so they can be removed concurrently.
     await Promise.all(
-      FileStorageService.SLOT_EXTENSIONS.map(async (ext) => {
+      extensions.map(async (ext) => {
         try {
           await fs.unlink(this.slotPath(namespace, key, ext));
         } catch (error) {

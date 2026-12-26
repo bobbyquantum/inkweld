@@ -18,6 +18,12 @@ import { FileStorageService } from '../src/services/file-storage.service';
 // Build a test-specific base directory under the configured data path
 const TEST_DATA_DIR = path.resolve(config.dataPath);
 
+/** Data of a write that breaks off after its first bytes, as on a full disk. */
+function* diskFillsUp() {
+  yield Buffer.from('half a file');
+  throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+}
+
 describe('FileStorageService', () => {
   let service: FileStorageService;
   // Track usernames used in each test for cleanup
@@ -122,6 +128,34 @@ describe('FileStorageService', () => {
       const content = await service.readProjectFile(testUser, testSlug, 'draft.txt');
       expect(content.toString()).toBe('v2');
     });
+
+    it('lists nothing after a write that broke off, and leaves nothing behind', async () => {
+      await expect(
+        service.saveProjectFile(testUser, testSlug, 'img-1.png', diskFillsUp() as never)
+      ).rejects.toThrow('disk full');
+
+      expect(await service.listProjectFiles(testUser, testSlug)).toEqual([]);
+      expect(await fs.readdir(service.getProjectPath(testUser, testSlug))).toEqual([]);
+    });
+
+    it('keeps the file it has when the next version cannot be written', async () => {
+      await service.saveProjectFile(testUser, testSlug, 'img-1.png', 'whole');
+
+      await expect(
+        service.saveProjectFile(testUser, testSlug, 'img-1.png', diskFillsUp() as never)
+      ).rejects.toThrow('disk full');
+
+      const content = await service.readProjectFile(testUser, testSlug, 'img-1.png');
+      expect(content.toString()).toBe('whole');
+      expect(await fs.readdir(service.getProjectPath(testUser, testSlug))).toEqual(['img-1.png']);
+    });
+
+    it('stores a file whose name is as long as a disk allows', async () => {
+      const longest = `${'a'.repeat(251)}.png`;
+      await service.saveProjectFile(testUser, testSlug, longest, 'whole');
+      const content = await service.readProjectFile(testUser, testSlug, longest);
+      expect(content.toString()).toBe('whole');
+    });
   });
 
   describe('createProjectFile', () => {
@@ -149,13 +183,8 @@ describe('FileStorageService', () => {
     });
 
     it('does not let a failed write hold the name', async () => {
-      function* failsPartWay() {
-        yield Buffer.from('half a file');
-        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
-      }
-
       await expect(
-        service.createProjectFile(testUser, testSlug, 'a.txt', failsPartWay() as never)
+        service.createProjectFile(testUser, testSlug, 'a.txt', diskFillsUp() as never)
       ).rejects.toThrow('disk full');
 
       expect(await service.projectFileExists(testUser, testSlug, 'a.txt')).toBe(false);
@@ -286,6 +315,16 @@ describe('FileStorageService', () => {
       await service.saveUserAvatar(testUser, avatarData);
       const result = await service.getUserAvatar(testUser);
       expect(Buffer.compare(result, avatarData)).toBe(0);
+    });
+
+    it('keeps the avatar when a new one cannot be written', async () => {
+      await service.saveUserAvatar(testUser, Buffer.from('old'));
+
+      await expect(service.saveUserAvatar(testUser, diskFillsUp() as never)).rejects.toThrow(
+        'disk full'
+      );
+
+      expect((await service.getUserAvatar(testUser)).toString()).toBe('old');
     });
 
     it('getUserAvatarPath should return correct path', () => {

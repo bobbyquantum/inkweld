@@ -858,6 +858,68 @@ describe('MediaSyncService', () => {
     });
   });
 
+  describe('the empty rest of a copy that broke off', () => {
+    const png = (mediaId: string, size: number) => ({
+      mediaId,
+      mimeType: 'image/png',
+      size,
+      createdAt: '2024-01-01',
+    });
+    const empty = new Blob([], { type: 'image/png' });
+
+    it('never replaces the whole picture, whichever side has it', async () => {
+      httpMock.get
+        .mockReturnValueOnce(
+          of({
+            items: [
+              { filename: 'whole-here.png', size: 0 },
+              { filename: 'whole-there.png', size: 4 },
+              { filename: 'whole-nowhere.png', size: 0 },
+            ],
+            total: 3,
+          })
+        )
+        .mockReturnValue(of(new Blob(['test'], { type: 'image/png' })));
+      localStorageMock.listMedia.mockResolvedValue([
+        png('whole-here', 4),
+        png('whole-there', 0),
+        png('whole-nowhere', 0),
+      ]);
+      localStorageMock.getMedia.mockResolvedValue(new Blob(['test']));
+      httpMock.post.mockReturnValue(of({ filename: 'whole-here.png' }));
+
+      await service.fullSync(TEST_PROJECT_KEY);
+
+      const stored = localStorageMock.saveMedia.mock.calls.map(call => call[1]);
+      expect(stored).toEqual(['whole-there']);
+      const sent = localStorageMock.getMedia.mock.calls.map(call => call[1]);
+      expect(sent).toEqual(['whole-here']);
+      const state = service.getSyncState(TEST_PROJECT_KEY)();
+      expect(state.items.map(i => [i.mediaId, i.status])).toEqual([
+        ['whole-here', 'synced'],
+        ['whole-there', 'synced'],
+      ]);
+    });
+
+    it('is not stored when a download brings it', async () => {
+      httpMock.get
+        .mockReturnValueOnce(
+          of({ items: [{ filename: 'img-1.png', size: 9 }], total: 1 })
+        )
+        .mockReturnValue(of(empty));
+      localStorageMock.listMedia.mockResolvedValue([png('img-1', 4)]);
+
+      await expect(service.fullSync(TEST_PROJECT_KEY)).rejects.toThrow(
+        'img-1.png is empty on the server'
+      );
+      await expect(
+        service.fetchMissingMedia(TEST_PROJECT_KEY, 'img-1.png')
+      ).resolves.toBe(false);
+
+      expect(localStorageMock.saveMedia).not.toHaveBeenCalled();
+    });
+  });
+
   it('leaves an uploaded cover in the queue that sets it on the project', async () => {
     localStorageMock.getMedia.mockResolvedValue(
       new Blob(['x'], { type: 'image/jpeg' })
