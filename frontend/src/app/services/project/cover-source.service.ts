@@ -283,10 +283,14 @@ export class CoverSourceService {
     return run;
   }
 
-  private async doRender(
-    { force, store }: RenderOptions,
-    visit: number
-  ): Promise<Blob | null> {
+  /**
+   * What to draw, and whether the stored cover already shows it. Null when
+   * there is nothing to draw, or no need to.
+   */
+  private nextRender(
+    visit: number,
+    force?: boolean
+  ): { input: RenderInput; upToDate: boolean } | null {
     const input = this.resolveInput(visit);
     this.pendingContents = null;
     if (!input) {
@@ -313,6 +317,16 @@ export class CoverSourceService {
       this.show('idle');
       return null;
     }
+    return { input, upToDate };
+  }
+
+  private async doRender(
+    { force, store }: RenderOptions,
+    visit: number
+  ): Promise<Blob | null> {
+    const pending = this.nextRender(visit, force);
+    if (!pending) return null;
+    const { input, upToDate } = pending;
 
     this.show('rendering');
     const mediaVersion = this.mediaSync.mediaSyncVersion();

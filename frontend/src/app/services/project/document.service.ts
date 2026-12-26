@@ -1598,6 +1598,16 @@ export class DocumentService {
     scheduler.start();
   }
 
+  /** Add the presence plugin to every editor that shows a document. */
+  private addPresencePlugins(
+    documentId: string,
+    { editors, ydoc, type }: DocumentConnection
+  ): void {
+    for (const editor of editors ?? []) {
+      this.addPresencePluginToEditor(editor, documentId, ydoc, type);
+    }
+  }
+
   /**
    * One attempt at the authenticated WebSocket for an open document. On
    * success wires the provider into the connection (status, reconnect and
@@ -1855,14 +1865,7 @@ export class DocumentService {
       // Add presence plugin now that the document editor is live. Presence is
       // project-scoped and travels on the elements WebSocket, not this per-doc
       // provider, so no Yjs awareness wiring is needed here.
-      for (const editor of connection.editors ?? []) {
-        this.addPresencePluginToEditor(
-          editor,
-          documentId,
-          connection.ydoc,
-          connection.type
-        );
-      }
+      this.addPresencePlugins(documentId, connection);
     } catch (error) {
       // Closed while the handshake ran: nothing left to retry for.
       if (this.connections.get(documentId) !== connection) return 'stop';
@@ -2548,7 +2551,7 @@ export class DocumentService {
 
   private disconnectAll(): void {
     this.publicDocumentLoads.clear();
-    for (const documentId of [...this.openingDocuments.keys()]) {
+    for (const documentId of this.openingDocuments.keys()) {
       this.stopOpening(documentId);
     }
     this.logger.info('DocumentService', 'Disconnecting from all documents');
