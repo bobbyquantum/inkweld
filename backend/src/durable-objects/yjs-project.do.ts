@@ -37,7 +37,6 @@ import { signingSecret } from '../config/signing-secret';
 import { logger } from '../services/logger.service';
 import { setYMapPath, yMapPathConflict } from '../utils/yjs-map-path';
 import { yjsFragmentToXml } from '../utils/xml-utils';
-import { proseTabFragmentName } from '@inkweld/project-library';
 import { readProseTabs } from '../utils/prose-tabs';
 import {
   reconcileRelationshipFieldsInDoc,
@@ -47,6 +46,7 @@ import {
 import { mirrorCanvasToElement } from '@inkweld/canvas';
 import {
   type OrderedRow,
+  proseTabFragmentName,
   readElementRows,
   writeElementRows,
   writeRows,

@@ -17,7 +17,7 @@ import { getProjectByKey, hasProjectPermission } from '../mcp.types';
 import { registerTool } from '../mcp.handler';
 import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { yjsService } from '../../services/yjs.service';
-import { uniqueRows } from '@inkweld/project-library';
+import { proseFragmentName, uniqueRows } from '@inkweld/project-library';
 import { decodeXmlEntities, yjsFragmentToXml } from '../../utils/xml-utils';
 import { YjsWorkerService, rethrowDocumentReadError } from '../../services/yjs-worker.service';
 import { getStorageService } from '../../services/storage.service';
@@ -39,7 +39,6 @@ import {
   type SectionAddress,
 } from '@inkweld/prosemirror/xml';
 import { canvasIdsInMetadata, canvasMetadataKey } from '@inkweld/canvas';
-import { proseFragmentName } from '@inkweld/project-library';
 import { readProseTabs, type ProseTabSource } from '../../utils/prose-tabs';
 import { logger } from '../../services/logger.service';
 import { firstResultSequential } from '@inkweld/async';
