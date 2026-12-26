@@ -5,6 +5,7 @@ import {
   inject,
   type OnInit,
   signal,
+  untracked,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -12,13 +13,20 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { Router, RouterOutlet } from '@angular/router';
 import { ProjectCoverOpenComponent } from '@components/project-cover-open/project-cover-open.component';
 import { TutorialOverlayComponent } from '@components/tutorial-overlay/tutorial-overlay.component';
-import { TranslocoModule } from '@jsverse/transloco';
-import { isLocalOrCloudMode } from '@services/core/storage-context.service';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import {
+  isCloudConfigId,
+  isLocalOrCloudMode,
+  type MigrationRecord,
+  StorageContextService,
+} from '@services/core/storage-context.service';
+import { appUrl } from '@utils/app-base';
 
 import { ThemeService } from '../themes/theme.service';
 import { PolicyAcceptanceService } from './services/auth/policy-acceptance.service';
 import { CloudSyncEngineService } from './services/cloud-sync/cloud-sync-engine.service';
 import { BackgroundService } from './services/core/background.service';
+import { DialogGatewayService } from './services/core/dialog-gateway.service';
 import { GlobalCommandsService } from './services/core/global-commands.service';
 import { GlobalShortcutService } from './services/core/global-shortcut.service';
 import { LocaleService } from './services/core/locale.service';
@@ -30,6 +38,8 @@ import { VersionCompatibilityService } from './services/core/version-compatibili
 import { ViewportService } from './services/core/viewport.service';
 import { WhatsNewService } from './services/core/whats-new.service';
 import { BackgroundSyncService } from './services/local/background-sync.service';
+import { LocalProjectService } from './services/local/local-project.service';
+import { ProjectStateService } from './services/project/project-state.service';
 import { AiPreferenceSyncService } from './services/user/ai-preference-sync.service';
 import { UnifiedUserService } from './services/user/unified-user.service';
 import { WebMcpService } from './services/webmcp/webmcp.service';
@@ -54,6 +64,11 @@ export class AppComponent implements OnInit {
   protected readonly offlineMode = signal(false);
   protected readonly themeService = inject(ThemeService);
   protected readonly setupService = inject(SetupService);
+  private readonly storageContext = inject(StorageContextService);
+  private readonly dialogGateway = inject(DialogGatewayService);
+  private readonly transloco = inject(TranslocoService);
+  private readonly localProjects = inject(LocalProjectService);
+  private readonly projectState = inject(ProjectStateService);
   private readonly localeService = inject(LocaleService);
   protected readonly updateService = inject(UpdateService);
   private readonly whatsNew = inject(WhatsNewService);
@@ -91,6 +106,12 @@ export class AppComponent implements OnInit {
       this.backgroundService.setSurface(
         this.unifiedUserService.isAuthenticated() ? 'app' : 'login'
       );
+    });
+
+    // Another window moved the projects of the profile this one writes in
+    effect(() => {
+      const move = this.storageContext.movedMeanwhile();
+      if (move) untracked(() => void this.offerMovedProfile(move));
     });
   }
 
@@ -154,6 +175,42 @@ export class AppComponent implements OnInit {
 
   protected refreshPage(): void {
     globalThis.location.reload();
+  }
+
+  /**
+   * Say that writing here doesn't reach the new profile, and offer that one.
+   * A move to a server takes the projects off this profile's bookshelf. If
+   * the open one is among them, nothing written in it here can be found
+   * again; if it isn't, the move doesn't concern this window.
+   */
+  private async offerMovedProfile(move: MigrationRecord): Promise<void> {
+    let textKey = 'app.profileMoved';
+    if (!isCloudConfigId(move.configId)) {
+      this.localProjects.reloadProjects();
+      const open = this.projectState.project();
+      if (open) {
+        if (this.localProjects.getProject(open.username, open.slug)) return;
+        textKey = 'app.projectMovedAway';
+      }
+    }
+    const name = { name: move.displayName };
+    const goThere = await this.dialogGateway.openConfirmationDialog(
+      {
+        title: this.transloco.translate(`${textKey}.title`),
+        message: this.transloco.translate(`${textKey}.message`, name),
+        cancelText: this.transloco.translate(`${textKey}.stay`),
+        confirmText: this.transloco.translate(
+          'dialogs.profileManager.switchTo',
+          name
+        ),
+      },
+      // Not on a button: the next space of somebody who is typing would press it
+      { autoFocus: 'dialog' }
+    );
+    if (!goThere) return;
+    this.storageContext.switchToConfig(move.configId);
+    // Home, as for every switch: this address can be another project there
+    globalThis.location.assign(appUrl('/'));
   }
 
   private async initializeApp(): Promise<void> {

@@ -586,14 +586,15 @@ export class LocalStorageService {
    * @param projectKey - "username/slug" format
    */
   async deleteProjectMedia(projectKey: string): Promise<void> {
-    const mediaList = await this.listMedia(projectKey);
-
-    // Sequential: one IndexedDB delete transaction at a time.
-    await forEachSequential(mediaList, media =>
-      this.deleteMedia(projectKey, media.mediaId)
+    const db = await this.ensureDb();
+    // In one go: one picture at a time, a switch to another profile in between
+    // would delete the rest from that profile.
+    await this.storageService.delete(
+      db,
+      STORE_NAME,
+      IDBKeyRange.bound(`${projectKey}:`, `${projectKey}:\uffff`)
     );
 
-    // Revoke any remaining URLs
     this.revokeProjectUrls(projectKey);
   }
 

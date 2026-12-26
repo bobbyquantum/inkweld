@@ -27,6 +27,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AnnouncementFeedComponent } from '@components/announcement-feed/announcement-feed.component';
 import { InstallAppBannerComponent } from '@components/install-app-banner/install-app-banner.component';
 import { LegalLinksComponent } from '@components/legal-links/legal-links.component';
+import { MovedProjectsBannerComponent } from '@components/moved-projects-banner/moved-projects-banner.component';
 import { ProjectCardComponent } from '@components/project-card/project-card.component';
 import { ServerInfoBubbleComponent } from '@components/server-info-bubble/server-info-bubble.component';
 import { StorageMeterComponent } from '@components/storage-meter/storage-meter.component';
@@ -113,6 +114,7 @@ const VISIBLE_REFRESH_MIN_INTERVAL_MS = 60_000;
     TranslocoModule,
     AnnouncementFeedComponent,
     InstallAppBannerComponent,
+    MovedProjectsBannerComponent,
     ProjectCardComponent,
     ServerInfoBubbleComponent,
     UserMenuComponent,

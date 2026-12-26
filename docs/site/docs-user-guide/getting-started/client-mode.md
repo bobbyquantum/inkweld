@@ -154,19 +154,25 @@ A profile can move up when your needs grow. The user menu shows an upgrade butto
 
 From a Browser profile choose **Connect to sync**:
 
-- **Sync to your own cloud storage** (Dropbox, Google Drive or Nextcloud). Inkweld creates the cloud profile, copies every project, setting and cover across under the same username (shown but not editable, so project addresses stay the same), removes the Browser copy, and starts syncing. Your other devices can then connect to the same account.
+- **Sync to your own cloud storage** (Dropbox, Google Drive or Nextcloud). Inkweld copies every project, setting and cover under the same username (shown but not editable, so project addresses stay the same), checks that everything arrived, opens the new cloud profile and starts syncing. Your other devices can then connect to the same account. Keep the page open while it copies, and don't write in another window meanwhile. If the page is closed, or the browser runs out of storage, you are still in your Browser profile with everything in it, and can connect again.
 - **Move to an Inkweld server.** Log in or register, and your projects are copied to that server profile. This adds live collaboration and sharing.
 
-A Cloud Sync profile can move to a server the same way with **Move to a server**. Moving to a server deletes nothing, from either kind of profile: the old profile stays in the list, with a note of where its projects went and under which username, until you remove it.
+A Cloud Sync profile can move to a server the same way with **Move to a server**.
+
+Upgrading deletes nothing: the old profile stays in the list, with a note of where its projects went and under which username, until you remove it. From then on the two are separate, and what you write in the old profile doesn't reach the new one. If you have Inkweld open in another window during the move, that window asks whether to switch. What you wrote there while the projects were being copied may be missing in the new profile. After a move to a server, a project you still have open there is no longer on that profile's bookshelf: don't go on writing in it. The projects take up space twice until you remove the old profile, so do that under **Manage profiles…** once you have seen that everything arrived and synced.
+
+After **Connect to sync**, the Bookshelf of the Browser profile says that its projects are the old copies, and takes you to the current ones. You also get there when you remove the Cloud Sync profile from this device. If you choose **Connect to sync** once more for the same account, Inkweld first offers to open the projects as they are in your cloud storage now, instead of copying the old ones again.
 
 One cloud account can hold several authors. When you connect an account that already has Inkweld profiles in it, you are asked whether to **continue as** one of them (your projects from that author appear on this device) or **add a new profile** that keeps its own projects in the same account. If you connect a Browser profile to sync and the account already has an author with the same username, any projects that share an address are listed so you can give the copies a new one before anything is written; nothing is overwritten.
+
+Two profiles on one device can't be joined. If the device already has a Cloud Sync profile of the same author in the same account, Inkweld says so and copies nothing. To bring over a project, [export](../organizing/import-export) it from the Browser profile and import it in the cloud profile. If the cloud profile is empty, you can also remove it and connect again.
 
 ### Managing
 
 **Manage profiles…** (in the switcher) opens the full list, where you can:
 
 - Switch, upgrade, or move Browser projects into a server profile
-- **Remove** any profile, including the current one (except a server profile that is built into the app). This removes it and its data from the device only. Servers and cloud folders are untouched. Browser projects exist nowhere else, so that one asks you to type `DELETE`.
+- **Remove** any profile, including the current one (except a server profile that is built into the app). This removes it and its data from the device only. Servers and cloud folders are untouched. A Browser profile's projects may exist nowhere else, so that one asks you to type `DELETE`.
 - See **Storage on this device**: what each profile stores, plus any leftover data from old profiles, with a one-click clean-up
 - **Reset this device**, which removes every profile and all Inkweld data from the browser
 
