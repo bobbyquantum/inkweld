@@ -7,6 +7,7 @@ import {
 } from '@inkweld/canvas';
 import { ElementType } from '@inkweld/index';
 import { CanvasRasterizerService } from '@services/canvas/canvas-rasterizer.service';
+import { YDocAccessService } from '@services/cloud-sync/ydoc-access.service';
 import { SetupService } from '@services/core/setup.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
@@ -14,6 +15,7 @@ import { CoverSourceService } from '@services/project/cover-source.service';
 import { ElementTreeService } from '@services/project/element-tree.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
+import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import {
   afterEach,
   beforeEach,
@@ -23,6 +25,7 @@ import {
   type Mock,
   vi,
 } from 'vitest';
+import * as Y from 'yjs';
 
 import {
   callTool,
@@ -104,6 +107,14 @@ describe('canvas tools', () => {
         Promise.resolve(new Blob([new Uint8Array([1, 2, 3])]))
       ),
     };
+    const townDoc = new Y.Doc();
+    townDoc.getMap('schema').set('snapshot', {
+      tabs: [
+        { key: 'basics' },
+        { key: 'streets', type: 'canvas' },
+        { key: 'history', type: 'prose' },
+      ],
+    });
     const injector = Injector.create({
       providers: [
         { provide: ProjectStateService, useValue: state },
@@ -114,6 +125,8 @@ describe('canvas tools', () => {
         { provide: LocalStorageService, useValue: { hasMedia } },
         { provide: MediaSyncService, useValue: { fetchMissingMedia } },
         { provide: SetupService, useValue: { getMode: () => mode } },
+        { provide: YDocAccessService, useValue: {} },
+        { provide: WorldbuildingService, useValue: { getYDoc: () => townDoc } },
       ],
     });
     tools = canvasTools(injector, new ProjectToolContext(injector));
@@ -420,6 +433,95 @@ describe('canvas tools', () => {
       expect(result.content[0]).toMatchObject({
         text: expect.stringContaining('could not draw'),
       });
+    });
+  });
+
+  describe('on a canvas tab', () => {
+    const tab = { elementId: 'town', tabKey: 'streets' };
+
+    it('reads the canvas of the tab, not of the element', async () => {
+      canvases.set('town#streets', { layers: [LAYER], objects: [] });
+      const { data, error } = await callTool(tools, 'get_canvas', tab);
+      expect(error).toBeUndefined();
+      expect(data).toMatchObject({
+        elementId: 'town',
+        elementName: 'Town',
+        tabKey: 'streets',
+        layers: [LAYER],
+      });
+    });
+
+    it('draws it', async () => {
+      canvases.set('town#streets', {
+        layers: [LAYER],
+        objects: [],
+        frames: [
+          {
+            id: 'page',
+            name: 'Page',
+            kind: 'canvas',
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+            visible: true,
+          },
+        ],
+      });
+      const { data, error } = await callTool(tools, 'render_canvas', tab);
+      expect(error).toBeUndefined();
+      expect(data).toMatchObject({ elementId: 'town', tabKey: 'streets' });
+    });
+
+    it('edits it, keeping what only its metadata holds', async () => {
+      state.updateElementMetadata('town', {
+        'canvasConfig#streets': JSON.stringify({
+          layers: [LAYER],
+          objects: [],
+          background: '#123456',
+        }),
+      });
+      const { data, error } = await callTool(tools, 'edit_canvas', {
+        ...tab,
+        add: [{ id: 'title', type: 'text', text: 'Market' }],
+      });
+
+      expect(error).toBeUndefined();
+      expect(data).toMatchObject({
+        elementId: 'town',
+        tabKey: 'streets',
+        created: ['title'],
+      });
+      expect(canvases.get('town#streets')).toMatchObject({
+        background: '#123456',
+        objects: [{ id: 'title' }],
+      });
+      expect(canvases.has('town')).toBe(false);
+      expect(coverSource.notifyCanvasChanged).toHaveBeenCalledWith(
+        'town#streets',
+        expect.anything()
+      );
+    });
+
+    it('refuses other tabs, and a missing tabKey', async () => {
+      const prose = await callTool(tools, 'edit_canvas', {
+        elementId: 'town',
+        tabKey: 'history',
+        add: [{ type: 'text', text: 'x' }],
+      });
+      expect(prose.error).toContain('is a prose tab, not a canvas tab');
+      expect(state.applyCanvasEdit).not.toHaveBeenCalled();
+
+      const without = await callTool(tools, 'get_canvas', {
+        elementId: 'town',
+      });
+      expect(without.error).toContain('pass its tabKey');
+
+      const canvas = await callTool(tools, 'get_canvas', {
+        elementId: 'map',
+        tabKey: 'streets',
+      });
+      expect(canvas.error).toContain('tabKey is only for tabs');
     });
   });
 

@@ -5,7 +5,11 @@ import {
   type CanvasShape,
   LIGHT_PAGE,
 } from '@models/canvas.model';
-import type { CanvasContents } from '@models/canvas-edit';
+import {
+  type CanvasContents,
+  canvasMetadataKey,
+  tabCanvasId,
+} from '@models/canvas-edit';
 import { type CoverSource, coverSourceHash } from '@models/cover-source';
 import { CanvasRasterizerService } from '@services/canvas/canvas-rasterizer.service';
 import { LoggerService } from '@services/core/logger.service';
@@ -664,5 +668,20 @@ describe('CoverSourceService', () => {
       expect(projectState.coverMediaId()).toBe('cover-photo');
       expect(projectState.coverSource()).toBeUndefined();
     });
+  });
+
+  it('renders a cover from a canvas in a worldbuilding tab', async () => {
+    const canvasId = tabCanvasId('hero', 'map');
+    projectState.coverSource.set({ ...linked, elementId: canvasId });
+    projectState.elements.set([
+      {
+        id: 'hero',
+        metadata: { [canvasMetadataKey(canvasId)]: JSON.stringify(contents()) },
+      },
+    ]);
+    projectState.getCanvasContents.mockReturnValue(null);
+
+    expect(await service.freshCoverBlob()).toBe(blob);
+    expect(projectState.getCanvasContents).toHaveBeenCalledWith(canvasId);
   });
 });

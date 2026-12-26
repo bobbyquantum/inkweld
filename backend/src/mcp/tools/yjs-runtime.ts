@@ -8,6 +8,7 @@
  * Runtime detection is based on the presence of ctx.env?.YJS_PROJECTS
  */
 
+import { withProseTabs } from '../../utils/prose-tabs';
 import { type SchemaLike } from '../../utils/schema-hash';
 import type { McpContext } from '../mcp.types';
 import { type Element } from '../../schemas/element.schemas';
@@ -185,7 +186,8 @@ export async function getWorldbuildingDoc(
 }
 
 /**
- * Read an element's `worldbuilding` map as plain JSON on Cloudflare Workers.
+ * Read an element's `worldbuilding` map as plain JSON on Cloudflare Workers,
+ * with the text of its prose tabs as a snapshot carries it (`withProseTabs`).
  * This is the same data the Bun snapshot path reads straight from the Y.Doc.
  */
 export async function getWorkerWorldbuildingData(
@@ -203,7 +205,7 @@ export async function getWorkerWorldbuildingData(
   doc.doc.getMap('worldbuilding').forEach((value, key) => {
     data[key] = value;
   });
-  return data;
+  return withProseTabs(data, doc.doc);
 }
 
 /**

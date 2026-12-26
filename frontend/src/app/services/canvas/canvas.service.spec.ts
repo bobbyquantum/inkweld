@@ -141,9 +141,6 @@ describe('CanvasService', () => {
         )
       );
     }),
-    seedCanvasContents: vi.fn((elementId: string, contents: CanvasContents) => {
-      if (!canvasStore.has(elementId)) canvasStore.set(elementId, contents);
-    }),
   };
 
   const mockLogger = {
@@ -430,7 +427,6 @@ describe('CanvasService', () => {
       mockElements.set([]);
       const config = service.loadConfig('canvas-1');
       expect(config.objects).toHaveLength(0);
-      expect(mockProjectState.seedCanvasContents).not.toHaveBeenCalled();
 
       // Elements arrive; only now is the canvas read.
       mockElements.set([
@@ -463,7 +459,7 @@ describe('CanvasService', () => {
       ]);
 
       const config = service.loadConfig('canvas-1');
-
+      TestBed.flushEffects();
       expect(config.layers[0].name).toBe('Imported');
       expect(config.objects.map(o => o.id)).toEqual(['legacy']);
       expect(canvasStore.has('canvas-1')).toBe(false);
@@ -536,7 +532,6 @@ describe('CanvasService', () => {
       ]);
 
       expect(service.loadConfig('canvas-1').layers[0].name).toBe('Synced');
-      expect(mockProjectState.seedCanvasContents).not.toHaveBeenCalled();
     });
   });
 
@@ -1144,6 +1139,11 @@ describe('CanvasService', () => {
     it('should return null for corrupt localStorage data', () => {
       localStorage.setItem('inkweld-canvas-state:bad', '{invalid}}}');
       expect(service.loadViewport('bad')).toBeNull();
+    });
+
+    it('should not bring back a view that mirrors the canvas', () => {
+      service.saveViewport('canvas-1', { x: 0, y: 0, zoom: -0.07 });
+      expect(service.loadViewport('canvas-1')).toBeNull();
     });
   });
 

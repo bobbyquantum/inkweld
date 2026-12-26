@@ -213,4 +213,46 @@ describe('SchemaEditService', () => {
       );
     });
   });
+
+  describe('tab types', () => {
+    it('makes an empty tab a prose tab, and a fields tab again', () => {
+      const prose = service.applyEdit(makeSchema(), {
+        type: 'update-tab',
+        tabKey: 'lore',
+        patch: { type: 'prose' },
+      });
+      expect(prose.schema.tabs[1].type).toBe('prose');
+
+      const fields = service.applyEdit(prose.schema, {
+        type: 'update-tab',
+        tabKey: 'lore',
+        patch: { type: 'fields' },
+      });
+      // Written as templates from before tab types were, so hashes match.
+      expect(fields.schema.tabs[1]).not.toHaveProperty('type');
+    });
+
+    it('keeps the type of a tab that has fields', () => {
+      const result = service.applyEdit(makeSchema(), {
+        type: 'update-tab',
+        tabKey: 'basic',
+        patch: { type: 'canvas' },
+      });
+      expect(result.schema.tabs[0].type).toBeUndefined();
+      expect(result.schema.tabs[0].fields).toHaveLength(3);
+    });
+
+    it('adds no fields to a canvas tab', () => {
+      const canvas = service.applyEdit(makeSchema(), {
+        type: 'update-tab',
+        tabKey: 'lore',
+        patch: { type: 'canvas' },
+      });
+      const result = service.applyEdit(canvas.schema, {
+        type: 'add-field',
+        tabKey: 'lore',
+      });
+      expect(result.schema.tabs[1].fields).toEqual([]);
+    });
+  });
 });

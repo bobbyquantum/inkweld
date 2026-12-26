@@ -102,6 +102,12 @@ export class DocumentImportService {
       // Map name must match worldbuilding.service.ts ('worldbuilding', not 'data')
       const dataMap = ydoc.getMap<unknown>('worldbuilding');
 
+      // Loaded only when there is prose, to keep the parser out of the start-up
+      // bundle.
+      const { prose } = wb;
+      const writeProse =
+        prose && (await import('@utils/prose-tabs')).writeProseTabs;
+
       // Copy all data fields to the Yjs map. Grouped fields (e.g. a
       // Character's Appearance group) are stored as nested Y.Maps, the way
       // the editor writes them. Archives carry them as nested objects
@@ -143,6 +149,8 @@ export class DocumentImportService {
             schemaMap.set('baseHash', wb.schemaBaseHash);
           }
         }
+
+        if (prose) writeProse?.(ydoc, prose);
       });
 
       // Wait for IndexedDB persistence to sync the changes

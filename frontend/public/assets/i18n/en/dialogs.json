@@ -313,6 +313,7 @@
     "scanning": "Scanning {{current}} / {{total}}…",
     "match": " match",
     "matches": " matches",
+    "inTabs": "in {{tabs}}",
     "noResults": "No results for \"{{query}}\"",
     "noFilterResults": "No elements match the current filters",
     "showMore": "Show more ({{count}} remaining)",

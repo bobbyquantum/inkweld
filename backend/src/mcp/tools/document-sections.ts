@@ -11,6 +11,7 @@
  * elsewhere in the document in the meantime merge like any concurrent edit.
  */
 import type * as Y from 'yjs';
+import { proseFragmentName } from '@inkweld/project-library';
 import { markdownToXml, xmlToMarkdown } from '@inkweld/prosemirror/markdown';
 import { decodeInkweldUri, encodeInkweldUri } from '@inkweld/prosemirror/uri';
 import {
@@ -48,18 +49,23 @@ export interface SectionedDocument {
   sections: DocumentSection[];
 }
 
-/** Open an element's prose document and work out its sections. */
+/**
+ * Open an element's prose and work out its sections: a document element's own
+ * text, or with `tabKey` one prose tab of a worldbuilding element.
+ */
 export async function openSectionedDocument(
   ctx: McpContext,
   username: string,
   slug: string,
-  elementId: string
+  elementId: string,
+  tabKey: string | null = null
 ): Promise<SectionedDocument> {
-  const editable = await openEditableDocument(`${username}:${slug}:${elementId}/`, {
+  const documentId = `${username}:${slug}:${elementId}`;
+  const editable = await openEditableDocument(`${documentId}/`, {
     env: ctx.env,
     authToken: ctx.authToken,
   });
-  const fragment = editable.doc.getXmlFragment('prosemirror');
+  const fragment = editable.doc.getXmlFragment(proseFragmentName({ documentId, tabKey }));
   const blocks = readSectionBlocks(fragment, yjsNodeToXml);
   return { editable, fragment, blocks, sections: outlineSections(blocks) };
 }

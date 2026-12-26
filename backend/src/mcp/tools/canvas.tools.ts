@@ -11,7 +11,7 @@
  * `openEditableDocument`.
  */
 import {
-  CANVAS_CONFIG_META_KEY,
+  canvasMetadataKey,
   describeCanvas,
   describeCanvasEdit,
   EDIT_CANVAS_DESCRIPTION,
@@ -22,6 +22,7 @@ import {
   readCanvasContents,
   resolveCanvasContents,
   seedCanvasEdit,
+  tabCanvasId,
   writeCanvasEdit,
   writeCanvasLinks,
   type CanvasContents,
@@ -40,6 +41,7 @@ import { getStorageService } from '../../services/storage.service';
 import { openEditableDocument, type EditableDocument } from '../../services/yjs-document-access';
 import { rethrowDocumentReadError } from '../../services/yjs-worker.service';
 import { parseProjectParam } from './search.tools';
+import { canvasTabKeyProperty, checkElementTab, readTabKey } from './element-tabs';
 import { READ_ONLY_TOOL, WRITE_TOOL } from '../tool-annotations';
 
 const mcpCanvasLog = logger.child('MCP-Canvas');
@@ -52,7 +54,8 @@ const projectProperty = {
 
 const elementIdProperty = {
   type: 'string',
-  description: 'ID of the CANVAS element. Create one with create_element, type CANVAS.',
+  description:
+    'ID of the CANVAS element (create one with create_element, type CANVAS), or of a WORLDBUILDING element with tabKey.',
 } as const;
 
 export function errorResult(message: string): McpToolResult {
@@ -61,10 +64,19 @@ export function errorResult(message: string): McpToolResult {
 
 interface OpenCanvas {
   editable: EditableDocument;
+  /** What the canvas is stored under: the element's id, or one for its tab. */
+  canvasId: string;
   element: Element;
   elements: Element[];
   contents: CanvasContents;
   needsSeed: boolean;
+}
+
+/** Which canvas a tool call is about. */
+export interface CanvasTarget {
+  elementId: string;
+  /** A canvas tab of a worldbuilding element, or `null` for a canvas element. */
+  tabKey: string | null;
 }
 
 /** Open the project's elements document and find a canvas in it. */
@@ -72,7 +84,7 @@ export async function openCanvas(
   ctx: McpContext,
   username: string,
   slug: string,
-  elementId: string
+  { elementId, tabKey }: CanvasTarget
 ): Promise<OpenCanvas | { error: string }> {
   const editable = await openEditableDocument(`${username}:${slug}:elements/`, {
     env: ctx.env,
@@ -81,24 +93,45 @@ export async function openCanvas(
   const elements = readElementRows(editable.doc.getArray<Element>('elements'));
   const element = elements.find((e) => e.id === elementId);
   if (!element) return { error: `element "${elementId}" not found` };
-  if (element.type !== 'CANVAS') {
-    return { error: `element "${elementId}" is type "${element.type}", not CANVAS` };
+  if (tabKey !== null) {
+    const problem = await checkElementTab(ctx, username, slug, element, tabKey, 'canvas');
+    if (problem) return { error: problem };
+  } else if (element.type !== 'CANVAS') {
+    const hint =
+      element.type === 'WORLDBUILDING' ? '. To use one of its canvas tabs, pass its tabKey' : '';
+    return { error: `element "${elementId}" is type "${element.type}", not CANVAS${hint}` };
   }
+  const canvasId = tabKey === null ? elementId : tabCanvasId(elementId, tabKey);
   const { contents, needsSeed } = resolveCanvasContents(
-    readCanvasContents(editable.doc, elementId),
-    element.metadata?.[CANVAS_CONFIG_META_KEY]
+    readCanvasContents(editable.doc, canvasId),
+    element.metadata?.[canvasMetadataKey(canvasId)]
   );
-  return { editable, element, elements, contents, needsSeed };
+  return { editable, canvasId, element, elements, contents, needsSeed };
 }
 
-export function readElementId(args: Record<string, unknown>): string {
-  return (typeof args.elementId === 'string' ? args.elementId : '').trim();
+/** The `elementId` and `tabKey` arguments of a canvas tool. */
+export function readCanvasTarget(args: Record<string, unknown>): CanvasTarget | { error: string } {
+  const elementId = (typeof args.elementId === 'string' ? args.elementId : '').trim();
+  if (!elementId) return { error: 'elementId is required' };
+  const tab = readTabKey(args);
+  return 'error' in tab ? tab : { elementId, tabKey: tab.tabKey };
+}
+
+/** A tool's result, naming the tab as well when the canvas is one's. */
+export function withCanvasTab(
+  result: Record<string, unknown>,
+  { tabKey }: CanvasTarget
+): Record<string, unknown> {
+  if (tabKey === null) return result;
+  const { elementId, elementName, ...rest } = result;
+  return { elementId, elementName, tabKey, ...rest };
 }
 
 /** The arguments every canvas tool takes. */
 export const canvasToolProperties = {
   project: projectProperty,
   elementId: elementIdProperty,
+  tabKey: canvasTabKeyProperty,
 };
 
 // ============================================
@@ -130,15 +163,17 @@ registerTool({
     if ('error' in result) return result.error;
     const { username, slug } = result.project;
 
-    const elementId = readElementId(args);
-    if (!elementId) return errorResult('elementId is required');
+    const target = readCanvasTarget(args);
+    if ('error' in target) return errorResult(target.error);
+    const { elementId } = target;
 
     try {
-      const canvas = await openCanvas(ctx, username, slug, elementId);
+      const canvas = await openCanvas(ctx, username, slug, target);
       if ('error' in canvas) return errorResult(canvas.error);
 
-      const view = describeCanvas(elementId, canvas.element.name, canvas.contents, args);
-      if ('error' in view) return errorResult(String(view.error));
+      const described = describeCanvas(elementId, canvas.element.name, canvas.contents, args);
+      if ('error' in described) return errorResult(String(described.error));
+      const view = withCanvasTab(described, target);
       return {
         content: [{ type: 'text', text: JSON.stringify(view, null, 2) }],
         structuredContent: view,
@@ -214,13 +249,14 @@ To place an image from a file on disk, call create_media_upload first, upload th
     if ('error' in result) return result.error;
     const { username, slug, projectId } = result.project;
 
-    const elementId = readElementId(args);
-    if (!elementId) return errorResult('elementId is required');
+    const target = readCanvasTarget(args);
+    if ('error' in target) return errorResult(target.error);
+    const { elementId } = target;
 
     try {
-      const canvas = await openCanvas(ctx, username, slug, elementId);
+      const canvas = await openCanvas(ctx, username, slug, target);
       if ('error' in canvas) return errorResult(canvas.error);
-      const { editable, element, elements, contents, needsSeed } = canvas;
+      const { editable, canvasId, element, elements, contents, needsSeed } = canvas;
 
       const plan = planCanvasEdit(contents, args, {
         canvasElementId: elementId,
@@ -240,8 +276,8 @@ To place an image from a file on disk, call create_media_upload first, upload th
       doc.transact(() => {
         // Without the seed, the edit's layers would make the canvas look
         // populated and the contents still in its metadata would be lost.
-        if (needsSeed) writeCanvasEdit(Y, doc, elementId, seedCanvasEdit(contents));
-        writeCanvasEdit(Y, doc, elementId, plan.edit);
+        if (needsSeed) writeCanvasEdit(Y, doc, canvasId, seedCanvasEdit(contents));
+        writeCanvasEdit(Y, doc, canvasId, plan.edit);
         writeCanvasLinks(
           doc,
           elementId,
@@ -252,7 +288,7 @@ To place an image from a file on disk, call create_media_upload first, upload th
       });
       // Browsers only mirror their own edits, so this one is mirrored too, for
       // the archives, templates and media-usage scan that read it.
-      await editable.commit({ mirrorCanvas: elementId });
+      await editable.commit({ mirrorCanvas: canvasId });
 
       await activityService.recordOrCoalesceEdit(db, {
         projectId,
@@ -262,10 +298,14 @@ To place an image from a file on disk, call create_media_upload first, upload th
         wordsDelta: 0,
         endWordCount: 0,
         durationMs: 0,
-        metadata: { source: 'mcp', format: 'canvas' },
+        metadata: {
+          source: 'mcp',
+          format: 'canvas',
+          ...(target.tabKey === null ? {} : { tabKey: target.tabKey }),
+        },
       });
 
-      const summary = describeCanvasEdit(elementId, element.name, plan);
+      const summary = withCanvasTab(describeCanvasEdit(elementId, element.name, plan), target);
       return {
         content: [{ type: 'text', text: JSON.stringify(summary, null, 2) }],
         structuredContent: summary,

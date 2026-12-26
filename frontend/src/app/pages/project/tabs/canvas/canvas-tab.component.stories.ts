@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import { type CanvasContents } from '@inkweld/canvas';
+import { type CanvasContents, seedCanvasEdit } from '@inkweld/canvas';
 import { ElementType } from '@inkweld/index';
 import {
   type CanvasObject,
@@ -139,7 +139,7 @@ const canvasTab = (
         objects,
         ...LIGHT_PAGE,
       };
-      state.seedCanvasContents(CANVAS_ID, contents);
+      state.applyCanvasEdit(CANVAS_ID, seedCanvasEdit(contents));
     },
   });
 

@@ -5,6 +5,7 @@ import {
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { type Element, ElementType } from '@inkweld/index';
+import { tabCanvasId } from '@models/canvas-edit';
 import {
   type ElementRelationship,
   RelationshipCategory,
@@ -477,6 +478,23 @@ describe('LocalElementSyncProvider', () => {
       type: ElementType.Canvas,
       metadata: {},
     };
+
+    it('keeps the canvas of each worldbuilding tab apart', async () => {
+      await provider.connect(config);
+      provider.updateElements([{ ...canvasElement, id: 'hero' }]);
+      const map = tabCanvasId('hero', 'map');
+      const tree = tabCanvasId('hero', 'family tree');
+
+      provider.applyCanvasEdit(map, { upserts: [makePath('a')] });
+      provider.applyCanvasEdit(tree, { upserts: [makePath('b')] });
+
+      const ids = (canvasId: string) =>
+        provider.getCanvasContents(canvasId)?.objects.map(o => o.id);
+      expect(new Set(provider.listCanvasIds())).toEqual(new Set([map, tree]));
+      expect(ids(map)).toEqual(['a']);
+      expect(ids(tree)).toEqual(['b']);
+      expect(provider.getCanvasContents('hero')).toBeNull();
+    });
 
     it('returns null for a canvas with no contents', async () => {
       await provider.connect(config);

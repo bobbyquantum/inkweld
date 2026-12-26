@@ -32,6 +32,7 @@ import { ProjectStateService } from '../project/project-state.service';
 import { chapterHeadingFor } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
 import { emptyMatterWarning, matterContent } from './matter-content';
+import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
 import {
   collectImageSources,
   type PdfImageAsset,
@@ -59,6 +60,7 @@ import {
 import {
   type RenderedWorldbuildingEntry,
   type RenderedWorldbuildingField,
+  type RenderedWorldbuildingTab,
   WorldbuildingPublishRendererService,
 } from './worldbuilding-publish-renderer.service';
 
@@ -695,6 +697,7 @@ export class PdfGeneratorService {
         return [
           entry.imageRef,
           background?.type === 'image' ? background.src : undefined,
+          ...entry.tabs.map(tab => tab.canvasImage),
         ];
       })
     );
@@ -702,15 +705,16 @@ export class PdfGeneratorService {
       ctx.markup += `#pagebreak(weak: true)\n`;
       ctx.markup += `#wb-section-title(float: true)[${this.escapeTypst(item.title)}]\n\n`;
     }
-    for (const entry of entries) {
-      ctx.markup += this.renderWorldbuildingEntryTypst(entry, ctx.twoColumns);
-    }
+    // Sequential: entries are appended in order.
+    await forEachSequential(entries, async entry => {
+      ctx.markup += await this.renderWorldbuildingEntryTypst(entry, ctx);
+    });
   }
 
-  private renderWorldbuildingEntryTypst(
+  private async renderWorldbuildingEntryTypst(
     entry: RenderedWorldbuildingEntry,
-    twoColumns: boolean
-  ): string {
+    ctx: PdfContext
+  ): Promise<string> {
     const parts: string[] = [];
     const titleArg = `[${this.escapeTypst(entry.title)}]`;
     const body: string[] = [];
@@ -727,27 +731,53 @@ export class PdfGeneratorService {
     } else if (description) {
       body.push(description, '#v(4pt)');
     }
-    for (const tab of entry.tabs) {
-      // Fields sit on the schema's 12-column layout grid, as in the editor
-      // and the HTML output, so six ability scores share a row.
-      const cells: string[] = [];
-      const spans = tab.fields.map(f => this.fieldSpan(f.span, twoColumns));
-      for (const [index, start] of packFieldRows(spans).entries()) {
-        const f = tab.fields[index];
-        if (start > 0) cells.push(`grid.cell(colspan: ${start})[]`);
-        cells.push(
-          `grid.cell(colspan: ${spans[index]})[#wb-cell([${this.escapeTypst(f.label)}], [${this.fieldValueTypst(f)}])]`
-        );
-      }
-      body.push(
-        `#wb-tab([${this.escapeTypst(tab.label)}], [\n#wb-fields(${cells.join(', ')})\n])`
-      );
-    }
+    // Sequential: tabs are appended in order.
+    await forEachSequential(entry.tabs, async tab => {
+      const tabBody = await this.renderWorldbuildingTabTypst(entry, tab, ctx);
+      body.push(`#wb-tab([${this.escapeTypst(tab.label)}], [\n${tabBody}\n])`);
+    });
     const fillArg = this.entryBackgroundArgs(entry);
     parts.push(
       `#wb-entry(${titleArg}, [\n${body.join('\n')}\n]${fillArg})\n\n`
     );
     return parts.join('');
+  }
+
+  /** A tab below its heading: its text, a picture of its canvas or its fields. */
+  private async renderWorldbuildingTabTypst(
+    entry: RenderedWorldbuildingEntry,
+    tab: RenderedWorldbuildingTab,
+    ctx: PdfContext
+  ): Promise<string> {
+    if (tab.proseDocumentId) {
+      const tabCtx: PdfContext = { ...ctx, markup: '' };
+      await this.addDocumentContent(
+        tab.proseDocumentId,
+        tabCtx,
+        null,
+        TAB_HEADING_LEVEL + 1
+      );
+      return tabCtx.markup;
+    }
+    if (tab.canvasImage) {
+      const alt = `${entry.title}: ${tab.label}`;
+      return this.imageBlockTypst({
+        type: 'image',
+        attrs: { src: tab.canvasImage, alt },
+      });
+    }
+    // Fields sit on the schema's 12-column layout grid, as in the editor
+    // and the HTML output, so six ability scores share a row.
+    const cells: string[] = [];
+    const spans = tab.fields.map(f => this.fieldSpan(f.span, ctx.twoColumns));
+    for (const [index, start] of packFieldRows(spans).entries()) {
+      const f = tab.fields[index];
+      if (start > 0) cells.push(`grid.cell(colspan: ${start})[]`);
+      cells.push(
+        `grid.cell(colspan: ${spans[index]})[#wb-cell([${this.escapeTypst(f.label)}], [${this.fieldValueTypst(f)}])]`
+      );
+    }
+    return `#wb-fields(${cells.join(', ')})`;
   }
 
   /**
@@ -1067,7 +1097,8 @@ export class PdfGeneratorService {
   private async addDocumentContent(
     elementId: string,
     ctx: PdfContext,
-    heading: string | null = null
+    heading: string | null = null,
+    headingLevel?: number
   ): Promise<void> {
     const fullDocId = this.getFullDocumentId(elementId);
 
@@ -1084,8 +1115,11 @@ export class PdfGeneratorService {
       if (heading && !this.startsWithHeading(content)) {
         ctx.markup += `#chapter-title[${this.escapeTypst(heading)}]\n\n`;
       }
+      const typeset = this.typography
+        ? smartenDocument(content, this.typography)
+        : content;
       this.processProseMirrorNode(
-        this.typography ? smartenDocument(content, this.typography) : content,
+        headingLevel ? nestHeadings(typeset, headingLevel) : typeset,
         ctx
       );
     } catch (error) {
@@ -1410,7 +1444,8 @@ export class PdfGeneratorService {
       typeof title === 'string' && title.trim()
         ? `\n  #v(4pt)\n  #text(size: 0.85em, style: "italic")[${this.escapeTypst(title)}]`
         : '';
-    const widthArg = `width: ${typstImageWidth(asset)}`;
+    // Without `contain`, Typst crops a picture that is taller than the page.
+    const widthArg = `width: ${typstImageWidth(asset)}, fit: "contain"`;
     return (
       `#block(breakable: false, above: 10pt, below: 10pt, width: 100%)[#align(center)[\n` +
       `  #${this.imageCallTypst(asset, widthArg, node)}${caption}\n]]\n\n`

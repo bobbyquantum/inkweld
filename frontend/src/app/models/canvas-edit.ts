@@ -4,8 +4,13 @@ export {
   CANVAS_CONFIG_META_KEY,
   type CanvasContents,
   type CanvasEdit,
+  canvasIdsInMetadata,
+  canvasMetadataKey,
   diffCanvasContents,
   emptyCanvasContents,
   isEmptyCanvasEdit,
   parseCanvasContents,
+  parseCanvasId,
+  resolveCanvasContents,
+  tabCanvasId,
 } from '@inkweld/canvas';

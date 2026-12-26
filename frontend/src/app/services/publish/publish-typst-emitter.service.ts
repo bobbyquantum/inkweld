@@ -175,7 +175,8 @@ ${chPageBreak}  ${chBlockOpen}[
       // text does not run to the edge: a colour or gradient fill, or an
       // image cover-fitted behind it under a light veil (as the editor does)
       // so the text stays readable. An image panel is measured to size the
-      // image, so it is kept on one page.
+      // image, so it is kept on one page. An entry too long for one, as a
+      // prose tab can make it, goes without the image: it would be cut off.
       `#let wb-entry(title, body, fill: none, bg-image: none) = {
   let pad = (x: ${wb.entryBox.paddingLeft ?? 12}pt, y: ${wb.entryBox.paddingTop ?? 8}pt)
   let panel = fill != none or bg-image != none
@@ -183,6 +184,7 @@ ${chPageBreak}  ${chBlockOpen}[
     layout(size => {
       let inner = block(width: size.width, inset: pad, wb-entry-body(title, body))
       let h = measure(inner).height
+      if h > size.height { return inner }
       block(breakable: false, radius: ${wb.entryBox.borderRadius ?? 4}pt, clip: true, {
         place(image(bg-image, width: size.width, height: h, fit: "cover"))
         place(rect(width: size.width, height: h, fill: white.transparentize(22%)))

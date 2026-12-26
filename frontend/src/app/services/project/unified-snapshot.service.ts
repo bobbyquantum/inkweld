@@ -8,6 +8,12 @@ import {
   SnapshotsService,
   type SnapshotWithContent,
 } from '@inkweld/index';
+import { PROSE_TABS_SNAPSHOT_KEY } from '@inkweld/project-library';
+import {
+  countProseTabWords,
+  readProseTabs,
+  restoreProseTabs,
+} from '@utils/prose-tabs';
 import { countFragmentWords } from '@utils/word-count';
 import {
   applyJsonToYjsMap,
@@ -65,7 +71,8 @@ export interface UnifiedSnapshot {
  *
  * The snapshot includes:
  * - Yjs document state (prose content)
- * - Worldbuilding state (for WB elements)
+ * - Worldbuilding state (for WB elements): field values, the element's schema
+ *   copy and the text of its prose tabs. Tab canvases are not included.
  * - Word count and metadata
  *
  * @example
@@ -859,8 +866,8 @@ export class UnifiedSnapshotService {
 
   /**
    * Apply captured worldbuilding JSON to an element doc. The element's schema
-   * copy and identity travel inside the data under reserved keys, so older
-   * snapshots (without them) restore unchanged and those maps are left alone.
+   * copy, identity and prose tabs travel inside the data under reserved keys,
+   * so older snapshots (without them) restore unchanged and leave those alone.
    */
   private applyWorldbuildingSnapshot(
     wbYdoc: Y.Doc,
@@ -869,8 +876,12 @@ export class UnifiedSnapshotService {
     const {
       [ELEMENT_SCHEMA_SNAPSHOT_KEY]: schemaCopy,
       [ELEMENT_IDENTITY_SNAPSHOT_KEY]: identity,
+      [PROSE_TABS_SNAPSHOT_KEY]: proseTabs,
       ...data
     } = worldbuildingData;
+    if (proseTabs && typeof proseTabs === 'object') {
+      restoreProseTabs(wbYdoc, proseTabs as Record<string, unknown>);
+    }
     applyJsonToYjsMap(wbYdoc, wbYdoc.getMap<unknown>('worldbuilding'), data);
     if (schemaCopy && typeof schemaCopy === 'object') {
       const schemaMap = wbYdoc.getMap<unknown>('schema');
@@ -925,16 +936,19 @@ export class UnifiedSnapshotService {
     worldbuildingData[ELEMENT_IDENTITY_SNAPSHOT_KEY] = yjsMapToJson(
       wbYdoc.getMap<unknown>('identity')
     );
+    // Written even when no tab has text: restoring then empties the ones
+    // written since, which a snapshot from before prose tabs must not do.
+    worldbuildingData[PROSE_TABS_SNAPSHOT_KEY] = readProseTabs(wbYdoc);
 
     let xmlContent = '';
-    let wordCount = 0;
+    let wordCount = countProseTabWords(wbYdoc);
 
     const ydoc = await this.getDocumentYDoc(documentId);
     if (ydoc) {
       const prosemirror = ydoc.getXmlFragment('prosemirror');
       if (prosemirror.length > 0) {
         xmlContent = xmlFragmentToXmlString(prosemirror);
-        wordCount = this.calculateWordCount(ydoc);
+        wordCount += this.calculateWordCount(ydoc);
       }
     }
 

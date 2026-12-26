@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { type Editor } from '@bobbyquantum/ngx-editor';
 import { DocumentsService } from '@inkweld/api/documents.service';
 import { type PresenceSession } from '@inkweld/presence';
+import { proseTabDocumentId } from '@inkweld/project-library';
 import { generateUserColor } from '@services/presence/user-color';
 import { type Node as ProseMirrorDoc, Schema } from 'prosemirror-model';
 import { firstValueFrom, of } from 'rxjs';
@@ -22,6 +23,7 @@ import { SetupService } from '../core/setup.service';
 import { SystemConfigService } from '../core/system-config.service';
 import { type BroadcastSyncProvider } from '../sync/broadcast-sync.provider';
 import { UnifiedUserService } from '../user/unified-user.service';
+import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { type DocumentConnection, DocumentService } from './document.service';
 import { ProjectStateService } from './project-state.service';
 
@@ -2813,6 +2815,169 @@ describe('DocumentService', () => {
         expect(mockWebSocketProvider.disconnect).toHaveBeenCalledTimes(1);
         expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(1);
       });
+    });
+  });
+
+  describe('prose tabs of a worldbuilding element', () => {
+    const elementDocumentId = 'testuser:test-project:hero';
+    const tabId = proseTabDocumentId(elementDocumentId, 'lore');
+    let elementDoc: Y.Doc;
+    let openElementDocument: ReturnType<typeof vi.spyOn>;
+    let listeners: Set<(provider: WebsocketProvider) => void>;
+
+    function openWith(provider: WebsocketProvider | null) {
+      elementDoc = new Y.Doc();
+      listeners = new Set();
+      openElementDocument = vi
+        .spyOn(TestBed.inject(WorldbuildingService), 'openElementDocument')
+        .mockResolvedValue({
+          ydoc: elementDoc,
+          provider,
+          onProvider: listener => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
+        });
+    }
+
+    it("edits the text in the element's own document", async () => {
+      openWith(null);
+      await service.setupCollaboration(mockEditor, tabId);
+
+      expect(openElementDocument).toHaveBeenCalledWith(
+        'hero',
+        'testuser',
+        'test-project'
+      );
+      expect(service.isConnected(tabId)).toBe(true);
+      expect(service['connections'].get(tabId)?.type).toBe(
+        elementDoc.getXmlFragment('prose:lore')
+      );
+      expect(mockCreateAuthWsProvider).not.toHaveBeenCalled();
+      expect(service.getSyncStatusSignal(tabId)()).toBe(
+        DocumentSyncState.Local
+      );
+    });
+
+    it("reports the element's socket and leaves it open when closed", async () => {
+      let onStatus: (event: { status: string }) => void = () => {};
+      mockWebSocketProvider.on.mockImplementation(
+        (event: string, callback: any) => {
+          if (event === 'status') onStatus = callback;
+          return () => {};
+        }
+      );
+      (mockWebSocketProvider as { wsconnected: boolean }).wsconnected = true;
+      openWith(mockWebSocketProvider);
+      const destroyed = vi.fn();
+      elementDoc.on('destroy', destroyed);
+      await service.setupCollaboration(mockEditor, tabId);
+      expect(service.getSyncStatusSignal(tabId)()).toBe(
+        DocumentSyncState.Synced
+      );
+      onStatus({ status: 'disconnected' });
+      expect(service.getSyncStatusSignal(tabId)()).toBe(
+        DocumentSyncState.Local
+      );
+
+      service.disconnect(tabId);
+
+      expect(service.isConnected(tabId)).toBe(false);
+      expect(mockWebSocketProvider.off).toHaveBeenCalledWith(
+        'status',
+        onStatus
+      );
+      expect(mockWebSocketProvider.destroy).not.toHaveBeenCalled();
+      expect(destroyed).not.toHaveBeenCalled();
+    });
+
+    it('goes live when the element connects after it was opened', async () => {
+      openWith(null);
+      const addPresence = vi.spyOn(
+        service as unknown as { addPresencePluginToEditor: () => void },
+        'addPresencePluginToEditor'
+      );
+      await service.setupCollaboration(mockEditor, tabId);
+      expect(addPresence).not.toHaveBeenCalled();
+
+      (mockWebSocketProvider as { wsconnected: boolean }).wsconnected = true;
+      for (const listener of listeners) listener(mockWebSocketProvider);
+
+      expect(service.getSyncStatusSignal(tabId)()).toBe(
+        DocumentSyncState.Synced
+      );
+      expect(addPresence).toHaveBeenCalledTimes(1);
+      service.disconnect(tabId);
+      expect(mockWebSocketProvider.destroy).not.toHaveBeenCalled();
+    });
+
+    it('stops waiting for the element to connect when closed', async () => {
+      openWith(null);
+      await service.setupCollaboration(mockEditor, tabId);
+      expect(listeners.size).toBe(1);
+      service.disconnect(tabId);
+      expect(listeners.size).toBe(0);
+    });
+
+    it('leaves the document open when every document is closed', async () => {
+      openWith(null);
+      const destroyed = vi.fn();
+      elementDoc.on('destroy', destroyed);
+      await service.setupCollaboration(mockEditor, tabId);
+      service.disconnect();
+
+      expect(service.isConnected(tabId)).toBe(false);
+      expect(destroyed).not.toHaveBeenCalled();
+    });
+
+    it("leaves the element's document alone when the editor cannot show the text", async () => {
+      openWith(null);
+      const destroyed = vi.fn();
+      elementDoc.on('destroy', destroyed);
+      vi.spyOn(
+        service as unknown as { addCorePluginsToEditor: () => void },
+        'addCorePluginsToEditor'
+      ).mockImplementation(() => {
+        throw new Error('unreadable');
+      });
+      await expect(
+        service.setupCollaboration(mockEditor, tabId)
+      ).rejects.toThrow('unreadable');
+
+      service.disconnect(tabId);
+      // The document would be destroyed a few promise steps later.
+      await new Promise(resolve => setTimeout(resolve));
+      expect(destroyed).not.toHaveBeenCalled();
+    });
+
+    it('does nothing more when the tab closed while loading', async () => {
+      openWith(null);
+      (mockEditor.view as { isDestroyed: boolean }).isDestroyed = true;
+      await service.setupCollaboration(mockEditor, tabId);
+
+      expect(service.isConnected(tabId)).toBe(false);
+    });
+
+    it('fails when the element cannot be opened', async () => {
+      vi.spyOn(
+        TestBed.inject(WorldbuildingService),
+        'openElementDocument'
+      ).mockResolvedValue(null);
+
+      await expect(
+        service.setupCollaboration(mockEditor, tabId)
+      ).rejects.toThrow('Document unavailable');
+    });
+
+    it('reads the text of a tab', async () => {
+      openWith(null);
+      const paragraph = new Y.XmlElement('paragraph');
+      paragraph.insert(0, [new Y.XmlText('Born at sea')]);
+      elementDoc.getXmlFragment('prose:lore').insert(0, [paragraph]);
+
+      expect(JSON.stringify(await service.getDocumentContent(tabId))).toContain(
+        'Born at sea'
+      );
     });
   });
 });

@@ -2,6 +2,7 @@ export * from './agent-edit';
 export { CanvasInputError, isMediaReference } from './agent-fields';
 export * from './agent-read';
 export * from './agent-tools';
+export * from './canvas-id';
 export * from './edit';
 export * from './gradient';
 export * from './ink-stroke';

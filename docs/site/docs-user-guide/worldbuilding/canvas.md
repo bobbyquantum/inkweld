@@ -28,6 +28,8 @@ For canvases that are primarily maps — a background image with clickable pins 
 
 The canvas opens in its own project tab. A Map is an ordinary canvas underneath: it starts with a "Base map" layer and a map icon, and you can use every canvas feature on it.
 
+A worldbuilding template can also give every element of its type a canvas, in a [canvas tab](./elements#prose-and-canvas-tabs). It works the same way, inside the element.
+
 ### Page Colour
 
 A drawing's colours are fixed, so the page they sit on has to be fixed too. The page colour belongs to the canvas, not to your theme: every collaborator sees the same page whatever theme they use, exports (PNG, SVG and the live project cover) are painted on it, and switching between light and dark mode never changes how the drawing looks. Only the pasteboard around the page follows the theme.

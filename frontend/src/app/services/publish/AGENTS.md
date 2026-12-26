@@ -45,6 +45,23 @@ readers. Pure helpers live in `epub-utils.ts`. Rules that are easy to break:
 - Element references are written with an `inkweld-element:` sentinel href and
   rewritten to the target chapter file (or unlinked) in `resolveElementRefs`.
 
+## Prose and canvas tabs of worldbuilding entries
+
+`WorldbuildingPublishRendererService` hands each generator the tabs of an entry
+in order. A tab has fields, or `proseDocumentId`, or `canvasImage`; empty ones
+are left out, and so are fields left over on a tab that no longer shows them.
+
+- **Prose tabs** go through the generator's own document path
+  (`getDocumentContent(proseDocumentId)`), so images, footnotes and quotes work
+  as in a document. `nestHeadings` moves their headings under the tab's own
+  heading (`TAB_HEADING_LEVEL`), so they never look like chapters.
+- **Canvas tabs** become one PNG data URL drawn by `CanvasRasterizerService`.
+  They are skipped when the plan leaves images out; one that can't be drawn is
+  skipped with a logged warning.
+- The EPUB generator collects headings for the navigation as it renders. Reset
+  `currentHeadings` around an entry, or its headings end up under the chapter
+  before it.
+
 ## Conversations
 
 Publishing flattens each speech to `**Name:** *(note)* line` before any

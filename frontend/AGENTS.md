@@ -320,7 +320,7 @@ first translation.
 | WebMCP tools                                                                                                                                        | `src/app/services/webmcp/AGENTS.md`               |
 | EPUB output, share links                                                                                                                            | `src/app/services/publish/AGENTS.md`              |
 | Per-element schema copies, identity images                                                                                                          | `src/app/services/worldbuilding/AGENTS.md`        |
-| Template (schema) editor                                                                                                                            | `src/app/components/worldbuilding/AGENTS.md`      |
+| Template (schema) editor, prose and canvas tabs                                                                                                     | `src/app/components/worldbuilding/AGENTS.md`      |
 | Editor schema and tables                                                                                                                            | `src/app/components/element-ref/AGENTS.md`        |
 | Markdown input rules                                                                                                                                | `src/app/components/editor-input-rules/AGENTS.md` |
 | Conversations                                                                                                                                       | `src/app/components/conversation/AGENTS.md`       |

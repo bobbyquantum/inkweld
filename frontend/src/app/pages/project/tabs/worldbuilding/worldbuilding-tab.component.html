@@ -34,7 +34,8 @@
       [elementId]="elementId()"
       [elementType]="elementType()!"
       [username]="username()!"
-      [slug]="slug()!"></app-worldbuilding-editor>
+      [slug]="slug()!"
+      (contentTabClosed)="announcePresence()"></app-worldbuilding-editor>
   } @placeholder {
     <div class="editor-placeholder">
       <span>{{ 'worldbuilding.tab.loadingEditor' | transloco }}</span>

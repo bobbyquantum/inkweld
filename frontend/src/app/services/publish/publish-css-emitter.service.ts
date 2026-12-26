@@ -314,6 +314,7 @@ ${indent}}`;
       // Over an image, a light veil keeps the text readable (as the PDF does).
       '.ink-wb-has-bg-image { box-shadow: inset 0 0 0 100vmax rgba(255, 255, 255, 0.78); }',
       '.ink-wb-tab { margin-top: 0.75em; }',
+      '.ink-wb-canvas { display: block; max-width: 100%; height: auto; margin: 0.5em auto; }',
       '.ink-wb-fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0.5em 1.25em; margin: 0; }',
       '.ink-wb-field { grid-column: span 12; min-width: 0; }',
       '.ink-wb-field .ink-wb-field-label { display: block; min-width: 0; margin: 0; }',
