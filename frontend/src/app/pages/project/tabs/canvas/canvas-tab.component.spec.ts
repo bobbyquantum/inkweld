@@ -171,6 +171,7 @@ describe('CanvasTabComponent', () => {
       username: 'testuser',
       slug: 'test-project',
     }),
+    openProjectKey: signal('testuser/test-project'),
     updateElementMetadata: vi.fn(),
     coverMediaId: signal<string | undefined>(undefined),
     updateProject: vi.fn(() => true),
@@ -1189,16 +1190,16 @@ describe('CanvasTabComponent', () => {
     });
 
     it('should not paste when clipboard is empty', () => {
-      component['clipboard'].set(null);
       component['onPaste']();
       expect(mockCanvasService.addObjects).not.toHaveBeenCalled();
     });
 
-    it('should clear clipboard after pasting a cut object', () => {
+    it('should paste a cut object more than once', () => {
       component['selectedObjectId'].set('shape-1');
       component['onCut']();
       component['onPaste']();
-      expect(component['clipboard']()).toBeNull();
+      component['onPaste']();
+      expect(mockCanvasService.addObjects).toHaveBeenCalledTimes(2);
     });
 
     it('should auto-select the first layer when pasting with no active layer', () => {
@@ -2669,6 +2670,41 @@ describe('CanvasTabComponent', () => {
       component['handleStageClick'](click);
 
       expect(placeDefault).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('opens a text as it is now, not as its node was first drawn', () => {
+    fixture.detectChanges();
+    const drawn: CanvasText = {
+      id: 'text-1',
+      layerId: defaultConfig.layers[0].id,
+      type: 'text',
+      x: 0,
+      y: 0,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      visible: true,
+      locked: false,
+      text: 'Riverrun',
+      fontSize: 16,
+      fontFamily: 'Arial',
+      fontStyle: 'normal',
+      fill: '#333333',
+      width: 0,
+      align: 'left',
+    };
+    mockCanvasService.activeConfig.set({
+      ...defaultConfig,
+      objects: [{ ...drawn, text: 'The Twins', fontSize: 40 }],
+    });
+    mockDialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
+
+    component['nodeHandlers'].onDblClickText(drawn);
+
+    expect(mockDialog.open.mock.calls[0][1].data).toMatchObject({
+      text: 'The Twins',
+      fontSize: 40,
     });
   });
 

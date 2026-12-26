@@ -7,7 +7,9 @@ MCP tools and the browser's WebMCP tools cannot disagree about a canvas.
 - `canvas-id`: which canvas an id names, a canvas element's or a worldbuilding
   tab's, and the element metadata key its snapshot goes under.
 - `storage`: the Yjs layout of a canvas in the project's elements document, and
-  the `canvasConfig` snapshot mirrored onto its element.
+  the `canvasConfig` snapshot mirrored onto its element. Both are read with a
+  stand-in for each layer that artwork is on and the list lacks
+  (`withMissingLayers`).
 - `links`: the relationships behind linked pins and regions.
 - `agent-*`: what `get_canvas` and `edit_canvas` accept and return, including
   their descriptions. `planCanvasEdit` validates a whole request and returns the

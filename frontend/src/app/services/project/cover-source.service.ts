@@ -7,7 +7,11 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { type CanvasFrame, LIGHT_PAGE } from '@models/canvas.model';
+import {
+  type CanvasFrame,
+  isBackgroundImage,
+  LIGHT_PAGE,
+} from '@models/canvas.model';
 import {
   type CanvasContents,
   canvasMetadataKey,
@@ -200,7 +204,7 @@ export class CoverSourceService {
     }
 
     const hash = coverSourceHash(contents, frame);
-    if (hash === source.renderedHash) {
+    if (this.isUpToDate(source, contents, hash)) {
       this.clearDebounce();
       this.pendingContents = null;
       if (this.status() === 'pending') this.show('idle');
@@ -260,7 +264,7 @@ export class CoverSourceService {
       return null;
     }
 
-    const upToDate = input.hash === input.source.renderedHash;
+    const upToDate = this.isUpToDate(input.source, input.contents, input.hash);
     if (upToDate && !force) {
       this.show('idle');
       return null;
@@ -366,12 +370,28 @@ export class CoverSourceService {
     this.projectState.setRenderedCover(coverMediaId, {
       ...input.source,
       renderedHash: input.hash,
+      drawnHash: input.hash,
       renderedAt: new Date().toISOString(),
     });
     this.logger.debug(
       'CoverSource',
       `Cover re-rendered from canvas ${input.source.elementId} (${coverMediaId})`
     );
+  }
+
+  /**
+   * Whether the stored cover shows these contents. One that an earlier version
+   * drew has a background picture over the rest, so it is drawn again by
+   * somebody who may store it.
+   */
+  private isUpToDate(
+    source: CoverSource,
+    contents: CanvasContents,
+    hash: string
+  ): boolean {
+    if (hash !== source.renderedHash) return false;
+    if (hash === source.drawnHash || !this.projectState.canWrite()) return true;
+    return !contents.objects.some(o => o.visible && isBackgroundImage(o));
   }
 
   /**

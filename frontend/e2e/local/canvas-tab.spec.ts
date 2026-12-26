@@ -614,6 +614,58 @@ test.describe('Canvas Tab', () => {
     });
   });
 
+  test('text windows and clipboard: edit twice, paste on another canvas', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+
+    const toolbar = page.getByTestId('canvas-toolbar');
+    const objects = page.getByTestId('object-item');
+    const stage = page.getByTestId('canvas-stage');
+    const textInput = page.getByTestId('canvas-text-input');
+    const onText = { position: { x: 310, y: 208 } };
+
+    await test.step('place a text', async () => {
+      await toolbar.getByTestId('text-tool').click();
+      await stage.click({ position: { x: 300, y: 200 } });
+      await textInput.fill('Riverrun');
+      await page.getByTestId('canvas-text-confirm').click();
+      await expect(objects).toContainText('Riverrun');
+    });
+
+    await test.step('each edit starts from the words of the last one', async () => {
+      await toolbar.getByTestId('select-tool').click();
+      for (const [shown, typed] of [
+        ['Riverrun', 'The Twins'],
+        ['The Twins', 'Moat Cailin'],
+      ]) {
+        await stage.dblclick(onText);
+        await expect(textInput).toHaveValue(shown);
+        await textInput.fill(typed);
+        await page.getByTestId('canvas-text-confirm').click();
+        await expect(objects).toContainText(typed);
+      }
+    });
+
+    await test.step('cut it and paste it on another canvas', async () => {
+      await stage.click({ button: 'right', ...onText });
+      await page.getByTestId('context-cut').click();
+      await expect(objects).toHaveCount(0);
+
+      await page.getByTestId('create-new-element').click();
+      await page.getByTestId('element-type-canvas').click();
+      await page.getByTestId('element-name-input').fill('Other Canvas');
+      await page.getByTestId('create-element-button').click();
+      await page.getByTestId('canvas-setup-confirm').click();
+      await expect(page.getByTestId('element-Other Canvas')).toBeVisible();
+      await expect(objects).toHaveCount(0);
+
+      await stage.click({ button: 'right' });
+      await page.getByTestId('context-paste').click();
+      await expect(objects).toContainText('Moat Cailin');
+    });
+  });
+
   test('interactive maps: map preset, linked pins, and regions', async ({
     localPageWithProject: page,
   }) => {

@@ -470,6 +470,36 @@ describe('CanvasService', () => {
       expect(stored.objects.map(o => o.id)).toEqual(['legacy', 'first']);
     });
 
+    it('stores the deletion when that is the first change of an imported canvas', () => {
+      mockElements.set([
+        makeElement({
+          id: 'canvas-1',
+          metadata: {
+            canvasConfig: JSON.stringify({
+              layers: [layer('Base'), { ...layer('Borders'), id: 'old' }],
+              objects: [
+                makeTextObject({ id: 'coast', layerId: 'l-Base' }),
+                makeTextObject({ id: 'border', layerId: 'old' }),
+              ],
+            }),
+          },
+        }),
+      ]);
+      service.loadConfig('canvas-1');
+
+      service.removeLayer('old');
+
+      // Another device may store the same canvas, so leaving the object out of
+      // what is stored is not enough.
+      const edits = mockProjectState.applyCanvasEdit.mock.calls.map(c => c[1]);
+      expect(edits[0].upserts?.map(o => o.id)).toEqual(['coast', 'border']);
+      expect(edits[1].deletes).toEqual(['border']);
+      expect(edits[1].upserts).toBeUndefined();
+      const stored = canvasStore.get('canvas-1')!;
+      expect(stored.layers.map(l => l.name)).toEqual(['Base']);
+      expect(stored.objects.map(o => o.id)).toEqual(['coast']);
+    });
+
     it('does not store an imported canvas to tidy up a dangling link', () => {
       mockElements.set([
         makeElement({

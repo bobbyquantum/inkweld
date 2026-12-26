@@ -12,5 +12,6 @@ export {
   parseCanvasContents,
   parseCanvasId,
   resolveCanvasContents,
+  seedCanvasEdit,
   tabCanvasId,
 } from '@inkweld/canvas';

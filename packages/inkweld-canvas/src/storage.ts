@@ -16,11 +16,13 @@ import type * as YjsTypes from 'yjs';
 
 import { canvasMetadataKey, parseCanvasId } from './canvas-id';
 import type { CanvasContents, CanvasEdit } from './edit';
-import type {
-  CanvasFrame,
-  CanvasLayer,
-  CanvasObject,
-  CanvasPageSettings,
+import {
+  type CanvasFrame,
+  type CanvasLayer,
+  type CanvasObject,
+  type CanvasPageSettings,
+  isBackgroundImage,
+  withMissingLayers,
 } from './model';
 
 /** The Yjs constructors a writer needs. */
@@ -88,7 +90,11 @@ export function readCanvasMap(canvas: YjsTypes.Map<unknown>): CanvasContents {
     if (object) objects.push(object);
   }
 
-  const contents: CanvasContents = { layers, objects, ...page };
+  const contents: CanvasContents = {
+    layers: withMissingLayers(layers, objects),
+    objects,
+    ...page,
+  };
   if (frames !== undefined) contents.frames = frames;
   return contents;
 }
@@ -177,6 +183,44 @@ function ensureCanvasMap(
 }
 
 /**
+ * The layer list to store with an edit, or undefined to leave it as it is.
+ *
+ * A layer that is missing from the stored list is read as a stand-in, whose
+ * place depends on whether a background picture is on it. An edit of such a
+ * picture would move the layer for everybody except the one who made it, whose
+ * open canvas keeps the list it has read. So that list is stored first.
+ */
+function layersForEdit(
+  canvas: YjsTypes.Map<unknown>,
+  edit: CanvasEdit,
+): CanvasLayer[] | undefined {
+  if (edit.layers) return edit.layers;
+
+  const objects = canvas.get('objects') as YjsTypes.Map<string>;
+  const upserts = edit.upserts ?? [];
+  const touched = [...(edit.deletes ?? []), ...upserts.map((o) => o.id)];
+  const before = touched.map((id) =>
+    parseJson<CanvasObject | null>(objects.get(id), null),
+  );
+  const backdropLayers = new Set<string>();
+  for (const object of [...before, ...upserts]) {
+    if (object && isBackgroundImage(object)) backdropLayers.add(object.layerId);
+  }
+  if (backdropLayers.size === 0) return undefined;
+
+  const stored = new Set(
+    parseJson<CanvasLayer[]>(canvas.get('layers'), []).map((l) => l?.id),
+  );
+  if ([...backdropLayers].every((id) => stored.has(id))) return undefined;
+
+  const { layers } = readCanvasMap(canvas);
+  const movesStandIn = layers.some(
+    (l) => backdropLayers.has(l.id) && !stored.has(l.id),
+  );
+  return movesStandIn ? layers : undefined;
+}
+
+/**
  * Write a change to a canvas, creating its map if needed. Call inside a
  * transaction so the change arrives at other peers as one update.
  */
@@ -190,7 +234,8 @@ export function writeCanvasEdit(
   const objects = canvas.get('objects') as YjsTypes.Map<string>;
   const order = canvas.get('order') as YjsTypes.Array<string>;
 
-  if (edit.layers) canvas.set('layers', JSON.stringify(edit.layers));
+  const layers = layersForEdit(canvas, edit);
+  if (layers) canvas.set('layers', JSON.stringify(layers));
   if (edit.frames) canvas.set('frames', JSON.stringify(edit.frames));
   if (edit.background !== undefined) {
     canvas.set('background', edit.background);

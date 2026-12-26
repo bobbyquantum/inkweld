@@ -14,6 +14,7 @@ import {
 import { TranslocoService } from '@jsverse/transloco';
 import type {
   CanvasImage,
+  CanvasObject,
   CanvasPin,
   CanvasShape,
   CanvasText,
@@ -25,7 +26,6 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
-import type Konva from 'konva';
 import { nanoid } from 'nanoid';
 
 import {
@@ -207,8 +207,18 @@ export class CanvasPlacementService {
     this.canvasService.addObject(shapeObj);
   }
 
-  /** Open a dialog to edit an existing text node's content and color. */
-  openTextEditDialog(obj: CanvasText, textNode: Konva.Text): void {
+  /**
+   * Open a dialog to edit an existing text's content and look.
+   *
+   * It takes an id because the object a node was built from can be many edits
+   * old, and the dialog would bring all of its fields back.
+   */
+  openTextEditDialog(objectId: string): void {
+    const obj = this.canvasService
+      .activeConfig()
+      ?.objects.find(o => o.id === objectId);
+    if (obj?.type !== 'text') return;
+
     const data: CanvasTextDialogData = {
       title: this.transloco.translate('canvas.textDialog.editTitle'),
       text: obj.text,
@@ -228,12 +238,11 @@ export class CanvasPlacementService {
       .afterClosed()
       .subscribe((result: CanvasTextDialogResult | undefined) => {
         if (!result) return;
-        textNode.text(result.text);
-        textNode.fill(result.color);
-        this.canvasService.updateObject(obj.id, {
+        this.saveChanges(obj, {
           text: result.text,
           fill: result.color,
-          name: result.text.substring(0, 30),
+          name:
+            result.text === obj.text ? obj.name : result.text.substring(0, 30),
           fontFamily: result.fontFamily,
           fontStyle: result.fontStyle,
           fontSize: result.fontSize,
@@ -284,14 +293,29 @@ export class CanvasPlacementService {
           }
         }
 
-        this.canvasService.updateObject(obj.id, {
+        this.saveChanges(obj, {
           label: result.label,
           color: result.color,
-          name: result.label,
+          name: result.label === obj.label ? obj.name : result.label,
           linkedElementId: result.linkedElementId,
           relationshipId,
         });
       });
+  }
+
+  /**
+   * Save the fields a dialog changed. The others stay as they are now, since
+   * somebody else may have edited the object while the dialog was open.
+   */
+  private saveChanges<T extends CanvasObject>(
+    shown: T,
+    edited: Partial<T>
+  ): void {
+    const changes = Object.entries(edited).filter(
+      ([field, value]) => value !== shown[field as keyof T]
+    );
+    if (changes.length === 0) return;
+    this.canvasService.updateObject(shown.id, Object.fromEntries(changes));
   }
 
   /**

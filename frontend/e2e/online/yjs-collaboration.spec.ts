@@ -80,6 +80,24 @@ async function createCanvasAndOpen(
   return page.url();
 }
 
+/** Adds a layer to the open canvas and draws one line on it. */
+async function drawOnNewLayer(page: Page): Promise<void> {
+  await page
+    .getByTestId('canvas-sidebar')
+    .getByTestId('add-layer-button')
+    .click();
+  await expect(page.getByTestId('layer-item')).toHaveCount(2);
+
+  await page.getByTestId('draw-tool').click();
+  const stage = await page.getByTestId('canvas-stage').boundingBox();
+  if (!stage) throw new Error('The canvas has no size');
+  await page.mouse.move(stage.x + 200, stage.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(stage.x + 400, stage.y + 260, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByTestId('object-item')).toHaveCount(1);
+}
+
 test.describe('Yjs Collaboration Regressions', () => {
   test('does not show ghost presence after repeated refreshes by one user', async ({
     authenticatedPage: page,
@@ -98,6 +116,54 @@ test.describe('Yjs Collaboration Regressions', () => {
           message: 'Presence indicator should stay hidden with only one user',
         })
         .toBe(0);
+    }
+  });
+
+  test('keeps both drawings when two devices add a layer while apart', async ({
+    authenticatedPage: pageA,
+    browser,
+  }) => {
+    const size = { width: 1600, height: 900 };
+    await pageA.setViewportSize(size);
+    const syncA = await controlSync(pageA);
+    await createProject(pageA, `yjs-layers-${Date.now()}`);
+    await createCanvasAndOpen(pageA, 'Shared Map');
+
+    const contextB = await browser.newContext({
+      storageState: await pageA.context().storageState(),
+      viewport: size,
+    });
+    try {
+      const pageB = await contextB.newPage();
+      const syncB = await controlSync(pageB);
+      await pageB.goto('/');
+      // The first press downloads the project to this device.
+      await openProjectFromGrid(pageB);
+      const begin = pageB.getByTestId('cover-open-begin');
+      await expect(begin).toContainText('Begin');
+      await begin.click();
+      await pageB.getByTestId('element-Shared Map').click();
+      await expect(pageB.getByTestId('layer-item')).toHaveCount(1);
+
+      syncA.hold();
+      syncB.hold();
+      await drawOnNewLayer(pageA);
+      await drawOnNewLayer(pageB);
+      syncA.release();
+      syncB.release();
+
+      // Only one of the two lists of layers is kept. The drawing on the layer
+      // that was only in the other one must have a layer again.
+      for (const page of [pageA, pageB]) {
+        const layers = page.getByTestId('layer-name');
+        await expect(layers).toHaveCount(3);
+        for (const layer of [layers.nth(1), layers.nth(2)]) {
+          await layer.click();
+          await expect(page.getByTestId('object-item')).toHaveCount(1);
+        }
+      }
+    } finally {
+      await contextB.close();
     }
   });
 

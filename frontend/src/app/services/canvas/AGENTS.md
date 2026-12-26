@@ -25,6 +25,16 @@ delta instead of a rewrite of the whole element array.
   and every writer makes the same items, which merge. Those items and the id
   can never change, and nothing else may create a canvas's map. For the same
   reason a new canvas's first layer is `firstCanvasLayer()`, not a random id.
+- **The layer list is one value**, so of two lists changed at once only one is
+  kept, and artwork can be on a layer that isn't in it. `readCanvasMap` and
+  `parseCanvasContents` put a "Recovered layer" with the missing id in front, or
+  behind the others when it holds a background picture (`withMissingLayers`), so
+  every reader shows that artwork and nothing is covered. It is stored with
+  the next change of the layers, never because someone looked:
+  `diffCanvasContents` compares the list by reference, so pass on the one that
+  was read. Whatever removes a layer has to remove its artwork in the same edit,
+  or the layer comes back. The list of frames is one value too, without such a
+  net, since nothing refers to a lost frame.
 - `applyCanvasEdit(..., { external: true })` reports the change through
   `canvasContents$` like another peer's. Without it, a tab holding that canvas
   would not show an edit made elsewhere in the same browser.
@@ -40,6 +50,13 @@ delta instead of a rewrite of the whole element array.
   too, and take their fonts and images through `SvgOptions`.
 - **Konva does not redraw when a web font arrives**, so text in a shipped font
   redraws itself once it loads (`redrawWhenFontLoads`).
+- **Every change syncs every node**, somebody else's stroke too, and patches it
+  in place. So an object in the user's hand keeps its place, size and turn
+  (`isInHand`), and a node's handlers must not trust the object they were made
+  with: pass its id on and look it up.
+- **What was cut or copied is kept in the root** (`CanvasClipboardContentsService`)
+  because the other services here end with the open canvas. It is offered only in
+  the project it comes from.
 - A field added to an object needs a validator in `agent-fields.ts`, Konva
   attributes in `canvas-renderer.service.ts`, SVG output in `svg.ts`, and a
   control in the text or effects dialog, or an agent can set what a person cannot

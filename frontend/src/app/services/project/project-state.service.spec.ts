@@ -249,6 +249,13 @@ describe('ProjectStateService', () => {
     username: 'testuser',
     createdDate: mockDate.toISOString(),
     updatedDate: mockDate.toISOString(),
+    access: {
+      canRead: true,
+      canWrite: true,
+      canAdmin: true,
+      isOwner: true,
+      role: null,
+    },
   };
 
   const mockElementDto: Element = {
@@ -691,6 +698,26 @@ describe('ProjectStateService', () => {
       expect(calledElements).toHaveLength(1);
       expect(calledElements[0].name).toBe('New Folder');
       expect(calledElements[0].level).toBe(0);
+    });
+
+    it('changes no metadata for somebody who may only read', () => {
+      mockSyncProvider._elementsSubject.next([mockElementDto]);
+      service.project.set({
+        ...mockProject,
+        username: 'author',
+        access: {
+          canRead: true,
+          canWrite: false,
+          canAdmin: false,
+          isOwner: false,
+          role: ProjectAccessRole.Viewer,
+        },
+      });
+
+      service.updateElementMetadata('element-1', { key: 'value' });
+
+      expect(mockSyncProvider.updateElements).not.toHaveBeenCalled();
+      expect(service.elements()[0].metadata).toEqual({});
     });
 
     describe('setDocumentRole', () => {
