@@ -103,6 +103,25 @@ test.describe('Edit Project Dialog - select cover from library', () => {
       await applyButton.click();
 
       await expect(editDialog.getByTestId('cover-preview')).toBeVisible();
+      await editDialog.getByTestId('edit-project-save').click();
+      await expect(editDialog).toBeHidden();
+    });
+
+    await test.step('put it on the title page of a PDF', async () => {
+      await page.goto('/testuser/test-project/publish-plans');
+      await page.getByTestId('create-publish-plan-button').click();
+      await page.getByTestId('format-select').click();
+      await page.getByTestId('format-option-PDF_SIMPLE').click();
+      await page.getByTestId('nav-contents').click();
+      await page.getByTestId('add-items-button').click();
+      await page.getByRole('menuitem', { name: 'Frontmatter' }).click();
+      await page.getByTestId('menu-add-frontmatter-title-page').click();
+      await page.getByTestId('nav-publish').click();
+      await page.getByTestId('generate-button').click();
+
+      await expect(
+        page.getByTestId('publish-complete-dialog-title')
+      ).toBeVisible({ timeout: 60_000 });
     });
   });
 });

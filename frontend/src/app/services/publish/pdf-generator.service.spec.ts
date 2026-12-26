@@ -1368,9 +1368,14 @@ describe('PdfGeneratorService', () => {
   });
 
   describe('cover image with blob', () => {
+    const planWithCover = (): PublishPlan => ({
+      ...mockPlan,
+      options: { ...mockPlan.options, includeCover: true },
+    });
+
     it('refers to the cover by an absolute path', async () => {
-      // typst.ts compiles from a file in /tmp, so a relative "cover.jpg"
-      // resolves to /tmp/cover.jpg and never finds the mapped image.
+      // typst.ts compiles from a file in /tmp, so a relative "cover"
+      // resolves to /tmp/cover and never finds the mapped image.
       localStorageMock.getMedia.mockResolvedValue(
         new Blob(['fake image'], { type: 'image/png' })
       );
@@ -1396,7 +1401,29 @@ describe('PdfGeneratorService', () => {
             typeof msg === 'string' && msg.startsWith(prefix)
         )
         .at(-1);
-      expect(markup).toContain('#image("/cover.jpg", width: 60%)');
+      expect(markup).toContain('#image("/cover", width: 60%)');
+    });
+
+    it.each([
+      ['a PDF', () => service.generatePdf(planWithCover()), 'pdf' as const],
+      [
+        'the preview',
+        () => service.renderSvgPreview(planWithCover()),
+        'svg' as const,
+      ],
+    ])('hands the cover to Typst as it is for %s', async (_, run, output) => {
+      // The project window stores a PNG. Under a path ending in ".jpg" Typst
+      // reads it as a JPEG, and makes nothing at all.
+      const png = new Uint8Array([137, 80, 78, 71]);
+      localStorageMock.getMedia.mockResolvedValue(new Blob([png]));
+
+      await run();
+
+      const mapShadow = vi.mocked($typstSnippet.mapShadow);
+      expect(mapShadow.mock.calls).toEqual([['/cover', png]]);
+      expect(mapShadow).toHaveBeenCalledBefore(
+        vi.mocked($typstSnippet[output])
+      );
     });
 
     it('sets the cover edge to edge on the first page when asked, with no title page needed', async () => {
@@ -1423,9 +1450,9 @@ describe('PdfGeneratorService', () => {
         )
         .at(-1);
       expect(markup).toContain(
-        '#page(margin: 0pt, columns: 1, header: none, footer: none)[#image("/cover.jpg", width: 100%, height: 100%, fit: "cover")]'
+        '#page(margin: 0pt, columns: 1, header: none, footer: none)[#image("/cover", width: 100%, height: 100%, fit: "cover")]'
       );
-      expect(markup).not.toContain('#image("/cover.jpg", width: 60%)');
+      expect(markup).not.toContain('#image("/cover", width: 60%)');
     });
   });
 

@@ -115,9 +115,10 @@ const EXTRA_FONT_LETTER = /(?![ıŒœŌōŪū\u0080-\u00FF])[^\P{L}\p{ASCII}]/u;
 /**
  * Where the cover image is mapped for Typst. Absolute, like every image
  * path: typst.ts compiles `mainContent` from a file in `/tmp`, so a relative
- * path would resolve under `/tmp` and never find the shadow file.
+ * path would resolve under `/tmp` and never find the shadow file. It has no
+ * file ending: Typst would go by that, and a cover can be a PNG or a JPEG.
  */
-const COVER_SHADOW_PATH = '/cover.jpg';
+const COVER_SHADOW_PATH = '/cover';
 
 /** Read a response to its end, reporting every piece that arrives. */
 function readAll(
@@ -146,11 +147,6 @@ interface PdfContext {
   twoColumns: boolean;
   /** Things left out of the book, shown to the user after publishing. */
   warnings: string[];
-}
-
-interface CoverImageData {
-  base64: string;
-  mimeType: string;
 }
 
 // ProseMirror node type for conversion
@@ -234,7 +230,8 @@ export class PdfGeneratorService {
     WorldbuildingPublishRendererService
   );
 
-  private coverImageData: CoverImageData | null = null;
+  /** Whether this run has a cover, mapped at {@link COVER_SHADOW_PATH}. */
+  private hasCover = false;
 
   /** Images registered with Typst for the current run. */
   private imageAssets: PdfImageAssets | null = null;
@@ -356,7 +353,7 @@ export class PdfGeneratorService {
   async generatePdf(sourcePlan: PublishPlan): Promise<PdfResult> {
     const plan = typesetPlan(sourcePlan);
     this.isCancelled = false;
-    this.coverImageData = null;
+    this.hasCover = false;
     this.resetImages();
     this.typography = typographyLanguageFor(plan);
     const startTime = Date.now();
@@ -403,14 +400,6 @@ export class PdfGeneratorService {
         overallProgress: 80,
         message: 'Compiling PDF...',
       });
-
-      // Map cover image if available
-      const coverData = this.coverImageData as CoverImageData | null;
-      if (coverData) {
-        const response = await fetch(`${coverData.base64}`);
-        const buffer = await response.arrayBuffer();
-        await $typst.mapShadow(COVER_SHADOW_PATH, new Uint8Array(buffer));
-      }
 
       // Compile to PDF
       this.logger.debug(
@@ -510,33 +499,16 @@ export class PdfGeneratorService {
   }
 
   private async loadCoverImage(warnings: string[]): Promise<void> {
+    let bytes: ArrayBuffer | undefined;
     try {
-      const coverBlob = await this.bookCover.load(warnings);
-
-      if (coverBlob) {
-        // Convert blob to base64 for jsPDF
-        const base64 = await this.blobToBase64(coverBlob);
-        this.coverImageData = {
-          base64,
-          mimeType: coverBlob.type || 'image/jpeg',
-        };
-        this.logger.debug('PdfGenerator', 'Loaded cover image');
-      }
+      const cover = await this.bookCover.load(warnings);
+      bytes = await cover?.arrayBuffer();
     } catch (error) {
       this.logger.warn('PdfGenerator', 'Failed to load cover image', error);
     }
-  }
-
-  private blobToBase64(blob: Blob): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const result = reader.result as string;
-        resolve(result);
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
+    if (!bytes) return;
+    await $typst.mapShadow(COVER_SHADOW_PATH, new Uint8Array(bytes));
+    this.hasCover = true;
   }
 
   private async processContent(
@@ -977,18 +949,18 @@ export class PdfGeneratorService {
    * whether or not the plan has a title page.
    */
   private generateFullBleedCover(ctx: PdfContext): void {
-    if (!this.coverImageData || !ctx.options.coverFullBleed) return;
+    if (!this.hasCover || !ctx.options.coverFullBleed) return;
     ctx.markup += `#page(margin: 0pt, columns: 1, header: none, footer: none)[#image(${typstString(
       COVER_SHADOW_PATH
     )}, width: 100%, height: 100%, fit: "cover")]\n\n`;
   }
 
   private generateTitlePage(metadata: PublishMetadata, ctx: PdfContext): void {
-    const fullBleed = !!this.coverImageData && !!ctx.options.coverFullBleed;
+    const fullBleed = this.hasCover && !!ctx.options.coverFullBleed;
     this.beginFrontPage(ctx);
     ctx.markup += '#align(center + horizon)[\n';
 
-    if (this.coverImageData && !fullBleed) {
+    if (this.hasCover && !fullBleed) {
       ctx.markup += `  #image(${typstString(COVER_SHADOW_PATH)}, width: 60%)\n`;
       ctx.markup += '  #v(2em)\n';
     } else {
@@ -1671,7 +1643,7 @@ export class PdfGeneratorService {
     this.typography = typographyLanguageFor(plan);
     this.isCancelled = false;
     this.initTypst();
-    this.coverImageData = null;
+    this.hasCover = false;
     this.resetImages();
 
     const result: PdfResult = { success: false, warnings: [] };
@@ -1681,14 +1653,6 @@ export class PdfGeneratorService {
 
     const ctx = this.createContext(plan);
     await this.processContent(plan, ctx, result);
-
-    // Map cover image if available
-    const coverData = this.coverImageData as CoverImageData | null;
-    if (coverData) {
-      const response = await fetch(coverData.base64);
-      const buffer = await response.arrayBuffer();
-      await $typst.mapShadow(COVER_SHADOW_PATH, new Uint8Array(buffer));
-    }
 
     const svg = await $typst.svg({ mainContent: ctx.markup });
     this.assertFontsLoaded();
