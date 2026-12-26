@@ -18,7 +18,7 @@
     </button>
   </div>
 
-  @if (loading()) {
+  @if (loading() && threads().length === 0) {
     <div class="comment-panel__loading">
       <mat-spinner
         diameter="24"
@@ -196,18 +196,16 @@
                     [placeholder]="
                       'editor.comments.replyPlaceholder' | transloco
                     "
-                    (keydown.enter)="
-                      onReply(thread, replyInput); $event.stopPropagation()
-                    "
+                    [value]="draftOf(thread.id)"
+                    (input)="setDraft(thread.id, replyInput.value)"
+                    (keydown.enter)="onReply(thread); $event.stopPropagation()"
                     (click)="$event.stopPropagation()"
                     data-testid="panel-reply-input" />
                   <button
                     mat-icon-button
                     appTooltipAriaLabel
-                    [disabled]="!replyInput.value.trim()"
-                    (click)="
-                      onReply(thread, replyInput); $event.stopPropagation()
-                    "
+                    [disabled]="!draftOf(thread.id).trim()"
+                    (click)="onReply(thread); $event.stopPropagation()"
                     [matTooltip]="'editor.comments.sendReply' | transloco"
                     data-testid="panel-reply-btn">
                     <mat-icon>send</mat-icon>

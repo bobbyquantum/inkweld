@@ -198,6 +198,10 @@ test.describe('Comments — Local Mode', () => {
 
       await expect(thread).toContainText('Popover reply');
       await expect(thread).toContainText('Panel reply');
+
+      await input.fill('Sent with the button');
+      await page.getByTestId('panel-reply-btn').click();
+      await expect(thread).toContainText('Sent with the button');
     });
   });
 
