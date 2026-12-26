@@ -46,7 +46,9 @@ Screenshots are written under `docs/site/static/img/generated/` (shared views su
 the bookshelf, editor and dialogs, in desktop/mobile and light/dark variants) and
 `docs/site/static/img/features/` (feature pages such as canvas, publishing and admin
 settings). Both folders are **gitignored** and regenerated on every full docs build.
-Each spec in `frontend/e2e/screenshots/` names its own outputs.
+Each spec in `frontend/e2e/screenshots/` names its own outputs. The animated tour on the
+docs home page (`demo-tour-light.gif` and `demo-tour-dark.gif`) is made the same way, by
+`demo-recording.spec.ts`.
 
 ## Demo Covers
 
