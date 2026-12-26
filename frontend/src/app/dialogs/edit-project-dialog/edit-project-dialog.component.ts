@@ -85,6 +85,8 @@ export class EditProjectDialogComponent implements OnInit {
 
   /** Canvas frame the cover is generated from, when it is a live cover. */
   readonly liveCoverSource = this.projectState.coverSource;
+  /** The server takes covers from the owner only. */
+  readonly isOwner = this.projectState.isOwner;
   /** The canvas element behind the live cover (undefined once deleted). */
   readonly liveCoverCanvas = computed(() => {
     const source = this.liveCoverSource();

@@ -1,6 +1,10 @@
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -54,6 +58,7 @@ describe('EditProjectDialogComponent', () => {
   let projectStateService: MockedObject<ProjectStateService>;
   let dialogGateway: MockedObject<DialogGatewayService>;
   let coverSource: CoverSourceMock;
+  let isOwner: WritableSignal<boolean>;
   let elementNavigation: { openElement: ReturnType<typeof vi.fn> };
 
   const mockUser: User = {
@@ -124,9 +129,11 @@ describe('EditProjectDialogComponent', () => {
     } as any;
 
     // Mock ProjectStateService
+    isOwner = signal(true);
     projectStateService = {
       coverMediaId: vi.fn().mockReturnValue(undefined),
       coverSource: signal(undefined),
+      isOwner,
       elements: signal([]),
       project: vi.fn().mockReturnValue(mockProject),
       projectKey: vi
@@ -503,6 +510,27 @@ describe('EditProjectDialogComponent', () => {
         expect.objectContaining({ id: 'new' })
       );
       expect(dialogRef.close).toHaveBeenCalled();
+    });
+
+    it('offers to draw the cover again to the owner only', async () => {
+      const shown = () =>
+        ['live-cover-open', 'live-cover-rerender'].filter(id =>
+          (fixture.nativeElement as HTMLElement).querySelector(
+            `[data-testid="${id}"]`
+          )
+        );
+      projectStateService.elements.set([
+        { id: 'canvas-1', name: 'Cover Art', type: 'CANVAS' } as never,
+      ]);
+      projectStateService.coverSource.set(source);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(shown()).toEqual(['live-cover-open', 'live-cover-rerender']);
+
+      isOwner.set(false);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(shown()).toEqual(['live-cover-open']);
     });
 
     it('opens the linked canvas by navigating to it', () => {

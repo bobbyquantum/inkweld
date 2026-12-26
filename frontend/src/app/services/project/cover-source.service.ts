@@ -368,11 +368,13 @@ export class CoverSourceService {
         return blob;
       }
 
-      // Without a connection the new id could not be stored, and the upload
-      // deletes the picture that the stored one stands for.
+      // The server takes covers from the owner only; from anybody else the id
+      // of a picture that no other device can get would be stored. Without a
+      // connection the new id could not be stored, and the upload deletes the
+      // picture that the stored one stands for.
       if (
         (store || !upToDate) &&
-        this.projectState.canWrite() &&
+        this.projectState.isOwner() &&
         this.projectState.openProjectKey()
       ) {
         await this.upload(blob, input, visit);

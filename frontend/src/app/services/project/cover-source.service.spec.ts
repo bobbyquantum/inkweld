@@ -112,7 +112,6 @@ describe('CoverSourceService', () => {
       slug: 'novel',
     }),
     connectionSession: signal(1),
-    canWrite: signal(true),
     isOwner: signal(true),
     openProjectKey: (): string | null => projectState.projectKey(),
     projectKey: (): string | null => {
@@ -156,7 +155,6 @@ describe('CoverSourceService', () => {
     vi.clearAllMocks();
     projectState.coverSource.set(undefined);
     projectState.coverMediaId.set(undefined);
-    projectState.canWrite.set(true);
     projectState.isOwner.set(true);
     projectState.elements.set([{ id: 'canvas-1' }]);
     projectState.project.set({ username: 'alice', slug: 'novel' });
@@ -777,10 +775,12 @@ describe('CoverSourceService', () => {
         expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
       });
 
-      it('stores nothing for somebody who may only read', async () => {
-        projectState.canWrite.set(false);
+      it('stores nothing for anybody but the owner', async () => {
+        projectState.isOwner.set(false);
         await expect(service.freshCoverBlob()).resolves.toBe(blob);
+        await expect(service.redraw()).resolves.toBe(blob);
         expect(projectService.uploadProjectCover).not.toHaveBeenCalled();
+        expect(projectState.setRenderedCover).not.toHaveBeenCalled();
       });
     });
 
