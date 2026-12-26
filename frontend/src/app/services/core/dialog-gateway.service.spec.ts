@@ -55,7 +55,6 @@ import { TagEditorDialogComponent } from '../../dialogs/tag-editor-dialog/tag-ed
 import { TemplateSnapshotsDialogComponent } from '../../dialogs/template-snapshots-dialog/template-snapshots-dialog.component';
 import { UserSettingsDialogComponent } from '../../dialogs/user-settings-dialog/user-settings-dialog.component';
 import { WorldbuildingImageDialogComponent } from '../../dialogs/worldbuilding-image-dialog/worldbuilding-image-dialog.component';
-import { ProjectActivationService } from '../local/project-activation.service';
 import { DialogGatewayService } from './dialog-gateway.service';
 
 describe('DialogGatewayService', () => {
@@ -63,10 +62,6 @@ describe('DialogGatewayService', () => {
   let dialogMock: MockedObject<MatDialog>;
   let dialogRefMock: Partial<MatDialogRef<any>>;
   let keydown$: Subject<KeyboardEvent>;
-
-  const mockActivationService = {
-    activate: vi.fn().mockResolvedValue(undefined),
-  };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -88,7 +83,6 @@ describe('DialogGatewayService', () => {
         provideZonelessChangeDetection(),
         DialogGatewayService,
         { provide: MatDialog, useValue: dialogMock },
-        { provide: ProjectActivationService, useValue: mockActivationService },
       ],
     });
 
@@ -459,26 +453,6 @@ describe('DialogGatewayService', () => {
       maxWidth: '95vw',
     });
     expect(dialogResult).toEqual(result);
-  });
-
-  it('should auto-activate project on successful import', async () => {
-    const result = { success: true, slug: 'imported-novel' };
-    (dialogRefMock.afterClosed as Mock).mockReturnValue(of(result));
-
-    await service.openImportProjectDialog('testuser');
-
-    expect(mockActivationService.activate).toHaveBeenCalledWith(
-      'testuser/imported-novel'
-    );
-  });
-
-  it('should not auto-activate on failed import', async () => {
-    const result = { success: false };
-    (dialogRefMock.afterClosed as Mock).mockReturnValue(of(result));
-
-    await service.openImportProjectDialog('testuser');
-
-    expect(mockActivationService.activate).not.toHaveBeenCalled();
   });
 
   it('should open media selector dialog', async () => {

@@ -1231,6 +1231,33 @@ describe('StorageContextService', () => {
       }
     });
 
+    it('removes the content of one project and nothing else', async () => {
+      const names = [
+        'local:a:novel:elements',
+        'local:worldbuilding:a:novel:hero',
+        'local:a:novel-two:elements',
+        'srv:x:a:novel:elements',
+      ];
+      for (const name of names) {
+        (await open(name, db => db.createObjectStore('updates'))).close();
+      }
+      const media = await open('local:inkweld-media', db =>
+        db.createObjectStore('media', { keyPath: 'id' })
+      );
+      for (const id of ['a/novel:m1', 'a/novel:m2', 'a/novel-two:m1']) {
+        await write(media, 'media', { id });
+      }
+      media.close();
+
+      await service.removeProjectInContext(LOCAL_CONFIG_ID, 'a', 'novel');
+
+      const left = await Promise.all(names.map(dbExists));
+      expect(left).toEqual([false, false, true, true]);
+      expect(await keysOf('local:inkweld-media', 'media')).toEqual([
+        'a/novel-two:m1',
+      ]);
+    });
+
     function yDoc(name: string, bytes: number[]): Promise<void> {
       return open(name, db => {
         db.createObjectStore('updates', { autoIncrement: true });

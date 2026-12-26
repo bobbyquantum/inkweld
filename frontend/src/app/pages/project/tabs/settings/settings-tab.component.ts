@@ -808,7 +808,8 @@ export class SettingsTabComponent implements OnDestroy {
       confirmText: this.transloco.translate('settings.resetLocal.confirm'),
       cancelText: this.transloco.translate('cancel'),
       check: onProgress =>
-        this.localCopyCheck.checkProject(project, onProgress),
+        // Files, snapshots and details stay on this device.
+        this.localCopyCheck.checkProject(project, onProgress, 'documents'),
     });
 
     if (!confirmed) return;

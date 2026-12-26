@@ -1633,7 +1633,8 @@ describe('SettingsTabComponent', () => {
       await expect(check!(onProgress)).resolves.toBe(found);
       expect(localCopyCheck.checkProject).toHaveBeenCalledWith(
         projectStateService.project!(),
-        onProgress
+        onProgress,
+        'documents'
       );
       // The answer was no
       expect(getDatabasesSpy).not.toHaveBeenCalled();

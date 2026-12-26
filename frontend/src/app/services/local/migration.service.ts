@@ -25,6 +25,7 @@ import {
   StorageContextService,
 } from '../core/storage-context.service';
 import { ProjectUploadService } from '../sync/project-upload.service';
+import { writersOf } from '../sync/server-copy';
 import { UserService } from '../user/user.service';
 import { LocalProjectService } from './local-project.service';
 import { LocalSnapshotService } from './local-snapshot.service';
@@ -335,7 +336,7 @@ export class MigrationService {
     const stored = new IndexeddbPersistence(database, doc);
     await stored.whenSynced;
     await stored.destroy();
-    return [...doc.store.clients.keys()];
+    return writersOf(doc);
   }
 
   /** The projects that have been copied since the move began */
@@ -433,8 +434,14 @@ export class MigrationService {
       currentStage: MigrationStage.Elements,
     }));
 
+    let isFirstCopy = false;
     try {
       await this.assertDownloadedHere(project, sourceConfigId);
+      const targetPrefix =
+        this.storageContextService.getPrefixForConfig(targetConfigId);
+      isFirstCopy = !(await this.isStored(
+        `${targetPrefix}${targetUsername}:${targetSlug}:elements`
+      ));
 
       // ═══════════════════════════════════════════════════════════════════════
       // STAGE 1: ELEMENTS - Copy elements Yjs document between prefixes
@@ -629,6 +636,11 @@ export class MigrationService {
         error
       );
 
+      // An earlier copy stays: somebody may have gone on writing in it.
+      if (isFirstCopy) {
+        await this.removeCopy(targetConfigId, targetUsername, targetSlug);
+      }
+
       this.updateProjectStatus(
         targetSlug,
         MigrationStatus.Failed,
@@ -640,6 +652,32 @@ export class MigrationService {
         failedProjects: state.failedProjects + 1,
         currentStage: undefined,
       }));
+    }
+  }
+
+  /**
+   * Remove what a move that failed has copied. No bookshelf shows it, and in a
+   * full storage it would take the room that the old profile needs to go on.
+   */
+  private async removeCopy(
+    configId: string,
+    username: string,
+    slug: string
+  ): Promise<void> {
+    this.localProjectService.deleteProjectInConfig(configId, username, slug);
+    try {
+      await this.projectSyncService.deleteSyncState(`${username}/${slug}`);
+      await this.storageContextService.removeProjectInContext(
+        configId,
+        username,
+        slug
+      );
+    } catch (error) {
+      this.logger.warn(
+        'MigrationService',
+        `Could not remove the unfinished copy of ${slug}`,
+        error
+      );
     }
   }
 

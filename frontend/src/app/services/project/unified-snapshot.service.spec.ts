@@ -51,7 +51,6 @@ describe('UnifiedSnapshotService', () => {
     getSnapshotsForExport: ReturnType<typeof vi.fn>;
     importSnapshot: ReturnType<typeof vi.fn>;
     markSynced: ReturnType<typeof vi.fn>;
-    updatePendingCount: ReturnType<typeof vi.fn>;
   };
   let syncFactory: { isLocalMode: ReturnType<typeof vi.fn> };
   let snapshotsApi: {
@@ -147,7 +146,6 @@ describe('UnifiedSnapshotService', () => {
       getSnapshotsForExport: vi.fn().mockResolvedValue([mockStoredSnapshot]),
       importSnapshot: vi.fn().mockResolvedValue(mockStoredSnapshot),
       markSynced: vi.fn().mockResolvedValue(undefined),
-      updatePendingCount: vi.fn().mockResolvedValue(undefined),
     };
 
     syncFactory = {
@@ -203,10 +201,6 @@ describe('UnifiedSnapshotService', () => {
 
     it('should initialize isSyncing as false', () => {
       expect(service.isSyncing()).toBe(false);
-    });
-
-    it('should initialize pendingCount as 0', () => {
-      expect(service.pendingCount()).toBe(0);
     });
   });
 
@@ -269,6 +263,9 @@ describe('UnifiedSnapshotService', () => {
 
       await service.createSnapshot('doc-123', 'Test Snapshot');
 
+      await vi.waitFor(() =>
+        expect(localSnapshots.markSynced).toHaveBeenCalled()
+      );
       expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalledTimes(1);
     });
 
@@ -283,6 +280,9 @@ describe('UnifiedSnapshotService', () => {
         service.sendPendingSnapshots('testuser/test-project'),
         service.createSnapshot('doc-123', 'Test Snapshot'),
       ]);
+      await vi.waitFor(() =>
+        expect(localSnapshots.getUnsyncedSnapshots).toHaveBeenCalledTimes(2)
+      );
 
       expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalledTimes(1);
     });
@@ -1207,6 +1207,52 @@ describe('UnifiedSnapshotService', () => {
       } finally {
         Reflect.deleteProperty(navigator, 'locks');
       }
+    });
+  });
+
+  describe('a snapshot while others are being sent', () => {
+    it('should be made without waiting for its turn', async () => {
+      const never = new Promise<never>(() => {});
+      localSnapshots.getUnsyncedSnapshots.mockReturnValue(never);
+      void service.sendPendingSnapshots('testuser/closed-book');
+
+      await expect(service.createSnapshot('doc-123', 'New')).resolves.toBe(
+        mockStoredSnapshot
+      );
+    });
+
+    it('should only log that it could not be sent', async () => {
+      localSnapshots.getUnsyncedSnapshots.mockRejectedValue(
+        new Error('closed')
+      );
+
+      await service.createSnapshot('doc-123', 'New');
+
+      await vi.waitFor(() =>
+        expect(logger.warn).toHaveBeenCalledWith(
+          'UnifiedSnapshot',
+          'Could not send snapshot',
+          expect.any(Error)
+        )
+      );
+    });
+
+    it('should be deleted on the server too when it was on its way there', async () => {
+      localSnapshots.getSnapshotById
+        .mockResolvedValueOnce(mockStoredSnapshot)
+        .mockResolvedValue({
+          ...mockStoredSnapshot,
+          synced: true,
+          serverId: 'server-snap-1',
+        });
+
+      await service.deleteSnapshot(mockStoredSnapshot.id);
+
+      expect(snapshotsApi.deleteProjectSnapshot).toHaveBeenCalledWith(
+        'testuser',
+        'test-project',
+        'server-snap-1'
+      );
     });
   });
 

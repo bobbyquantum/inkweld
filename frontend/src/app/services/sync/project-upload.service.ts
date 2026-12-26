@@ -21,12 +21,14 @@ import {
   MediaSyncService,
 } from '@services/local/media-sync.service';
 import { ProjectSyncService } from '@services/local/project-sync.service';
+import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
 import { DocumentService } from '@services/project/document.service';
 import { UnifiedSnapshotService } from '@services/project/unified-snapshot.service';
 import { firstValueFrom, timeout } from 'rxjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
+import { withLock } from '../../utils/with-lock';
 import { DocumentSyncManifestService } from './document-sync-manifest.service';
 import { DocumentSyncPlannerService } from './document-sync-planner.service';
 import { areUnrelated } from './server-copy';
@@ -36,6 +38,12 @@ const SERVER_TIMEOUT_MS = 15_000;
 
 /** Documents sent at once, as in the other bulk syncs. */
 const UPLOAD_CONCURRENCY = 3;
+
+/**
+ * After this many documents, what has arrived is noted, so that a line that
+ * breaks costs only what was sent since.
+ */
+const CHECKPOINT_INTERVAL = 30;
 
 /**
  * After this many batches in a row of which nothing arrived, the rest is only
@@ -58,6 +66,12 @@ function isPublishedFile({ mediaId, mimeType = '' }: MediaSyncItem): boolean {
     !/^(?:image|audio|video)\//.test(mimeType)
   );
 }
+
+/**
+ * What is sent and named: all of a project, or only the tree, chapters and
+ * entries, for whoever leaves the rest on this device.
+ */
+export type UploadScope = 'everything' | 'documents';
 
 export interface ProjectUploadResult {
   /**
@@ -97,40 +111,51 @@ export class ProjectUploadService {
   private readonly lastSends = new Map<string, Promise<unknown>>();
 
   /**
-   * Never rejects. One call runs at a time for a project: the next then finds
-   * most of it confirmed. Side by side, both would open the same documents,
-   * which the Cloudflare version of the server refuses after the third time.
+   * Never rejects. One call runs at a time for a project, over all windows:
+   * the next then finds most of it confirmed. Side by side, both would open
+   * the same documents, which the Cloudflare version of the server refuses
+   * after the third time. And both would convert the text of an imported
+   * chapter, which would then be there twice.
    * `onProgress` gets a line to show for each step.
    */
   send(
     projectKey: string,
-    onProgress: (step: string) => void = () => {}
+    onProgress: (step: string) => void = () => {},
+    scope: UploadScope = 'everything'
   ): Promise<ProjectUploadResult> {
     onProgress(this.text('checking'));
     // Another profile can have a project at the same address.
     const key = this.storageContext.prefixDbName(projectKey);
     const last = this.lastSends.get(key) ?? Promise.resolve();
-    const result = last.then(() => this.sendNow(projectKey, onProgress));
+    const result = last.then(() =>
+      withLock(`inkweld-send-project:${key}`, () =>
+        this.sendNow(projectKey, onProgress, scope)
+      )
+    );
     this.lastSends.set(key, result);
     return result;
   }
 
   private async sendNow(
     projectKey: string,
-    onProgress: (step: string) => void
+    onProgress: (step: string) => void,
+    scope: UploadScope
   ): Promise<ProjectUploadResult> {
     try {
       // Noted before anything is sent, so that the next start of the app
       // goes on with a project that was cut short.
-      await this.projectSync.setContentPending(projectKey, true);
-      const missing = await this.sendEverything(projectKey, onProgress);
-      if (missing.length === 0) {
+      if (scope === 'everything') {
+        await this.projectSync.setContentPending(projectKey, true);
+      }
+      const missing = await this.sendParts(projectKey, onProgress, scope);
+      if (missing.length === 0 && scope === 'everything') {
         await this.projectSync.setContentPending(projectKey, false);
       }
       return { reached: true, missing };
     } catch (error) {
       this.logger.warn('ProjectUpload', `Could not send ${projectKey}`, error);
-      return { reached: false, missing: await this.findUnsent(projectKey) };
+      const missing = await this.findUnsent(projectKey, scope);
+      return { reached: false, missing };
     }
   }
 
@@ -140,15 +165,20 @@ export class ProjectUploadService {
    */
   sendAll<P extends { projectKey: string; title: string }>(
     projects: P[],
-    onProgress: (step: string) => void
+    onProgress: (step: string) => void,
+    scope: UploadScope = 'everything'
   ): Promise<(P & ProjectUploadResult)[]> {
     let reached = true;
     // Sequential: progress names one project at a time.
     return mapSequential(projects, async project => {
       const { projectKey, title } = project;
       const result = reached
-        ? await this.send(projectKey, step => onProgress(`${title}: ${step}`))
-        : { reached, missing: await this.findUnsent(projectKey) };
+        ? await this.send(
+            projectKey,
+            step => onProgress(`${title}: ${step}`),
+            scope
+          )
+        : { reached, missing: await this.findUnsent(projectKey, scope) };
       reached = result.reached;
       return { ...project, ...result };
     });
@@ -157,16 +187,18 @@ export class ProjectUploadService {
   /**
    * What isn't known to be on the server, without asking it. Never rejects.
    */
-  async findUnsent(projectKey: string): Promise<string[]> {
+  async findUnsent(
+    projectKey: string,
+    scope: UploadScope = 'everything'
+  ): Promise<string[]> {
     try {
       const state = (await this.projectSync.getLoadedSyncState(projectKey))();
       if (state.pendingCreation) return [this.text('wholeProject')];
       const names = await this.storedDocuments(projectKey);
       const unsent = await this.planner.findUnconfirmed([...names.keys()]);
-      return [
-        ...unsent.map(id => names.get(id)!),
-        ...this.unsentDetails(projectKey),
-      ];
+      const documents = unsent.map(id => names.get(id)!);
+      if (scope === 'documents') return documents;
+      return [...documents, ...this.unsentDetails(projectKey)];
     } catch (error) {
       this.logger.warn('ProjectUpload', `Could not read ${projectKey}`, error);
       return [];
@@ -197,9 +229,10 @@ export class ProjectUploadService {
       : this.text('missing', { title, names });
   }
 
-  private async sendEverything(
+  private async sendParts(
     projectKey: string,
-    onProgress: (step: string) => void
+    onProgress: (step: string) => void,
+    scope: UploadScope
   ): Promise<string[]> {
     const state = await this.projectSync.getLoadedSyncState(projectKey);
     let project = await this.findOnServer(projectKey);
@@ -219,9 +252,8 @@ export class ProjectUploadService {
     if (state().pendingCreation) return [this.text('wholeProject')];
     if (!project) {
       const stored = await this.storedDocuments(projectKey);
-      return stored.size > 0
-        ? [this.text('wholeProject')]
-        : this.unsentDetails(projectKey);
+      if (stored.size > 0) return [this.text('wholeProject')];
+      return scope === 'documents' ? [] : this.unsentDetails(projectKey);
     }
     if (
       checkedId !== project.id &&
@@ -235,19 +267,40 @@ export class ProjectUploadService {
       project.id,
       onProgress
     );
+    if (scope === 'documents') return missing;
     missing.push(...this.unsentDetails(projectKey));
 
     onProgress(this.text('sendingFiles'));
     missing.push(...(await this.sendFiles(projectKey)));
 
-    // The server stores snapshots only for the project's owner. Those that
-    // somebody else made exist nowhere but here.
-    const { length: count } =
-      project.access?.isOwner === false
-        ? await this.snapshots.findUnsentSnapshots(projectKey)
-        : await this.snapshots.sendPendingSnapshots(projectKey);
+    const isOwner = project.access?.isOwner !== false;
+    const count = await this.countUnsentSnapshots(
+      projectKey,
+      isOwner,
+      onProgress
+    );
     if (count > 0) missing.push(this.text('snapshots', { count }));
     return missing;
+  }
+
+  /** Send the snapshots, and count those that exist nowhere but here. */
+  private async countUnsentSnapshots(
+    projectKey: string,
+    isOwner: boolean,
+    onProgress: (step: string) => void
+  ): Promise<number> {
+    if (isOwner) {
+      const unsent = await this.snapshots.sendPendingSnapshots(
+        projectKey,
+        (done, total) =>
+          onProgress(this.text('sendingSnapshots', { done, total }))
+      );
+      return unsent.length;
+    }
+    // The server stores them only for the project's owner. The automatic ones
+    // of everybody else are no loss: the app makes them whenever they write.
+    const unsent = await this.snapshots.findUnsentSnapshots(projectKey);
+    return unsent.filter(s => !AutoSnapshotService.isMadeByApp(s)).length;
   }
 
   /**
@@ -315,6 +368,14 @@ export class ProjectUploadService {
     const arrived = new Map<string, string>();
     let failedBatches = 0;
     let done = 0;
+    const noteArrived = async (documentIds: string[]) => {
+      for (const id of await this.findUnsaved(projectKey, documentIds)) {
+        arrived.delete(id);
+        missing.add(id);
+      }
+      await this.planner.confirm(projectId, arrived);
+      arrived.clear();
+    };
 
     // Sequential batches: a few documents at a time, the tree in the first.
     await forEachSequential(chunk(unsent, UPLOAD_CONCURRENCY), async batch => {
@@ -329,13 +390,12 @@ export class ProjectUploadService {
       // Rejects when nothing arrived because the server is gone.
       if (failedBatches > 0) await this.findOnServer(projectKey);
       done += batch.length;
+      if (done % CHECKPOINT_INTERVAL === 0) {
+        await noteArrived([...arrived.keys()]);
+      }
     });
 
-    for (const id of await this.findUnsaved(projectKey, [...names.keys()])) {
-      arrived.delete(id);
-      missing.add(id);
-    }
-    await this.planner.confirm(projectId, arrived);
+    await noteArrived([...names.keys()]);
     return [...names].filter(([id]) => missing.has(id)).map(([, name]) => name);
   }
 

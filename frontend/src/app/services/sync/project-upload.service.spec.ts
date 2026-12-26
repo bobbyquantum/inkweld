@@ -239,6 +239,78 @@ describe('ProjectUploadService', () => {
     expect(sent()).toHaveLength(2);
   });
 
+  it('waits for another window that sends the same project', async () => {
+    await storeProject(element('one', 'Chapter One'));
+    let finishOther = () => {};
+    const otherWindow = new Promise<void>(resolve => (finishOther = resolve));
+    const request = vi.fn((_name: string, run: () => Promise<unknown>) =>
+      otherWindow.then(run)
+    );
+    Object.defineProperty(navigator, 'locks', {
+      value: { request },
+      configurable: true,
+    });
+
+    try {
+      const sending = service.send(KEY);
+      await vi.waitFor(() =>
+        expect(request).toHaveBeenCalledWith(
+          'inkweld-send-project:srv:x:ada/road',
+          expect.any(Function)
+        )
+      );
+      expect(projectsApi.getProject).not.toHaveBeenCalled();
+
+      held = new Set([TREE, document('one')]);
+      finishOther();
+      expect(await sending).toEqual({ reached: true, missing: [] });
+      expect(sent()).toEqual([]);
+    } finally {
+      Reflect.deleteProperty(navigator, 'locks');
+    }
+  });
+
+  it('goes on where a line that broke left it', async () => {
+    await storeProject(
+      ...Array.from({ length: 40 }, (_, n) => element(`c${n}`, `Chapter ${n}`))
+    );
+    const unsaved = [document('c3')];
+    manifest.getManifest.mockResolvedValue({ documents: [], unsaved });
+    const send = sendDocuments.getMockImplementation()!;
+    sendDocuments.mockImplementation((ids: string[]) => {
+      if (!ids.includes(document('c32'))) return send(ids);
+      serverAnswers(0);
+      return Promise.resolve({ digests: new Map() });
+    });
+
+    const { reached, missing } = await service.send(KEY);
+
+    expect(reached).toBe(false);
+    // The tree and 29 chapters were noted, but not the one it couldn't store.
+    expect(held.size).toBe(29);
+    expect(missing).toHaveLength(12);
+    expect(missing[0]).toBe('Chapter 3');
+    expect(missing).not.toContain('Chapter 28');
+  });
+
+  it('sends and names only documents for whoever leaves the rest here', async () => {
+    await storeProject(element('one', 'Chapter One'));
+    refused.add(document('one'));
+    state.update(s => ({ ...s, pendingUploads: ['cover-1'] }));
+
+    const result = await service.send(KEY, undefined, 'documents');
+
+    expect(result).toEqual({ reached: true, missing: ['Chapter One'] });
+    expect(media.checkSyncStatus).not.toHaveBeenCalled();
+    expect(snapshots.sendPendingSnapshots).not.toHaveBeenCalled();
+    // Not all of it was looked at, so nothing is known about the rest.
+    expect(state().contentPending).toBeUndefined();
+
+    serverAnswers(0);
+    const away = await service.send(KEY, undefined, 'documents');
+    expect(away).toEqual({ reached: false, missing: ['Chapter One'] });
+  });
+
   it('names the chapter the server did not keep, and sends the others', async () => {
     await storeProject(
       ...[1, 2, 3, 4, 5, 6].map(n => element(`c${n}`, `Chapter ${n}`))
@@ -598,11 +670,34 @@ describe('ProjectUploadService', () => {
     expect((await service.send(KEY)).missing).toEqual(['snapshots (2)']);
   });
 
+  it('says how many snapshots it has sent', async () => {
+    snapshots.sendPendingSnapshots.mockImplementation(
+      (_key: string, onProgress: (done: number, total: number) => void) => {
+        onProgress(120, 400);
+        return Promise.resolve([]);
+      }
+    );
+    const onProgress = vi.fn();
+
+    await service.send(KEY, onProgress);
+
+    expect(onProgress).toHaveBeenLastCalledWith(
+      'Sending snapshots: 120 of 400'
+    );
+  });
+
   it("names a collaborator's snapshots without sending them, which the server refuses", async () => {
     projectsApi.getProject.mockReturnValue(
       of({ id: 'p1', access: { isOwner: false } })
     );
-    snapshots.findUnsentSnapshots.mockResolvedValue([{}]);
+    snapshots.findUnsentSnapshots.mockResolvedValue([
+      { name: 'Before the rewrite' },
+      // Made by the app itself whenever somebody leaves a chapter
+      {
+        name: 'Auto-save — Chapter 1 — Dec 26',
+        description: 'Automatic snapshot of 26 December',
+      },
+    ]);
 
     expect((await service.send(KEY)).missing).toEqual(['snapshots (1)']);
     expect(snapshots.sendPendingSnapshots).not.toHaveBeenCalled();

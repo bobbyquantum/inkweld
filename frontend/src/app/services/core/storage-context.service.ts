@@ -404,6 +404,31 @@ async function rekeyProjectRecords(
   }
 }
 
+/** Delete a project's records from a database keyed like the one above. */
+async function deleteProjectRecords(
+  dbName: string,
+  projectKey: string
+): Promise<void> {
+  const db = await openExistingDatabase(dbName);
+  if (!db) return;
+  try {
+    const storeNames = Array.from(db.objectStoreNames);
+    if (storeNames.length === 0) return;
+    const range = IDBKeyRange.bound(`${projectKey}:`, `${projectKey}:\uffff`);
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeNames, 'readwrite');
+      for (const name of storeNames) tx.objectStore(name).delete(range);
+      const fail = () =>
+        reject(tx.error ?? new Error('IndexedDB delete failed'));
+      tx.oncomplete = () => resolve();
+      tx.onerror = fail;
+      tx.onabort = fail;
+    });
+  } finally {
+    db.close();
+  }
+}
+
 /**
  * Move the cached project record (ProjectService's `projects` store, keyed by
  * `username/slug`) to its new key with the new slug. A missing database or
@@ -1673,6 +1698,33 @@ export class StorageContextService {
     }
 
     return result;
+  }
+
+  /**
+   * Remove what a profile stores of a project's content: its documents, files,
+   * snapshots and the list of its published files. The project list isn't
+   * changed.
+   */
+  async removeProjectInContext(
+    configId: string,
+    username: string,
+    slug: string
+  ): Promise<void> {
+    const prefix = this.getPrefixForConfig(configId);
+    const projectKey = `${username}/${slug}`;
+    const markers = [
+      `${prefix}${username}:${slug}:`,
+      `${prefix}worldbuilding:${username}:${slug}:`,
+    ];
+    const databases = (await this.listAllDatabaseNames()).filter(name =>
+      markers.some(marker => name.startsWith(marker))
+    );
+    // Sequential: one database deletion at a time.
+    await forEachSequential(databases, deleteDatabase);
+    await forEachSequential(['inkweld-media', 'inkweld-snapshots'], base =>
+      deleteProjectRecords(`${prefix}${base}`, projectKey)
+    );
+    localStorage.removeItem(`${prefix}${projectKey}:published-files`);
   }
 
   /**

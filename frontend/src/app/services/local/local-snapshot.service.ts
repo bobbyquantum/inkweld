@@ -1,4 +1,4 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 
 import { LoggerService } from '../core/logger.service';
@@ -150,9 +150,6 @@ export class LocalSnapshotService {
   private readonly storageContext = inject(StorageContextService);
   private readonly logger = inject(LoggerService);
 
-  /** Signal indicating sync status */
-  readonly hasPendingSync = signal(false);
-
   /**
    * Get the database config with the prefixed database name
    */
@@ -222,7 +219,6 @@ export class LocalSnapshotService {
       `Created snapshot ${snapshotId} for ${projectKey}/${documentId}`
     );
 
-    void this.updatePendingSync();
     return snapshot;
   }
 
@@ -331,7 +327,6 @@ export class LocalSnapshotService {
       snapshot.synced = true;
       snapshot.serverId = serverId;
       await this.storageService.put(db, STORE_NAME, snapshot);
-      void this.updatePendingSync();
     }
   }
 
@@ -351,7 +346,6 @@ export class LocalSnapshotService {
     const id = this.makeKey(projectKey, documentId, snapshotId);
     await this.storageService.delete(db, STORE_NAME, id);
     this.logger.debug('LocalSnapshot', `Deleted snapshot ${snapshotId}`);
-    void this.updatePendingSync();
   }
 
   /**
@@ -363,7 +357,6 @@ export class LocalSnapshotService {
     const db = await this.ensureDb();
     await this.storageService.delete(db, STORE_NAME, id);
     this.logger.debug('LocalSnapshot', `Deleted snapshot ${id}`);
-    void this.updatePendingSync();
   }
 
   /**
@@ -390,7 +383,6 @@ export class LocalSnapshotService {
               'LocalSnapshot',
               `Deleted ${toDelete.length} snapshots for ${projectKey}`
             );
-            void this.updatePendingSync();
             resolve();
           })
           .catch(reject);
@@ -474,7 +466,6 @@ export class LocalSnapshotService {
       `Imported snapshot ${snapshotId} for ${projectKey}/${snapshot.documentId}`
     );
 
-    void this.updatePendingSync();
     return stored;
   }
 
@@ -540,21 +531,5 @@ export class LocalSnapshotService {
       transaction.onerror = () =>
         reject(new Error(transaction.error?.message ?? 'Transaction failed'));
     });
-  }
-
-  /**
-   * Update the pending sync signal by checking for unsynced snapshots.
-   */
-  private async updatePendingSync(): Promise<void> {
-    try {
-      const unsynced = await this.getUnsyncedSnapshots();
-      this.hasPendingSync.set(unsynced.length > 0);
-    } catch (err) {
-      this.logger.warn(
-        'LocalSnapshot',
-        'Failed to check pending sync status',
-        err
-      );
-    }
   }
 }

@@ -37,6 +37,7 @@ import { LocalProjectService } from '../local/local-project.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
+import { ProjectActivationService } from '../local/project-activation.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import { ProjectUploadService } from '../sync/project-upload.service';
 import { coverTimestamp, resolveMediaType } from './archive-media';
@@ -102,6 +103,7 @@ export class ProjectImportService {
   private readonly documentImport = inject(DocumentImportService);
   private readonly projectService = inject(ProjectService);
   private readonly projectUpload = inject(ProjectUploadService);
+  private readonly projectActivation = inject(ProjectActivationService);
 
   /** Current import progress */
   readonly progress = signal<ArchiveProgress>({
@@ -248,6 +250,10 @@ export class ProjectImportService {
         await this.cleanupFailedImport(project.username, project.slug);
         throw err;
       }
+
+      // Before it is sent, which can take minutes: whoever closes the window
+      // meanwhile finds it on this device's bookshelf.
+      await this.projectActivation.activate(projectKey).catch(() => {});
 
       // Phase 11: Send it. No longer part of what can fail the import: the
       // project is here, and what the server doesn't get now it gets later.

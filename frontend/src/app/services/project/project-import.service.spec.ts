@@ -29,6 +29,7 @@ import { LocalProjectService } from '../local/local-project.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
+import { ProjectActivationService } from '../local/project-activation.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import { ProjectUploadService } from '../sync/project-upload.service';
 import { DocumentImportService } from './document-import.service';
@@ -102,6 +103,7 @@ describe('ProjectImportService', () => {
   let projectService: DeepMockProxy<ProjectService>;
   let serverProjects: WritableSignal<Project[]>;
   const projectUpload = { send: vi.fn(), describe: vi.fn() };
+  const projectActivation = { activate: vi.fn() };
 
   const mockManifest: ArchiveManifest = {
     version: ARCHIVE_VERSION,
@@ -220,6 +222,7 @@ describe('ProjectImportService', () => {
       'cover-1800000000000.jpg'
     );
     localElements.saveProjectMeta.mockResolvedValue(undefined);
+    projectActivation.activate.mockReset().mockResolvedValue(undefined);
     projectUpload.send
       .mockReset()
       .mockResolvedValue({ reached: true, missing: [] });
@@ -245,6 +248,7 @@ describe('ProjectImportService', () => {
         { provide: DocumentImportService, useValue: documentImport },
         { provide: ProjectService, useValue: projectService },
         { provide: ProjectUploadService, useValue: projectUpload },
+        { provide: ProjectActivationService, useValue: projectActivation },
       ],
     });
 
@@ -592,6 +596,26 @@ describe('ProjectImportService', () => {
           `Test Project: ${result.missing.join(', ')}`
         );
         expect(projectsService.deleteProject).not.toHaveBeenCalled();
+      });
+
+      it('puts it on the bookshelf before, as sending can be cut short', async () => {
+        syncFactory.isLocalMode.mockReturnValue(false);
+        projectUpload.send.mockImplementation(() => {
+          expect(projectActivation.activate).toHaveBeenCalledWith(
+            'testuser/imported-project'
+          );
+          return Promise.resolve({ reached: true, missing: [] });
+        });
+
+        await importIt();
+
+        expect(projectUpload.send).toHaveBeenCalledTimes(1);
+      });
+
+      it('goes on when it cannot be put on the bookshelf', async () => {
+        projectActivation.activate.mockRejectedValue(new Error('no storage'));
+
+        await expect(importIt()).resolves.toEqual(mockCreatedProject);
       });
 
       it('sends nothing from a profile without a server', async () => {

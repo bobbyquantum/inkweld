@@ -113,7 +113,8 @@ describe('LocalCopyCheckService', () => {
 
       expect(upload.sendAll).toHaveBeenCalledWith(
         [{ projectKey: 'vera/train', title: 'Train' }],
-        onProgress
+        onProgress,
+        undefined
       );
     });
 

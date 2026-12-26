@@ -1,3 +1,4 @@
+import { writeCanvasEdit } from '@inkweld/canvas';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import {
@@ -12,7 +13,7 @@ import {
 import type { WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
 
-import { serverHoldsDocument } from './server-copy';
+import { areUnrelated, serverHoldsDocument } from './server-copy';
 
 const MESSAGE_SYNC = 0;
 const SYNC_STEP_2 = 1;
@@ -176,5 +177,39 @@ describe('serverHoldsDocument', () => {
     const assertion = expect(held).rejects.toThrow('in time');
     await vi.advanceTimersByTimeAsync(1000);
     await assertion;
+  });
+});
+
+describe('areUnrelated', () => {
+  /** A tree written by one client, with a canvas that was drawn on. */
+  function treeOf(clientId: number): Y.Doc {
+    const doc = new Y.Doc();
+    doc.clientID = clientId;
+    doc.getArray('elements').push(['One']);
+    writeCanvasEdit(Y, doc, 'coast', { background: '#fff' });
+    return doc;
+  }
+
+  it('sees two projects although both have a map that came from one archive', () => {
+    const [one, other] = [treeOf(1), treeOf(2)];
+    const shared = [...one.store.clients.keys()].filter(id =>
+      other.store.clients.has(id)
+    );
+
+    expect(shared).toHaveLength(1);
+    expect(areUnrelated(one, other)).toBe(true);
+  });
+
+  it('knows a copy in which another device went on', () => {
+    const [one, copy] = [treeOf(1), new Y.Doc()];
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(one));
+    copy.clientID = 3;
+    copy.getArray('elements').push(['Two']);
+
+    expect(areUnrelated(one, copy)).toBe(false);
+  });
+
+  it('knows nothing about an empty copy', () => {
+    expect(areUnrelated(treeOf(1), new Y.Doc())).toBe(false);
   });
 });

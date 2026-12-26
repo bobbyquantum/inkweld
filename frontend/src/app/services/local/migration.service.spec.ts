@@ -40,6 +40,7 @@ describe('MigrationService', () => {
     getPrefixForConfig: ReturnType<typeof vi.fn>;
     getConfigById: ReturnType<typeof vi.fn>;
     listDatabasesForContext: ReturnType<typeof vi.fn>;
+    removeProjectInContext: ReturnType<typeof vi.fn>;
     storagePrefix: ReturnType<typeof signal>;
   };
   let localProjectService: {
@@ -89,6 +90,7 @@ describe('MigrationService', () => {
   let projectSyncServiceMock: {
     markPendingCreation: ReturnType<typeof vi.fn>;
     markPendingUpload: ReturnType<typeof vi.fn>;
+    deleteSyncState: ReturnType<typeof vi.fn>;
   };
   let projectActivationMock: {
     isActivatedInConfig: ReturnType<typeof vi.fn>;
@@ -97,6 +99,7 @@ describe('MigrationService', () => {
   let cloudSyncStateMock: {
     hasRecordInConfig: ReturnType<typeof vi.fn>;
   };
+  const removeProjectInContext = vi.fn();
   const localSnapshotsMock = { copyFromProfile: vi.fn() };
   const projectUploadMock = { sendAll: vi.fn(), describe: vi.fn() };
 
@@ -173,6 +176,7 @@ describe('MigrationService', () => {
     projectSyncServiceMock = {
       markPendingCreation: vi.fn().mockResolvedValue(undefined),
       markPendingUpload: vi.fn().mockResolvedValue(undefined),
+      deleteSyncState: vi.fn().mockResolvedValue(undefined),
     };
     projectActivationMock = {
       isActivatedInConfig: vi.fn().mockResolvedValue(false),
@@ -211,6 +215,9 @@ describe('MigrationService', () => {
         return { id, type: 'server' };
       }),
       listDatabasesForContext: vi.fn().mockResolvedValue([]),
+      removeProjectInContext: removeProjectInContext
+        .mockReset()
+        .mockResolvedValue(undefined),
       storagePrefix: signal('local'),
     };
 
@@ -385,6 +392,64 @@ describe('MigrationService', () => {
       expect(service.migrationState().projectStatuses[0].error).toBe(
         'This browser’s storage is full.'
       );
+    });
+
+    describe('when a copy stops in the middle', () => {
+      const migrate = () =>
+        service.migrateToServerMode('local', 'config-123', 'testuser');
+      const isStored = vi.fn();
+
+      beforeEach(() => {
+        setMockProjects([mockProjects[0]]);
+        localStorageMock.copyProjectMediaBetweenProfiles.mockRejectedValue(
+          new DOMException('full', 'QuotaExceededError')
+        );
+        isStored.mockReset().mockResolvedValue(false);
+        (service as unknown as { isStored: typeof isStored }).isStored =
+          isStored;
+      });
+
+      it('removes what it has copied, which would keep the storage full', async () => {
+        await migrate();
+
+        expect(removeProjectInContext).toHaveBeenCalledExactlyOnceWith(
+          'config-123',
+          'testuser',
+          'test-project-1'
+        );
+        expect(localProjectService.deleteProjectInConfig.mock.calls).toEqual([
+          ['config-123', 'testuser', 'test-project-1'],
+        ]);
+        expect(projectSyncServiceMock.deleteSyncState).toHaveBeenCalledWith(
+          'testuser/test-project-1'
+        );
+      });
+
+      it('leaves an earlier copy, in which somebody may have written', async () => {
+        isStored.mockImplementation((name: string) =>
+          Promise.resolve(
+            name === 'srv:config-123:testuser:test-project-1:elements'
+          )
+        );
+
+        await migrate();
+
+        expect(service.migrationState().failedProjects).toBe(1);
+        expect(removeProjectInContext).not.toHaveBeenCalled();
+        expect(
+          localProjectService.deleteProjectInConfig
+        ).not.toHaveBeenCalled();
+      });
+
+      it('still says what went wrong when it cannot be removed', async () => {
+        removeProjectInContext.mockRejectedValue(new Error('closed'));
+
+        await migrate();
+
+        expect(service.migrationState().projectStatuses[0].error).toContain(
+          'storage is full'
+        );
+      });
     });
 
     it('takes snapshots and the list of published files along', async () => {

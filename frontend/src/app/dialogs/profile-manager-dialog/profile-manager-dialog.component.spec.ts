@@ -50,7 +50,15 @@ import { ProjectSyncService } from '@services/local/project-sync.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { UserService } from '@services/user/user.service';
 import { of, throwError } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { type ConfirmationDialogData } from '../confirmation-dialog/confirmation-dialog.component';
@@ -219,7 +227,19 @@ describe('ProfileManagerDialogComponent', () => {
   let passkeyServiceMock: ReturnType<typeof createPasskeyServiceMock>;
   let userServiceMock: ReturnType<typeof createUserServiceMock>;
 
+  // The reload after a finished move would come in the middle of a later test.
+  let timers: MockInstance<typeof setTimeout>;
+  afterEach(() => {
+    timers.mock.calls.forEach(([, delay], i) => {
+      if (delay === 1500) {
+        clearTimeout(timers.mock.results[i].value as NodeJS.Timeout);
+      }
+    });
+    timers.mockRestore();
+  });
+
   beforeEach(async () => {
+    timers = vi.spyOn(globalThis, 'setTimeout');
     matDialogMock.open.mockReset();
     dialogRefMock.close.mockReset();
     projectSyncMock.getProjectsWithPendingCreations.mockResolvedValue([]);

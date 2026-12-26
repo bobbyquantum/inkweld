@@ -76,16 +76,25 @@ export function serverHoldsDocument(
 }
 
 /**
+ * The writers whose edits are in a document, by their Yjs client ids. Real
+ * ones have 32 bits. A canvas is created under a larger id that comes from its
+ * element, so it is the same in every project the element was imported into.
+ */
+export function writersOf(doc: Y.Doc): number[] {
+  return [...doc.store.clients.keys()].filter(client => client < 2 ** 32);
+}
+
+/**
  * Whether two copies are of different documents. Copies of the same one always
  * share the edits it began with, so without any in common the server's is from
  * another project that got the same address. An empty copy tells nothing.
  */
 export function areUnrelated(one: Y.Doc, other: Y.Doc): boolean {
-  const { clients } = one.store;
-  const others = [...other.store.clients.keys()];
+  const writers = new Set(writersOf(one));
+  const others = writersOf(other);
   return (
-    clients.size > 0 &&
+    writers.size > 0 &&
     others.length > 0 &&
-    !others.some(client => clients.has(client))
+    !others.some(writer => writers.has(writer))
   );
 }

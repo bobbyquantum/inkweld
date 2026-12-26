@@ -229,6 +229,7 @@
     "checking": "Checking what the server has…",
     "sendingDocuments": "Sending chapters and entries: {{done}} of {{total}}",
     "sendingFiles": "Checking pictures, files and snapshots…",
+    "sendingSnapshots": "Sending snapshots: {{done}} of {{total}}",
     "wholeProject": "the whole project",
     "tree": "the project tree with its canvases and timelines",
     "details": "title and description",

@@ -463,42 +463,4 @@ describe('LocalSnapshotService', () => {
       expect(result[1].createdAt).toBe('2024-01-02T00:00:00.000Z');
     });
   });
-
-  describe('hasPendingSync signal', () => {
-    it('should update to true when unsynced snapshots exist', async () => {
-      storageService.put.mockResolvedValue(undefined);
-
-      const unsyncedSnapshot = { ...mockSnapshot, synced: false };
-      storageService.getAll.mockResolvedValue([unsyncedSnapshot]);
-
-      await service.createSnapshot('testuser/test-project', 'doc-1', {
-        name: 'Test',
-        xmlContent: '<doc></doc>',
-      });
-
-      // Wait a tick for updatePendingSync to complete
-      await new Promise(resolve => setTimeout(resolve, 10));
-
-      expect(service.hasPendingSync()).toBe(true);
-    });
-
-    it('should handle updatePendingSync errors gracefully', async () => {
-      storageService.put.mockResolvedValue(undefined);
-      storageService.getAll.mockRejectedValue(new Error('Test error'));
-
-      await service.createSnapshot('testuser/test-project', 'doc-1', {
-        name: 'Test',
-        xmlContent: '<doc></doc>',
-      });
-
-      // Wait for updatePendingSync error handling
-      await new Promise(resolve => setTimeout(resolve, 10));
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        'LocalSnapshot',
-        'Failed to check pending sync status',
-        expect.anything()
-      );
-    });
-  });
 });

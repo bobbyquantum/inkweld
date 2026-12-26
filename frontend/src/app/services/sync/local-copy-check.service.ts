@@ -17,6 +17,7 @@ import { type ConfirmationDialogData } from '../../dialogs/confirmation-dialog/c
 import {
   type ProjectUploadResult,
   ProjectUploadService,
+  type UploadScope,
 } from './project-upload.service';
 
 /** What has to be typed before something that exists only here is deleted. */
@@ -52,13 +53,17 @@ export class LocalCopyCheckService {
   private readonly transloco = inject(TranslocoService);
   private readonly logger = inject(LoggerService);
 
-  /** Before the copy of a project is deleted. Never rejects. */
+  /**
+   * Before the copy of a project is deleted, or only its `documents`. Never
+   * rejects.
+   */
   async checkProject(
     { username, slug, title }: Pick<Project, 'username' | 'slug' | 'title'>,
-    onProgress: (step: string) => void
+    onProgress: (step: string) => void,
+    scope?: UploadScope
   ): Promise<QuestionChanges> {
     const project = { projectKey: `${username}/${slug}`, title };
-    return this.questionAbout(await this.sendAll([project], onProgress));
+    return this.questionAbout(await this.sendAll([project], onProgress, scope));
   }
 
   /** Before everything a profile stores here is deleted. Never rejects. */
@@ -102,11 +107,12 @@ export class LocalCopyCheckService {
 
   private sendAll(
     projects: StoredProject[],
-    onProgress: (step: string) => void
+    onProgress: (step: string) => void,
+    scope?: UploadScope
   ): Promise<SentProject[]> {
     switch (this.setupService.getMode()) {
       case 'server':
-        return this.projectUpload.sendAll(projects, onProgress);
+        return this.projectUpload.sendAll(projects, onProgress, scope);
       case 'cloud':
         return this.saveToCloud(projects, onProgress);
       default: {

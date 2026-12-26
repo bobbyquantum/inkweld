@@ -18,6 +18,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import * as Y from 'yjs';
 
+import { withLock } from '../../utils/with-lock';
 import { LoggerService } from '../core/logger.service';
 import {
   type CreateSnapshotOptions,
@@ -115,9 +116,6 @@ export class UnifiedSnapshotService {
   /** Whether a sync operation is in progress */
   readonly isSyncing = signal(false);
 
-  /** Number of pending snapshots to sync */
-  readonly pendingCount = signal(0);
-
   /** The last call of {@link sendPendingSnapshots}, which the next waits for */
   private lastPass: Promise<unknown> = Promise.resolve();
 
@@ -187,14 +185,16 @@ export class UnifiedSnapshotService {
       `Created local snapshot "${name}" for ${documentId}`
     );
 
-    // Try to sync to server if online
+    // Not awaited: it is stored here, and its turn may come only when a long
+    // pass over other snapshots is through, maybe in another window.
     if (!this.syncFactory.isLocalMode()) {
-      await this.oneAtATime(() =>
+      this.oneAtATime(() =>
         this.sendSnapshots(projectKey, localSnapshot.id)
+      ).catch(error =>
+        this.logger.warn('UnifiedSnapshot', 'Could not send snapshot', error)
       );
     }
 
-    await this.updatePendingCount();
     return localSnapshot;
   }
 
@@ -605,7 +605,17 @@ export class UnifiedSnapshotService {
     }
 
     // Get local snapshot to check if it's synced
-    const localSnapshot = await this.localSnapshots.getSnapshotById(snapshotId);
+    const readLocal = () => this.localSnapshots.getSnapshotById(snapshotId);
+    let localSnapshot = await readLocal();
+    if (
+      localSnapshot &&
+      !localSnapshot.synced &&
+      !requireServer &&
+      !this.syncFactory.isLocalMode()
+    ) {
+      // It may be on its way to the server, which then has a copy to delete.
+      localSnapshot = await this.oneAtATime(readLocal);
+    }
 
     // Delete from local storage
     if (!requireServer) {
@@ -623,7 +633,6 @@ export class UnifiedSnapshotService {
       await this.localSnapshots.deleteSnapshotById(snapshotId);
     }
 
-    await this.updatePendingCount();
     this.logger.info('UnifiedSnapshot', `Deleted snapshot ${snapshotId}`);
   }
 
@@ -676,7 +685,6 @@ export class UnifiedSnapshotService {
 
     try {
       await this.sendPendingSnapshots(`${project.username}/${project.slug}`);
-      await this.updatePendingCount();
     } finally {
       this.isSyncing.set(false);
     }
@@ -689,8 +697,13 @@ export class UnifiedSnapshotService {
    *
    * @returns The snapshots the server didn't take
    */
-  sendPendingSnapshots(projectKey: string): Promise<StoredSnapshot[]> {
-    return this.oneAtATime(() => this.sendSnapshots(projectKey));
+  sendPendingSnapshots(
+    projectKey: string,
+    onProgress?: (done: number, total: number) => void
+  ): Promise<StoredSnapshot[]> {
+    return this.oneAtATime(() =>
+      this.sendSnapshots(projectKey, undefined, onProgress)
+    );
   }
 
   /** The snapshots of a project that only this device has. */
@@ -700,11 +713,9 @@ export class UnifiedSnapshotService {
   }
 
   private oneAtATime<T>(send: () => Promise<T>): Promise<T> {
-    const pass = this.lastPass.then(() => {
-      // Without https the browser has no locks that other windows see.
-      const locks = navigator.locks as LockManager | undefined;
-      return locks ? locks.request('inkweld-send-snapshots', send) : send();
-    });
+    const pass = this.lastPass.then(() =>
+      withLock('inkweld-send-snapshots', send)
+    );
     this.lastPass = pass.catch(() => undefined);
     return pass;
   }
@@ -712,7 +723,8 @@ export class UnifiedSnapshotService {
   /** Send what a project still has to send, or only the snapshot `onlyId`. */
   private async sendSnapshots(
     projectKey: string,
-    onlyId?: string
+    onlyId?: string,
+    onProgress?: (done: number, total: number) => void
   ): Promise<StoredSnapshot[]> {
     const unsynced = (await this.findUnsentSnapshots(projectKey))
       .filter(s => onlyId === undefined || s.id === onlyId)
@@ -721,7 +733,8 @@ export class UnifiedSnapshotService {
 
     // Sequential: snapshots are sent to the server one at a time, in order,
     // since it dates them by their arrival.
-    await forEachSequential(unsynced, async snapshot => {
+    await forEachSequential(unsynced, async (snapshot, index) => {
+      onProgress?.(index, unsynced.length);
       if (!(await this.syncSnapshotToServer(snapshot))) failed.push(snapshot);
     });
 
@@ -839,18 +852,6 @@ export class UnifiedSnapshotService {
   // ─────────────────────────────────────────────────────────────────────────────
   // Helper Methods
   // ─────────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Update the pending sync count signal.
-   */
-  private async updatePendingCount(): Promise<void> {
-    try {
-      const unsynced = await this.localSnapshots.getUnsyncedSnapshots();
-      this.pendingCount.set(unsynced.length);
-    } catch {
-      // Ignore errors
-    }
-  }
 
   /**
    * Get the Yjs document for a prose document.
