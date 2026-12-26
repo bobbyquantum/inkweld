@@ -213,6 +213,7 @@
     "synchronizing": "Synchronizing",
     "generating": "Generating",
     "downloaded": "Your file has been downloaded!",
+    "projectClosed": "The project was closed before \"{{name}}\" was finished",
     "phases": {
       "preparing": "Preparing",
       "initializing": "Initializing",

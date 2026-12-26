@@ -407,6 +407,27 @@ describe('PublishService', () => {
       expect(service.currentProgress.phase).toBe(PublishingPhase.CANCELLED);
       expect(epubGeneratorMock.generateEpub).not.toHaveBeenCalled();
     });
+
+    it('stops only the generator of the running publish', async () => {
+      publishPlanServiceMock.getPlan.mockReturnValueOnce({
+        ...mockPlan,
+        format: PublishFormat.HTML,
+      });
+      await service.publish('plan-1', { skipSync: true, skipDownload: true });
+      let endGeneration!: (result: unknown) => void;
+      epubGeneratorMock.generateEpub.mockReturnValueOnce(
+        new Promise(resolve => (endGeneration = resolve))
+      );
+      const second = service.publish('plan-1', { skipSync: true });
+
+      service.cancel();
+      endGeneration({ success: false, error: 'cancelled', warnings: [] });
+
+      expect((await second).cancelled).toBe(true);
+      expect(epubGeneratorMock.cancel).toHaveBeenCalledOnce();
+      // The preview uses the same HTML generator and may be busy with it.
+      expect(htmlGeneratorMock.cancel).not.toHaveBeenCalled();
+    });
   });
 
   describe('when another project is opened during a run', () => {
@@ -606,6 +627,7 @@ describe('PublishService', () => {
 
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
+        imports: [translocoTestProvider()],
         providers: [
           provideZonelessChangeDetection(),
           PublishService,

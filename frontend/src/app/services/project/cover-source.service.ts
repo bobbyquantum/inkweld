@@ -298,16 +298,8 @@ export class CoverSourceService {
         return null;
       }
 
-      // The user may have unlinked, or linked a different frame, while the
-      // render was running. Don't overwrite a cover that is no longer ours.
-      // The same goes for a project that was left: an imported copy has the
-      // same ids, so the frame alone doesn't tell.
-      const current = this.source();
-      if (
-        this.projectState.connectionSession() !== visit ||
-        current?.elementId !== input.source.elementId ||
-        current.frameId !== input.source.frameId
-      ) {
+      // Don't overwrite a cover that is no longer ours.
+      if (!this.isStillLinked(input.source, visit)) {
         this.show('idle', null, visit);
         return blob;
       }
@@ -342,8 +334,9 @@ export class CoverSourceService {
     // to this project that is still running must not arrive after this one.
     const projectKey = `${project.username}/${project.slug}`;
     await this.uploads.get(projectKey);
-    if (this.projectState.connectionSession() !== visit) return;
+    if (!this.isStillLinked(input.source, visit)) return;
 
+    const replacedId = this.projectState.coverMediaId();
     const uploading = this.projectService.uploadProjectCover(
       project.username,
       project.slug,
@@ -359,6 +352,15 @@ export class CoverSourceService {
     // again, as its stored hash is still the old one.
     if (this.projectState.connectionSession() !== visit) return;
     const coverMediaId = filename.replace(/\.[^.]+$/, '');
+    if (!this.isStillLinked(input.source, visit)) {
+      // The link was removed or changed during the upload, and stays so. The
+      // server has already replaced the picture, though, so its id has to be
+      // stored, unless the user has chosen another one or none.
+      if (this.projectState.coverMediaId() === replacedId) {
+        this.projectState.setRenderedCover(coverMediaId, this.source());
+      }
+      return;
+    }
     this.projectState.setRenderedCover(coverMediaId, {
       ...input.source,
       renderedHash: input.hash,
@@ -367,6 +369,18 @@ export class CoverSourceService {
     this.logger.debug(
       'CoverSource',
       `Cover re-rendered from canvas ${input.source.elementId} (${coverMediaId})`
+    );
+  }
+
+  /**
+   * Whether the frame a render started from is still the live cover. The user
+   * may have unlinked it, linked another one or left the project. An imported
+   * copy of a project has the same ids, so the frame alone doesn't tell.
+   */
+  private isStillLinked(source: CoverSource, visit: number): boolean {
+    return (
+      this.projectState.connectionSession() === visit &&
+      this.isCoverFrame(source.elementId, source.frameId)
     );
   }
 

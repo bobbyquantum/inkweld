@@ -613,14 +613,7 @@ describe('EditProjectDialogComponent', () => {
       expect(component.isLoadingCover()).toBe(false);
     });
 
-    it('leaves a project opened during the removal its own cover', async () => {
-      await component.removeCoverImage();
-      expect(projectStateService.updateProject).toHaveBeenCalledWith(
-        mockProject,
-        ''
-      );
-      projectStateService.updateProject.mockClear();
-
+    it('takes the cover out of the project before another one can be opened', async () => {
       projectService.deleteProjectCover.mockImplementation(() => {
         projectStateService.projectKey.mockReturnValue('testuser/other');
         projectStateService.project.mockReturnValue({
@@ -629,8 +622,25 @@ describe('EditProjectDialogComponent', () => {
         });
         return Promise.resolve();
       });
+
       await component.removeCoverImage();
 
+      expect(projectStateService.updateProject.mock.calls).toEqual([
+        [mockProject, ''],
+      ]);
+      expect(
+        projectStateService.updateProject.mock.invocationCallOrder[0]
+      ).toBeLessThan(
+        projectService.deleteProjectCover.mock.invocationCallOrder[0]
+      );
+    });
+
+    it('leaves the open project its cover when the dialog is about another one', async () => {
+      projectStateService.projectKey.mockReturnValue('testuser/other');
+
+      await component.removeCoverImage();
+
+      expect(projectService.deleteProjectCover).toHaveBeenCalled();
       expect(projectStateService.updateProject).not.toHaveBeenCalled();
     });
 

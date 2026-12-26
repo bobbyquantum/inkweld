@@ -97,10 +97,12 @@ describe('CoverSourceService', () => {
     setCoverSource: vi.fn((source: CoverSource | undefined) => {
       projectState.coverSource.set(source);
     }),
-    setRenderedCover: vi.fn((mediaId: string, source: CoverSource) => {
-      projectState.coverMediaId.set(mediaId);
-      projectState.coverSource.set(source);
-    }),
+    setRenderedCover: vi.fn(
+      (mediaId: string, source: CoverSource | undefined) => {
+        projectState.coverMediaId.set(mediaId);
+        projectState.coverSource.set(source);
+      }
+    ),
   };
   const projectService = {
     uploadProjectCover: vi.fn(() => Promise.resolve('cover-42.jpg')),
@@ -301,6 +303,25 @@ describe('CoverSourceService', () => {
         await settle();
 
         expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+      });
+
+      it('sends no picture of a frame that was unlinked while it waited', async () => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        let endUpload!: (name: string) => void;
+        projectService.uploadProjectCover.mockReturnValueOnce(
+          new Promise(resolve => (endUpload = resolve))
+        );
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        open('novel', stale, ['canvas-1']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        service.unlink();
+
+        endUpload('cover-1.jpg');
+        await settle();
+
+        expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+        expect(projectState.coverSource()).toBeUndefined();
       });
 
       it('says nothing about the first one while the next is open', async () => {
@@ -606,6 +627,42 @@ describe('CoverSourceService', () => {
 
       expect(projectService.uploadProjectCover).not.toHaveBeenCalled();
       expect(projectState.setRenderedCover).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, CoverSource | undefined]>([
+      ['removed', undefined],
+      ['moved to another frame', { ...linked, frameId: 'F2' }],
+    ])(
+      'does not bring back a link that was %s during the upload',
+      async (_name, link) => {
+        projectState.getCanvasContents.mockReturnValue(contents());
+        projectState.coverMediaId.set('cover-1');
+        projectService.uploadProjectCover.mockImplementationOnce(() => {
+          projectState.coverSource.set(link);
+          return Promise.resolve('cover-42.jpg');
+        });
+
+        await service.link('canvas-1', 'F1');
+
+        expect(projectState.coverSource()).toEqual(link);
+        // The upload has replaced the picture on the server.
+        expect(projectState.coverMediaId()).toBe('cover-42');
+      }
+    );
+
+    it('keeps a picture that was chosen during the upload', async () => {
+      projectState.getCanvasContents.mockReturnValue(contents());
+      projectState.coverMediaId.set('cover-1');
+      projectService.uploadProjectCover.mockImplementationOnce(() => {
+        projectState.coverSource.set(undefined);
+        projectState.coverMediaId.set('cover-photo');
+        return Promise.resolve('cover-42.jpg');
+      });
+
+      await service.link('canvas-1', 'F1');
+
+      expect(projectState.coverMediaId()).toBe('cover-photo');
+      expect(projectState.coverSource()).toBeUndefined();
     });
   });
 });

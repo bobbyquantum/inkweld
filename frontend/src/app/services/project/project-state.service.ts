@@ -2027,9 +2027,13 @@ export class ProjectStateService implements OnDestroy {
   /**
    * Record a freshly rendered cover raster together with the source state it
    * was rendered from, in one metadata write so collaborators never observe a
-   * new image without its hash (or vice versa).
+   * new image without its hash (or vice versa). Without a source the raster
+   * stays as a plain image.
    */
-  setRenderedCover(coverMediaId: string, source: CoverSource): void {
+  setRenderedCover(
+    coverMediaId: string,
+    source: CoverSource | undefined
+  ): void {
     this.coverMediaId.set(coverMediaId);
     this.coverSource.set(source);
     if (!this.syncProvider?.isConnected()) return;

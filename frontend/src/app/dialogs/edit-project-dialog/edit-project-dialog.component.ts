@@ -446,6 +446,13 @@ export class EditProjectDialogComponent implements OnInit {
     const projectKey = `${this.project.username}/${this.project.slug}`;
 
     try {
+      // Taken out of the project before the files go: deleting them can take a
+      // while, and once another project is open this one can't be changed.
+      const currentProject = this.projectState.project();
+      if (currentProject && this.projectState.projectKey() === projectKey) {
+        this.projectState.updateProject(currentProject, '');
+      }
+
       // Delete from local storage first (offline-first)
       if (this.currentCoverMediaId) {
         await this.localStorage.deleteMedia(
@@ -473,13 +480,6 @@ export class EditProjectDialogComponent implements OnInit {
       this.coverImageUrl = undefined;
       this.hasCoverImage = false;
       this.currentCoverMediaId = undefined;
-
-      // Update project state to clear coverMediaId via Yjs, unless another
-      // project was opened meanwhile
-      const currentProject = this.projectState.project();
-      if (currentProject && this.projectState.projectKey() === projectKey) {
-        this.projectState.updateProject(currentProject, '');
-      }
 
       this.showSuccess(
         this.transloco.translate('dialogs.editProject.coverRemoved')

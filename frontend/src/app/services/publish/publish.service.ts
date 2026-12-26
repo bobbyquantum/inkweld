@@ -12,6 +12,7 @@
  */
 
 import { effect, inject, Injectable, untracked } from '@angular/core';
+import { TranslocoService } from '@jsverse/transloco';
 import {
   BehaviorSubject,
   type Observable,
@@ -166,6 +167,7 @@ export class PublishService {
   private readonly worldbuildingRenderer = inject(
     WorldbuildingPublishRendererService
   );
+  private readonly transloco = inject(TranslocoService);
 
   // Progress tracking
   private readonly _progress$ = new BehaviorSubject<PublishingProgress>({
@@ -180,6 +182,8 @@ export class PublishService {
 
   // Cancellation
   private readonly _cancel$ = new Subject<void>();
+  /** A run is over. The next cancel is not for the generator it used. */
+  private readonly _ended$ = new Subject<void>();
   private isPublishing = false;
 
   /** The project of the running publish, as it was when the run started. */
@@ -346,6 +350,7 @@ export class PublishService {
       };
     } finally {
       this.isPublishing = false;
+      this._ended$.next();
       this.worldbuildingRenderer.releaseRelationships();
     }
   }
@@ -444,7 +449,7 @@ export class PublishService {
     plan: PublishPlan,
     options: PublishOptions
   ): Promise<PublishingResult> {
-    const cancelled$ = this._cancel$.pipe(take(1));
+    const cancelled$ = this._cancel$.pipe(take(1), takeUntil(this._ended$));
     let wasCancelled = false;
 
     // Set up cancellation listener
@@ -492,7 +497,9 @@ export class PublishService {
       (hadElements && this.projectState.elements().length === 0)
     ) {
       throw new Error(
-        `The project was closed before "${plan.name}" was finished`
+        this.transloco.translate('publish.progress.projectClosed', {
+          name: plan.name,
+        })
       );
     }
   }
