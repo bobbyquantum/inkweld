@@ -189,6 +189,24 @@ describe('TimeSystemLibraryService', () => {
       expect(service.findSystem('upd')?.name).toBe('After');
     });
 
+    it('keeps an extra that is left out and removes one given as undefined', () => {
+      const unitAllowZero = [false, false, true];
+      const sys = makeSystem({
+        id: 'upd',
+        unitAllowZero,
+        unitAliases: [undefined, { '1': 'Thaw' }, undefined],
+      });
+      const provider = makeSyncProvider([sys]);
+      service.setSyncProvider(provider);
+
+      service.updateSystem('upd', { unitAliases: undefined });
+
+      const updated = service.findSystem('upd');
+      expect(updated).not.toHaveProperty('unitAliases');
+      expect(updated?.unitAllowZero).toEqual(unitAllowZero);
+      expect(provider.updateTimeSystems).toHaveBeenCalledWith([updated]);
+    });
+
     it('does nothing for unknown id', () => {
       service.setSyncProvider(makeSyncProvider([]));
       service.updateSystem('ghost', { name: 'Ghost' });

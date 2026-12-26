@@ -7,6 +7,7 @@ import {
   input,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import { form, FormField, maxLength, required } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
@@ -21,8 +22,9 @@ import {
   type UnitEditorResult,
 } from '@dialogs/unit-editor-dialog/unit-editor-dialog.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { TIME_SYSTEM_TEMPLATES, type TimeSystem } from '@models/time-system';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { TimeSystemLibraryService } from '@services/timeline/time-system-library.service';
 
 interface UnitDraft {
@@ -74,6 +76,8 @@ interface TimeSystemFormValue {
 export class TimeSystemEditPageComponent {
   private readonly library = inject(TimeSystemLibraryService);
   private readonly dialog = inject(MatDialog);
+  private readonly dialogs = inject(DialogGatewayService);
+  private readonly transloco = inject(TranslocoService);
 
   /**
    * System ID to edit. When absent the editor starts in "create" mode.
@@ -142,14 +146,17 @@ export class TimeSystemEditPageComponent {
   });
 
   constructor() {
-    // React to the systemId input to load or initialise.
+    // React to the systemId input to load or initialise. Only to that: a
+    // change to the library from another device must not reset the form.
     effect(() => {
       const id = this.systemId();
-      if (id) {
-        this.loadFromLibrary(id);
-      } else {
-        this.initialiseBlank();
-      }
+      untracked(() => {
+        if (id) {
+          this.loadFromLibrary(id);
+        } else {
+          this.initialiseBlank();
+        }
+      });
     });
   }
 
@@ -338,16 +345,11 @@ export class TimeSystemEditPageComponent {
     this.done.emit();
   }
 
-  protected onSave(): void {
+  protected async onSave(): Promise<void> {
     if (!this.canSave()) return;
     const raw = this.model();
     const list = this.units();
     const id = this.systemId();
-    const aliasesResult = buildOptionalAliasArray(list);
-    const allowZeroResult = buildOptionalAllowZeroArray(list);
-    const inputModeResult = buildOptionalInputModeArray(list);
-    const subdivisionOverridesResult =
-      buildOptionalSubdivisionOverridesArray(list);
 
     const payload: Omit<TimeSystem, 'id' | 'isBuiltIn'> = {
       name: raw.name.trim(),
@@ -355,37 +357,63 @@ export class TimeSystemEditPageComponent {
       subdivisions: list.slice(1).map(u => u.subdivision ?? 1),
       format: raw.format,
       parseSeparator: raw.parseSeparator,
-      ...(id
-        ? {
-            unitAliases:
-              'unitAliases' in aliasesResult ? aliasesResult.unitAliases : [],
-            unitAllowZero:
-              'unitAllowZero' in allowZeroResult
-                ? allowZeroResult.unitAllowZero
-                : [],
-            unitInputMode:
-              'unitInputMode' in inputModeResult
-                ? inputModeResult.unitInputMode
-                : [],
-            unitSubdivisionOverrides:
-              'unitSubdivisionOverrides' in subdivisionOverridesResult
-                ? subdivisionOverridesResult.unitSubdivisionOverrides
-                : [],
-          }
-        : {
-            ...aliasesResult,
-            ...allowZeroResult,
-            ...inputModeResult,
-            ...subdivisionOverridesResult,
-          }),
+      ...buildOptionalAliasArray(list),
+      ...buildOptionalAllowZeroArray(list),
+      ...buildOptionalInputModeArray(list),
+      ...buildOptionalSubdivisionOverridesArray(list),
     };
 
     if (id) {
-      this.library.updateSystem(id, payload);
+      const before = this.library.findSystem(id);
+      if (
+        before &&
+        countingRules(before) !== countingRules(payload) &&
+        !(await this.confirmCounting(before, payload))
+      ) {
+        return;
+      }
+      this.library.updateSystem(id, {
+        // An extra that no unit uses any more is removed.
+        unitAliases: undefined,
+        unitAllowZero: undefined,
+        unitInputMode: undefined,
+        unitSubdivisionOverrides: undefined,
+        ...payload,
+      });
     } else {
       this.library.addCustomSystem(payload);
     }
     this.done.emit();
+  }
+
+  /**
+   * Ask before a calendar counts in another way: the dates that use it are
+   * stored as numbers, one for each unit, and are not converted.
+   */
+  private confirmCounting(
+    before: TimeSystem,
+    after: Pick<TimeSystem, 'unitLabels'>
+  ): Promise<boolean> {
+    const sameUnits = before.unitLabels.length === after.unitLabels.length;
+    return this.dialogs.openConfirmationDialog({
+      title: this.transloco.translate(
+        'timeline.timeSystemEdit.changeCountingTitle'
+      ),
+      message: this.transloco.translate(
+        sameUnits
+          ? 'timeline.timeSystemEdit.changeCountingMessage'
+          : 'timeline.timeSystemEdit.changeUnitsMessage',
+        {
+          name: before.name,
+          before: before.unitLabels.length,
+          after: after.unitLabels.length,
+        }
+      ),
+      confirmText: this.transloco.translate(
+        'timeline.timeSystemEdit.saveChanges'
+      ),
+      cancelText: this.transloco.translate('cancel'),
+    });
   }
 }
 
@@ -397,6 +425,24 @@ export class TimeSystemEditPageComponent {
 let _unitIdCounter = 0;
 function nextUnitId(): number {
   return ++_unitIdCounter;
+}
+
+/** What a date's numbers mean: how long each unit is, not what it is called. */
+function countingRules(
+  system: Pick<
+    TimeSystem,
+    'unitLabels' | 'subdivisions' | 'unitAllowZero' | 'unitSubdivisionOverrides'
+  >
+): string {
+  return JSON.stringify(
+    system.unitLabels.map((_, i) => [
+      i === 0 ? null : system.subdivisions[i - 1],
+      system.unitAllowZero?.[i] ?? false,
+      Object.entries(system.unitSubdivisionOverrides?.[i] ?? {}).sort(
+        ([a], [b]) => Number(a) - Number(b)
+      ),
+    ])
+  );
 }
 
 function systemToDrafts(system: TimeSystem): UnitDraft[] {

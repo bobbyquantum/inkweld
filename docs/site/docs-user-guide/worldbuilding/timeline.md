@@ -75,6 +75,8 @@ A unit can also have **Overrides**, which name a particular value or give it mor
 
 Check the **Preview**, then click **Create system**. You can edit or remove installed systems from the same settings page.
 
+A date is stored as numbers, one for each unit, and is not converted when its calendar changes. So Inkweld asks before it saves a calendar that counts in another way: with other lengths some dates fall on another day, and with more or fewer units their events are missing from the timelines until the calendar has as many units as before.
+
 The Worldbuilding demo project ships with the _Moonveil Reckoning_ fantasy calendar as an example.
 
 ## Tracks
