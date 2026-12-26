@@ -1,3 +1,5 @@
+import type { ElementTypeSchema } from '@models/schema-types';
+import { schemaContentHash } from '@utils/schema-hash';
 import { describe, expect, it, vi } from 'vitest';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
@@ -8,11 +10,14 @@ import {
   hasContent,
   isKnownEmpty,
   noteKnownEmpty,
+  noteReplaced,
   openGroup,
   PREPARED_ORIGIN,
   readingIsOver,
   replaceValues,
   restoreValues,
+  SCHEMA_BASE_HASH_KEY,
+  SCHEMA_SNAPSHOT_KEY,
   storeValue,
   writePrepared,
 } from './entry-values';
@@ -20,6 +25,17 @@ import {
 /** Of two values under one key Yjs keeps that of the higher client id. */
 const LOWEST_DEVICE = 2 ** 24;
 const HIGHEST_DEVICE = 2 ** 32 - 1;
+
+const TEMPLATE = {
+  id: 'character-v1',
+  name: 'Character',
+  icon: 'person',
+  description: '',
+  version: 1,
+  tabs: [],
+  defaultValues: { status: 'alive' },
+  defaultImage: 'media://default.png',
+} as ElementTypeSchema;
 
 const valuesOf = (ydoc: Y.Doc) => ydoc.getMap('worldbuilding');
 const identityOf = (ydoc: Y.Doc) => ydoc.getMap('identity');
@@ -29,7 +45,7 @@ function device(
   values: Record<string, unknown> = {},
   clientID = LOWEST_DEVICE
 ): Y.Doc {
-  const ydoc = createEntryDoc();
+  const ydoc = createEntryDoc(() => 'Mira');
   ydoc.clientID = clientID;
   for (const [key, value] of Object.entries(values)) {
     storeValue(valuesOf(ydoc), key, value);
@@ -280,6 +296,451 @@ describe('entry values', () => {
         looks: { hair: 'grey' },
       });
     });
+  });
+
+  describe('a sheet that an older version stored blank', () => {
+    const FILLED_IN = {
+      age: '42',
+      tags: ['pilot', 'smuggler'],
+      isAlive: true,
+      looks: { hair: 'red', marks: ['scar'] },
+    };
+    const BLANK = {
+      age: '',
+      tags: [],
+      isAlive: '',
+      looks: { hair: '', marks: [], eyes: '' },
+      job: '',
+    };
+
+    it.each([
+      ['the older version', olderDevice],
+      ['this version', device],
+    ])('does not erase what was filled in with %s', (_name, make) => {
+      const filledIn = device();
+      send(make(FILLED_IN, LOWEST_DEVICE), filledIn);
+      const blank = olderDevice(BLANK);
+
+      connect(filledIn, blank);
+
+      expect(sharedValues(filledIn, blank)).toMatchObject(FILLED_IN);
+    });
+
+    it('is not joined by a second copy when two devices put a text back', () => {
+      const here = device({ age: '42' });
+      const there = device({}, LOWEST_DEVICE + 1);
+      send(here, there);
+      const blank = olderDevice(BLANK);
+
+      send(blank, here);
+      send(blank, there);
+
+      expect(Y.encodeStateVector(here)).toEqual(Y.encodeStateVector(there));
+      expect(sharedValues(here, there)).toMatchObject({ age: '42' });
+    });
+
+    it('joins what two devices put back into a group', () => {
+      // The template had a text field under the key of today's group.
+      const blank = olderDevice({ looks: '' });
+      const a = device({ looks: { hair: 'red' } });
+      const b = device({ looks: { eyes: 'green' } }, LOWEST_DEVICE + 1);
+
+      send(blank, a);
+      send(blank, b);
+      connect(a, b);
+
+      expect(sharedValues(a, b)).toEqual({
+        looks: { hair: 'red', eyes: 'green' },
+      });
+    });
+
+    it('does not erase a text while its own message is still on the way', () => {
+      const here = device({ looks: { hair: 'brown' } });
+      storeValue(valuesOf(here), 'looks', { hair: 'red' });
+      const there = device({ looks: { eyes: 'green' } }, LOWEST_DEVICE + 1);
+      const server = olderDevice(BLANK);
+      // Both devices made the same group, which has lost on the server. That
+      // it did reaches this device first, what it lost to only afterwards.
+      server.on('update', (update: Uint8Array) =>
+        Y.applyUpdate(here, update, 'socket')
+      );
+      send(there, server);
+      expect(valuesOf(here).has('looks')).toBe(false);
+
+      connect(server, here, there);
+
+      expect(sharedValues(here, there, server)).toMatchObject({
+        looks: { hair: 'red', eyes: 'green' },
+      });
+    });
+
+    it('gives a text back that was typed in two goes before it lost', () => {
+      const here = device({ age: '41' });
+      storeValue(valuesOf(here), 'age', '42');
+      const server = olderDevice(BLANK);
+      send(here, server);
+
+      // That the text lost arrives alone, what it lost to only afterwards.
+      const loss = Y.encodeStateAsUpdate(server, Y.encodeStateVector(server));
+      Y.applyUpdate(here, loss, 'socket');
+      expect(valuesOf(here).has('age')).toBe(false);
+      send(server, here);
+
+      expect(valuesOf(here).get('age')).toBe('42');
+    });
+
+    it('gives a text back once, not after it was changed or emptied', () => {
+      const filledIn = device({ age: '42', job: 'pilot' });
+      const late = device({}, LOWEST_DEVICE + 1);
+      send(filledIn, late);
+      const blank = olderDevice(BLANK);
+      connect(filledIn, blank);
+      storeValue(valuesOf(filledIn), 'age', '43');
+      storeValue(valuesOf(filledIn), 'job', '');
+
+      connect(filledIn, blank, late);
+
+      expect(sharedValues(filledIn, blank, late)).toMatchObject({
+        age: '43',
+        job: '',
+      });
+    });
+
+    it('does not bring an older text back in place of a newer one', () => {
+      const typing = device({ age: '42' });
+      const other = device({}, HIGHEST_DEVICE - 1);
+      send(typing, other);
+      storeValue(valuesOf(typing), 'age', '43');
+      send(olderDevice(BLANK), other);
+      expect(valuesOf(other).get('age')).toBe('42');
+
+      connect(typing, other);
+
+      expect(sharedValues(typing, other)).toMatchObject({ age: '43' });
+    });
+
+    it('does not bring back what was emptied or removed on purpose', () => {
+      const here = device({ age: '42', looks: { hair: 'red' } });
+      const there = device({}, HIGHEST_DEVICE);
+      identityOf(here).set(
+        'appearance',
+        new Y.Map([
+          ['menu', 'blue'],
+          ['content', 'green'],
+        ])
+      );
+      connect(here, there);
+
+      storeValue(valuesOf(here), 'age', '');
+      valuesOf(here).delete('looks');
+      (identityOf(here).get('appearance') as Y.Map<unknown>).delete('menu');
+      connect(here, there);
+
+      expect(sharedValues(here, there)).toEqual({ age: '' });
+      expect(identityOf(there).toJSON()).toEqual({
+        appearance: { content: 'green' },
+      });
+    });
+
+    it('keeps a newer text in the place of a copy of the older one', () => {
+      const older = olderDevice({ looks: { hair: 'red' } }, 2 ** 30);
+      const here = device();
+      const there = device({}, HIGHEST_DEVICE - 1);
+      send(older, here);
+      send(older, there);
+      // The group of another device wins, so both put a copy into it.
+      const blank = olderDevice({ looks: { eyes: '' } });
+      send(blank, here);
+      send(blank, there);
+      storeValue(valuesOf(here), 'looks', { hair: 'grey' });
+      // The same again, before the newer text has got around.
+      setAll(valuesOf(blank).get('looks') as Y.Map<unknown>, { hair: '' });
+      send(blank, there);
+
+      connect(here, there);
+
+      expect(sharedValues(here, there)).toMatchObject({
+        looks: { hair: 'grey' },
+      });
+    });
+
+    it('does not displace a value with the name or a default it brought', () => {
+      const filledIn = device({ status: 'missing', name: 'Mira Voss' });
+      enterValue(identityOf(filledIn), 'image', 'media://portrait.png');
+      const blank = olderDevice({ status: 'alive', name: 'Mira' });
+      blank.getMap('identity').set('image', TEMPLATE.defaultImage);
+      blank.getMap('schema').set(SCHEMA_SNAPSHOT_KEY, TEMPLATE);
+
+      connect(filledIn, blank);
+
+      expect(sharedValues(filledIn, blank)).toEqual({
+        status: 'missing',
+        name: 'Mira Voss',
+      });
+      expect(identityOf(blank).get('image')).toBe('media://portrait.png');
+    });
+
+    it('knows the name and the defaults that a sheet was made with', () => {
+      // The element was renamed since, and its template has another default.
+      const blank = device();
+      const sheet = { status: 'alive', name: 'Mira', fullName: 'Mira' };
+      const older = olderDevice(sheet, HIGHEST_DEVICE - 1);
+      older.getMap('schema').set(SCHEMA_SNAPSHOT_KEY, TEMPLATE);
+      send(older, blank);
+      const filledIn = device({ name: 'Mira Voss' }, HIGHEST_DEVICE);
+      const template = { ...TEMPLATE, defaultValues: { status: 'unknown' } };
+      filledIn.getMap('schema').set(SCHEMA_SNAPSHOT_KEY, template);
+      filledIn.clientID = LOWEST_DEVICE;
+      const entered = { status: 'missing', fullName: 'Mira Elena Voss' };
+      setAll(valuesOf(filledIn), entered);
+
+      send(filledIn, blank);
+
+      expect(valuesOf(blank).toJSON()).toMatchObject(entered);
+    });
+
+    it('does not bring back a default that a person emptied', () => {
+      const emptied = device({}, HIGHEST_DEVICE);
+      emptied.getMap('schema').set(SCHEMA_SNAPSHOT_KEY, TEMPLATE);
+      writePrepared(emptied, () => valuesOf(emptied).set('status', 'alive'));
+      storeValue(valuesOf(emptied), 'status', '');
+
+      send(olderDevice({ status: 'alive' }, LOWEST_DEVICE), emptied);
+
+      expect(valuesOf(emptied).toJSON()).toEqual({ status: '' });
+    });
+
+    it.each([
+      ['ranks lower', LOWEST_DEVICE],
+      ['ranks higher', HIGHEST_DEVICE],
+    ])('joins the fields of a restored plain group that %s', (_name, id) => {
+      const restored = olderDevice({}, id);
+      valuesOf(restored).set('looks', { hair: 'red', eyes: '' });
+      const filledIn = device();
+      const older = olderDevice(
+        { looks: { hair: '', eyes: 'green' } },
+        2 ** 30
+      );
+      send(older, filledIn);
+
+      send(restored, filledIn);
+
+      expect(valuesOf(filledIn).toJSON()).toEqual({
+        looks: { hair: 'red', eyes: 'green' },
+      });
+    });
+
+    it('gives a text back that was set on top of a prepared value', () => {
+      const prepared = olderDevice({ status: 'alive' }, 1);
+      const typed = new Y.Doc();
+      send(prepared, typed);
+      valuesOf(typed).set('status', 'missing');
+      const filledIn = device();
+      send(typed, filledIn);
+
+      // Prepared on another device, from a template with another default.
+      send(olderDevice({ status: 'unknown' }, 2), filledIn);
+
+      expect(valuesOf(filledIn).get('status')).toBe('missing');
+    });
+
+    it('does not lower the rank of what a person enters in place of a copy', () => {
+      const here = device({ looks: { hair: 'red' } });
+      const older = olderDevice({ looks: { eyes: '' } });
+      send(older, here);
+      storeValue(valuesOf(here), 'looks', { hair: 'grey' });
+      // In the same group, by a device that has seen neither of the two.
+      older.clientID = LOWEST_DEVICE - 1;
+      (valuesOf(older).get('looks') as Y.Map<unknown>).set('hair', '');
+
+      send(here, older);
+
+      expect(valuesOf(older).toJSON()).toEqual({
+        looks: { eyes: '', hair: 'grey' },
+      });
+    });
+
+    it('notes in short what a text had replaced', () => {
+      const filledIn = device();
+      for (let age = 0; age < 50; age++) {
+        storeValue(valuesOf(filledIn), 'age', `${age}`);
+        storeValue(valuesOf(filledIn), 'job', `pilot for ${age} years`);
+      }
+
+      send(olderDevice(BLANK), filledIn);
+
+      const notes = Object.values(filledIn.getMap('seen').toJSON());
+      expect(notes).toEqual([
+        [[LOWEST_DEVICE, 0, 98]],
+        [[LOWEST_DEVICE, 1, 99]],
+      ]);
+    });
+
+    // Like those of a group: if these change, versions stop being compatible.
+    it('puts values back under ids that stay the same in every version', () => {
+      const here = device({ age: '42', lastModified: '1' });
+      send(olderDevice({ age: '', lastModified: '2' }), here);
+
+      const idOf = (key: string) => valuesOf(here)._map.get(key)!.id;
+      expect(valuesOf(here).toJSON()).toEqual({ age: '42', lastModified: '2' });
+      expect([idOf('age'), idOf('lastModified')]).toEqual([
+        Y.createID(7621737, 0),
+        Y.createID(4269261, 0),
+      ]);
+    });
+
+    it('notes no more each time a box is ticked and unticked', () => {
+      const here = device({ isAlive: true });
+      const there = device({}, LOWEST_DEVICE + 1);
+      for (let round = 0; round < 10; round++) {
+        storeValue(valuesOf(here), 'isAlive', false);
+        send(here, there);
+        storeValue(valuesOf(there), 'isAlive', true);
+        send(there, here);
+      }
+
+      const notes = Object.values(here.getMap<unknown[]>('seen').toJSON());
+      expect(notes).toHaveLength(10);
+      for (const note of notes) expect(note.length).toBeLessThanOrEqual(2);
+    });
+
+    it.each([
+      ['an emptied text', 'job', 'pilot', ''],
+      ['an emptied list', 'tags', ['pilot'], []],
+      ['an unticked box', 'isAlive', true, false],
+      ['an emptied field of a group', 'looks', { hair: 'red' }, { hair: '' }],
+      ['a value set back to the default', 'status', 'missing', 'alive'],
+      ['a full name set back to the name', 'fullName', 'Mira Voss', 'Mira'],
+    ])(
+      'does not bring back what %s had replaced',
+      (_name, key, former, now) => {
+        const here = device({ name: 'Mira', [key]: former });
+        here.getMap('schema').set(SCHEMA_SNAPSHOT_KEY, TEMPLATE);
+        const away = device({}, LOWEST_DEVICE + 1);
+        send(here, away);
+        storeValue(valuesOf(here), key, now);
+        const server = new Y.Doc();
+        send(here, server);
+
+        const sheet = { status: 'alive', name: 'Mira', fullName: 'Mira' };
+        const blank = olderDevice({ ...BLANK, ...sheet });
+        blank.getMap('schema').set(SCHEMA_SNAPSHOT_KEY, TEMPLATE);
+        send(blank, server);
+        connect(here, server);
+        connect(away, server);
+
+        expect(sharedValues(here, away, server)).toMatchObject({ [key]: now });
+      }
+    );
+
+    it('lets the open form of an older version see a text put back', () => {
+      const filledIn = device({ looks: { hair: 'red' }, lastModified: '1' });
+      const older = olderDevice({ looks: { hair: '' }, lastModified: '2' });
+      // It listens to the outer keys only.
+      let form: unknown;
+      valuesOf(older).observe(() => (form = valuesOf(older).toJSON()));
+
+      connect(filledIn, older);
+
+      expect(form).toEqual({ looks: { hair: 'red' }, lastModified: '2' });
+    });
+
+    it('tells the name of a renamed element from a full name', () => {
+      const first = { name: 'Anna', fullName: 'Anna' };
+      const typing = device();
+      const other = device({}, LOWEST_DEVICE + 1);
+      const older = olderDevice(first, LOWEST_DEVICE + 2);
+      send(older, typing);
+      send(older, other);
+      // Made after the element was renamed. What it brought as the name has
+      // given way to the former one before the typed full name arrives.
+      send(olderDevice({ name: 'Mira', fullName: 'Mira' }), other);
+      expect(valuesOf(other).get('name')).toBe('Anna');
+      storeValue(valuesOf(typing), 'fullName', 'Mira Voss');
+
+      connect(typing, other);
+
+      expect(sharedValues(typing, other)).toMatchObject({
+        fullName: 'Mira Voss',
+      });
+    });
+
+    it('notes the same on a device that a replaced text has not reached', () => {
+      const writer = device({ age: '41' });
+      const corrected = device({}, HIGHEST_DEVICE - 1);
+      const behind = device({}, LOWEST_DEVICE + 1);
+      const upToDate = device({}, LOWEST_DEVICE + 2);
+      send(writer, corrected);
+      send(writer, behind);
+      // Typed right after the first one, and unknown to the one who corrects.
+      storeValue(valuesOf(writer), 'age', '42');
+      storeValue(valuesOf(corrected), 'age', '43');
+      send(writer, upToDate);
+
+      const blank = olderDevice({ age: '' });
+      for (const reader of [behind, upToDate]) {
+        send(corrected, reader);
+        send(blank, reader);
+      }
+
+      expect(valuesOf(upToDate).get('age')).toBe('43');
+      expect(upToDate.getMap('seen').toJSON()).toEqual(
+        behind.getMap('seen').toJSON()
+      );
+    });
+  });
+
+  it("keeps an entry's changed template when an unchanged copy arrives", () => {
+    const baseHash = schemaContentHash(TEMPLATE);
+    const changed = { ...TEMPLATE, name: 'Pilot' };
+    const here = device();
+    here.getMap('schema').set(SCHEMA_SNAPSHOT_KEY, changed);
+    here.getMap('schema').set(SCHEMA_BASE_HASH_KEY, baseHash);
+    const blank = olderDevice({});
+    blank.getMap('schema').set(SCHEMA_SNAPSHOT_KEY, TEMPLATE);
+    blank.getMap('schema').set(SCHEMA_BASE_HASH_KEY, baseHash);
+
+    connect(here, blank);
+
+    for (const ydoc of [here, blank]) {
+      expect(ydoc.getMap('schema').toJSON()).toEqual({
+        [SCHEMA_SNAPSHOT_KEY]: changed,
+        [SCHEMA_BASE_HASH_KEY]: baseHash,
+      });
+    }
+  });
+
+  it('does not bring back a changed template that was given up', () => {
+    const baseHash = schemaContentHash(TEMPLATE);
+    const schemaOf = (ydoc: Y.Doc) => ydoc.getMap('schema');
+    const here = device();
+    const changed = { ...TEMPLATE, name: 'Pilot' };
+    schemaOf(here).set(SCHEMA_SNAPSHOT_KEY, changed);
+    schemaOf(here).set(SCHEMA_BASE_HASH_KEY, baseHash);
+    const away = device({}, LOWEST_DEVICE + 1);
+    send(here, away);
+    schemaOf(here).delete(SCHEMA_SNAPSHOT_KEY);
+    const origins: unknown[] = [];
+    here.on('update', (_update, origin) => origins.push(origin));
+    writePrepared(here, () =>
+      schemaOf(here).set(SCHEMA_SNAPSHOT_KEY, TEMPLATE)
+    );
+    noteReplaced(schemaOf(here), SCHEMA_SNAPSHOT_KEY);
+    // Neither of the two counts as an edit.
+    expect(origins).toEqual([PREPARED_ORIGIN, PREPARED_ORIGIN]);
+
+    const server = new Y.Doc();
+    send(here, server);
+    const blank = olderDevice({});
+    schemaOf(blank).set(SCHEMA_SNAPSHOT_KEY, TEMPLATE);
+    schemaOf(blank).set(SCHEMA_BASE_HASH_KEY, baseHash);
+    send(blank, server);
+    connect(here, server);
+    connect(away, server);
+
+    for (const ydoc of [here, away, server]) {
+      expect(schemaOf(ydoc).get(SCHEMA_SNAPSHOT_KEY)).toEqual(TEMPLATE);
+    }
   });
 
   // Devices with different versions must compute the same ids: if these numbers

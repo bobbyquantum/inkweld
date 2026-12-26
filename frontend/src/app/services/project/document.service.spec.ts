@@ -2724,6 +2724,40 @@ describe('DocumentService', () => {
     });
 
     describe('syncWorldbuildingToServerBatch', () => {
+      it('keeps what was filled in here when the server holds a blank sheet', async () => {
+        const entry = (clientID: number, values: Record<string, string>) => {
+          const ydoc = new Y.Doc();
+          ydoc.clientID = clientID;
+          const map = ydoc.getMap('worldbuilding');
+          for (const [key, value] of Object.entries(values)) {
+            map.set(key, value);
+          }
+          return Y.encodeStateAsUpdate(ydoc);
+        };
+        // The higher client id wins, so what is on the server would.
+        const stored = entry(2 ** 30, { name: 'Mira Voss', age: '42' });
+        const onServer = entry(2 ** 31, { name: 'Mira', age: '' });
+        let merged: unknown;
+        service['createAuthWsProvider'] = (_url, _room, ydoc) => {
+          Y.applyUpdate(ydoc, stored);
+          Y.applyUpdate(ydoc, onServer);
+          merged = ydoc.getMap('worldbuilding').toJSON();
+          return Promise.resolve(mockWebSocketProvider);
+        };
+        Object.assign(mockWebSocketProvider, { synced: true });
+        const id = 'worldbuilding:testuser:test-project:element123';
+
+        await service.syncWorldbuildingToServerBatch(
+          [id],
+          1,
+          undefined,
+          undefined,
+          new Map([[id, 'Mira']])
+        );
+
+        expect(merged).toEqual({ name: 'Mira Voss', age: '42' });
+      });
+
       it('should sync multiple worldbuilding elements and report success/failure', async () => {
         mockSetupService.getWebSocketUrl.mockReturnValue(null);
 

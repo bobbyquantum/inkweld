@@ -529,11 +529,13 @@ export class SyncQueueService {
     const [username, slug] = projectKey.split('/');
     const elements = await this.loadElementsFromIndexedDB(username, slug);
 
-    const worldbuildingIds = elements
-      .filter(el => el.type === ElementType.Worldbuilding)
-      .map(el => `worldbuilding:${username}:${slug}:${el.id}`);
+    const rowNames = new Map(
+      elements
+        .filter(el => el.type === ElementType.Worldbuilding)
+        .map(el => [`worldbuilding:${username}:${slug}:${el.id}`, el.name])
+    );
 
-    if (worldbuildingIds.length === 0) {
+    if (rowNames.size === 0) {
       this.logger.debug(
         'SyncQueueService',
         `[${projectKey}] No worldbuilding elements to sync`
@@ -541,10 +543,13 @@ export class SyncQueueService {
       return;
     }
 
-    const result =
-      await this.documentService.syncWorldbuildingToServerBatch(
-        worldbuildingIds
-      );
+    const result = await this.documentService.syncWorldbuildingToServerBatch(
+      [...rowNames.keys()],
+      undefined,
+      undefined,
+      undefined,
+      rowNames
+    );
     this.logger.debug(
       'SyncQueueService',
       `[${projectKey}] Worldbuilding synced: ${result.success.length} ok, ${result.failed.length} failed`
