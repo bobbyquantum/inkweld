@@ -462,4 +462,35 @@ describe('ElementRefPopupComponent', () => {
       expect(selectedSpy).not.toHaveBeenCalled();
     });
   });
+
+  it('takes the @ back on Backspace, but only when nothing is typed', () => {
+    const removed = vi.fn();
+    component.triggerRemoved.subscribe(removed);
+    const backspace = () =>
+      component.onKeyDown(new KeyboardEvent('keydown', { key: 'Backspace' }));
+
+    component.query.set('a');
+    backspace();
+    expect(removed).not.toHaveBeenCalled();
+    component.query.set('');
+    backspace();
+    expect(removed).toHaveBeenCalledOnce();
+  });
+
+  it('opens above the line when there is no room below', () => {
+    const popup = () =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        '.element-ref-popup'
+      )!;
+    const bottom = globalThis.innerHeight;
+    fixture.componentRef.setInput('position', {
+      x: 100,
+      y: bottom - 10,
+      lineTop: bottom - 30,
+    });
+    fixture.detectChanges();
+    expect(popup().getBoundingClientRect).toBeDefined();
+    const { top, bottom: fromBottom } = popup().style;
+    expect(fromBottom !== '' || parseFloat(top) < bottom - 30).toBe(true);
+  });
 });

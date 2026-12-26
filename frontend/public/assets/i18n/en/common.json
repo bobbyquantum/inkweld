@@ -29,7 +29,8 @@
   "colorChooser": {
     "solid": "Solid",
     "gradient": "Gradient",
-    "custom": "Custom color"
+    "custom": "Custom color",
+    "select": "Select color {{color}}"
   },
   "icon": "Icon",
   "actions": "Actions",

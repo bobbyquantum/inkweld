@@ -8,6 +8,7 @@ import {
 } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { TranslocoModule } from '@jsverse/transloco';
+import { ProjectStateService } from '@services/project/project-state.service';
 
 import { TagChipListComponent } from '../../components/tags/tag-chip-list.component';
 
@@ -42,6 +43,7 @@ export interface TagEditorDialogData {
 export class TagEditorDialogComponent {
   readonly dialogRef = inject(MatDialogRef<TagEditorDialogComponent>);
   readonly data = inject<TagEditorDialogData>(MAT_DIALOG_DATA);
+  readonly canWrite = inject(ProjectStateService).canWrite;
 
   close(): void {
     this.dialogRef.close();

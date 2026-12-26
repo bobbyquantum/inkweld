@@ -18,9 +18,10 @@ import {
 } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { type Element, ElementType } from '@inkweld/index';
+import { type Element } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
 import { shortcutGroupTitleKey } from '@models/keyboard-shortcuts';
+import { elementIcon } from '@utils/element-icon';
 import { highlightMatches } from '@utils/fuzzy-match';
 
 import {
@@ -144,6 +145,21 @@ export class QuickOpenDialogComponent implements AfterViewInit {
   readonly showingRecent = computed(() => {
     return !this.searchQuery().trim();
   });
+
+  /**
+   * Heading above a row while no search is typed: the recent files come
+   * first, then files that fill up the list without having been opened.
+   */
+  sectionTitle(index: number): string | null {
+    if (!this.showingRecent()) return null;
+    const results = this.results();
+    const isRecent = results[index].isRecent;
+    if (index > 0 && results[index - 1].isRecent === isRecent) return null;
+    if (isRecent) return 'dialogs.quickOpen.recentFiles';
+    return index > 0
+      ? 'dialogs.quickOpen.otherFiles'
+      : 'dialogs.quickOpen.filesList';
+  }
 
   /**
    * Listbox value: the selected option's index, so it gets aria-selected.
@@ -283,9 +299,11 @@ export class QuickOpenDialogComponent implements AfterViewInit {
   }
 
   /**
-   * Handle mouse enter on a result item.
+   * Select the row the pointer moves over. Not on mouseenter: a list drawn
+   * under a pointer that isn't moving fires that too, and must not take the
+   * selection from the best match.
    */
-  onResultMouseEnter(index: number): void {
+  onResultMouseMove(index: number): void {
     this.selectedIndex.set(index);
   }
 
@@ -293,24 +311,11 @@ export class QuickOpenDialogComponent implements AfterViewInit {
    * Get icon for an element.
    */
   getIcon(result: QuickOpenResult): string {
-    const element = result.element;
-    const elementType = element.type;
-
-    // For Worldbuilding elements, look up the icon from the schema
-    if (elementType === ElementType.Worldbuilding && element.schemaId) {
-      const schema = this.worldbuildingService.getSchemaById(element.schemaId);
-      if (schema?.icon) {
-        return schema.icon;
-      }
-      return 'category';
-    }
-
-    // Folders (shouldn't normally appear but handle anyway)
-    if (elementType === ElementType.Folder) {
-      return 'folder';
-    }
-
-    return 'description';
+    const { element } = result;
+    const schema = element.schemaId
+      ? this.worldbuildingService.getSchemaById(element.schemaId)
+      : null;
+    return elementIcon(element, schema?.icon);
   }
 
   /**

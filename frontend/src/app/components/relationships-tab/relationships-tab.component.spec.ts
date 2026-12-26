@@ -1,5 +1,9 @@
 import { provideHttpClient, withXhr } from '@angular/common/http';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -99,6 +103,7 @@ describe('RelationshipsTabComponent', () => {
     relationshipServiceMock = {
       allTypes: allTypesSignal,
       getAllTypes: vi.fn().mockReturnValue(mockTypes),
+      getAllRelationships: vi.fn().mockReturnValue([]),
       getTypeById: vi
         .fn()
         .mockImplementation((id: string) => mockTypes.find(t => t.id === id)),
@@ -113,6 +118,7 @@ describe('RelationshipsTabComponent', () => {
     projectStateMock = {
       project: signal(mockProject as any),
       isLoading: signal(false),
+      canWrite: signal(true),
       getSyncState: syncStateSignal,
       openSystemTab: vi.fn(),
     };
@@ -311,6 +317,23 @@ describe('RelationshipsTabComponent', () => {
     expect(dialogGatewayMock.openConfirmationDialog).toHaveBeenCalled();
     expect(relationshipServiceMock.removeCustomType).toHaveBeenCalledWith(
       type.id
+    );
+  });
+
+  it('should say how many relationships a deletion hides', async () => {
+    component.loadRelationshipTypes();
+    const type = component.relationshipTypes()[0];
+    relationshipServiceMock.getAllRelationships = vi
+      .fn()
+      .mockReturnValue([
+        { relationshipTypeId: type.id },
+        { relationshipTypeId: 'something-else' },
+      ]);
+
+    await component.deleteType(type);
+
+    expect(dialogGatewayMock.openConfirmationDialog).toHaveBeenCalledWith(
+      expect.objectContaining({ details: [expect.stringContaining('1')] })
     );
   });
 
@@ -519,6 +542,29 @@ describe('RelationshipsTabComponent', () => {
   });
 
   // ── field-managed types (auto-created by template relationship fields) ────
+
+  it('should let read-only members look but not change anything', async () => {
+    (projectStateMock.canWrite as WritableSignal<boolean>).set(false);
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    expect(
+      host.querySelectorAll('[data-testid="relationship-type-card"]')
+    ).toHaveLength(2);
+    for (const id of ['create', 'edit', 'clone', 'delete']) {
+      expect(
+        host.querySelector(`[data-testid="${id}-type-button"]`)
+      ).toBeNull();
+    }
+
+    const type = component.filteredTypes()[0];
+    await component.createType();
+    await component.editType(type);
+    await component.cloneType(type);
+    await component.deleteType(type);
+    expect(dialogMock.open).not.toHaveBeenCalled();
+    expect(dialogGatewayMock.openConfirmationDialog).not.toHaveBeenCalled();
+  });
 
   describe('field-managed types', () => {
     const fieldManagedType: RelationshipTypeDefinition = {

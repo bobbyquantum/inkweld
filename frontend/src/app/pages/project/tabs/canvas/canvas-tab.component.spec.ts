@@ -963,6 +963,18 @@ describe('CanvasTabComponent', () => {
       expect(() => fixture.destroy).not.toThrow();
     });
 
+    it('redraws the objects when the role of the user changes', () => {
+      fixture.detectChanges();
+      mockCanvasRenderer.stage = createStageStub({ on: vi.fn() }) as never;
+      vi.mocked(mockCanvasRenderer.syncKonvaFromConfig).mockClear();
+
+      mockProjectState.canWrite.set(false);
+      fixture.detectChanges();
+      mockProjectState.canWrite.set(true);
+
+      expect(mockCanvasRenderer.syncKonvaFromConfig).toHaveBeenCalledTimes(1);
+    });
+
     it('should save viewport on destroy when stage is set', () => {
       const stage = createStageStub({ on: vi.fn() }) as never;
 
@@ -1000,6 +1012,35 @@ describe('CanvasTabComponent', () => {
       expect((stage as { on: ReturnType<typeof vi.fn> }).on).toHaveBeenCalled();
     });
 
+    it('has keyboard shortcuts only while the user may edit', () => {
+      const pressUndo = () =>
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'z', ctrlKey: true })
+        );
+      const undo = vi.mocked(mockCanvasService.undo);
+      undo.mockClear();
+      mockProjectState.canWrite.set(false);
+      fixture.detectChanges();
+      mockCanvasRenderer.stage = createStageStub({
+        on: vi.fn(),
+        draggable: vi.fn(),
+      }) as never;
+      vi.runAllTimers();
+      pressUndo();
+      expect(undo).not.toHaveBeenCalled();
+
+      mockProjectState.canWrite.set(true);
+      fixture.detectChanges();
+      pressUndo();
+      expect(undo).toHaveBeenCalledTimes(1);
+
+      mockProjectState.canWrite.set(false);
+      fixture.detectChanges();
+      pressUndo();
+      expect(undo).toHaveBeenCalledTimes(1);
+      mockProjectState.canWrite.set(true);
+    });
+
     it('should not attach stage events when config is null', () => {
       const stage = createStageStub({ on: vi.fn() }) as never;
       mockCanvasRenderer.stage = stage;
@@ -1012,7 +1053,7 @@ describe('CanvasTabComponent', () => {
       expect(mockCanvasRenderer.initStage).not.toHaveBeenCalled();
     });
 
-    it('should invoke keyboard shortcut callbacks registered by setupKeyboardShortcuts', () => {
+    it('should invoke keyboard shortcut callbacks when the user may edit', () => {
       // Use a stub with all methods that onToolChange needs (draggable)
       const stage = createStageStub({
         on: vi.fn(),
@@ -1023,7 +1064,7 @@ describe('CanvasTabComponent', () => {
       mockCanvasRenderer.stage = stage;
       vi.runAllTimers();
 
-      // After runAllTimers, setupKeyboardShortcuts has registered a document keydown listener.
+      // After runAllTimers, the component has registered a document keydown listener.
       // Dispatch key events to exercise the registered callback lambdas.
 
       // Escape → onEscape body (selectedObjectId.set / clearSelection / activeTool.set)

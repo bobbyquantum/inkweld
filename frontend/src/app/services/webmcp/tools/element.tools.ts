@@ -606,8 +606,16 @@ export function elementTools(
       readOnly: true,
       run: async () => {
         ctx.project();
-        await injector.get(ProjectExportService).exportProject();
-        return { ok: true, message: 'The archive download has started.' };
+        const { mediaIncomplete } = await injector
+          .get(ProjectExportService)
+          .exportProject();
+        return {
+          ok: true,
+          mediaIncomplete,
+          message: mediaIncomplete
+            ? 'The archive download has started, but some media files could not be downloaded from the server and may be missing from it.'
+            : 'The archive download has started.',
+        };
       },
     },
   ];

@@ -562,6 +562,24 @@ describe('UserMenuComponent', () => {
       expect(display.isActive).toBe(false);
     });
 
+    it.each([
+      [true, 'My Server'],
+      [false, 'My Server · not logged in'],
+    ])(
+      'describes a server profile without a known user, signed in: %s',
+      (hasAuth, subtitle) => {
+        vi.spyOn(
+          TestBed.inject(AuthTokenService),
+          'hasTokenForConfig'
+        ).mockReturnValue(hasAuth);
+        const display = component.getProfileDisplay({
+          ...mockServerConfig,
+          userProfile: undefined,
+        });
+        expect(display.subtitle).toBe(subtitle);
+      }
+    );
+
     it('should not switch to same profile', () => {
       component.onSwitchProfile(mockLocalConfig);
       expect(storageContextMock.switchToConfig).not.toHaveBeenCalled();

@@ -1,8 +1,10 @@
 <div
   class="element-ref-popup"
   data-testid="element-ref-popup"
-  [style.left.px]="position().x"
-  [style.top.px]="position().y"
+  [style.left.px]="placement().left"
+  [style.top.px]="placement().top"
+  [style.bottom.px]="placement().bottom"
+  [style.max-height.px]="placement().maxHeight"
   tabindex="-1"
   role="dialog"
   [attr.aria-label]="'editor.elementRef.popup.ariaLabel' | transloco"
@@ -30,7 +32,12 @@
   <div
     class="popup-results"
     id="element-ref-results"
-    role="listbox"
+    [attr.role]="results().length > 0 ? 'listbox' : null"
+    [attr.aria-label]="
+      results().length > 0
+        ? ('editor.elementRef.popup.searchAria' | transloco)
+        : null
+    "
     data-testid="element-ref-results">
     @if (results().length === 0) {
       <div class="no-results" data-testid="element-ref-no-results">

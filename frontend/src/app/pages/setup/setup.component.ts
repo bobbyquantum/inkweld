@@ -50,36 +50,28 @@ interface CloudProviderOption {
   id: CloudProvider;
   name: string;
   icon: string;
-  description: string;
+  descriptionKey: string;
 }
 
 const PROVIDER_OPTIONS: Record<
   CloudProvider,
-  Omit<CloudProviderOption, 'id'>
+  Omit<CloudProviderOption, 'id' | 'name'>
 > = {
   dropbox: {
-    name: 'Dropbox',
     icon: 'cloud',
-    description:
-      'Inkweld gets its own folder under Apps in your Dropbox and cannot see anything else.',
+    descriptionKey: 'app.setup.dropboxDesc',
   },
   nextcloud: {
-    name: 'Nextcloud',
     icon: 'dns',
-    description:
-      'Your own server. Inkweld keeps an Inkweld folder in your files, using an app password you can revoke at any time.',
+    descriptionKey: 'app.setup.nextcloudDesc',
   },
   'google-drive': {
-    name: 'Google Drive',
     icon: 'cloud',
-    description:
-      'Inkweld keeps its data in a hidden app folder in your Drive and cannot see your other files.',
+    descriptionKey: 'app.setup.googleDriveDesc',
   },
   onedrive: {
-    name: 'OneDrive',
     icon: 'cloud',
-    description:
-      'Inkweld gets its own folder under Apps in your OneDrive and cannot see anything else.',
+    descriptionKey: 'app.setup.onedriveDesc',
   },
 };
 
@@ -218,7 +210,11 @@ export class SetupComponent implements OnInit {
     return this.cloudSyncConfig
       .availableProviders()
       .filter(id => !reconnect || id === reconnect)
-      .map(id => ({ id, ...PROVIDER_OPTIONS[id] }));
+      .map(id => ({
+        id,
+        name: getCloudProviderDisplayName(id),
+        ...PROVIDER_OPTIONS[id],
+      }));
   });
 
   protected serverUrl = defaultServerUrl(
@@ -535,8 +531,10 @@ export class SetupComponent implements OnInit {
       this.snackBar.open(
         error instanceof Error
           ? error.message
-          : `Could not start ${name} sign-in`,
-        'Close',
+          : this.transloco.translate('app.setup.signInFailed', {
+              provider: name,
+            }),
+        this.transloco.translate('close'),
         { duration: 5000 }
       );
     }
@@ -564,8 +562,8 @@ export class SetupComponent implements OnInit {
       this.snackBar.open(
         error instanceof Error
           ? error.message
-          : 'Could not connect to Nextcloud',
-        'Close',
+          : this.transloco.translate('app.setup.nextcloudFailed'),
+        this.transloco.translate('close'),
         { duration: 8000 }
       );
     } finally {
@@ -587,22 +585,30 @@ export class SetupComponent implements OnInit {
       return;
     }
     if (!this.serverUrl.trim()) {
-      this.snackBar.open('Please enter a server URL', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('app.setup.serverUrlRequired'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
       return;
     }
 
     try {
       await this.setupService.configureServerMode(this.serverUrl.trim());
-      this.snackBar.open('Server configuration saved!', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('app.setup.serverSaved'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
       await this.router.navigate(['/']);
     } catch {
       this.snackBar.open(
-        'Failed to connect to server. Please check the URL and try again.',
-        'Close',
+        this.transloco.translate('app.setup.serverFailed'),
+        this.transloco.translate('close'),
         {
           duration: 5000,
         }
@@ -629,14 +635,22 @@ export class SetupComponent implements OnInit {
       // Initialize the user service after configuration
       await this.unifiedUserService.initialize();
 
-      this.snackBar.open('Browser profile ready!', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('app.setup.browserReady'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
       await this.router.navigate(['/']);
     } catch {
-      this.snackBar.open('Failed to configure local mode', 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('app.setup.browserFailed'),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
     }
   }
 
@@ -649,8 +663,8 @@ export class SetupComponent implements OnInit {
     const pending = this.pendingCloudConnection();
     if (!pending) {
       this.snackBar.open(
-        'Your cloud connection expired. Please connect again.',
-        'Close',
+        this.transloco.translate('app.setup.cloudExpired'),
+        this.transloco.translate('close'),
         { duration: 5000 }
       );
       this.goBack();
@@ -672,9 +686,15 @@ export class SetupComponent implements OnInit {
       if (await this.finishUpgradeInto(config.id, username, providerName)) {
         return;
       }
-      this.snackBar.open(`Connected to ${providerName}!`, 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('app.setup.cloudConnected', {
+          provider: providerName,
+        }),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
       // Full reload, as for an existing author: the app booted on the OAuth
       // callback page, which skips starting the sync engine, so without one
       // nothing would sync until the next reload.
@@ -682,8 +702,10 @@ export class SetupComponent implements OnInit {
     } catch (error) {
       console.error('Failed to finish cloud sync setup:', error);
       this.snackBar.open(
-        `Failed to set up ${providerName} sync. Please try again.`,
-        'Close',
+        this.transloco.translate('app.setup.cloudFailed', {
+          provider: providerName,
+        }),
+        this.transloco.translate('close'),
         { duration: 5000 }
       );
     } finally {
@@ -871,16 +893,24 @@ export class SetupComponent implements OnInit {
       ) {
         return;
       }
-      this.snackBar.open(`Connected to ${providerName}!`, 'Close', {
-        duration: 3000,
-      });
+      this.snackBar.open(
+        this.transloco.translate('app.setup.cloudConnected', {
+          provider: providerName,
+        }),
+        this.transloco.translate('close'),
+        {
+          duration: 3000,
+        }
+      );
       // Full reload: the engine pulls this author's projects on startup
       globalThis.location.assign(appUrl('/'));
     } catch (error) {
       console.error('Failed to continue as existing profile:', error);
       this.snackBar.open(
-        `Failed to set up ${providerName} sync. Please try again.`,
-        'Close',
+        this.transloco.translate('app.setup.cloudFailed', {
+          provider: providerName,
+        }),
+        this.transloco.translate('close'),
         { duration: 5000 }
       );
       this.isConnectingCloud.set(false);
@@ -933,17 +963,19 @@ export class SetupComponent implements OnInit {
     if (sameAuthor) {
       await this.profileManager.disconnect(upgradeSource);
     }
-    const moved =
-      projectCount === 1
-        ? `Moved 1 project to ${providerName}.`
-        : `Moved ${projectCount} projects to ${providerName}.`;
-    this.snackBar.open(
-      sameAuthor
-        ? `${moved} The Browser copy was removed. Syncing now.`
-        : `${moved} Syncing now.`,
-      'Close',
-      { duration: 5000 }
-    );
+    const messages = [
+      this.transloco.translate(
+        projectCount === 1 ? 'app.setup.movedOne' : 'app.setup.moved',
+        { count: projectCount, provider: providerName }
+      ),
+      ...(sameAuthor
+        ? [this.transloco.translate('app.setup.browserCopyRemoved')]
+        : []),
+      this.transloco.translate('app.setup.syncingNow'),
+    ];
+    this.snackBar.open(messages.join(' '), this.transloco.translate('close'), {
+      duration: 5000,
+    });
     globalThis.location.assign(appUrl('/'));
     return true;
   }

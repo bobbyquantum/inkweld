@@ -843,15 +843,26 @@ export class WorldbuildingService {
     key: string,
     obj: Record<string, unknown>
   ): void {
-    const existingMap = dataMap.get(key);
+    const existing = dataMap.get(key);
     let nestedMap: Y.Map<unknown>;
-    if (existingMap instanceof Y.Map) {
-      nestedMap = existingMap;
+    let values = obj;
+    if (existing instanceof Y.Map) {
+      nestedMap = existing;
     } else {
+      // A restored snapshot stores the group as a plain object. A save holds
+      // only the changed fields, so bring the others along.
+      if (
+        typeof existing === 'object' &&
+        existing !== null &&
+        !Array.isArray(existing) &&
+        !(existing instanceof Y.AbstractType)
+      ) {
+        values = { ...existing, ...obj };
+      }
       nestedMap = new Y.Map();
       dataMap.set(key, nestedMap);
     }
-    for (const [nestedKey, nestedValue] of Object.entries(obj)) {
+    for (const [nestedKey, nestedValue] of Object.entries(values)) {
       if (Array.isArray(nestedValue)) {
         const yArray = new Y.Array();
         nestedValue.forEach(item => yArray.push([item]));

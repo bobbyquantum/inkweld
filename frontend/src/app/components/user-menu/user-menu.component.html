@@ -55,11 +55,11 @@
               </span>
               <div class="profile-item-content">
                 <span class="profile-name">
-                  {{ display.name }}
+                  <span class="profile-text">{{ display.name }}</span>
                   <span class="profile-kind">{{ display.kind }}</span>
                 </span>
                 <span class="profile-subtitle">
-                  {{ display.subtitle }}
+                  <span class="profile-text">{{ display.subtitle }}</span>
                   @if (!display.hasAuth && profile.type === 'server') {
                     <span class="needs-login"
                       >({{
@@ -186,14 +186,18 @@
               mat-menu-item
               routerLink="/messages"
               data-testid="messages-menu-link">
-              <mat-icon
-                [matBadge]="unreadCount()"
-                [matBadgeHidden]="unreadCount() === 0"
-                matBadgeColor="warn"
-                matBadgeSize="small"
-                aria-hidden="false">
-                mail
-              </mat-icon>
+              @if (unreadCount() > 0) {
+                <mat-icon
+                  [matBadge]="unreadCount()"
+                  matBadgeColor="warn"
+                  matBadgeSize="small"
+                  aria-hidden="false"
+                  [attr.aria-label]="'unread' | transloco">
+                  mail
+                </mat-icon>
+              } @else {
+                <mat-icon>mail</mat-icon>
+              }
               <span>{{ 'messages.title' | transloco }}</span>
             </button>
           }

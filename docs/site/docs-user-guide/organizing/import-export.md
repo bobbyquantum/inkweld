@@ -17,7 +17,8 @@ Inkweld is pre-1.0. Export an archive before upgrading your server or clearing b
 
 | Included             | Details                                                                     |
 | -------------------- | --------------------------------------------------------------------------- |
-| Project settings     | Title, description, cover image                                             |
+| Project settings     | Title, description, cover image, live cover link, pinned items              |
+| Home page            | The project's [custom home page](./project-home-page), if it has one        |
 | Project tree         | Every folder, document, and worldbuilding element, in order                 |
 | Document content     | Full rich text for each document                                            |
 | Worldbuilding data   | Field values, prose and canvas tabs, and the templates (schemas) they use   |
@@ -46,7 +47,7 @@ my-novel_2026-09-02_14-30-00.inkweld.zip
 With a Server profile, the export waits for the server copy to be complete first:
 
 1. **Sync check** — if any document still has unsynced changes, the export stops and lists those documents. Wait a moment for sync to finish, then try again.
-2. **Media download** — the cover and any images not yet cached locally are fetched from the server so the archive is complete.
+2. **Media download** — the cover and every media file not yet on this device are fetched from the server so the archive is complete. If some can't be fetched, the project is still exported and a message says media may be missing. Export again when you are back online.
 
 With Browser and Cloud Sync profiles there is no server check; the archive is built straight from your browser's storage.
 
@@ -67,7 +68,7 @@ Drag a `.inkweld.zip` file onto the drop zone (**Drag and drop a project archive
 
 The dialog shows the archive's title, when it was exported, and how many elements, media files, and worldbuilding entries it contains.
 
-Choose a **project slug** — the short name used in the project's URL. Inkweld pre-fills it from the archive and checks availability as you type.
+Choose a **project slug** — the short name used in the project's URL. Inkweld pre-fills it from the archive, adding a number if that slug is already in use, and checks availability as you type.
 
 | Rule       |                                                                                            |
 | ---------- | ------------------------------------------------------------------------------------------ |
@@ -109,22 +110,21 @@ Send the archive to a co-author or editor. They get an independent copy of the w
 
 Each archive records the format version it was written with, and the dialog shows it next to the export date.
 
-- An archive can only be imported by a version of Inkweld that uses the **same** archive format. Archives from an **older** format are **not** converted automatically: the import fails with a message that the archive version is not supported.
+- An archive can only be imported by a version of Inkweld that uses the **same** archive format. Archives from an **older** format are **not** converted automatically: the import fails with a message that the archive can no longer be imported.
 - Archives from a **newer** format than the one you're running are rejected too, with a message asking you to update Inkweld.
 
 If an old archive no longer imports, open it in the Inkweld version that created it and export it again from there, or ask your administrator which release you need.
 
 ## Troubleshooting
 
-| Message                                          | What to do                                                                                       |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| _Please select a ZIP file_                       | Only `.zip` files (normally `.inkweld.zip`) are accepted.                                        |
-| _Failed to parse archive_                        | The file is not an Inkweld archive or is corrupted. Re-export from the source.                   |
-| _Missing required file…_ / _Failed to parse…_    | The archive is incomplete or damaged. Re-export from the source.                                 |
-| _This slug is already taken_                     | Choose a different slug; the import never replaces an existing project.                          |
-| _Archive version … is newer than supported…_     | The archive comes from a newer Inkweld. Update your instance.                                    |
-| _Archive version … is not supported…_            | The archive uses an older format that this version cannot read. See Version compatibility above. |
-| _The following documents have unsynced changes…_ | Wait for sync to finish (check the connection indicator), then export again.                     |
+| Message                                                                         | What to do                                                                                       |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| _Please select a ZIP file_                                                      | Only `.zip` files (normally `.inkweld.zip`) are accepted.                                        |
+| _This file isn't an Inkweld project archive, or it is damaged._                 | Choose another file, or re-export from the source.                                               |
+| _This slug is already taken_                                                    | Choose a different slug; the import never replaces an existing project.                          |
+| _This archive was made by a newer version of Inkweld…_                          | Update your instance, then try again.                                                            |
+| _This archive was made by a version of Inkweld that can no longer be imported._ | The archive uses an older format that this version cannot read. See Version compatibility above. |
+| _The following documents have unsynced changes…_                                | Wait for sync to finish (check the connection indicator), then export again.                     |
 
 ---
 

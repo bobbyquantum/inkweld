@@ -151,9 +151,9 @@ To remove an element reference:
 1. **Click** or **right-click** the element reference
 2. Select **Delete reference**
 
-This also removes the document from the element's **References** group.
+This also removes the document from the element's **References** group, unless the document still mentions the element somewhere else.
 
-You can delete a reference with **Backspace** or **Delete** like any other text, but the backlink then stays on the element. Use **Delete reference** if you want both gone. If the document mentions the element more than once, **Delete reference** removes the backlink even though the other mentions remain.
+You can delete a reference with **Backspace** or **Delete** like any other text, but the backlink then stays on the element. Use **Delete reference** if you want both gone.
 
 ## Viewing References
 

@@ -150,7 +150,7 @@ test.describe('Offline to Server Migration', () => {
 
     // Step 8: Should see migration view with authentication form (first step)
     await expect(
-      offlinePage.getByRole('heading', { name: /Log In to Server/i })
+      offlinePage.getByRole('heading', { name: 'Create a Server Account' })
     ).toBeVisible();
 
     // Step 9: Register a new user
@@ -300,7 +300,7 @@ test.describe('Offline to Server Migration', () => {
 
     // Step 4: Register new user
     await expect(
-      offlinePage.getByRole('heading', { name: /Log In to Server/i })
+      offlinePage.getByRole('heading', { name: 'Create a Server Account' })
     ).toBeVisible();
 
     await offlinePage

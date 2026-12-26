@@ -44,10 +44,13 @@
 
 .col-title {
   width: 24%;
+  // Long titles end in an ellipsis instead of squeezing the synopsis
+  max-width: 260px;
 }
 
 .col-synopsis {
   width: 32%;
+  min-width: 200px;
 }
 
 .col-status,

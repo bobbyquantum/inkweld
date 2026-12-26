@@ -62,7 +62,9 @@ describe('element tools', () => {
         Promise.resolve({ ...TEST_PROJECT, ...updates })
       ),
     };
-    exporter = { exportProject: vi.fn().mockResolvedValue(undefined) };
+    exporter = {
+      exportProject: vi.fn().mockResolvedValue({ mediaIncomplete: false }),
+    };
     tags = { hasTag: vi.fn((id: string) => id === 'elena') };
     newDoc = new Y.Doc();
 
@@ -520,6 +522,12 @@ describe('element tools', () => {
       const { data } = await callTool(tools, 'export_project');
       expect(exporter.exportProject).toHaveBeenCalled();
       expect(data.ok).toBe(true);
+      expect(data.mediaIncomplete).toBe(false);
+
+      exporter.exportProject.mockResolvedValue({ mediaIncomplete: true });
+      const partial = await callTool(tools, 'export_project');
+      expect(partial.data.mediaIncomplete).toBe(true);
+      expect(partial.data.message).toContain('may be missing');
     });
   });
 });

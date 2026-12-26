@@ -1,5 +1,5 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -41,6 +41,7 @@ describe('ResetComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [translocoTestProvider(), ResetComponent],
+      providers: [provideRouter([])],
     }).compileComponents();
 
     router = TestBed.inject(Router);
@@ -81,6 +82,21 @@ describe('ResetComponent', () => {
     );
     expect(button).toBeTruthy();
     expect(button.textContent).toContain('Proceed and Clear Data');
+  });
+
+  it('lets the user leave without clearing anything', () => {
+    const link = (
+      fixture.nativeElement as HTMLElement
+    ).querySelector<HTMLAnchorElement>('[data-testid="reset-cancel-link"]')!;
+    const clear = vi.spyOn(component, 'clearAllData');
+    const leave = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+
+    expect(link.getAttribute('href')).toBe('/');
+    link.click();
+
+    expect(leave).toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    expect(indexedDB.deleteDatabase).not.toHaveBeenCalled();
   });
 
   describe('clearAllData', () => {

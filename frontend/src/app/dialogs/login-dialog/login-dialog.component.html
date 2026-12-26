@@ -1,6 +1,9 @@
 <div class="login-dialog" data-testid="login-dialog">
   <div class="dialog-header">
-    <img src="logo.png" alt="Inkweld Logo" class="logo-image" />
+    <img
+      src="logo.png"
+      [alt]="'auth.registerDialog.logoAlt' | transloco"
+      class="logo-image" />
     <h2 mat-dialog-title>{{ 'login.title' | transloco }}</h2>
   </div>
 
@@ -38,6 +41,7 @@
         </button>
         @if (isPasskeyLoggingIn()) {
           <button
+            mat-button
             type="button"
             class="passkey-cancel-link"
             (click)="cancelPasskeyLogin()"
@@ -76,6 +80,8 @@
             matInput
             id="login-username-input"
             type="text"
+            autocomplete="username"
+            autocapitalize="none"
             [formField]="form.username"
             data-testid="username-input"
             [attr.aria-label]="'login.username' | transloco" />
@@ -87,6 +93,7 @@
             matInput
             id="login-password-input"
             type="password"
+            autocomplete="current-password"
             [formField]="form.password"
             data-testid="password-input"
             [attr.aria-label]="'login.password' | transloco" />
@@ -158,6 +165,7 @@
           </button>
           @if (isPasskeyLoggingIn()) {
             <button
+              mat-button
               type="button"
               class="passkey-cancel-link"
               (click)="cancelPasskeyLogin()"
@@ -181,6 +189,7 @@
     <div class="oauth-container">
       <app-oauth-provider-list
         [isRegisterContext]="false"
+        [onlyMethod]="systemConfig.isOidcOnly()"
         (loaded)="onProvidersLoaded()"></app-oauth-provider-list>
     </div>
 

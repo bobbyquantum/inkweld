@@ -22,6 +22,7 @@ import {
 } from '../../services/ai/image-generation.service';
 import { LocalStorageService } from '../../services/local/local-storage.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
+import { AppearanceService } from '../../services/worldbuilding/appearance.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 import {
   ImageGenerationDialogComponent,
@@ -140,6 +141,7 @@ describe('ImageGenerationDialogComponent', () => {
 
     worldbuildingService = {
       getWorldbuildingData: vi.fn().mockResolvedValue(null),
+      getSchemaIcon: vi.fn().mockReturnValue('category'),
     } as unknown as MockedObject<WorldbuildingService>;
 
     snackBar = {
@@ -1027,9 +1029,23 @@ describe('ImageGenerationDialogComponent', () => {
       expect(component.stage()).toBe('generating');
       expect(component.isGenerationActive()).toBe(true);
 
+      // The component's MatSnackBarModule import shadows the mock above
+      const snackSpy = vi.spyOn(component['snackBar'], 'open');
+
       // Try to go back - should stay on generating
       component.onStepChange({ selectedIndex: 0 });
       expect(component.stage()).toBe('generating');
+      expect(snackSpy).toHaveBeenCalledOnce();
+    });
+
+    it('should not ask to wait when the dialog itself moves to the generate step', () => {
+      vi.spyOn(component, 'isGenerationActive').mockReturnValue(true);
+      const snackSpy = vi.spyOn(component['snackBar'], 'open');
+      component.stage.set('generating');
+
+      component.onStepChange({ selectedIndex: 2 });
+
+      expect(snackSpy).not.toHaveBeenCalled();
     });
   });
 
@@ -1187,17 +1203,45 @@ describe('ImageGenerationDialogComponent', () => {
       await flushPromises();
     });
 
-    it('should strip worldbuilding/ prefix before looking up icon', () => {
-      expect(component.getElementIcon('worldbuilding/character')).toBe(
-        'person'
+    it("should use the icon of the element's template", () => {
+      worldbuildingService.getSchemaIcon.mockReturnValue('pets');
+      expect(component.getElementIcon('creature-v1')).toBe('pets');
+      expect(worldbuildingService.getSchemaIcon).toHaveBeenCalledWith(
+        'creature-v1'
       );
-      expect(component.getElementIcon('worldbuilding/location')).toBe('place');
-      expect(component.getElementIcon('worldbuilding/creature')).toBe('pets');
     });
+  });
 
-    it('should return category for unknown type', () => {
-      expect(component.getElementIcon('unknown-type')).toBe('category');
+  it('should preview reference pictures from their resolved address', async () => {
+    const resolve = vi
+      .spyOn(TestBed.inject(AppearanceService), 'resolveImageReference')
+      .mockResolvedValue('blob:hero');
+    const hero = {
+      id: 'hero',
+      name: 'Hero',
+      type: 'WORLDBUILDING',
+      schemaId: 'character-v1',
+      typeLabel: 'Character',
+      hasImage: true,
+      imageUrl: 'media://img-hero.png',
+      includeReference: true,
+      includeDescription: false,
+      includeData: false,
+    };
+
+    component.onWorldbuildingSelectionChange({ elements: [hero] });
+    await flushPromises();
+    component.onWorldbuildingSelectionChange({ elements: [hero] });
+    await flushPromises();
+
+    expect(component.referencePreviews()).toEqual({
+      'media://img-hero.png': 'blob:hero',
     });
+    expect(resolve).toHaveBeenCalledExactlyOnceWith(
+      'media://img-hero.png',
+      'testuser',
+      'test-project'
+    );
   });
 
   describe('getAspectRatioPreview', () => {

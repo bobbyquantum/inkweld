@@ -17,6 +17,7 @@ import { MatBadgeModule } from '@angular/material/badge';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { type AddRelationshipDialogData } from '@dialogs/add-relationship-dialog/add-relationship-dialog.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
@@ -93,7 +94,11 @@ export class MetaPanelComponent {
   private readonly elementRefService = inject(ElementRefService);
   private readonly worldbuildingService = inject(WorldbuildingService);
   private readonly dialogGateway = inject(DialogGatewayService);
+  private readonly snackBar = inject(MatSnackBar);
   private readonly transloco = inject(TranslocoService);
+
+  /** Whether the user may add and remove relationships. */
+  protected readonly canWrite = this.projectState.canWrite;
 
   /** The effective element ID (elementId or documentId) */
   private readonly effectiveElementId = computed(() => {
@@ -367,6 +372,7 @@ export class MetaPanelComponent {
    * Open the add relationship dialog
    */
   async openAddRelationshipDialog(): Promise<void> {
+    if (!this.canWrite()) return;
     const currentElement = this.currentElement();
     const sourceSchema = currentElement
       ? this.getElementSchema(currentElement)
@@ -379,8 +385,16 @@ export class MetaPanelComponent {
 
     const result =
       await this.dialogGateway.openAddRelationshipDialog(dialogData);
+    if (!result) return;
+    if (this.isLinked(result.targetElementId, result.relationshipTypeId)) {
+      this.snackBar.open(
+        this.transloco.translate('relationships.metaPanel.alreadyLinked'),
+        this.transloco.translate('snackbar.close'),
+        { duration: 4000 }
+      );
+      return;
+    }
     if (
-      result &&
       !this.relationshipService.isTargetFull(
         result.targetElementId,
         result.relationshipTypeId
@@ -396,6 +410,29 @@ export class MetaPanelComponent {
         { note: result.note }
       );
     }
+  }
+
+  /** Whether this element already has this relationship to the target. */
+  private isLinked(targetElementId: string, typeId: string): boolean {
+    return this.outgoingRelationships().some(
+      r =>
+        r.targetElementId === targetElementId && r.relationshipTypeId === typeId
+    );
+  }
+
+  /**
+   * Whether a relationship can be removed from here. A backlink belongs to
+   * the element at its other end, unless that one is gone.
+   */
+  protected canRemove(rel: ElementRelationship, isIncoming: boolean): boolean {
+    if (!this.canWrite()) return false;
+    return (
+      !isIncoming ||
+      (!this.getElement(rel.sourceElementId) &&
+        !this.projectState
+          .trashedElementIds()
+          .has(this.extractElementId(rel.sourceElementId)))
+    );
   }
 
   /**

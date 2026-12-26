@@ -53,12 +53,20 @@
   display: flex;
   gap: 8px;
   align-items: center;
+
+  // Two lines a value on a phone: value and name, then the count and delete.
+  @media (max-width: 599px) {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--sys-outline-variant);
+  }
 }
 .value {
-  flex: 0 0 110px;
+  flex: 0 0 90px;
 }
 .alias {
-  flex: 1 1 auto;
+  flex: 1 1 120px;
   min-width: 120px;
 }
 .sub {
@@ -78,5 +86,6 @@
 }
 .actions-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }

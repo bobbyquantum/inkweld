@@ -21,13 +21,19 @@ export function uniqueTagDefinitions(tags: TagDefinition[]): TagDefinition[] {
   });
 }
 
+/** What identifies an assignment: its element and tag, not its own id. */
+export function elementTagKey(assignment: ElementTag): string | undefined {
+  return assignment
+    ? `${assignment.elementId}\u0000${assignment.tagId}`
+    : undefined;
+}
+
 /** One assignment per element and tag, the first. */
 export function uniqueElementTags(assignments: ElementTag[]): ElementTag[] {
   const seen = new Set<string>();
   return assignments.filter(assignment => {
-    if (!assignment) return false;
-    const key = `${assignment.elementId}\u0000${assignment.tagId}`;
-    if (seen.has(key)) return false;
+    const key = elementTagKey(assignment);
+    if (key === undefined || seen.has(key)) return false;
     seen.add(key);
     return true;
   });

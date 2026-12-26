@@ -1,4 +1,4 @@
-import { DecimalPipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -10,7 +10,7 @@ import {
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import type {
   ContributorWords,
   DailyWordPoint,
@@ -53,6 +53,7 @@ const MAX_CONTRIBUTORS = 5;
 @Component({
   selector: 'app-project-stats-summary',
   imports: [
+    DatePipe,
     DecimalPipe,
     MatIconModule,
     MatProgressSpinnerModule,
@@ -69,6 +70,7 @@ export class ProjectStatsSummaryComponent {
   private readonly storageContext = inject(StorageContextService);
   private readonly publicContext = inject(PublicProjectContextService);
   private readonly logger = inject(LoggerService);
+  private readonly transloco = inject(TranslocoService);
 
   /** Look-back window in days. */
   readonly windowDays = 30;
@@ -196,9 +198,12 @@ export class ProjectStatsSummaryComponent {
     }
   }
 
-  /** Display label for a contributor: username, else a truncated user id. */
+  /** Display label for a contributor: the username, when the server found one. */
   protected contributorLabel(c: ContributorWords): string {
-    return c.username ?? c.userId.slice(0, 8);
+    return (
+      c.username ||
+      this.transloco.translate('project.activity.stats.unknownUser')
+    );
   }
 }
 

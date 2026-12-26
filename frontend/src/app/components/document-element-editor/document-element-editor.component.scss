@@ -16,6 +16,7 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  position: relative;
 }
 
 // Main editor section (toolbar + content + status bar)
@@ -27,10 +28,6 @@
   min-height: 0;
   overflow: hidden;
   transition: flex 200ms ease-out;
-  height: calc(var(--app-height-offset-50) - var(--breadcrumb-height, 0px));
-  &.no-tabs {
-    height: calc(var(--app-height) - var(--breadcrumb-height, 0px));
-  }
 }
 
 // Floating menu z-index fix - must be above toolbar
@@ -45,6 +42,25 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+
+  app-comment-panel {
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+// A phone has no room for a panel beside the text: it goes over it
+@media (max-width: 759px) {
+  .comment-panel-container,
+  .auto-review-panel-container {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    max-width: 100%;
+    z-index: 5;
+    box-shadow: 0 0 16px rgba(0, 0, 0, 0.25);
+  }
 }
 
 .editor-container {
@@ -59,6 +75,10 @@
   min-height: 0;
 
   &.zen-mode-container {
+    // The page is dark whatever the theme. The editor's text reads this
+    // variable, not the colour inherited from the page.
+    --ngx-editor-text-color: #eaeaea;
+    --scrollbar-track-color: #1e1e1e;
     height: var(--app-height);
     padding: 0;
     margin: 0;
@@ -327,6 +347,7 @@
   }
 
   .sync-status {
+    position: relative;
     display: flex;
     align-items: center;
     margin-right: 8px;
@@ -377,27 +398,19 @@
 
 // Use dynamic viewport height on mobile
 @media (max-width: 759px) {
-  // Use visual viewport height so editor fits above keyboard
+  // The editor fills its tab; the visual viewport caps it above the keyboard
   // The -48px accounts for the tab bar when present
   .editor-section {
-    height: calc(
-      var(--visual-viewport-height-48) - var(--breadcrumb-height, 0px)
-    ) !important;
     max-height: calc(
       var(--visual-viewport-height-48) - var(--breadcrumb-height, 0px)
-    ) !important;
-    transition:
-      height 0.15s ease-out,
-      max-height 0.15s ease-out;
+    );
+    transition: max-height 0.15s ease-out;
   }
 
   .editor-section.no-tabs {
-    height: calc(
-      var(--visual-viewport-height) - var(--breadcrumb-height, 0px)
-    ) !important;
     max-height: calc(
       var(--visual-viewport-height) - var(--breadcrumb-height, 0px)
-    ) !important;
+    );
   }
 
   // Ensure scrollable area within editor adapts properly

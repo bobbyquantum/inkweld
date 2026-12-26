@@ -65,7 +65,7 @@
             <td ngGridCell class="col-element">
               <div class="element-info">
                 <span class="material-symbols-outlined type-icon">{{
-                  getTypeIcon(element.type)
+                  getTypeIcon(element.schemaId ?? '')
                 }}</span>
                 <div class="element-details">
                   <span class="element-name">{{ element.name }}</span>
@@ -85,7 +85,10 @@
                     element.includeReference.set($event.checked);
                     onToggleChange()
                   "
-                  aria-label="Include reference image for {{ element.name }}">
+                  [aria-label]="
+                    'worldbuilding.elementSelector.includeReference'
+                      | transloco: { name: element.name }
+                  ">
                 </mat-slide-toggle>
                 @if (!element.hasImage) {
                   <span
@@ -110,7 +113,10 @@
                   element.includeDescription.set($event.checked);
                   onToggleChange()
                 "
-                aria-label="Include description for {{ element.name }}">
+                [aria-label]="
+                  'worldbuilding.elementSelector.includeDescription'
+                    | transloco: { name: element.name }
+                ">
               </mat-slide-toggle>
             </td>
 
@@ -122,7 +128,10 @@
                 (change)="
                   element.includeData.set($event.checked); onToggleChange()
                 "
-                aria-label="Include data fields for {{ element.name }}">
+                [aria-label]="
+                  'worldbuilding.elementSelector.includeData'
+                    | transloco: { name: element.name }
+                ">
               </mat-slide-toggle>
             </td>
 
@@ -132,7 +141,10 @@
                 ngGridCellWidget
                 type="button"
                 class="remove-button"
-                aria-label="Remove {{ element.name }}"
+                [attr.aria-label]="
+                  'worldbuilding.elementSelector.removeElement'
+                    | transloco: { name: element.name }
+                "
                 (click)="removeElement(element)"
                 [matTooltip]="
                   'worldbuilding.elementSelector.removeTooltip' | transloco

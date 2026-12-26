@@ -18,6 +18,7 @@ import {
   HostListener,
   inject,
   Input,
+  input,
   signal,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
@@ -109,6 +110,9 @@ export class ElementRefTooltipComponent {
     }
   }
 
+  /** Whether to mention the click and right-click actions of a mention. */
+  readonly showHint = input(true);
+
   // Internal state
   private readonly _data = signal<ElementRefTooltipData | null>(null);
   readonly data = this._data.asReadonly();
@@ -125,6 +129,22 @@ export class ElementRefTooltipComponent {
   /** Preview content (loaded async) */
   readonly previewContent = signal<ElementPreviewContent | null>(null);
   readonly isLoadingPreview = signal(false);
+
+  /** Whether the preview has anything to show below the type */
+  protected readonly hasPreview = computed(() => {
+    const preview = this.previewContent();
+    return !!(preview?.path || preview?.excerpt || preview?.wordCount);
+  });
+
+  /** The mention outlived the element it names */
+  protected readonly isDeleted = computed(() => {
+    const data = this._data();
+    return (
+      !!data &&
+      this.projectState.elements().length > 0 &&
+      !this.elementRefService.getElementById(data.elementId)
+    );
+  });
 
   /** Resolved image URL for display */
   readonly resolvedImageUrl = signal<string | null>(null);

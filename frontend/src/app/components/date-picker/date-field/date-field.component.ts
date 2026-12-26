@@ -101,12 +101,22 @@ export class DateFieldComponent {
     return system ? parseDate(this.text(), system) : null;
   });
 
-  /** The date spelled out, when that says more than the text itself. */
+  /** Whether several calendars can read the text, so that one is a guess. */
+  private readonly ambiguous = computed(() => {
+    const text = this.text();
+    return this.systems().filter(s => parseDate(text, s)).length > 1;
+  });
+
+  /**
+   * The date spelled out, when that says more than the text itself, with the
+   * calendar it was read with when it could be another.
+   */
   protected readonly formatted = computed(() => {
     const point = this.point();
     const system = this.system();
     if (!point || !system) return '';
     const formatted = formatTimePoint(point, system);
+    if (this.ambiguous()) return `${formatted} · ${system.name}`;
     return formatted === this.text().trim() ? '' : formatted;
   });
 

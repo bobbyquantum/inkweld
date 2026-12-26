@@ -17,6 +17,7 @@ import { getProjectByKey, hasProjectPermission } from '../mcp.types';
 import { registerTool } from '../mcp.handler';
 import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { yjsService } from '../../services/yjs.service';
+import { uniqueRows } from '@inkweld/project-library';
 import { decodeXmlEntities, yjsFragmentToXml } from '../../utils/xml-utils';
 import { YjsWorkerService, rethrowDocumentReadError } from '../../services/yjs-worker.service';
 import { getStorageService } from '../../services/storage.service';
@@ -1611,7 +1612,7 @@ registerTool({
           rawTypes.push(convertYjsValue(value));
         }
       });
-      relationshipTypes = rawTypes as typeof relationshipTypes;
+      relationshipTypes = uniqueRows(rawTypes) as typeof relationshipTypes;
     } catch (err) {
       rethrowDocumentReadError(err);
       // No relationship types defined
@@ -1826,10 +1827,11 @@ registerTool({
       const sharedDoc = await service.getDocument(docId);
       const plansArray = sharedDoc.doc.getArray('publishPlans');
       // forEach (not toJSON) so the Workers document wrapper works too
-      const allPlans: unknown[] = [];
+      const storedPlans: unknown[] = [];
       plansArray.forEach((value) => {
-        allPlans.push(convertYjsValue(value));
+        storedPlans.push(convertYjsValue(value));
       });
+      const allPlans = uniqueRows(storedPlans);
 
       if (planId) {
         const plan = (allPlans as Array<Record<string, unknown>>).find((p) => p.id === planId);

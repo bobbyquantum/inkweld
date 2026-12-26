@@ -28,20 +28,7 @@
 }
 
 .comment-popover__avatar {
-  width: 20px;
-  height: 20px;
   flex-shrink: 0;
-
-  ::ng-deep .avatar {
-    width: 20px;
-    height: 20px;
-
-    img,
-    svg {
-      width: 20px;
-      height: 20px;
-    }
-  }
 }
 
 .comment-popover__author {
@@ -98,20 +85,7 @@
 }
 
 .comment-popover__msg-avatar {
-  width: 18px;
-  height: 18px;
   flex-shrink: 0;
-
-  ::ng-deep .avatar {
-    width: 18px;
-    height: 18px;
-
-    img,
-    svg {
-      width: 18px;
-      height: 18px;
-    }
-  }
 }
 
 .comment-popover__msg-author {

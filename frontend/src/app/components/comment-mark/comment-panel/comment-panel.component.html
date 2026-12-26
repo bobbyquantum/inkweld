@@ -20,7 +20,20 @@
 
   @if (loading()) {
     <div class="comment-panel__loading">
-      <mat-spinner diameter="24"></mat-spinner>
+      <mat-spinner
+        diameter="24"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
+    </div>
+  } @else if (loadFailed()) {
+    <div class="comment-panel__empty" data-testid="comment-panel-error">
+      <mat-icon>error_outline</mat-icon>
+      <p>{{ 'editor.comments.loadFailed' | transloco }}</p>
+      <button
+        mat-button
+        (click)="fetchThreads()"
+        data-testid="comment-panel-retry">
+        {{ 'retry' | transloco }}
+      </button>
     </div>
   } @else if (threads().length === 0) {
     <div class="comment-panel__empty" data-testid="comment-panel-empty">
@@ -40,7 +53,9 @@
         [style.height.px]="editorContentHeight()">
         @for (thread of positionedThreads(); track thread.id) {
           <div
+            #threadElement
             class="comment-panel__thread"
+            [attr.data-thread-id]="thread.id"
             [class.comment-panel__thread--resolved]="thread.resolved"
             [class.comment-panel__thread--expanded]="
               expandedThreadId() === thread.id
@@ -56,7 +71,7 @@
             <div class="comment-panel__thread-header">
               <app-user-avatar
                 [username]="thread.authorUsername || thread.authorName"
-                size="small"
+                size="xsmall"
                 class="comment-panel__thread-avatar"></app-user-avatar>
               <span class="comment-panel__thread-author">{{
                 thread.authorName
@@ -72,6 +87,14 @@
                 >
               }
             </div>
+
+            @if (thread.detached) {
+              <div
+                class="comment-panel__detached"
+                data-testid="comment-panel-detached">
+                {{ 'editor.comments.textRemoved' | transloco }}
+              </div>
+            }
 
             @if (expandedThreadId() === thread.id) {
               <div class="comment-panel__thread-actions">
@@ -110,7 +133,7 @@
                     <div class="comment-panel__msg-header">
                       <app-user-avatar
                         [username]="msg.authorUsername || msg.authorName"
-                        size="small"
+                        size="xsmall"
                         class="comment-panel__msg-avatar"></app-user-avatar>
                       <span class="comment-panel__msg-author">{{
                         msg.authorName
@@ -156,9 +179,9 @@
                         }
                       }
                     </div>
-                    <div class="comment-panel__msg-text">
-                      {{ msg.text }}
-                    </div>
+                    <div
+                      class="comment-panel__msg-text"
+                      [textContent]="msg.text"></div>
                   </div>
                 }
               </div>
@@ -199,7 +222,12 @@
               @if (thread.messages.length > 1) {
                 <span class="comment-panel__reply-count">
                   {{ thread.messages.length - 1 }}
-                  {{ thread.messages.length === 2 ? 'reply' : 'replies' }}</span
+                  {{
+                    (thread.messages.length === 2
+                      ? 'editor.comments.replyCount'
+                      : 'editor.comments.repliesCount'
+                    ) | transloco
+                  }}</span
                 >
               }
             }

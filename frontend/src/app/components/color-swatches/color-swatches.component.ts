@@ -12,6 +12,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslocoModule } from '@jsverse/transloco';
+import { contrastText } from '@utils/color';
 
 import { ColorPickerComponent } from '../worldbuilding/appearance-panel/color-picker/color-picker.component';
 import { GradientDesignerComponent } from '../worldbuilding/appearance-panel/gradient-designer/gradient-designer.component';
@@ -50,6 +51,8 @@ export class ColorSwatchesComponent implements OnChanges {
 
   @HostBinding('attr.data-testid')
   readonly testId = 'color-swatches';
+
+  protected readonly contrastText = contrastText;
 
   /** 'solid' shows swatches + picker; 'gradient' shows the designer. */
   protected readonly mode = signal<'solid' | 'gradient'>('solid');

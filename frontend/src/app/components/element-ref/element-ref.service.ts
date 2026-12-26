@@ -16,6 +16,7 @@ import type { EditorView } from 'prosemirror-view';
 import { LoggerService } from '../../services/core/logger.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
+import { type ElementRefPopupPosition } from './element-ref-plugin';
 import { type ElementRefTooltipData } from './element-ref-tooltip/element-ref-tooltip.component';
 
 /**
@@ -44,10 +45,9 @@ export class ElementRefService {
   readonly isPopupOpen = this.isPopupOpenSignal.asReadonly();
 
   /** Current popup position */
-  private readonly popupPositionSignal = signal<{
-    x: number;
-    y: number;
-  } | null>(null);
+  private readonly popupPositionSignal = signal<ElementRefPopupPosition | null>(
+    null
+  );
   readonly popupPosition = this.popupPositionSignal.asReadonly();
 
   /** Current editor view for element ref operations */
@@ -300,7 +300,7 @@ export class ElementRefService {
   /**
    * Open the element reference popup
    */
-  openPopup(position: { x: number; y: number }, initialQuery = ''): void {
+  openPopup(position: ElementRefPopupPosition, initialQuery = ''): void {
     this.popupPositionSignal.set(position);
     this.searchQuerySignal.set(initialQuery);
     this.isPopupOpenSignal.set(true);

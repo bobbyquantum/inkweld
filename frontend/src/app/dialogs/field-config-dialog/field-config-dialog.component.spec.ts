@@ -38,6 +38,7 @@ describe('FieldConfigDialogComponent', () => {
       layout: { span: 6 },
     },
     fieldTypes,
+    otherFieldKeys: ['name', 'looks.height'],
   };
 
   /** Set a DOM input's value and fire an input event (like user typing). */
@@ -60,7 +61,11 @@ describe('FieldConfigDialogComponent', () => {
         { provide: WorldbuildingService, useValue: mockWorldbuildingService },
         {
           provide: TimeSystemLibraryService,
-          useValue: { systems: signal([{ id: 'moon', name: 'Moon Count' }]) },
+          useValue: {
+            systems: signal([{ id: 'moon', name: 'Moon Count' }]),
+            resolveSystem: (id: string) =>
+              id === 'gregorian' ? { id, name: 'Gregorian' } : null,
+          },
         },
       ],
     }).compileComponents();
@@ -191,6 +196,33 @@ describe('FieldConfigDialogComponent', () => {
       );
     });
 
+    describe('with a calendar that is not in the project', () => {
+      const open = (timeSystemId: string) => {
+        const { field } = data;
+        data.field = { ...field, type: 'date', timeSystemId };
+        fixture = TestBed.createComponent(FieldConfigDialogComponent);
+        data.field = field;
+        component = fixture.componentInstance;
+        fixture.detectChanges();
+      };
+
+      it('should show its name, or else its id', () => {
+        open('gregorian');
+        expect(component['missingTimeSystem']()).toBe('Gregorian');
+        open('gone');
+        expect(component['missingTimeSystem']()).toBe('gone');
+        open('moon');
+        expect(component['missingTimeSystem']()).toBe('');
+      });
+
+      it('should still offer it after choosing another', () => {
+        open('gone');
+        component['timeSystemId'].set('');
+        fixture.detectChanges();
+        expect(component['missingTimeSystem']()).toBe('gone');
+      });
+    });
+
     it('should clear the calendar when automatic or no longer a date', () => {
       component['type'].set('date');
       component.onSave();
@@ -282,6 +314,42 @@ describe('FieldConfigDialogComponent', () => {
       );
       expect(component['schemaOptions']()).toHaveLength(2);
       expect(options).toBeDefined();
+    });
+  });
+
+  describe('keys and cleared values', () => {
+    const saveButton = () =>
+      fixture.nativeElement.querySelector(
+        '[data-testid="fc-save"]'
+      ) as HTMLButtonElement;
+
+    it.each(['name', ' name ', 'looks', 'name.first'])(
+      'refuses the key "%s" while another field is in the way',
+      async key => {
+        setInput('fc-key', key);
+        await fixture.whenStable();
+
+        expect(
+          fixture.nativeElement.querySelector('[data-testid="fc-key-taken"]')
+        ).toBeTruthy();
+        expect(saveButton().disabled).toBe(true);
+        component.onSave();
+        expect(dialogRefMock.close).not.toHaveBeenCalled();
+      }
+    );
+
+    it('needs a label', async () => {
+      setInput('fc-label', '  ');
+      await fixture.whenStable();
+      expect(saveButton().disabled).toBe(true);
+    });
+
+    it('states cleared values, so they replace the old ones', () => {
+      component.onSave();
+      const [result] = dialogRefMock.close.mock.lastCall as [object];
+      expect(Object.keys(result)).toEqual(
+        expect.arrayContaining(['placeholder', 'description', 'validation'])
+      );
     });
   });
 });

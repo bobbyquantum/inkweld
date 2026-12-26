@@ -131,7 +131,7 @@
     "defaultSubdivision": "default",
     "parentUnit": "parent",
     "unit": "unit",
-    "sPer": "s per {{unit}}",
+    "subdivisionLabel": "{{child}}s per {{parent}}",
     "subUnits": "sub-units",
     "count": "{{name}} count"
   },
@@ -168,6 +168,8 @@
   "timeSystemSettings": {
     "title": "Time Systems",
     "hint": "Calendars used by this project's timelines. Add a template or design your own.",
+    "removeTitle": "Remove time system",
+    "removeMessage": "Remove time system \"{{name}}\"?",
     "installTemplate": "Install template",
     "allTemplatesInstalled": "All templates installed",
     "designCustomSystem": "Design custom system",

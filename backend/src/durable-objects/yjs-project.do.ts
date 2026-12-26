@@ -45,6 +45,12 @@ import {
   type RelationshipFieldReconcile,
 } from '../utils/relationship-field-reconcile';
 import { mirrorCanvasToElement } from '@inkweld/canvas';
+import {
+  type OrderedRow,
+  readElementRows,
+  writeElementRows,
+  writeRows,
+} from '@inkweld/project-library';
 import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
 import { makeD1Database, type D1DatabaseInstance } from '../db/d1';
 import { writingSessionService } from '../services/writing-session.service';
@@ -1033,20 +1039,11 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       }
     });
 
-    // Read-side dedupe: drop content-identical duplicate rows so REST/MCP
-    // consumers never see the double-seed artefact even in the brief window
-    // before the on-sync auto-heal transact lands. Differing-content duplicates
-    // are NOT dropped (that would hide a real edit) — they are reported via
-    // `duplicateIds` so the caller knows the stored bundle is still dirty.
+    // As the app reads them, one row per id. Duplicates that differ are still
+    // reported via `duplicateIds`, so the caller knows the stored bundle is dirty.
     const plan = planIdenticalDedupe(elements);
-    const deleteSet = new Set(plan.deleteIndices);
-    const deduped = deleteSet.size === 0 ? elements : elements.filter((_, i) => !deleteSet.has(i));
-
-    // Sort by order
-    deduped.sort((a, b) => ((a.order as number) ?? 0) - ((b.order as number) ?? 0));
-
-    const body: { elements: Record<string, unknown>[]; duplicateIds?: string[] } = {
-      elements: deduped,
+    const body: { elements: OrderedRow[]; duplicateIds?: string[] } = {
+      elements: readElementRows({ toArray: () => elements as unknown as OrderedRow[] }),
     };
     if (plan.conflictingIds.length > 0) body.duplicateIds = plan.conflictingIds;
 
@@ -1105,10 +1102,9 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
         case 'replace_all': {
           const guardResponse = this.guardReplaceAll(elementsArray, body);
           if (guardResponse) return guardResponse;
-          const elementsToInsert = body.elements as Record<string, unknown>[];
+          const nextElements = body.elements as unknown as OrderedRow[];
           sharedDoc.transact(() => {
-            elementsArray.delete(0, elementsArray.length);
-            elementsArray.insert(0, elementsToInsert);
+            writeElementRows(sharedDoc.getArray<OrderedRow>('elements'), nextElements);
           });
           break;
         }
@@ -1596,12 +1592,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     }
     if (action === 'replace') {
       sharedDoc.transact(() => {
-        if (relationshipsArray.length > 0) {
-          relationshipsArray.delete(0, relationshipsArray.length);
-        }
-        if (items.length > 0) {
-          relationshipsArray.insert(0, items);
-        }
+        writeRows(relationshipsArray, items);
       });
     } else if (action === 'add') {
       sharedDoc.transact(() => {

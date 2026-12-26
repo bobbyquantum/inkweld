@@ -4,10 +4,15 @@
   [style.z-index]="'1100'"
   [style.top.px]="adjustedPosition().top"
   [style.left.px]="adjustedPosition().left"
+  appDismissable
+  [keepOpen]="!!model().replyText.trim()"
+  (dismissed)="closed.emit()"
   data-testid="comment-popover">
   @if (loading()) {
     <div class="comment-popover__loading">
-      <mat-spinner diameter="24"></mat-spinner>
+      <mat-spinner
+        diameter="24"
+        [attr.aria-label]="'loading' | transloco"></mat-spinner>
     </div>
   } @else {
     <div class="comment-popover__header">
@@ -17,8 +22,8 @@
         </div>
       } @else {
         <app-user-avatar
-          [username]="threadAuthor()"
-          size="small"
+          [username]="threadAuthorUsername()"
+          size="xsmall"
           class="comment-popover__avatar"></app-user-avatar>
         <span class="comment-popover__author">{{ threadAuthor() }}</span>
         <span class="comment-popover__date">{{ threadDate() }}</span>
@@ -78,7 +83,7 @@
             <div class="comment-popover__msg-header">
               <app-user-avatar
                 [username]="msg.authorUsername || msg.authorName"
-                size="small"
+                size="xsmall"
                 class="comment-popover__msg-avatar"></app-user-avatar>
               <span class="comment-popover__msg-author">{{
                 msg.authorName

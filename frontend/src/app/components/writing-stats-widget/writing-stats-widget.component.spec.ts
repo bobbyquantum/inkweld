@@ -133,6 +133,26 @@ describe('WritingStatsWidgetComponent', () => {
     expect((component as any).activeDays()).toBe(2);
   });
 
+  it('labels a single active day in the singular', async () => {
+    await setup(
+      {
+        windowDays: 30,
+        projectCount: 1,
+        totalWords: 100,
+        daily: [{ day: '2025-01-01', words: 100 }],
+      },
+      { events: [], nextBefore: null }
+    );
+
+    const labels = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll(
+        '[data-testid="stat-label"]'
+      ),
+    ].map(label => label.textContent?.trim());
+    expect(labels).toContain('active day');
+    expect(labels).not.toContain('active days');
+  });
+
   it('computes bestDay as the highest-words day in the window', async () => {
     await setup(
       {

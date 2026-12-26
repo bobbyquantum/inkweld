@@ -3,7 +3,7 @@
     class="stats-summary loading"
     data-testid="project-stats-loading"
     aria-busy="true">
-    <mat-spinner diameter="24" />
+    <mat-spinner diameter="24" [attr.aria-label]="'loading' | transloco" />
   </section>
 } @else if (errored()) {
   <!-- Hidden on error so the activity feed below stays usable. -->
@@ -33,7 +33,12 @@
         <div class="stat" data-testid="project-stat-active-days">
           <div class="stat-value">{{ activeDays() }}</div>
           <div class="stat-label">
-            {{ 'project.activity.stats.activeDays' | transloco }}
+            {{
+              (activeDays() === 1
+                ? 'project.activity.stats.activeDay'
+                : 'project.activity.stats.activeDays'
+              ) | transloco
+            }}
           </div>
         </div>
         <div class="stat" data-testid="project-stat-average">
@@ -49,7 +54,7 @@
               {{ 'project.activity.stats.bestDay' | transloco }}
             </div>
             <div class="stat-detail" data-testid="project-stat-best-day-date">
-              {{ best.day }}
+              {{ best.day | date: 'mediumDate' }}
             </div>
           </div>
         }
@@ -62,7 +67,9 @@
             aria-hidden="true"
             [class.is-empty]="bar.words === 0"
             [style.height.%]="bar.words === 0 ? 4 : bar.heightPct"
-            [matTooltip]="bar.day + ': ' + (bar.words | number)"></div>
+            [matTooltip]="
+              (bar.day | date: 'mediumDate') + ': ' + (bar.words | number)
+            "></div>
         }
         <figcaption class="sr-only">
           {{

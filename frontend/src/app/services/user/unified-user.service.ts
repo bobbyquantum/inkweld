@@ -113,6 +113,13 @@ export class UnifiedUserService {
     }
   }
 
+  /** Who was last signed in on the active server profile, or null */
+  getCachedUsername(): Promise<string | null> {
+    return this.setupService.getMode() === 'server'
+      ? this.userService.getCachedUsername()
+      : Promise.resolve(null);
+  }
+
   hasCachedUser(): Promise<boolean> {
     const mode = this.setupService.getMode();
     if (isLocalOrCloudMode(mode)) {

@@ -25,7 +25,7 @@ import { MatIconModule } from '@angular/material/icon';
   imports: [MatIconModule],
   templateUrl: './media-item-card.component.html',
   styleUrl: './media-item-card.component.scss',
-  host: { 'data-testid': 'media-item-card' },
+  host: { 'data-testid': 'media-item-card', '(click)': 'open()' },
 })
 export class MediaItemCardComponent {
   /** Blob URL for the image */
@@ -39,4 +39,8 @@ export class MediaItemCardComponent {
 
   /** Emitted when the card preview/overlay background is clicked */
   readonly cardClick = output<void>();
+
+  protected open(): void {
+    if (this.isImage()) this.cardClick.emit();
+  }
 }

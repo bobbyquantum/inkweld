@@ -2,6 +2,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import {
   GREGORIAN_SYSTEM,
+  ISO_YEAR_SYSTEM,
   type TimeSystem,
   unitStartTick,
 } from '@models/time-system';
@@ -210,5 +211,63 @@ describe('TimePointCalendarComponent', () => {
     await click('next');
     expect(cells()).toHaveLength(30);
     expect(rows()).toBe('5');
+  });
+
+  it('goes to a typed value of any long unit', async () => {
+    const ages: TimeSystem = {
+      ...GREGORIAN_SYSTEM,
+      id: 'ages',
+      unitLabels: ['Age', 'Year', 'Day'],
+      subdivisions: [5000, 365],
+      unitAliases: undefined,
+      unitSubdivisionOverrides: undefined,
+      unitInputMode: undefined,
+      unitAllowZero: undefined,
+    };
+    await setup({ system: ages });
+    const go = async (text: string) => {
+      const input = el<HTMLInputElement>('jump')!;
+      input.value = text;
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      await fixture.whenStable();
+    };
+    await go('3');
+    expect(cells()).toHaveLength(20);
+    await go('5001');
+    expect(el('crumb-1')).toBeNull();
+    await go('3421');
+    expect(el('crumb-1')!.textContent).toContain('3421');
+    await go('250');
+    expect(active()).toBe('250');
+    expect(picked).toEqual([]);
+    await click('value-250');
+    expect(picked).toEqual([['3', '3421', '250']]);
+  });
+
+  it('shows a typed value of a calendar with a single unit', async () => {
+    await setup({ system: ISO_YEAR_SYSTEM });
+    for (const year of ['1', '19', '20', '3000']) {
+      const input = el<HTMLInputElement>('jump')!;
+      input.value = year;
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      fixture.detectChanges();
+      expect(active()).toBe(year);
+    }
+    expect(picked).toEqual([]);
+  });
+
+  it('has no box to type a value when all of them show', async () => {
+    await setup({ value: at('1990', '5', '12') });
+    expect(el('jump')).toBeNull();
+  });
+
+  it('gives long years wider cells', async () => {
+    const columns = () => el('grid')!.style.getPropertyValue('--columns');
+    await setup();
+    expect(columns()).toBe('5');
+    const eons = { ...GREGORIAN_SYSTEM, format: 'Y{u0} D{u1}' };
+    await setup({ system: eons, value: at('13800000000', '1', '1') });
+    await click('crumb-0');
+    expect(columns()).toBe('3');
   });
 });

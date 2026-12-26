@@ -13,7 +13,9 @@
       [disabled]="syncing()"
       (click)="triggerSync()">
       @if (syncing()) {
-        <mat-spinner diameter="18"></mat-spinner>
+        <mat-spinner
+          diameter="18"
+          [attr.aria-label]="'loading' | transloco"></mat-spinner>
         <span>{{ 'worldbuilding.tab.syncing' | transloco }}</span>
       } @else {
         <ng-container>

@@ -1,8 +1,10 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 import {
   type CreateSnapshotRequest,
   type DocumentSnapshot,
+  type Project,
   SnapshotsService,
   type SnapshotWithContent,
 } from '@inkweld/index';
@@ -20,7 +22,7 @@ import {
   yjsMapToJson,
 } from '@utils/yjs-xml-serializer';
 import { firstValueFrom } from 'rxjs';
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 
 import { LoggerService } from '../core/logger.service';
 import {
@@ -90,6 +92,20 @@ export interface UnifiedSnapshot {
  * own schema copy (`schema` Yjs map) through snapshots and restores.
  */
 const ELEMENT_SCHEMA_SNAPSHOT_KEY = '__elementSchema';
+
+/**
+ * Reserved key that carries the element's identity (`identity` Yjs map: image,
+ * description and appearance) the same way.
+ */
+const ELEMENT_IDENTITY_SNAPSHOT_KEY = '__elementIdentity';
+
+/** Turn plain objects into nested Yjs maps, so their fields sync one by one. */
+function toYjsValue(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  return new Y.Map(
+    Object.entries(value).map(([key, entry]) => [key, toYjsValue(entry)])
+  );
+}
 
 @Injectable({
   providedIn: 'root',
@@ -574,9 +590,18 @@ export class UnifiedSnapshotService {
    * Deletes from local storage and server (if synced and online).
    *
    * @param snapshotId Snapshot ID
+   * @param project Project it belongs to; the open one unless the caller may
+   *   still be running after the user left it
+   * @param requireServer Keep the local record and throw when the server's
+   *   copy can't be deleted, so the caller can try again later
    */
-  async deleteSnapshot(snapshotId: string): Promise<void> {
-    const project = this.projectState.project();
+  async deleteSnapshot(
+    snapshotId: string,
+    project:
+      | Pick<Project, 'username' | 'slug'>
+      | undefined = this.projectState.project(),
+    requireServer = false
+  ): Promise<void> {
     if (!project) {
       throw new Error('No active project');
     }
@@ -585,52 +610,49 @@ export class UnifiedSnapshotService {
     const localSnapshot = await this.localSnapshots.getSnapshotById(snapshotId);
 
     // Delete from local storage
-    await this.localSnapshots.deleteSnapshotById(snapshotId);
-
-    // Delete from server if synced and online
-    if (
-      localSnapshot?.synced &&
-      localSnapshot.serverId &&
-      !this.syncFactory.isLocalMode()
-    ) {
-      try {
-        await firstValueFrom(
-          this.snapshotsApi.deleteProjectSnapshot(
-            project.username,
-            project.slug,
-            localSnapshot.serverId
-          )
-        );
-      } catch (err) {
-        this.logger.warn(
-          'UnifiedSnapshot',
-          `Failed to delete snapshot from server: ${localSnapshot.serverId}`,
-          err
-        );
-      }
+    if (!requireServer) {
+      await this.localSnapshots.deleteSnapshotById(snapshotId);
     }
 
-    // If it was only a server snapshot (snapshotId is the server ID)
-    if (!localSnapshot && !this.syncFactory.isLocalMode()) {
-      try {
-        await firstValueFrom(
-          this.snapshotsApi.deleteProjectSnapshot(
-            project.username,
-            project.slug,
-            snapshotId
-          )
-        );
-      } catch (err) {
-        this.logger.warn(
-          'UnifiedSnapshot',
-          `Failed to delete server snapshot: ${snapshotId}`,
-          err
-        );
-      }
+    // Without a local record, the ID is the server's own
+    const serverId = localSnapshot
+      ? localSnapshot.synced && localSnapshot.serverId
+      : snapshotId;
+    if (serverId && !this.syncFactory.isLocalMode()) {
+      await this.deleteServerSnapshot(project, serverId, requireServer);
+    }
+    if (requireServer) {
+      await this.localSnapshots.deleteSnapshotById(snapshotId);
     }
 
     await this.updatePendingCount();
     this.logger.info('UnifiedSnapshot', `Deleted snapshot ${snapshotId}`);
+  }
+
+  /** Delete the server's copy. A failure is only logged, unless `required`. */
+  private async deleteServerSnapshot(
+    project: Pick<Project, 'username' | 'slug'>,
+    serverId: string,
+    required: boolean
+  ): Promise<void> {
+    try {
+      await firstValueFrom(
+        this.snapshotsApi.deleteProjectSnapshot(
+          project.username,
+          project.slug,
+          serverId
+        )
+      );
+    } catch (err) {
+      // One that is gone from the server already is as good as deleted
+      const gone = err instanceof HttpErrorResponse && err.status === 404;
+      if (required && !gone) throw err;
+      this.logger.warn(
+        'UnifiedSnapshot',
+        `Failed to delete snapshot from server: ${serverId}`,
+        err
+      );
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -844,9 +866,8 @@ export class UnifiedSnapshotService {
 
   /**
    * Apply captured worldbuilding JSON to an element doc. The element's schema
-   * copy and its prose tabs travel inside the data under reserved keys, so
-   * older snapshots (without them) restore unchanged and leave the schema map
-   * and the prose tabs alone.
+   * copy, identity and prose tabs travel inside the data under reserved keys,
+   * so older snapshots (without them) restore unchanged and leave those alone.
    */
   private applyWorldbuildingSnapshot(
     wbYdoc: Y.Doc,
@@ -854,6 +875,7 @@ export class UnifiedSnapshotService {
   ): void {
     const {
       [ELEMENT_SCHEMA_SNAPSHOT_KEY]: schemaCopy,
+      [ELEMENT_IDENTITY_SNAPSHOT_KEY]: identity,
       [PROSE_TABS_SNAPSHOT_KEY]: proseTabs,
       ...data
     } = worldbuildingData;
@@ -872,6 +894,19 @@ export class UnifiedSnapshotService {
           schemaCopy as Record<string, unknown>
         )) {
           schemaMap.set(key, value);
+        }
+      });
+    }
+    if (identity && typeof identity === 'object') {
+      const identityMap = wbYdoc.getMap<unknown>('identity');
+      wbYdoc.transact(() => {
+        for (const key of Array.from(identityMap.keys())) {
+          identityMap.delete(key);
+        }
+        for (const [key, value] of Object.entries(
+          identity as Record<string, unknown>
+        )) {
+          identityMap.set(key, toYjsValue(value));
         }
       });
     }
@@ -897,6 +932,10 @@ export class UnifiedSnapshotService {
     if (Object.keys(schemaCopy).length > 0) {
       worldbuildingData[ELEMENT_SCHEMA_SNAPSHOT_KEY] = schemaCopy;
     }
+    // Captured even when empty: restoring then clears what was added since.
+    worldbuildingData[ELEMENT_IDENTITY_SNAPSHOT_KEY] = yjsMapToJson(
+      wbYdoc.getMap<unknown>('identity')
+    );
     // Written even when no tab has text: restoring then empties the ones
     // written since, which a snapshot from before prose tabs must not do.
     worldbuildingData[PROSE_TABS_SNAPSHOT_KEY] = readProseTabs(wbYdoc);

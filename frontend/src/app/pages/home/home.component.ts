@@ -23,7 +23,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { Router, RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AnnouncementFeedComponent } from '@components/announcement-feed/announcement-feed.component';
 import { InstallAppBannerComponent } from '@components/install-app-banner/install-app-banner.component';
 import { LegalLinksComponent } from '@components/legal-links/legal-links.component';
@@ -127,6 +127,7 @@ const VISIBLE_REFRESH_MIN_INTERVAL_MS = 60_000;
 export class HomeComponent implements OnInit, OnDestroy {
   dialog = inject(MatDialog);
   protected router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   protected userService = inject(UnifiedUserService);
   protected projectService = inject(UnifiedProjectService);
   protected breakpointObserver = inject(BreakpointObserver);
@@ -423,9 +424,21 @@ export class HomeComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit() {
-    void this.loadProjects();
+    void this.loadProjects().then(() => this.openRequestedLogin());
     this.setupBreakpointObserver();
     this.activationService.initialize().catch(() => {});
+  }
+
+  /** `/?showLogin=true`, where account recovery sends people to sign in. */
+  private openRequestedLogin(): void {
+    if (this.route.snapshot.queryParamMap.get('showLogin') !== 'true') return;
+    // Taken off the address so that a reload doesn't ask again
+    void this.router.navigate([], {
+      queryParams: { showLogin: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+    if (!this.isAuthenticated()) this.openLoginDialog();
   }
 
   async loadProjects() {

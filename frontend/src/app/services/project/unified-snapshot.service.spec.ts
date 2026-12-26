@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
@@ -778,6 +779,64 @@ describe('UnifiedSnapshotService', () => {
       expect(wbYdoc.getMap('worldbuilding').get('name')).toBe('Gandalf');
     });
 
+    it('should leave the identity alone for snapshots without one', async () => {
+      elementsSignal.set([
+        createElement('wb-old', 'Character', ElementType.Worldbuilding),
+      ]);
+      const wbYdoc = new Y.Doc();
+      wbYdoc.getMap('identity').set('image', 'media://now.png');
+      worldbuildingService.getYDoc.mockReturnValue(wbYdoc);
+      const wbSnap: StoredSnapshot = {
+        ...mockStoredSnapshot,
+        id: 'testuser/test-project:wb-old:snap-6',
+        documentId: 'wb-old',
+        xmlContent: '',
+        worldbuildingData: { name: 'Gandalf' },
+      };
+      localSnapshots.getSnapshotById.mockResolvedValue(wbSnap);
+
+      await service.restoreFromSnapshot('wb-old', wbSnap.id);
+
+      expect(wbYdoc.getMap('identity').get('image')).toBe('media://now.png');
+    });
+
+    it('should bring back the identity as it was captured', async () => {
+      elementsSignal.set([
+        createElement('wb-id', 'Character', ElementType.Worldbuilding),
+      ]);
+      const wbYdoc = new Y.Doc();
+      const identity = wbYdoc.getMap<unknown>('identity');
+      worldbuildingService.getYDoc.mockReturnValue(wbYdoc);
+      identity.set('description', 'A grey wizard');
+      const menu = { type: 'color', mode: 'auto', value: '#123456' };
+      identity.set(
+        'appearance',
+        new Y.Map([['menu', new Y.Map(Object.entries(menu))]])
+      );
+      const { worldbuildingData } = await service[
+        'extractWorldbuildingContent'
+      ]('wb-id', 'wb-id');
+
+      identity.set('description', 'A white wizard');
+      identity.set('image', 'media://later.png');
+      identity.delete('appearance');
+      service['applyWorldbuildingSnapshot'](
+        wbYdoc,
+        structuredClone(worldbuildingData!)
+      );
+
+      expect(identity.toJSON()).toEqual({
+        description: 'A grey wizard',
+        appearance: { menu },
+      });
+      // Nested, so that saving one region later leaves the other alone.
+      const appearance = identity.get('appearance') as Y.Map<unknown>;
+      expect(appearance.get('menu')).toBeInstanceOf(Y.Map);
+      expect(wbYdoc.getMap('worldbuilding').has('__elementIdentity')).toBe(
+        false
+      );
+    });
+
     describe('prose tabs', () => {
       const journal = '<paragraph>Day one</paragraph>';
       let wbYdoc: Y.Doc;
@@ -834,7 +893,7 @@ describe('UnifiedSnapshotService', () => {
           'wb-prose',
           expect.objectContaining({
             wordCount: 0,
-            worldbuildingData: { __proseTabs: {} },
+            worldbuildingData: { __elementIdentity: {}, __proseTabs: {} },
           })
         );
       });
@@ -852,6 +911,30 @@ describe('UnifiedSnapshotService', () => {
         expect(wbYdoc.getMap('worldbuilding').toJSON()).toEqual({
           name: 'Mira',
         });
+      });
+
+      it('keeps them apart from the identity and the schema copy', async () => {
+        const identity = wbYdoc.getMap('identity');
+        const schema = wbYdoc.getMap('schema');
+        wbYdoc.getMap('worldbuilding').set('name', 'Mira');
+        identity.set('description', 'A smuggler');
+        schema.set('name', 'Character');
+        writeProseTabs(wbYdoc, { journal });
+        const { worldbuildingData } = await service[
+          'extractWorldbuildingContent'
+        ]('wb-prose', 'wb-prose');
+
+        identity.set('description', 'A captain');
+        schema.set('name', 'Person');
+        writeProseTabs(wbYdoc, { journal: '<paragraph>New</paragraph>' });
+        await restore(structuredClone(worldbuildingData!));
+
+        expect(wbYdoc.getMap('worldbuilding').toJSON()).toEqual({
+          name: 'Mira',
+        });
+        expect(identity.toJSON()).toEqual({ description: 'A smuggler' });
+        expect(schema.toJSON()).toEqual({ name: 'Character' });
+        expect(readProseTabs(wbYdoc)).toEqual({ journal });
       });
 
       it('leaves them alone for a snapshot from before prose tabs', async () => {
@@ -945,6 +1028,26 @@ describe('UnifiedSnapshotService', () => {
       );
     });
 
+    it("deletes a named project's snapshot after the user left it", async () => {
+      projectSignal.set(undefined);
+      localSnapshots.getSnapshotById.mockResolvedValue({
+        ...mockStoredSnapshot,
+        synced: true,
+        serverId: 'server-123',
+      });
+
+      await service.deleteSnapshot(mockStoredSnapshot.id, {
+        username: 'testuser',
+        slug: 'left-project',
+      });
+
+      expect(snapshotsApi.deleteProjectSnapshot).toHaveBeenCalledWith(
+        'testuser',
+        'left-project',
+        'server-123'
+      );
+    });
+
     it('should delete from local storage', async () => {
       localSnapshots.getSnapshotById.mockResolvedValue(mockStoredSnapshot);
 
@@ -970,6 +1073,37 @@ describe('UnifiedSnapshotService', () => {
         'test-project',
         'server-123'
       );
+    });
+
+    describe('when the server copy has to go too', () => {
+      const project = { username: 'testuser', slug: 'test-project' };
+      beforeEach(() => {
+        localSnapshots.getSnapshotById.mockResolvedValue({
+          ...mockStoredSnapshot,
+          synced: true,
+          serverId: 'server-123',
+        });
+      });
+
+      it('keeps the local record when the server refuses', async () => {
+        snapshotsApi.deleteProjectSnapshot.mockReturnValue(
+          throwError(() => new Error('unreachable'))
+        );
+        await expect(
+          service.deleteSnapshot(mockStoredSnapshot.id, project, true)
+        ).rejects.toThrow('unreachable');
+        expect(localSnapshots.deleteSnapshotById).not.toHaveBeenCalled();
+      });
+
+      it('drops it when the server has none any more', async () => {
+        snapshotsApi.deleteProjectSnapshot.mockReturnValue(
+          throwError(() => new HttpErrorResponse({ status: 404 }))
+        );
+        await service.deleteSnapshot(mockStoredSnapshot.id, project, true);
+        expect(localSnapshots.deleteSnapshotById).toHaveBeenCalledWith(
+          mockStoredSnapshot.id
+        );
+      });
     });
 
     it('should not delete from server if offline', async () => {

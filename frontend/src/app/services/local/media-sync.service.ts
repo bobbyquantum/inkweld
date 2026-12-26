@@ -3,6 +3,7 @@ import { inject, Injectable, signal } from '@angular/core';
 import { forEachConcurrent, forEachSequential } from '@inkweld/async';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { StorageUsageService } from '@services/user/storage-usage.service';
+import { mediaExtension } from '@utils/media-extension';
 import {
   isSafeMediaFilename,
   mediaFilePath,
@@ -12,7 +13,7 @@ import { toReadableBlob, UnreadableBlobError } from '@utils/readable-blob';
 import { firstValueFrom } from 'rxjs';
 
 import { LocalStorageService, type MediaInfo } from './local-storage.service';
-import { ProjectSyncService } from './project-sync.service';
+import { isCoverMediaId, ProjectSyncService } from './project-sync.service';
 
 /**
  * Media item from the server
@@ -112,6 +113,24 @@ const DOWNLOAD_CONCURRENCY = 4;
  * (or freeing space via this client) retries immediately.
  */
 export const QUOTA_UPLOAD_PAUSE_MS = 15 * 60_000;
+
+/**
+ * Published output (EPUB, PDF, …) is cached with the project's media as
+ * `published-` and its id (12 characters, or the server's UUID), but is uploaded, listed and downloaded through its own endpoints. It
+ * takes no part in media sync, which would upload every file a second time.
+ */
+const PUBLISHED_MEDIA_ID =
+  /^published-(?:[\w-]{12}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i;
+
+/** Published output is a book or a page, never a picture, sound or film. */
+const MEDIA_LIBRARY_TYPE = /^(?:image|audio|video)\//;
+
+/** Whether a stored file is published output, not a file of that name. */
+function isPublishedOutput(mediaId: string, mimeType?: string): boolean {
+  return (
+    PUBLISHED_MEDIA_ID.test(mediaId) && !MEDIA_LIBRARY_TYPE.test(mimeType ?? '')
+  );
+}
 
 const DEFAULT_STATE: MediaSyncState = {
   isSyncing: false,
@@ -266,7 +285,10 @@ export class MediaSyncService {
       // (every id this app creates) take part in sync.
       const localMap = new Map<string, MediaInfo>();
       for (const item of localMedia) {
-        if (isSafeMediaFilename(item.mediaId)) {
+        if (
+          isSafeMediaFilename(item.mediaId) &&
+          !isPublishedOutput(item.mediaId, item.mimeType)
+        ) {
           localMap.set(item.mediaId, item);
         }
       }
@@ -275,7 +297,9 @@ export class MediaSyncService {
       const serverMap = new Map<string, ServerMediaItem>();
       for (const item of serverResponse.items) {
         const mediaId = this.filenameToMediaId(item.filename);
-        serverMap.set(mediaId, item);
+        if (!isPublishedOutput(mediaId, item.mimeType)) {
+          serverMap.set(mediaId, item);
+        }
       }
 
       // Combine into unified list with sync status
@@ -511,11 +535,7 @@ export class MediaSyncService {
 
       // Use the media upload endpoint
       const formData = new FormData();
-      formData.append(
-        'file',
-        blob,
-        `${mediaId}.${this.getExtension(blob.type)}`
-      );
+      formData.append('file', blob, `${mediaId}.${mediaExtension(blob.type)}`);
 
       const uploadUrl = this.getMediaUrl(projectKey);
       try {
@@ -527,8 +547,11 @@ export class MediaSyncService {
         throw error;
       }
 
-      // Clear from pending uploads
-      await this.projectSync.clearPendingUpload(projectKey, mediaId);
+      // Clear from pending uploads, except a cover: storing the file does not
+      // make it the project's cover, which its own queue still has to do.
+      if (!isCoverMediaId(mediaId)) {
+        await this.projectSync.clearPendingUpload(projectKey, mediaId);
+      }
 
       // Update state
       state.update(s => ({
@@ -648,11 +671,21 @@ export class MediaSyncService {
         item => item.status === 'local-only'
       );
 
-      // Sequential: uploads go out one at a time and the first failure stops
-      // the rest.
-      await forEachSequential(toUpload, item =>
-        this.uploadToServer(projectKey, item.mediaId)
-      );
+      // Sequential: uploads go out one at a time. A file the server rejects
+      // does not hold back the others; the first failure is rethrown once all
+      // have been tried. A full quota stops the rest, which would be refused.
+      const errors: unknown[] = [];
+      await forEachSequential(toUpload, async item => {
+        try {
+          await this.uploadToServer(projectKey, item.mediaId);
+        } catch (error) {
+          if (error instanceof MediaQuotaExceededError) throw error;
+          errors.push(error);
+        }
+      });
+      if (errors.length > 0) {
+        throw errors[0];
+      }
 
       // Mark the project as synced
       await this.projectSync.markSynced(projectKey);
@@ -672,6 +705,8 @@ export class MediaSyncService {
 
   /**
    * Full bidirectional sync: download missing from server, upload local changes.
+   * A file that cannot be downloaded does not hold back the uploads; the
+   * failure is rethrown afterwards, also when an upload failed too.
    * `background` honours a quota pause (see {@link uploadAllToServer}).
    */
   async fullSync(
@@ -681,34 +716,28 @@ export class MediaSyncService {
     // First check status
     await this.checkSyncStatus(projectKey);
 
-    // Download from server first (so we have latest)
-    await this.downloadAllFromServer(projectKey);
+    // Download from server first (so we have latest), then upload local changes
+    const state = this.getSyncState(projectKey);
+    let failedDownload: { error: unknown; message?: string } | undefined;
+    try {
+      await this.downloadAllFromServer(projectKey);
+    } catch (error) {
+      failedDownload = { error, message: state().error };
+    }
 
-    // Then upload local changes
-    await this.uploadAllToServer(projectKey, options);
-  }
+    try {
+      await this.uploadAllToServer(projectKey, options);
+    } catch (error) {
+      if (!failedDownload) throw error;
+    }
 
-  /**
-   * Get file extension from MIME type
-   */
-  private getExtension(mimeType: string): string {
-    const extensions: Record<string, string> = {
-      'image/jpeg': 'jpg',
-      'image/png': 'png',
-      'image/gif': 'gif',
-      'image/webp': 'webp',
-      'image/svg+xml': 'svg',
-      'application/pdf': 'pdf',
-      'application/epub+zip': 'epub',
-      'text/html': 'html',
-      'text/markdown': 'md',
-      'audio/mpeg': 'mp3',
-      'audio/wav': 'wav',
-      'audio/ogg': 'ogg',
-      'video/mp4': 'mp4',
-      'video/webm': 'webm',
-    };
-    return extensions[mimeType] || 'bin';
+    if (failedDownload) {
+      // The upload phase replaced the message with its own, or with none.
+      const messages = [failedDownload.message, state().error];
+      const error = [...new Set(messages.filter(Boolean))].join('. ');
+      state.update(s => ({ ...s, error }));
+      throw failedDownload.error;
+    }
   }
 
   /**

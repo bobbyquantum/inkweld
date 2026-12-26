@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { type Editor } from '@bobbyquantum/ngx-editor';
+import { type InsertLinkDialogResult } from '@dialogs/insert-link-dialog/insert-link-dialog.component';
 import { type Element, type Project } from '@inkweld/index';
 import { proseTabDocumentId } from '@inkweld/project-library';
 import { TranslocoService } from '@jsverse/transloco';
@@ -18,6 +19,7 @@ import {
 import { type ResolvedTag } from '@models/tag.model';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SettingsService } from '@services/core/settings.service';
+import { SystemConfigService } from '@services/core/system-config.service';
 import { AutoReviewApiService } from '@services/lint/auto-review.service';
 import { CommentService } from '@services/project/comment.service';
 import { ConversationService } from '@services/project/conversation.service';
@@ -26,7 +28,12 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { ZenModeService } from '@services/project/zen-mode.service';
 import { RelationshipService } from '@services/relationship';
 import { TagService } from '@services/tag/tag.service';
-import { EditorState } from 'prosemirror-state';
+import { type Node } from 'prosemirror-model';
+import {
+  EditorState,
+  TextSelection,
+  type Transaction,
+} from 'prosemirror-state';
 import {
   type EditorView,
   EditorView as ProseMirrorView,
@@ -165,6 +172,49 @@ describe('DocumentElementEditorComponent', () => {
       expect(component.contextMenuData()).toBeNull();
     });
 
+    it('delete keeps the relationship while another mention remains', () => {
+      const mention = extendedSchema.nodes['elementRef'].create({
+        elementId: 'el-1',
+        displayText: 'Ada',
+      });
+      const view = {
+        state: EditorState.create({
+          doc: extendedSchema.node('doc', null, [
+            extendedSchema.node('paragraph', null, [mention, mention]),
+          ]),
+        }),
+        dispatch(tr: Transaction) {
+          this.state = this.state.apply(tr);
+        },
+        focus: vi.fn(),
+      };
+      component.editor = { view, destroy: vi.fn() } as unknown as Editor;
+
+      expect(deleteReference()).not.toHaveBeenCalled();
+      expect(view.state.doc.firstChild!.childCount).toBe(1);
+      expect(deleteReference()).toHaveBeenCalledWith('invalid', 'el-1');
+    });
+
+    it.each([true, false])(
+      'close gives the focus back to the text only when nothing opens (%s)',
+      backToText => {
+        const focus = vi.fn();
+        component.editor = {
+          view: {
+            state: EditorState.create({ schema: extendedSchema }),
+            focus,
+          },
+          destroy: vi.fn(),
+        } as unknown as Editor;
+        component.contextMenuData.set(contextData);
+
+        component.onContextMenuAction({ type: 'close', backToText });
+
+        expect(component.contextMenuData()).toBeNull();
+        expect(focus).toHaveBeenCalledTimes(backToText ? 1 : 0);
+      }
+    );
+
     it('neither edits nor deletes for someone who cannot write', () => {
       (projectStateServiceMock.canWrite as WritableSignal<boolean>).set(false);
       const dispatch = vi.fn();
@@ -215,6 +265,20 @@ describe('DocumentElementEditorComponent', () => {
       expect(component.autoReviewPopoverAttrs()).toBeNull();
       expect(api.clickEvent()).toBeNull();
     });
+  });
+
+  it('closes the auto-review panel after AI was turned off, but not opens it', () => {
+    vi.spyOn(
+      TestBed.inject(SystemConfigService),
+      'isAiAutoReviewEnabled'
+    ).mockReturnValue(false);
+    component.autoReviewPanelOpen.set(true);
+
+    component.toggleAutoReviewPanel();
+    expect(component.autoReviewPanelOpen()).toBe(false);
+
+    component.toggleAutoReviewPanel();
+    expect(component.autoReviewPanelOpen()).toBe(false);
   });
 
   describe('status bar tag button', () => {
@@ -849,6 +913,86 @@ describe('DocumentElementEditorComponent', () => {
         expect(dispatchSpy).not.toHaveBeenCalled();
       });
 
+      const editLinkWhileOthersWrite = async (
+        linkRemoved: boolean
+      ): Promise<Node> => {
+        const link = (href: string) =>
+          extendedSchema.marks['link'].create({ href });
+        const paragraph = (...content: Node[]) =>
+          extendedSchema.node('paragraph', null, content);
+        let state = EditorState.create({
+          doc: extendedSchema.node('doc', null, [
+            paragraph(extendedSchema.text('It was late.')),
+            paragraph(
+              extendedSchema.text('See the '),
+              extendedSchema.text('map', [link('https://old.com')]),
+              extendedSchema.text(' now.')
+            ),
+          ]),
+        });
+        const linkStart = 23;
+        state = state.apply(
+          state.tr.setSelection(
+            TextSelection.create(state.doc, linkStart + (linkRemoved ? 0 : 1))
+          )
+        );
+        if (linkRemoved) {
+          // The cursor is at the start of the link, which types no link
+          state = state.apply(
+            state.tr.setStoredMarks([link('https://old.com')])
+          );
+        }
+        const view = {
+          state,
+          focus: vi.fn(),
+          dispatch: (tr: Transaction) => {
+            view.state = view.state.apply(tr);
+          },
+        };
+        component.editor = {
+          view,
+          destroy: vi.fn(),
+        } as unknown as Editor;
+        let confirm!: (result: InsertLinkDialogResult) => void;
+        (
+          dialogGatewayMock.openInsertLinkDialog as ReturnType<typeof vi.fn>
+        ).mockReturnValue(
+          new Promise<InsertLinkDialogResult>(resolve => (confirm = resolve))
+        );
+
+        const editing = component.openInsertLinkDialog();
+        const { tr } = view.state;
+        if (linkRemoved) {
+          tr.removeMark(0, tr.doc.content.size, extendedSchema.marks['link']);
+        }
+        view.dispatch(tr.insertText('Rain fell. ', 1));
+        confirm({
+          href: 'https://new.com',
+          openInNewTab: false,
+          linkText: 'site',
+        });
+        await editing;
+
+        const { doc } = view.state;
+        expect(doc.child(0).textContent).toBe('Rain fell. It was late.');
+        const linked = doc
+          .child(1)
+          .children.filter(node => node.marks.length > 0);
+        expect(linked.map(node => node.text)).toEqual(['site']);
+        expect(linked[0].marks[0].attrs['href']).toBe('https://new.com');
+        return doc.child(1);
+      };
+
+      it('changes the link it was opened on after others wrote above it', async () => {
+        const line = await editLinkWhileOthersWrite(false);
+        expect(line.textContent).toBe('See the site now.');
+      });
+
+      it('only inserts when that link is gone by then', async () => {
+        const line = await editLinkWhileOthersWrite(true);
+        expect(line.textContent).toBe('See the sitemap now.');
+      });
+
       it('should expand range and pre-fill href when cursor is inside an existing link', async () => {
         (
           dialogGatewayMock.openInsertLinkDialog as ReturnType<typeof vi.fn>
@@ -896,6 +1040,7 @@ describe('DocumentElementEditorComponent', () => {
             content: { size: 0 },
             nodeSize: 0,
             rangeHasMark: () => false,
+            slice: () => ({ content: [fakeNode] }),
           },
           tr: {},
           reconfigure: () => ({}),
@@ -905,7 +1050,10 @@ describe('DocumentElementEditorComponent', () => {
         await component.openInsertLinkDialog();
 
         expect(dialogGatewayMock.openInsertLinkDialog).toHaveBeenCalledWith(
-          expect.objectContaining({ existingHref: 'https://existing.com' })
+          expect.objectContaining({
+            existingHref: 'https://existing.com',
+            linkText: 'link text',
+          })
         );
       });
 

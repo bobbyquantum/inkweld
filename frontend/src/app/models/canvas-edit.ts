@@ -11,5 +11,6 @@ export {
   isEmptyCanvasEdit,
   parseCanvasContents,
   parseCanvasId,
+  resolveCanvasContents,
   tabCanvasId,
 } from '@inkweld/canvas';

@@ -1,4 +1,10 @@
 <div class="page editor-page" data-testid="template-editor-page">
+  @if (validationError(); as error) {
+    <p class="validation-error" role="alert" data-testid="template-error">
+      <mat-icon aria-hidden="true">error</mat-icon>
+      {{ 'templates.editor.notSaved' | transloco: { error } }}
+    </p>
+  }
   <div class="editor-layout">
     <!-- Single unified editor: fields, schema details, and styling live inside it -->
     <div class="editor-canvas" data-testid="template-preview">

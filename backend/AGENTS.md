@@ -355,6 +355,13 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
   match `frontend/src/app/config/background-presets.ts`, and `TAG_ICONS` /
   `TAG_COLORS` in `mcp/tools/tag-store.ts` must match the tag editor's
   `ICON_OPTIONS` / `COLOR_OPTIONS` (`mcp-tag-tools.test.ts` compares them).
+- **Replacing a list of the elements doc** (`elements`, `relationships`) goes
+  through `writeElementRows` / `writeRows` from `@inkweld/project-library`,
+  which write only the rows that changed, and reads keep one row per id
+  (`uniqueRows`). Emptying the array and inserting the list again duplicates
+  it when someone edits in the app at the same moment
+  (`frontend/src/app/services/sync/AGENTS.md`, "Lists in the elements
+  document").
 - **MCP tag tools** (`mcp/tools/tag.tools.ts`) write the elements doc's
   `customTags` and `elementTags` arrays, the ones the app's `TagService`
   reads. Never store tags in element metadata: the app doesn't read it.

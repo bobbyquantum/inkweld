@@ -22,7 +22,14 @@ import {
   type TrashChange,
   type TrashEntry,
 } from '@models/trash';
-import { BehaviorSubject, filter, map, type Observable, Subject } from 'rxjs';
+import {
+  BehaviorSubject,
+  EMPTY,
+  filter,
+  map,
+  type Observable,
+  Subject,
+} from 'rxjs';
 
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { type MediaProjectTag } from '../../models/media-project-tag.model';
@@ -201,6 +208,9 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
   readonly errors$: Observable<string> = this.errorsSubject.asObservable();
   readonly lastConnectionError$: Observable<string | null> =
     this.lastConnectionErrorSubject.asObservable();
+
+  /** A local project has no server to change the user's access. */
+  readonly recheckAccess$: Observable<void> = EMPTY;
 
   /**
    * Local-only provider has no real-time peers, so presence is always empty.

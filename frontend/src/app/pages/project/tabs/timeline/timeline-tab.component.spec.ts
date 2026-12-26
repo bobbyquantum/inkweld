@@ -589,6 +589,30 @@ describe('TimelineTabComponent', () => {
       expect(scroller.scrollTop).toBe(0);
     });
 
+    it('scrolls overlapping eras to one picked from the list', async () => {
+      await render(
+        config({
+          eras: Array.from({ length: 12 }, (_, i) => ({
+            id: `e${i}`,
+            name: `Era ${i}`,
+            start: year(100 + i),
+            end: year(200),
+            color: '#123456',
+          })),
+        })
+      );
+      const eras = get('timeline-eras');
+      const rows = eras.firstElementChild as HTMLElement;
+      const height = Number.parseInt(rows.style.height, 10);
+      expect(height).toBeGreaterThan(200);
+      Object.defineProperty(eras, 'clientHeight', { value: 60 });
+      await click('timeline-list-toggle');
+      await click('timeline-list-item-e11');
+      expect(eras.scrollTop).toBe(height - 60);
+      await click('timeline-list-item-e0');
+      expect(eras.scrollTop).toBe(0);
+    });
+
     it('gets the list out of the way on a phone', async () => {
       narrow = true;
       await render();
@@ -845,14 +869,17 @@ describe('TimelineTabComponent', () => {
   });
 
   describe('wheel', () => {
-    async function wheel(init: WheelEventInit): Promise<boolean> {
+    async function wheel(
+      init: WheelEventInit,
+      target = 'timeline-tracks-scroll'
+    ): Promise<boolean> {
       const wheelEvent = new WheelEvent('wheel', {
         cancelable: true,
         bubbles: true,
         clientX: 400,
         ...init,
       });
-      get('timeline-tracks-scroll').dispatchEvent(wheelEvent);
+      get(target).dispatchEvent(wheelEvent);
       await settle();
       return wheelEvent.defaultPrevented;
     }
@@ -879,6 +906,18 @@ describe('TimelineTabComponent', () => {
       expect(await wheel({ deltaY: 100 })).toBe(false);
       expect(ticks()).toEqual(before);
       expect(await wheel({ deltaY: 100, shiftKey: true })).toBe(true);
+      expect(ticks().start).toBeGreaterThan(before.start);
+    });
+
+    it('leaves scrolling to the browser over eras that overflow', async () => {
+      await render();
+      const eras = get('timeline-eras');
+      Object.defineProperty(eras, 'scrollHeight', { value: 200 });
+      Object.defineProperty(eras, 'clientHeight', { value: 60 });
+      const before = ticks();
+      expect(await wheel({ deltaY: 100 }, 'timeline-eras')).toBe(false);
+      expect(ticks()).toEqual(before);
+      expect(await wheel({ deltaY: 100 })).toBe(true);
       expect(ticks().start).toBeGreaterThan(before.start);
     });
   });

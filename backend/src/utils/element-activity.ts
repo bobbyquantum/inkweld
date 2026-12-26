@@ -1,4 +1,9 @@
-import { isTrashEntryRecord, TRASH_MAP_KEY } from '@inkweld/project-library';
+import {
+  isTrashEntryRecord,
+  type OrderedRow,
+  readElementRows,
+  TRASH_MAP_KEY,
+} from '@inkweld/project-library';
 import type * as Y from 'yjs';
 
 import type { ActivityEventType } from '../db/schema/activity-events';
@@ -26,13 +31,12 @@ function fieldText(value: unknown): string {
 /** Read the element list and the Trash out of an elements document. */
 export function readElementsSnapshot(doc: Y.Doc): ElementsSnapshot {
   const elements: ElementsSnapshot['elements'] = new Map();
-  doc.getArray('elements').forEach((value) => {
-    if (!value || typeof value !== 'object') return;
-    const element = value as Record<string, unknown>;
+  for (const row of readElementRows(doc.getArray<OrderedRow>('elements'))) {
+    const element = row as unknown as Record<string, unknown>;
     const id = fieldText(element.id);
-    if (!id) return;
+    if (!id) continue;
     elements.set(id, { name: fieldText(element.name), type: fieldText(element.type) || 'ITEM' });
-  });
+  }
 
   const trashRoots: ElementsSnapshot['trashRoots'] = new Map();
   for (const entry of doc.getMap(TRASH_MAP_KEY).values()) {

@@ -8,7 +8,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { DomSanitizer, type SafeUrl } from '@angular/platform-browser';
-import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { TranslocoModule } from '@jsverse/transloco';
 import { SetupService } from '@services/core/setup.service';
 import { isLocalOrCloudMode } from '@services/core/storage-context.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
@@ -40,7 +40,6 @@ export class EditAvatarDialogComponent {
   private readonly setupService = inject(SetupService);
   private readonly localStorage = inject(LocalStorageService);
   private readonly sanitizer = inject(DomSanitizer);
-  private readonly transloco = inject(TranslocoService);
 
   readonly imageChangedEvent = signal<Event | null>(null);
   readonly croppedImage = signal<SafeUrl | null>(null);
@@ -50,6 +49,8 @@ export class EditAvatarDialogComponent {
   readonly isCropperReady = signal(false);
   readonly hasImageLoaded = signal(false);
   readonly hasLoadFailed = signal(false);
+  /** Translation key of the error to show, if any. */
+  readonly errorKey = signal<string | null>(null);
 
   fileChangeEvent(event: Event): void {
     this.resetState();
@@ -79,7 +80,7 @@ export class EditAvatarDialogComponent {
 
   onLoadImageFailed() {
     this.hasLoadFailed.set(true);
-    alert(this.transloco.translate('dialogs.baseImage.loadFailed'));
+    this.errorKey.set('dialogs.baseImage.loadFailed');
   }
 
   resetState() {
@@ -89,6 +90,7 @@ export class EditAvatarDialogComponent {
     this.hasImageLoaded.set(false);
     this.isCropperReady.set(false);
     this.hasLoadFailed.set(false);
+    this.errorKey.set(null);
   }
 
   async submit(): Promise<void> {
@@ -96,6 +98,7 @@ export class EditAvatarDialogComponent {
       return;
     }
     this.isSubmitting.set(true);
+    this.errorKey.set(null);
     try {
       const mode = this.setupService.getMode();
       const username = this.unifiedUserService.currentUser()?.username;
@@ -124,7 +127,7 @@ export class EditAvatarDialogComponent {
       this.dialogRef.close(true);
     } catch (error) {
       console.error('Failed to upload avatar:', error);
-      alert('Failed to upload avatar. Please try again.');
+      this.errorKey.set('settings.avatarDialog.uploadFailed');
     } finally {
       this.isSubmitting.set(false);
     }

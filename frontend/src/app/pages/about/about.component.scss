@@ -124,6 +124,8 @@ mat-card {
     font-size: 0.875rem;
     color: var(--sys-on-surface-variant);
     line-height: 1.4;
+    // Material keeps list text on one line, which cut it off on phones.
+    white-space: normal;
   }
 
   mat-list {

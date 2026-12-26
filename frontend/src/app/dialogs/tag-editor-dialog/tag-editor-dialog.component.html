@@ -7,7 +7,8 @@
   <app-tag-chip-list
     [elementId]="data.elementId"
     [label]="'dialogs.tagEditor.tagsLabel' | transloco"
-    [hint]="'dialogs.tagEditor.hint' | transloco">
+    [readonly]="!canWrite()"
+    [hint]="canWrite() ? ('dialogs.tagEditor.hint' | transloco) : ''">
   </app-tag-chip-list>
 </mat-dialog-content>
 

@@ -94,6 +94,49 @@ describe('trash-planner', () => {
     it('returns null for an element that is not in the tree', () => {
       expect(planMoveToTrash(project, 'nope', META)).toBeNull();
     });
+
+    it('takes along what the replaced entry held, at any level', () => {
+      const held = planMoveToTrash(project, 'b', META)!.entry;
+      const now = tree(['a', 0], ['b', 1], ['d', 1], ['e', 0]);
+
+      const plan = planMoveToTrash(now, 'b', META, held)!;
+
+      expect(shape(plan.entry.elements)).toEqual([
+        ['b', 1],
+        ['c', 2],
+      ]);
+      expect(shape(plan.elements)).toEqual([
+        ['a', 0],
+        ['d', 1],
+        ['e', 0],
+      ]);
+    });
+
+    it('keeps held contents in the Trash when their folder was moved away', () => {
+      // Trashed: p > (r, q > (c, s > t)). Back are only p and q, and q moved out.
+      const before = tree(
+        ['p', 0],
+        ['r', 1],
+        ['q', 1],
+        ['c', 2],
+        ['s', 2],
+        ['t', 3]
+      );
+      const held = planMoveToTrash(before, 'p', META)!.entry;
+      const now = tree(['p', 0], ['q', 0]);
+
+      const plan = planMoveToTrash(now, 'p', META, held)!;
+
+      expect(shape(plan.elements)).toEqual([['q', 0]]);
+      expect(shape(plan.entry.elements)).toEqual([
+        ['p', 0],
+        ['r', 1],
+        ['c', 1],
+        ['s', 1],
+        ['t', 2],
+      ]);
+      expectConsistent(plan.entry.elements);
+    });
   });
 
   describe('planRestore', () => {

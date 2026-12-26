@@ -1,5 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { worldbuildingTabType } from '@inkweld/project-library';
+import { TranslocoService } from '@jsverse/transloco';
 import {
   type ElementTypeSchema,
   type FieldSchema,
@@ -59,6 +60,7 @@ export interface SchemaEditResult {
 @Injectable({ providedIn: 'root' })
 export class SchemaEditService {
   private readonly relationshipFieldService = inject(RelationshipFieldService);
+  private readonly transloco = inject(TranslocoService);
 
   applyEdit(
     schema: ElementTypeSchema,
@@ -249,7 +251,7 @@ export class SchemaEditService {
    * Validate a set of tabs: labels and keys present, tab keys unique, field
    * keys unique across the schema, and no flat field sharing a name with a
    * nested field group (the form can't hold a FormControl and a FormGroup
-   * under one key). Returns a human-readable error or null.
+   * under one key). Returns the error to show, translated, or null.
    */
   validateTabs(tabs: TabSchema[]): string | null {
     const tabKeys = new Set<string>();
@@ -274,17 +276,21 @@ export class SchemaEditService {
 
     for (const flatKey of flatKeys) {
       if (groupKeys.has(flatKey)) {
-        return `Field key "${flatKey}" conflicts with a nested field group of the same name.`;
+        return this.editorText('fieldKeyIsGroup', { key: flatKey });
       }
     }
     return null;
   }
 
+  private editorText(key: string, params?: Record<string, unknown>): string {
+    return this.transloco.translate(`templates.editor.${key}`, params);
+  }
+
   private validateTab(tab: TabSchema, tabKeys: Set<string>): string | null {
-    if (!tab.label.trim()) return 'Each tab needs a label.';
+    if (!tab.label.trim()) return this.editorText('tabNeedsLabel');
     const key = tab.key.trim();
-    if (!key) return 'Each tab needs a key.';
-    if (tabKeys.has(key)) return 'Tab keys must be unique.';
+    if (!key) return this.editorText('tabNeedsKey');
+    if (tabKeys.has(key)) return this.editorText('tabKeysUnique');
     tabKeys.add(key);
     return null;
   }
@@ -296,9 +302,9 @@ export class SchemaEditService {
     groupKeys: Set<string>
   ): string | null {
     const key = field.key.trim();
-    if (!key) return 'Each field needs a key.';
+    if (!key) return this.editorText('fieldNeedsKey');
     if (fieldKeys.has(key)) {
-      return 'Field keys must be unique across the template.';
+      return this.editorText('fieldKeysUnique');
     }
     fieldKeys.add(key);
     if (key.includes('.')) {

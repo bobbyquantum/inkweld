@@ -16,6 +16,15 @@
   background-color: var(--sys-surface);
 }
 
+// A reader is here to read: Material fades a disabled field's text to 38%.
+.worldbuilding-editor-container.read-only {
+  --mat-form-field-outlined-disabled-input-text-color: var(--sys-on-surface);
+  --mat-form-field-outlined-disabled-label-text-color: var(
+    --sys-on-surface-variant
+  );
+  --mat-select-disabled-trigger-text-color: var(--sys-on-surface);
+}
+
 // Layout area: sidenav + content (flex row) or just content (accordion)
 .wb-layout {
   flex: 1;
@@ -541,12 +550,24 @@ mat-accordion {
   display: flex;
   gap: 0.5rem;
   margin-bottom: 0.5rem;
-  align-items: center;
+  // The form field reserves a hint line below its box; line the remove
+  // button up with the box, not with both.
+  align-items: flex-start;
 
   mat-form-field {
     flex: 1;
     min-width: 0;
   }
+
+  button {
+    margin-top: 4px;
+  }
+}
+
+.preview-section-hint {
+  margin: 0;
+  padding: 16px;
+  color: var(--sys-on-surface-variant);
 }
 
 .loading-state {
@@ -709,6 +730,7 @@ mat-accordion {
   }
 
   .sync-status {
+    position: relative;
     display: flex;
     align-items: center;
 
@@ -831,7 +853,8 @@ mat-accordion {
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   padding: 8px 16px;
   background: var(--sys-primary-container);
   color: var(--sys-on-primary-container);
@@ -839,7 +862,7 @@ mat-accordion {
   font-size: 0.875rem;
 
   .banner-text {
-    flex: 1;
+    flex: 1 1 240px;
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;

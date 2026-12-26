@@ -16,7 +16,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
   cloneGenerator,
   DEFAULT_GENERATOR_ICON,
@@ -26,6 +26,7 @@ import {
   type GeneratorRule,
   parseEntryLines,
 } from '@models/generator';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { GeneratorLibraryService } from '@services/generator/generator-library.service';
 import {
   type GeneratorIssue,
@@ -78,6 +79,8 @@ let nextRuleId = 1;
 })
 export class GeneratorEditPageComponent {
   private readonly library = inject(GeneratorLibraryService);
+  private readonly dialogs = inject(DialogGatewayService);
+  private readonly transloco = inject(TranslocoService);
 
   /** Generator to edit. Absent starts the editor in "create" mode. */
   readonly generatorId = input<string | null>(null);
@@ -100,6 +103,13 @@ export class GeneratorEditPageComponent {
   /** Bumped to re-roll the preview without changing the draft. */
   private readonly previewSeed = signal(1);
 
+  /** The draft as it was loaded, to tell whether there is anything to lose. */
+  private readonly loadedDraft = signal('');
+
+  private readonly isDirty = computed(
+    () => JSON.stringify(this.draft()) !== this.loadedDraft()
+  );
+
   /** The draft as a real generator, for validation and preview. */
   protected readonly draft = computed<Generator>(() => ({
     id: this.generatorId() ?? 'draft',
@@ -113,6 +123,11 @@ export class GeneratorEditPageComponent {
 
   protected readonly issues = computed<GeneratorIssue[]>(() =>
     validateGenerator(this.draft())
+  );
+
+  /** Issues to show: a new generator's empty rules aren't mistakes yet. */
+  private readonly visibleIssues = computed<GeneratorIssue[]>(() =>
+    this.isEditMode() || this.isDirty() ? this.issues() : []
   );
 
   protected readonly errors = computed(() =>
@@ -194,6 +209,7 @@ export class GeneratorEditPageComponent {
       { _id: nextRuleId++, key: 'first', entriesText: '' },
       { _id: nextRuleId++, key: 'last', entriesText: '' },
     ]);
+    this.loadedDraft.set(JSON.stringify(this.draft()));
   }
 
   private loadFromLibrary(stored: Generator): void {
@@ -213,6 +229,7 @@ export class GeneratorEditPageComponent {
         entriesText: formatEntryLines(rule.entries),
       }))
     );
+    this.loadedDraft.set(JSON.stringify(this.draft()));
   }
 
   /** The draft rules parsed back into their stored shape. */
@@ -228,12 +245,12 @@ export class GeneratorEditPageComponent {
   /** Issues attached to a rule, matched by its (trimmed) key. */
   protected issuesForRule(rule: RuleDraft): GeneratorIssue[] {
     const key = rule.key.trim();
-    return this.issues().filter(issue => issue.ruleKey === key);
+    return this.visibleIssues().filter(issue => issue.ruleKey === key);
   }
 
   /** Issues that belong to the template rather than to any rule. */
   protected templateIssues(): GeneratorIssue[] {
-    return this.issues().filter(issue => issue.ruleKey === undefined);
+    return this.visibleIssues().filter(issue => issue.ruleKey === undefined);
   }
 
   protected onRuleKeyChange(id: number, key: string): void {
@@ -293,7 +310,22 @@ export class GeneratorEditPageComponent {
     this.done.emit();
   }
 
-  protected onCancel(): void {
+  protected async onCancel(): Promise<void> {
+    if (!this.loadError() && this.isDirty()) {
+      const discard = await this.dialogs.openConfirmationDialog({
+        title: this.transloco.translate(
+          'worldbuilding.generatorEdit.discardTitle'
+        ),
+        message: this.transloco.translate(
+          'worldbuilding.generatorEdit.discardMessage'
+        ),
+        confirmText: this.transloco.translate(
+          'worldbuilding.generatorEdit.discard'
+        ),
+        cancelText: this.transloco.translate('cancel'),
+      });
+      if (!discard) return;
+    }
     this.done.emit();
   }
 }

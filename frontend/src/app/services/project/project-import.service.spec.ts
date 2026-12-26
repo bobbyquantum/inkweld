@@ -1,7 +1,11 @@
 import { HttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideZonelessChangeDetection } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ElementType, type Project, ProjectsService } from '@inkweld/index';
 import { createDefaultPublishStyles } from '@models/publish-style';
@@ -95,6 +99,7 @@ describe('ProjectImportService', () => {
   let projectsService: DeepMockProxy<ProjectsService>;
   let documentImport: DeepMockProxy<DocumentImportService>;
   let projectService: DeepMockProxy<ProjectService>;
+  let serverProjects: WritableSignal<Project[]>;
 
   const mockManifest: ArchiveManifest = {
     version: ARCHIVE_VERSION,
@@ -172,7 +177,10 @@ describe('ProjectImportService', () => {
     localSnapshots = mockDeep<LocalSnapshotService>();
     projectsService = mockDeep<ProjectsService>();
     documentImport = mockDeep<DocumentImportService>();
-    projectService = mockDeep<ProjectService>();
+    serverProjects = signal<Project[]>([]);
+    projectService = mockDeep<ProjectService>({
+      projects: serverProjects,
+    });
 
     // Setup default mocks
     syncFactory.isLocalMode.mockReturnValue(true);
@@ -296,6 +304,16 @@ describe('ProjectImportService', () => {
       expect(result.error).toContain('already exists');
     });
 
+    it('knows the projects already loaded from the server', () => {
+      syncFactory.isLocalMode.mockReturnValue(false);
+      serverProjects.set([
+        { ...mockCreatedProject, username: 'testuser', slug: 'taken' },
+      ]);
+
+      expect(service.validateSlug('taken', 'testuser').available).toBe(false);
+      expect(service.validateSlug('taken', 'someone').available).toBe(true);
+    });
+
     it('should return available in server mode', () => {
       syncFactory.isLocalMode.mockReturnValue(false);
 
@@ -307,6 +325,18 @@ describe('ProjectImportService', () => {
   });
 
   describe('suggestSlug', () => {
+    it('numbers the suggestion when the slug is taken', () => {
+      syncFactory.isLocalMode.mockReturnValue(true);
+      localProject.getProject.mockImplementation((_username, slug) =>
+        ['salt-roads', 'salt-roads-2'].includes(slug)
+          ? mockCreatedProject
+          : null
+      );
+      expect(service.suggestSlug('salt-roads', 'testuser')).toBe(
+        'salt-roads-3'
+      );
+    });
+
     it('should convert title to slug format', () => {
       expect(service.suggestSlug('My Test Project')).toBe('my-test-project');
     });
@@ -353,6 +383,17 @@ describe('ProjectImportService', () => {
   });
 
   describe('previewArchive', () => {
+    it('should refuse an unsupported version before anything is configured', async () => {
+      const file = await createTestArchive({
+        ...mockArchive,
+        manifest: { ...mockManifest, version: ARCHIVE_VERSION + 1 },
+      });
+
+      await expect(service.previewArchive(file)).rejects.toMatchObject({
+        type: ProjectArchiveErrorType.UnsupportedVersion,
+      });
+    });
+
     it('should extract archive preview data', { timeout: 5000 }, async () => {
       const file = await createTestArchive(mockArchive);
 
@@ -1017,6 +1058,70 @@ describe('ProjectImportService', () => {
         'testuser',
         'imported-project',
         archiveWithMediaTags.mediaTags
+      );
+    });
+
+    it('restores sidebar pins, the live cover link and the home page together', async () => {
+      const homePage = {
+        blocks: [
+          {
+            id: 'a',
+            type: 'text' as const,
+            width: 'full' as const,
+            markdown: 'Hi',
+          },
+        ],
+      };
+      const coverSource = {
+        type: 'canvas' as const,
+        elementId: 'elem-1',
+        frameId: 'frame-1',
+      };
+      const file = await createTestArchive({
+        ...mockArchive,
+        project: {
+          ...mockArchive.project,
+          pinnedElementIds: ['elem-1'],
+          coverSource,
+          homePage,
+        },
+      });
+
+      await service.importProject(file, { slug: 'imported-project' });
+
+      expect(localElements.saveProjectMeta).toHaveBeenCalledWith(
+        'testuser',
+        'imported-project',
+        {
+          name: mockArchive.project.title,
+          description: mockArchive.project.description,
+          pinnedElementIds: ['elem-1'],
+          coverSource,
+          homePage,
+        }
+      );
+    });
+
+    it('ignores pins that are not a list of ids', async () => {
+      const importPins = async (pinnedElementIds: unknown) => {
+        const file = await createTestArchive({
+          ...mockArchive,
+          project: {
+            ...mockArchive.project,
+            pinnedElementIds: pinnedElementIds as string[],
+          },
+        });
+        await service.importProject(file, { slug: 'imported-project' });
+      };
+
+      await importPins('elem-1');
+      expect(localElements.saveProjectMeta).not.toHaveBeenCalled();
+
+      await importPins([7, null, 'elem-1']);
+      expect(localElements.saveProjectMeta).toHaveBeenCalledWith(
+        'testuser',
+        'imported-project',
+        expect.objectContaining({ pinnedElementIds: ['elem-1'] })
       );
     });
 
