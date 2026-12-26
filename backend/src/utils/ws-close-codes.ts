@@ -45,3 +45,9 @@ export const WS_CLOSE_PREAUTH_OVERFLOW = 4513;
  * client reconnects and re-authenticates, picking up the new access level.
  */
 export const WS_CLOSE_ACCESS_CHANGED = 4530;
+/**
+ * Transient: the server was updated to another sync protocol while the socket
+ * was open. The client reconnects, and is told why it can't sync any more
+ * (`utils/sync-client-gate.ts`).
+ */
+export const WS_CLOSE_SERVER_UPDATED = 4526;

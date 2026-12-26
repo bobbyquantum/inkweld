@@ -37,6 +37,12 @@ sent `access-denied:version-mismatch` and closed with 4426 (permanent). The
 Durable Object accepts such a socket with `accept()`, outside hibernation, only
 to send the denial: an HTTP error would read as a network failure and be retried.
 
+A hibernated socket stays connected when its Durable Object wakes with newly
+deployed code, so it can be older than the check. The socket's attachment holds
+the protocol it was opened with (none counts as 1), and the object closes those
+of another protocol when it wakes, with 4526 (transient): the client reconnects
+and gets the denial above.
+
 ## Authentication
 
 Browsers cannot send an `Authorization` header on a WebSocket, so the connection

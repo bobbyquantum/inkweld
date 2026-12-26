@@ -3,6 +3,8 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as encoding from 'lib0/encoding';
 import * as Y from 'yjs';
 import { Y_MESSAGE_PRESENCE } from '@inkweld/presence';
+import { PROTOCOL_VERSION } from '../src/config/protocol';
+import { WS_CLOSE_SERVER_UPDATED } from '../src/utils/ws-close-codes';
 
 /**
  * Sockets that were attached to a document before the Durable Object
@@ -82,7 +84,7 @@ function makeStorage(entries: Map<string, unknown>) {
 }
 
 /** A socket Cloudflare kept open while the object hibernated. */
-function makeHibernatedSocket() {
+function makeHibernatedSocket(stored: { protocol?: number }) {
   const sent: unknown[] = [];
   const closes: { code?: number; reason?: string }[] = [];
   return {
@@ -94,6 +96,7 @@ function makeHibernatedSocket() {
     },
     close(code?: number, reason?: string) {
       closes.push({ code, reason });
+      this.readyState = WebSocket.CLOSING;
     },
     serializeAttachment() {},
     deserializeAttachment() {
@@ -103,6 +106,7 @@ function makeHibernatedSocket() {
         userId: 'owner-1',
         username: 'alice',
         canWrite: true,
+        ...stored,
       };
     },
   };
@@ -169,7 +173,7 @@ describe('YjsProject DO re-attaches hibernated sockets on wake', () => {
   });
 
   /** A freshly woken object (empty in-memory state) with one sleeping socket. */
-  function wakeWithSocket() {
+  function wakeWithSocket(stored: { protocol?: number } = { protocol: PROTOCOL_VERSION }) {
     spyOn(projectService, 'findByUsernameAndSlug').mockResolvedValue({
       id: 'project-1',
       userId: 'owner-1',
@@ -179,7 +183,7 @@ describe('YjsProject DO re-attaches hibernated sockets on wake', () => {
     const entries = new Map<string, unknown>([
       [`doc:${DOC_ID}:snapshot`, Y.encodeStateAsUpdate(seed)],
     ]);
-    const ws = makeHibernatedSocket();
+    const ws = makeHibernatedSocket(stored);
     const state = {
       storage: makeStorage(entries),
       getWebSockets: () => [ws],
@@ -253,6 +257,20 @@ describe('YjsProject DO re-attaches hibernated sockets on wake', () => {
     await replaceAll(doInstance, [{ id: 'act-1', name: 'Act 1', type: 'FOLDER', level: 0 }]);
     expect(binarySends(ws) - before).toBe(1);
   });
+
+  it.each([{}, { protocol: PROTOCOL_VERSION + 1 }])(
+    'lets go of a socket that another sync protocol opened: %o',
+    async (stored) => {
+      const { doInstance, ws } = wakeWithSocket(stored);
+      expect(ws.closes).toEqual([{ code: WS_CLOSE_SERVER_UPDATED, reason: 'Server updated' }]);
+
+      await doInstance.webSocketMessage(ws, elementUpdateFrame('quinara'));
+      await replaceAll(doInstance, [{ id: 'act-1', name: 'Act One', type: 'FOLDER', level: 0 }]);
+
+      expect(await elementIds(doInstance)).toEqual(['act-1']);
+      expect(binarySends(ws)).toBe(0);
+    }
+  );
 
   it('closes a socket with no document instead of dropping its frame', () => {
     const { doInstance, ws } = wakeWithSocket();

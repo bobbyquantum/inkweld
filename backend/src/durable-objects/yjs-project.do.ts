@@ -33,6 +33,7 @@ import {
 import { writeSyncStep1 } from 'y-protocols/sync';
 import { WSSharedDoc } from 'y-durableobjects';
 import * as Y from 'yjs';
+import { PROTOCOL_VERSION } from '../config/protocol';
 import { signingSecret } from '../config/signing-secret';
 import { logger } from '../services/logger.service';
 import { setYMapPath, yMapPathConflict } from '../utils/yjs-map-path';
@@ -104,9 +105,14 @@ import {
   WS_CLOSE_AUTH_TIMEOUT,
   WS_CLOSE_PREAUTH_OVERFLOW,
   WS_CLOSE_ACCESS_CHANGED,
+  WS_CLOSE_SERVER_UPDATED,
   WS_CLOSE_VERSION_MISMATCH,
 } from '../utils/ws-close-codes';
-import { checkSyncClient, VERSION_MISMATCH_REASON } from '../utils/sync-client-gate';
+import {
+  checkSyncClient,
+  LEGACY_SYNC_PROTOCOL,
+  VERSION_MISMATCH_REASON,
+} from '../utils/sync-client-gate';
 import {
   PREAUTH_TIMEOUT_MS,
   preAuthDeadlinePassed,
@@ -249,6 +255,11 @@ interface ConnectionInfo {
 interface WSAttachment {
   documentId: string;
   authenticated: boolean;
+  /**
+   * Sync protocol the socket was opened with. Missing on sockets from before it
+   * was stored, which speak {@link LEGACY_SYNC_PROTOCOL}.
+   */
+  protocol: number | undefined;
   /**
    * Epoch ms the socket was accepted. Present only while unauthenticated so
    * the auth-deadline alarm can find sockets that never sent a token (a
@@ -457,6 +468,23 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     this.state.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair(PRESENCE_KEEPALIVE_PING, PRESENCE_KEEPALIVE_PONG)
     );
+    this.closeOutdatedSockets();
+  }
+
+  /**
+   * Close the sockets that were opened with another sync protocol. Cloudflare
+   * keeps hibernated sockets connected when an object wakes with newly deployed
+   * code, and `checkSyncClient` only sees a socket when it opens, so a client of
+   * the old protocol would stay and delete what it can't read. It reconnects,
+   * and is refused there.
+   */
+  private closeOutdatedSockets(): void {
+    for (const ws of this.state.getWebSockets()) {
+      const protocol = this.readAttachment(ws)?.protocol ?? LEGACY_SYNC_PROTOCOL;
+      if (protocol !== PROTOCOL_VERSION) {
+        safeClose(ws, WS_CLOSE_SERVER_UPDATED, 'Server updated');
+      }
+    }
   }
 
   /**
@@ -1909,6 +1937,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     const attachment: WSAttachment = {
       documentId,
       authenticated: false,
+      protocol: PROTOCOL_VERSION,
       canWrite: false,
       connectedAt,
     };
@@ -2627,6 +2656,10 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * was a major source of rows_read amplification.
    */
   async webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): Promise<void> {
+    // Sent before the client heard that its socket is closed (see
+    // closeOutdatedSockets()). It keeps the change and sends it once it may sync.
+    if (ws.readyState !== WebSocket.OPEN) return;
+
     let connInfo: ConnectionInfo | null = null;
     try {
       // Peek at binary message type before rehydrating so presence frames can
@@ -3225,6 +3258,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       const attachment: WSAttachment = {
         documentId: connInfo.documentId,
         authenticated: true,
+        protocol: PROTOCOL_VERSION,
         userId: connInfo.userId,
         username: connInfo.username,
         canWrite,
@@ -3299,6 +3333,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       ws.serializeAttachment({
         documentId: connInfo.documentId,
         authenticated: true,
+        protocol: PROTOCOL_VERSION,
         userId: connInfo.userId,
         username: connInfo.username,
         canWrite,
@@ -3310,7 +3345,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
         trackedProjectOwner: connInfo.trackedProjectOwner,
         trackedProjectSlug: connInfo.trackedProjectSlug,
         trackedElementName: connInfo.trackedElementName,
-      });
+      } satisfies WSAttachment);
 
       projDOLog.debug(
         `Yjs sync started for ${connInfo.documentId} (${this.documents.size} docs in DO)`

@@ -285,7 +285,10 @@ describe('YjsProject DO document ids', () => {
           expect({ id, status }).toEqual({ id, status: 101 });
           expect(accepted).toHaveLength(1);
           expect(accepted[0].tags).toEqual([bare]);
-          expect((accepted[0].ws.attachment as { documentId: string }).documentId).toBe(bare);
+          expect(accepted[0].ws.attachment).toMatchObject({
+            documentId: bare,
+            protocol: PROTOCOL_VERSION,
+          });
         }
       } finally {
         if (hadPair) globals.WebSocketPair = savedPair;

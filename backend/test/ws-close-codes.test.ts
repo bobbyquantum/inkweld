@@ -9,6 +9,7 @@ import {
   WS_CLOSE_AUTH_TIMEOUT,
   WS_CLOSE_PREAUTH_OVERFLOW,
   WS_CLOSE_ACCESS_CHANGED,
+  WS_CLOSE_SERVER_UPDATED,
   WS_CLOSE_VERSION_MISMATCH,
 } from '../src/utils/ws-close-codes';
 
@@ -44,6 +45,7 @@ describe('ws-close-codes', () => {
       WS_CLOSE_AUTH_TIMEOUT,
       WS_CLOSE_PREAUTH_OVERFLOW,
       WS_CLOSE_ACCESS_CHANGED,
+      WS_CLOSE_SERVER_UPDATED,
     ]) {
       expect(isTransient(code)).toBe(true);
     }
@@ -60,6 +62,7 @@ describe('ws-close-codes', () => {
       WS_CLOSE_AUTH_TIMEOUT,
       WS_CLOSE_PREAUTH_OVERFLOW,
       WS_CLOSE_ACCESS_CHANGED,
+      WS_CLOSE_SERVER_UPDATED,
       WS_CLOSE_VERSION_MISMATCH,
     ];
     expect(new Set(all).size).toBe(all.length);

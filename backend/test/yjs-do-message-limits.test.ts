@@ -88,7 +88,11 @@ interface DoInternals {
 let YjsProject: new (state: unknown, env: unknown) => unknown;
 
 function makeDO(): DoInternals {
-  const state = { storage: {}, setWebSocketAutoResponse: () => {} };
+  const state = {
+    storage: {},
+    getWebSockets: () => [],
+    setWebSocketAutoResponse: () => {},
+  };
   return new YjsProject(state, {
     DATABASE_KEY: 'test-database-key-long-enough-for-hmac-32',
   }) as unknown as DoInternals;

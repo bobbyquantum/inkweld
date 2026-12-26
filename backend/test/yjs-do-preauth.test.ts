@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it, mock } from 'bun:test';
+import { PROTOCOL_VERSION } from '../src/config/protocol';
 
 /**
  * Pre-auth limits on the Yjs Durable Object: an unauthenticated socket may
@@ -28,7 +29,7 @@ function makeWs(attachment: unknown = null) {
     readyState: WebSocket.OPEN,
     sent: [] as string[],
     closes: [] as Array<{ code?: number; reason?: string }>,
-    attachment,
+    attachment: { protocol: PROTOCOL_VERSION, ...(attachment as object) },
     send(message: string) {
       ws.sent.push(message);
     },

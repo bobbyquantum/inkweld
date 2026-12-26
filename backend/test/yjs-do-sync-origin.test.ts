@@ -3,6 +3,7 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import * as Y from 'yjs';
+import { PROTOCOL_VERSION } from '../src/config/protocol';
 
 /**
  * The shared doc routes messages by the socket they came from (the origin
@@ -97,6 +98,7 @@ function makeHibernatedSocket() {
       return {
         documentId: DOC_ID,
         authenticated: true,
+        protocol: PROTOCOL_VERSION,
         userId: 'owner-1',
         username: 'alice',
         canWrite: true,

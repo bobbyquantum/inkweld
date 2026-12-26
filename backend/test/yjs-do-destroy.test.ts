@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test';
+import { PROTOCOL_VERSION } from '../src/config/protocol';
 
 /**
  * POST /api/destroy on the Yjs Durable Object: project deletion must wipe the
@@ -44,7 +45,7 @@ function makeWs(attachment: unknown) {
     readyState: WebSocket.OPEN,
     sent: [] as string[],
     closes: [] as Array<{ code?: number; reason?: string }>,
-    attachment,
+    attachment: { protocol: PROTOCOL_VERSION, ...(attachment as object) },
     send(message: string) {
       ws.sent.push(message);
     },

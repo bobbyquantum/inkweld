@@ -98,7 +98,11 @@ interface DoInternals {
 }
 
 function makeDO(env: Record<string, unknown> = {}): DoInternals {
-  const state = { storage: {}, setWebSocketAutoResponse: () => {} };
+  const state = {
+    storage: {},
+    getWebSockets: () => [],
+    setWebSocketAutoResponse: () => {},
+  };
   return new YjsProject(state, { DATABASE_KEY: SECRET, ...env }) as unknown as DoInternals;
 }
 
