@@ -240,6 +240,7 @@ vi.mock('y-indexeddb', () => {
     IndexeddbPersistence: class IndexeddbPersistence {
       whenSynced = Promise.resolve();
       synced = true;
+      private readonly _custom = new Map<string, unknown>();
       private readonly _listeners = new Map<
         string,
         Set<(...args: any[]) => void>
@@ -262,6 +263,15 @@ vi.mock('y-indexeddb', () => {
 
       off(event: string, callback: (...args: any[]) => void): void {
         this._listeners.get(event)?.delete(callback);
+      }
+
+      get(key: string): Promise<unknown> {
+        return Promise.resolve(this._custom.get(key));
+      }
+
+      set(key: string, value: unknown): Promise<unknown> {
+        this._custom.set(key, value);
+        return Promise.resolve(value);
       }
 
       destroy() {

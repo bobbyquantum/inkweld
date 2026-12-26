@@ -10,12 +10,17 @@ online/visibility handlers, so the first handshake's failure must not be the
 end. `YjsElementSyncProvider` and `DocumentService` (open editors) retry it
 with `ReconnectScheduler` (`reconnect-scheduler.ts`: equal-jitter backoff to
 60 s, waits for `online` while the browser is offline, one attempt at a time,
-stops on a hard denial or teardown). `SystemConfigService` (features),
-`UserService` (`/users/me`) and `VersionCompatibilityService` (`/health`)
-re-run a fetch that failed at startup the same way, only for server profiles.
-These three check `destroyRef.destroyed` before starting a scheduler: the fetch
-can fail after the service is gone (a spec's TestBed reset), and nothing would
-ever stop a scheduler started then.
+stops on a hard denial or teardown). `WorldbuildingService` keeps the document
+of every element that was read, and an export or a publication reads them all,
+so there one scheduler retries for all of them, four sockets at a time. Those
+that were only read get at most 100 sockets this way: a browser opens 200 to
+255, and without room a chapter would not sync.
+`SystemConfigService` (features), `UserService` (`/users/me`) and
+`VersionCompatibilityService` (`/health`) re-run a fetch that failed at
+startup the same way, only for server profiles. These three check
+`destroyRef.destroyed` before starting a scheduler: the fetch can fail after
+the service is gone (a spec's TestBed reset), and nothing would ever stop a
+scheduler started then.
 An unreachable `/health` leaves compatibility unknown; never store it as
 incompatible, or `syncBlocked` keeps every connection local after the network
 is back. `createAuthenticatedWebsocketProvider` destroys its provider on any

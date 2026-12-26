@@ -139,10 +139,10 @@ test.describe('Worldbuilding Templates', () => {
         .getByTestId('schema-description-input')
         .fill('Template for story events');
 
-      // Changes autosave as you type; close the editor tab to return to the
-      // templates section.
+      // Changes autosave as you type, and the tab takes the template's new name;
+      // close it to return to the templates section.
       await page
-        .locator('[data-testid="tab-New Template"] .close-tab-button')
+        .locator('[data-testid="tab-Custom Event"] .close-tab-button')
         .click();
       await expect(page.getByTestId('template-editor-page')).not.toBeVisible();
       await gotoTemplatesTab(page);

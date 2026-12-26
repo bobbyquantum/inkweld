@@ -1,4 +1,5 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { DestroyRef, inject, Injectable, signal } from '@angular/core';
+import { forEachConcurrent } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
 import { relationshipFieldsOfSchema } from '@inkweld/project-library';
 import {
@@ -7,7 +8,7 @@ import {
   type BackgroundType,
   type ElementAppearance,
 } from '@models/element-appearance';
-import { schemaContentHash } from '@utils/schema-hash';
+import { schemaContentHash, stableStringify } from '@utils/schema-hash';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { nanoid } from 'nanoid';
 import { Subject, type Subscription } from 'rxjs';
@@ -30,10 +31,41 @@ import {
 } from '../sync/authenticated-websocket-provider';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import { type IElementSyncProvider } from '../sync/element-sync-provider.interface';
+import {
+  type ReconnectAttemptResult,
+  ReconnectScheduler,
+  retryAfterInitialConnectFailure,
+} from '../sync/reconnect-scheduler';
+import {
+  createEntryDoc,
+  enterValue,
+  hasContent,
+  isKnownEmpty,
+  isPrepared,
+  noteKnownEmpty,
+  openGroup,
+  PREPARED_ORIGIN,
+  readingIsOver,
+  SCHEMA_BASE_HASH_KEY,
+  SCHEMA_BASE_ID_KEY,
+  SCHEMA_SNAPSHOT_KEY,
+  storeValue,
+  writePrepared,
+} from './entry-values';
 import { mergeElementSchema } from './schema-merge';
 
 // Constants for timeouts and intervals
 const INDEXEDDB_SYNC_TIMEOUT = 5000;
+const FIRST_SYNC_TIMEOUT = 10000;
+
+/** An export can leave every element of a project waiting for its socket. */
+const RECONNECT_CONCURRENCY = 4;
+
+/**
+ * Elements that were only read get no more sockets than this when the server
+ * is back. Browsers open 200 to 255, and the chapters need theirs.
+ */
+const MAX_SOCKETS_OF_READ_ELEMENTS = 100;
 
 interface WorldbuildingConnection {
   ydoc: Y.Doc;
@@ -43,6 +75,14 @@ interface WorldbuildingConnection {
   schemaMap: Y.Map<unknown>;
   provider?: WebsocketProvider;
   indexeddbProvider: IndexeddbPersistence | null;
+  /** The server has no content for it, or somebody wanted an empty sheet. */
+  mayOpenEmpty?: boolean;
+  /** Rejects when the server refuses the socket or can't be reached. */
+  openSocket: () => Promise<WebsocketProvider | undefined>;
+  /** The attempt to open it that is under way. */
+  connecting?: Promise<ReconnectAttemptResult>;
+  /** Its page was opened or something in it was changed, not only read. */
+  isInUse?: boolean;
 }
 
 /**
@@ -75,7 +115,6 @@ export interface ElementSchemaState {
   sharedUpdated: boolean;
 }
 
-/** Keys of the per-element `schema` Yjs map. */
 /** Field keys that hold an element's name, besides `name` itself. */
 const NAME_FIELD_KEYS = new Set(['fullName']);
 
@@ -95,10 +134,6 @@ export function primaryNameFieldKey(
   }
   return undefined;
 }
-
-const SCHEMA_SNAPSHOT_KEY = 'snapshot';
-const SCHEMA_BASE_HASH_KEY = 'baseHash';
-const SCHEMA_BASE_ID_KEY = 'baseSchemaId';
 
 @Injectable({
   providedIn: 'root',
@@ -123,6 +158,7 @@ export class WorldbuildingService {
   private readonly versionCompatibility = inject(VersionCompatibilityService);
   private readonly logger = inject(LoggerService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly destroyRef = inject(DestroyRef);
 
   /** @internal Wrapped for testability — esbuild inlines local modules, so vi.mock can't intercept them */
   private readonly createAuthWsProvider = createAuthenticatedWebsocketProvider;
@@ -131,6 +167,24 @@ export class WorldbuildingService {
 
   // Per-element worldbuilding data connections (each element has its own Yjs doc)
   private readonly connections = new Map<string, WorldbuildingConnection>();
+
+  /** Elements that were opened while the server could not be reached. */
+  private readonly unconnected = new Map<string, WorldbuildingConnection>();
+  private readonly reconnects = new ReconnectScheduler({
+    attempt: () => this.connectWaitingElements(),
+    log: message =>
+      this.logger.info(
+        'WorldbuildingService',
+        `${message} (${this.unconnected.size} elements)`
+      ),
+  });
+
+  /**
+   * Counts up when an open, empty element gets its content or may be opened
+   * without any. A page that waits for either looks again then.
+   */
+  private readonly contentArrivalsSignal = signal(0);
+  readonly contentArrivals = this.contentArrivalsSignal.asReadonly();
 
   /**
    * Emits the connection key (username:slug:elementId) whenever a local edit
@@ -154,6 +208,10 @@ export class WorldbuildingService {
   private readonly schemasCacheSignal = signal<ElementTypeSchema[]>([]);
   /** Exposed as readonly for reactive consumers */
   readonly schemas = this.schemasCacheSignal.asReadonly();
+
+  constructor() {
+    this.destroyRef.onDestroy(() => this.reconnects.stop());
+  }
 
   /**
    * Set the sync provider for schema library access.
@@ -232,11 +290,13 @@ export class WorldbuildingService {
    * @param elementId - The element ID
    * @param username - Project username
    * @param slug - Project slug
+   * @param isNew - Whether the element was made here a moment ago
    */
   private async setupCollaboration(
     elementId: string,
     username: string,
-    slug: string
+    slug: string,
+    isNew = false
   ): Promise<Y.Map<unknown>> {
     // Create a unique connection key that includes project context
     const connectionKey = this.buildConnectionKey(elementId, username, slug);
@@ -258,7 +318,8 @@ export class WorldbuildingService {
       connectionKey,
       elementId,
       username,
-      slug
+      slug,
+      isNew
     );
     this.pendingConnections.set(connectionKey, setupPromise);
 
@@ -275,11 +336,12 @@ export class WorldbuildingService {
     connectionKey: string,
     elementId: string,
     username: string,
-    slug: string
+    slug: string,
+    isNew: boolean
   ): Promise<Y.Map<unknown>> {
     const publicView = this.publicContext.active();
     const generation = this.publicGeneration;
-    const ydoc = new Y.Doc();
+    const ydoc = publicView ? new Y.Doc() : createEntryDoc();
     const dataMap = ydoc.getMap('worldbuilding');
     const identityMap = ydoc.getMap('identity');
     const schemaMap = ydoc.getMap('schema');
@@ -295,8 +357,91 @@ export class WorldbuildingService {
       ? null
       : new IndexeddbPersistence(dbKey, ydoc);
 
-    // Wait for IndexedDB sync with timeout
-    const syncPromise = indexeddbProvider?.whenSynced ?? Promise.resolve();
+    const storedCopy = this.readStoredCopy(indexeddbProvider);
+    await this.waitForLocalData(elementId, storedCopy);
+
+    const wsUrl = this.setupService.getWebSocketUrl();
+    const connection: WorldbuildingConnection = {
+      ydoc,
+      dataMap,
+      identityMap,
+      schemaMap,
+      indexeddbProvider,
+      openSocket: () =>
+        this.tryCreateWebSocketProvider(wsUrl, elementId, username, slug, ydoc),
+    };
+
+    if (publicView) {
+      await this.connectPublicView(connection, generation);
+    } else if (isNew) {
+      // Nobody else has content for it. A server that doesn't answer must not
+      // keep it from being stored, or it is unknown after a restart.
+      void this.connectElement(connectionKey, connection);
+    } else {
+      // Wait for WebSocket sync to complete before returning, so callers
+      // don't read an empty dataMap and take the element for a new one.
+      await this.connectElement(connectionKey, connection);
+      await this.waitForFirstSync(connection.provider);
+      // Neither is it new while its stored copy is still being read. With the
+      // server's content here that copy may join later.
+      if (!connection.provider?.synced || !hasContent(ydoc)) await storedCopy;
+    }
+
+    // Track local edits for auto-snapshots (same pattern as DocumentService)
+    ydoc.on('update', (_update: Uint8Array, origin: unknown) => {
+      // Skip updates from IndexedDB (loading persisted state), from the
+      // WebSocket provider (remote edits) or from Cloud Sync (another
+      // device's edit, already in the cloud), and what the app filled in by
+      // itself. Everything else is a local edit.
+      if (
+        !publicView &&
+        origin !== indexeddbProvider &&
+        origin !== connection.provider &&
+        origin !== CLOUD_SYNC_ORIGIN &&
+        origin !== PREPARED_ORIGIN
+      ) {
+        this.localEdit$.next(connectionKey);
+        this.keepConnected(connectionKey, connection);
+      }
+    });
+    if (!hasContent(ydoc)) {
+      ydoc.once('update', () => this.contentArrivalsSignal.update(n => n + 1));
+    }
+
+    this.connections.set(connectionKey, connection);
+
+    return dataMap;
+  }
+
+  /**
+   * Resolves once the element's stored copy has been read, however long that
+   * takes, or when it can't be read.
+   */
+  private async readStoredCopy(
+    indexeddbProvider: IndexeddbPersistence | null
+  ): Promise<void> {
+    if (!indexeddbProvider) return;
+    try {
+      // `whenSynced` never settles when the database can't be opened or read.
+      await isKnownEmpty(indexeddbProvider);
+      await Promise.race([
+        indexeddbProvider.whenSynced,
+        readingIsOver(indexeddbProvider),
+      ]);
+    } catch (error) {
+      this.logger.warn(
+        'WorldbuildingService',
+        `Could not read ${indexeddbProvider.name}`,
+        error
+      );
+    }
+  }
+
+  /** Resolves once the element's stored copy has loaded, or after a while. */
+  private async waitForLocalData(
+    elementId: string,
+    storedCopy: Promise<void>
+  ): Promise<void> {
     const timeoutPromise = new Promise<never>((_, reject) =>
       setTimeout(
         () => reject(new Error('IndexedDB sync timeout')),
@@ -305,7 +450,7 @@ export class WorldbuildingService {
     );
 
     try {
-      await Promise.race([syncPromise, timeoutPromise]);
+      await Promise.race([storedCopy, timeoutPromise]);
       this.logger.debug(
         'WorldbuildingService',
         `IndexedDB synced for ${elementId}`
@@ -315,92 +460,172 @@ export class WorldbuildingService {
         'WorldbuildingService',
         `IndexedDB timeout for ${elementId}`
       );
-      // Continue anyway - the document may be empty/new
+      // Continue anyway - the server may have the element's content
     }
-
-    // Setup WebSocket provider if not in offline mode
-    const provider = await this.tryCreateWebSocketProvider(
-      elementId,
-      username,
-      slug,
-      ydoc,
-      dataMap
-    );
-    if (publicView && generation !== this.publicGeneration) {
-      provider?.destroy();
-      ydoc.destroy();
-      throw new Error('Public project connection was closed');
-    }
-
-    // Wait for WebSocket sync to complete before returning, so callers
-    // don't read an empty dataMap and overwrite server data with defaults.
-    if (provider && publicView) {
-      try {
-        await waitForWebSocketSync(provider);
-        if (generation !== this.publicGeneration) {
-          throw new Error('Public project connection was closed');
-        }
-      } catch (error) {
-        provider.destroy();
-        ydoc.destroy();
-        throw error;
-      }
-    } else if (provider && !provider.synced) {
-      await new Promise<void>(resolve => {
-        const onSync = (isSynced: boolean) => {
-          if (isSynced) {
-            provider.off('sync', onSync);
-            clearTimeout(timeoutId);
-            resolve();
-          }
-        };
-        provider.on('sync', onSync);
-        // Safety timeout — don't block forever if server is unreachable
-        const timeoutId = setTimeout(() => {
-          provider.off('sync', onSync);
-          resolve();
-        }, 10000);
-      });
-    }
-
-    const connection: WorldbuildingConnection = {
-      ydoc,
-      dataMap,
-      identityMap,
-      schemaMap,
-      provider,
-      indexeddbProvider,
-    };
-
-    // Track local edits for auto-snapshots (same pattern as DocumentService)
-    ydoc.on('update', (_update: Uint8Array, origin: unknown) => {
-      // Skip updates from IndexedDB (loading persisted state), from the
-      // WebSocket provider (remote edits) or from Cloud Sync (another
-      // device's edit, already in the cloud). Everything else is a local edit.
-      if (
-        !publicView &&
-        origin !== indexeddbProvider &&
-        origin !== connection.provider &&
-        origin !== CLOUD_SYNC_ORIGIN
-      ) {
-        this.localEdit$.next(connectionKey);
-      }
-    });
-
-    this.connections.set(connectionKey, connection);
-
-    return dataMap;
   }
 
+  /**
+   * Connects a public project's element and waits for its content. When that
+   * fails, or the project was closed meanwhile, closes the socket and the
+   * document and rejects.
+   */
+  private async connectPublicView(
+    connection: WorldbuildingConnection,
+    generation: number
+  ): Promise<void> {
+    const requireOpenProject = () => {
+      if (generation !== this.publicGeneration) {
+        throw new Error('Public project connection was closed');
+      }
+    };
+    try {
+      connection.provider = await connection.openSocket();
+      requireOpenProject();
+      if (connection.provider) await waitForWebSocketSync(connection.provider);
+      requireOpenProject();
+    } catch (error) {
+      connection.provider?.destroy();
+      connection.ydoc.destroy();
+      throw error;
+    }
+  }
+
+  /**
+   * Connects an element's socket. Callers share an attempt that is under way.
+   * An element that can't be connected now is tried again later: its document
+   * is kept for the session, so it would not sync until the page is reloaded.
+   */
+  private connectElement(
+    connectionKey: string,
+    connection: WorldbuildingConnection
+  ): Promise<ReconnectAttemptResult> {
+    connection.connecting ??= this.attemptToConnect(connection).then(result => {
+      connection.connecting = undefined;
+      // Goes to the end, so the others get their turn first.
+      this.unconnected.delete(connectionKey);
+      if (result !== 'connected' && result !== 'stop') {
+        this.unconnected.set(connectionKey, connection);
+        if (!this.destroyRef.destroyed) this.reconnects.start();
+      }
+      return result;
+    });
+    return connection.connecting;
+  }
+
+  /** From now on the element is connected even if many others are waiting. */
+  private keepConnected(
+    connectionKey: string,
+    connection: WorldbuildingConnection
+  ): void {
+    connection.isInUse = true;
+    if (this.unconnected.has(connectionKey) && !this.destroyRef.destroyed) {
+      this.reconnects.start();
+    }
+  }
+
+  private async attemptToConnect(
+    connection: WorldbuildingConnection
+  ): Promise<ReconnectAttemptResult> {
+    try {
+      const provider = await connection.openSocket();
+      if (!provider) return 'stop';
+      connection.provider = provider;
+      provider.on('sync', (isSynced: boolean) => {
+        if (isSynced && !hasContent(connection.ydoc))
+          this.noteEmpty(connection);
+      });
+      return 'connected';
+    } catch (error) {
+      console.error(
+        '[WorldbuildingService] Failed to create authenticated WebSocket:',
+        error
+      );
+      return retryAfterInitialConnectFailure(error);
+    }
+  }
+
+  /**
+   * The server has no content for the element, or somebody wants an empty
+   * sheet: it can be opened as it is.
+   */
+  private noteEmpty(connection: WorldbuildingConnection): void {
+    connection.mayOpenEmpty = true;
+    const { indexeddbProvider } = connection;
+    // Without a working database it only counts for this session.
+    if (indexeddbProvider) noteKnownEmpty(indexeddbProvider).catch(() => {});
+    this.contentArrivalsSignal.update(count => count + 1);
+  }
+
+  /** One round of {@link reconnects}. */
+  private async connectWaitingElements(): Promise<ReconnectAttemptResult> {
+    let failure: ReconnectAttemptResult | undefined;
+    await forEachConcurrent(
+      this.elementsToConnect(),
+      RECONNECT_CONCURRENCY,
+      async ([connectionKey, connection]) => {
+        // While the server can't be reached, the rest of the round is no use.
+        // The sockets of a public project carry no account.
+        if (failure || this.publicContext.active()) return;
+        const result = await this.connectElement(connectionKey, connection);
+        if (result !== 'connected' && result !== 'stop') failure = result;
+      }
+    );
+    return (
+      failure ?? (this.elementsToConnect().length > 0 ? 'retry' : 'connected')
+    );
+  }
+
+  /** Those in use first, then as many of the others as there is room for. */
+  private elementsToConnect(): [string, WorldbuildingConnection][] {
+    const waiting = [...this.unconnected];
+    const connected = [...this.connections.values()].filter(
+      ({ provider }) => provider
+    );
+    const room = MAX_SOCKETS_OF_READ_ELEMENTS - connected.length;
+    return [
+      ...waiting.filter(([, { isInUse }]) => isInUse),
+      ...waiting
+        .filter(([, { isInUse }]) => !isInUse)
+        .slice(0, Math.max(0, room)),
+    ];
+  }
+
+  /** Resolves once a socket has synced, or after a while if it doesn't. */
+  private async waitForFirstSync(
+    provider: WebsocketProvider | undefined
+  ): Promise<void> {
+    if (!provider || provider.synced) return;
+    await new Promise<void>(resolve => {
+      const onSync = (isSynced: boolean) => {
+        if (isSynced) {
+          provider.off('sync', onSync);
+          clearTimeout(timeoutId);
+          resolve();
+        }
+      };
+      provider.on('sync', onSync);
+      // Safety timeout — don't block forever if server is unreachable
+      const timeoutId = setTimeout(() => {
+        provider.off('sync', onSync);
+        resolve();
+      }, FIRST_SYNC_TIMEOUT);
+    });
+  }
+
+  /**
+   * Connect an element's document. Undefined when it should not be: another
+   * profile mode, no token, or a server this version can't sync with. `wsUrl`
+   * is that of the profile the document was opened in, so a later attempt
+   * never connects it to another one's server.
+   */
   private async tryCreateWebSocketProvider(
+    wsUrl: string | null,
     elementId: string,
     username: string,
     slug: string,
-    ydoc: Y.Doc,
-    _dataMap: Y.Map<unknown>
+    ydoc: Y.Doc
   ): Promise<WebsocketProvider | undefined> {
     const mode = this.setupService.getMode();
-    const wsUrl = this.setupService.getWebSocketUrl();
     if (mode !== 'server' || !wsUrl || !username || !slug) {
       return undefined;
     }
@@ -419,47 +644,79 @@ export class WorldbuildingService {
     const formattedId = `${username}:${slug}:${elementId}/`.replace(/^\/+/, '');
     const fullWsUrl = `${wsUrl}/api/v1/ws/yjs?documentId=${formattedId}`;
 
-    try {
-      const provider = await this.createAuthWsProvider(
-        fullWsUrl,
-        '', // Empty room name - documentId is already in URL
-        ydoc,
-        authToken,
-        {}
-      );
+    const provider = await this.createAuthWsProvider(
+      fullWsUrl,
+      '', // Empty room name - documentId is already in URL
+      ydoc,
+      authToken,
+      {}
+    );
 
-      // y-websocket reconnects on its own after any drop, but only sends
-      // binary frames. Without this the reconnected socket never sends the
-      // token, the server closes it as an auth timeout (a transient close, so
-      // y-websocket reconnects again) and the loop runs for as long as the
-      // element stays open. Only the token of the profile whose server this
-      // socket is connected to is sent.
-      this.setupWsReauth(
-        provider,
-        () =>
-          this.publicContext.active()
-            ? 'public-view'
-            : this.authTokenService.getTokenForUrl(fullWsUrl),
-        error => {
-          this.logger.warn(
-            'WorldbuildingService',
-            `WebSocket re-authentication failed for ${elementId}: ${error}`
-          );
-        }
-      );
-
-      return provider;
-    } catch (error) {
-      if (this.publicContext.active()) {
-        ydoc.destroy();
-        throw error;
+    // y-websocket reconnects on its own after any drop, but only sends
+    // binary frames. Without this the reconnected socket never sends the
+    // token, the server closes it as an auth timeout (a transient close, so
+    // y-websocket reconnects again) and the loop runs for as long as the
+    // element stays open. Only the token of the profile whose server this
+    // socket is connected to is sent.
+    this.setupWsReauth(
+      provider,
+      () =>
+        this.publicContext.active()
+          ? 'public-view'
+          : this.authTokenService.getTokenForUrl(fullWsUrl),
+      error => {
+        this.logger.warn(
+          'WorldbuildingService',
+          `WebSocket re-authentication failed for ${elementId}: ${error}`
+        );
       }
-      console.error(
-        '[WorldbuildingService] Failed to create authenticated WebSocket:',
-        error
-      );
-      return undefined;
-    }
+    );
+
+    return provider;
+  }
+
+  /**
+   * Whether this device can tell what an element says: its content is here, or
+   * the server was asked and has none. Until then the element must not be
+   * shown as an empty sheet. Asks the server again if it could not be reached,
+   * and keeps the element connected from then on.
+   */
+  async isContentKnown(
+    elementId: string,
+    username: string,
+    slug: string
+  ): Promise<boolean> {
+    const connectionKey = this.buildConnectionKey(elementId, username, slug);
+    const wasOpen = this.connections.has(connectionKey);
+    const connection = await this.requireConnection(elementId, username, slug);
+    if (!connection) return true;
+    this.keepConnected(connectionKey, connection);
+    const attempt =
+      wasOpen && !connection.provider
+        ? this.connectElement(connectionKey, connection)
+        : undefined;
+    if (hasContent(connection.ydoc)) return true;
+    await attempt;
+    await this.waitForFirstSync(connection.provider);
+    if (connection.provider?.synced || hasContent(connection.ydoc)) return true;
+    const { indexeddbProvider } = connection;
+    if (connection.mayOpenEmpty) return true;
+    if (!indexeddbProvider) return false;
+    return isKnownEmpty(indexeddbProvider).catch(() => false);
+  }
+
+  /**
+   * Opens an element as an empty sheet although its content isn't here,
+   * because somebody asked for that. What they enter is merged with the rest
+   * once it arrives.
+   */
+  async openAsEmpty(
+    elementId: string,
+    username: string,
+    slug: string
+  ): Promise<void> {
+    const connection = await this.requireConnection(elementId, username, slug);
+    if (connection) this.noteEmpty(connection);
   }
 
   /**
@@ -515,11 +772,12 @@ export class WorldbuildingService {
       callback(jsonData);
     };
 
-    dataMap.observe(observer);
+    // Also of a single field in a group
+    dataMap.observeDeep(observer);
 
     // Return cleanup function
     return () => {
-      dataMap.unobserve(observer);
+      dataMap.unobserveDeep(observer);
     };
   }
 
@@ -604,20 +862,31 @@ export class WorldbuildingService {
     const identityMap = connection.identityMap;
     connection.ydoc.transact(() => {
       if (data.image !== undefined) {
-        identityMap.set('image', data.image);
+        enterValue(identityMap, 'image', data.image);
       } else if ('image' in data) {
         // An explicit `image: undefined` clears the identity image.
         identityMap.delete('image');
       }
       if (data.description !== undefined) {
-        identityMap.set('description', data.description);
+        enterValue(identityMap, 'description', data.description);
       }
       if (data.appearance !== undefined) {
-        this.setNestedYjsMap(
-          identityMap,
-          'appearance',
-          data.appearance as unknown as Record<string, unknown>
+        // The form sends both places. One that nobody changed is not stored
+        // again, so that it gives way to what another device has there.
+        const shown: Record<string, unknown> = {
+          ...this.readAppearance(identityMap),
+        };
+        const changed = Object.entries(data.appearance).filter(
+          ([region, setting]) =>
+            stableStringify(setting) !== stableStringify(shown[region])
         );
+        if (changed.length > 0) {
+          this.setNestedYjsMap(
+            identityMap,
+            'appearance',
+            Object.fromEntries(changed)
+          );
+        }
       }
     });
   }
@@ -658,21 +927,14 @@ export class WorldbuildingService {
     key: string,
     value: Record<string, unknown>
   ): void {
-    const existing = map.get(key);
-    let nested: Y.Map<unknown>;
-    if (existing instanceof Y.Map) {
-      nested = existing;
-    } else {
-      nested = new Y.Map();
-      map.set(key, nested);
-    }
+    const nested = openGroup(map, key);
     for (const [k, v] of Object.entries(value)) {
       if (v === undefined || v === null || v === APPEARANCE_DELETE) {
         nested.delete(k);
       } else if (v && typeof v === 'object' && !Array.isArray(v)) {
         this.setNestedYjsMap(nested, k, v as Record<string, unknown>);
-      } else {
-        nested.set(k, v);
+      } else if (v !== nested.get(k)) {
+        enterValue(nested, k, v);
       }
     }
   }
@@ -721,87 +983,43 @@ export class WorldbuildingService {
 
     // Perform transaction to update all fields
     connection.ydoc.transact(() => {
+      let hasChanged = false;
       for (const [key, value] of Object.entries(data)) {
-        if (value !== undefined) {
-          this.setYjsValue(dataMap, key, value);
+        if (value !== undefined && storeValue(dataMap, key, value)) {
+          hasChanged = true;
         }
       }
 
       // Update lastModified timestamp
-      dataMap.set('lastModified', new Date().toISOString());
+      if (hasChanged) dataMap.set('lastModified', new Date().toISOString());
     });
     // Data is automatically synced via WebSocket and IndexedDB
-  }
-
-  private setYjsValue(
-    dataMap: Y.Map<unknown>,
-    key: string,
-    value: unknown
-  ): void {
-    if (Array.isArray(value)) {
-      const yArray = new Y.Array();
-      value.forEach(item => yArray.push([item]));
-      dataMap.set(key, yArray);
-      return;
-    }
-
-    if (typeof value === 'object' && value !== null) {
-      this.setYjsNestedObject(dataMap, key, value as Record<string, unknown>);
-      return;
-    }
-
-    dataMap.set(key, value);
-  }
-
-  private setYjsNestedObject(
-    dataMap: Y.Map<unknown>,
-    key: string,
-    obj: Record<string, unknown>
-  ): void {
-    const existing = dataMap.get(key);
-    let nestedMap: Y.Map<unknown>;
-    let values = obj;
-    if (existing instanceof Y.Map) {
-      nestedMap = existing;
-    } else {
-      // A restored snapshot stores the group as a plain object. A save holds
-      // only the changed fields, so bring the others along.
-      if (
-        typeof existing === 'object' &&
-        existing !== null &&
-        !Array.isArray(existing) &&
-        !(existing instanceof Y.AbstractType)
-      ) {
-        values = { ...existing, ...obj };
-      }
-      nestedMap = new Y.Map();
-      dataMap.set(key, nestedMap);
-    }
-    for (const [nestedKey, nestedValue] of Object.entries(values)) {
-      if (Array.isArray(nestedValue)) {
-        const yArray = new Y.Array();
-        nestedValue.forEach(item => yArray.push([item]));
-        nestedMap.set(nestedKey, yArray);
-      } else {
-        nestedMap.set(nestedKey, nestedValue);
-      }
-    }
   }
 
   /**
    * Initialize a new worldbuilding element with default data
    * Uses the project's schema library to get the template
+   *
+   * Another device may have the element's real content, so all of this gives
+   * way to what a person enters. Empty fields are not stored at all. With
+   * `isNew` the element was made here a moment ago.
    */
   async initializeWorldbuildingElement(
     element: Element,
     username: string,
-    slug: string
+    slug: string,
+    isNew = false
   ): Promise<void> {
     if (!element.id || !isWorldbuildingType(element.type)) {
       return;
     }
 
-    const dataMap = await this.setupCollaboration(element.id, username, slug);
+    const dataMap = await this.setupCollaboration(
+      element.id,
+      username,
+      slug,
+      isNew
+    );
 
     // Check if already initialized (has a 'schemaId' field)
     if (dataMap.has('schemaId')) {
@@ -835,100 +1053,51 @@ export class WorldbuildingService {
 
     const connectionKey = this.buildConnectionKey(element.id, username, slug);
     const connection = this.connections.get(connectionKey)!;
+    this.keepConnected(connectionKey, connection);
 
-    connection.ydoc.transact(() => {
-      if (schema) {
-        // Store the schema ID reference and the element's own schema copy
-        dataMap.set('schemaId', schema.id);
+    const prepare = (map: Y.Map<unknown>, key: string, value: unknown) => {
+      if (!map.has(key)) map.set(key, value);
+    };
+
+    writePrepared(connection.ydoc, () => {
+      // Set common fields
+      prepare(dataMap, 'id', element.id);
+      prepare(dataMap, 'name', element.name);
+      prepare(dataMap, 'createdDate', new Date().toISOString());
+      if (!schema) return;
+
+      // Store the schema ID reference and the element's own schema copy
+      prepare(dataMap, 'schemaId', schema.id);
+      if (!connection.schemaMap.has(SCHEMA_SNAPSHOT_KEY)) {
         this.writeSchemaCopy(connection.schemaMap, schema);
-        if (schema.defaultValues) {
-          // A relationship field's value is its relationships, never a key in
-          // the data map, so a default for one is not copied.
-          const relationshipKeys = new Set(
-            relationshipFieldsOfSchema(schema).map(field => field.key)
-          );
-          Object.entries(schema.defaultValues).forEach(([key, value]) => {
-            if (!relationshipKeys.has(key)) dataMap.set(key, value);
-          });
-        }
+      }
+      // A relationship field's value is its relationships, never a key in
+      // the data map, so a default for one is not copied.
+      const relationshipKeys = new Set(
+        relationshipFieldsOfSchema(schema).map(field => field.key)
+      );
+      Object.entries(schema.defaultValues ?? {}).forEach(([key, value]) => {
+        if (!relationshipKeys.has(key)) prepare(dataMap, key, value);
+      });
 
-        // Copy the schema's default appearance into the element's identity so
-        // new elements start themed; it can be overridden per element later.
-        if (schema.defaultAppearance) {
-          this.setNestedYjsMap(
-            connection.identityMap,
-            'appearance',
-            schema.defaultAppearance as unknown as Record<string, unknown>
-          );
-        }
-
-        // Copy the schema's default identity image so new elements start with it.
-        if (schema.defaultImage) {
-          connection.identityMap.set('image', schema.defaultImage);
-        }
-
-        // Initialize fields based on schema (including nested structures)
-        schema.tabs.forEach(tab => {
-          tab.fields?.forEach(field => {
-            const fieldKey = field.key;
-
-            // Relationship fields live in the central relationships store,
-            // never in the element data map.
-            if (field.type === 'relationship') {
-              return;
-            }
-
-            // Handle nested fields (e.g., 'appearance.height')
-            if (fieldKey.includes('.')) {
-              const [parentKey, childKey] = fieldKey.split('.');
-
-              // Get or create parent Y.Map
-              const existingParent = dataMap.get(parentKey);
-              let parentMap: Y.Map<unknown>;
-              if (existingParent instanceof Y.Map) {
-                parentMap = existingParent;
-              } else {
-                parentMap = new Y.Map();
-                dataMap.set(parentKey, parentMap);
-              }
-
-              // Initialize the child field
-              if (field.type === 'array') {
-                parentMap.set(childKey, new Y.Array());
-              } else if (!parentMap.has(childKey)) {
-                // Only set if not already present
-                parentMap.set(childKey, '');
-              }
-            } else if (
-              field.type === 'array' &&
-              (!dataMap.has(fieldKey) || dataMap.get(fieldKey) == null)
-            ) {
-              // Handle top-level array fields without overriding schema defaults
-              dataMap.set(fieldKey, new Y.Array());
-            } else if (!dataMap.has(fieldKey)) {
-              // Handle top-level non-array fields (only set if not already present)
-              dataMap.set(fieldKey, '');
-            }
-          });
-        });
+      // Copy the schema's default appearance into the element's identity so
+      // new elements start themed; it can be overridden per element later.
+      if (schema.defaultAppearance) {
+        prepare(connection.identityMap, 'appearance', schema.defaultAppearance);
       }
 
-      // Set common fields
-      dataMap.set('id', element.id);
-      dataMap.set('name', element.name);
+      // Copy the schema's default identity image so new elements start with it.
+      if (schema.defaultImage) {
+        prepare(connection.identityMap, 'image', schema.defaultImage);
+      }
 
       // The schema's own name field (e.g. a Character's required Full Name)
       // starts as the name given on creation. It is a one-off copy: the two
       // can differ after an edit.
-      const nameFieldKey = schema ? primaryNameFieldKey(schema) : undefined;
-      if (nameFieldKey && nameFieldKey !== 'name' && element.name) {
-        const current = dataMap.get(nameFieldKey);
-        if (current == null || current === '') {
-          dataMap.set(nameFieldKey, element.name);
-        }
+      const nameFieldKey = primaryNameFieldKey(schema);
+      if (nameFieldKey && element.name && !dataMap.get(nameFieldKey)) {
+        dataMap.set(nameFieldKey, element.name);
       }
-      dataMap.set('createdDate', new Date().toISOString());
-      dataMap.set('lastModified', new Date().toISOString());
     });
   }
 
@@ -1294,7 +1463,7 @@ export class WorldbuildingService {
           connection.schemaMap
         );
       }
-      connection.ydoc.transact(() => {
+      writePrepared(connection.ydoc, () => {
         this.writeSchemaCopy(connection.schemaMap, shared);
       });
       copy = this.readSchemaCopy(connection.schemaMap)!;
@@ -1315,8 +1484,15 @@ export class WorldbuildingService {
   ): Promise<ElementSchemaState | null> {
     const connection = await this.requireConnection(elementId, username, slug);
     if (!connection) return null;
+    const { schemaMap } = connection;
     connection.ydoc.transact(() => {
-      connection.schemaMap.set(SCHEMA_SNAPSHOT_KEY, structuredClone(schema));
+      enterValue(schemaMap, SCHEMA_SNAPSHOT_KEY, structuredClone(schema));
+      // The base it was changed from belongs to it.
+      for (const key of [SCHEMA_BASE_HASH_KEY, SCHEMA_BASE_ID_KEY]) {
+        if (isPrepared(schemaMap, key)) {
+          enterValue(schemaMap, key, schemaMap.get(key));
+        }
+      }
     });
     connection.dataMap.set('lastModified', new Date().toISOString());
     return this.buildSchemaState(
@@ -1350,10 +1526,11 @@ export class WorldbuildingService {
       ? mergeElementSchema(copy, shared)
       : structuredClone(shared);
 
+    const { schemaMap } = connection;
     connection.ydoc.transact(() => {
-      connection.schemaMap.set(SCHEMA_SNAPSHOT_KEY, merged);
-      connection.schemaMap.set(SCHEMA_BASE_HASH_KEY, schemaContentHash(shared));
-      connection.schemaMap.set(SCHEMA_BASE_ID_KEY, shared.id);
+      enterValue(schemaMap, SCHEMA_SNAPSHOT_KEY, merged);
+      enterValue(schemaMap, SCHEMA_BASE_HASH_KEY, schemaContentHash(shared));
+      enterValue(schemaMap, SCHEMA_BASE_ID_KEY, shared.id);
     });
     return this.buildSchemaState(merged, shared, connection.schemaMap);
   }

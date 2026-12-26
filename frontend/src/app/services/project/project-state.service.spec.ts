@@ -57,6 +57,7 @@ import {
   type ProjectMeta,
 } from '../sync/index';
 import { UnifiedUserService } from '../user/unified-user.service';
+import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import {
   type ProjectAccessUpdate,
   ProjectRenamedError,
@@ -644,6 +645,29 @@ describe('ProjectStateService', () => {
       service.closeDocument(0);
       expect(service.openDocuments()).toHaveLength(0);
       expect(service.selectedTabIndex()).toBe(0);
+    });
+
+    it('prepares a worldbuilding element when it is made, not when it is opened', async () => {
+      await service.loadProject('testuser', 'test-project');
+      const prepare = vi
+        .spyOn(
+          TestBed.inject(WorldbuildingService),
+          'initializeWorldbuildingElement'
+        )
+        .mockResolvedValue();
+
+      const id = service.addElement(ElementType.Worldbuilding, 'Mira');
+      const element = service.elements().find(el => el.id === id)!;
+      expect(prepare).toHaveBeenCalledExactlyOnceWith(
+        element,
+        'testuser',
+        'test-project',
+        true
+      );
+
+      service.openDocument(element);
+      expect(service.openDocuments()).toContainEqual(element);
+      expect(prepare).toHaveBeenCalledOnce();
     });
   });
 
@@ -1637,33 +1661,35 @@ describe('ProjectStateService', () => {
       vi.restoreAllMocks();
     });
 
-    it('should use worldbuilding DB key format when elementType is worldbuilding', async () => {
-      const mockDb = {
-        objectStoreNames: { length: 2 },
-        close: vi.fn(),
-      };
-      const mockRequest = {
-        onsuccess: null as ((event: Event) => void) | null,
-        onerror: null as ((event: Event) => void) | null,
-        result: mockDb,
-      };
-      const openSpy = vi
-        .spyOn(indexedDB, 'open')
-        .mockReturnValue(mockRequest as unknown as IDBOpenDBRequest);
+    describe('for a worldbuilding element', () => {
+      const isUnavailable = () =>
+        service.isDocumentUnavailable('wb-element', 'worldbuilding');
 
-      const promise = service.isDocumentUnavailable(
-        'wb-element',
-        'worldbuilding'
-      );
-      queueMicrotask(() => mockRequest.onsuccess?.({} as Event));
+      it.each(['server', 'cloud'] as const)(
+        'goes by whether its content is known (%s)',
+        async mode => {
+          mockSetupService.getMode.mockReturnValue(mode);
+          const isContentKnown = vi
+            .spyOn(TestBed.inject(WorldbuildingService), 'isContentKnown')
+            .mockResolvedValue(false);
 
-      await promise;
-      // Worldbuilding docs also live under the active profile's prefix
-      expect(openSpy).toHaveBeenCalledWith(
-        'local:worldbuilding:testuser:test-project:wb-element'
+          expect(await isUnavailable()).toBe(true);
+          expect(isContentKnown).toHaveBeenCalledWith(
+            'wb-element',
+            'testuser',
+            'test-project'
+          );
+
+          isContentKnown.mockResolvedValue(true);
+          expect(await isUnavailable()).toBe(false);
+        }
       );
 
-      vi.restoreAllMocks();
+      it('never is unavailable in a Browser profile', async () => {
+        mockSetupService.getMode.mockReturnValue('local');
+
+        expect(await isUnavailable()).toBe(false);
+      });
     });
 
     it('should use default document DB key format when elementType is document', async () => {

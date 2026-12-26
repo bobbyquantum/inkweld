@@ -16,6 +16,7 @@ import {
   applyXmlToYjsFragment,
   serializeYjsFragmentToXml,
 } from '@inkweld/prosemirror/xml';
+import { restoreValues } from '@services/worldbuilding/entry-values';
 import * as Y from 'yjs';
 
 /**
@@ -100,9 +101,10 @@ function yjsArrayToJson(arr: Y.Array<unknown>): unknown[] {
 }
 
 /**
- * Apply JSON data to a Yjs Map as forward CRDT operations.
+ * Apply worldbuilding data to a Yjs Map as forward CRDT operations.
  *
- * Clears existing data and sets new values within a transaction.
+ * Empties the fields that the data lacks and stores those that differ within
+ * a transaction.
  *
  * @param ydoc - The Yjs document
  * @param dataMap - The Yjs Map to update
@@ -113,15 +115,5 @@ export function applyJsonToYjsMap(
   dataMap: Y.Map<unknown>,
   data: Record<string, unknown>
 ): void {
-  Y.transact(ydoc, () => {
-    // Clear existing data
-    const keys = Array.from(dataMap.keys());
-    for (const key of keys) {
-      dataMap.delete(key);
-    }
-    // Set new data
-    for (const [key, value] of Object.entries(data)) {
-      dataMap.set(key, value);
-    }
-  });
+  Y.transact(ydoc, () => restoreValues(dataMap, data));
 }

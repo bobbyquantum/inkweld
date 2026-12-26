@@ -412,10 +412,10 @@ Use move_elements or reorder_element to reposition after creation.`,
 
 /**
  * Bind a freshly created WORLDBUILDING element to its template, give it the
- * template's empty field skeleton (as the frontend does for elements created
- * in the UI) and copy the shared schema into the element doc. Elements own a
- * copy of their schema (see frontend WorldbuildingService.getElementSchemaState);
- * copying it at creation avoids the recovery path on first open.
+ * template's empty field skeleton and copy the shared schema into the element
+ * doc. Elements own a copy of their schema (see frontend
+ * WorldbuildingService.getElementSchemaState); copying it at creation avoids
+ * the recovery path on first open.
  */
 async function initializeWorldbuildingDoc(
   ctx: McpContext,

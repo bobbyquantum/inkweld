@@ -212,7 +212,7 @@ release-please cuts releases (`.github/workflows/release-please.yml`,
 | Where the session token is sent, passkeys and policy acceptance (frontend) | `frontend/src/app/services/auth/AGENTS.md` |
 | WebMCP browser tools | `frontend/src/app/services/webmcp/AGENTS.md` |
 | EPUB output, published file share links | `frontend/src/app/services/publish/AGENTS.md` |
-| Per-element schema copies, identity images | `frontend/src/app/services/worldbuilding/AGENTS.md` |
+| Per-element schema copies, how an element's values are stored, identity images | `frontend/src/app/services/worldbuilding/AGENTS.md` |
 | Template (schema) editor | `frontend/src/app/components/worldbuilding/AGENTS.md` |
 | Editor schema and tables | `frontend/src/app/components/element-ref/AGENTS.md` |
 | Markdown input rules | `frontend/src/app/components/editor-input-rules/AGENTS.md` |

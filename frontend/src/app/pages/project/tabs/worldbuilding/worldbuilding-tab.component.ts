@@ -7,6 +7,7 @@ import {
   type OnDestroy,
   type OnInit,
   signal,
+  untracked,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -14,10 +15,13 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute } from '@angular/router';
 import { DocumentBreadcrumbsComponent } from '@components/document-breadcrumbs/document-breadcrumbs.component';
 import { TranslocoModule } from '@jsverse/transloco';
+import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { LoggerService } from '@services/core/logger.service';
 import { SettingsService } from '@services/core/settings.service';
+import { StorageContextService } from '@services/core/storage-context.service';
 import { PresenceService } from '@services/presence/presence.service';
 import { DocumentSyncService } from '@services/sync/document-sync.service';
+import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { type Subscription } from 'rxjs';
 
 import { type Element, type ElementType } from '../../../../../api-client';
@@ -46,6 +50,8 @@ export class WorldbuildingTabComponent implements OnInit, OnDestroy {
   private readonly settingsService = inject(SettingsService);
   private readonly presence = inject(PresenceService);
   protected readonly documentSync = inject(DocumentSyncService);
+  private readonly worldbuilding = inject(WorldbuildingService);
+  private readonly cloudSync = inject(CloudSyncEngineService);
   private paramSubscription: Subscription | null = null;
 
   protected elementId = signal<string>('');
@@ -58,6 +64,15 @@ export class WorldbuildingTabComponent implements OnInit, OnDestroy {
     this.documentSync.documentUnavailable;
   protected readonly syncing = this.documentSync.syncing;
   protected readonly syncError = this.documentSync.syncError;
+  protected readonly isCloudMode = inject(StorageContextService).isCloudMode;
+
+  /**
+   * Whether it is known what the element holds. Until then no form is shown:
+   * an empty one would pass for the element.
+   */
+  protected readonly isChecked = computed(
+    () => this.documentSync.checkedFor() === this.elementId()
+  );
 
   /** Whether the breadcrumb bar is visible — mirrors DocumentBreadcrumbsComponent logic. */
   protected readonly breadcrumbVisible = computed(() => {
@@ -95,13 +110,19 @@ export class WorldbuildingTabComponent implements OnInit, OnDestroy {
       }
     });
 
-    // Check document availability when the element or project changes
+    // Check document availability when the element or project changes and,
+    // while it is unavailable, whenever its content may have arrived
     effect(() => {
       const currentId = this.elementId();
       const project = this.projectState.project();
-      if (currentId && project) {
+      this.worldbuilding.contentArrivals();
+      this.cloudSync.lastSyncAt();
+      if (!currentId || !project) return;
+      untracked(() => {
+        // A form that is open stays open
+        if (this.isChecked() && !this.documentUnavailable()) return;
         void this.documentSync.checkAvailability(currentId, 'worldbuilding');
-      }
+      });
     });
 
     effect(() => {
@@ -118,6 +139,18 @@ export class WorldbuildingTabComponent implements OnInit, OnDestroy {
         });
       }
     });
+  }
+
+  /**
+   * The files in the cloud don't tell whether nobody has filled in an element
+   * or another device has yet to upload it, so the writer decides.
+   */
+  protected async openEmptySheet(): Promise<void> {
+    await this.worldbuilding.openAsEmpty(
+      this.elementId(),
+      this.username()!,
+      this.slug()!
+    );
   }
 
   protected async triggerSync(): Promise<void> {

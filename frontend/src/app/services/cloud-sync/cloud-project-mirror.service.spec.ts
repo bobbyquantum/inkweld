@@ -148,7 +148,7 @@ describe('CloudProjectMirrorService', () => {
       acquireElements: vi.fn(() => docs.acquire(elementsId)),
       acquireDocument: vi.fn((docId: string) => docs.acquire(docId)),
       acquireWorldbuilding: vi.fn(
-        (_u: string, _s: string, _e: string, docId: string) =>
+        (_u: string, _s: string, _e: unknown, docId: string) =>
           docs.acquire(docId)
       ),
     };
