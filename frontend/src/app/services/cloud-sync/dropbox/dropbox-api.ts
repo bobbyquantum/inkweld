@@ -233,6 +233,17 @@ export function getDropboxCurrentAccount(
   );
 }
 
+/**
+ * The value of the `Dropbox-API-Arg` header. A header can't hold every letter
+ * that a username in the path may have, so Dropbox wants all but ASCII escaped.
+ */
+function headerArg(arg: object): string {
+  return JSON.stringify(arg).replaceAll(/[\u007f-\uffff]/g, unit => {
+    const code = unit.codePointAt(0) ?? 0;
+    return String.raw`\u${code.toString(16).padStart(4, '0')}`;
+  });
+}
+
 /** Download a file; returns bytes plus metadata from the response header */
 export async function dropboxDownload(
   accessToken: string,
@@ -243,7 +254,7 @@ export async function dropboxDownload(
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
-      'Dropbox-API-Arg': JSON.stringify({ path }),
+      'Dropbox-API-Arg': headerArg({ path }),
     },
   });
   if (!response.ok) await throwForResponse(response, 'files/download');
@@ -272,7 +283,7 @@ export async function dropboxUpload(
     headers: {
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/octet-stream',
-      'Dropbox-API-Arg': JSON.stringify({
+      'Dropbox-API-Arg': headerArg({
         path,
         mode,
         autorename: false,

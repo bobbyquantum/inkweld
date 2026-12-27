@@ -244,6 +244,37 @@ describe('dropbox-api', () => {
     });
   });
 
+  describe('the path of a file in a header', () => {
+    // `fetch` refuses letters above U+00FF, and Dropbox those above U+007E
+    const path = '/projects/józef łuk анна 書 📖/novel/project.json';
+
+    /** What `fetch` accepts as a header, which the real one checks too */
+    function argOf(fetchFn: ReturnType<typeof vi.fn>): string {
+      const [, init] = fetchFn.mock.calls[0] as [string, RequestInit];
+      return new Headers(init.headers).get('Dropbox-API-Arg')!;
+    }
+
+    it('is escaped for a download', async () => {
+      const fetchFn = vi.fn().mockResolvedValue(new Response('x'));
+
+      await dropboxDownload('t', path, fetchFn);
+
+      expect(argOf(fetchFn)).toMatch(/^[ -~]+$/);
+      expect(JSON.parse(argOf(fetchFn))).toEqual({ path });
+    });
+
+    it('is escaped for an upload', async () => {
+      const fetchFn = vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ '.tag': 'file', rev: 'r1' }));
+
+      await dropboxUpload('t', path, new Uint8Array([1]), {}, fetchFn);
+
+      expect(argOf(fetchFn)).toMatch(/^[ -~]+$/);
+      expect(JSON.parse(argOf(fetchFn))).toMatchObject({ path });
+    });
+  });
+
   describe('dropboxUpload', () => {
     it('uses overwrite mode by default', async () => {
       const fetchFn = vi
