@@ -379,7 +379,11 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
   read before an `await`: an agent sends several calls at once and people go on
   working in the app, and their changes since the read would be undone. When
   the callback throws, nothing is written; `TreeError` is a reason meant for
-  the agent. Tests: `mcp-tree-changes.test.ts`.
+  the agent. Only folders hold other elements (`validateMoveParent`), and an
+  element with contents keeps its type (`typeChangeError`): publishing, search
+  and backups pass over what is put anywhere else. Such a refusal says what to
+  do instead, or the agent finds a way that hides the text. Tests:
+  `mcp-tree-changes.test.ts`.
 - **MCP tag tools** (`mcp/tools/tag.tools.ts`) write the elements doc's
   `customTags` and `elementTags` arrays, the ones the app's `TagService`
   reads. Never store tags in element metadata: the app doesn't read it.

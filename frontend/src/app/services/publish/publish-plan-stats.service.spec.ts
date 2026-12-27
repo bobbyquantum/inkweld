@@ -401,6 +401,21 @@ describe('PublishPlanStatsService', () => {
       });
     });
 
+    it('counts what stands below a document in a folder', () => {
+      const nested = [
+        ...elements,
+        element('scene', ElementType.Item, 'doc-a'),
+        element('hero', ElementType.Worldbuilding, 'doc-a'),
+      ];
+      const row = elementItem('folder', { includeChildren: true });
+      const before = service.itemStats(row, elements);
+
+      const stats = service.itemStats(row, nested);
+
+      expect(stats.documents).toBe(before.documents + 1);
+      expect(stats.entries).toBe(before.entries + 1);
+    });
+
     it('leaves notes inside a folder out of its totals', () => {
       const withNote = [
         ...elements.slice(0, 3),

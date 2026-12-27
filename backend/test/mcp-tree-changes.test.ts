@@ -94,6 +94,14 @@ function seedProject({ busy = false } = {}) {
       return rows.map((e) => (e.parentId ? `${e.parentId}/${e.name}` : e.name));
     },
     documents: () => [...docs.keys()],
+    /** Put `rows` at the end of the tree. */
+    add: (...rows: object[]) => elements.push(rows as unknown as OrderedRow[]),
+    /** Put a paragraph with `text` into the chapter `id`. */
+    write: (id: string, text: string) => {
+      const paragraph = new Y.XmlElement('paragraph');
+      paragraph.push([new Y.XmlText(text)]);
+      docFor(`alice:novel:${id}/`).getXmlFragment('prosemirror').push([paragraph]);
+    },
     byPerson,
   };
 }
@@ -202,7 +210,17 @@ describe('tree tools while others change the tree', () => {
     ['reorder_element', { elementId: 'a', afterElementId: 'c' }, '"c" is not a sibling of "a"'],
     ['move_elements', { elementIds: ['a'], newParentId: 'gone' }, 'parent "gone" not found'],
     ['move_elements', { elementIds: ['gone'], newParentId: null }, 'no elements moved. Errors: '],
-    ['create_element', { name: 'x', type: 'ITEM', parentId: 'gone' }, 'element "gone" not found'],
+    ['create_element', { name: 'x', type: 'ITEM', parentId: 'gone' }, 'parent "gone" not found'],
+    ['create_element', { name: 'x', type: 'ITEM', parentId: 'a' }, 'parent "a" is not a folder'],
+    ['reorder_element', { elementId: 'a', afterElementId: 'a' }, '"a" is not a sibling of "a"'],
+    ['reorder_element', { elementId: 'a', position: -2 }, 'position must be 0 (first) or more'],
+    ['reorder_element', { elementId: 'a', position: 0.5 }, 'position must be a whole number'],
+    [
+      'reorder_element',
+      { elementId: 'a', afterElementId: '' },
+      'either afterElementId or position',
+    ],
+    ['update_element', { elementId: 'folder-1', type: 'ITEM' }, '"folder-1" holds other elements'],
     ['replace_all_elements', { elements: [] }, 'nothing was changed. The list is empty.'],
     ['update_element', { elementId: 'a', name: ' ' }, 'name cannot be empty'],
     ['move_elements', { elementIds: ['a'], parentId: 'folder-2' }, 'Missing: newParentId.'],
@@ -267,7 +285,163 @@ describe('tree tools while others change the tree', () => {
       parentId: 'gone',
     });
 
-    expect(text).toBe('Error: Parent element "gone" not found');
+    expect(text).toBe('Error: parent "gone" not found');
     expect(project.documents()).toEqual(['alice:novel:elements/']);
+  });
+});
+
+describe('reorder_element', () => {
+  it.each([
+    ['d', { position: 0 }, 'd folder-1 folder-2 c', 0, 'the first one'],
+    ['folder-1', { position: 1 }, 'folder-2 folder-1 d c', 1, 'after "folder-2"'],
+    ['folder-1', { position: 2 }, 'folder-2 d folder-1 c', 2, 'after "d"'],
+    ['folder-1', { position: 3 }, 'folder-2 d c folder-1', 3, 'after "c"'],
+    ['folder-1', { position: 9 }, 'folder-2 d c folder-1', 3, 'after "c"'],
+    ['folder-1', { position: -1 }, 'folder-2 d c folder-1', 3, 'after "c"'],
+    ['folder-2', { position: 2 }, 'folder-1 d folder-2 c', 2, 'after "d"'],
+    ['c', { position: 1 }, 'folder-1 c folder-2 d', 1, 'after "folder-1"'],
+    ['d', { position: 2 }, 'folder-1 folder-2 d c', 2, 'after "folder-2"'],
+    ['folder-1', { afterElementId: 'd' }, 'folder-2 d folder-1 c', 2, 'after "d"'],
+    [
+      'c',
+      { afterElementId: 'folder-1', position: 0 },
+      'folder-1 c folder-2 d',
+      1,
+      'after "folder-1"',
+    ],
+  ])(
+    'puts %s at the place it is asked to (%p): %s',
+    async (elementId, place, order, position, where) => {
+      const project = seedProject();
+
+      const { text, structured } = await call('reorder_element', { elementId, ...place });
+
+      const paths = project.paths();
+      expect(paths.filter((path) => !path.includes('/')).join(' ')).toBe(order);
+      // With what is in it
+      const folder = paths.indexOf('folder-1');
+      expect(paths.slice(folder, folder + 3)).toEqual(['folder-1', 'folder-1/b', 'folder-1/a']);
+      expect(text).toBe(
+        `Reordered element "${elementId}": it is at position ${position} now, ${where}`
+      );
+      expect(structured).toMatchObject({ elementId, position });
+    }
+  );
+
+  it('leaves an only child where it is', async () => {
+    const project = seedProject();
+    await call('move_elements', { elementIds: ['d'], newParentId: 'folder-2' });
+
+    const { structured } = await call('reorder_element', { elementId: 'd', position: 3 });
+
+    expect(structured).toMatchObject({ position: 0, afterElementId: null });
+    expect(project.paths()).toContain('folder-2/d');
+  });
+});
+
+describe('elements in a chapter', () => {
+  const advice = 'create a folder, and move "a" and the others into it.';
+
+  it('are not created there, and the agent hears how to group them', async () => {
+    const project = seedProject();
+
+    const answers = [
+      await call('create_element', { name: 'Scene', type: 'ITEM', parentId: 'a' }),
+      await call('create_element', {
+        name: 'Aldra',
+        type: 'WORLDBUILDING',
+        schemaId: 'planet',
+        parentId: 'a',
+      }),
+      await call('move_elements', { elementIds: ['c'], newParentId: 'a' }),
+      await call('replace_all_elements', {
+        elements: [
+          { id: 'a', name: 'a', type: 'ITEM', level: 0 },
+          { id: 'c', name: 'c', type: 'ITEM', level: 1 },
+        ],
+      }),
+    ];
+
+    for (const { isError, text } of answers) {
+      expect(isError).toBe(true);
+      expect(text).toContain('is not a folder');
+      expect(text).toContain(advice);
+    }
+    expect(project.paths()).toHaveLength(6);
+    expect(project.documents()).toEqual(['alice:novel:elements/']);
+  });
+
+  it('may stay there in a new tree when an earlier version put them there', async () => {
+    const project = seedProject();
+    project.add(row('scene', 6, 'c'));
+
+    const { isError } = await call('replace_all_elements', {
+      elements: [
+        { id: 'c', name: 'The Ferry', type: 'ITEM', level: 0 },
+        { id: 'scene', name: 'The Crossing', type: 'ITEM', level: 1 },
+      ],
+    });
+
+    expect(isError).toBe(false);
+    expect(project.paths()).toEqual(['The Ferry', 'c/The Crossing']);
+  });
+
+  it('are created at the root level when a client sends an empty parent', async () => {
+    const project = seedProject();
+
+    await call('create_element', { name: 'New', type: 'ITEM', parentId: '' });
+
+    expect(project.paths().at(-1)).toBe('New');
+  });
+});
+
+describe('the type of an element', () => {
+  const inTree = (changed: { id: string; type: string; level?: number }) => ({
+    elements: [{ level: 0, ...changed, name: changed.id }],
+  });
+
+  it('stays when the new one would hide a text, a sheet or a drawing', async () => {
+    const project = seedProject();
+    project.write('a', 'The ferry was late.');
+    project.add({ ...row('mara', 6), type: 'WORLDBUILDING' }, { ...row('map', 7), type: 'CANVAS' });
+    const before = project.paths();
+
+    const folder = await call('update_element', { elementId: 'a', type: 'FOLDER' });
+    const others = [
+      await call('update_element', { elementId: 'a', name: 'Mara', type: 'WORLDBUILDING' }),
+      await call('update_element', { elementId: 'mara', type: 'ITEM' }),
+      await call('update_element', { elementId: 'map', type: 'FOLDER' }),
+      await call('replace_all_elements', inTree({ id: 'a', type: 'FOLDER' })),
+      await call('replace_all_elements', inTree({ id: 'map', type: 'TIMELINE' })),
+    ];
+
+    expect(folder.text).toBe(
+      'Error: nothing was changed. "a" (ITEM) cannot become a FOLDER: the app, the published ' +
+        'book and backups would leave out what it holds. Only folders hold other elements: ' +
+        'create a folder, and move "a" and the others into it.'
+    );
+    for (const { isError, text } of others) {
+      expect(isError).toBe(true);
+      expect(text).toContain('would leave out what it holds');
+    }
+    expect(project.paths()).toEqual(before);
+  });
+
+  it('can change while there is nothing to hide', async () => {
+    const project = seedProject();
+    project.write('a', '');
+    project.write('b', 'Whoever renames a chapter may say what it is.');
+
+    const answers = [
+      await call('update_element', { elementId: 'a', type: 'FOLDER' }),
+      await call('update_element', { elementId: 'b', name: 'Part', type: 'ITEM' }),
+      await call('update_element', { elementId: 'folder-2', type: 'ITEM' }),
+      await call('move_elements', { elementIds: ['c'], newParentId: 'a' }),
+      // A folder that is emptied in the same change
+      await call('replace_all_elements', inTree({ id: 'folder-1', type: 'ITEM' })),
+    ];
+
+    expect(answers.filter((a) => a.isError)).toEqual([]);
+    expect(project.paths()).toEqual(['folder-1']);
   });
 });

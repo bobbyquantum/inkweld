@@ -352,7 +352,8 @@ export class PublishPlanStatsService {
       for (const child of elements) {
         if (child.parentId !== parentId) continue;
         if (child.type === ElementType.Item) out.push(child);
-        else if (child.type === ElementType.Folder) walk(child.id);
+        // Also below a document: the generators print all there is
+        walk(child.id);
       }
     };
     walk(root.id);
@@ -366,7 +367,7 @@ export class PublishPlanStatsService {
       for (const child of elements) {
         if (child.parentId !== parentId) continue;
         if (isWorldbuildingType(child.type)) count++;
-        else if (child.type === ElementType.Folder) walk(child.id);
+        walk(child.id);
       }
     };
     walk(folderId);

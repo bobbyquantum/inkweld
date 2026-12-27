@@ -88,11 +88,11 @@ statelessly.
 | Tool                      | Description                                                         |
 | ------------------------- | ------------------------------------------------------------------- |
 | `create_element`          | Create new story elements                                           |
-| `update_element`          | Modify existing elements                                            |
+| `update_element`          | Rename an element, or change the type of an empty one               |
 | `delete_element`          | Remove elements from the tree                                       |
 | `replace_all_elements`    | Replace the whole element tree in one call (destructive, see below) |
-| `move_elements`           | Move elements to a new parent, or to the root level                 |
-| `reorder_element`         | Change element position within siblings                             |
+| `move_elements`           | Move elements into a folder, or to the root level                   |
+| `reorder_element`         | Change element position within siblings; the result gives the place |
 | `sort_elements`           | Sort children by name or type; the result gives the order before    |
 | `update_worldbuilding`    | Update worldbuilding data for an element                            |
 | `update_document_content` | Replace prose content of a document element                         |
@@ -113,6 +113,10 @@ statelessly.
 The arguments of a call are checked against the tool's input schema first. Values sent as text (`"false"`, `"3"`, `"[\"id-1\"]"`) are read as the type the schema asks for, and `null` counts as left out. A call with an unknown name, a missing argument or a value that doesn't fit changes nothing, and its error says what is wrong.
 
 An agent can send several of these calls at once. Each one is made to the tree as it is at that moment, so it keeps what the other calls and the people in the app have changed. Only `replace_all_elements` can delete what somebody has just added.
+
+Only a folder can hold other elements: `create_element`, `move_elements` and `replace_all_elements` refuse any other parent. The type of an element can change while it is a folder without children or a document without text. Anything else keeps its type, because the app, the search, a published book and a backup show only what belongs to an element's type. To split a chapter into scenes, create a folder and move the chapter and its scenes into it. (Scenes that an earlier version put below a chapter may stay there, and "Add everything" in a publish plan lists them one by one.)
+
+`reorder_element` counts places without the element that is moved: `position` is the place it has among its siblings afterwards, from `0` for the first one; `-1`, or a number beyond the end, is the last one.
 
 `replace_all_elements` (requires `write:elements`) makes the project's tree exactly the supplied list, so it is meant for bulk restructuring or initial setup, not routine edits. An element whose `id` the project already has keeps its contents and gets the name, type and place from the list; its row (`metadata`, `schemaId`) is the only place where a timeline, a relationship chart or a scene's details are stored. **An element that isn't in the list is deleted.** The result counts the elements kept and added, and names the deleted ones. The elements must be in positional order: children immediately follow their parent and each has `level = parent level + 1`. The tool sets `order` values and `parentId`s from that ordering. An empty list, or one with a repeated id, an unknown type or a level that skips a step, is refused, and nothing changes. Prefer `create_element`, `move_elements` and `reorder_element` when you only need to change part of the tree.
 

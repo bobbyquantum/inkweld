@@ -45,6 +45,7 @@ import {
   getElementSchema as runtimeGetElementSchema,
   type Relationship,
 } from './yjs-runtime';
+import { firstResultSequential } from '@inkweld/async';
 import {
   parseRelationshipFieldValue,
   type RelationshipFieldDefinition,
@@ -124,6 +125,7 @@ import {
   removeElement,
   moveElement,
   sortChildren,
+  getDirectChildren,
   getSubtree,
   findParentByPosition,
   TreeError,
@@ -233,39 +235,97 @@ function collectSiblings(
   return siblings;
 }
 
+/** The place among its siblings that an element is asked to take. */
+type NewPlace = { afterElementId: string } | { position: number };
+
 /**
- * Resolve the afterSiblingId for a reorder operation.
- *
- * Returns undefined when afterElementId is given but isn't a valid sibling (caller should error).
+ * Which place that is in `parentId`, counted without the element itself, and
+ * the sibling before it. A position of -1, or beyond the end, is the last one.
  */
-function resolveReorderTarget(
+function resolvePlace(
   elements: Element[],
   elementId: string,
   parentId: string | null,
-  afterElementId: string | undefined,
-  position: number | undefined
-): string | null | undefined {
-  const siblings = collectSiblings(elements, parentId);
+  place: NewPlace
+): { position: number; siblingBefore: Element | null } {
+  const others = collectSiblings(elements, parentId)
+    .map((sibling) => sibling.element)
+    .filter((sibling) => sibling.id !== elementId);
 
-  if (afterElementId) {
-    const isSibling = siblings.some((s) => s.element.id === afterElementId);
-    return isSibling ? afterElementId : undefined; // undefined signals "not a sibling"
-  }
-
-  if (position === undefined) return undefined;
-  if (position === 0) return null; // first position
-  if (position === -1 || position >= siblings.length - 1) {
-    const lastSibling = siblings.at(-1);
-    if (lastSibling) {
-      return lastSibling.element.id === elementId ? undefined : lastSibling.element.id;
+  let position: number;
+  if ('afterElementId' in place) {
+    position = others.findIndex((sibling) => sibling.id === place.afterElementId) + 1;
+    if (position === 0) {
+      throw new TreeError(`"${place.afterElementId}" is not a sibling of "${elementId}"`);
     }
-    return undefined;
+  } else {
+    const isLast = place.position === -1 || place.position > others.length;
+    position = isLast ? others.length : place.position;
   }
-  const siblingBefore = siblings[position - 1];
-  if (siblingBefore && siblingBefore.element.id !== elementId) {
-    return siblingBefore.element.id;
+  return { position, siblingBefore: others[position - 1] ?? null };
+}
+
+/**
+ * What an agent can do that wants to put others into `element`. One that is
+ * only refused makes a folder of the chapter, which hides the chapter's text.
+ */
+function folderAdvice({ name }: Element): string {
+  return `Only folders hold other elements: create a folder, and move "${name}" and the others into it.`;
+}
+
+/**
+ * Why `element` has to keep its type; undefined when it can become a `type`.
+ * No page, search, book or backup shows what an element of another type holds.
+ */
+async function typeChangeError(
+  ctx: McpContext,
+  username: string,
+  slug: string,
+  element: Element,
+  type: ElementType
+): Promise<string | undefined> {
+  // A folder holds nothing but its place in the tree
+  if (type === element.type || element.type === 'FOLDER') return undefined;
+  if (element.type === 'ITEM') {
+    const { xmlContent } = await runtimeGetDocumentContent(ctx, username, slug, element.id);
+    if (isBlankText(xmlContent)) return undefined;
+  }
+  const advice = type === 'FOLDER' ? folderAdvice(element) : 'Create a new element for it.';
+  return (
+    `"${element.name}" (${element.type}) cannot become a ${type}: ` +
+    `the app, the published book and backups would leave out what it holds. ${advice}`
+  );
+}
+
+/** Whether a document's `xml` is empty, apart from paragraphs with nothing in them. */
+function isBlankText(xml: string): boolean {
+  return xml.replaceAll(/<\/?(?:paragraph|heading)\b[^<>]*>/g, '').trim() === '';
+}
+
+/**
+ * An element of `elements` that would stand below one that isn't a folder,
+ * and doesn't stand there in `previous`; undefined when there is none.
+ */
+function misplacedElement(
+  elements: Element[],
+  previous: Element[]
+): { element: Element; parent: Element } | undefined {
+  const byId = new Map(elements.map((element) => [element.id, element]));
+  const before = new Map(previous.map((element) => [element.id, element]));
+  for (const element of elements) {
+    const parent = byId.get(element.parentId ?? '');
+    if (!parent || parent.type === 'FOLDER') continue;
+    const isAsBefore =
+      before.get(element.id)?.parentId === parent.id && before.get(parent.id)?.type !== 'FOLDER';
+    if (!isAsBefore) return { element, parent };
   }
   return undefined;
+}
+
+/** The tree with `element` as the last one in `parentId`. */
+function withNewElement(elements: Element[], element: Element, parentId: string | null): Element[] {
+  validateMoveParent(elements, parentId);
+  return insertElement(elements, element, parentId);
 }
 
 /** Where an element is in the tree, for a change that is about to be made to it. */
@@ -318,7 +378,8 @@ Use move_elements or reorder_element to reposition after creation.`,
         },
         parentId: {
           type: 'string',
-          description: 'Optional parent element ID. If omitted, creates at root level.',
+          description:
+            'Optional ID of the folder to create it in. If omitted, creates at root level.',
         },
       },
       required: ['project', 'name', 'type'],
@@ -337,7 +398,7 @@ Use move_elements or reorder_element to reposition after creation.`,
     const name = (typeof args.name === 'string' ? args.name : '').trim();
     const type = (typeof args.type === 'string' ? args.type : 'ITEM') as ElementType;
     const schemaId = typeof args.schemaId === 'string' ? args.schemaId.trim() : undefined;
-    const parentId = typeof args.parentId === 'string' ? args.parentId : null;
+    const parentId = typeof args.parentId === 'string' ? args.parentId.trim() || null : null;
 
     // Validate
     if (!name) {
@@ -383,14 +444,14 @@ Use move_elements or reorder_element to reposition after creation.`,
 
       // Bind the worldbuilding doc (schemaId + schema copy) before the element
       // is published, so a client that opens it immediately never races the
-      // copy and has its own edits overwritten. Not for a parent that is gone.
+      // copy and has its own edits overwritten. Not for a parent that can't have it.
       if (type === 'WORLDBUILDING' && schemaId) {
-        insertElement(await runtimeGetElements(ctx, username, slug), newElement, parentId);
+        validateMoveParent(await runtimeGetElements(ctx, username, slug), parentId);
         await initializeWorldbuildingDoc(ctx, username, slug, newElement.id, name, schemaId);
       }
 
       const insertedElement = await runtimeChangeElements(ctx, username, slug, (current) => {
-        const elements = insertElement(current, newElement, parentId);
+        const elements = withNewElement(current, newElement, parentId);
         return { elements, result: elements.find((e) => e.id === newElement.id) };
       });
 
@@ -508,6 +569,8 @@ CRITICAL: Elements must be in correct positional order:
 - Level must be correct (parent.level + 1 for children)
 - The array order determines the tree structure
 
+Only a FOLDER can have children. An element keeps its type, unless it is a folder or a document without text.
+
 This tool will normalize the elements (fix order values and parentIds).
 
 WARNING: Every element that is not in the list is deleted.`,
@@ -561,6 +624,16 @@ WARNING: Every element that is not in the list is deleted.`,
     if (inputError) return toErrorResult(`Error: nothing was changed. ${inputError}`);
 
     try {
+      const stored = new Map(
+        (await runtimeGetElements(ctx, username, slug)).map((element) => [element.id, element])
+      );
+      // One document at a time: it is held in memory while it is looked at
+      const typeError = await firstResultSequential(input, ({ id, type }) => {
+        const element = stored.get(id);
+        return element && typeChangeError(ctx, username, slug, element, type);
+      });
+      if (typeError) return toErrorResult(`Error: nothing was changed. ${typeError}`);
+
       const { previous, removed } = await runtimeChangeElements(ctx, username, slug, (previous) => {
         if (input.length === 0 && previous.length > 0) {
           throw new TreeError(
@@ -568,6 +641,13 @@ WARNING: Every element that is not in the list is deleted.`,
           );
         }
         const elements = elementsFromInput(input, previous);
+        const misplaced = misplacedElement(elements, previous);
+        if (misplaced) {
+          const { element, parent } = misplaced;
+          throw new TreeError(
+            `nothing was changed. "${element.name}" is in "${parent.name}", which is not a folder. ${folderAdvice(parent)}`
+          );
+        }
         const newIds = new Set(elements.map((e) => e.id));
         return {
           elements,
@@ -632,6 +712,8 @@ registerTool({
     annotations: IDEMPOTENT_WRITE_TOOL,
     description: `Update an existing element's properties (name, type).
 
+Only a folder without children or a document without text can change its type: anything else holds what the new type doesn't show. To group a chapter with others, create a folder and move the chapter into it.
+
 NOTE: To change an element's parent or position, use move_elements instead.
 This tool only updates name and type without changing position.`,
     inputSchema: {
@@ -693,10 +775,23 @@ This tool only updates name and type without changing position.`,
     }
 
     try {
+      if (newType) {
+        const elements = await runtimeGetElements(ctx, username, slug);
+        const element = elements[elementIndex(elements, elementId)];
+        const typeError = await typeChangeError(ctx, username, slug, element, newType);
+        if (typeError) return toErrorResult(`Error: nothing was changed. ${typeError}`);
+      }
+
       const { oldName, element } = await runtimeChangeElements(ctx, username, slug, (current) => {
         const index = elementIndex(current, elementId);
         const stored = current[index];
         const type = newType ?? stored.type;
+        const isParent = getDirectChildren(current, index).length > 0;
+        if (type !== stored.type && type !== 'FOLDER' && isParent) {
+          throw new TreeError(
+            `nothing was changed. "${stored.name}" holds other elements, and only a folder can. Move them out of it first.`
+          );
+        }
         const element: Element = {
           ...stored,
           name: newName ?? stored.name,
@@ -950,13 +1045,15 @@ export function parseMoveElementsArgs(
   return { elementIds, newParentId };
 }
 
-/** Throws when elements can't be moved into `newParentId`. */
+/** Throws when `newParentId` can't hold other elements. */
 export function validateMoveParent(elements: Element[], newParentId: string | null): void {
   if (!newParentId) return;
 
   const parent = elements.find((e) => e.id === newParentId);
   if (!parent) throw new TreeError(`parent "${newParentId}" not found`);
-  if (parent.type !== 'FOLDER') throw new TreeError(`parent "${newParentId}" is not a folder`);
+  if (parent.type !== 'FOLDER') {
+    throw new TreeError(`parent "${newParentId}" is not a folder. ${folderAdvice(parent)}`);
+  }
 }
 
 export function moveRequestedElements(
@@ -1010,6 +1107,12 @@ export function filterMoveRootIds(initialElements: Element[], elementIds: string
 // reorder_element tool
 // ============================================
 
+/** The place that the arguments of reorder_element name, if they name one. */
+function readNewPlace({ afterElementId, position }: Record<string, unknown>): NewPlace | null {
+  if (typeof afterElementId === 'string' && afterElementId) return { afterElementId };
+  return typeof position === 'number' ? { position } : null;
+}
+
 registerTool({
   tool: {
     name: 'reorder_element',
@@ -1033,9 +1136,9 @@ to a new position among its siblings.`,
             'Move after this sibling element ID. The moved element will appear immediately after this sibling (and after its children).',
         },
         position: {
-          type: 'number',
+          type: 'integer',
           description:
-            'Alternative to afterElementId: position among siblings (0 = first, -1 = last). Only used if afterElementId not provided.',
+            'Alternative to afterElementId: the place that the element has among its siblings afterwards (0 = first, -1 = last). Only used if afterElementId not provided.',
         },
       },
       required: ['project', 'elementId'],
@@ -1052,9 +1155,7 @@ to a new position among its siblings.`,
     const { username, slug } = result.project;
 
     const elementId = String(args.elementId);
-    const afterElementId =
-      typeof args.afterElementId === 'string' ? args.afterElementId : undefined;
-    const position = args.position === undefined ? undefined : Number(args.position);
+    const place = readNewPlace(args);
 
     if (!elementId) {
       return {
@@ -1063,36 +1164,26 @@ to a new position among its siblings.`,
       };
     }
 
-    if (afterElementId === undefined && position === undefined) {
-      return {
-        content: [{ type: 'text', text: 'Error: either afterElementId or position is required' }],
-        isError: true,
-      };
+    if (!place) return toErrorResult('Error: either afterElementId or position is required');
+    if ('position' in place && place.position < -1) {
+      return toErrorResult('Error: position must be 0 (first) or more, or -1 (last)');
     }
 
     try {
-      const element = await runtimeChangeElements(ctx, username, slug, (current) => {
-        const index = elementIndex(current, elementId);
-        const parentId = findParentByPosition(current, index)?.id ?? null;
-
-        // Determine the sibling to insert after
-        const insertAfterSiblingId = resolveReorderTarget(
-          current,
-          elementId,
-          parentId,
-          afterElementId,
-          position
-        );
-        if (insertAfterSiblingId === undefined && afterElementId) {
-          throw new TreeError(`"${afterElementId}" is not a sibling of "${elementId}"`);
+      const { element, position, siblingBefore } = await runtimeChangeElements(
+        ctx,
+        username,
+        slug,
+        (current) => {
+          const index = elementIndex(current, elementId);
+          const parentId = findParentByPosition(current, index)?.id ?? null;
+          const { position, siblingBefore } = resolvePlace(current, elementId, parentId, place);
+          return {
+            elements: moveElement(current, elementId, parentId, siblingBefore?.id ?? null),
+            result: { element: current[index], position, siblingBefore },
+          };
         }
-
-        // Use moveElement to reposition within the same parent
-        return {
-          elements: moveElement(current, elementId, parentId, insertAfterSiblingId),
-          result: current[index],
-        };
-      });
+      );
 
       await activityService.record(db, {
         projectId: result.project.projectId,
@@ -1100,25 +1191,22 @@ to a new position among its siblings.`,
         eventType: 'elements_reorganized',
         entityId: elementId,
         entityName: element.name,
-        metadata: {
-          action: 'reorder_element',
-          afterElementId,
-          position,
-        },
+        metadata: { action: 'reorder_element', ...place },
       });
 
+      const where = siblingBefore ? `after "${siblingBefore.name}"` : 'the first one';
       return {
         content: [
           {
             type: 'text',
-            text: afterElementId
-              ? `Reordered element "${element.name}" after "${afterElementId}"`
-              : `Reordered element "${element.name}" to position ${position}`,
+            text: `Reordered element "${element.name}": it is at position ${position} now, ${where}`,
           },
         ],
         structuredContent: {
           success: true,
           elementId,
+          position,
+          afterElementId: siblingBefore?.id ?? null,
         },
       };
     } catch (err) {
