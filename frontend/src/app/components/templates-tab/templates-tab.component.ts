@@ -16,6 +16,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { SettingsTabStatusComponent } from '@components/settings-tab-status/settings-tab-status.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
+import { compareNames } from '@inkweld/project-library';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { type ElementTypeSchema, type TabSchema } from '@models/schema-types';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
@@ -142,7 +143,7 @@ export class TemplatesTabComponent {
       }));
 
       // Sort by label
-      templates.sort((a, b) => a.label.localeCompare(b.label));
+      templates.sort((a, b) => compareNames(a.label, b.label));
 
       this.templates.set(templates);
     } catch (err) {

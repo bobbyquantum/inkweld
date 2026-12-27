@@ -50,6 +50,7 @@ import {
   type CollaboratedProject,
   type PendingInvitation,
 } from '@inkweld/model/models';
+import { compareNames } from '@inkweld/project-library';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
@@ -1291,9 +1292,7 @@ function sortProjectItems<T extends { project: Project }>(
   order: ProjectSortOrder
 ): T[] {
   const byTitle = (a: T, b: T) =>
-    a.project.title.localeCompare(b.project.title, undefined, {
-      sensitivity: 'base',
-    });
+    compareNames(a.project.title, b.project.title);
   return [...items].sort((a, b) => {
     if (order === 'title') return byTitle(a, b);
     const key = order === 'created' ? 'createdDate' : 'updatedDate';

@@ -24,6 +24,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ScrollHintDirective } from '@directives/scroll-hint.directive';
 import { ElementType } from '@inkweld/index';
+import { compareNames } from '@inkweld/project-library';
 import { TranslocoModule } from '@jsverse/transloco';
 import { contrastText } from '@utils/color';
 import { elementIcon } from '@utils/element-icon';
@@ -199,7 +200,7 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
           el.type !== ElementType.Folder &&
           this.relationshipService.hasRelationships(el.id)
       )
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => compareNames(a.name, b.name));
   });
 
   /** Whether any relationship-enabled elements exist */

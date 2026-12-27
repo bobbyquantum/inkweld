@@ -20,6 +20,7 @@ import {
   type TagEditDialogResult,
 } from '@dialogs/tag-edit-dialog/tag-edit-dialog.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
+import { compareNames } from '@inkweld/project-library';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { type TagIndexEntry } from '@models/tag.model';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
@@ -143,7 +144,7 @@ export class TagsTabComponent {
     }));
 
     // Sort by name
-    views.sort((a, b) => a.name.localeCompare(b.name));
+    views.sort((a, b) => compareNames(a.name, b.name));
 
     this.tags.set(views);
   }

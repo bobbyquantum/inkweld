@@ -21,6 +21,7 @@ import {
   type EditRelationshipTypeDialogResult,
 } from '@dialogs/edit-relationship-type-dialog/edit-relationship-type-dialog.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
+import { compareNames } from '@inkweld/project-library';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { DocumentSyncState } from '@models/document-sync-state';
 import {
@@ -106,7 +107,7 @@ export class RelationshipsTabComponent {
       if (a.category !== b.category) {
         return a.categoryLabel.localeCompare(b.categoryLabel);
       }
-      return a.name.localeCompare(b.name);
+      return compareNames(a.name, b.name);
     });
   });
 

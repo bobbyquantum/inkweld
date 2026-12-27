@@ -6,6 +6,7 @@
 
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { type Element, ElementType } from '@inkweld/index';
+import { compareNames } from '@inkweld/project-library';
 import {
   type ElementRefClickEvent,
   type ElementRefNodeAttrs,
@@ -143,7 +144,7 @@ export class ElementRefService {
     // Sort by score (higher is better), then by name
     scored.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
-      return a.element.name.localeCompare(b.element.name);
+      return compareNames(a.element.name, b.element.name);
     });
 
     return scored.slice(0, limit).map(({ element, score }) => ({
