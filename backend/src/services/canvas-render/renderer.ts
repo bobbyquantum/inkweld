@@ -100,6 +100,7 @@ export async function renderCanvasToPng(
       measureText: fonts.measure,
       mapFontFamily: (family) => fonts.rasteriserFamily(family),
       resolveImage: images.resolve,
+      shown: plan.region,
     }
   );
 

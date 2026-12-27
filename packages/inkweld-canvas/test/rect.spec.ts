@@ -44,5 +44,11 @@ describe('areas', () => {
     });
     expect(rectAround([])).toBeNull();
     expect(grownRect(area, 2)).toEqual({ x: -2, y: -2, width: 14, height: 14 });
+    expect(grownRect(area, 2, 1)).toEqual({
+      x: -2,
+      y: -1,
+      width: 14,
+      height: 12,
+    });
   });
 });

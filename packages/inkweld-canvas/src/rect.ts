@@ -60,12 +60,16 @@ export function rectUnion(a: CanvasRect, b: CanvasRect): CanvasRect {
   };
 }
 
-/** An area with some more on every side. */
-export function grownRect(rect: CanvasRect, by: number): CanvasRect {
+/** An area with some more on either side, and above and below. */
+export function grownRect(
+  rect: CanvasRect,
+  across: number,
+  down = across,
+): CanvasRect {
   return {
-    x: rect.x - by,
-    y: rect.y - by,
-    width: rect.width + by * 2,
-    height: rect.height + by * 2,
+    x: rect.x - across,
+    y: rect.y - down,
+    width: rect.width + across * 2,
+    height: rect.height + down * 2,
   };
 }

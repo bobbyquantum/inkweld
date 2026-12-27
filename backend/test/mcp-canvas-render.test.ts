@@ -12,8 +12,10 @@ import {
   tabCanvasId,
   writeCanvasEdit,
   type CanvasEdit,
+  type CanvasLayer,
   type CanvasObject,
   type CanvasPin,
+  type CanvasShape,
   type CanvasText,
 } from '@inkweld/canvas';
 import { Resvg } from '@resvg/resvg-wasm';
@@ -303,6 +305,72 @@ describe('render_canvas', () => {
     const png = imageOf(await call('render_canvas', { maxSize: 400 }));
     expect(await pixelAt(png, 100, 100)).toEqual([255, 0, 0]);
     expect(await pixelAt(png, 130, 130)).toEqual([255, 255, 255]);
+  });
+
+  describe('a close look at a part of something large', () => {
+    const LAND = '#cde0a9';
+    const land = (extra: Partial<CanvasShape> = {}): CanvasShape => ({
+      ...(rect('land', 0, 0, LAND) as CanvasShape),
+      width: 1400,
+      height: 1000,
+      ...extra,
+    });
+    /** 40 to each side of (1150, 780), on the far side of the land. */
+    const town = (extra: Partial<CanvasShape> = {}): CanvasShape => ({
+      ...(rect('town', 1150, 780, '#ff0000') as CanvasShape),
+      shapeType: 'ellipse',
+      width: 80,
+      height: 80,
+      ...extra,
+    });
+    const shadow = { color: '#000000', blur: 12, offsetX: 3, offsetY: 4, opacity: 0.4 };
+    const half = { opacity: 0.5 };
+
+    const LAND_RGB = [205, 224, 169];
+    const TOWN_RGB = [255, 0, 0];
+    const mix = (a: number[], b: number[]) => a.map((value, i) => (value + b[i]) / 2);
+    const WHITE = [255, 255, 255];
+    const cases: Array<[string, CanvasObject[], Partial<CanvasLayer>, number[], number[]]> = [
+      ['with shadows', [land({ shadow }), town({ shadow })], {}, LAND_RGB, TOWN_RGB],
+      ['with something faded on it', [land(), town(half)], {}, LAND_RGB, mix(LAND_RGB, TOWN_RGB)],
+      [
+        'faded, with a shadow on it',
+        [land(half), town({ shadow })],
+        {},
+        mix(LAND_RGB, WHITE),
+        TOWN_RGB,
+      ],
+      [
+        'on a faded layer',
+        [land({ shadow }), town({ shadow })],
+        half,
+        mix(LAND_RGB, WHITE),
+        mix(TOWN_RGB, WHITE),
+      ],
+      [
+        'with something mixed into it',
+        [land({ shadow }), town({ blendMode: 'multiply' })],
+        {},
+        LAND_RGB,
+        [205, 0, 0],
+      ],
+    ];
+
+    it.each(cases)('shows it %s', async (_, upserts, layer, around, middle) => {
+      seed({ layers: [{ ...LAYER, ...layer }], background: '#ffffff', upserts });
+      const region = { x: 1050, y: 680, width: 200, height: 200 };
+      const png = imageOf(await call('render_canvas', { region, maxSize: 200 }));
+      const expectColour = async (x: number, y: number, expected: number[]) => {
+        const seen = await pixelAt(png, x, y);
+        // Halves are rounded one way or the other
+        seen.forEach((value, i) => expect(Math.abs(value - expected[i])).toBeLessThanOrEqual(1));
+      };
+      await expectColour(100, 100, middle);
+      for (const at of [2, 197]) {
+        await expectColour(at, 2, around);
+        await expectColour(at, 197, around);
+      }
+    });
   });
 
   it.each(CANVAS_BUNDLED_FONTS)('draws text in %s', async (fontFamily) => {
@@ -1296,6 +1364,20 @@ describe('render_canvas', () => {
 
     expect(renderedFree).toHaveBeenCalledTimes(1);
     expect(treeFree).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells what went wrong in a crash, after which nothing can be freed', async () => {
+    const fail = (message: string) => () => {
+      throw new Error(message);
+    };
+    spies.push(
+      spyOn(Resvg.prototype, 'render').mockImplementation(fail('unreachable')),
+      spyOn(Resvg.prototype, 'free').mockImplementation(fail('recursive use of an object'))
+    );
+    seed({ frames: [PAGE] });
+    const json = await call('render_canvas');
+    expect(json.result?.isError).toBe(true);
+    expect(json.result?.content?.[0]?.text).toContain('unreachable');
   });
 
   it('frees its memory: many renders do not grow without bound', async () => {

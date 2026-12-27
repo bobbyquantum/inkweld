@@ -1396,10 +1396,84 @@ describe('matching the canvas', () => {
     });
 
     it('keeps a blend mode to its layer, as on the canvas', () => {
-      const svg = buildSvgDocument(
-        makeConfig([{ ...rect, layerId: 'layer-1', blendMode: 'multiply' }]),
+      const plain = { ...rect, id: 'plain', layerId: 'layer-1' };
+      const mixed: CanvasShape = { ...plain, id: 'm', blendMode: 'multiply' };
+      expect(buildSvgDocument(makeConfig([plain, mixed]))).toContain(
+        '<g id="layer-1" opacity="1" style="isolation:isolate">',
       );
-      expect(svg).toContain('style="isolation:isolate"');
+      expect(buildSvgDocument(makeConfig([plain]))).toContain(
+        '<g id="layer-1" opacity="1">',
+      );
+    });
+  });
+
+  describe('drawn as a picture of one area', () => {
+    const shown = { x: 500, y: 400, width: 100, height: 100 };
+    const shadow = { color: '#000', blur: 10, offsetX: 5, offsetY: -20 };
+    const land: CanvasShape = {
+      ...baseObj,
+      id: 'land',
+      layerId: 'layer-1',
+      type: 'shape',
+      shapeType: 'rect',
+      width: 1400,
+      height: 1000,
+      stroke: 'none',
+      strokeWidth: 0,
+    };
+    const near = { ...land, x: 460, y: 360, width: 200, height: 200 };
+    const draw = (obj: CanvasObject, layer: Partial<CanvasLayer> = {}) =>
+      buildSvgDocument(
+        makeConfig([obj], [{ ...defaultLayer, ...layer }]),
+        shown,
+        { shown },
+      );
+    const CUT = 'filter="url(#canvas-shown)"';
+
+    it('works out a shadow for that area and what falls into it', () => {
+      // 1.5 times the blur, and the offset, to either side
+      expect(draw({ ...land, shadow })).toContain(
+        'filterUnits="userSpaceOnUse" x="480" y="365" width="140" height="170"',
+      );
+    });
+
+    it('works out no more of a shadow than there is', () => {
+      const small = { ...land, x: 540, y: 440, width: 10, height: 10, shadow };
+      // The object with its shadow, and half of its longer side as a margin
+      expect(draw(small)).toContain('x="507.5" y="382.5"');
+    });
+
+    it('stays near the area for a shadow from far away', () => {
+      const far = { ...shadow, offsetX: 5000, offsetY: 5000 };
+      expect(draw({ ...land, shadow: far })).toContain(
+        'x="400" y="300" width="300" height="300"',
+      );
+    });
+
+    it.each<[string, Partial<CanvasShape>]>([
+      ['a faded object', { opacity: 0.5 }],
+      ['a blend mode', { blendMode: 'multiply' }],
+    ])('cuts the group of %s that reaches far past it', (_, effect) => {
+      expect(draw({ ...land, ...effect })).toContain(
+        '<filter id="canvas-shown" filterUnits="userSpaceOnUse" x="500" y="400" width="100" height="100"',
+      );
+      expect(draw({ ...land, ...effect })).toContain(CUT);
+      expect(draw({ ...near, ...effect })).not.toContain(CUT);
+    });
+
+    it('cuts a layer only if it is a group with an effect', () => {
+      expect(draw(land)).not.toContain(CUT);
+      expect(draw(land, { opacity: 0.5 })).toContain(
+        `<g id="layer-1" opacity="0.5" ${CUT}>`,
+      );
+      expect(draw(near, { opacity: 0.5 })).not.toContain(CUT);
+    });
+
+    it('leaves a file that people open whole', () => {
+      const faded = { ...land, opacity: 0.5, shadow };
+      const svg = buildSvgDocument(makeConfig([faded]), shown);
+      expect(svg).not.toContain('canvas-shown');
+      expect(svg).toContain('x="-725" y="-750" width="2860" height="2465"');
     });
   });
 

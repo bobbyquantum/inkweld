@@ -34,7 +34,13 @@ import {
   isBackgroundImage,
 } from './model';
 import { canvasPinLabel } from './pin';
-import { type CanvasRect, grownRect, rectAround, rectUnion } from './rect';
+import {
+  type CanvasRect,
+  grownRect,
+  rectAround,
+  rectIntersection,
+  rectUnion,
+} from './rect';
 import {
   estimateTextSize,
   layoutCanvasText,
@@ -62,6 +68,14 @@ export interface SvgOptions {
    * {@link hasPictureCorners}. Without it, its box gets the round corners.
    */
   imageSize?: (src: string, image: CanvasImage) => ImageSize | undefined;
+  /**
+   * The area that is drawn, when the document only becomes a picture of it and
+   * nobody sees the rest. Shadows are then worked out for that area alone, and
+   * a group that reaches far past it is cut to it. Without this, resvg takes
+   * seconds for a close look at a large object with a shadow, and can lose what
+   * is drawn or crash: see {@link reachesFar}.
+   */
+  shown?: CanvasRect;
 }
 
 /** A part of an image, and where it goes in the image's own coordinates. */
@@ -95,6 +109,10 @@ const PIN_REACH = 15;
 
 /** How far a shadow's blur shows: three standard deviations, each half a blur. */
 const SHADOW_FADE = 1.5;
+
+/** The filter that cuts a group to the area shown, and changes nothing in it. */
+const SHOWN_FILTER = 'canvas-shown';
+const CUT_TO_SHOWN = ` filter="url(#${SHOWN_FILTER})"`;
 
 /** Corners as sharp as the canvas draws them. SVG would cut more of them off. */
 const SHARP_CORNERS = ` stroke-miterlimit="${MITER_LIMIT}"`;
@@ -343,6 +361,49 @@ function buildTransformAttr(obj: CanvasObject): string {
 }
 
 /**
+ * Whether a group has to be cut to the area shown.
+ *
+ * resvg draws a group with an effect as a picture of its own, and cuts that to
+ * twice the size of the drawing past its left and top edge. It cuts any group
+ * inside in the same way, but forgets that the first cut has moved everything:
+ * what is shown then lies past the second cut. Such a group goes missing, or
+ * the render crashes. Half the size is well before that.
+ */
+function reachesFar(bounds: CanvasRect | null, shown?: CanvasRect): boolean {
+  if (!bounds || !shown) return false;
+  return (
+    bounds.x < shown.x - shown.width / 2 ||
+    bounds.y < shown.y - shown.height / 2
+  );
+}
+
+/** The area of a shadow's filter, which cuts off anything outside it. */
+function shadowArea(
+  painted: CanvasRect,
+  { blur, offsetX, offsetY }: CanvasShadow,
+  shown?: CanvasRect,
+): CanvasRect {
+  // The margin is for text that comes out wider than measured, in an export read
+  // without the font.
+  const margin = Math.max(painted.width, painted.height) / 2;
+  const area = grownRect(painted, margin);
+  if (!shown) return area;
+  // What casts a shadow into the area shown can lie outside it, though resvg
+  // needs a limit to that too.
+  const fade = blur * SHADOW_FADE;
+  const across = Math.min(Math.abs(offsetX) + fade, shown.width);
+  const down = Math.min(Math.abs(offsetY) + fade, shown.height);
+  return rectIntersection(area, grownRect(shown, across, down));
+}
+
+/**
+ * The area of a filter, in page units. That also works for a line, whose height
+ * is no use as a base for percentages.
+ */
+const filterArea = ({ x, y, width, height }: CanvasRect): string =>
+  `filterUnits="userSpaceOnUse" x="${x}" y="${y}" width="${width}" height="${height}"`;
+
+/**
  * The steps of a filter that draw a shadow under the picture named `object`.
  * One feDropShadow says the same, but resvg makes the colour of that too light.
  */
@@ -366,7 +427,7 @@ function shadowSteps(
  */
 function objectEffects(
   obj: CanvasObject,
-  options: SvgOptions,
+  { measureText, shown }: SvgOptions,
 ): { defs: string; attrs: string } {
   const opacity = obj.opacity ?? 1;
   // Pins are annotations with a fixed look. Anything but a blend mode could
@@ -378,20 +439,17 @@ function objectEffects(
       ? ` style="mix-blend-mode:${obj.blendMode}"`
       : '';
   const shadow = pageShadow(obj);
-  const painted = shadow && canvasPaintedBounds(obj, options.measureText);
-  if (!painted) {
+  if (!shadow && !blend && opacity >= 1) return { defs: '', attrs: '' };
+
+  const painted = canvasPaintedBounds(obj, measureText);
+  if (!shadow || !painted) {
     const faded = opacity < 1 ? ` opacity="${opacity}"` : '';
-    return { defs: '', attrs: faded + blend };
+    const cut = reachesFar(painted, shown) ? CUT_TO_SHOWN : '';
+    return { defs: '', attrs: faded + cut + blend };
   }
 
   const id = `shadow-${++svgIdCounter}`;
-  // The filter cuts off anything outside its area, the object included. The
-  // margin is for text that comes out wider than measured, in an export read
-  // without the font. An area in page units also works for a line, whose
-  // height is no use as a base for percentages.
-  const margin = Math.max(painted.width, painted.height) / 2;
-  const { x, y, width, height } = grownRect(painted, margin);
-  const area = `filterUnits="userSpaceOnUse" x="${x}" y="${y}" width="${width}" height="${height}"`;
+  const area = filterArea(shadowArea(painted, shadow, shown));
   // Faded before the shadow falls, which then shows through as on the canvas.
   const steps =
     opacity < 1
@@ -402,6 +460,24 @@ function objectEffects(
     defs: `<defs><filter id="${id}" ${area} color-interpolation-filters="sRGB">${steps}</filter></defs>`,
     attrs: ` filter="url(#${id})"${blend}`,
   };
+}
+
+/** What the group of a layer needs beside its opacity. */
+function layerEffects(
+  layer: CanvasLayer,
+  objects: CanvasObject[],
+  { measureText, shown }: SvgOptions,
+): string {
+  // Each layer is its own canvas in the app, so a blend mode only mixes with
+  // what is on its own layer.
+  const isolated = objects.some((obj) => obj.blendMode)
+    ? ' style="isolation:isolate"'
+    : '';
+  if (!isolated && layer.opacity >= 1) return '';
+  const far = objects.some((obj) =>
+    reachesFar(canvasPaintedBounds(obj, measureText), shown),
+  );
+  return (far ? CUT_TO_SHOWN : '') + isolated;
 }
 
 /** Convert a CanvasObject to an SVG element string */
@@ -725,6 +801,12 @@ export function buildSvgDocument(
     );
   }
 
+  if (options.shown) {
+    lines.push(
+      `  <defs><filter id="${SHOWN_FILTER}" ${filterArea(options.shown)} color-interpolation-filters="sRGB"><feOffset dx="0" dy="0"/></filter></defs>`,
+    );
+  }
+
   for (const layer of visibleLayers) {
     const layerObjs = source.objects.filter(
       (o) => o.layerId === layer.id && o.visible && o.type !== 'pin',
@@ -735,10 +817,8 @@ export function buildSvgDocument(
       ...layerObjs.filter((o) => !isBackgroundImage(o)),
     ];
     if (!objs.length) continue;
-    // Each layer is its own canvas in the app, so a blend mode only mixes
-    // with what is on its own layer.
     lines.push(
-      `  <g id="${svgEsc(layer.id)}" opacity="${layer.opacity}" style="isolation:isolate">`,
+      `  <g id="${svgEsc(layer.id)}" opacity="${layer.opacity}"${layerEffects(layer, objs, options)}>`,
     );
     for (const obj of objs) {
       lines.push('    ' + canvasObjectToSvgElement(obj, options));
