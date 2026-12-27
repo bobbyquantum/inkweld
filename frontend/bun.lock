@@ -45,7 +45,7 @@
         "prosemirror-history": "1.5.3",
         "prosemirror-tables": "1.8.5",
         "prosemirror-transform": "1.13.1",
-        "prosemirror-view": "1.45.0",
+        "prosemirror-view": "1.46.0",
         "rxjs": "7.8.2",
         "tslib": "2.9.1",
         "y-indexeddb": "9.0.12",
@@ -109,7 +109,7 @@
     "prosemirror-state": "1.4.4",
     "prosemirror-tables": "1.8.5",
     "prosemirror-transform": "1.13.1",
-    "prosemirror-view": "1.45.0",
+    "prosemirror-view": "1.46.0",
   },
   "packages": {
     "@ampproject/remapping": ["@ampproject/remapping@2.3.0", "", { "dependencies": { "@jridgewell/gen-mapping": "^0.3.5", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-30iZtAPgz+LTIYoeivqYo853f02jBYSd5uGnGpkFV0M3xOt9aN73erkgYAmZU43x4VfqcnLxW9Kpg3R5LC4YYw=="],
@@ -1394,7 +1394,7 @@
 
     "prosemirror-transform": ["prosemirror-transform@1.13.1", "", { "dependencies": { "prosemirror-model": "^1.26.0" } }, "sha512-51Zo6e7ZdZw6VQh1TS3HMHgEbUWmEDm8bXsytl8ZEIGy2yffhHHd6ztB6RP43KXMC+jWCXuZFqOJurty2A8eFw=="],
 
-    "prosemirror-view": ["prosemirror-view@1.45.0", "", { "dependencies": { "prosemirror-model": "^1.25.12", "prosemirror-state": "^1.0.0", "prosemirror-transform": "^1.13.0" } }, "sha512-QjM9xIIls7k/76hKTsXowdUw+YiJLWhSkcjrDIJw6EQre/8zpF1Ni3iRBRqP56nI0QemZNlAECucdqtmeglQ1A=="],
+    "prosemirror-view": ["prosemirror-view@1.46.0", "", { "dependencies": { "prosemirror-model": "^1.25.12", "prosemirror-state": "^1.0.0", "prosemirror-transform": "^1.13.0" } }, "sha512-roml193dTwXi1JHxLjCWSxqrA1WEquhCE3czpXbOYwDOl0GKFXRBOZUq88tB/FxaVodDPukMF5BV62yjjnVisA=="],
 
     "proxy-agent-negotiate": ["proxy-agent-negotiate@1.1.0", "", { "peerDependencies": { "kerberos": "^2.0.0" }, "optionalPeers": ["kerberos"] }, "sha512-N8IBcM3UgCVzz2L2Lqv8DVntDnnC8/hiV4nEDUPkqq72TPUgYWjQc+bdZlBPZK9LzPAvOY//gAt0S0DApoOXWQ=="],
 
