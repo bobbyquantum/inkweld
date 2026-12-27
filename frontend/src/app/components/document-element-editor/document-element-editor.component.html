@@ -280,15 +280,18 @@
         </div>
       }
       <div class="auto-review-popover__actions">
-        <button
-          mat-stroked-button
-          class="auto-review-popover__accept"
-          [disabled]="autoReviewPopover.resolving()"
-          (click)="resolveFromPopover('accept')"
-          data-testid="auto-review-popover-accept">
-          <mat-icon>check</mat-icon>
-          {{ 'editor.document.accept' | transloco }}
-        </button>
+        <!-- A remark has no text to put in: the author acts on it -->
+        @if (suggestion.suggestion) {
+          <button
+            mat-stroked-button
+            class="auto-review-popover__accept"
+            [disabled]="autoReviewPopover.resolving()"
+            (click)="resolveFromPopover('accept')"
+            data-testid="auto-review-popover-accept">
+            <mat-icon>check</mat-icon>
+            {{ 'editor.document.accept' | transloco }}
+          </button>
+        }
         <button
           mat-stroked-button
           class="auto-review-popover__reject"

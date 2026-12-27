@@ -97,7 +97,6 @@ describe('Lint Review Routes', () => {
     isAiEnabledSpy = spyOn(openAILintService, 'isAiEnabled').mockResolvedValue(true);
     processDocSpy = spyOn(openAILintService, 'processDocument').mockResolvedValue({
       corrections: [],
-      style_recommendations: [],
       source: 'openai',
     } as never);
     getRejectionsSpy = spyOn(autoReviewRejectionService, 'getRejections').mockResolvedValue([]);
@@ -163,7 +162,6 @@ describe('Lint Review Routes', () => {
           recommendation: 'Subject-verb agreement',
         },
       ],
-      style_recommendations: [],
       source: 'openai',
     } as never);
 

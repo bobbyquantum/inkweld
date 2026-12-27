@@ -201,6 +201,38 @@ describe('AutoReviewPanelComponent', () => {
     });
   });
 
+  it.each([
+    ['a correction', 'fixed', true],
+    ['a remark, which has no text to put in', '', false],
+  ])('should offer to accept %s: %s', async (_kind, suggestion, offered) => {
+    vi.mocked(mockAutoReviewApi.scanDocumentMarks!).mockReturnValue([
+      {
+        id: 'sug-1',
+        message: 'This tells instead of showing.',
+        suggestion,
+        category: 'style',
+        severity: AutoReviewSuggestionSeverity.Suggestion,
+        paragraphStart: 0,
+        paragraphEnd: 4,
+        originalText: 'test',
+      },
+    ]);
+    fixture.componentRef.setInput('editorView', {
+      dom: document.createElement('div'),
+    });
+    await fixture.whenStable();
+    const panel = fixture.nativeElement as HTMLElement;
+    const find = (testId: string) =>
+      panel.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+
+    find('auto-review-panel-suggestion')!.click();
+    await fixture.whenStable();
+
+    expect(panel.textContent).toContain('This tells instead of showing.');
+    expect(find('auto-review-accept-btn') !== null).toBe(offered);
+    expect(find('auto-review-reject-btn')).not.toBeNull();
+  });
+
   it('should not say that there are no suggestions when the first review fails', async () => {
     vi.mocked(mockAutoReviewApi.reviewDocument!).mockRejectedValue(
       new HttpErrorResponse({ status: 503 })

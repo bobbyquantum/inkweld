@@ -138,6 +138,23 @@ export const Suggestions: Story = {
   },
 };
 
+/** A remark proposes no other words, so there is nothing to accept. */
+export const Remark: Story = {
+  ...Suggestions,
+  play: async ({ canvas }) => {
+    const suggestions = await canvas.findAllByTestId(
+      'auto-review-panel-suggestion'
+    );
+    await userEvent.click(suggestions[2]);
+    await expect(
+      await canvas.findByTestId('auto-review-reject-btn')
+    ).toBeVisible();
+    await expect(
+      canvas.queryByTestId('auto-review-accept-btn')
+    ).not.toBeInTheDocument();
+  },
+};
+
 /** The review found nothing to change. */
 export const NothingFound: Story = {
   decorators: [

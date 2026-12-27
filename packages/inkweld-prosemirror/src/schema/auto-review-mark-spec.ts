@@ -18,7 +18,7 @@ export interface AutoReviewMarkAttrs {
   id: string;
   /** Human-readable description of the issue. */
   message: string;
-  /** Suggested replacement text (empty string means "delete this"). */
+  /** Suggested replacement text. Empty for a remark, which the author acts on. */
   suggestion: string;
   /** Category: grammar, spelling, style, clarity, etc. */
   category: string;

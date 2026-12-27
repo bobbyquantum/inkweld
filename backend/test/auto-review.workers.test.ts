@@ -135,7 +135,6 @@ describe('AutoReviewService on Workers', () => {
             recommendation: 'Subject-verb agreement',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never)
     );
@@ -153,7 +152,9 @@ describe('AutoReviewService on Workers', () => {
 
     expect(result.suggestions).toHaveLength(1);
     expect(markIds(fake.serverDoc)).toEqual([result.suggestions[0].id]);
+    // Once for the model to read, once more to mark it as it is by then
     expect(fake.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /api/document-state',
       'GET /api/document-state',
       'POST /api/document',
     ]);
@@ -179,7 +180,6 @@ describe('AutoReviewService on Workers', () => {
               recommendation: 'agreement',
             },
           ],
-          style_recommendations: [],
           source: 'openai',
         } as never;
       })
@@ -191,6 +191,43 @@ describe('AutoReviewService on Workers', () => {
 
     expect(plainText(fake.serverDoc)).toBe('This are a test. More.');
     expect(markIds(fake.serverDoc)).toHaveLength(1);
+  });
+
+  it('marks only the reviewed words when someone goes on writing behind them', async () => {
+    // Which of two texts at the same place comes first depends on random client ids
+    for (let round = 0; round < 10; round++) {
+      const fake = makeFakeDo(makeDocWithParagraph('He dont'));
+      const processDocument = spyOn(openAILintService, 'processDocument').mockImplementation(
+        async () => {
+          firstText(fake.serverDoc).insert(7, ' know where he is.');
+          return {
+            corrections: [
+              {
+                paragraph_index: 0,
+                start_pos: 3,
+                original_text: 'dont',
+                corrected_text: "doesn't",
+                error_type: 'grammar',
+                recommendation: 'agreement',
+              },
+            ],
+            source: 'openai',
+          };
+        }
+      );
+      spies.push(processDocument);
+
+      await autoReviewService.reviewDocument(fakeDb, DOCUMENT_ID, 'general', 'medium', {
+        env: { YJS_PROJECTS: fake.namespace },
+      });
+
+      const marked = (
+        firstText(fake.serverDoc).toDelta() as { insert: string; attributes?: object }[]
+      )
+        .filter((op) => op.attributes)
+        .map((op) => op.insert);
+      expect(marked).toEqual(['dont']);
+    }
   });
 
   it('accepts, rejects and clears suggestions on the server copy', async () => {

@@ -96,8 +96,8 @@ function makeDocWithElementRef(
 }
 
 /** Build a Y.Doc with a single paragraph whose text is split across two
- *  adjacent Y.XmlText nodes (simulating a bold/inline-format boundary).
- *  Used to exercise the multi-XmlText mark-formatting path. */
+ *  adjacent Y.XmlText nodes, as two people can leave it behind who edit
+ *  around a line break at the same time. */
 function makeDocWithSplitText(firstText: string, secondText: string): Y.Doc {
   const ydoc = new Y.Doc();
   const fragment = ydoc.getXmlFragment('prosemirror');
@@ -204,7 +204,6 @@ describe('AutoReviewService', () => {
             recommendation: 'Subject-verb agreement',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -253,7 +252,6 @@ describe('AutoReviewService', () => {
             recommendation: 'Change it',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -296,7 +294,6 @@ describe('AutoReviewService', () => {
 
       processDocSpy = spyOn(openAILintService, 'processDocument').mockResolvedValue({
         corrections: [],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -337,7 +334,6 @@ describe('AutoReviewService', () => {
             recommendation: 'Better transition',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -354,13 +350,10 @@ describe('AutoReviewService', () => {
       expect(marks.map((mark) => mark.text)).toEqual(['First']);
     });
 
-    it('should apply a mark spanning multiple adjacent XmlText nodes', async () => {
-      // Paragraph text "This are" split across two XmlText nodes:
-      //   textA = "This "  textB = "are"
-      // A correction covering positions 0-7 ("This are") spans both nodes
-      // and must be formatted as two separate segments.
+    it('should leave out a correction across two adjacent XmlText nodes', async () => {
+      // "This are" split across textA = "This " and textB = "are". Accept
+      // replaces the words of one text, so it would only do half of it.
       const ydoc = makeDocWithSplitText('This ', 'are');
-      const fragment = ydoc.getXmlFragment('prosemirror');
 
       getDocumentSpy = spyOn(yjsService, 'getDocument').mockResolvedValue({
         name: 'test:doc',
@@ -375,14 +368,12 @@ describe('AutoReviewService', () => {
           {
             paragraph_index: 0,
             start_pos: 0,
-            end_pos: 8,
             original_text: 'This are',
             corrected_text: 'These are',
             error_type: 'grammar',
             recommendation: 'Subject-verb agreement',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -393,11 +384,8 @@ describe('AutoReviewService', () => {
         'medium'
       );
 
-      expect(result.suggestions).toHaveLength(1);
-      // The mark should be applied across both XmlText nodes.
-      const marks = readLintMarks(fragment);
-      expect(marks).toHaveLength(2);
-      expect(marks.map((m) => m.text).join('')).toBe('This are');
+      expect(result.suggestions).toHaveLength(0);
+      expect(readLintMarks(ydoc.getXmlFragment('prosemirror'))).toHaveLength(0);
     });
 
     it('should extract bullet list items as separate paragraphs', async () => {
@@ -415,7 +403,7 @@ describe('AutoReviewService', () => {
       processDocSpy = spyOn(openAILintService, 'processDocument').mockImplementation(
         async (_db: unknown, paragraphs: string[]) => {
           capturedParagraphs = paragraphs;
-          return { corrections: [], style_recommendations: [], source: 'openai' } as never;
+          return { corrections: [], source: 'openai' } as never;
         }
       );
 
@@ -450,7 +438,6 @@ describe('AutoReviewService', () => {
             recommendation: 'fix',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -480,7 +467,7 @@ describe('AutoReviewService', () => {
       processDocSpy = spyOn(openAILintService, 'processDocument').mockImplementation(
         async (_db: unknown, paragraphs: string[]) => {
           capturedParagraphs = paragraphs;
-          return { corrections: [], style_recommendations: [], source: 'openai' } as never;
+          return { corrections: [], source: 'openai' } as never;
         }
       );
 
@@ -518,7 +505,6 @@ describe('AutoReviewService', () => {
             recommendation: 'missing character reference',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -560,7 +546,6 @@ describe('AutoReviewService', () => {
             recommendation: 'Subject-verb agreement',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -600,7 +585,6 @@ describe('AutoReviewService', () => {
             recommendation: 'Subject-verb agreement',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
       await autoReviewService.reviewDocument(fakeDb, 'test:doc', 'general', 'medium');
@@ -840,7 +824,6 @@ describe('AutoReviewService', () => {
               recommendation: 'Contraction requires an apostrophe.',
             },
           ],
-          style_recommendations: [],
           source: 'openai',
         } as never);
       });

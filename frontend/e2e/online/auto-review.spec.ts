@@ -22,7 +22,7 @@
 
 import { expect, type Page } from '@playwright/test';
 
-import { OUT_OF_CREDIT } from '../common/mock-llm-server';
+import { OUT_OF_CREDIT, TAKE_YOUR_TIME } from '../common/mock-llm-server';
 import { TEST_PASSWORDS } from '../common/test-credentials';
 import { test } from './fixtures';
 
@@ -268,23 +268,64 @@ test.describe('AI Auto-Review — Online Mode', () => {
     });
   });
 
-  test('rejecting from the popover keeps the text', async ({
+  test('suggestions stay on their words while someone goes on writing', async ({
     authenticatedPage: page,
   }) => {
     await createProjectAndOpenEditor(
       page,
-      `auto-review-popover-reject-${Date.now()}`
+      `auto-review-meanwhile-${Date.now()}`
     );
     await openPanel(page);
-    await fillEditorAndReview(page, 'This are a test.');
+    const text = `This are a test. ${TAKE_YOUR_TIME}`;
+    await replaceEditorText(page, text);
+    const editor = page.locator('.ProseMirror');
+    const highlight = page.getByTestId('auto-review-highlight');
 
-    await page.getByTestId('auto-review-highlight').first().click();
-    await page.getByTestId('auto-review-popover-reject').click();
+    await test.step('write in front of the words that are being reviewed', async () => {
+      await page.getByTestId('auto-review-btn').click();
+      await expect(page.getByTestId('auto-review-panel-loading')).toBeVisible();
+      const start = { x: 1, y: 10 };
+      await editor.locator('p').first().click({ position: start });
+      await page.keyboard.type('Chapter one. ');
+      await expect(editor).toHaveText(`Chapter one. ${text}`);
+      await expect(highlight).toHaveText('This are');
+    });
+
+    await test.step('accept: the reviewed words are replaced', async () => {
+      await highlight.click();
+      await page.getByTestId('auto-review-popover-accept').click();
+      await expectNoHighlights(page);
+      await expect(editor).toHaveText(
+        `Chapter one. This is a test. ${TAKE_YOUR_TIME}`
+      );
+    });
+  });
+
+  test("a remark can't be accepted, and rejecting it keeps the text", async ({
+    authenticatedPage: page,
+  }) => {
+    await createProjectAndOpenEditor(page, `auto-review-remark-${Date.now()}`);
+    await openPanel(page);
+    await fillEditorAndReview(page, 'He was sad.');
+
+    await test.step('in the panel', async () => {
+      await page.getByTestId('auto-review-panel-suggestion').click();
+      await expect(page.getByTestId('auto-review-reject-btn')).toBeVisible();
+      await expect(page.getByTestId('auto-review-accept-btn')).toHaveCount(0);
+    });
+
+    await test.step('in the popover', async () => {
+      await page.getByTestId('auto-review-highlight').click();
+      const popover = page.getByTestId('auto-review-popover');
+      await expect(popover).toContainText('This tells the reader');
+      await expect(page.getByTestId('auto-review-popover-accept')).toHaveCount(
+        0
+      );
+      await page.getByTestId('auto-review-popover-reject').click();
+    });
 
     await expectNoHighlights(page);
-    await expect(page.locator('.ProseMirror')).toContainText(
-      'This are a test.'
-    );
+    await expect(page.locator('.ProseMirror')).toHaveText('He was sad.');
   });
 
   test('a second review replaces the marks, and dismissing removes them', async ({

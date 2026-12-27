@@ -79,9 +79,11 @@ interface LintResponseDto {
   source: 'openai' | 'languagetool';
 }
 
+/** A correction as the model writes it, so any part of it may be missing or wrong. */
+export type DocumentCorrectionDto = Omit<CorrectionDto, 'end_pos'>;
+
 interface DocumentLintResponseDto {
-  corrections: CorrectionDto[];
-  style_recommendations: StyleRecommendationDto[];
+  corrections: DocumentCorrectionDto[];
   source: 'openai' | 'languagetool';
 }
 
@@ -420,8 +422,7 @@ Your task is to analyze the provided document and identify:
 
 Apply a ${level} level of scrutiny (low: only critical errors, medium: typical errors, high: comprehensive analysis).
 
-The document is provided as numbered paragraphs prefixed with [P0], [P1], etc.
-The start_pos and end_pos refer to character offsets within that specific paragraph.
+The document is provided as numbered paragraphs prefixed with [P0], [P1], etc. A paragraph can hold line breaks.
 
 Return ONLY JSON with no additional text in this format:
 {
@@ -429,17 +430,19 @@ Return ONLY JSON with no additional text in this format:
     {
       "paragraph_index": 0,
       "start_pos": 0,
-      "end_pos": 4,
       "original_text": "text with error",
       "corrected_text": "corrected text",
       "error_type": "grammar",
       "recommendation": "explanation of the correction"
     }
-  ],
-  "style_recommendations": [
-    { "suggestion": "recommendation text", "reason": "reason for recommendation" }
   ]
-}`;
+}
+
+For every correction:
+- original_text is copied from the paragraph exactly as it stands there. Quote whole words, no more than the correction needs, but enough that the quote occurs only once in the paragraph.
+- corrected_text takes the place of original_text and of nothing else. To delete words, quote a neighbouring word as well. Leave corrected_text empty only for a remark that the author has to act on.
+- start_pos is where original_text begins, counted in characters from the start of the paragraph.
+- Do not correct the same words twice: the quotes must not overlap.`;
 
     // Add previously rejected suggestions so the LLM doesn't repeat them.
     if (context?.rejections && context.rejections.length > 0) {

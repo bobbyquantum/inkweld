@@ -256,11 +256,11 @@ describe('DocumentElementEditorComponent', () => {
       ).mockImplementation((_view, attrs) => ({ ...attrs, original: 'teh' }));
     });
 
-    function clickSuggestion(): AutoReviewApiService {
+    function clickSuggestion(suggestion = 'the'): AutoReviewApiService {
       const api = TestBed.inject(AutoReviewApiService);
       fixture.detectChanges();
       api.clickEvent.set({
-        attrs: { id: 'r1', message: 'Typo', suggestion: 'the' } as never,
+        attrs: { id: 'r1', message: 'Typo', suggestion } as never,
         coords: { x: 10, y: 20 },
       });
       TestBed.tick();
@@ -318,6 +318,19 @@ describe('DocumentElementEditorComponent', () => {
         expect(box() === null).toBe(done);
       }
     );
+
+    it('offer no Accept for a remark, which has no text to put in', () => {
+      clickSuggestion('');
+      fixture.detectChanges();
+
+      const actions = [...box()!.querySelectorAll('button')].map(
+        ({ dataset }) => dataset['testid']
+      );
+      expect(actions).toEqual([
+        'auto-review-popover-reject',
+        'auto-review-popover-close',
+      ]);
+    });
 
     it('open nothing for someone who cannot accept it', () => {
       (projectStateServiceMock.canWrite as WritableSignal<boolean>).set(false);
