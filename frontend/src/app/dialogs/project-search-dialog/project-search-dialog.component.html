@@ -1,10 +1,9 @@
 <div class="project-search-container" data-testid="project-search-dialog">
   <!-- Small screens: a screen of its own to look for a tag or a template -->
   @if (picker(); as kind) {
-    <div
+    <section
       #pickerPanel
       class="picker"
-      role="group"
       tabindex="-1"
       [attr.aria-label]="'dialogs.projectSearch.picker.' + kind | transloco"
       (keydown.escape)="onPickerEscape($event)"
@@ -61,7 +60,7 @@
           </p>
         }
       </div>
-    </div>
+    </section>
   }
 
   <!-- Search Input Row -->
