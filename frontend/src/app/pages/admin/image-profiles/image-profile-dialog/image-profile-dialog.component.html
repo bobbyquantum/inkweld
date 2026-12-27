@@ -79,8 +79,8 @@
 
     <!-- Model Selection Row -->
     <div class="row">
-      @if (isOpenAiProvider() || canBrowseModels()) {
-        <!-- Suggestions to choose from; any model ID can be typed -->
+      @if (canBrowseModels()) {
+        <!-- The provider's own list, or an ID that isn't in it -->
         <mat-form-field appearance="outline" class="model-field full-width">
           <mat-label>{{
             'admin.imageProfile.modelLabel' | transloco
@@ -113,17 +113,21 @@
               </mat-option>
             } @else {
               @for (model of filteredModels(); track model.id) {
-                <mat-option [value]="model">
+                <mat-option [value]="model.id">
                   <div class="model-option">
                     <span class="model-name">{{ model.name }}</span>
-                    <span class="model-id">{{ model.id }}</span>
+                    @if (model.id !== model.name) {
+                      <span class="model-id">{{ model.id }}</span>
+                    }
+                    @if (model.description) {
+                      <span class="model-desc">{{ model.description }}</span>
+                    }
                   </div>
                 </mat-option>
-              }
-              @if (filteredModels().length === 0 && !isOpenAiProvider()) {
+              } @empty {
                 <mat-option disabled>
-                  @if (isFalaiProvider()) {
-                    {{ 'admin.imageProfile.selectTypeFirst' | transloco }}
+                  @if (availableModels().length > 0) {
+                    {{ 'admin.imageProfile.modelNotInList' | transloco }}
                   } @else {
                     {{ 'admin.imageProfile.noModelsFound' | transloco }}
                   }
@@ -131,25 +135,20 @@
               }
             }
           </mat-autocomplete>
-          @if (canBrowseModels()) {
-            <button
-              mat-icon-button
-              appTooltipAriaLabel
-              matSuffix
-              type="button"
-              (click)="loadModelsForProvider()"
-              [matTooltip]="'admin.imageProfile.refreshModels' | transloco">
-              <mat-icon>refresh</mat-icon>
-            </button>
-          }
+          <button
+            mat-icon-button
+            appTooltipAriaLabel
+            matSuffix
+            type="button"
+            (click)="loadModelsForProvider()"
+            [matTooltip]="'admin.imageProfile.refreshModels' | transloco">
+            <mat-icon>refresh</mat-icon>
+          </button>
           @if (form.modelId().touched() && form.modelId().invalid()) {
             <mat-error>{{ form.modelId().errors()[0]?.message }}</mat-error>
           }
           <mat-hint>{{
-            (isOpenAiProvider()
-              ? 'admin.imageProfile.modelHint'
-              : 'admin.imageProfile.modelSearchHint'
-            ) | transloco
+            'admin.imageProfile.modelSearchHint' | transloco
           }}</mat-hint>
         </mat-form-field>
       } @else if (isManualModelEntry()) {
@@ -282,6 +281,7 @@
                 matInput
                 [formField]="form.supportedSizes[$index]"
                 [attr.id]="'image-profile-size-input-' + $index"
+                data-testid="profile-size-input"
                 [placeholder]="
                   'admin.imageProfile.sizePlaceholder' | transloco
                 " />
@@ -313,10 +313,14 @@
             <mat-label>{{
               'admin.imageProfile.defaultSizeLabel' | transloco
             }}</mat-label>
-            <mat-select [formField]="form.defaultSize">
-              <mat-option value="">{{ 'none' | transloco }}</mat-option>
+            <mat-select
+              [formField]="form.defaultSizeRow"
+              data-testid="profile-default-size-select">
+              <mat-option [value]="noDefaultSize">{{
+                'none' | transloco
+              }}</mat-option>
               @for (size of sizesArray; track $index) {
-                <mat-option [value]="size">{{ size }}</mat-option>
+                <mat-option [value]="$index">{{ size }}</mat-option>
               }
             </mat-select>
           </mat-form-field>
@@ -360,7 +364,7 @@
             matInput
             [formField]="form.modelConfigJson"
             rows="6"
-            placeholder='{"quality": "hd", "style": "vivid"}'
+            placeholder='{"quality": "medium"}'
             id="image-profile-model-config-input"
             [attr.aria-label]="
               'admin.imageProfile.modelConfigAria' | transloco

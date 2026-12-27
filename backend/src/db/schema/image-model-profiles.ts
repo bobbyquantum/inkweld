@@ -27,7 +27,7 @@ export const imageModelProfiles = sqliteTable('image_model_profiles', {
   // Provider type: 'openai' | 'openrouter' | 'falai' | 'stable-diffusion' | 'comfyui' | 'workersai'
   provider: text('provider').notNull(),
 
-  // Model identifier (provider-specific, e.g., 'gpt-image-1', 'fal-ai/flux-pro/v1.1')
+  // Model identifier (provider-specific, e.g., 'gpt-image-2.6-flare', 'fal-ai/flux-pro/v1.1')
   modelId: text('model_id').notNull(),
 
   // Whether this profile is available to users

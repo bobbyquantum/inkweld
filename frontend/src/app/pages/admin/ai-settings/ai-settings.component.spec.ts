@@ -251,6 +251,9 @@ describe('AdminAiSettingsComponent', () => {
           ],
         })
       ),
+      getOpenaiCompatibleModels: vi
+        .fn()
+        .mockReturnValue(of({ models: [], cached: false })),
     } as unknown as MockedObject<AIProvidersService>;
 
     mockProfilesService = {
@@ -1092,6 +1095,63 @@ describe('AdminAiSettingsComponent', () => {
 
       it('should set isLoadingProfiles to false after loading', () => {
         expect(component.isLoadingProfiles()).toBe(false);
+      });
+    });
+
+    describe('models that are gone', () => {
+      const profile = (
+        id: string,
+        provider: AdminImageModelProfileProvider,
+        modelId: string
+      ) => ({ id, name: id, provider, modelId, enabled: true });
+      const load = async (...profiles: ReturnType<typeof profile>[]) => {
+        mockProfilesService.adminListImageProfiles.mockReturnValue(
+          of(profiles) as never
+        );
+        await component.loadImageProfiles();
+        return component
+          .imageProfiles()
+          .filter(p => component.isModelMissing(p))
+          .map(({ id }) => id);
+      };
+      const { Openai, Falai } = AdminImageModelProfileProvider;
+
+      it('should mark the profiles whose model OpenAI no longer lists', async () => {
+        mockProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+          of({
+            models: [
+              { id: 'gpt-image-2.6-flare', name: 'gpt-image-2.6-flare' },
+            ],
+            cached: false,
+          }) as never
+        );
+        const marked = await load(
+          profile('old', Openai, 'gpt-image-1'),
+          profile('new', Openai, 'gpt-image-2.6-flare'),
+          profile('fal', Falai, 'fal-ai/gpt-image-1.5/edit')
+        );
+        expect(marked).toEqual(['old']);
+      });
+
+      it.each([
+        ['answers with an error', throwError(() => new Error('502'))],
+        ['lists nothing', of({ models: [], cached: false })],
+      ])('should mark none when the provider %s', async (_, answer) => {
+        mockProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+          answer as never
+        );
+        const marked = await load(profile('old', Openai, 'gpt-image-1'));
+        expect(
+          mockProvidersService.getOpenaiCompatibleModels
+        ).toHaveBeenCalled();
+        expect(marked).toEqual([]);
+      });
+
+      it('should not ask OpenAI for models that no profile needs', async () => {
+        await load(profile('fal', Falai, 'fal-ai/flux/dev'));
+        expect(
+          mockProvidersService.getOpenaiCompatibleModels
+        ).not.toHaveBeenCalled();
       });
     });
 

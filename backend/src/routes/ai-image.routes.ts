@@ -707,8 +707,6 @@ aiImageRoutes.post('/generate-stream', async (c) => {
 
           try {
             for await (const event of imageGenerationService.generateStream(db, resolvedRequest)) {
-              send(event.type, event);
-
               if (event.type === 'completed') {
                 await recordGenerationAudit(
                   db,
@@ -719,6 +717,7 @@ aiImageRoutes.post('/generate-stream', async (c) => {
                   referenceImageUrls
                 );
               }
+              send(event.type, event);
             }
           } catch (err: unknown) {
             const error = err instanceof Error ? err : new Error(String(err));

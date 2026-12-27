@@ -32,9 +32,10 @@ describe('ImageProfileDialogComponent', () => {
   let fixture: ComponentFixture<ImageProfileDialogComponent>;
   let mockDialogRef: { close: ReturnType<typeof vi.fn> };
   let mockAiImageService: {
-    getProviderModels: ReturnType<typeof vi.fn>;
+    getDefaultTextToImageModels: ReturnType<typeof vi.fn>;
   };
   let mockAiProvidersService: {
+    getOpenaiCompatibleModels: ReturnType<typeof vi.fn>;
     getOpenRouterImageModels: ReturnType<typeof vi.fn>;
     getFalaiModels: ReturnType<typeof vi.fn>;
     getWorkersAiImageModels: ReturnType<typeof vi.fn>;
@@ -79,10 +80,33 @@ describe('ImageProfileDialogComponent', () => {
     },
   ];
 
+  const openAiModel = (id: string, name: string): ImageModelInfo => ({
+    id,
+    name,
+    provider: ImageProviderType.Openai,
+    description: `${name} by name`,
+    supportedSizes: ['1024x1024'],
+    supportsQuality: true,
+    supportsStyle: false,
+    maxImages: 10,
+  });
+  /** What the server knows by name. */
+  const OPENAI_MODELS = [
+    openAiModel('gpt-image-2.6-flare', 'GPT Image 2.6 Flare'),
+    openAiModel('gpt-image-2.6-sunburst', 'GPT Image 2.6 Sunburst'),
+  ];
+  /** What OpenAI answers when it is asked for its models. */
+  const listedModels = (...ids: string[]) =>
+    of({ models: ids.map(id => ({ id, name: id })), cached: false });
+
   const createComponent = async (data: ImageProfileDialogData) => {
     mockDialogRef = { close: vi.fn() };
     mockAiImageService = {
-      getProviderModels: vi.fn().mockReturnValue(of({ models: mockModels })),
+      getDefaultTextToImageModels: vi.fn().mockReturnValue(
+        of({
+          providers: { openai: { name: 'OpenAI', models: OPENAI_MODELS } },
+        })
+      ),
     };
     // Mock the new dynamic model fetching service
     const mockImageModels = mockModels.map(m => ({
@@ -92,6 +116,11 @@ describe('ImageProfileDialogComponent', () => {
       provider: m.provider,
     }));
     mockAiProvidersService = {
+      getOpenaiCompatibleModels: vi
+        .fn()
+        .mockReturnValue(
+          listedModels('gpt-6-luna', 'gpt-image-2', 'gpt-image-2.6-flare')
+        ),
       getOpenRouterImageModels: vi
         .fn()
         .mockReturnValue(of({ models: mockImageModels, cached: false })),
@@ -141,7 +170,7 @@ describe('ImageProfileDialogComponent', () => {
 
       component.form.name().value.set('Test Profile');
       component.form.provider().value.set('openai');
-      component.form.modelId().value.set('gpt-image-1');
+      component.form.modelId().value.set('gpt-image-2.6-flare');
 
       expect(component.form().valid()).toBe(true);
     });
@@ -151,13 +180,14 @@ describe('ImageProfileDialogComponent', () => {
         name: 'Test Profile',
         description: 'A test profile',
         provider: 'openai',
-        modelId: 'gpt-image-1',
+        modelId: 'gpt-image-2.6-flare',
         enabled: true,
         supportsImageInput: false,
         supportsCustomResolutions: false,
         usesAspectRatioOnly: false,
         supportedSizes: [],
-        defaultSize: '',
+        defaultSizeRow: component.noDefaultSize,
+        unlistedDefaultSize: null,
         sortOrder: 0,
         modelConfigJson: '',
         workflowJson: '',
@@ -169,7 +199,7 @@ describe('ImageProfileDialogComponent', () => {
         name: 'Test Profile',
         description: 'A test profile',
         provider: CreateImageModelProfileRequestProvider.Openai,
-        modelId: 'gpt-image-1',
+        modelId: 'gpt-image-2.6-flare',
         enabled: true,
         supportsImageInput: false,
         supportsCustomResolutions: false,
@@ -186,7 +216,7 @@ describe('ImageProfileDialogComponent', () => {
       json => {
         component.form.name().value.set('Test Profile');
         component.form.provider().value.set('openai');
-        component.form.modelId().value.set('gpt-image-1');
+        component.form.modelId().value.set('gpt-image-2.6-flare');
         component.toggleModelConfig();
         component.form.modelConfigJson().value.set(json);
 
@@ -266,7 +296,6 @@ describe('ImageProfileDialogComponent', () => {
         ...model,
         description: ' ',
         supportedSizes: [],
-        defaultSize: '',
         modelConfigJson: '',
       }));
 
@@ -333,8 +362,13 @@ describe('ImageProfileDialogComponent', () => {
     });
 
     it('should not allow browsing for non-browsable providers', () => {
-      component.form.provider().value.set('openai');
+      component.form.provider().value.set('stable-diffusion');
       expect(component.canBrowseModels()).toBe(false);
+    });
+
+    it('should allow browsing for OpenAI', () => {
+      component.form.provider().value.set('openai');
+      expect(component.canBrowseModels()).toBe(true);
     });
 
     it('should allow browsing for OpenRouter', () => {
@@ -358,14 +392,14 @@ describe('ImageProfileDialogComponent', () => {
     });
 
     it('should not load models when provider is not browsable', async () => {
-      component.form.provider().value.set('openai');
+      component.form.provider().value.set('stable-diffusion');
       await component.loadModelsForProvider();
 
       expect(
         mockAiProvidersService.getOpenRouterImageModels
       ).not.toHaveBeenCalled();
       expect(mockAiProvidersService.getFalaiModels).not.toHaveBeenCalled();
-      expect(component.availableModels()).toBe(component.openaiModels);
+      expect(component.availableModels()).toHaveLength(0);
     });
 
     it('should handle model loading error gracefully', async () => {
@@ -402,27 +436,17 @@ describe('ImageProfileDialogComponent', () => {
       expect(filtered[0].id).toBe('stability-ai/sdxl');
     });
 
-    it('should select model and populate form', async () => {
+    it('should select a model and keep the sizes of its provider', async () => {
       component.form.provider().value.set('openrouter');
+      component.onProviderChange();
+      const sizes = component.sizesArray;
       await component.loadModelsForProvider();
 
-      const model = mockModels[0];
-      component.selectModel(model);
+      component.selectModel('black-forest-labs/flux-pro');
 
       expect(component.model().modelId).toBe('black-forest-labs/flux-pro');
-      expect(component.sizesArray).toHaveLength(2);
-      expect(component.sizesArray[0]).toBe('1024x1024');
-      expect(component.model().defaultSize).toBe('1024x1024');
-    });
-
-    it('should display model name correctly', () => {
-      const model = mockModels[0];
-      expect(component.displayModel(model)).toBe('FLUX Pro');
-    });
-
-    it('should handle model without name in display', () => {
-      const model = { id: 'some-model' } as unknown as ImageModelInfo;
-      expect(component.displayModel(model)).toBe('');
+      expect(component.sizesArray).toEqual(sizes);
+      expect(sizes).toContain('16:9');
     });
 
     it('should call loadModelsForProvider on provider change for browsable providers', () => {
@@ -431,13 +455,6 @@ describe('ImageProfileDialogComponent', () => {
       const loadSpy = vi.spyOn(component, 'loadModelsForProvider');
       component.onProviderChange();
       expect(loadSpy).toHaveBeenCalled();
-    });
-
-    it('should not call loadModelsForProvider for OpenAI (uses hardcoded models)', () => {
-      component.form.provider().value.set('openai');
-      const loadSpy = vi.spyOn(component, 'loadModelsForProvider');
-      component.onProviderChange();
-      expect(loadSpy).not.toHaveBeenCalled();
     });
 
     it('should not call loadModelsForProvider immediately for Fal.ai (waits for category)', () => {
@@ -494,30 +511,245 @@ describe('ImageProfileDialogComponent', () => {
       ).toHaveBeenCalledTimes(1);
     });
 
-    it('should name the profile after the selected model when the name is empty', () => {
+    it('should name the profile after the selected model when the name is empty', async () => {
       component.form.provider().value.set('openrouter');
-      component.selectModel(mockModels[1]);
+      await component.loadModelsForProvider();
+      component.selectModel('black-forest-labs/flux-schnell');
       expect(component.model().name).toBe('FLUX Schnell');
     });
 
-    it('should keep a name the admin already entered', () => {
+    it('should keep a name the admin already entered', async () => {
       component.form.provider().value.set('openrouter');
       component.form.name().value.set('Covers');
-      component.selectModel(mockModels[1]);
+      await component.loadModelsForProvider();
+      component.selectModel('black-forest-labs/flux-schnell');
       expect(component.model().name).toBe('Covers');
+    });
+
+    it('should drop a list that comes after another provider was chosen', async () => {
+      const slow = new Subject<{ models: unknown[]; cached: boolean }>();
+      mockAiProvidersService.getOpenRouterImageModels.mockReturnValue(slow);
+      component.form.provider().value.set('openrouter');
+      const loading = component.loadModelsForProvider();
+
+      component.form.provider().value.set('stable-diffusion');
+      component.onProviderChange();
+      expect(component.isLoadingModels()).toBe(false);
+      slow.next({ models: mockModels, cached: false });
+      slow.complete();
+      await loading;
+
+      expect(component.availableModels()).toEqual([]);
+    });
+  });
+
+  describe('models of OpenAI', () => {
+    const offered = () => component.availableModels().map(({ id }) => id);
+
+    beforeEach(async () => {
+      await createComponent({ mode: 'create', providers: mockProviders });
+      component.form.provider().value.set('openai');
+    });
+
+    it('should offer the picture models that OpenAI lists now, named ones first', async () => {
+      await component.loadModelsForProvider();
+
+      // Without the text model, and without the named one that isn't listed
+      expect(component.availableModels()).toEqual([
+        {
+          id: 'gpt-image-2.6-flare',
+          name: 'GPT Image 2.6 Flare',
+          description: 'GPT Image 2.6 Flare by name',
+          supportsImageInput: true,
+        },
+        { id: 'gpt-image-2', name: 'gpt-image-2', supportsImageInput: true },
+      ]);
+    });
+
+    it('should offer everything when no name says that it makes pictures', async () => {
+      mockAiProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+        listedModels('flux.1-schnell', 'llama-5')
+      );
+      await component.loadModelsForProvider();
+      expect(offered()).toEqual(['flux.1-schnell', 'llama-5']);
+    });
+
+    it.each([
+      ['refuses to list its models', throwError(() => new Error('403'))],
+      ['lists none', listedModels()],
+    ])(
+      'should offer the named models when the server %s',
+      async (_, answer) => {
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        mockAiProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+          answer
+        );
+        await component.loadModelsForProvider();
+        expect(offered()).toEqual(OPENAI_MODELS.map(({ id }) => id));
+      }
+    );
+
+    it('should fill in the sizes and ask for the list when OpenAI is chosen', async () => {
+      component.onProviderChange();
+
+      expect(component.model()).toMatchObject({
+        supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
+        defaultSizeRow: 0,
+        supportsImageInput: true,
+      });
+      await vi.waitFor(() => expect(offered()).toHaveLength(2), {
+        interval: 1,
+      });
+    });
+
+    it('should save an ID that is typed', () => {
+      component.onProviderChange();
+      component.form.name().value.set('Newest');
+      component.form.modelId().value.set(' gpt-image-9 ');
+      component.onSubmit();
+
+      expect(mockDialogRef.close).toHaveBeenCalledWith(
+        expect.objectContaining({
+          modelId: 'gpt-image-9',
+          defaultSize: '1024x1024',
+        })
+      );
+    });
+  });
+
+  describe('sizes of a stored profile', () => {
+    const profile: AdminImageModelProfile = {
+      id: 'profile-2',
+      name: 'Covers',
+      description: null,
+      provider: AdminImageModelProfileProvider.Falai,
+      modelId: 'vendor/covers',
+      enabled: true,
+      supportsImageInput: true,
+      supportsCustomResolutions: true,
+      supportedSizes: ['1024x1024', '1024x1536', '1536x1024'],
+      defaultSize: '1024x1536',
+      sortOrder: 0,
+      modelConfig: null,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+      usesAspectRatioOnly: false,
+      creditCost: 1,
+    };
+    const edit = (changes: Partial<AdminImageModelProfile> = {}) =>
+      createComponent({
+        mode: 'edit',
+        profile: { ...profile, ...changes },
+        providers: mockProviders,
+      });
+    const setSize = (row: number, size: string) =>
+      component.model.update(m => ({
+        ...m,
+        supportedSizes: m.supportedSizes.map((old, i) =>
+          i === row ? size : old
+        ),
+      }));
+    const saved = () => {
+      component.onSubmit();
+      return mockDialogRef.close.mock.calls[0]?.[0] as
+        Partial<AdminImageModelProfile> | undefined;
+    };
+
+    it('should show the model and its type', async () => {
+      await edit();
+      expect(component.selectedFalaiCategory()).toBe('image-to-image');
+      const input = (
+        fixture.nativeElement as HTMLElement
+      ).querySelector<HTMLInputElement>('[data-testid="profile-model-input"]');
+      expect(input?.value).toBe('vendor/covers');
+    });
+
+    it('should save an unchanged profile as it was', async () => {
+      await edit();
+      expect(saved()).toMatchObject({
+        supportedSizes: profile.supportedSizes,
+        defaultSize: '1024x1536',
+      });
+    });
+
+    it('should keep the default when its size is corrected', async () => {
+      await edit();
+      setSize(1, '1024x1600');
+      expect(saved()).toMatchObject({
+        supportedSizes: ['1024x1024', '1024x1600', '1536x1024'],
+        defaultSize: '1024x1600',
+      });
+    });
+
+    it.each([
+      ['another size', 0, '1024x1536'],
+      ['the default itself', 1, '1024x1024'],
+    ])(
+      'should still have a default after %s is removed',
+      async (_, row, size) => {
+        await edit();
+        component.removeSize(row);
+        expect(saved()?.defaultSize).toBe(size);
+      }
+    );
+
+    it('should save no default when none is wanted', async () => {
+      await edit();
+      component.form.defaultSizeRow().value.set(component.noDefaultSize);
+      expect(saved()?.defaultSize).toBeNull();
+    });
+
+    it('should keep a default that has no list', async () => {
+      await edit({ supportedSizes: null });
+      expect(saved()).toMatchObject({
+        supportedSizes: null,
+        defaultSize: '1024x1536',
+      });
+    });
+
+    it.each([
+      ['1024 x 1536', '1024x1536'],
+      ['1024×1536', '1024x1536'],
+      ['1024X1536', '1024x1536'],
+      [' 16:9 ', '16:9'],
+      ['16:9@2K', '16:9@2K'],
+      ['auto', 'auto'],
+    ])('should save the size "%s" as %s', async (typed, size) => {
+      await edit();
+      setSize(1, typed);
+      expect(saved()).toMatchObject({
+        supportedSizes: ['1024x1024', size, '1536x1024'],
+        defaultSize: size,
+      });
+    });
+
+    it.each(['1024', 'large', '1024x', '16:9@', '1024x1024x1024'])(
+      'should not save the size "%s"',
+      async size => {
+        await edit();
+        setSize(1, size);
+        expect(saved()).toBeUndefined();
+      }
+    );
+
+    it('should say at once which stored size cannot be used', async () => {
+      await edit({ supportedSizes: ['1024x1024', 'square'] });
+      fixture.detectChanges();
+      const rows = (fixture.nativeElement as HTMLElement).querySelectorAll(
+        '.size-row'
+      );
+      expect(rows[0].querySelector('mat-error')).toBeNull();
+      expect(rows[1].querySelector('mat-error')?.textContent).toContain(
+        '1024x1024, 16:9 or auto'
+      );
     });
   });
 
   describe('Fal.ai model metadata', () => {
-    const falModel = (id: string, name: string): ImageModelInfo => ({
-      id,
-      name,
-      provider: ImageProviderType.Falai,
-      supportedSizes: [],
-      supportsQuality: false,
-      supportsStyle: false,
-      maxImages: 4,
-    });
+    const chooseModel = (id: string, name: string) => {
+      component.availableModels.set([{ id, name, supportsImageInput: false }]);
+      component.selectModel(id);
+    };
 
     const metadata = (
       overrides: Partial<FalaiModelMetadata>
@@ -549,9 +781,7 @@ describe('ImageProfileDialogComponent', () => {
         of(metadata({}))
       );
 
-      component.selectModel(
-        falModel('google/nano-banana-2.1', 'Nano Banana 2.1')
-      );
+      chooseModel('google/nano-banana-2.1', 'Nano Banana 2.1');
       await vi.waitFor(() => {
         expect(component.isLoadingModelMetadata()).toBe(false);
       });
@@ -567,7 +797,7 @@ describe('ImageProfileDialogComponent', () => {
         '1:1@1K',
         '1:1@2K',
       ]);
-      expect(value.defaultSize).toBe('1:1@1K');
+      expect(value.supportedSizes[value.defaultSizeRow]).toBe('1:1@1K');
       expect(value.usesAspectRatioOnly).toBe(true);
       expect(value.supportsCustomResolutions).toBe(false);
     });
@@ -586,7 +816,7 @@ describe('ImageProfileDialogComponent', () => {
         )
       );
 
-      component.selectModel(falModel('openai/gpt-image-2', 'GPT Image 2'));
+      chooseModel('openai/gpt-image-2', 'GPT Image 2');
       await vi.waitFor(() => {
         expect(component.model().supportedSizes).toEqual([
           '1024x1024',
@@ -594,7 +824,7 @@ describe('ImageProfileDialogComponent', () => {
         ]);
       });
 
-      expect(component.model().defaultSize).toBe('1024x1024');
+      expect(component.model().defaultSizeRow).toBe(0);
       expect(component.model().usesAspectRatioOnly).toBe(false);
       expect(component.model().supportsCustomResolutions).toBe(true);
     });
@@ -611,7 +841,7 @@ describe('ImageProfileDialogComponent', () => {
         )
       );
 
-      component.selectModel(falModel('vendor/odd-model', 'Odd'));
+      chooseModel('vendor/odd-model', 'Odd');
       await vi.waitFor(() => {
         expect(component.isLoadingModelMetadata()).toBe(false);
       });
@@ -634,12 +864,8 @@ describe('ImageProfileDialogComponent', () => {
           )
         );
 
-      component.selectModel(
-        falModel('google/nano-banana-2.1', 'Nano Banana 2.1')
-      );
-      component.selectModel(
-        falModel('krea/v2/large/text-to-image', 'Krea 2 Large')
-      );
+      chooseModel('google/nano-banana-2.1', 'Nano Banana 2.1');
+      chooseModel('krea/v2/large/text-to-image', 'Krea 2 Large');
       await vi.waitFor(() => {
         expect(component.model().supportedSizes).toEqual(['1:1', '16:9']);
       });
@@ -659,7 +885,7 @@ describe('ImageProfileDialogComponent', () => {
         throwError(() => new Error('502'))
       );
 
-      component.selectModel(falModel('vendor/model', 'Vendor Model'));
+      chooseModel('vendor/model', 'Vendor Model');
       await vi.waitFor(() => {
         expect(component.isLoadingModelMetadata()).toBe(false);
       });
@@ -669,10 +895,66 @@ describe('ImageProfileDialogComponent', () => {
       consoleSpy.mockRestore();
     });
 
-    it('should not read model metadata for other providers', () => {
+    it('should drop the sizes of the model before when the new one names none', async () => {
+      mockAiProvidersService.getFalaiModelMetadata
+        .mockReturnValueOnce(of(metadata({})))
+        .mockReturnValueOnce(of(null));
+      chooseModel('google/nano-banana-2.1', 'Nano Banana 2.1');
+      await vi.waitFor(() => {
+        expect(component.model().usesAspectRatioOnly).toBe(true);
+      });
+
+      chooseModel('vendor/odd-model', 'Odd');
+      await vi.waitFor(() => {
+        expect(component.isLoadingModelMetadata()).toBe(false);
+      });
+
+      expect(component.model()).toMatchObject({
+        supportedSizes: [],
+        defaultSizeRow: component.noDefaultSize,
+        usesAspectRatioOnly: false,
+      });
+    });
+
+    it('should keep the sizes when the same model is chosen again', async () => {
+      mockAiProvidersService.getFalaiModelMetadata.mockReturnValue(of(null));
+      chooseModel('vendor/odd-model', 'Odd');
+      component.model.update(m => ({ ...m, supportedSizes: ['1024x1024'] }));
+
+      chooseModel('vendor/odd-model', 'Odd');
+      await vi.waitFor(() => {
+        expect(component.isLoadingModelMetadata()).toBe(false);
+      });
+
+      expect(component.model().supportedSizes).toEqual(['1024x1024']);
+    });
+
+    it('should list the models of the type that was chosen last', async () => {
+      const slow = new Subject<{ models: unknown[]; cached: boolean }>();
+      mockAiProvidersService.getFalaiModels
+        .mockReturnValueOnce(slow)
+        .mockReturnValueOnce(listedModels('vendor/edit'));
+
+      component.onFalaiCategoryChange('text-to-image');
+      component.onFalaiCategoryChange('image-to-image');
+      await vi.waitFor(() => {
+        expect(component.isLoadingModels()).toBe(false);
+      });
+      slow.next({ models: mockModels, cached: false });
+      slow.complete();
+      await Promise.resolve();
+
+      expect(component.availableModels()).toEqual([
+        { id: 'vendor/edit', name: 'vendor/edit', supportsImageInput: true },
+      ]);
+    });
+
+    it('should not read model metadata for other providers', async () => {
       component.form.provider().value.set('openrouter');
       component.onProviderChange();
-      component.selectModel(mockModels[0]);
+      await component.loadModelsForProvider();
+      component.selectModel(mockModels[0].id);
+      expect(component.model().modelId).toBe(mockModels[0].id);
       expect(
         mockAiProvidersService.getFalaiModelMetadata
       ).not.toHaveBeenCalled();

@@ -234,7 +234,8 @@
       "hdLandscape": "1920×1080 (HD Landscape)",
       "hdPortrait": "1080×1920 (HD Portrait)",
       "ebookCover": "1600×2560 (Ebook Cover)",
-      "wideEbook": "2560×1600 (Wide Ebook)"
+      "wideEbook": "2560×1600 (Wide Ebook)",
+      "auto": "Automatic (the model chooses)"
     },
     "providers": {
       "openai": "OpenAI",

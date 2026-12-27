@@ -301,7 +301,7 @@ export const CONFIG_KEYS = {
   AI_IMAGE_DEFAULT_MODEL: {
     category: 'ai' as ConfigCategory,
     description:
-      'Default model for image generation (e.g., gpt-image-1, black-forest-labs/flux-1.1-pro)',
+      'Default model for image generation (e.g., gpt-image-2.6-flare, black-forest-labs/flux-1.1-pro)',
     encrypted: false,
     envVar: 'AI_IMAGE_DEFAULT_MODEL',
     type: 'string' as const,

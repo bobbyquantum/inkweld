@@ -164,6 +164,17 @@
                       </div>
                     </div>
 
+                    @if (isModelMissing(profile)) {
+                      <div
+                        class="profile-warning"
+                        data-testid="profile-model-missing">
+                        <mat-icon aria-hidden="true">warning</mat-icon>
+                        <span>{{
+                          'admin.aiSettings.modelMissing' | transloco
+                        }}</span>
+                      </div>
+                    }
+
                     @if (profile.description) {
                       <div class="profile-description">
                         {{ profile.description }}

@@ -2,10 +2,13 @@ import { type MatDialogConfig } from '@angular/material/dialog';
 import {
   type AdminImageModelProfile,
   AdminImageModelProfileProvider,
+  type DefaultTextToImageModelsResponseProvidersOpenai,
   type ImageModelsResponse,
+  ImageProviderType,
+  type OpenaiCompatibleModelsResponse,
 } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { expect, screen, userEvent, waitFor } from 'storybook/test';
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test';
 
 import { storyApp } from '../../../../../testing/stories/story-app';
 import { dialogStory } from '../../../../../testing/stories/story-dialog';
@@ -59,6 +62,39 @@ const FAL_MODELS: ImageModelsResponse = {
   ],
 };
 
+/** The models of OpenAI that Inkweld knows by name. */
+const OPENAI_NAMED: DefaultTextToImageModelsResponseProvidersOpenai = {
+  name: 'OpenAI',
+  models: [
+    ['gpt-image-2.6-flare', 'GPT Image 2.6 Flare', 'Fast and less expensive'],
+    [
+      'gpt-image-2.6-sunburst',
+      'GPT Image 2.6 Sunburst',
+      'For detailed pictures',
+    ],
+  ].map(([id, name, description]) => ({
+    id,
+    name,
+    description,
+    provider: ImageProviderType.Openai,
+    supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
+    supportsQuality: true,
+    supportsStyle: false,
+    maxImages: 10,
+  })),
+};
+
+/** What OpenAI lists itself, text models included. */
+const OPENAI_LISTED: OpenaiCompatibleModelsResponse = {
+  cached: false,
+  models: [
+    'gpt-6-luna',
+    'gpt-image-2',
+    'gpt-image-2.6-flare',
+    'gpt-image-2.6-sunburst',
+  ].map(id => ({ id, name: id })),
+};
+
 const opened = (
   data: Omit<ImageProfileDialogData, 'providers'>
 ): MatDialogConfig<ImageProfileDialogData> => ({
@@ -78,7 +114,13 @@ const meta: Meta = {
     storyApp({
       mode: 'server',
       user: { isAdmin: true },
-      api: { 'GET /api/v1/ai/providers/falai/models': FAL_MODELS },
+      api: {
+        'GET /api/v1/ai/providers/falai/models': FAL_MODELS,
+        'GET /api/v1/ai/providers/openai/models': OPENAI_LISTED,
+        'GET /api/v1/ai/image/default-models': {
+          providers: { openai: OPENAI_NAMED },
+        },
+      },
     }),
   ],
 };
@@ -94,15 +136,48 @@ const create = dialogStory(
 /** A new profile. The rest depends on the provider picked. */
 export const Create: Story = { ...create };
 
-/** A provider with fixed models. */
+/** Models of OpenAI: those known by name first, then the others it lists. */
 export const OpenAi: Story = {
   ...create,
   play: async () => {
     await chooseProvider('OpenAI Compatible');
-    await userEvent.type(
-      screen.getByTestId('profile-name-input'),
-      'Quick sketches'
+    await userEvent.click(screen.getByTestId('profile-model-input'));
+    const option = await screen.findByRole('option', { name: /Flare/ });
+    await waitFor(() => expect(option).toBeVisible());
+    const list = within(option.closest<HTMLElement>('[role="listbox"]')!);
+    const listed = list.getAllByRole('option').map(o => o.textContent.trim());
+    await expect(listed).toHaveLength(3);
+    await expect(listed[2]).toBe('gpt-image-2');
+  },
+};
+
+/** A model chosen from the list. The field shows its ID. */
+export const OpenAiChosen: Story = {
+  ...create,
+  play: async context => {
+    await OpenAi.play?.(context);
+    await userEvent.click(await screen.findByRole('option', { name: /Flare/ }));
+    await expect(screen.getByTestId('profile-model-input')).toHaveValue(
+      'gpt-image-2.6-flare'
     );
+    await expect(screen.getByTestId('profile-name-input')).toHaveValue(
+      'GPT Image 2.6 Flare'
+    );
+    await expect(screen.getByTestId('profile-dialog-submit')).toBeEnabled();
+  },
+};
+
+/** A model that the provider doesn't list can be typed. */
+export const TypedModel: Story = {
+  ...create,
+  play: async context => {
+    await OpenAi.play?.(context);
+    await userEvent.type(
+      screen.getByTestId('profile-model-input'),
+      'gpt-image-9'
+    );
+    const hint = await screen.findByText(/Not in the provider's list/);
+    await waitFor(() => expect(hint).toBeVisible());
   },
 };
 
@@ -124,8 +199,7 @@ export const BrowseModels: Story = {
   ...create,
   play: async () => {
     await chooseProvider('Fal.ai');
-    const [, , model] = await screen.findAllByRole('combobox');
-    await userEvent.click(model);
+    await userEvent.click(await screen.findByTestId('profile-model-input'));
     const option = await screen.findByRole('option', {
       name: /FLUX\.1 \[dev\]/,
     });
@@ -140,6 +214,23 @@ export const Edit: Story = {
     ImageProfileDialogComponent,
     opened({ mode: 'edit', profile: COVERS })
   ),
+};
+
+/** A size in a stored profile that neither the server nor writers can use. */
+export const UnusableSize: Story = {
+  ...dialogStory(
+    ImageProfileDialogComponent,
+    opened({
+      mode: 'edit',
+      profile: { ...COVERS, supportedSizes: ['1024x1536', 'square'] },
+    })
+  ),
+  play: async () => {
+    const error = await screen.findByText(
+      'Write a size like 1024x1024, 16:9 or auto'
+    );
+    await waitFor(() => expect(error).toBeVisible());
+  },
 };
 
 /** Pressing Create before filling anything in. */

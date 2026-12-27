@@ -96,6 +96,14 @@ const MAX_IMPROVE_LENGTH = 10_000;
 
 type DialogStage = 'select-elements' | 'edit-prompt' | 'generating';
 
+interface SizeOption {
+  value: string;
+  label: string;
+  /** "-" when it isn't known before the image is made */
+  megapixels: string;
+  isCustom?: boolean;
+}
+
 /**
  * An aspect-ratio size: "16:9", "2.35:1", or with a resolution "16:9@4K" /
  * "1:1@512sq". Groups: 1 ratio, 2 width part, 3 height part, 4 resolution.
@@ -278,12 +286,7 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   }
 
   // Default size options based on OpenRouter/Gemini supported aspect ratios
-  readonly defaultSizeOptions: {
-    value: string;
-    label: string;
-    megapixels: string;
-    isCustom?: boolean;
-  }[] = [
+  readonly defaultSizeOptions: SizeOption[] = [
     {
       value: '1024x1024',
       label: this.sizeName('square'),
@@ -376,6 +379,29 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
       : { ratio, label: ratio };
   }
 
+  /** How a size of a profile is offered, null when it can't be read. */
+  private sizeOption(size: string): SizeOption | null {
+    const known = this.defaultSizeOptions.find(({ value }) => value === size);
+    if (known) return known;
+
+    const dimensions = /^(\d+)x(\d+)$/.exec(size);
+    if (dimensions) {
+      const [width, height] = dimensions.slice(1).map(Number);
+      return {
+        value: size,
+        label: `${width}×${height}`,
+        megapixels: ((width * height) / 1_000_000).toFixed(2),
+      };
+    }
+
+    // Neither has a number of pixels that is known before
+    const label =
+      size === 'auto'
+        ? this.sizeName('auto')
+        : this.parseAspectRatioSize(size)?.label;
+    return label ? { value: size, label, megapixels: '-' } : null;
+  }
+
   /**
    * Get aspect ratio dimensions for SVG preview from a size value.
    * Returns width and height normalized to fit within a 20x20 viewbox.
@@ -444,47 +470,10 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     // Get supported sizes from the profile, or empty array
     const supportedSizes = profile?.supportedSizes ?? [];
 
-    // Build options list
-    const options: {
-      value: string;
-      label: string;
-      megapixels: string;
-      isCustom?: boolean;
-    }[] = [];
-
     // First, add sizes from the profile's supported sizes
-    for (const size of supportedSizes) {
-      // Check if this is an aspect ratio format (e.g., "16:9@4K")
-      const aspectRatio = this.parseAspectRatioSize(size);
-      if (aspectRatio) {
-        options.push({
-          value: size,
-          label: aspectRatio.label,
-          megapixels: '-', // Not applicable for aspect ratio format
-        });
-      } else {
-        // Dimension format - check if we have a default label
-        const defaultOption = this.defaultSizeOptions.find(
-          d => d.value === size
-        );
-        if (defaultOption) {
-          options.push(defaultOption);
-        } else {
-          // Parse dimensions
-          const match = size.match(/^(\d+)x(\d+)$/);
-          if (match) {
-            const w = Number.parseInt(match[1], 10);
-            const h = Number.parseInt(match[2], 10);
-            const mp = (w * h) / 1_000_000;
-            options.push({
-              value: size,
-              label: `${w}×${h}`,
-              megapixels: mp.toFixed(2),
-            });
-          }
-        }
-      }
-    }
+    const options = supportedSizes
+      .map(size => this.sizeOption(size))
+      .filter(option => option !== null);
 
     // If no profile sizes configured, use defaults
     if (options.length === 0) {

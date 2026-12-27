@@ -140,6 +140,15 @@ describe('MCP apply_image generation rules', () => {
     expect(generate.mock.calls[1][1].size).toBeUndefined();
   });
 
+  it('takes no default size that the list no longer holds', async () => {
+    defaultSize = '512x512';
+    supportedSizes = ['1536x1024', '1024x1536'];
+
+    await generateImage('none');
+
+    expect(generate.mock.calls[0][1]).toMatchObject({ size: '1536x1024' });
+  });
+
   it('stops at the hourly cap without generating', async () => {
     spies.push(spyOn(imageGenerationLimit, 'take').mockResolvedValue(600));
 

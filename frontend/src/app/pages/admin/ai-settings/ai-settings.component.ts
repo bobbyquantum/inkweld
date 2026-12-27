@@ -30,6 +30,7 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import {
   type AdminImageModelProfile,
+  AdminImageModelProfileProvider,
   AdminImageProfilesService,
   type AdminListImageProviders200ResponseInner,
   AIImageGenerationService,
@@ -78,6 +79,9 @@ interface UnifiedModel {
 }
 
 import { settleToggle } from '@utils/settle-toggle';
+
+const usesOpenai = ({ provider }: AdminImageModelProfile): boolean =>
+  provider === AdminImageModelProfileProvider.Openai;
 
 @Component({
   selector: 'app-admin-ai-settings',
@@ -205,6 +209,8 @@ export class AdminAiSettingsComponent implements OnInit {
     AdminListImageProviders200ResponseInner[]
   >([]);
   readonly isLoadingProfiles = signal(false);
+  /** The models that the OpenAI provider lists now, null when it didn't say */
+  private readonly openaiModelIds = signal<ReadonlySet<string> | null>(null);
 
   // Computed: count enabled models
   readonly openaiEnabledCount = computed(
@@ -1260,6 +1266,29 @@ export class AdminAiSettingsComponent implements OnInit {
     } finally {
       this.isLoadingProfiles.set(false);
     }
+
+    if (this.imageProfiles().some(usesOpenai)) await this.loadOpenaiModelIds();
+  }
+
+  /** Ask which models there are: OpenAI switches old ones off. */
+  private async loadOpenaiModelIds(): Promise<void> {
+    try {
+      const { models } = await firstValueFrom(
+        this.providersService.getOpenaiCompatibleModels()
+      );
+      this.openaiModelIds.set(
+        models.length > 0 ? new Set(models.map(({ id }) => id)) : null
+      );
+    } catch {
+      // Without a key, or with a server that can't list its models
+      this.openaiModelIds.set(null);
+    }
+  }
+
+  /** Whether the provider answered, but without the model of this profile. */
+  isModelMissing(profile: AdminImageModelProfile): boolean {
+    const listed = this.openaiModelIds();
+    return usesOpenai(profile) && !!listed && !listed.has(profile.modelId);
   }
 
   /**

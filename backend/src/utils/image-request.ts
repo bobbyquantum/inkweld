@@ -41,14 +41,16 @@ export function isUnlistedSizeAllowed(size: string): boolean {
 const PROVIDER_DEFAULT_SIZE = '1024x1024';
 
 /**
- * The size for a request that names none. A profile with a size list but no
- * default must not reach a provider's own default when the list leaves it out.
+ * The size for a request that names none. A profile with a size list must not
+ * reach a size that the list leaves out: neither a provider's own default, nor
+ * a default that was taken out of the list later.
  */
 function unspecifiedSize(profile: ImageModelProfile): ImageSize | undefined {
-  if (profile.defaultSize) return profile.defaultSize as ImageSize;
   const listed = profile.supportedSizes;
-  if (!listed?.length || listed.includes(PROVIDER_DEFAULT_SIZE)) return undefined;
-  return listed[0] as ImageSize;
+  const chosen = (profile.defaultSize || undefined) as ImageSize | undefined;
+  if (!listed?.length) return chosen;
+  if (chosen && listed.includes(chosen)) return chosen;
+  return listed.includes(PROVIDER_DEFAULT_SIZE) ? undefined : (listed[0] as ImageSize);
 }
 
 /** What a caller may choose about a generation. */

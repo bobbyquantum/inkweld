@@ -1,7 +1,7 @@
 /**
- * OpenAI image generation provider.
- * Supports gpt-image-1, gpt-image-1-mini, and gpt-image-1.5 models, and other
- * servers with the same API (Open WebUI, LocalAI, ...) through the endpoint.
+ * OpenAI image generation provider: the picture models of OpenAI, or of
+ * another server with the same API (Open WebUI, LocalAI, ...) through the
+ * endpoint.
  */
 import OpenAI from 'openai';
 
@@ -24,40 +24,38 @@ const oaiLog = logger.child('OpenAI-Image');
 const OPENAI_TIMEOUT_MS = 3 * 60 * 1000;
 const OTHER_SERVER_TIMEOUT_MS = 10 * 60 * 1000;
 
+const STREAM_TIMED_OUT = 'OpenAI streaming image generation timed out';
+
 /**
- * Default OpenAI image models.
- * These can be overridden via the AI_IMAGE_OPENAI_MODELS config.
+ * OpenAI's own picture models. An admin can also choose another one that the
+ * configured server lists, or type its ID.
+ *
+ * OpenAI switches its models off after about a year, and every picture fails
+ * from then on, so look at this list now and then. Last checked in December
+ * 2026: gpt-image-1, gpt-image-1-mini and gpt-image-1.5 are gone, and
+ * gpt-image-2 goes on 10 February 2027.
+ * https://developers.openai.com/api/docs/deprecations
  */
 export const DEFAULT_OPENAI_MODELS: ImageModelInfo[] = [
   {
-    id: 'gpt-image-1',
-    name: 'GPT Image 1',
+    id: 'gpt-image-2.6-flare',
+    name: 'GPT Image 2.6 Flare',
     provider: 'openai',
     supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
     supportsQuality: true,
     supportsStyle: false,
     maxImages: 10,
-    description: 'High-quality image generation with excellent prompt understanding',
+    description: 'Fast and less expensive, for trying things out',
   },
   {
-    id: 'gpt-image-1-mini',
-    name: 'GPT Image 1 Mini',
+    id: 'gpt-image-2.6-sunburst',
+    name: 'GPT Image 2.6 Sunburst',
     provider: 'openai',
     supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
     supportsQuality: true,
     supportsStyle: false,
     maxImages: 10,
-    description: 'Fast and cost-effective image generation',
-  },
-  {
-    id: 'gpt-image-1.5',
-    name: 'GPT Image 1.5',
-    provider: 'openai',
-    supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
-    supportsQuality: true,
-    supportsStyle: false,
-    maxImages: 10,
-    description: 'Latest GPT image model with enhanced capabilities',
+    description: 'For detailed pictures',
   },
 ];
 
@@ -177,20 +175,17 @@ export class OpenAIImageProvider extends BaseImageProvider {
 
     // Note: GPT image models do not support the 'style' parameter
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(
+      () => controller.abort(),
+      this.usesOtherServer ? OTHER_SERVER_TIMEOUT_MS : OPENAI_TIMEOUT_MS
+    );
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(
-        () => controller.abort(),
-        this.usesOtherServer ? OTHER_SERVER_TIMEOUT_MS : OPENAI_TIMEOUT_MS
-      );
-
       const response = await this.client.images.generate(params, {
         signal: controller.signal,
         // A second try would draw the picture twice on somebody's own hardware
         ...(this.usesOtherServer ? { maxRetries: 0 } : {}),
       });
-
-      clearTimeout(timeoutId);
 
       oaiLog.info(`Image generated successfully`, { created: response.created });
 
@@ -218,23 +213,24 @@ export class OpenAIImageProvider extends BaseImageProvider {
         },
       };
     } catch (error: unknown) {
-      const err = error as { name?: string; message?: string };
-      if (err.name === 'AbortError') {
+      const err = error as { message?: string };
+      if (controller.signal.aborted) {
         throw new Error('OpenAI image generation timed out', { cause: error });
       }
       oaiLog.error(`Error generating image: ${err.message || 'Unknown error'}`);
       throw new Error(`Failed to generate image with OpenAI: ${err.message || 'Unknown error'}`, {
         cause: error,
       });
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
   /**
    * Generate images with streaming partial results.
    * Uses OpenAI's `stream: true` and `partial_images` parameters to
-   * progressively yield intermediate renders before the final image.
-   *
-   * Note: Streaming only supports n=1. If n > 1, only the first image is streamed.
+   * progressively yield intermediate renders before the final image. It is
+   * always one image; `generate` makes several.
    *
    * Other servers mostly ignore `stream` and answer with plain JSON, so they
    * get an ordinary request.
@@ -260,7 +256,7 @@ export class OpenAIImageProvider extends BaseImageProvider {
     const params: OpenAI.Images.ImageGenerateParamsStreaming = {
       prompt,
       model,
-      n: 1, // Streaming only supports n=1
+      n: 1,
       size,
       output_format: 'png',
       stream: true,
@@ -276,10 +272,9 @@ export class OpenAIImageProvider extends BaseImageProvider {
         request.quality) as OpenAI.Images.ImageGenerateParams['quality'];
     }
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 300000); // 5 minutes for streaming
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 300000); // 5 minutes for streaming
-
       const stream = await this.client.images.generate(params, {
         signal: controller.signal,
       });
@@ -293,8 +288,6 @@ export class OpenAIImageProvider extends BaseImageProvider {
             partialImageIndex: event.partial_image_index ?? 0,
           };
         } else if (event.type === 'image_generation.completed') {
-          clearTimeout(timeoutId);
-
           // Build the full response matching ImageGenerateResponse shape
           const result: ImageGenerateResponse = {
             created: Math.floor(Date.now() / 1000),
@@ -319,12 +312,15 @@ export class OpenAIImageProvider extends BaseImageProvider {
           return;
         }
       }
-
-      clearTimeout(timeoutId);
+      // The library ends a stream without an error when it was stopped
+      yield {
+        type: 'error',
+        error: controller.signal.aborted ? STREAM_TIMED_OUT : 'OpenAI sent no finished image',
+      };
     } catch (error: unknown) {
-      const err = error as { name?: string; message?: string };
-      if (err.name === 'AbortError') {
-        yield { type: 'error', error: 'OpenAI streaming image generation timed out' };
+      const err = error as { message?: string };
+      if (controller.signal.aborted) {
+        yield { type: 'error', error: STREAM_TIMED_OUT };
       } else {
         oaiLog.error(`Streaming error: ${err.message || 'Unknown error'}`);
         yield {
@@ -332,6 +328,8 @@ export class OpenAIImageProvider extends BaseImageProvider {
           error: `Failed to generate image with OpenAI: ${err.message || 'Unknown error'}`,
         };
       }
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 }

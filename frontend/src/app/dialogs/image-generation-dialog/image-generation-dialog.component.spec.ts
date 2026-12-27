@@ -981,6 +981,44 @@ describe('ImageGenerationDialogComponent', () => {
       expect(options.map(o => o.value)).toContain('1920x1080');
     });
 
+    it('should let the model choose the size when the profile allows it', () => {
+      component.selectedProfile.set({
+        id: 'openai-profile',
+        name: 'Quick sketches',
+        description: null,
+        provider: PublicImageModelProfileProvider.Openai,
+        modelId: 'gpt-image-2.6-flare',
+        supportsImageInput: true,
+        supportsCustomResolutions: false,
+        // The last one can't be read, neither here nor by the server
+        supportedSizes: ['1024x1024', '1024x1536', 'auto', 'square'],
+        defaultSize: 'auto',
+        enabled: true,
+        sortOrder: 0,
+        usesAspectRatioOnly: false,
+        creditCost: 1,
+      });
+      fixture.detectChanges();
+
+      expect(component.sizeOptions()).toEqual([
+        {
+          value: '1024x1024',
+          label: '1024×1024 (1:1 Square)',
+          megapixels: '1.05',
+        },
+        { value: '1024x1536', label: '1024×1536', megapixels: '1.57' },
+        {
+          value: 'auto',
+          label: 'Automatic (the model chooses)',
+          megapixels: '-',
+        },
+      ]);
+      component.selectedSize.set('auto');
+      expect(component.getSelectedSizeLabel()).toBe(
+        'Automatic (the model chooses)'
+      );
+    });
+
     it('should handle aspect ratio format sizes (e.g., 16:9@4K)', () => {
       // Set up a profile with aspect ratio sizes (like Nano Banana Pro)
       component.selectedProfile.set({

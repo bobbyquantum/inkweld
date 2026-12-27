@@ -48,31 +48,45 @@ export function setupAiImageHandlers(): void {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          openai: [
-            {
-              id: 'gpt-image-1',
-              name: 'GPT Image 1',
-              provider: 'openai',
-              supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
-              supportsQuality: true,
-              supportsStyle: false,
-              maxImages: 1,
-              description: 'Latest GPT image model with best quality',
+          providers: {
+            openai: {
+              name: 'OpenAI',
+              models: [
+                {
+                  id: 'gpt-image-2.6-flare',
+                  name: 'GPT Image 2.6 Flare',
+                  provider: 'openai',
+                  supportedSizes: [
+                    '1024x1024',
+                    '1024x1536',
+                    '1536x1024',
+                    'auto',
+                  ],
+                  supportsQuality: true,
+                  supportsStyle: false,
+                  maxImages: 1,
+                  description: 'Fast and less expensive, for trying things out',
+                },
+              ],
             },
-          ],
-          openrouter: [
-            {
-              id: 'black-forest-labs/flux-1.1-pro',
-              name: 'FLUX 1.1 Pro',
-              provider: 'openrouter',
-              supportedSizes: ['1024x1024', '1024x1792', '1792x1024'],
-              supportsQuality: false,
-              supportsStyle: false,
-              maxImages: 1,
-              description: 'High-quality image generation by Black Forest Labs',
+            openrouter: {
+              name: 'OpenRouter',
+              models: [
+                {
+                  id: 'black-forest-labs/flux-1.1-pro',
+                  name: 'FLUX 1.1 Pro',
+                  provider: 'openrouter',
+                  supportedSizes: ['1024x1024', '1024x1792', '1792x1024'],
+                  supportsQuality: false,
+                  supportsStyle: false,
+                  maxImages: 1,
+                  description:
+                    'High-quality image generation by Black Forest Labs',
+                },
+              ],
             },
-          ],
-          'stable-diffusion': [],
+            falai: { name: 'Fal.ai', models: [] },
+          },
         }),
       });
     }
@@ -109,24 +123,24 @@ export function setupAiImageHandlers(): void {
             available: true,
             models: [
               {
-                id: 'gpt-image-1',
-                name: 'GPT Image 1',
+                id: 'gpt-image-2.6-flare',
+                name: 'GPT Image 2.6 Flare',
                 provider: 'openai',
                 supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
                 supportsQuality: true,
                 supportsStyle: false,
                 maxImages: 1,
-                description: 'Latest GPT image model with best quality',
+                description: 'Fast and less expensive, for trying things out',
               },
               {
-                id: 'gpt-image-1-mini',
-                name: 'GPT Image 1 Mini',
+                id: 'gpt-image-2.6-sunburst',
+                name: 'GPT Image 2.6 Sunburst',
                 provider: 'openai',
                 supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
                 supportsQuality: true,
                 supportsStyle: false,
                 maxImages: 1,
-                description: 'Fast and efficient image generation',
+                description: 'For detailed pictures',
               },
             ],
           },
@@ -214,24 +228,24 @@ export function setupAiImageHandlers(): void {
       case 'openai':
         models = [
           {
-            id: 'gpt-image-1',
-            name: 'GPT Image 1',
+            id: 'gpt-image-2.6-flare',
+            name: 'GPT Image 2.6 Flare',
             provider: 'openai',
             supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
             supportsQuality: true,
             supportsStyle: false,
             maxImages: 1,
-            description: 'Latest GPT image model with best quality',
+            description: 'Fast and less expensive, for trying things out',
           },
           {
-            id: 'gpt-image-1-mini',
-            name: 'GPT Image 1 Mini',
+            id: 'gpt-image-2.6-sunburst',
+            name: 'GPT Image 2.6 Sunburst',
             provider: 'openai',
             supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
             supportsQuality: true,
             supportsStyle: false,
             maxImages: 1,
-            description: 'Fast and efficient image generation',
+            description: 'For detailed pictures',
           },
         ];
         break;
@@ -326,10 +340,10 @@ export function setupAiImageHandlers(): void {
       body: JSON.stringify([
         {
           id: 'profile-1',
-          name: 'GPT Image 1',
+          name: 'GPT Image 2.6 Flare',
           description: 'Fast GPT-based image generation',
           provider: 'openai',
-          modelId: 'gpt-image-1',
+          modelId: 'gpt-image-2.6-flare',
           enabled: true,
           supportsImageInput: true,
           supportsCustomResolutions: false,
@@ -384,7 +398,7 @@ export function setupAiImageHandlers(): void {
             name: 'Updated Profile',
             description: 'Updated description',
             provider: 'openai',
-            modelId: 'gpt-image-1',
+            modelId: 'gpt-image-2.6-flare',
             enabled: true,
             sortOrder: 0,
             supportedSizes: ['1024x1024'],
@@ -435,10 +449,10 @@ export function setupAiImageHandlers(): void {
         body: JSON.stringify([
           {
             id: 'profile-1',
-            name: 'GPT Image 1',
+            name: 'GPT Image 2.6 Flare',
             description: 'Fast GPT-based image generation',
             provider: 'openai',
-            modelId: 'gpt-image-1',
+            modelId: 'gpt-image-2.6-flare',
             enabled: true,
             sortOrder: 0,
             supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
@@ -492,7 +506,7 @@ export function setupAiImageHandlers(): void {
           name: 'New Profile',
           description: 'A newly created profile',
           provider: 'openai',
-          modelId: 'gpt-image-1',
+          modelId: 'gpt-image-2.6-flare',
           enabled: true,
           sortOrder: 3,
           supportedSizes: ['1024x1024'],
@@ -540,7 +554,8 @@ export function setupAiImageHandlers(): void {
     const prompt = body.prompt || 'A beautiful image';
     const provider = body.provider || 'openai';
     const model =
-      body.model || (provider === 'openai' ? 'gpt-image-1' : 'flux-schnell');
+      body.model ||
+      (provider === 'openai' ? 'gpt-image-2.6-flare' : 'flux-schnell');
     const n = body.n || 1;
 
     // Generate mock image data (1x1 pixel placeholder PNG in base64)

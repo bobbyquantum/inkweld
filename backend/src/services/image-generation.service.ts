@@ -256,8 +256,9 @@ class ImageGenerationService {
       model: request.model,
     });
 
-    // Use streaming if the provider supports it
-    if (provider.generateStream) {
+    // Use streaming if the provider supports it. A stream brings one picture;
+    // several come together, as from `generate`.
+    if (provider.generateStream && (request.n ?? 1) === 1) {
       yield* provider.generateStream(request);
     } else {
       // Fallback: regular generate wrapped as a single completed event
