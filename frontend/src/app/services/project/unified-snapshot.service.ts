@@ -135,8 +135,6 @@ export class UnifiedSnapshotService {
   /**
    * Create a snapshot of a document's current state.
    *
-   * This always saves locally first, then syncs to server if online.
-   *
    * @param documentId Document element ID
    * @param name Snapshot name
    * @param description Optional description
@@ -147,12 +145,9 @@ export class UnifiedSnapshotService {
     name: string,
     description?: string
   ): Promise<StoredSnapshot> {
-    const project = this.projectState.project();
-    if (!project) {
+    if (!this.projectState.project()) {
       throw new Error('No active project');
     }
-
-    const projectKey = `${project.username}/${project.slug}`;
 
     const elementId = this.elementIdOf(documentId);
 
@@ -165,8 +160,7 @@ export class UnifiedSnapshotService {
       ? await this.extractWorldbuildingContent(elementId, documentId)
       : await this.extractDocumentContent(elementId, documentId);
 
-    // Create the snapshot options
-    const options: CreateSnapshotOptions = {
+    return await this.saveSnapshot(documentId, {
       name,
       description,
       xmlContent,
@@ -176,9 +170,27 @@ export class UnifiedSnapshotService {
         elementName: element?.name,
         elementType: element?.type,
       },
-    };
+    });
+  }
 
-    // Save locally first
+  /**
+   * Store a snapshot with this content on the device, then send it to the
+   * server.
+   *
+   * @param documentId What it is a snapshot of
+   * @param options Its name and content
+   * @returns The stored snapshot
+   */
+  async saveSnapshot(
+    documentId: string,
+    options: CreateSnapshotOptions
+  ): Promise<StoredSnapshot> {
+    const project = this.projectState.project();
+    if (!project) {
+      throw new Error('No active project');
+    }
+
+    const projectKey = `${project.username}/${project.slug}`;
     const localSnapshot = await this.localSnapshots.createSnapshot(
       projectKey,
       documentId,
@@ -187,7 +199,7 @@ export class UnifiedSnapshotService {
 
     this.logger.info(
       'UnifiedSnapshot',
-      `Created local snapshot "${name}" for ${documentId}`
+      `Created local snapshot "${options.name}" for ${documentId}`
     );
 
     // Not awaited: it is stored here, and its turn may come only when a long

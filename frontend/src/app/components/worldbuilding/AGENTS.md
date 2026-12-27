@@ -27,7 +27,12 @@ the `schemaChange` output.
   its async load cannot clobber the schema's `defaultAppearance`/`defaultImage`
   — the styling preview is seeded from the schema instead.
 - Template snapshots reuse the document snapshot dialogs
-  (`CreateSnapshotDialog` accepts no `MAT_DIALOG_DATA`).
+  (`CreateSnapshotDialog` accepts no `MAT_DIALOG_DATA`), and
+  `TemplateSnapshotService` stores them through `UnifiedSnapshotService`, under
+  the document id `template:<schema id>`.
+- A save writes the whole template. The open editor therefore takes over what
+  arrives from elsewhere (`takeOver()` in `TemplateEditorPageComponent`), and
+  keeps only the parts with edits that aren't saved yet.
 
 ## Prose and canvas tabs
 

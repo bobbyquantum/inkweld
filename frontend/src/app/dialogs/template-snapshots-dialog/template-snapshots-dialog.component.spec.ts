@@ -30,7 +30,8 @@ describe('TemplateSnapshotsDialogComponent', () => {
     documentId: 'template:char',
     name: 'v1',
     createdAt: new Date().toISOString(),
-    synced: false,
+    isLocal: true,
+    isSynced: false,
   });
 
   beforeEach(async () => {
@@ -106,9 +107,19 @@ describe('TemplateSnapshotsDialogComponent', () => {
     templateSnapshots.restoreTemplateSnapshot.mockResolvedValue(undefined);
     dialog.open.mockReturnValue({ afterClosed: () => of(true) });
     await component.restoreSnapshot(info('a'));
-    expect(templateSnapshots.restoreTemplateSnapshot).toHaveBeenCalledWith(
-      'char',
-      'a'
+    expect(templateSnapshots.restoreTemplateSnapshot).toHaveBeenCalledWith('a');
+  });
+
+  it('should say so when a snapshot could not be restored', async () => {
+    templateSnapshots.restoreTemplateSnapshot.mockRejectedValue(new Error('x'));
+    dialog.open.mockReturnValue({ afterClosed: () => of(true) });
+
+    await component.restoreSnapshot(info('a'));
+
+    expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+      'Failed to restore snapshot',
+      'OK',
+      expect.anything()
     );
   });
 

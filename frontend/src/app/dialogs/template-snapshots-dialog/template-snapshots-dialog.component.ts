@@ -18,8 +18,8 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { type SnapshotInfo } from '@services/local/local-snapshot.service';
 import { TemplateSnapshotService } from '@services/project/template-snapshot.service';
+import { type UnifiedSnapshot } from '@services/project/unified-snapshot.service';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -71,7 +71,7 @@ export class TemplateSnapshotsDialogComponent implements OnInit {
   private readonly transloco = inject(TranslocoService);
 
   loading = signal(false);
-  snapshots = signal<SnapshotInfo[]>([]);
+  snapshots = signal<UnifiedSnapshot[]>([]);
   error = signal<string | null>(null);
 
   ngOnInit(): void {
@@ -131,7 +131,7 @@ export class TemplateSnapshotsDialogComponent implements OnInit {
     }
   }
 
-  async restoreSnapshot(snapshot: SnapshotInfo): Promise<void> {
+  async restoreSnapshot(snapshot: UnifiedSnapshot): Promise<void> {
     const confirmed = await this.openConfirm(
       this.transloco.translate('dialogs.restoreSnapshot.title'),
       this.transloco.translate('dialogs.templateSnapshots.restoreMessage', {
@@ -143,10 +143,7 @@ export class TemplateSnapshotsDialogComponent implements OnInit {
 
     this.loading.set(true);
     try {
-      await this.templateSnapshotService.restoreTemplateSnapshot(
-        this.data.templateId,
-        snapshot.id
-      );
+      await this.templateSnapshotService.restoreTemplateSnapshot(snapshot.id);
       this.snackBar.open(
         this.transloco.translate('dialogs.templateSnapshots.restored', {
           name: snapshot.name,
@@ -166,7 +163,7 @@ export class TemplateSnapshotsDialogComponent implements OnInit {
     }
   }
 
-  async deleteSnapshot(snapshot: SnapshotInfo): Promise<void> {
+  async deleteSnapshot(snapshot: UnifiedSnapshot): Promise<void> {
     const confirmed = await this.openConfirm(
       this.transloco.translate('dialogs.snapshots.deleteTitle'),
       this.transloco.translate('dialogs.snapshots.deleteMessage', {

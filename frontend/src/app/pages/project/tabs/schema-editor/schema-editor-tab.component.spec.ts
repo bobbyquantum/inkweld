@@ -1,4 +1,4 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
 import { type ElementTypeSchema } from '@models/schema-types';
@@ -23,6 +23,8 @@ describe('SchemaEditorTabComponent', () => {
     tabs: [],
   };
 
+  const library = signal<ElementTypeSchema[]>([]);
+  const openTabs = signal<{ id: string; schema?: ElementTypeSchema }[]>([]);
   let mockWorldbuildingService: {
     schemas: () => ElementTypeSchema[];
     getSchema: ReturnType<typeof vi.fn>;
@@ -31,19 +33,21 @@ describe('SchemaEditorTabComponent', () => {
   let mockProjectState: {
     openTabs: () => { id: string; schema?: ElementTypeSchema }[];
     canWrite: () => boolean;
-    renameSchemaEditorTab: ReturnType<typeof vi.fn>;
+    updateSchemaEditorTab: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(async () => {
+    library.set([mockSchema]);
+    openTabs.set([{ id: 'schema-character', schema: mockSchema }]);
     mockWorldbuildingService = {
-      schemas: () => [],
-      getSchema: vi.fn().mockReturnValue(mockSchema),
+      schemas: library,
+      getSchema: vi.fn((id: string) => library().find(s => s.id === id)),
       saveSchemaToLibrary: vi.fn(),
     };
     mockProjectState = {
-      openTabs: () => [],
+      openTabs,
       canWrite: () => true,
-      renameSchemaEditorTab: vi.fn(),
+      updateSchemaEditorTab: vi.fn(),
     };
 
     await TestBed.configureTestingModule({
@@ -76,9 +80,27 @@ describe('SchemaEditorTabComponent', () => {
     expect(mockWorldbuildingService.saveSchemaToLibrary).toHaveBeenCalledWith(
       mockSchema
     );
-    expect(mockProjectState.renameSchemaEditorTab).toHaveBeenCalledWith(
-      'character',
-      'Character'
+    expect(mockProjectState.updateSchemaEditorTab).toHaveBeenCalledWith(
+      mockSchema
     );
+  });
+
+  it('should take a template that was never saved from its tab', () => {
+    const created = { ...mockSchema, isNew: true };
+    library.set([]);
+    openTabs.set([{ id: 'schema-character', schema: created }]);
+
+    expect(component.schema()).toBe(created);
+    component.onSchemaChange({ ...created, isNew: false });
+    expect(mockWorldbuildingService.saveSchemaToLibrary).toHaveBeenCalledOnce();
+  });
+
+  it('should not bring back a template that somebody deleted meanwhile', () => {
+    library.set([]);
+
+    component.onSchemaChange(mockSchema);
+
+    expect(component.schema()).toBeNull();
+    expect(mockWorldbuildingService.saveSchemaToLibrary).not.toHaveBeenCalled();
   });
 });

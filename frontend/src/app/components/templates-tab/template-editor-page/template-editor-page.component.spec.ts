@@ -889,6 +889,72 @@ describe('TemplateEditorPageComponent', () => {
     });
   });
 
+  describe('a change made elsewhere', () => {
+    const elsewhere: ElementTypeSchema = {
+      ...mockSchema,
+      version: 2,
+      description: 'Everybody in the book',
+      tabs: [...mockSchema.tabs, { key: 'past', label: 'Past', fields: [] }],
+    };
+    let saved: ElementTypeSchema[];
+
+    /** The template arrives from the library. */
+    const receive = async (schema: ElementTypeSchema) => {
+      fixture.componentRef.setInput('schema', schema);
+      await fixture.whenStable();
+    };
+    const labels = (tabs: TabSchema[]) => tabs.map(({ label }) => label);
+
+    beforeEach(() => {
+      saved = [];
+      component.schemaChange.subscribe(schema => saved.push(schema));
+    });
+
+    it('appears in the open editor', async () => {
+      await receive(elsewhere);
+
+      expect(component.model().description).toBe('Everybody in the book');
+      expect(labels(component.tabs())).toEqual(['Basic Info', 'Past']);
+      expect(saved).toEqual([]);
+    });
+
+    it('is kept by the next save from here', async () => {
+      component['onSchemaInfoChange']({ name: 'Hero' });
+      await receive(elsewhere);
+      component['flushAutosave']();
+
+      expect(saved).toHaveLength(1);
+      expect(saved[0]).toMatchObject({
+        name: 'Hero',
+        description: 'Everybody in the book',
+        version: 3,
+      });
+      expect(labels(saved[0].tabs)).toEqual(['Basic Info', 'Past']);
+    });
+
+    it('leaves an unfinished name as it is', async () => {
+      component['onSchemaInfoChange']({ name: '' });
+      component['flushAutosave']();
+      await receive({ ...elsewhere, name: 'Hero' });
+      component['onSchemaInfoChange']({ icon: 'star' });
+      component['flushAutosave']();
+
+      expect(component.model().name).toBe('');
+      expect(saved.at(-1)).toMatchObject({ name: 'Hero', icon: 'star' });
+    });
+
+    it('is not mistaken for its own save coming back', async () => {
+      component['onSchemaInfoChange']({ name: 'Hero' });
+      component['flushAutosave']();
+      const tabs = component.tabs();
+      component['onSchemaInfoChange']({ name: 'Heroine' });
+      await receive({ ...saved[0], updatedAt: '2027-01-01T00:00:00.000Z' });
+
+      expect(component.model().name).toBe('Heroine');
+      expect(component.tabs()).toBe(tabs);
+    });
+  });
+
   describe('unfinished edits', () => {
     it('saves the last valid name and says a name is needed', async () => {
       const emit = vi.fn();

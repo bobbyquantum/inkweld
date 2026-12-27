@@ -728,17 +728,18 @@ export class TabManagerService {
   }
 
   /**
-   * Retitle a schema editor tab after its template was renamed.
+   * Put a template that was saved on its editor tab: with its new name, and as
+   * one that is in the library, so that the tab goes when it is deleted.
    *
-   * @returns Whether the tab's title changed
+   * @returns Whether the tab changed
    */
-  renameSchemaEditorTab(schemaId: string, name: string): boolean {
-    const id = `schema-${schemaId}`;
-    if (!this.openTabs().some(t => t.id === id && t.name !== name)) {
-      return false;
-    }
+  updateSchemaEditorTab(schema: ElementTypeSchema): boolean {
+    const id = `schema-${schema.id}`;
+    const { name } = schema;
+    const tab = this.openTabs().find(t => t.id === id);
+    if (!tab || (tab.name === name && !tab.schema?.isNew)) return false;
     this.openTabs.update(tabs =>
-      tabs.map(tab => (tab.id === id ? { ...tab, name } : tab))
+      tabs.map(t => (t === tab ? { ...tab, name, schema } : t))
     );
     return true;
   }
