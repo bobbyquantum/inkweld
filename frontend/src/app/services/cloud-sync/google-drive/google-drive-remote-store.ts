@@ -4,6 +4,7 @@ import { stripTrailingSlashes } from '@utils/string-utils';
 import {
   RemoteConflictError,
   type RemoteFile,
+  RemoteFileError,
   type RemoteFileInfo,
   RemoteFileNotFoundError,
   RemoteRateLimitError,
@@ -455,6 +456,9 @@ export class GoogleDriveRemoteStore implements RemoteStore {
         );
       }
       if (error.isNotFound) throw new RemoteFileNotFoundError(path);
+      if (error.isStorageFull) {
+        throw new RemoteFileError(path, 'storageFull');
+      }
     }
     throw error;
   }

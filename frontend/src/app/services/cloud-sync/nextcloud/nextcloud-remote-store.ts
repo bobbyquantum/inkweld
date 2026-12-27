@@ -5,6 +5,7 @@ import {
   RemoteAuthError,
   RemoteConflictError,
   type RemoteFile,
+  RemoteFileError,
   type RemoteFileInfo,
   RemoteFileNotFoundError,
   RemoteRateLimitError,
@@ -70,7 +71,11 @@ export class NextcloudRemoteStore implements RemoteStore {
     try {
       await davPropfind(creds, buildDavFilesRoot(creds), 0, this.fetchFn);
     } catch (error) {
-      if (error instanceof WebDavError) this.rethrow(error, '/');
+      if (error instanceof WebDavError) {
+        // Not just one file: the password may not use the files at all
+        if (error.fileProblem === 'forbidden') throw new RemoteAuthError();
+        this.rethrow(error, '/');
+      }
       if (error instanceof TypeError) {
         throw new NextcloudUnreachableError(creds.serverUrl);
       }
@@ -290,6 +295,9 @@ export class NextcloudRemoteStore implements RemoteStore {
       }
       if (error.isPreconditionFailed) throw new RemoteConflictError(path);
       if (error.isNotFound) throw new RemoteFileNotFoundError(path);
+      if (error.fileProblem) {
+        throw new RemoteFileError(path, error.fileProblem);
+      }
     }
     throw error;
   }

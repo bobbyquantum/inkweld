@@ -173,6 +173,8 @@ export class DocumentSyncService {
     } else {
       await this.cloudSync.syncProject(projectKey);
     }
+    // A sync that went on without some files can still have brought this one
+    if (this.cloudSync.failures().size > 0) return true;
     const status = this.cloudSync.status();
     return status === 'synced' || status === 'syncing' || status === 'idle';
   }

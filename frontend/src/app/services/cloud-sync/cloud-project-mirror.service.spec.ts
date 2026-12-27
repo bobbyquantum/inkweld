@@ -16,6 +16,7 @@ import * as Y from 'yjs';
 import {
   CLOUD_SYNC_ORIGIN,
   CloudProjectMirrorService,
+  type RemoteMediaIndex,
 } from './cloud-project-mirror.service';
 import {
   documentDocId,
@@ -33,6 +34,8 @@ import {
 } from './cloud-sync-state.service';
 import {
   RemoteConflictError,
+  RemoteFileError,
+  RemoteFileNotFoundError,
   RemoteRateLimitError,
 } from './remote-store.interface';
 import { InMemoryRemoteStore } from './testing/in-memory-remote-store';
@@ -243,12 +246,14 @@ describe('CloudProjectMirrorService', () => {
     service = TestBed.inject(CloudProjectMirrorService);
   });
 
-  function seedElements(items: { id: string; type: ElementType }[]): void {
+  function seedElements(
+    items: { id: string; type: ElementType; name?: string }[]
+  ): void {
     const doc = docs.doc(elementsId);
     doc.transact(() => {
       const arr = doc.getArray('elements');
       for (const item of items) {
-        arr.push([{ id: item.id, type: item.type, name: item.id }]);
+        arr.push([{ name: item.id, ...item }]);
       }
       doc.getMap<string>('projectMeta').set('coverMediaId', 'cover-1');
     });
@@ -354,13 +359,15 @@ describe('CloudProjectMirrorService', () => {
         .spyOn(store, 'get')
         .mockImplementation((path: string) =>
           path === documentPath(username, slug, 'e2')
-            ? Promise.reject(new Error('network down'))
+            ? Promise.reject(new Error('Answer 500'))
             : get(path)
         );
 
-      await expect(service.syncProject(store, username, slug)).rejects.toThrow(
-        'network down'
-      );
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([
+        { kind: 'text', path: documentPath(username, slug, 'e2') },
+      ]);
       expect(records.has(marker)).toBe(false);
 
       failing.mockRestore();
@@ -920,12 +927,13 @@ describe('CloudProjectMirrorService', () => {
       expect(next.pushed + next.pulled).toBe(0);
     });
 
-    it('ends the sync when it keeps changing', async () => {
+    it('is left out when it keeps changing', async () => {
       uploadBetween(3, ['a ', 'b ', 'c ']);
 
-      await expect(
-        service.syncProject(store, username, slug)
-      ).rejects.toBeInstanceOf(RemoteConflictError);
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([{ kind: 'tree', isUpload: false }]);
+      expect(failures[0].error).toBeInstanceOf(RemoteConflictError);
       expect(records.has(syncCompletePath(username, slug))).toBe(false);
     });
 
@@ -938,8 +946,197 @@ describe('CloudProjectMirrorService', () => {
 
       await expect(
         service.syncProject(store, username, slug)
-      ).rejects.toBeInstanceOf(RemoteConflictError);
+      ).rejects.toBeInstanceOf(RemoteFileNotFoundError);
       expect(store.files.size).toBe(0);
+    });
+  });
+
+  describe('a file that fails while the storage works', () => {
+    const projectKey = `${username}/${slug}`;
+    const marker = syncCompletePath(username, slug);
+    const chapterPath = documentPath(username, slug, 'e1');
+
+    function write(elementId: string, text: string): void {
+      docs
+        .doc(documentDocId(username, slug, elementId))
+        .getXmlFragment('prosemirror')
+        .insert(0, [new Y.XmlText(text)]);
+    }
+
+    beforeEach(() => {
+      seedElements([
+        { id: 'e1', type: ElementType.Item, name: 'Chapter 1' },
+        { id: 'e2', type: ElementType.Item, name: 'Chapter 2' },
+      ]);
+      write('e1', 'One');
+      write('e2', 'Two');
+    });
+
+    it('keeps nothing else from being uploaded', async () => {
+      store.errors.set(
+        `put ${chapterPath}`,
+        new RemoteFileError(chapterPath, 'tooLarge')
+      );
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([
+        { kind: 'text', name: 'Chapter 1', isUpload: true },
+      ]);
+      expect([...store.files.keys()]).toEqual([
+        elementsPath(username, slug),
+        documentPath(username, slug, 'e2'),
+        projectJsonPath(username, slug),
+      ]);
+      // Everything that the storage has is here
+      expect(records.has(marker)).toBe(true);
+    });
+
+    it('keeps nothing else from being downloaded', async () => {
+      await service.syncProject(store, username, slug);
+      docs.docs.clear();
+      records.clear();
+      store.errors.set(`get ${chapterPath}`, new Error('Answer 500'));
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([
+        { kind: 'text', name: 'Chapter 1', isUpload: false },
+      ]);
+      const second = docs.doc(documentDocId(username, slug, 'e2'));
+      expect(second.getXmlFragment('prosemirror').toJSON()).toContain('Two');
+      expect(records.has(marker)).toBe(false);
+    });
+
+    it('can be the tree: the texts that are listed here still go up', async () => {
+      const path = elementsPath(username, slug);
+      store.seed(path, Y.encodeStateAsUpdate(new Y.Doc()));
+      store.errors.set(`get ${path}`, new Error('Answer 500'));
+
+      const summary = await service.syncProject(store, username, slug);
+
+      expect(summary.failures).toMatchObject([{ kind: 'tree' }]);
+      expect(summary.coverMediaId).toBeUndefined();
+      expect(store.files.has(chapterPath)).toBe(true);
+    });
+
+    it('can be a picture, in either direction', async () => {
+      const png = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' });
+      mediaBlobs.set(`${projectKey}:own`, { blob: png, filename: 'map.png' });
+      mediaBlobs.set(`${projectKey}:own-2`, { blob: png, filename: 'b.png' });
+      const own = mediaPath(username, slug, 'own');
+      const theirs = mediaPath(username, slug, 'theirs');
+      store.seed(theirs, 'x');
+      store.errors.set(`put ${own}`, new RemoteFileError(own, 'storageFull'));
+      store.errors.set(`get ${theirs}`, new Error('Answer 500'));
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([
+        { kind: 'file', name: 'map.png', path: own, isUpload: true },
+        { kind: 'file', path: theirs, isDownload: true },
+      ]);
+      const index = JSON.parse(
+        store.text(mediaIndexPath(username, slug))!
+      ) as RemoteMediaIndex;
+      expect(Object.keys(index.items)).toEqual(['own-2']);
+    });
+
+    it('is called the cover if it is that', async () => {
+      mediaBlobs.set(`${projectKey}:cover-1`, { blob: new Blob(['x']) });
+      const path = mediaPath(username, slug, 'cover-1');
+      store.errors.set(`put ${path}`, new RemoteFileError(path, 'tooLarge'));
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([{ kind: 'cover', path }]);
+    });
+
+    it('can be the title: the list keeps the one that is here', async () => {
+      const path = projectJsonPath(username, slug);
+      store.errors.set(`put ${path}`, new RemoteFileError(path, 'storageFull'));
+
+      const summary = await service.syncProject(store, username, slug);
+
+      expect(summary.failures).toMatchObject([{ kind: 'details' }]);
+      expect(summary.title).toBe('My Novel');
+    });
+
+    it('ends the sync when the storage has gone', async () => {
+      store.errors.set(`get ${chapterPath}`, new TypeError('Failed to fetch'));
+      store.seed(chapterPath, 'x');
+      store.errors.set('list /', new TypeError('Failed to fetch'));
+
+      await expect(
+        service.syncProject(store, username, slug)
+      ).rejects.toBeInstanceOf(TypeError);
+      expect(store.files.has(documentPath(username, slug, 'e2'))).toBe(false);
+    });
+
+    it('ends the sync when the storage wants a pause', async () => {
+      store.errors.set(`put ${chapterPath}`, new RemoteRateLimitError(5000));
+
+      await expect(
+        service.syncProject(store, username, slug)
+      ).rejects.toBeInstanceOf(RemoteRateLimitError);
+    });
+  });
+
+  describe('a damaged file in the storage', () => {
+    const path = documentPath(username, slug, 'e1');
+
+    beforeEach(() => {
+      seedElements([{ id: 'e1', type: ElementType.Item, name: 'Chapter 1' }]);
+    });
+
+    it('is replaced with what this device has', async () => {
+      const doc = docs.doc(documentDocId(username, slug, 'e1'));
+      doc.getText('t').insert(0, 'Still here');
+      await service.syncProject(store, username, slug);
+      store.seed(path, new Uint8Array());
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toEqual([]);
+      const remote = new Y.Doc();
+      Y.applyUpdate(remote, store.files.get(path)!.content);
+      expect(remote.getText('t').toJSON()).toBe('Still here');
+      store.log.length = 0;
+      await service.syncProject(store, username, slug);
+      expect(store.log.filter(entry => entry.endsWith(path))).toEqual([]);
+    });
+
+    it('is named when this device has nothing to replace it with', async () => {
+      store.seed(path, new Uint8Array([255, 1]));
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([
+        { name: 'Chapter 1', error: { problem: 'damaged' } },
+      ]);
+      expect(store.files.get(path)?.content).toEqual(new Uint8Array([255, 1]));
+    });
+
+    it('can be the title, which is written again', async () => {
+      const jsonPath = projectJsonPath(username, slug);
+      await service.syncProject(store, username, slug);
+      store.seed(jsonPath, '');
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toEqual([]);
+      expect(JSON.parse(store.text(jsonPath)!)).toMatchObject({
+        title: 'My Novel',
+      });
+    });
+
+    it('can be an earlier version, which is skipped', async () => {
+      store.seed(snapshotPath(username, slug, 'e1', 'cut'), '{"version":1,');
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toEqual([]);
+      expect(snapshotStore.size).toBe(0);
     });
   });
 

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   RemoteAuthError,
   RemoteConflictError,
+  RemoteFileError,
   RemoteFileNotFoundError,
   RemoteRateLimitError,
 } from '../remote-store.interface';
@@ -207,6 +208,26 @@ describe('DropboxRemoteStore', () => {
       );
       expect(arg.mode).toEqual({ '.tag': 'update', update: 'r1' });
     });
+
+    it.each([
+      ['path/insufficient_space/..', 409, 'storageFull'],
+      ['payload_too_large/..', 409, 'tooLarge'],
+      ['Request body exceeds the limit', 413, 'tooLarge'],
+    ])(
+      'says that only this file fails: %s',
+      async (summary, status, problem) => {
+        const fetchFn = vi
+          .fn()
+          .mockResolvedValue(dropboxError(summary, status));
+
+        const error = await createStore(fetchFn)
+          .put('/map.png', 'x')
+          .catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(RemoteFileError);
+        expect(error).toMatchObject({ path: '/map.png', problem });
+      }
+    );
   });
 
   describe('delete', () => {

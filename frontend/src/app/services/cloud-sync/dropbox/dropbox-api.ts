@@ -7,6 +7,8 @@
  * relative to `Apps/<app name>/` in the user's Dropbox.
  */
 
+import { type RemoteFileProblem } from '../remote-store.interface';
+
 export const DROPBOX_AUTHORIZE_URL = 'https://www.dropbox.com/oauth2/authorize';
 export const DROPBOX_TOKEN_URL = 'https://api.dropboxapi.com/oauth2/token';
 const API_BASE = 'https://api.dropboxapi.com/2';
@@ -72,6 +74,14 @@ export class DropboxApiError extends Error {
   /** True for a rev mismatch on an "update" write mode */
   get isConflict(): boolean {
     return this.summary.includes('conflict');
+  }
+
+  /** Why Dropbox doesn't take this one file */
+  get fileProblem(): RemoteFileProblem | undefined {
+    if (this.summary.includes('insufficient_space')) return 'storageFull';
+    return this.status === 413 || this.summary.includes('payload_too_large')
+      ? 'tooLarge'
+      : undefined;
   }
 
   /** True when Dropbox is throttling us (429, or a too_many_* error) */

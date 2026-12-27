@@ -9,6 +9,8 @@
 
 import { stripTrailingSlashes } from '@utils/string-utils';
 
+import { type RemoteFileProblem } from '../remote-store.interface';
+
 /** Folder inside the user's Nextcloud files that holds the Inkweld mirror */
 export const NEXTCLOUD_APP_FOLDER = 'Inkweld';
 
@@ -49,9 +51,19 @@ export class WebDavError extends Error {
     return this.status === 404;
   }
 
-  /** Wrong or revoked app password (401), or a user the password cannot act as (403) */
+  /** Wrong or revoked app password */
   get isAuthError(): boolean {
-    return this.status === 401 || this.status === 403;
+    return this.status === 401;
+  }
+
+  /**
+   * An answer of Nextcloud, or of a server in front of it, about this one file.
+   * A 403 comes from an access rule or a read-only folder.
+   */
+  get fileProblem(): RemoteFileProblem | undefined {
+    if (this.status === 403) return 'forbidden';
+    if (this.status === 413) return 'tooLarge';
+    return this.status === 507 ? 'storageFull' : undefined;
   }
 
   /** `If-Match` did not match the current ETag */

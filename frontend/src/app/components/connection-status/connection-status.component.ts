@@ -84,6 +84,12 @@ export class ConnectionStatusComponent {
   /** Last connection error message (shown in retry button tooltip) */
   lastError = input<string | null>(null);
 
+  /**
+   * With `Local`: the storage works, but some files couldn't be synced.
+   * `lastError` names them.
+   */
+  incomplete = input<boolean>(false);
+
   /** Whether the app is in local-only mode (no server configured) */
   isLocalMode = input<boolean>(false);
 
@@ -226,7 +232,7 @@ export class ConnectionStatusComponent {
       case DocumentSyncState.Syncing:
         return 'cloud_off'; // Show offline icon while connecting
       case DocumentSyncState.Local:
-        return 'cloud_off';
+        return this.incomplete() ? 'sync_problem' : 'cloud_off';
       case DocumentSyncState.Unavailable:
         return 'error_outline';
       default:
@@ -246,7 +252,11 @@ export class ConnectionStatusComponent {
       case DocumentSyncState.Syncing:
         return this.transloco.translate('project.connection.offlineMode'); // Show as offline while connecting
       case DocumentSyncState.Local:
-        return this.transloco.translate('project.connection.offlineMode');
+        return this.transloco.translate(
+          this.incomplete()
+            ? 'project.connection.incomplete'
+            : 'project.connection.offlineMode'
+        );
       case DocumentSyncState.Unavailable:
         return this.transloco.translate('project.connection.connectionFailed');
       default:
@@ -274,13 +284,7 @@ export class ConnectionStatusComponent {
           );
           break;
         case DocumentSyncState.Local:
-          base = error
-            ? this.transloco.translate('project.connection.offlineTooltip', {
-                error,
-              })
-            : this.transloco.translate(
-                'project.connection.offlineNoErrorTooltip'
-              );
+          base = this.localTooltip(error);
           break;
         case DocumentSyncState.Unavailable:
           base = error
@@ -298,6 +302,19 @@ export class ConnectionStatusComponent {
     const stats = this.statsText();
     return stats ? `${base}\n${stats}` : base;
   });
+
+  private localTooltip(error: string | null): string {
+    if (!error) {
+      return this.transloco.translate(
+        'project.connection.offlineNoErrorTooltip'
+      );
+    }
+    return this.incomplete()
+      ? error
+      : this.transloco.translate('project.connection.offlineTooltip', {
+          error,
+        });
+  }
 
   /** Get tooltip for the retry button - includes last error if available */
   retryButtonTooltip = computed(() => {

@@ -242,6 +242,8 @@
     "files": "pictures and files ({{count}})",
     "filesStorageFull": "pictures and files ({{count}}, the storage space on the server is full)",
     "snapshots": "snapshots ({{count}})",
+    "allFiles": "pictures and files",
+    "allSnapshots": "snapshots",
     "missing": "{{title}}: {{names}}",
     "missingMore": "{{title}}: {{names}} and {{count}} more"
   },

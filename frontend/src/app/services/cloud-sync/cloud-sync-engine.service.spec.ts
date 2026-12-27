@@ -32,23 +32,31 @@ import {
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import * as Y from 'yjs';
 
+import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { onSyncVersionMismatch } from '../core/sync-protocol';
 import {
   CloudProjectMirrorService,
   type ProjectSyncSummary,
 } from './cloud-project-mirror.service';
+import { CloudSyncAttemptsService } from './cloud-sync-attempts.service';
 import { CloudSyncConnectService } from './cloud-sync-connect.service';
 import { CloudSyncEngineService } from './cloud-sync-engine.service';
+import { type SyncFailure } from './cloud-sync-failures';
 import { CLOUD_SYNC_PROTOCOL_PATH } from './cloud-sync-protocol';
 import { GoogleDriveAuthService } from './google-drive/google-drive-auth.service';
 import {
   RemoteAuthError,
+  RemoteFileError,
   type RemoteFileInfo,
+  RemoteFileNotFoundError,
   RemoteRateLimitError,
   RemoteReauthRequiredError,
   type RemoteStore,
 } from './remote-store.interface';
 import { InMemoryRemoteStore } from './testing/in-memory-remote-store';
+
+const DONE = { isDone: true, failures: [] };
+const NOT_DONE = { isDone: false, failures: [] };
 
 describe('CloudSyncEngineService', () => {
   let engine: CloudSyncEngineService;
@@ -130,6 +138,7 @@ describe('CloudSyncEngineService', () => {
       projectKey: key,
       pushed: 1,
       pulled: 0,
+      failures: [],
       title: `Title ${key.split('/')[1]}`,
       coverMediaId: 'cover-1',
       updatedAt: '2026-01-02T00:00:00.000Z',
@@ -200,6 +209,7 @@ describe('CloudSyncEngineService', () => {
     };
 
     TestBed.configureTestingModule({
+      imports: [translocoTestProvider()],
       providers: [
         provideZonelessChangeDetection(),
         CloudSyncEngineService,
@@ -644,7 +654,7 @@ describe('CloudSyncEngineService', () => {
         });
       });
 
-      await expect(engine.syncProject('bobby/novel')).resolves.toBe(true);
+      await expect(engine.syncProject('bobby/novel')).resolves.toEqual(DONE);
 
       expect(store.log.indexOf('delete /projects/bobby/novel')).toBeLessThan(
         store.log.indexOf('sync the new one')
@@ -719,7 +729,9 @@ describe('CloudSyncEngineService', () => {
     it('is not uploaded by a device that has not heard of it yet', async () => {
       seedCloud(listed('novel', { updatedAt: deletedAt, deletedAt }));
 
-      await expect(engine.syncProject('bobby/novel')).resolves.toBe(false);
+      await expect(engine.syncProject('bobby/novel')).resolves.toEqual(
+        NOT_DONE
+      );
 
       expect(mirror.syncProject).not.toHaveBeenCalled();
       expect(engine.status()).toBe('synced');
@@ -1067,33 +1079,233 @@ describe('CloudSyncEngineService', () => {
   });
 
   it('reports other failures without giving up credentials', async () => {
-    mirror.syncProject.mockRejectedValue(new Error('rate limited'));
+    mirror.syncProject.mockRejectedValue(new Error('timed out'));
+    store.errors.set('list /', new Error('timed out'));
     engine.initialize();
     await engine.syncNow();
 
     expect(engine.status()).toBe('error');
-    expect(engine.lastError()).toBe('rate limited');
+    expect(engine.lastError()).toBe('timed out');
+    expect(engine.failures().size).toBe(0);
     expect(connect.disconnect).not.toHaveBeenCalled();
   });
 
   it('says whether a project went through', async () => {
-    expect(await engine.syncProject('bobby/novel')).toBe(false);
+    expect(await engine.syncProject('bobby/novel')).toEqual(NOT_DONE);
 
     engine.initialize({ runStartupPass: false });
-    expect(await engine.syncProject('bobby/novel')).toBe(true);
+    expect(await engine.syncProject('bobby/novel')).toEqual(DONE);
 
     // Calls for a pause aren't an error for the status, but nothing is saved.
     mirror.syncProject.mockRejectedValueOnce(new RemoteRateLimitError(60_000));
-    expect(await engine.syncProject('bobby/novel')).toBe(false);
+    expect(await engine.syncProject('bobby/novel')).toEqual(NOT_DONE);
     expect(engine.status()).toBe('synced');
 
     // Without its entry in the manifest no other device finds the project.
-    vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('folder full'));
+    store.errors.set(
+      `put ${CLOUD_MANIFEST_PATH}`,
+      new RemoteFileError(CLOUD_MANIFEST_PATH, 'storageFull')
+    );
     mirror.syncProject.mockResolvedValueOnce({
       ...summaryFor('bobby/novel'),
       updatedAt: '2026-01-03T00:00:00.000Z',
     });
-    expect(await engine.syncProject('bobby/novel')).toBe(false);
+    expect(await engine.syncProject('bobby/novel')).toEqual(NOT_DONE);
+    expect(engine.status()).toBe('error');
+    expect(engine.lastError()).toBe('Your cloud storage is full.');
+  });
+
+  describe('a file that a sync went on without', () => {
+    const picture: SyncFailure = {
+      path: '/projects/bobby/novel/media/map',
+      kind: 'file',
+      name: 'map.png',
+      error: new RemoteFileError('/x', 'tooLarge'),
+      isUpload: true,
+    };
+
+    function leaveOut(...failures: SyncFailure[]): void {
+      mirror.syncProject.mockImplementation((_s, username, slug) =>
+        Promise.resolve({
+          ...summaryFor(`${username}/${slug}`),
+          failures: slug === 'novel' ? failures : [],
+        })
+      );
+    }
+
+    beforeEach(() => {
+      projects.set([project('novel'), project('second')]);
+      activated.add('bobby/second');
+      engine.initialize({ runStartupPass: false });
+    });
+
+    it('is named, and everything else goes on', async () => {
+      leaveOut(picture);
+
+      await engine.syncNow();
+
+      expect(engine.status()).toBe('error');
+      expect(engine.lastError()).toBe(
+        'Title novel: map.png. The file is too large for your cloud storage.'
+      );
+      expect([...engine.failures()]).toEqual([['bobby/novel', [picture]]]);
+      expect(remoteManifest()!.projects.map(p => p.key)).toEqual([
+        'bobby/novel',
+        'bobby/second',
+      ]);
+    });
+
+    it('stays named until it is synced, whatever else is', async () => {
+      leaveOut(picture);
+      await engine.syncNow();
+
+      expect(await engine.syncProject('bobby/second')).toEqual(DONE);
+      expect(engine.status()).toBe('error');
+      expect(engine.failures().has('bobby/novel')).toBe(true);
+
+      leaveOut();
+      expect(await engine.syncProject('bobby/novel')).toEqual(DONE);
+      expect(engine.status()).toBe('synced');
+      expect(engine.lastError()).toBeNull();
+      expect(engine.failures().size).toBe(0);
+    });
+
+    it('is given to whoever asked for the sync', async () => {
+      leaveOut(picture);
+
+      expect(await engine.syncProject('bobby/novel')).toEqual({
+        isDone: true,
+        failures: [picture],
+      });
+    });
+
+    it('stays named while the storage wants a pause', async () => {
+      leaveOut(picture);
+      await engine.syncNow();
+      mirror.syncProject.mockRejectedValueOnce(new RemoteRateLimitError(5000));
+
+      await engine.syncProject('bobby/second');
+
+      expect(engine.status()).toBe('error');
+      expect(engine.lastError()).toContain('map.png');
+    });
+
+    it('is tried again at once after "Sync now"', async () => {
+      const retry = vi.spyOn(
+        TestBed.inject(CloudSyncAttemptsService),
+        'retryAll'
+      );
+
+      await engine.syncProject('bobby/novel');
+      expect(retry).not.toHaveBeenCalled();
+      await engine.syncNow();
+      expect(retry).toHaveBeenCalledOnce();
+    });
+
+    it('can be a whole project', async () => {
+      mirror.syncProject.mockImplementation((_s, username, slug) =>
+        slug === 'novel'
+          ? Promise.reject(new Error('Unsafe name'))
+          : Promise.resolve(summaryFor(`${username}/${slug}`))
+      );
+
+      await engine.syncNow();
+
+      expect(engine.lastError()).toBe(
+        'Title novel: the whole project. Unsafe name'
+      );
+      expect(mirror.syncProject.mock.calls.map(c => c[2])).toEqual([
+        'novel',
+        'second',
+      ]);
+      expect(await engine.syncProject('bobby/novel')).toEqual(NOT_DONE);
+    });
+
+    it('keeps the entry of a project whose tree cannot be read', async () => {
+      await engine.syncNow();
+      const before = remoteManifest()!.projects;
+      mirror.syncProject.mockResolvedValue({
+        ...summaryFor('bobby/novel'),
+        title: 'Older title',
+        coverMediaId: undefined,
+        updatedAt: '2026-01-09T00:00:00.000Z',
+        failures: [{ ...picture, kind: 'tree', isUpload: false }],
+      });
+
+      await engine.syncProject('bobby/novel');
+
+      expect(remoteManifest()!.projects).toEqual(before);
+    });
+
+    it('can be the cover of a project that is only listed here', async () => {
+      await engine.syncNow();
+      activated.delete('bobby/second');
+      const error = new RemoteFileError('/x', 'forbidden');
+      mirror.pullCover.mockRejectedValue(error);
+
+      await engine.syncNow();
+
+      expect(engine.lastError()).toBe(
+        'Title second: cover. Your cloud storage doesn’t allow it.'
+      );
+      expect(engine.failures().get('bobby/second')).toMatchObject([
+        { kind: 'cover', isDownload: true, error },
+      ]);
+    });
+
+    it('does not mean that the project was deleted on another device', async () => {
+      mirror.syncProject.mockRejectedValueOnce(
+        new RemoteFileNotFoundError('/projects/bobby/novel/elements.yjs')
+      );
+
+      await engine.syncNow();
+
+      expect(engine.status()).toBe('synced');
+      expect(remoteManifest()!.projects.map(p => p.key)).toContain(
+        'bobby/second'
+      );
+    });
+  });
+
+  describe('a deletion that the storage refuses', () => {
+    const refusal = new RemoteFileError('/projects/bobby/gone', 'forbidden');
+
+    beforeEach(() => {
+      tombstones = [
+        {
+          projectKey: 'bobby/gone',
+          deletedAt: '2026-03-01T00:00:00.000Z',
+        },
+      ];
+      mirror.deleteRemoteProject.mockRejectedValue(refusal);
+      engine.initialize({ runStartupPass: false });
+    });
+
+    it('is tried again later and holds nothing else back', async () => {
+      await engine.syncNow();
+
+      expect(projectSync.removeTombstone).not.toHaveBeenCalled();
+      expect(localProjectData.removeDeleted).toHaveBeenCalledWith(
+        'bobby',
+        'gone'
+      );
+      expect(mirror.syncProject).toHaveBeenCalled();
+      expect(engine.status()).toBe('synced');
+
+      mirror.deleteRemoteProject.mockResolvedValue(undefined);
+      await engine.syncNow();
+      expect(projectSync.removeTombstone).toHaveBeenCalledWith('bobby/gone');
+    });
+
+    it('ends the sync when a new project has the address', async () => {
+      projects.set([project('gone')]);
+      activated.add('bobby/gone');
+
+      await engine.syncNow();
+
+      expect(mirror.syncProject).not.toHaveBeenCalled();
+      expect(engine.lastError()).toBe('Your cloud storage doesn’t allow it.');
+    });
   });
 
   it('does not push an unchanged manifest twice', async () => {

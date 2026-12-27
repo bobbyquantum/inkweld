@@ -1,9 +1,11 @@
 import { inject } from '@angular/core';
+import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, screen, userEvent, waitFor } from 'storybook/test';
 
 import { storyApp } from '../../../testing/stories/story-app';
+import { syncFailure } from '../../services/cloud-sync/testing/sync-failure';
 import { UserMenuComponent } from './user-menu.component';
 
 type Story = StoryObj<UserMenuComponent>;
@@ -26,6 +28,22 @@ const addProfiles = () => {
     accountLabel: 'imogen.hale.writes@example.com',
     userProfile: { name: 'Imogen Hale', username: 'imogen' },
   });
+};
+
+const refuseFiles = () => {
+  const cloudSync = inject(CloudSyncEngineService);
+  cloudSync.status.set('error');
+  cloudSync.failures.set(
+    new Map([
+      [
+        'ada/salt-roads',
+        [syncFailure('file', { name: 'map.png' }), syncFailure('cover')],
+      ],
+    ])
+  );
+  cloudSync.lastError.set(
+    'Salt Roads: a-map-of-the-whole-coast-and-its-harbours.png, cover. Your cloud storage is full.'
+  );
 };
 
 const meta: Meta<UserMenuComponent> = {
@@ -54,6 +72,12 @@ export const ServerAdmin: Story = {
 /** A profile in cloud storage that has to be connected again. */
 export const Cloud: Story = {
   decorators: [storyApp({ mode: 'cloud' })],
+  play: open,
+};
+
+/** Cloud Sync works, but the storage refused some files. */
+export const CloudIncomplete: Story = {
+  decorators: [storyApp({ mode: 'cloud', setup: refuseFiles })],
   play: open,
 };
 

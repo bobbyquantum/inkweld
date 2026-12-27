@@ -306,6 +306,32 @@ also adopts projects created elsewhere (as deactivated cards, downloading only
 the cover) and applies deletions both ways. Only activated projects are mirrored
 in full.
 
+### When a file fails
+
+One picture that is too large for the storage must not hold back the chapters
+that come after it. Each file is tried on its own
+(`CloudSyncAttemptsService.attempt`), and the pass goes on without one that
+failed:
+
+- The pass ends only when nothing else would work either: the provider wants a
+  pause or a new sign-in, or doesn't answer at all. An adapter throws
+  `RemoteFileError` for what concerns a single file. After any other error the
+  service lists the root folder to find out whether the storage still works.
+- `CloudSyncEngineService.failures` holds what each project went on without, and
+  `lastError` puts that into words. The status is `error` then as well, and an
+  empty `failures` means that the whole sync failed. The user menu names the
+  files and the reason; the strip in the project shows only what that project is
+  missing.
+- `CloudSyncAttemptsService.upload` sends a file that failed again after one
+  minute, then after 2, 4 and so on up to 30 minutes, or as soon as its size
+  changes. "Sync now" tries everything at once.
+- A Yjs file or `project.json` that can't be read is replaced by what this device
+  has. If it has nothing, the file counts as failed.
+- The manifest keeps its entry for a project whose tree or details couldn't be
+  read, because the title and the cover aren't known then.
+- `syncProject` returns the failures too. The question before a project is
+  removed from the device names what the storage doesn't have.
+
 ## Nextcloud adapter
 
 `NextcloudRemoteStore` (`services/cloud-sync/nextcloud/`) maps the store
@@ -318,6 +344,11 @@ contract onto plain WebDAV against `remote.php/dav/files/<loginName>/Inkweld/`:
 | `get`     | `GET`; version is the `ETag`                                                                                                                 |
 | `put`     | `PUT`, with `If-Match` when `ifVersion` is given (412 = conflict); on 404 or 409 the parent folders are `MKCOL`ed and the write retried once |
 | `delete`  | `DELETE`; 404 is success                                                                                                                     |
+
+A 401 means that the app password doesn't work any more, and disconnects the
+profile. A 403 (a folder shared read-only, or a rule for file names) is about
+the one path, like 413 (too large) and 507 (no space left): the adapter throws
+`RemoteFileError`. Only while connecting does a 403 count as a wrong password.
 
 Nextcloud disables `Depth: infinity` by default, which is why recursive
 listing walks. The layout is shallow (five levels at most) so this costs a
@@ -368,7 +399,7 @@ path to file:
 | `ifVersion`     | Drive v3 has no conditional update. The live version is fetched just before the write and compared; a write landing in between is not detected, which merging tolerates                                                                                                                                                                                                                                                                               |
 | Uploads         | Multipart (create) or media (update) up to 5 MB; larger bodies use a resumable session sent in one `PUT`                                                                                                                                                                                                                                                                                                                                              |
 | Folder delete   | Every file whose name has the folder prefix, four at a time                                                                                                                                                                                                                                                                                                                                                                                           |
-| Errors          | 401 → `RemoteReauthRequiredError` (the token is marked expired, so sync pauses and the next request renews it; never a disconnect); 429 or 403 `rateLimitExceeded`/`userRateLimitExceeded` → `RemoteRateLimitError` (Retry-After, else 10 s); 404 → `RemoteFileNotFoundError`                                                                                                                                                                         |
+| Errors          | 401 → `RemoteReauthRequiredError` (the token is marked expired, so sync pauses and the next request renews it; never a disconnect); 429 or 403 `rateLimitExceeded`/`userRateLimitExceeded` → `RemoteRateLimitError` (Retry-After, else 10 s); 404 → `RemoteFileNotFoundError`; 403 `storageQuotaExceeded` → `RemoteFileError` ('storageFull')                                                                                                         |
 
 Specs run against `FakeGoogleDrive` (`services/cloud-sync/testing/`), an
 in-memory imitation of the endpoints the store calls.
@@ -454,8 +485,9 @@ origin and must be registered with the provider exactly.
 1. Add the id to `CloudProvider` in `storage-context.service.ts`.
 2. Implement `RemoteStore` (`list`, `stat`, `get`, `put`, `delete`) for the
    provider's API, mapping its errors to `RemoteFileNotFoundError`,
-   `RemoteAuthError`, `RemoteConflictError` and `RemoteRateLimitError`, and
-   return it from `CloudSyncConnectService.createStore`.
+   `RemoteAuthError`, `RemoteConflictError`, `RemoteRateLimitError` and, for a
+   refusal of one file, `RemoteFileError`, and return it from
+   `CloudSyncConnectService.createStore`.
 3. Add the OAuth pieces to `CloudSyncConnectService` (the authorize URL in
    `beginAuthorization`, `exchangeCode`, `describeAccount`, token refresh) and
    list the provider in

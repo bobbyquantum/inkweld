@@ -26,6 +26,20 @@ export class RemoteFileNotFoundError extends Error {
   }
 }
 
+/** What is wrong with one file while the storage itself works */
+export type RemoteFileProblem =
+  'tooLarge' | 'storageFull' | 'forbidden' | 'damaged';
+
+export class RemoteFileError extends Error {
+  constructor(
+    public readonly path: string,
+    public readonly problem: RemoteFileProblem
+  ) {
+    super(`Problem with remote file ${path}: ${problem}`);
+    this.name = 'RemoteFileError';
+  }
+}
+
 /** The provider asked us to slow down; retry after `retryAfterMs` */
 export class RemoteRateLimitError extends Error {
   constructor(public readonly retryAfterMs: number) {

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   RemoteAuthError,
   RemoteConflictError,
+  RemoteFileError,
   RemoteFileNotFoundError,
   RemoteRateLimitError,
   RemoteReauthRequiredError,
@@ -424,6 +425,22 @@ describe('GoogleDriveRemoteStore', () => {
         .catch((e: unknown) => e);
 
       expect((error as RemoteRateLimitError).retryAfterMs).toBe(10_000);
+    });
+
+    it('says that a full account refused the file', async () => {
+      await store.list('/');
+      drive.failNext(
+        method => method === 'POST',
+        () => driveErrorResponse(403, 'storageQuotaExceeded')
+      );
+
+      const error = await store.put('/map.png', 'x').catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(RemoteFileError);
+      expect(error).toMatchObject({
+        path: '/map.png',
+        problem: 'storageFull',
+      });
     });
 
     it('passes other errors through and recovers on the next call', async () => {

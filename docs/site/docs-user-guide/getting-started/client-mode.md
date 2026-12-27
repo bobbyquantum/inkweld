@@ -99,6 +99,8 @@ Once you are connected:
 
 The user menu shows the sync status and has a **Sync now** action.
 
+If your storage doesn't take a file, because it is full or the file is too large, everything else is still synced. The menu then says **not everything is synced** and names the file and the reason. The file stays safe on this device, and Inkweld tries again later.
+
 :::info[Permissions]
 With Dropbox, Inkweld asks only for access to its own folder (`Apps/Inkweld`) and cannot see or change anything else in your account. With Google Drive, Inkweld asks only for its hidden app data folder: it cannot see the rest of your Drive, and you cannot browse its files either (use **Export** for a copy you can open). Remove that data from Drive settings → **Manage apps** → **Delete hidden app data**. With Nextcloud, the app password grants your normal file access, but Inkweld only touches the `Inkweld` folder; keep the password dedicated to Inkweld so it can be revoked on its own. You can revoke access at any time from the provider's security settings.
 :::
