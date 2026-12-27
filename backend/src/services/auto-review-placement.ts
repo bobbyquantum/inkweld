@@ -99,7 +99,9 @@ function placeCorrection(
 ): PlacedSuggestion | null {
   if (!paragraph) return null;
   const originalText = asString(correction.original_text);
-  const start = findQuote(paragraph.text, originalText, correction.start_pos);
+  // Some models write the number as text; others leave it out or write null
+  const near = Number.parseFloat(String(correction.start_pos));
+  const start = findQuote(paragraph.text, originalText, near);
   if (start === null) return null;
 
   // A mark can't hold a mention or a line break, and Accept replaces the words

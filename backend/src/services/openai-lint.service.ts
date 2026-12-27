@@ -37,19 +37,33 @@ export function isOpenAiEndpoint(endpoint: string | undefined): boolean {
   return hostname === 'openai.com' || hostname.endsWith('.openai.com');
 }
 
+/** An answer that begins with its JSON, in a code block or not. */
+const BEGINS_WITH_JSON = /^\s*(?:```\w*\s*)?\{/;
+
 /**
  * The JSON object in a model's answer. Models that can't be held to bare JSON
  * put it in a code block now and then, write a sentence in front of it or
  * think aloud first, although they are told not to.
  */
 export function parseJsonAnswer(content: string): unknown {
-  const thoughtsEnd = Math.max(content.lastIndexOf('</think>'), 0);
-  const start = content.indexOf('{', thoughtsEnd);
-  const end = content.lastIndexOf('}');
+  // The text under review may hold such a tag too, and the JSON quotes it
+  const answer = BEGINS_WITH_JSON.test(content) ? content : withoutThoughts(content);
+  const start = answer.indexOf('{');
+  const end = answer.lastIndexOf('}');
   if (start < 0 || end < start) {
     throw new Error('No JSON in the response from lint API');
   }
-  return JSON.parse(content.slice(start, end + 1));
+  return JSON.parse(answer.slice(start, end + 1));
+}
+
+/**
+ * What follows a model's thoughts. They can hold a draft of the answer, so
+ * there is no answer when they break off. The tag before them can be missing.
+ */
+function withoutThoughts(content: string): string {
+  const end = content.indexOf('</think>');
+  if (end >= 0) return content.slice(end);
+  return content.trimStart().startsWith('<think>') ? '' : content;
 }
 
 interface CacheEntry<T> {
@@ -145,7 +159,9 @@ export class OpenAILintService {
     return {
       apiKey,
       endpoint,
-      model: modelCfg.value || process.env.AI_TEXT_LINT_MODEL || defaultTextModel(provider),
+      // Empty when an admin has gone back to the provider's default, whatever
+      // the environment says. `configService` has looked there already.
+      model: modelCfg.value || defaultTextModel(provider),
       customPrompt: promptCfg.value || '',
     };
   }
@@ -303,14 +319,18 @@ The JSON must follow this format:
       }
 
       const data = (await res.json()) as {
-        choices: Array<{ message: { content: string } }>;
+        choices: Array<{ message: { content: string }; finish_reason?: string }>;
       };
 
       if (!data.choices || data.choices.length === 0) {
         throw new Error('No choices returned from lint API');
       }
 
-      const content = data.choices[0].message.content;
+      const { message, finish_reason: finishReason } = data.choices[0];
+      if (finishReason === 'length') {
+        throw new Error('The model ran out of room for its answer');
+      }
+      const content = message.content;
       if (!content) {
         throw new Error('Empty response from lint API');
       }

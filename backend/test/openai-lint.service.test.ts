@@ -105,6 +105,15 @@ describe('OpenAILintService', () => {
     expect(requests[0].body['model']).toBe('claude-opus-5-6');
   });
 
+  it('asks for the default again once the administrator went back to it', async () => {
+    process.env.AI_TEXT_LINT_MODEL = 'model-of-the-environment';
+    useProvider('openai', { AI_TEXT_LINT_MODEL: '' });
+
+    await review();
+
+    expect(requests[0].body['model']).toBe('gpt-6-luna');
+  });
+
   it.each([
     ['openai', {}, { response_format: { type: 'json_object' } }],
     ['openai', { AI_OPENAI_ENDPOINT: OWN_SERVER }, {}],
@@ -127,6 +136,12 @@ describe('OpenAILintService', () => {
     ['JSON after a sentence', `Here is the analysis:\n\n${ANSWER}`],
     ['JSON before a sentence', `${ANSWER}\n\nLet me know if you want more.`],
     ['JSON after its thoughts', `<think>{"corrections": []}? No.</think>\n${ANSWER}`],
+    ['JSON after thoughts without a tag before them', `He {"corrections"}?</think>\n${ANSWER}`],
+    ['JSON that quotes such a tag', ANSWER.replace('takes', 'takes </think>')],
+    [
+      'JSON after its thoughts that quotes such a tag',
+      `<think>No.</think>${ANSWER.replace('takes', 'takes </think>')}`,
+    ],
   ])('reads an answer with %s', async (_what, content) => {
     answer = says(content);
 
@@ -142,6 +157,16 @@ describe('OpenAILintService', () => {
     ['gets no choices', () => Response.json({ choices: [] })],
     ['gets an empty answer', says(null)],
     ['gets an answer that stops half-way', says(ANSWER.slice(0, 80))],
+    ['gets thoughts that stop half-way', says('<think>So {"corrections": []}? No, "dont" is')],
+    [
+      'gets thoughts without a tag that stop half-way',
+      () =>
+        Response.json({
+          choices: [
+            { message: { content: 'So {"corrections": []}? No' }, finish_reason: 'length' },
+          ],
+        }),
+    ],
     ['gets a sentence', says('I found no mistakes.')],
     ['gets JSON without a list of corrections', says('{"error": "too long"}')],
   ])('fails when the request %s', async (_what, failure) => {

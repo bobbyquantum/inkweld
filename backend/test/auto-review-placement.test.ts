@@ -165,6 +165,19 @@ describe('placing suggestions', () => {
     expect(shown(fragment())).toEqual(['He [dont] know where [they goes]. Good.']);
   });
 
+  it.each([
+    ['15', ['He dont know, I [dont] care.']],
+    [null, ['He dont know, I dont care.']],
+    ['', ['He dont know, I dont care.']],
+    [undefined, ['He dont know, I dont care.']],
+  ])('goes by the position %j that a model writes', async (position, expected) => {
+    store = documentWith(paragraph('He dont know, I dont care.'));
+
+    await review([{ ...correction('dont', "don't"), start_pos: position as unknown as number }]);
+
+    expect(shown(fragment())).toEqual(expected);
+  });
+
   it('marks words once that the model corrects twice', async () => {
     store = documentWith(paragraph('He dont know.'), paragraph('He dont care.'));
 
