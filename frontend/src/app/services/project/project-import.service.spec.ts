@@ -12,7 +12,12 @@ import { createDefaultPublishStyles } from '@models/publish-style';
 import JSZip from '@progress/jszip-esm';
 import { type Observable, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
+import {
+  type DeepMockProxy,
+  mock,
+  mockDeep,
+  type MockProxy,
+} from 'vitest-mock-extended';
 
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -26,12 +31,14 @@ import {
 } from '../../models/project-archive';
 import { LoggerService } from '../core/logger.service';
 import { LocalProjectService } from '../local/local-project.service';
+import { LocalProjectDataService } from '../local/local-project-data.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { ProjectActivationService } from '../local/project-activation.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import { ProjectUploadService } from '../sync/project-upload.service';
+import { UnifiedUserService } from '../user/unified-user.service';
 import { DocumentImportService } from './document-import.service';
 import { ProjectService } from './project.service';
 import { ProjectImportService } from './project-import.service';
@@ -95,6 +102,7 @@ describe('ProjectImportService', () => {
   let http: DeepMockProxy<HttpClient>;
   let syncFactory: DeepMockProxy<ElementSyncProviderFactory>;
   let localProject: DeepMockProxy<LocalProjectService>;
+  let localProjectData: MockProxy<LocalProjectDataService>;
   let localElements: DeepMockProxy<LocalProjectElementsService>;
   let localStorage: DeepMockProxy<LocalStorageService>;
   let localSnapshots: DeepMockProxy<LocalSnapshotService>;
@@ -191,6 +199,11 @@ describe('ProjectImportService', () => {
     localProject.createProject.mockResolvedValue(mockCreatedProject);
     localProject.getProject.mockReturnValue(null);
     localProject.deleteProject.mockReturnValue(undefined);
+    localProjectData = mock<LocalProjectDataService>();
+    localProjectData.clearForNewProject.mockResolvedValue(undefined);
+    localProjectData.isLeftBehind.mockResolvedValue(true);
+    localProjectData.hasContent.mockResolvedValue(false);
+    localProjectData.removeDeleted.mockResolvedValue(undefined);
     localElements.saveElements.mockResolvedValue(undefined);
     localElements.saveSchemas.mockResolvedValue(undefined);
     localElements.saveTimeSystems.mockResolvedValue(undefined);
@@ -241,6 +254,7 @@ describe('ProjectImportService', () => {
         { provide: HttpClient, useValue: http },
         { provide: ElementSyncProviderFactory, useValue: syncFactory },
         { provide: LocalProjectService, useValue: localProject },
+        { provide: LocalProjectDataService, useValue: localProjectData },
         { provide: LocalProjectElementsService, useValue: localElements },
         { provide: LocalStorageService, useValue: localStorage },
         { provide: LocalSnapshotService, useValue: localSnapshots },
@@ -249,6 +263,10 @@ describe('ProjectImportService', () => {
         { provide: ProjectService, useValue: projectService },
         { provide: ProjectUploadService, useValue: projectUpload },
         { provide: ProjectActivationService, useValue: projectActivation },
+        {
+          provide: UnifiedUserService,
+          useValue: { currentUser: () => ({ username: 'testuser' }) },
+        },
       ],
     });
 
@@ -1224,6 +1242,94 @@ describe('ProjectImportService', () => {
 
       expect(service.isImporting()).toBe(false);
       expect(service.error()).toBeDefined();
+    });
+
+    it('clears what a deleted project left at the address before it stores anything', async () => {
+      const file = await createTestArchive(mockArchive);
+
+      await service.importProject(file, { slug: 'imported-project' });
+
+      expect(
+        localProjectData.clearForNewProject
+      ).toHaveBeenCalledExactlyOnceWith('testuser', 'imported-project');
+      expect(localProjectData.clearForNewProject).toHaveBeenCalledBefore(
+        localElements.saveElements
+      );
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+    });
+
+    it('leaves nothing of an import that failed on this device', async () => {
+      documentImport.writeDocumentContent.mockRejectedValue(new Error('full'));
+      const file = await createTestArchive(mockArchive);
+
+      await expect(
+        service.importProject(file, { slug: 'imported-project' })
+      ).rejects.toThrow('full');
+
+      expect(localProjectData.removeDeleted).toHaveBeenCalledExactlyOnceWith(
+        'testuser',
+        'imported-project'
+      );
+      expect(localProject.deleteProject).toHaveBeenCalledBefore(
+        localProjectData.removeDeleted
+      );
+    });
+
+    it('leaves what was at the address before an import that failed', async () => {
+      localProjectData.hasContent.mockResolvedValue(true);
+      documentImport.writeDocumentContent.mockRejectedValue(new Error('full'));
+      const file = await createTestArchive(mockArchive);
+
+      await expect(
+        service.importProject(file, { slug: 'imported-project' })
+      ).rejects.toThrow('full');
+
+      // Asked after the address was cleared, and before anything is stored
+      expect(localProjectData.hasContent).toHaveBeenCalledAfter(
+        localProjectData.clearForNewProject
+      );
+      expect(localProjectData.hasContent).toHaveBeenCalledBefore(
+        localElements.saveElements
+      );
+      expect(localProject.deleteProject).toHaveBeenCalled();
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+    });
+
+    it('with a server, asks before it creates the project and clears after that', async () => {
+      syncFactory.isLocalMode.mockReturnValue(false);
+      const file = await createTestArchive(mockArchive);
+
+      await service.importProject(file, { slug: 'imported-project' });
+
+      const calls = [
+        localProjectData.isLeftBehind,
+        projectsService.createProject,
+        localProjectData.removeDeleted,
+        projectService.forgetCachedProject,
+        localElements.saveElements,
+      ];
+      // Creating the project ends the server's record of the deletion
+      const order = calls.map(call => call.mock.invocationCallOrder[0]);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(localProjectData.isLeftBehind).toHaveBeenCalledWith(
+        'testuser',
+        'imported-project'
+      );
+      expect(localProjectData.removeDeleted).toHaveBeenCalledExactlyOnceWith(
+        'testuser',
+        'imported-project'
+      );
+    });
+
+    it('with a server, clears nothing that may be the only copy of a project', async () => {
+      syncFactory.isLocalMode.mockReturnValue(false);
+      localProjectData.isLeftBehind.mockResolvedValue(false);
+      const file = await createTestArchive(mockArchive);
+
+      await service.importProject(file, { slug: 'imported-project' });
+
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+      expect(projectService.forgetCachedProject).not.toHaveBeenCalled();
     });
 
     it('should set error state on failure', async () => {

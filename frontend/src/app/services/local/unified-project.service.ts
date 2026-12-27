@@ -17,6 +17,7 @@ import { ProjectTemplateService } from '../project/project-template.service';
 import type { ProjectUploadService } from '../sync/project-upload.service';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { LocalProjectService } from './local-project.service';
+import { LocalProjectDataService } from './local-project-data.service';
 import { LocalProjectElementsService } from './local-project-elements.service';
 import { LocalStorageService } from './local-storage.service';
 import { ProjectSyncService } from './project-sync.service';
@@ -29,6 +30,7 @@ export class UnifiedProjectService {
   private readonly projectService = inject(ProjectService);
   private readonly localProjectService = inject(LocalProjectService);
   private readonly localElements = inject(LocalProjectElementsService);
+  private readonly localProjectData = inject(LocalProjectDataService);
   private readonly templateService = inject(ProjectTemplateService);
   private readonly documentImport = inject(DocumentImportService);
   private readonly localStorage = inject(LocalStorageService);
@@ -144,6 +146,10 @@ export class UnifiedProjectService {
 
     if (isLocalOrCloudMode(mode)) {
       project = await this.localProjectService.createProject(projectData);
+      await this.localProjectData.clearForNewProject(
+        project.username,
+        project.slug
+      );
     } else if (mode === 'server') {
       project = await this.createServerProjectWithFallback(
         projectData,
@@ -203,9 +209,17 @@ export class UnifiedProjectService {
       ...projectData,
     };
 
+    const isLeftBehind = await this.localProjectData.isLeftBehind(
+      username,
+      slug
+    );
+
     try {
       // Try to create on server first
       const project = await this.projectService.createProject(fullProjectData);
+      if (isLeftBehind) {
+        await this.localProjectData.removeDeleted(username, slug);
+      }
       this.logger.info(
         'UnifiedProject',
         `Project created on server: ${username}/${slug}`
@@ -232,6 +246,9 @@ export class UnifiedProjectService {
         { title, slug, description },
         username
       );
+      if (isLeftBehind) {
+        await this.localProjectData.removeDeleted(username, slug);
+      }
 
       // Queue for sync when server becomes available
       const projectKey = `${username}/${slug}`;

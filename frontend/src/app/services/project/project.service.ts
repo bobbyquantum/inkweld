@@ -12,9 +12,11 @@ import {
   catchError,
   firstValueFrom,
   type Observable,
+  of,
   retry,
   Subject,
   throwError,
+  timeout,
   timer,
 } from 'rxjs';
 
@@ -126,6 +128,11 @@ function isRefusal(error: unknown): boolean {
   );
 }
 
+/** Whether the server says that it has no such project. */
+function isMissing(error: unknown): boolean {
+  return isRefusal(error) && (error as HttpErrorResponse).status === 404;
+}
+
 /** Whether the server refused a new project because its address is taken. */
 function isSlugTaken(error: HttpErrorResponse): boolean {
   const body = error.error as { code?: unknown } | null | undefined;
@@ -161,6 +168,11 @@ function refreshRetryDelay(
     : throwError(() => error);
 }
 
+const PLACEHOLDER_ID_PREFIX = 'local-pending-';
+
+/** How long to wait for what the server says about a deleted project. */
+const DELETION_WAIT_MS = 5_000;
+
 /** Stands for a project until the server has it. */
 function localPlaceholder(
   projectData: { title: string; slug: string; description?: string },
@@ -168,7 +180,7 @@ function localPlaceholder(
   createdDate: string
 ): Project {
   return {
-    id: `local-pending-${crypto.randomUUID()}`,
+    id: `${PLACEHOLDER_ID_PREFIX}${crypto.randomUUID()}`,
     username,
     slug: projectData.slug,
     title: projectData.title,
@@ -740,6 +752,11 @@ export class ProjectService {
     try {
       await firstValueFrom(
         this.projectApi.deleteProject(username, slug).pipe(
+          // Deleted before: on another device, or by a try of which only the
+          // answer got lost.
+          catchError((error: unknown) =>
+            isMissing(error) ? of(null) : throwError(() => error)
+          ),
           retry(MAX_RETRIES),
           catchError((error: unknown) => {
             const projectError = this.formatError(error);
@@ -749,15 +766,7 @@ export class ProjectService {
         )
       );
 
-      // Remove the project from cache
-      if (this.storage.isAvailable()) {
-        try {
-          const db = await this.db;
-          await this.storage.delete(db, 'projects', `${username}/${slug}`);
-        } catch (error) {
-          console.warn('Failed to remove cached project:', error);
-        }
-      }
+      await this.forgetCachedProject(username, slug);
 
       // Remove the project from the projects list
       await this.mutateProjectList(projects =>
@@ -774,6 +783,48 @@ export class ProjectService {
     } finally {
       this.isLoading.set(false);
     }
+  }
+
+  /** Drop the copy of a project's record that opening it here has kept. */
+  async forgetCachedProject(username: string, slug: string): Promise<void> {
+    if (!this.storage.isAvailable()) return;
+    try {
+      const db = await this.db;
+      await this.storage.delete(db, 'projects', `${username}/${slug}`);
+    } catch (error) {
+      console.warn('Failed to remove cached project:', error);
+    }
+  }
+
+  /**
+   * Whether this device has a project at an address that wasn't deleted,
+   * although the address is free on the server: it waits to be created there,
+   * it has moved, or the server has lost it. Rejects when that can't be found
+   * out.
+   */
+  async keepsProjectAt(username: string, slug: string): Promise<boolean> {
+    const projectKey = `${username}/${slug}`;
+    const kept = await this.storage.get<Project>(
+      await this.db,
+      'projects',
+      projectKey
+    );
+    // Deleting a project on this device drops its record.
+    if (!kept) return false;
+    if (kept.id.startsWith(PLACEHOLDER_ID_PREFIX)) return true;
+    const projects = await this.projectList();
+    if (projects.some(({ id }) => id === kept.id)) return true;
+
+    const { tombstones } = await firstValueFrom(
+      this.projectApi
+        .checkTombstones({ projectKeys: [projectKey] })
+        .pipe(timeout(DELETION_WAIT_MS))
+    );
+    // An older deletion was of an earlier project at the address.
+    const createdAt = Date.parse(kept.createdDate);
+    return !tombstones.some(
+      ({ deletedAt }) => Date.parse(deletedAt) > createdAt
+    );
   }
 
   /**

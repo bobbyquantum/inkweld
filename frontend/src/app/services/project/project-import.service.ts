@@ -34,12 +34,14 @@ import { type ElementTypeSchema } from '../../models/schema-types';
 import { type TimeSystem } from '../../models/time-system';
 import { LoggerService } from '../core/logger.service';
 import { LocalProjectService } from '../local/local-project.service';
+import { LocalProjectDataService } from '../local/local-project-data.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { ProjectActivationService } from '../local/project-activation.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import { ProjectUploadService } from '../sync/project-upload.service';
+import { UnifiedUserService } from '../user/unified-user.service';
 import { coverTimestamp, resolveMediaType } from './archive-media';
 import { DocumentImportService } from './document-import.service';
 import { ProjectService } from './project.service';
@@ -104,6 +106,8 @@ export class ProjectImportService {
   private readonly projectService = inject(ProjectService);
   private readonly projectUpload = inject(ProjectUploadService);
   private readonly projectActivation = inject(ProjectActivationService);
+  private readonly localProjectData = inject(LocalProjectDataService);
+  private readonly userService = inject(UnifiedUserService);
 
   /** Current import progress */
   readonly progress = signal<ArchiveProgress>({
@@ -171,6 +175,12 @@ export class ProjectImportService {
       );
       const project = await this.createProject(archive, slug);
       const projectKey = `${project.username}/${project.slug}`;
+      // What is here now isn't known to be left of a deleted project, so it has
+      // to stay when the import fails.
+      const hadContent = await this.localProjectData.hasContent(
+        project.username,
+        project.slug
+      );
 
       try {
         // Phase 5: Import elements
@@ -247,7 +257,11 @@ export class ProjectImportService {
           `Import failed, attempting cleanup for ${projectKey}`,
           err
         );
-        await this.cleanupFailedImport(project.username, project.slug);
+        await this.cleanupFailedImport(
+          project.username,
+          project.slug,
+          hadContent
+        );
         throw err;
       }
 
@@ -581,30 +595,38 @@ export class ProjectImportService {
   // ─────────────────────────────────────────────────────────────────────────────
 
   /**
-   * Create a new project (offline or server mode).
+   * Create a new project (offline or server mode), without what a deleted one
+   * has left at its address on this device.
    */
-  private createProject(
+  private async createProject(
     archive: ProjectArchive,
     slug: string
   ): Promise<Project> {
-    const isOffline = this.syncFactory.isLocalMode();
+    const request = {
+      title: archive.project.title,
+      description: archive.project.description ?? '',
+      slug,
+    };
 
-    if (isOffline) {
-      return this.localProject.createProject({
-        title: archive.project.title,
-        description: archive.project.description ?? '',
-        slug,
-      });
-    } else {
-      // Create via API
-      return firstValueFrom(
-        this.projectsService.createProject({
-          title: archive.project.title,
-          description: archive.project.description ?? '',
-          slug,
-        })
-      );
+    if (this.syncFactory.isLocalMode()) {
+      const project = await this.localProject.createProject(request);
+      await this.localProjectData.clearForNewProject(project.username, slug);
+      return project;
     }
+
+    const username = this.userService.currentUser()?.username ?? '';
+    const isLeftBehind = await this.localProjectData.isLeftBehind(
+      username,
+      slug
+    );
+    const project = await firstValueFrom(
+      this.projectsService.createProject(request)
+    );
+    if (isLeftBehind) {
+      await this.localProjectData.removeDeleted(username, slug);
+      await this.projectService.forgetCachedProject(username, slug);
+    }
+    return project;
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -991,7 +1013,8 @@ export class ProjectImportService {
    */
   private async cleanupFailedImport(
     username: string,
-    slug: string
+    slug: string,
+    hadContent: boolean
   ): Promise<void> {
     try {
       const isOffline = this.syncFactory.isLocalMode();
@@ -1001,6 +1024,9 @@ export class ProjectImportService {
         await firstValueFrom(
           this.projectsService.deleteProject(username, slug)
         );
+      }
+      if (!hadContent) {
+        await this.localProjectData.removeDeleted(username, slug);
       }
     } catch (err) {
       this.logger.warn(

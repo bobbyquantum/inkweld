@@ -60,18 +60,14 @@ import {
   StorageContextService,
 } from '@services/core/storage-context.service';
 import { TutorialService } from '@services/core/tutorial.service';
-import { LocalProjectElementsService } from '@services/local/local-project-elements.service';
-import { LocalSnapshotService } from '@services/local/local-snapshot.service';
-import { LocalStorageService } from '@services/local/local-storage.service';
+import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
-import { ProjectSyncService } from '@services/local/project-sync.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { ProjectServiceError } from '@services/project/project-service-error';
 import { CoverSyncService } from '@services/sync/cover-sync.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
-import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { formatBytes } from '@utils/format-bytes';
 import { firstValueFrom, Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
@@ -149,14 +145,10 @@ export class HomeComponent implements OnInit, OnDestroy {
   private readonly storageContext = inject(StorageContextService);
   private readonly projectsService = inject(ProjectsService);
   readonly activationService = inject(ProjectActivationService);
-  private readonly projectSyncService = inject(ProjectSyncService);
-  private readonly localStorageService = inject(LocalStorageService);
-  private readonly localSnapshotService = inject(LocalSnapshotService);
-  private readonly localElementsService = inject(LocalProjectElementsService);
+  private readonly localProjectData = inject(LocalProjectDataService);
   private readonly localCopyCheck = inject(LocalCopyCheckService);
   private readonly tutorialService = inject(TutorialService);
   private readonly network = inject(NetworkStatusService);
-  private readonly worldbuilding = inject(WorldbuildingService);
 
   /** True when the app is running in local-only mode (no backend). */
   protected readonly isLocalMode = this.storageContext.isLocalMode;
@@ -853,9 +845,6 @@ export class HomeComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Handle "Delete project" chosen from a card/tile kebab menu.
-
-  /**
    * Open the deactivation confirmation dialog and purge on confirm. Resolves
    * once the answer has been acted on, so a lifted cover can show the project
    * as gone from this device the moment it is.
@@ -934,7 +923,7 @@ export class HomeComponent implements OnInit, OnDestroy {
     const projectKey = `${project.username}/${project.slug}`;
     try {
       await this.activationService.deactivate(projectKey);
-      await this.purgeProjectLocalData(project);
+      await this.localProjectData.removeContent(project.username, project.slug);
       this.snackBar.open(
         this.transloco.translate('home.snackbar.deactivated', {
           title: project.title,
@@ -954,77 +943,9 @@ export class HomeComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Remove all local data for a project: Yjs IndexedDB databases (prefixed
-   * elements + unprefixed prose documents + worldbuilding), media blobs, sync
-   * state/tombstones, and snapshots. The cover and the project list entry are
-   * intentionally left so the tile can still be rendered and re-activated.
-   */
-  private async purgeProjectLocalData(project: Project): Promise<void> {
-    const username = project.username;
-    const slug = project.slug;
-    const prefix = this.storageContext.getPrefix();
-    const projectKey = `${username}/${slug}`;
-
-    // Close the in-memory documents so their IndexedDB connections don't block
-    // database deletion, and nobody writes into a document that isn't stored
-    // when the project is downloaded or imported again.
-    await this.localElementsService
-      .closeConnection(username, slug)
-      .catch(() => {});
-    await this.worldbuilding.closeProject(username, slug);
-
-    // Delete every IndexedDB database that belongs to this project:
-    //  - elements/metadata:  {prefix}username:slug:elements
-    //  - prose documents:    {prefix}username:slug:{elementId}
-    //  - worldbuilding:      {prefix}worldbuilding:username:slug:{id}
-    if ('databases' in indexedDB) {
-      try {
-        const allDbs = await indexedDB.databases();
-        const matches = (name: string): boolean =>
-          name.startsWith(`${prefix}${username}:${slug}:`) ||
-          name.startsWith(`${prefix}worldbuilding:${username}:${slug}:`);
-
-        // Separate databases, so the deletions are independent.
-        await Promise.all(
-          allDbs
-            .filter(db => db.name && matches(db.name))
-            .map(
-              db =>
-                new Promise<void>(resolve => {
-                  const req = indexedDB.deleteDatabase(db.name!);
-                  req.onsuccess = () => resolve();
-                  req.onerror = () => resolve();
-                  req.onblocked = () => resolve();
-                })
-            )
-        );
-      } catch {
-        // Best effort
-      }
-    }
-
-    // Media blobs (cover, images, published exports).
-    await this.localStorageService
-      .deleteProjectMedia(projectKey)
-      .catch(() => {});
-
-    // Sync state + tombstones.
-    await this.projectSyncService.deleteSyncState(projectKey).catch(() => {});
-    if (this.setupService.getMode() === 'cloud') {
-      await this.cloudSync.forgetProject(username, slug).catch(() => {});
-    }
-    await this.projectSyncService.removeTombstone(projectKey).catch(() => {});
-
-    // Snapshots.
-    await this.localSnapshotService
-      .deleteAllForProject(projectKey)
-      .catch(() => {});
-  }
-
-  /**
    * Handle "Delete project" chosen from a card/tile kebab menu.
    * Opens a typed-confirmation dialog, then deletes the project
-   * on the server (and purges local data + deactivates on success).
+   * and everything that this device has of it.
    */
   onProjectDeleteRequested(project: Project): void {
     void this.promptDeleteProject(project);
@@ -1048,14 +969,9 @@ export class HomeComponent implements OnInit, OnDestroy {
 
     if (!confirmed) return false;
 
-    const projectKey = `${project.username}/${project.slug}`;
     try {
       await this.projectService.deleteProject(project.username, project.slug);
-
-      // Best-effort: deactivate on this device and purge local data so
-      // stale Yjs databases / sync state / media don't linger.
-      await this.activationService.deactivate(projectKey).catch(() => {});
-      await this.purgeProjectLocalData(project);
+      await this.localProjectData.removeDeleted(project.username, project.slug);
 
       this.snackBar.open(
         this.transloco.translate('home.snackbar.deleted', {

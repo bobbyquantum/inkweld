@@ -189,6 +189,8 @@ Deleting is done from the **Danger Zone** section of the Project Settings tab, a
 
 You can also delete a project from the bookshelf with the cover's **⋮** menu, **Delete project**, which asks for the same confirmation.
 
+Its text, files and versions are removed from the device you are using as well, so a new or imported project can use the same URL name and starts with its own content.
+
 ---
 
 You've completed the Inkweld User Guide! For additional help:

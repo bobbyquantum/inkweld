@@ -52,6 +52,7 @@ import { PublicProjectContextService } from '@services/core/public-project-conte
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { SystemConfigService } from '@services/core/system-config.service';
+import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import {
   MediaQuotaExceededError,
   MediaSyncService,
@@ -59,6 +60,7 @@ import {
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { ProjectRenameMigrationService } from '@services/local/project-rename-migration.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
+import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
 import {
   type ProjectExportResult,
   ProjectExportService,
@@ -229,6 +231,8 @@ export class SettingsTabComponent implements OnDestroy {
   private readonly transloco = inject(TranslocoService);
   private readonly projectActivation = inject(ProjectActivationService);
   private readonly renameMigration = inject(ProjectRenameMigrationService);
+  private readonly localProjectData = inject(LocalProjectDataService);
+  private readonly autoSnapshots = inject(AutoSnapshotService);
 
   // MCP settings are only visible when AI is on for this user: the admin's
   // kill switch is off and the user has chosen "Allow AI".
@@ -1159,6 +1163,8 @@ export class SettingsTabComponent implements OnDestroy {
     // Stop the old-slug connections first: the server now rejects them, and
     // they would otherwise keep writing to the databases being moved
     this.projectState.disconnectSync();
+    // Or the text of a project that was deleted there would get into this one
+    await this.localProjectData.clearForNewProject(username, newSlug);
 
     try {
       await this.projectActivation.activate(`${username}/${newSlug}`);
@@ -1213,8 +1219,15 @@ export class SettingsTabComponent implements OnDestroy {
         { duration: 3000 }
       );
 
-      // Navigate to home
-      void this.router.navigate(['/']);
+      // Or leaving would keep versions of the chapters written in just now
+      this.autoSnapshots.clearDirtyState();
+      // Cleared from this device once the page has closed the project: what is
+      // still open would block the deletion of its database.
+      void this.router
+        .navigate(['/'])
+        .finally(() =>
+          this.localProjectData.removeDeleted(project.username, project.slug)
+        );
     } catch (error) {
       console.error('Failed to delete project:', error);
       this.snackBar.open(

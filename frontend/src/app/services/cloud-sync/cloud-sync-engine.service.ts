@@ -27,8 +27,8 @@ import { LoggerService } from '@services/core/logger.service';
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { LocalProjectService } from '@services/local/local-project.service';
+import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { LocalProjectElementsService } from '@services/local/local-project-elements.service';
-import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { ProjectSyncService } from '@services/local/project-sync.service';
 import { LiveDocumentRegistryService } from '@services/project/live-document-registry.service';
@@ -45,7 +45,6 @@ import {
 import { CloudSyncConnectService } from './cloud-sync-connect.service';
 import {
   CLOUD_PROJECTS_ROOT,
-  projectFolder,
   projectJsonPath,
   projectKeyFromDocId,
   projectKeyOf,
@@ -55,7 +54,6 @@ import {
   CloudSyncProtocolError,
   ensureCloudSyncProtocol,
 } from './cloud-sync-protocol';
-import { CloudSyncStateService } from './cloud-sync-state.service';
 import { GoogleDriveAuthService } from './google-drive/google-drive-auth.service';
 import {
   RemoteAuthError,
@@ -109,10 +107,9 @@ export class CloudSyncEngineService {
   private readonly storageContext = inject(StorageContextService);
   private readonly connect = inject(CloudSyncConnectService);
   private readonly mirror = inject(CloudProjectMirrorService);
-  private readonly state = inject(CloudSyncStateService);
   private readonly localProjects = inject(LocalProjectService);
+  private readonly localProjectData = inject(LocalProjectDataService);
   private readonly localElements = inject(LocalProjectElementsService);
-  private readonly media = inject(LocalStorageService);
   private readonly activation = inject(ProjectActivationService);
   private readonly projectSync = inject(ProjectSyncService);
   private readonly projectState = inject(ProjectStateService);
@@ -229,15 +226,6 @@ export class CloudSyncEngineService {
         return false;
       }
     });
-  }
-
-  /**
-   * Forget what this device synced for a project whose local copy is being
-   * removed. Without this, downloading it again would find records saying
-   * every file is current, pull nothing, and open an empty project.
-   */
-  forgetProject(username: string, slug: string): Promise<void> {
-    return this.state.deleteByPrefix(`${projectFolder(username, slug)}/`);
   }
 
   /** Record a local change; the project syncs after a quiet period */
@@ -626,29 +614,11 @@ export class CloudSyncEngineService {
     slug: string
   ): Promise<void> {
     const key = projectKeyOf(username, slug);
-    // Read before the first wait: the active profile may change during it.
-    const prefix = this.storageContext.getPrefix();
     this.logger.info('CloudSync', `Removing project ${key} deleted elsewhere`);
     this.localProjects.deleteProject(username, slug, {
       createTombstone: false,
     });
-    await this.media.deleteProjectMedia(key);
-    await this.activation.deactivate(key);
-    await this.forgetProject(username, slug);
-    await this.localElements.closeConnection(username, slug);
-    await this.worldbuilding.closeProject(username, slug);
-    if ('databases' in indexedDB) {
-      const all = await indexedDB.databases();
-      for (const db of all) {
-        const name = db.name ?? '';
-        if (
-          name.startsWith(`${prefix}${username}:${slug}:`) ||
-          name.startsWith(`${prefix}worldbuilding:${username}:${slug}:`)
-        ) {
-          indexedDB.deleteDatabase(name);
-        }
-      }
-    }
+    await this.localProjectData.removeDeleted(username, slug);
   }
 
   // ───────────────────────────────────────────────────────────────────────────
