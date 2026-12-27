@@ -14,7 +14,7 @@ export interface AcceptAutoReviewSuggestionRequest {
    */
   suggestionId: string;
   /**
-   * Replacement text
+   * Replacement text. A remark has none, so it can\'t be accepted
    */
   replacement: string;
 }

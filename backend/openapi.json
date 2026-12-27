@@ -9750,7 +9750,8 @@
                   },
                   "replacement": {
                     "type": "string",
-                    "description": "Replacement text"
+                    "minLength": 1,
+                    "description": "Replacement text. A remark has none, so it can't be accepted"
                   }
                 },
                 "required": [

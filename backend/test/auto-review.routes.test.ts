@@ -240,6 +240,63 @@ describe('Lint Review Routes', () => {
     }
   });
 
+  it("refuses to accept a remark, which has nothing to put in the words' place", async () => {
+    const acceptSpy = spyOn(autoReviewService, 'acceptSuggestion');
+    try {
+      const { response } = await ownerClient.request(
+        `/api/v1/projects/${ownerUsername}/${projectSlug}/docs/doc-1/auto-review/accept`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ suggestionId: 'sug-1', replacement: '' }),
+        }
+      );
+      expect(response.status).toBe(400);
+      expect(acceptSpy).not.toHaveBeenCalled();
+    } finally {
+      acceptSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['accept', { suggestionId: 'sug-1', replacement: "doesn't" }],
+    ['reject', { suggestionId: 'sug-1' }],
+  ])(
+    'tells of the changed text after an %s, even when the note for later reviews fails',
+    async (action, body) => {
+      const spies = [
+        spyOn(autoReviewService, 'getSuggestionInfo').mockResolvedValue({
+          message: 'agreement',
+          suggestion: "doesn't",
+          category: 'grammar',
+          originalText: 'dont',
+        }),
+        spyOn(autoReviewService, 'acceptSuggestion').mockResolvedValue('accepted'),
+        spyOn(autoReviewService, 'rejectSuggestion').mockResolvedValue(true),
+        spyOn(autoReviewRejectionService, 'deleteMatchingRejections').mockRejectedValue(
+          new Error('database is locked')
+        ),
+        spyOn(autoReviewRejectionService, 'addRejection').mockRejectedValue(
+          new Error('database is locked')
+        ),
+      ];
+      try {
+        const { response, json } = await ownerClient.request(
+          `/api/v1/projects/${ownerUsername}/${projectSlug}/docs/doc-1/auto-review/${action}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          }
+        );
+        expect(response.status).toBe(200);
+        expect(await json()).toEqual({ success: true });
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+    }
+  );
+
   it('should reject a suggestion', async () => {
     const { response } = await ownerClient.request(
       `/api/v1/projects/${ownerUsername}/${projectSlug}/docs/doc-1/auto-review/reject`,

@@ -24,6 +24,20 @@ import { ProjectPathParamsSchema } from '../schemas/common.schemas';
 import { NotFoundError, ForbiddenError } from '../errors';
 
 const lintReviewLog = logger.child('AutoReview');
+
+/**
+ * Note for later reviews what became of a suggestion. The document has
+ * changed by then, so the writer must not read that nothing was done when
+ * this fails.
+ */
+async function remember(note: () => Promise<unknown>): Promise<void> {
+  try {
+    await note();
+  } catch (error: unknown) {
+    lintReviewLog.error('Error updating the rejected suggestions', error);
+  }
+}
+
 const lintReviewRoutes = new OpenAPIHono<AppContext>();
 
 lintReviewRoutes.use('*', requireAuth);
@@ -213,7 +227,9 @@ const acceptRoute = createRoute({
         'application/json': {
           schema: z.object({
             suggestionId: z.string().openapi({ description: 'Suggestion ID to accept' }),
-            replacement: z.string().openapi({ description: 'Replacement text' }),
+            replacement: z.string().min(1).openapi({
+              description: "Replacement text. A remark has none, so it can't be accepted",
+            }),
           }),
         },
       },
@@ -275,11 +291,13 @@ lintReviewRoutes.openapi(acceptRoute, async (c) => {
     }
     if (info) {
       // Delete matching rejections since the issue is now resolved.
-      await autoReviewRejectionService.deleteMatchingRejections(
-        db,
-        project.id,
-        docId,
-        info.originalText
+      await remember(() =>
+        autoReviewRejectionService.deleteMatchingRejections(
+          db,
+          project.id,
+          docId,
+          info.originalText
+        )
       );
     }
     return c.json({ success: true }, 200);
@@ -349,18 +367,20 @@ lintReviewRoutes.openapi(rejectRoute, async (c) => {
     if (info) {
       // Store the rejection so the LLM doesn't repeat this suggestion.
       const user = c.get('user');
-      await autoReviewRejectionService.addRejection(db, {
-        projectId: project.id,
-        documentId,
-        elementId: docId,
-        rejection: {
-          originalText: info.originalText,
-          suggestionText: info.suggestion,
-          category: info.category,
-          message: info.message,
-        },
-        userId: user?.id ?? '',
-      });
+      await remember(() =>
+        autoReviewRejectionService.addRejection(db, {
+          projectId: project.id,
+          documentId,
+          elementId: docId,
+          rejection: {
+            originalText: info.originalText,
+            suggestionText: info.suggestion,
+            category: info.category,
+            message: info.message,
+          },
+          userId: user?.id ?? '',
+        })
+      );
     }
     return c.json({ success: true }, 200);
   } catch (error: unknown) {
