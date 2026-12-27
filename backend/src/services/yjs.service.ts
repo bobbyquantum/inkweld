@@ -248,6 +248,8 @@ export class YjsService {
   private readonly pendingLoads = new Map<string, Promise<WSSharedDoc>>();
   // Map by project key (username:projectSlug) instead of documentId
   private readonly persistences = new Map<string, LeveldbPersistence>();
+  /** The opening of each store this service made. Who asks for a store waits for it. */
+  private readonly openings = new WeakMap<LeveldbPersistence, Promise<void>>();
   /**
    * Handles taken out of `persistences` that are still closing, by project
    * key. Each settles once the LevelDB lock is released; a new handle for the
@@ -317,12 +319,18 @@ export class YjsService {
     const inFlight = this.pendingLoads.get(documentId);
     if (inFlight) return inFlight;
 
-    const load = this.createDocument(documentId);
+    const load = this.createDocument(documentId).finally(() => {
+      this.pendingLoads.delete(documentId);
+    });
     this.pendingLoads.set(documentId, load);
     try {
       return await load;
-    } finally {
-      this.pendingLoads.delete(documentId);
+    } catch (error) {
+      // No idle document will ever close the store for a load that failed, and
+      // the next load does better with one that is opened anew.
+      const projectKey = this.projectKeyOf(documentId);
+      if (projectKey) await this.closePersistenceIfUnused(projectKey);
+      throw error;
     }
   }
 
@@ -815,8 +823,36 @@ export class YjsService {
       const dbPath = path.join(fileStorageService.getProjectPath(username, projectSlug), '.yjs');
       persistence = new LeveldbPersistenceCtor(dbPath);
       this.persistences.set(projectKey, persistence);
+      this.openings.set(persistence, this.openPersistence(projectKey, persistence, dbPath));
     }
+    await this.openings.get(persistence);
     return persistence;
+  }
+
+  /**
+   * Open a new store. y-leveldb does that by itself, but when it fails only
+   * says later that it can't read from it, and never why: another server that
+   * uses the same folder, files of another user, a full disk. A store that did
+   * not open is not kept, so the next caller tries again.
+   */
+  private async openPersistence(
+    projectKey: string,
+    persistence: LeveldbPersistence,
+    dbPath: string
+  ): Promise<void> {
+    const failure = await persistence._transact(async (db) => {
+      try {
+        await (db as { open(): Promise<void> }).open();
+        return null;
+      } catch (error) {
+        return { reason: error instanceof Error && error.cause ? error.cause : error };
+      }
+    });
+    if (!failure) return;
+    const { reason } = failure;
+    if (this.persistences.get(projectKey) === persistence) this.persistences.delete(projectKey);
+    yjsLog.error(`Could not open the LevelDB store at ${dbPath}`, reason);
+    throw new Error(`The store of ${projectKey} could not be opened`, { cause: reason });
   }
 
   /**

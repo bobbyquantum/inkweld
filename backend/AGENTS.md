@@ -61,7 +61,10 @@ LevelDB per project for Yjs documents (Durable Objects on Workers). The root
   handle up and storing a new one: a client opens many documents at once, and
   a second handle can't take the LevelDB lock, so y-leveldb drops every write
   through it with only a console warning. Close handles with
-  `releasePersistence()`, which waits for the lock before a reopen.
+  `releasePersistence()`, which waits for the lock before a reopen. A store
+  that can't be opened (another server on the same folder, a full disk) rejects
+  there with LevelDB's reason in the log and isn't kept: the next load tries
+  again.
   After a write that failed, as on a full disk, a store loses what it takes next
   as soon as it is opened again. So `noteFailedWrite()` stops writing to it,
   the project's documents stay in memory, and `renewStore()` opens it again and
