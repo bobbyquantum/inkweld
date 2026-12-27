@@ -94,6 +94,19 @@
   justify-content: center;
 }
 
+// Marks the presets that move on the page; the swatch shows a still frame.
+.animated-badge {
+  align-self: flex-end;
+  margin: 0 4px 4px auto;
+  width: 16px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 50%;
+  font-size: 16px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+}
+
 // "Follow the site default" has no image of its own to show.
 .default-swatch {
   background-color: var(--sys-surface-container-high);

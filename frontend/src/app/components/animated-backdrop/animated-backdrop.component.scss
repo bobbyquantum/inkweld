@@ -1,0 +1,10 @@
+// Between the surface's own background and its scrim. The surface mixin makes
+// the page a stacking context, so -1 can't fall behind it.
+:host {
+  position: var(--app-scene-position, absolute);
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}

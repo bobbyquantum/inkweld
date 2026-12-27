@@ -40,6 +40,8 @@ const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 
 import { settleToggle } from '@utils/settle-toggle';
 
+import { DEFAULT_BACKGROUND } from '../../../config/background-presets';
+
 @Component({
   selector: 'app-admin-appearance',
   imports: [
@@ -296,7 +298,7 @@ export class AdminAppearanceComponent implements OnInit {
       return this.previewFor('home', this.hasHomeAsset(), this.homeUrl());
     }
 
-    return "url('home_background.png')";
+    return DEFAULT_BACKGROUND.image;
   }
 
   private notify(key: string): void {

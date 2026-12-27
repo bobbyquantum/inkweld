@@ -5,6 +5,8 @@
   flex-direction: column;
   align-items: center;
   min-height: var(--app-height);
+  // The scene and the scrim cover this box, which can be taller than the window.
+  position: relative;
   @include appBackground.surface();
 
   &::before {

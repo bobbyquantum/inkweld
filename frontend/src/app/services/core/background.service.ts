@@ -4,8 +4,11 @@ import { firstValueFrom } from 'rxjs';
 
 import {
   BACKGROUND_PRESETS,
+  DEFAULT_BACKGROUND,
   findBackgroundPreset,
+  findPresetByImage,
 } from '../../config/background-presets';
+import { BackgroundSceneService } from './background-scene.service';
 import { LoggerService } from './logger.service';
 import { SetupService } from './setup.service';
 import {
@@ -55,12 +58,6 @@ const CACHE_BASE_KEY = 'appearance.background';
 const PREFERENCE_CACHE_BASE_KEY = 'appearance.background-preference';
 
 /**
- * The bundled fallback. Matches the `--app-bg-image` default in theme.scss;
- * both exist because the stylesheet has to work before any JS runs.
- */
-const BUNDLED_IMAGE = "url('home_background.png')";
-
-/**
  * Resolves the app background and applies it as CSS custom properties.
  *
  * Precedence, highest first:
@@ -85,6 +82,7 @@ export class BackgroundService {
   private readonly storageContext = inject(StorageContextService);
   private readonly logger = inject(LoggerService);
   private readonly document = inject(DOCUMENT);
+  private readonly scenes = inject(BackgroundSceneService);
 
   /** Live appearance config, or null in local mode / before the first fetch. */
   readonly appearance = signal<AppearanceConfig | null>(null);
@@ -193,8 +191,8 @@ export class BackgroundService {
 
   /** Re-read the appearance config (and preference, when signed in). */
   async refresh(options?: { authenticated?: boolean }): Promise<void> {
-    // LOCAL mode has no server to ask. Presets still work — they are pure CSS
-    // and the choice lives in localStorage — but uploads cannot.
+    // LOCAL mode has no server to ask. Presets still work — they ship with
+    // the app and the choice lives in localStorage — but uploads cannot.
     if (this.isLocalMode) {
       this.userBackgroundEnabled.set(true);
       this.userBackgroundUploadEnabled.set(false);
@@ -335,7 +333,7 @@ export class BackgroundService {
    * swatches in the settings UI.
    */
   presetImage(presetId: string): string {
-    return findBackgroundPreset(presetId)?.image ?? BUNDLED_IMAGE;
+    return findBackgroundPreset(presetId)?.image ?? DEFAULT_BACKGROUND.image;
   }
 
   /** URL of the user's uploaded image, cache-busted per upload. */
@@ -361,6 +359,7 @@ export class BackgroundService {
 
     root.style.setProperty('--app-bg-image', resolved.image);
     root.style.setProperty('--app-bg-color', resolved.color);
+    this.applyScene(resolved.image);
 
     if (resolved.blur > 0) {
       root.style.setProperty('--app-bg-filter', `blur(${resolved.blur}px)`);
@@ -382,6 +381,18 @@ export class BackgroundService {
     }
 
     this.writeCache(this.surface, resolved);
+  }
+
+  /** Set what goes with an image: its tall version and its moving scene. */
+  private applyScene(image: string): void {
+    const preset = findPresetByImage(image);
+    this.scenes.current.set(preset?.scene ?? null);
+
+    // Always set: without it, tall screens would show the stylesheet's default.
+    this.document.documentElement.style.setProperty(
+      '--app-bg-image-tall',
+      preset?.tallImage ?? image
+    );
   }
 
   private resolve(): CachedBackground {
@@ -444,7 +455,7 @@ export class BackgroundService {
     if (surfaceConfig?.source === 'url' && surfaceConfig.value) {
       return { image: cssUrl(surfaceConfig.value), color: 'transparent' };
     }
-    return { image: BUNDLED_IMAGE, color: 'transparent' };
+    return { image: DEFAULT_BACKGROUND.image, color: DEFAULT_BACKGROUND.color };
   }
 
   // ─── First-paint cache ─────────────────────────────────────────────────────
@@ -465,6 +476,7 @@ export class BackgroundService {
     const root = this.document.documentElement;
     root.style.setProperty('--app-bg-image', cached.image);
     root.style.setProperty('--app-bg-color', cached.color);
+    this.applyScene(cached.image);
     if (cached.blur > 0) {
       root.style.setProperty('--app-bg-filter', `blur(${cached.blur}px)`);
       root.style.setProperty('--app-bg-blur-fn', `blur(${cached.blur}px)`);
@@ -547,7 +559,7 @@ export class BackgroundService {
 function cssOwnUrl(serverBase: string, path: string): string {
   const combined = `${serverBase}${path}`;
   if (!path.startsWith('/') || /["'()\\\s]/.test(combined)) {
-    return BUNDLED_IMAGE;
+    return DEFAULT_BACKGROUND.image;
   }
   return `url("${combined}")`;
 }
@@ -562,7 +574,7 @@ function cssOwnUrl(serverBase: string, path: string): string {
  */
 function cssUrl(url: string): string {
   if (!isSafeUrlToken(url)) {
-    return BUNDLED_IMAGE;
+    return DEFAULT_BACKGROUND.image;
   }
   return `url("${url}")`;
 }
@@ -606,8 +618,8 @@ function isSafeCssImageValue(value: string, serverBase: string): boolean {
     return isSafeUrlToken(url);
   }
 
-  // Gradients only ever come from the built-in preset table, so compare
-  // against it rather than trying to validate gradient syntax.
+  // Gradients and scenes only ever come from the built-in preset table, so
+  // compare against it rather than trying to validate their syntax.
   return BACKGROUND_PRESETS.some(preset => preset.image === value);
 }
 

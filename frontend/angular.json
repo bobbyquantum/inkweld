@@ -25,7 +25,7 @@
             "externalDependencies": [
               "assets/fonts/*",
               "default_cover.webp",
-              "home_background.png"
+              "assets/backgrounds/*"
             ],
             "assets": [
               {

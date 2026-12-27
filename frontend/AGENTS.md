@@ -174,7 +174,7 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   must be one plain path segment (`safeMediaReferenceFilename` /
   `isSafeMediaFilename` in `utils/media-reference.ts`), else it resolves to
   no image without a request.
-- **Backgrounds**: never reference `/home_background.png` in a component
+- **Backgrounds**: never reference a background image in a component
   stylesheet; use the mixins in `src/themes/_app-background.scss`
   (`services/core/AGENTS.md`).
 - **AI features**: gate them on `SystemConfigService.isAiOffForUser`,

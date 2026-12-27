@@ -8,6 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AppearanceConfig, BackgroundService } from './background.service';
+import { BackgroundSceneService } from './background-scene.service';
 import { LoggerService } from './logger.service';
 import { SetupService } from './setup.service';
 import { StorageContextService } from './storage-context.service';
@@ -16,7 +17,7 @@ const SERVER = 'http://inkweld.example.com';
 const CONFIG_URL = `${SERVER}/api/v1/appearance/config`;
 const PREFERENCE_URL = `${SERVER}/api/v1/appearance/preference`;
 const USER_BACKGROUND_URL = `${SERVER}/api/v1/appearance/user-background`;
-const BUNDLED = "url('home_background.png')";
+const BUNDLED = "url('assets/backgrounds/highlands.svg#still')";
 
 /**
  * Let a settled `firstValueFrom` promise run its continuation, so the next
@@ -109,6 +110,7 @@ describe('BackgroundService', () => {
     // Leave the root element as we found it so specs cannot leak into each other.
     for (const name of [
       '--app-bg-image',
+      '--app-bg-image-tall',
       '--app-bg-color',
       '--app-bg-filter',
       '--app-bg-blur-fn',
@@ -499,6 +501,50 @@ describe('BackgroundService', () => {
   });
 
   describe('first-paint cache', () => {
+    it('has a scene to play only while an animated preset is applied', async () => {
+      mode = 'local';
+      service.setSurface('app');
+      const scenes = TestBed.inject(BackgroundSceneService);
+
+      await service.setPreference({ kind: 'preset', presetId: 'foundry' });
+      expect(cssVar('--app-bg-image')).toContain('foundry.svg#still');
+      expect(cssVar('--app-bg-image-tall')).toContain('foundry-tall.svg#still');
+      expect(scenes.current()?.wide).toBe('assets/backgrounds/foundry.svg');
+
+      await service.setPreference({ kind: 'preset', presetId: 'dusk' });
+      expect(cssVar('--app-bg-image-tall')).toContain('linear-gradient');
+      expect(scenes.current()).toBeNull();
+    });
+
+    it('plays the default scene when nobody has chosen a background', async () => {
+      mode = 'local';
+      await service.refresh();
+
+      expect(cssVar('--app-bg-image')).toBe(BUNDLED);
+      expect(TestBed.inject(BackgroundSceneService).current()?.tall).toBe(
+        'assets/backgrounds/highlands-tall.svg'
+      );
+    });
+
+    it('replays a cached scene before the config arrives', () => {
+      store['appearance.background.app'] = JSON.stringify({
+        image: "url('assets/backgrounds/ink.svg#still')",
+        color: '#1b1646',
+        blur: 0,
+        overlayOpacity: null,
+      });
+
+      service.setSurface('app');
+
+      expect(TestBed.inject(BackgroundSceneService).current()?.wide).toBe(
+        'assets/backgrounds/ink.svg'
+      );
+      http.expectOne(PREFERENCE_URL).flush({
+        background: { kind: 'default' },
+        hasUpload: false,
+      });
+    });
+
     it('writes what it resolved so the next boot can replay it', async () => {
       const refresh = service.refresh();
       http.expectOne(CONFIG_URL).flush(

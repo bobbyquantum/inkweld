@@ -185,7 +185,7 @@ The full-screen background behind the login page and home screen is
 admin-configurable and optionally user-personalisable, driven by CSS custom
 properties. Admin-facing docs: `docs/site/docs/admin-guide/appearance.md`.
 
-**Do not reference `/home_background.png` in a component stylesheet.** Use the
+**Do not reference a background image in a component stylesheet.** Use the
 mixins in `frontend/src/themes/_app-background.scss`:
 
 ```scss
@@ -205,7 +205,8 @@ mixins in `frontend/src/themes/_app-background.scss`:
   `--app-bg-color` / `--app-bg-filter` / `--app-bg-scrim-override` onto
   `document.documentElement`. The defaults in `theme.scss` are what renders
   before it runs, in LOCAL mode, and when the server is unreachable.
-- Precedence: **user preference → admin surface config → bundled default**.
+- Precedence: **user preference → admin surface config → bundled default**
+  (`DEFAULT_BACKGROUND` in `config/background-presets.ts`; `theme.scss` repeats it).
 - Two surfaces: `login` (pre-auth) and `app` (post-auth; `home` in the server
   config). The surface follows authentication, not the route: an `effect()` in
   `AppComponent`'s constructor calls `setSurface()` as authentication resolves,
@@ -234,10 +235,26 @@ mixins in `frontend/src/themes/_app-background.scss`:
   before anyone can sign in — which also makes branding images world-readable.
   `/appearance/user-background` is authenticated and self-only; there is no
   `/:username/` form of it.
-- Background presets are CSS gradients, not image files. The visuals live in
+- Background presets are CSS gradients or animated SVG scenes
+  (`public/assets/backgrounds/<id>.svg`, and `<id>-tall.svg` for phones). The list lives in
   `frontend/src/app/config/background-presets.ts`; the ids are mirrored in
   `BACKGROUND_PRESET_IDS` in `backend/src/services/appearance.service.ts` for
   server-side validation. **Keep the two lists in step.**
+- **An animated scene is two layers.** `--app-bg-image` is the file with
+  `#still`, which holds its first frame, so anything that paints a preset
+  (swatches, the first paint) needs no special case. `<app-animated-backdrop />`
+  plays the moving version over it, inline in a shadow root. Put it first inside
+  every element that uses the `surface` mixin. Don't animate through the CSS
+  background instead: browsers redraw the whole image for each frame, and
+  `prefers-reduced-motion` doesn't reach into it. In a scene, animate only
+  `transform` and `opacity`, start every animation at once (negative delays
+  are fine) so that the first frame matches the still one, and keep `#still`
+  working.
+- **Every scene has a tall drawing**, because a phone would show only the middle
+  third of the wide one. CSS picks the still frame (`--app-bg-image-tall` in
+  the `surface` mixin) and the component picks the moving one (`TALL_SCREEN`);
+  the two queries must stay the same. A page that sets its own
+  `--app-bg-image` must set `--app-bg-image-tall` too, or it inherits the app's.
 - Values reaching a CSS `url()` token are validated on both sides
   (`isSafeExternalImageUrl` in the backend, `isSafeUrlToken` in the service) so a
   stored value cannot break out of the token. The localStorage first-paint cache
