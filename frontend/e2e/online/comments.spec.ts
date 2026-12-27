@@ -6,7 +6,7 @@
  *
  * Covers:
  * - Empty comment panel state
- * - Adding a comment (creates server thread + mark)
+ * - Adding a comment (creates server thread + mark), after zen mode too
  * - Clicking highlight opens popover with server data
  * - Closing popover does not remove highlight
  * - Comment panel lists server threads
@@ -224,5 +224,26 @@ test.describe('Comments — Online Mode', () => {
         )
       ).not.toBeVisible();
     });
+  });
+
+  test('a comment made after zen mode is kept', async ({
+    authenticatedPage: page,
+  }) => {
+    await createProjectAndOpenEditor(page, `comments-zen-${Date.now()}`);
+    await page.getByTestId('toolbar-zen-mode').click();
+    await expect(
+      page.locator('.zen-mode-overlay .ProseMirror p').first()
+    ).toBeVisible();
+    await page.getByTestId('zen-mode-close').click();
+    await expect(page.locator('.zen-mode-overlay')).toBeHidden();
+
+    await addCommentToFirstParagraph(page, 'Back from zen mode');
+
+    const highlight = page.getByTestId('comment-highlight').first();
+    await expect(highlight).toBeVisible();
+    await highlight.click();
+    await expect(page.getByTestId('comment-popover')).toContainText(
+      'Back from zen mode'
+    );
   });
 });

@@ -16,9 +16,11 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { ScrollWithDirective } from '@directives/scroll-with.directive';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { formatRelativeDate } from '@utils/date-format';
+import type { EditorView } from 'prosemirror-view';
 
 import type {
   CommentMessageResponse,
@@ -40,6 +42,7 @@ interface PositionedThread extends CommentThreadResponse {
   selector: 'app-comment-panel',
   standalone: true,
   imports: [
+    ScrollWithDirective,
     TooltipAriaLabelDirective,
     MatButtonModule,
     MatIconModule,
@@ -73,11 +76,8 @@ export class CommentPanelComponent {
   /** Map of commentId → Y offset (px) relative to editor content top */
   threadPositions = input<Record<string, number>>({});
 
-  /** Editor scroll container's scrollTop */
-  editorScrollTop = input(0);
-
-  /** Editor scroll container's scrollHeight */
-  editorContentHeight = input(0);
+  /** The editor, whose text the threads scroll with */
+  editorView = input<EditorView | null>(null);
 
   /** Whether the user has write access */
   canWrite = input(false);
@@ -109,16 +109,18 @@ export class CommentPanelComponent {
   /** Emitted on thread hover (commentId or null for leave) */
   threadHovered = output<string | null>();
 
-  /** Emitted when the user scrolls (wheel) over the panel gutter.
-   *  The editor listens and scrolls its content to match. */
-  scrollEditor = output<number>();
-
   loading = signal(false);
   readonly loadFailed = signal(false);
   threads = signal<CommentThreadResponse[]>([]);
   expandedThreadId = signal<string | null>(null);
   /** The message whose delete button was clicked once and awaits a second click. */
   readonly pendingDeleteId = signal<string | null>(null);
+
+  /**
+   * Replies that aren't sent yet, by thread, so that one is still there after
+   * a look at another thread.
+   */
+  private readonly drafts = signal<Readonly<Record<string, string>>>({});
 
   /** Whether running without a server (local-only mode) */
   isLocalMode = computed(() => !this.commentService.isServerMode);
@@ -430,18 +432,24 @@ export class CommentPanelComponent {
     this.pendingDeleteId.set(messageId);
   }
 
-  async onReply(
-    thread: CommentThreadResponse,
-    inputEl: HTMLInputElement
-  ): Promise<void> {
-    const text = inputEl.value.trim();
+  draftOf(threadId: string): string {
+    return this.drafts()[threadId] ?? '';
+  }
+
+  setDraft(threadId: string, text: string): void {
+    this.drafts.update(drafts => ({ ...drafts, [threadId]: text }));
+  }
+
+  async onReply(thread: CommentThreadResponse): Promise<void> {
+    const text = this.draftOf(thread.id).trim();
     if (!text) return;
+    // Emptied at once, so that Enter pressed twice sends it once
+    this.setDraft(thread.id, '');
 
     if (this.isLocalMode()) {
       // The messages live in the mark; the editor applies the reply and
       // passes the refreshed marks back in, which rebuilds the threads.
       this.localReply.emit({ commentId: thread.id, text });
-      inputEl.value = '';
       return;
     }
 
@@ -452,15 +460,16 @@ export class CommentPanelComponent {
         thread.id,
         text
       );
-      inputEl.value = '';
-      this.commentUpdated.emit({
-        commentId: thread.id,
-        updates: { messageCount: thread.messages.length + 1 },
-      });
-      await this.fetchThreads();
     } catch {
-      // Error logged by service
+      // Error logged by service. What was written stays, to try it again.
+      if (!this.draftOf(thread.id)) this.setDraft(thread.id, text);
+      return;
     }
+    this.commentUpdated.emit({
+      commentId: thread.id,
+      updates: { messageCount: thread.messages.length + 1 },
+    });
+    await this.fetchThreads();
   }
 
   getPreview(thread: CommentThreadResponse): string {
@@ -473,14 +482,5 @@ export class CommentPanelComponent {
 
   formatDate(date: string): string {
     return formatRelativeDate(date, this.transloco.getActiveLang());
-  }
-
-  /**
-   * Relay wheel scroll events over the gutter to the editor so the user
-   * can scroll the editor content by scrolling over the side panel.
-   */
-  onWheel(event: WheelEvent): void {
-    event.preventDefault();
-    this.scrollEditor.emit(event.deltaY);
   }
 }

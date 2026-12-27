@@ -111,6 +111,11 @@ offline, merge into two copies of everything.
   is the order within a folder. The stored `order` can repeat, and after a
   merge even decrease: rows whose `order` alone changed are not rewritten.
   `readElementRows` fills in the index.
+- A row is written as a whole, so of two changes to one row only one stays. What
+  people type into the pages of a publish plan is therefore not in its row but
+  in the `planTexts` map (`plan-texts.ts`): use `readPlanRows` and
+  `writePlanRows` for `publishPlans`. No release could edit these texts while
+  they were in the row, so this needed no protocol bump.
 - No sync protocol bump: older builds read what this writes. One that is still
   open replaces the whole list with each edit, so an edit made at the same
   moment elsewhere can lose to its copy, but updated clients never show

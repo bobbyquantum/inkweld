@@ -26,9 +26,12 @@ import {
   Y_MESSAGE_PRESENCE,
 } from '@inkweld/presence';
 import {
+  PLAN_TEXTS_MAP_KEY,
   readElementRows,
+  readPlanRows,
   readRows,
   writeElementRows,
+  writePlanRows,
   writeRows,
 } from '@inkweld/project-library';
 import { parseCoverSource, serializeCoverSource } from '@models/cover-source';
@@ -631,9 +634,10 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     this.publishPlansSubject.next(plans);
 
     const plansArray = this.doc.getArray<PublishPlan>('publishPlans');
+    const planTexts = this.doc.getMap<string>(PLAN_TEXTS_MAP_KEY);
 
     this.doc.transact(() => {
-      writeRows(plansArray, plans);
+      writePlanRows(plansArray, planTexts, plans);
     });
 
     this.logger.debug(
@@ -1899,13 +1903,16 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       this.elementsSubject.next(elements);
     });
 
-    // Publish plans observer
+    // Publish plans observer. What is typed into their pages is stored apart.
     const plansArray = this.doc.getArray<PublishPlan>('publishPlans');
-    plansArray.observe(() => {
-      const plans = readRows(plansArray);
+    const planTexts = this.doc.getMap<string>(PLAN_TEXTS_MAP_KEY);
+    const emitPlans = () => {
+      const plans = readPlanRows(plansArray, planTexts);
       this.logger.debug('YjsSync', `Publish plans changed: ${plans.length}`);
       this.publishPlansSubject.next(plans);
-    });
+    };
+    plansArray.observe(emitPlans);
+    planTexts.observe(emitPlans);
 
     // Relationships observer
     const relationshipsArray =
@@ -2098,7 +2105,10 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
     // Load publish plans
     const plansArray = this.doc.getArray<PublishPlan>('publishPlans');
-    const plans = readRows(plansArray);
+    const plans = readPlanRows(
+      plansArray,
+      this.doc.getMap<string>(PLAN_TEXTS_MAP_KEY)
+    );
     this.logger.debug(
       'YjsSync',
       `Loaded ${plans.length} publish plans from Yjs`

@@ -211,6 +211,56 @@ describe('MediaSyncService', () => {
     });
   });
 
+  describe('fetchMissingMediaById', () => {
+    const listing = {
+      items: [
+        { filename: 'cover-10.jpg', size: 4 },
+        { filename: 'cover-1.png', size: 4 },
+      ],
+      total: 2,
+    };
+
+    it('finds the name of the file in the list of the server', async () => {
+      const blob = new Blob(['test'], { type: 'image/png' });
+      httpMock.get
+        .mockReturnValueOnce(of(listing))
+        .mockReturnValueOnce(of(blob));
+
+      await expect(
+        service.fetchMissingMediaById(TEST_PROJECT_KEY, 'cover-1')
+      ).resolves.toBe(true);
+
+      expect(localStorageMock.saveMedia).toHaveBeenCalledWith(
+        TEST_PROJECT_KEY,
+        'cover-1',
+        blob,
+        'cover-1.png'
+      );
+    });
+
+    it('asks for no file that the server does not have', async () => {
+      httpMock.get.mockReturnValue(of(listing));
+
+      await expect(
+        service.fetchMissingMediaById(TEST_PROJECT_KEY, 'cover-2')
+      ).resolves.toBe(false);
+
+      expect(httpMock.get).toHaveBeenCalledOnce();
+    });
+
+    it('reports failure without touching the sync state', async () => {
+      httpMock.get.mockReturnValue(throwError(() => new Error('offline')));
+      const state = service.getSyncState(TEST_PROJECT_KEY);
+      const before = state();
+
+      await expect(
+        service.fetchMissingMediaById(TEST_PROJECT_KEY, 'cover-1')
+      ).resolves.toBe(false);
+
+      expect(state()).toEqual(before);
+    });
+  });
+
   describe('downloadFromServer', () => {
     it('should download and save file', async () => {
       const blob = new Blob(['test'], { type: 'image/jpeg' });

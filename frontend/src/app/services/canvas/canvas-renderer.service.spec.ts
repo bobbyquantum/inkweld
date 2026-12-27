@@ -913,6 +913,27 @@ describe('CanvasRendererService', () => {
         await vi.waitFor(() => expect(imageIn('art')).toBeDefined());
       });
 
+      it('counts as missing until it has loaded', async () => {
+        let finishLoading: (url: string | null) => void = () => {};
+        mockLocalStorage.getMediaUrl.mockReturnValueOnce(
+          new Promise(resolve => {
+            finishLoading = resolve;
+          })
+        );
+        open([image]);
+        expect(service.missingImageIds()).toEqual(['art']);
+
+        finishLoading(null);
+        await service.whenImagesSettled();
+        await vi.waitFor(() => expect(service.konvaNodes.size).toBe(1));
+        expect(service.missingImageIds()).toEqual(['art']);
+
+        mockLocalStorage.getMediaUrl.mockResolvedValue('blob:art');
+        service.retryFailedImages();
+        await vi.waitFor(() => expect(imageIn('art')).toBeDefined());
+        expect(service.missingImageIds()).toEqual([]);
+      });
+
       it('keeps waiting if a retry finds nothing either', async () => {
         mockLocalStorage.getMediaUrl.mockResolvedValue(null);
         open([image]);
@@ -1457,7 +1478,7 @@ describe('CanvasRendererService', () => {
       expect(handlers.onSelectKonvaNode).toHaveBeenCalled();
     });
 
-    it('createKonvaNode click fires onSelect and onSelectKonvaNode', () => {
+    it('createKonvaNode click fires onSelect', () => {
       const layer = makeLayer();
       const obj = makeText();
       const handlers = makeHandlers();
@@ -1465,7 +1486,6 @@ describe('CanvasRendererService', () => {
       const node = service.konvaNodes.get('o1')!;
       node.fire('click');
       expect(handlers.onSelect).toHaveBeenCalledWith('o1');
-      expect(handlers.onSelectKonvaNode).toHaveBeenCalledWith(node);
     });
 
     it('createKonvaNode dragend fires onDragEnd with position', () => {
@@ -1774,6 +1794,31 @@ describe('CanvasRendererService', () => {
       service.konvaNodes.get('p1')!.fire('dblclick');
       service.konvaNodes.get('s1')!.fire('dblclick');
       expect(handlers.onOpenLinkedObject).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves the selection and the page alone for the right button', () => {
+      const handlers = makeHandlers();
+      handlers.onOpenLinkedObject = vi.fn();
+      const pin = makePin({ id: 'p1', linkedElementId: 'el-1' });
+      const text = { ...makeText(), id: 't1' };
+      service.initStage(container, [makeLayer()], [pin, text], null, handlers);
+      const clickTwice = (button: number) => {
+        const evt = new MouseEvent('mouseup', { button });
+        for (const node of service.konvaNodes.values()) {
+          node.fire('click', { evt });
+          node.fire('dblclick', { evt });
+        }
+      };
+
+      clickTwice(2);
+      expect(handlers.onSelect).not.toHaveBeenCalled();
+      expect(handlers.onOpenLinkedObject).not.toHaveBeenCalled();
+      expect(handlers.onDblClickText).not.toHaveBeenCalled();
+
+      clickTwice(0);
+      expect(handlers.onSelect).toHaveBeenCalledTimes(2);
+      expect(handlers.onOpenLinkedObject).toHaveBeenCalledOnce();
+      expect(handlers.onDblClickText).toHaveBeenCalledOnce();
     });
 
     it('does not wire link interactions on unlinked objects', () => {

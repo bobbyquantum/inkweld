@@ -32,6 +32,11 @@ the project elements Yjs document, next to schemas and tags.
   `writeRows` / `writeElementRows` write only the rows that changed, so
   simultaneous edits merge instead of duplicating the list, and `readRows` /
   `readElementRows` keep one row per id.
+- **Texts of publish plans** (`plan-texts.ts`): what is typed into a plan's
+  front and back matter is stored in the `planTexts` Y.Map, not in the plan's
+  row, so a setting changed elsewhere can't undo it. `readPlanRows` and
+  `writePlanRows` take the place of `readRows` and `writeRows` for
+  `publishPlans`, and `withPlanTexts` completes one stored plan.
 
 The app's Settings → Time Systems and Settings → Generators pages and the MCP
 time system and generator tools (`backend/src/mcp/tools/`) both use these, so

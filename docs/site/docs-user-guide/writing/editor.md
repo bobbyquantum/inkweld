@@ -286,6 +286,8 @@ By default Zen Mode also makes your browser fullscreen, and pressing **Escape** 
 
 Zen Mode hides the project tree, tabs, toolbar and status bar so you can focus on writing. Your [writing appearance](../settings/user-settings.md#writing-appearance) (font, size, spacing and column width) applies here too.
 
+You go on where your cursor was, and leaving takes you back to where you stopped. [Keyboard shortcuts](./keyboard-shortcuts), `@` mentions and [Find and Replace](#find-and-replace) work as in the normal editor, and [Quick Open](../organizing/quick-open) opens another document without leaving Zen Mode.
+
 ### The Zen Status Line
 
 A small status line at the bottom of the screen shows the document's word count, the words you have added since entering Zen Mode, and the sync dot. It fades out while you type and comes back when you move the mouse, hover it or reach it with **Tab**. Its two buttons switch:

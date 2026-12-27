@@ -245,7 +245,7 @@ describe('MCP read tools on Workers with an empty-but-OK document', () => {
 describe('MCP read tools on Workers with project data in the elements doc', () => {
   const plans = [
     { id: 'plan-1', name: 'Paperback' },
-    { id: 'plan-2', name: 'EPUB' },
+    { id: 'plan-2', name: 'EPUB', items: [{ id: 'thanks', type: 'backmatter' }] },
   ];
   const requested: string[] = [];
   const populated: DoFetch = (request) => {
@@ -256,6 +256,7 @@ describe('MCP read tools on Workers with project data in the elements doc', () =
     if (documentId === 'alice:novel:elements/') {
       return json({
         publishPlans: plans,
+        planTexts: { 'plan-2/thanks/customTitle': 'Thank you' },
         customRelationshipTypes: [{ id: 'rival', name: 'Rival' }],
         projectMeta: { name: 'My Novel', coverMediaId: 'cover-1' },
         relationships: [
@@ -268,16 +269,19 @@ describe('MCP read tools on Workers with project data in the elements doc', () =
 
   it('get_publish_plans lists the plans', async () => {
     const outcome = await callTool('get_publish_plans', project, populated);
-    expect(outcome.result?.structuredContent).toEqual({ total: 2, plans });
+    expect(outcome.result?.structuredContent).toMatchObject({ total: 2, plans });
   });
 
-  it('get_publish_plans returns one plan by id', async () => {
+  it('get_publish_plans returns one plan by id, with the texts of its pages', async () => {
     const outcome = await callTool(
       'get_publish_plans',
       { ...project, planId: 'plan-2' },
       populated
     );
-    expect(outcome.result?.structuredContent).toEqual(plans[1]);
+    expect(outcome.result?.structuredContent).toEqual({
+      ...plans[1],
+      items: [{ id: 'thanks', type: 'backmatter', customTitle: 'Thank you' }],
+    });
   });
 
   it('get_project_metadata includes projectMeta', async () => {

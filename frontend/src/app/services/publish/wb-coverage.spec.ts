@@ -40,7 +40,9 @@ import {
   PublishPlanItemType,
 } from '../../models/publish-plan';
 import { LoggerService } from '../core/logger.service';
+import { SetupService } from '../core/setup.service';
 import { LocalStorageService } from '../local/local-storage.service';
+import { MediaSyncService } from '../local/media-sync.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import { EpubGeneratorService } from './epub-generator.service';
@@ -305,6 +307,8 @@ function configure(extra: unknown[] = []) {
       { provide: ProjectStateService, useValue: mocks.projectState },
       { provide: CoverSourceService, useValue: createCoverSourceMock() },
       { provide: LocalStorageService, useValue: mocks.localStorage },
+      { provide: SetupService, useValue: { getMode: () => 'local' } },
+      { provide: MediaSyncService, useValue: {} },
       {
         provide: WorldbuildingPublishRendererService,
         useValue: mocks.wbRenderer,

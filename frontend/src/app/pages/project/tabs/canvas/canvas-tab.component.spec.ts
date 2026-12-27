@@ -25,7 +25,10 @@ import { TutorialService } from '@services/core/tutorial.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
 import { PresenceService } from '@services/presence/presence.service';
-import { CoverSourceService } from '@services/project/cover-source.service';
+import {
+  COVER_IMAGE_MISSING,
+  CoverSourceService,
+} from '@services/project/cover-source.service';
 import { ProjectService } from '@services/project/project.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
@@ -3272,6 +3275,37 @@ describe('CanvasTabComponent', () => {
       expect(mockCoverSource.link).toHaveBeenCalled();
     });
 
+    it.each([
+      [true, null, 'the project cover now follows this frame'],
+      [false, null, 'the cover will render once the frame has content'],
+      [
+        false,
+        COVER_IMAGE_MISSING,
+        "the last update failed (an image in the frame isn't on this device)",
+      ],
+      [
+        false,
+        'render-failed',
+        "the last update failed (the browser couldn't render the frame",
+      ],
+    ])(
+      'says what became of the linked cover (drawn: %s, error: %s)',
+      async (drawn, error, message) => {
+        mockCoverSource.link.mockResolvedValueOnce(drawn);
+        mockCoverSource.lastError.set(error);
+        const snack = vi.spyOn(component['snackBar'], 'open');
+
+        await component['onLinkFrameAsCover'](frame);
+
+        expect(snack).toHaveBeenCalledExactlyOnceWith(
+          expect.stringContaining(message),
+          undefined,
+          expect.anything()
+        );
+        mockCoverSource.lastError.set(null);
+      }
+    );
+
     it('exposes the linked frame and unlinks it', () => {
       mockCoverSource.source.set({
         type: 'canvas',
@@ -3649,6 +3683,50 @@ describe('CanvasTabComponent', () => {
         vi.useRealTimers();
       }
     });
+  });
+
+  describe('with several objects selected', () => {
+    beforeEach(() => {
+      component['setSelectedIds'](['a', 'b', 'c']);
+    });
+
+    it('keeps them when the finger that opened the menu is lifted', () => {
+      vi.spyOn(
+        component['contextMenuTrigger']()!,
+        'menuOpen',
+        'get'
+      ).mockReturnValue(true);
+
+      component['nodeHandlers'].onSelect('b');
+      component['handleStageClick'](
+        {} as unknown as Parameters<(typeof component)['handleStageClick']>[0]
+      );
+
+      expect(component['selectedIds']()).toEqual(['a', 'b', 'c']);
+    });
+
+    it('selects one of them by a tap', () => {
+      component['nodeHandlers'].onSelect('b');
+      expect(component['selectedIds']()).toEqual(['b']);
+    });
+  });
+
+  it('opens no menu on a long press for someone who can only look', () => {
+    vi.useFakeTimers();
+    try {
+      mockProjectState.canWrite.set(false);
+      const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
+      component['onStagePointerDown']({
+        pointerType: 'touch',
+        clientX: 40,
+        clientY: 50,
+      } as PointerEvent);
+      vi.advanceTimersByTime(600);
+      expect(openAt).not.toHaveBeenCalled();
+    } finally {
+      mockProjectState.canWrite.set(true);
+      vi.useRealTimers();
+    }
   });
 
   describe('guided tour', () => {

@@ -11,6 +11,7 @@ import {
   writeSnapshot,
   writeUpdate,
 } from '@inkweld/presence';
+import { PLAN_TEXTS_MAP_KEY } from '@inkweld/project-library';
 import { type CanvasContents } from '@models/canvas-edit';
 import { type ElementRelationship } from '@models/element-ref.model';
 import { createDefaultPublishStyles } from '@models/publish-style';
@@ -27,9 +28,11 @@ import { DocumentSyncState } from '../../models/document-sync-state';
 import { type MediaProjectTag } from '../../models/media-project-tag.model';
 import { type MediaTag } from '../../models/media-tag.model';
 import {
+  BackmatterType,
   ChapterNumbering,
   PublishFormat,
   type PublishPlan,
+  PublishPlanItemType,
 } from '../../models/publish-plan';
 import { type ElementTypeSchema } from '../../models/schema-types';
 import { AuthTokenService } from '../auth/auth-token.service';
@@ -409,6 +412,75 @@ describe('YjsElementSyncProvider', () => {
     expect(provider.getProjectMeta()).toMatchObject({
       name: 'Observed Project',
     });
+  });
+
+  it('keeps a typed page of a plan whose settings another device changed', () => {
+    const doc = attachDoc();
+    (
+      provider as unknown as { setupDocumentObserver: () => void }
+    ).setupDocumentObserver();
+    const withThanks = (customContent: string): PublishPlan => ({
+      ...samplePlans[0],
+      items: [
+        {
+          id: 'thanks',
+          type: PublishPlanItemType.Backmatter,
+          contentType: BackmatterType.Acknowledgments,
+          customContent,
+        },
+      ],
+    });
+    provider.updatePublishPlans([withThanks('To M.')]);
+
+    // Both ways round: which of two rows counts depends on the client ids.
+    for (const clientID of [1, 2 ** 32 - 1]) {
+      const other = new Y.Doc();
+      other.clientID = clientID;
+      Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+      const text = `To Mira and Tom, ${clientID}.`;
+      const name = `Renamed by ${clientID}`;
+      provider.updatePublishPlans([
+        { ...provider.getPublishPlans()[0], items: withThanks(text).items },
+      ]);
+      const row = other.getArray<PublishPlan>('publishPlans').get(0);
+      other.transact(() => {
+        other.getArray('publishPlans').delete(0, 1);
+        other.getArray('publishPlans').insert(0, [{ ...row, name }]);
+      });
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+
+      expect(provider.getPublishPlans()).toEqual([
+        { ...withThanks(text), name },
+      ]);
+    }
+  });
+
+  it('shows what somebody else types into a page of a plan', () => {
+    const doc = attachDoc();
+    const thanks = {
+      id: 'thanks',
+      type: PublishPlanItemType.Backmatter,
+      contentType: BackmatterType.Acknowledgments,
+    } as const;
+    doc
+      .getArray<PublishPlan>('publishPlans')
+      .insert(0, [{ ...samplePlans[0], items: [thanks] }]);
+    const texts = doc.getMap<string>(PLAN_TEXTS_MAP_KEY);
+    texts.set('plan-1/thanks/customContent', 'To M');
+    (
+      provider as unknown as { loadElementsFromDoc: () => void }
+    ).loadElementsFromDoc();
+    expect(provider.getPublishPlans()[0].items).toEqual([
+      { ...thanks, customContent: 'To M' },
+    ]);
+
+    (
+      provider as unknown as { setupDocumentObserver: () => void }
+    ).setupDocumentObserver();
+    texts.set('plan-1/thanks/customContent', 'To Mira');
+    expect(provider.getPublishPlans()[0].items).toEqual([
+      { ...thanks, customContent: 'To Mira' },
+    ]);
   });
 
   it('merges simultaneous edits to every list without duplicating it', () => {

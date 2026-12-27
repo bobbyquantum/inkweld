@@ -25,6 +25,7 @@
 import { type Page } from '@playwright/test';
 import { readFile } from 'fs/promises';
 
+import { Finger } from '../common/finger';
 import { openProjectFromGrid } from '../common/test-helpers';
 import { expect, test } from './fixtures';
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1075,6 +1076,91 @@ test.describe('Canvas Tab', () => {
         .getByTestId('sidebar-scrim')
         .click({ position: { x: 370, y: 400 } });
       await expect(page.getByTestId('canvas-sidebar')).toHaveCount(0);
+    });
+  });
+
+  test.describe('on a touch screen', () => {
+    test.use({ hasTouch: true });
+
+    test('the menu acts on every selected object', async ({
+      localPageWithProject: page,
+    }) => {
+      await createCanvasAndOpen(page);
+      const stage = await page.getByTestId('canvas-stage').boundingBox();
+      const objects = page.getByTestId('object-item');
+      const selected = page.locator('[aria-current][data-testid=object-item]');
+      const at = (x: number, y: number) => ({
+        x: stage!.x + x,
+        y: stage!.y + y,
+      });
+      const drag = async (from: [number, number], to: [number, number]) => {
+        const [start, end] = [at(...from), at(...to)];
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        await page.mouse.move(end.x, end.y, { steps: 5 });
+        await page.mouse.up();
+      };
+      const selectAll = async (count: number) => {
+        await page.getByTestId('rect-select-tool').click();
+        await drag([200, 100], [1000, 500]);
+        await expect(selected).toHaveCount(count);
+      };
+      // Its left line: the shapes aren't filled, and the handles of the
+      // selection sit on the upper one.
+      const onTheSecond = at(500, 250);
+
+      for (const [index, x] of [300, 500, 700].entries()) {
+        await page.getByTestId('shape-tool').click();
+        await page.getByTestId('shape-rect').click();
+        await expect(page.locator('.cdk-overlay-backdrop')).toHaveCount(0);
+        await drag([x, 200], [x + 100, 300]);
+        await expect(objects).toHaveCount(index + 1);
+      }
+
+      await test.step('opened by a finger, which is lifted afterwards', async () => {
+        await selectAll(3);
+        const duplicate = page.getByTestId('context-duplicate');
+        const finger = await Finger.on(page);
+        await finger.hold(onTheSecond, () => expect(duplicate).toBeVisible());
+
+        const menu = await page.getByRole('menu').boundingBox();
+        expect(Math.abs(menu!.x - onTheSecond.x)).toBeLessThan(10);
+        await duplicate.click();
+        await expect(objects).toHaveCount(6);
+      });
+
+      await test.step('opened by the right button, on Windows', async () => {
+        await selectAll(6);
+        // Windows asks for the menu when the button is released, after the
+        // click, and the systems these tests run on when it is pressed.
+        await page.evaluate(() => {
+          const askAgain = ({ target, clientX, clientY }: MouseEvent) =>
+            setTimeout(() =>
+              target?.dispatchEvent(
+                new MouseEvent('contextmenu', {
+                  bubbles: true,
+                  clientX,
+                  clientY,
+                })
+              )
+            );
+          addEventListener(
+            'contextmenu',
+            event => {
+              if (!event.isTrusted) return;
+              event.preventDefault();
+              event.stopPropagation();
+            },
+            { capture: true }
+          );
+          addEventListener('mouseup', askAgain, { once: true });
+        });
+        await page.mouse.click(onTheSecond.x, onTheSecond.y, {
+          button: 'right',
+        });
+        await page.getByTestId('context-delete').click();
+        await expect(objects).toHaveCount(0);
+      });
     });
   });
 });

@@ -11,6 +11,7 @@ import {
   canvasFontQuery,
   getObjectLabel,
   imageFitAttrs,
+  isMiddleOrRightButton,
   rectsIntersect,
 } from './canvas-utils';
 
@@ -159,6 +160,19 @@ describe('getObjectLabel', () => {
 // ─────────────────────────────────────────────────────────────────────────
 // rectsIntersect
 // ─────────────────────────────────────────────────────────────────────────
+
+describe('isMiddleOrRightButton', () => {
+  it.each([
+    ['the left button', { button: 0 }, false],
+    ['the middle button', { button: 1 }, true],
+    ['the right button', { button: 2 }, true],
+    ["a pen's eraser", { button: 5 }, false],
+    ['a finger', {}, false],
+    ['no event at all', undefined, false],
+  ])('%s', (_name, evt, expected) => {
+    expect(isMiddleOrRightButton({ evt })).toBe(expected);
+  });
+});
 
 describe('rectsIntersect', () => {
   it('should detect overlapping rects', () => {

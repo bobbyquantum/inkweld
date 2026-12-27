@@ -23,9 +23,10 @@ export interface CanvasCoverSource {
   renderedHash?: string;
   /**
    * The same hash, written only since background pictures are drawn behind the
-   * rest of a cover. Earlier versions drew them over it and drop this field, so
-   * a cover they made can be told apart. Kept separate from `renderedHash` so
-   * that they still see their own hash and leave a newer cover alone.
+   * rest of a cover, and no cover is stored without one of its images. Earlier
+   * versions drop this field, so a cover they made can be told apart. Kept
+   * separate from `renderedHash` so that they still see their own hash and leave
+   * a newer cover alone.
    */
   drawnHash?: string;
   /** ISO timestamp of the last successful render. */

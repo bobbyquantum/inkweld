@@ -3,7 +3,7 @@ import {
   extractMediaId,
   isMediaUrl,
 } from '@components/image-paste/image-paste-plugin';
-import { firstResultSequential, forEachSequential } from '@inkweld/async';
+import { forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
 import { type BackgroundSetting } from '@models/element-appearance';
@@ -35,9 +35,9 @@ import {
 } from '../../models/publish-plan';
 import { LoggerService } from '../core/logger.service';
 import { LocalStorageService } from '../local/local-storage.service';
-import { CoverSourceService } from '../project/cover-source.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
+import { BookCoverService } from './book-cover.service';
 import { chapterHeadingFor, withChapterHeading } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
 import { IconSvgService } from './icon-svg.service';
@@ -202,8 +202,8 @@ export class HtmlGeneratorService {
   private readonly transloco = inject(TranslocoService);
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
-  private readonly coverSourceService = inject(CoverSourceService);
   private readonly localStorage = inject(LocalStorageService);
+  private readonly bookCover = inject(BookCoverService);
   private readonly cssEmitter = inject(PublishCssEmitterService);
   private readonly styleResolver = inject(PublishStyleResolverService);
   private readonly iconSvg = inject(IconSvgService);
@@ -399,11 +399,8 @@ export class HtmlGeneratorService {
   }
 
   private async loadCoverImage(): Promise<void> {
-    const project = this.projectStateService.project();
-    if (!project) return;
-
     try {
-      const coverBlob = await this.loadCoverBlob(project);
+      const coverBlob = await this.bookCover.load(this.pendingWarnings);
       if (coverBlob) {
         this.coverImageData = await this.blobToBase64(
           await this.shrinkForEmbedding(coverBlob)
@@ -412,39 +409,6 @@ export class HtmlGeneratorService {
     } catch (error) {
       this.logger.warn('HtmlGenerator', 'Failed to load cover', error);
     }
-  }
-
-  /**
-   * Try multiple media IDs to find the cover blob:
-   * 1. coverMediaId from Yjs
-   * 2. project.coverImage filename stem (DB value)
-   */
-  /** Shared with {@link HtmlSiteGeneratorService}. */
-  async loadCoverBlob(project: {
-    username: string;
-    slug: string;
-    coverImage?: string | null;
-  }): Promise<Blob | null> {
-    // A live canvas cover renders fresh so the export never ships a stale
-    // raster; falls through to the stored image when not canvas-linked.
-    const live = await this.coverSourceService.freshCoverBlob();
-    if (live) return live;
-
-    const projectKey = `${project.username}/${project.slug}`;
-    const idsToTry: string[] = [];
-
-    const coverMediaId = this.projectStateService.coverMediaId();
-    if (coverMediaId) idsToTry.push(coverMediaId);
-
-    const stem = project.coverImage?.replace(/\.[^.]+$/, '');
-    if (stem && !idsToTry.includes(stem)) idsToTry.push(stem);
-
-    // Sequential: candidates are tried in priority order; first hit wins.
-    const found = await firstResultSequential(idsToTry, async id => {
-      const blob = await this.localStorage.getMedia(projectKey, id);
-      return blob ?? undefined;
-    });
-    return found ?? null;
   }
 
   /**

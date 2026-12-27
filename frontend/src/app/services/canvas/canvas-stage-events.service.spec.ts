@@ -180,6 +180,16 @@ describe('CanvasStageEventsService', () => {
     expect(callbacks.onStageClick).not.toHaveBeenCalled();
   });
 
+  it.each([1, 2])('neither clicks nor draws with button %i', button => {
+    fire('click', { target: stage, evt: { button } });
+    fire('pointerdown', pointerEvent({ button }));
+    fire('pointermove', pointerEvent());
+
+    expect(callbacks.onStageClick).not.toHaveBeenCalled();
+    expect(callbacks.onDrawStart).not.toHaveBeenCalled();
+    expect(callbacks.onDrawMove).not.toHaveBeenCalled();
+  });
+
   // ── Pointer stream ─────────────────────────────────────────────────────
 
   describe('pointer stream', () => {
