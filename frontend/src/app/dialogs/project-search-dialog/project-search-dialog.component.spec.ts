@@ -336,6 +336,7 @@ describe('ProjectSearchDialogComponent', () => {
       expect(component.selectedTagIds()).toEqual(['tag-1']);
       expect(component.showFilters()).toBe(true);
       expect(component.isTagSelected('tag-1')).toBe(true);
+      expect(component.activeGroup()).toBe('tags');
     });
 
     it('should run the initial browse with the tag filter applied', () => {
@@ -372,6 +373,55 @@ describe('ProjectSearchDialogComponent', () => {
         ['filter-tag-tag-1', '#ffd600', '#000000'],
         ['filter-tag-tag-0', '#212121', '#ffffff'],
       ]);
+    });
+  });
+
+  describe('filter tabs', () => {
+    const tab = (id: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        `[data-testid="filter-tab-${id}"]`
+      );
+    const activeSections = () =>
+      (fixture.nativeElement as HTMLElement).querySelectorAll(
+        '.filter-section.active'
+      );
+
+    beforeEach(() => {
+      allTags.set([
+        { id: 'tag-1', name: 'One', icon: 'label', color: '#ffd600' },
+      ]);
+      component.toggleFilters();
+      fixture.detectChanges();
+    });
+
+    it('should show the filters of the tab that was tapped', () => {
+      expect(component.activeGroup()).toBe('types');
+
+      tab('tags')!.click();
+      fixture.detectChanges();
+
+      expect(tab('tags')!.getAttribute('aria-pressed')).toBe('true');
+      expect(tab('types')!.getAttribute('aria-pressed')).toBe('false');
+      expect(activeSections()).toHaveLength(1);
+      expect(
+        activeSections()[0].querySelector('[data-testid="filter-tag-tag-1"]')
+      ).not.toBeNull();
+    });
+
+    it('should count what is chosen in each tab', () => {
+      component.toggleTag('tag-1');
+      fixture.detectChanges();
+
+      expect(tab('tags')!.querySelector('.tab-count')?.textContent).toBe('1');
+      expect(tab('types')!.querySelector('.tab-count')).toBeNull();
+    });
+
+    it('should leave out filters the project has nothing for', () => {
+      allTags.set([]);
+      fixture.detectChanges();
+
+      expect(tab('types')).not.toBeNull();
+      expect(tab('tags')).toBeNull();
     });
   });
 

@@ -38,6 +38,9 @@ import { RelationshipService } from '../../services/relationship/relationship.se
 import { TagService } from '../../services/tag/tag.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 
+/** A kind of filter. Small screens show one at a time, behind tabs. */
+type FilterGroup = 'types' | 'schemas' | 'tags' | 'related';
+
 /** Number of results to show per pagination page */
 const PAGE_SIZE = 50;
 
@@ -203,6 +206,47 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
     if (this.selectedSchemaIds().length > 0) count++;
     if (this.relatedToElementId()) count++;
     return count;
+  });
+
+  /** The kind of filter shown on small screens, where they are tabs */
+  readonly activeGroup = signal<FilterGroup>(
+    this.dialogData?.tagIds?.length ? 'tags' : 'types'
+  );
+
+  /** The kinds of filter the project has, and how many are chosen in each */
+  readonly filterGroups = computed(() => {
+    const groups: {
+      id: FilterGroup;
+      labelKey: string;
+      count: number;
+      available: boolean;
+    }[] = [
+      {
+        id: 'types',
+        labelKey: 'typeFilter',
+        count: this.selectedElementTypes().length,
+        available: true,
+      },
+      {
+        id: 'schemas',
+        labelKey: 'schemaFilter',
+        count: this.selectedSchemaIds().length,
+        available: this.hasSchemas(),
+      },
+      {
+        id: 'tags',
+        labelKey: 'tagsFilter',
+        count: this.selectedTagIds().length,
+        available: this.hasTags(),
+      },
+      {
+        id: 'related',
+        labelKey: 'relatedTo',
+        count: this.relatedToElementId() ? 1 : 0,
+        available: this.hasRelationships(),
+      },
+    ];
+    return groups.filter(group => group.available);
   });
 
   /** Current filters object for the search service */

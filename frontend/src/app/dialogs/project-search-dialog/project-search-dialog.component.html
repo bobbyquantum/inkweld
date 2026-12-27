@@ -50,8 +50,36 @@
   <!-- Filter Panel -->
   @if (showFilters()) {
     <div class="filter-panel" data-testid="project-search-filters">
+      <!-- Small screens show one kind of filter at a time -->
+      <div class="filter-tabs">
+        @for (group of filterGroups(); track group.id) {
+          <button
+            class="filter-tab"
+            [class.active]="activeGroup() === group.id"
+            [attr.aria-pressed]="activeGroup() === group.id"
+            (click)="activeGroup.set(group.id)"
+            [attr.data-testid]="'filter-tab-' + group.id">
+            {{ 'dialogs.projectSearch.' + group.labelKey | transloco }}
+            @if (group.count > 0) {
+              <span class="tab-count">{{ group.count }}</span>
+            }
+          </button>
+        }
+        @if (activeFilterCount() > 0) {
+          <button
+            class="clear-tab"
+            (click)="clearFilters()"
+            [attr.aria-label]="
+              'dialogs.projectSearch.clearAllFilters' | transloco
+            "
+            data-testid="clear-filters-compact">
+            <mat-icon>filter_list_off</mat-icon>
+          </button>
+        }
+      </div>
+
       <!-- Element Type Filter -->
-      <div class="filter-section">
+      <div class="filter-section" [class.active]="activeGroup() === 'types'">
         <span class="filter-label">{{
           'dialogs.projectSearch.typeFilter' | transloco
         }}</span>
@@ -71,7 +99,9 @@
 
       <!-- Worldbuilding Schema Filter -->
       @if (hasSchemas()) {
-        <div class="filter-section">
+        <div
+          class="filter-section"
+          [class.active]="activeGroup() === 'schemas'">
           <span class="filter-label">{{
             'dialogs.projectSearch.schemaFilter' | transloco
           }}</span>
@@ -92,7 +122,7 @@
 
       <!-- Tag Filter -->
       @if (hasTags()) {
-        <div class="filter-section">
+        <div class="filter-section" [class.active]="activeGroup() === 'tags'">
           <span class="filter-label">{{
             'dialogs.projectSearch.tagsFilter' | transloco
           }}</span>
@@ -115,7 +145,9 @@
 
       <!-- Relationship Filter -->
       @if (hasRelationships()) {
-        <div class="filter-section">
+        <div
+          class="filter-section"
+          [class.active]="activeGroup() === 'related'">
           <label class="filter-label" for="project-search-related-to-select">{{
             'dialogs.projectSearch.relatedTo' | transloco
           }}</label>

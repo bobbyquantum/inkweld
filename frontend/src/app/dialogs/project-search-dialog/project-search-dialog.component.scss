@@ -4,7 +4,14 @@
   // Fixed height so the dialog doesn't jump as results appear; it only
   // changes with the viewport.
   height: min(600px, 80vh);
-  max-height: 80vh;
+  // Small screens are told by the dialog's own size, which also shrinks when
+  // an iPhone's keyboard opens. The window's size, and so media queries, don't.
+  container: project-search / size;
+
+  // Phones: as tall as fits, above the keyboard when it is open
+  @media (max-width: 599px), (max-height: 600px) {
+    height: min(600px, calc(var(--visual-viewport-height, 100vh) - 16px));
+  }
 }
 
 // ─── Search input bar ────────────────────────────────────────────────────────
@@ -99,6 +106,63 @@
   padding: 10px 16px 12px;
   border-bottom: 1px solid var(--sys-outline-variant);
   background-color: var(--sys-surface-container-low);
+}
+
+.filter-tabs {
+  display: none;
+  align-items: center;
+  flex-shrink: 0;
+  margin: -10px -16px 2px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--sys-outline-variant);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.filter-tab,
+.clear-tab {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  height: 40px;
+  padding: 0 8px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--sys-on-surface-variant);
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.filter-tab.active {
+  color: var(--sys-primary);
+  border-bottom-color: var(--sys-primary);
+}
+
+.tab-count {
+  min-width: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background-color: var(--sys-primary);
+  color: var(--sys-on-primary);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.clear-tab {
+  margin-left: auto;
+  color: var(--sys-error);
+
+  mat-icon {
+    font-size: 20px;
+    width: 20px;
+    height: 20px;
+  }
 }
 
 .filter-section {
@@ -489,54 +553,50 @@
 
 // ─── Small screens ───────────────────────────────────────────────────────────
 
-// Phones: labels go above their chips, and each kind of filter keeps to one
-// row that scrolls sideways.
-@mixin one-row {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: thin;
-
-  .filter-chip {
-    flex-shrink: 0;
+// Tabs choose the kind of filter to show, so that the results keep their room
+@container project-search (max-width: 560px) or (max-height: 500px) {
+  .filter-tabs {
+    display: flex;
   }
-}
 
-@media (max-width: 599px) {
   .filter-section {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
+    display: none;
 
+    &.active {
+      display: flex;
+    }
+
+    // The tab says it
     .filter-label {
-      padding-top: 0;
+      display: none;
     }
 
+    // The height cuts through a row here too
     .filter-chips {
-      flex: none;
-    }
-
-    .filter-chips:not(.tag-chips) {
-      @include one-row;
-    }
-
-    .tag-chips {
-      max-height: 92px;
+      max-height: 130px;
+      overflow-y: auto;
     }
   }
 
-  .filter-chip {
+  .filter-chip,
+  .relationship-select {
     min-height: 32px;
   }
 
+  .clear-filters-button,
   .keyboard-hints {
     display: none;
   }
 }
 
-// Phones on their side, and small ones: the tags get a single row too
-@media (max-height: 600px) {
+// With a phone's keyboard open, or on its side
+@container project-search (max-height: 500px) {
   .filter-section .filter-chips {
-    @include one-row;
+    max-height: 92px;
+  }
+
+  .dialog-footer {
+    display: none;
   }
 }
 

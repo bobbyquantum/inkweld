@@ -132,7 +132,7 @@ export class ProjectSearchService {
       data: options ?? {},
       width: '680px',
       maxWidth: '92vw',
-      maxHeight: '85vh',
+      maxHeight: 'calc(var(--visual-viewport-height, 100vh) - 16px)',
       panelClass: 'project-search-dialog',
       autoFocus: 'dialog',
       hasBackdrop: true,

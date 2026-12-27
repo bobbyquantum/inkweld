@@ -26,7 +26,7 @@ const searchDialog = (
       data,
       width: '680px',
       maxWidth: '92vw',
-      maxHeight: '85vh',
+      maxHeight: 'calc(var(--visual-viewport-height, 100vh) - 16px)',
       panelClass: 'project-search-dialog',
       autoFocus: 'dialog',
     },
@@ -74,6 +74,11 @@ export const Filters: Story = {
 /** The filters on a phone. */
 export const FiltersPhone: Story = {
   ...Filters,
+  play: async () => {
+    await waitFor(() =>
+      expect(screen.getByTestId('clear-filters-compact')).toBeVisible()
+    );
+  },
   globals: { viewport: { value: 'mobile2', isRotated: false } },
 };
 
@@ -103,7 +108,7 @@ export const ManyTags: Story = {
   },
 };
 
-/** The same project on a phone. */
+/** The same project on a phone, where tabs choose the kind of filter. */
 export const ManyTagsPhone: Story = {
   ...ManyTags,
   globals: { viewport: { value: 'mobile2', isRotated: false } },
