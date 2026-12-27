@@ -24,6 +24,11 @@ export interface AutoReviewMarkAttrs {
   category: string;
   /** Severity: error, warning, suggestion. */
   severity: 'error' | 'warning' | 'suggestion';
+  /**
+   * The words that were reviewed: a suggestion is only accepted while its mark
+   * covers exactly these. Null when an earlier version made the suggestion.
+   */
+  original?: string | null;
 }
 
 export const AUTO_REVIEW_MARK_NAME = 'auto_review';
@@ -35,7 +40,12 @@ export const autoReviewMarkSpec: MarkSpec = {
     suggestion: { default: '' },
     category: { default: 'grammar' },
     severity: { default: 'suggestion' },
+    original: { default: null },
   },
+
+  // What is typed next to the marked words wasn't reviewed: it must not become
+  // part of the text that the suggestion replaces.
+  inclusive: false,
 
   // Allow multiple auto-review marks to coexist on the same text.
   excludes: '',
@@ -53,6 +63,7 @@ export const autoReviewMarkSpec: MarkSpec = {
           severity:
             (dom.dataset['autoReviewSeverity'] as AutoReviewMarkAttrs['severity']) ||
             'suggestion',
+          original: dom.dataset['autoReviewOriginal'] ?? null,
         };
       },
     },
@@ -76,6 +87,9 @@ export const autoReviewMarkSpec: MarkSpec = {
       'data-auto-review-category': attrs.category || 'grammar',
       'data-auto-review-severity': attrs.severity || 'suggestion',
     };
+    if (typeof attrs.original === 'string') {
+      domAttrs['data-auto-review-original'] = attrs.original;
+    }
 
     return ['span', domAttrs, 0];
   },

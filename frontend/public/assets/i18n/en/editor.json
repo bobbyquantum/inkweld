@@ -113,7 +113,12 @@
       "review": "The review couldn't be run. Please try again.",
       "accept": "The suggestion couldn't be accepted. Please try again.",
       "reject": "The suggestion couldn't be rejected. Please try again.",
-      "dismiss": "The review couldn't be dismissed. Please try again."
+      "dismiss": "The review couldn't be dismissed. Please try again.",
+      "changed": "Nothing was replaced: these words have changed since the review. Edit them yourself, or review again."
+    },
+    "resolved": {
+      "accept": "Suggestion accepted",
+      "reject": "Suggestion rejected"
     },
     "undoFailed": "This can't be undone: the text has changed since.",
     "severityError": "Error",

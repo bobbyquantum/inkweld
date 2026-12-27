@@ -205,7 +205,7 @@ describe('AutoReviewService on Workers', () => {
     expect(fake.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
 
     expect(await autoReviewService.acceptSuggestion(DOCUMENT_ID, 'sug-1', 'These', runtime)).toBe(
-      true
+      'accepted'
     );
     expect(plainText(serverDoc)).toBe('These are bad.');
     expect(markIds(serverDoc)).toEqual([]);

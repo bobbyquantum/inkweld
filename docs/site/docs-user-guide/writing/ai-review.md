@@ -45,18 +45,20 @@ If the review finds nothing, the panel says **No suggestions**, with a **Run Aga
 
 Suggested problems are underlined in the document and listed in the panel beside the text they refer to. Each one has a category such as grammar or spelling.
 
-Click a suggestion in the panel to open it. You will see an explanation and, usually, the original wording next to the proposed replacement. You can also click the highlighted text in the document, which opens a small box with the explanation, the replacement, and **Accept** and **Reject** buttons.
+Click a suggestion in the panel to open it. You will see an explanation and, usually, the original wording next to the proposed replacement. You can also click the highlighted text in the document, which opens a small box with the same explanation and wording, and **Accept** and **Reject** buttons.
 
 | Button     | What it does                                                                        |
 | ---------- | ----------------------------------------------------------------------------------- |
-| **Accept** | Replaces the text with the suggestion                                               |
+| **Accept** | Replaces the highlighted words with the suggestion                                  |
 | **Reject** | Leaves your text as it is and tells Auto-Review not to suggest the same thing again |
 | **Undo**   | Appears once a suggestion is resolved. Puts the original text and suggestion back   |
 
-Suggestions you resolve in the panel stay there, labelled **Accepted** or **Rejected**, so you can see what you have done.
+Suggestions you resolve in the panel stay there, labelled **Accepted** or **Rejected**, so you can see what you have done. After **Accept** or **Reject** in the small box, **Undo** is offered for a few seconds at the bottom of the window.
+
+You can go on writing while suggestions are open. What you type before or after the highlighted words is not part of the suggestion. If you change the highlighted words themselves, **Accept** leaves them alone and says so: edit them yourself, or review again.
 
 :::note
-Use **Undo** in the panel to take back an Accept; the editor's own undo does not cover it. If that text has changed since, or its place can't be told apart from other text that reads the same, the panel says it can't be undone: edit the text yourself or restore a [snapshot](./snapshots). To let rejected suggestions appear again in later reviews, use [Reset](#rejected-suggestions-are-remembered).
+Use this **Undo** to take back an Accept; the editor's own undo does not cover it. If that text has changed since, or its place can't be told apart from other text that reads the same, Inkweld says it can't be undone: edit the text yourself or restore a [snapshot](./snapshots). To let rejected suggestions appear again in later reviews, use [Reset](#rejected-suggestions-are-remembered).
 :::
 
 ## Panel Buttons

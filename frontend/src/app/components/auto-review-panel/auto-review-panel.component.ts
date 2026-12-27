@@ -18,7 +18,9 @@ import { ScrollWithDirective } from '@directives/scroll-with.directive';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
+  type AutoReviewAction,
   AutoReviewApiService,
+  autoReviewFailureKey,
   type AutoReviewSuggestion,
 } from '@services/lint/auto-review.service';
 import type { EditorView } from 'prosemirror-view';
@@ -28,9 +30,6 @@ import {
   captureSuggestion,
   restoreSuggestion,
 } from './auto-review-undo';
-
-/** What the user asked for that the server didn't do. */
-type FailedAction = 'review' | 'accept' | 'reject' | 'dismiss';
 
 /** A suggestion with its computed display position in the gutter. */
 interface PositionedSuggestion extends AutoReviewSuggestion {
@@ -238,8 +237,8 @@ export class AutoReviewPanelComponent {
   }
 
   /** Surface an API failure to the user via a snackbar. */
-  private showApiError(action: FailedAction): void {
-    this.showMessage(`editor.autoReview.failed.${action}`);
+  private showApiError(action: AutoReviewAction, error?: unknown): void {
+    this.showMessage(autoReviewFailureKey(action, error));
   }
 
   private showMessage(key: string): void {
@@ -330,8 +329,8 @@ export class AutoReviewPanelComponent {
       });
       this.resolvedStore.set(store);
       this.suggestionAccepted.emit(suggestion.id);
-    } catch {
-      this.showApiError('accept');
+    } catch (error) {
+      this.showApiError('accept', error);
     } finally {
       this.processingId.set(null);
     }

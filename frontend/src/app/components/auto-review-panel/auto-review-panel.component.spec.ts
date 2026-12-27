@@ -1,5 +1,7 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { AutoReviewSuggestionSeverity } from '@inkweld/index';
 import {
   AutoReviewApiService,
@@ -194,6 +196,19 @@ describe('AutoReviewPanelComponent', () => {
       'sug-1',
       'fixed'
     );
+  });
+
+  it('should keep a suggestion whose words were changed since, and say why', async () => {
+    const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+    vi.mocked(mockAutoReviewApi.acceptSuggestion!).mockRejectedValue(
+      new HttpErrorResponse({ status: 409 })
+    );
+    await component.onAccept(
+      { id: 'sug-1', suggestion: 'fixed' } as AutoReviewSuggestion,
+      { stopPropagation: vi.fn() } as unknown as Event
+    );
+    expect(open.mock.lastCall![0]).toContain('Nothing was replaced');
+    expect(component.positionedSuggestions()).toEqual([]);
   });
 
   it('should call rejectSuggestion on reject', async () => {

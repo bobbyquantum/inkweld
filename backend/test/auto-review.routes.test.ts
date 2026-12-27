@@ -24,6 +24,7 @@ import { configService } from '../src/services/config.service';
 import { yjsService } from '../src/services/yjs.service';
 import { projectService } from '../src/services/project.service';
 import { autoReviewRejectionService } from '../src/services/auto-review-rejection.service';
+import { autoReviewService } from '../src/services/auto-review.service';
 
 describe('Lint Review Routes', () => {
   let ownerClient: TestClient;
@@ -206,6 +207,23 @@ describe('Lint Review Routes', () => {
     );
     // Should return 404 since the suggestion doesn't exist
     expect(response.status).toBe(404);
+  });
+
+  it('should refuse to accept a suggestion for text that has changed since', async () => {
+    const acceptSpy = spyOn(autoReviewService, 'acceptSuggestion').mockResolvedValue('changed');
+    try {
+      const { response } = await ownerClient.request(
+        `/api/v1/projects/${ownerUsername}/${projectSlug}/docs/doc-1/auto-review/accept`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ suggestionId: 'sug-1', replacement: 'test' }),
+        }
+      );
+      expect(response.status).toBe(409);
+    } finally {
+      acceptSpy.mockRestore();
+    }
   });
 
   it('should reject a suggestion', async () => {

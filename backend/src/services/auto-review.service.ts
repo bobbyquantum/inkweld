@@ -39,6 +39,9 @@ export interface LintSuggestion {
   originalText: string;
 }
 
+/** What became of a suggestion that was accepted. */
+export type AcceptOutcome = 'accepted' | 'changed' | 'missing';
+
 export interface LintReviewResult {
   suggestions: LintSuggestion[];
   /** Number of existing marks that were cleared. */
@@ -378,6 +381,7 @@ function applySuggestionMark(
     suggestion: suggestion.suggestion,
     category: suggestion.category,
     severity: suggestion.severity,
+    original: suggestion.originalText,
   };
 
   if (startEntry.textNode === endEntry.textNode) {
@@ -629,24 +633,25 @@ export class AutoReviewService {
 
   /**
    * Accept a suggestion: replace the marked text with the suggestion
-   * and remove the mark.
+   * and remove the mark. Nothing happens to text that has changed since it
+   * was reviewed ('changed'): whoever wrote it would lose it.
    */
   async acceptSuggestion(
     documentId: string,
     suggestionId: string,
     replacement: string,
     runtime?: DocumentRuntime
-  ): Promise<boolean> {
+  ): Promise<AcceptOutcome> {
     const Y = await import('yjs');
     const editable = await openEditableDocument(documentId, runtime);
     const fragment = editable.doc.getXmlFragment('prosemirror');
 
-    let success = false;
+    let outcome: AcceptOutcome = 'missing';
     editable.doc.transact(() => {
-      success = this.findAndReplaceMark(Y, fragment, suggestionId, replacement);
+      outcome = this.findAndReplaceMark(Y, fragment, suggestionId, replacement);
     });
     await editable.commit();
-    return success;
+    return outcome;
   }
 
   /**
@@ -715,9 +720,10 @@ export class AutoReviewService {
     fragment: YModule.XmlFragment,
     suggestionId: string,
     replacement: string
-  ): boolean {
+  ): AcceptOutcome {
     return (
-      walkXmlTexts(Y, fragment, (text) => replaceInText(text, suggestionId, replacement)) !== null
+      walkXmlTexts(Y, fragment, (text) => replaceInText(text, suggestionId, replacement)) ??
+      'missing'
     );
   }
 
@@ -783,18 +789,30 @@ function markedRuns(text: YModule.XmlText, suggestionId: string): MarkedRun[] {
 }
 
 /**
+ * Whether the text covered by a mark is what was reviewed. Someone may have
+ * written in the middle of it since, or mended its end by hand. A mark made by
+ * an earlier version doesn't say what it was, so it can't be checked.
+ */
+function isAsReviewed(runs: MarkedRun[]): boolean {
+  const { original } = runs[0].mark;
+  return typeof original !== 'string' || runs.map((run) => run.text).join('') === original;
+}
+
+/**
  * Replace the text covered by a auto_review mark with the given id and
- * remove the mark. The replacement looks like the start of what it replaces.
- * Returns `true` if the mark was found and replaced, `null` otherwise (so
- * callers can short-circuit the shared walk helper).
+ * remove the mark, unless the text has changed since it was reviewed. The
+ * replacement looks like the start of what it replaces. Returns `null` if the
+ * mark isn't in this text (so callers can short-circuit the shared walk
+ * helper).
  */
 function replaceInText(
   text: YModule.XmlText,
   suggestionId: string,
   replacement: string
-): true | null {
+): 'accepted' | 'changed' | null {
   const runs = markedRuns(text, suggestionId);
   if (runs.length === 0) return null;
+  if (!isAsReviewed(runs)) return 'changed';
   // From the last on, so that the offsets before it still hold
   for (const run of runs.toReversed()) {
     text.delete(run.offset, run.text.length);
@@ -803,7 +821,7 @@ function replaceInText(
     const { offset, attributes } = runs[0];
     text.insert(offset, replacement, { ...attributes, ...buildAutoReviewNullMap(attributes) });
   }
-  return true;
+  return 'accepted';
 }
 
 /** Remove a auto_review mark with the given id from a single XmlText. */

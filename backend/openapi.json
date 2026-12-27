@@ -9802,6 +9802,16 @@
               }
             }
           },
+          "409": {
+            "description": "The marked text has changed since the review; it was left as it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutoReviewError"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal server error",
             "content": {

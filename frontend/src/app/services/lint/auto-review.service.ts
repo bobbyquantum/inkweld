@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, signal, type WritableSignal } from '@angular/core';
 import {
   type AutoReviewRequest,
@@ -18,6 +18,24 @@ import type { EditorView } from 'prosemirror-view';
 import { firstValueFrom } from 'rxjs';
 
 export type { AutoReviewSuggestion };
+
+/** What the user asked for that the server didn't do. */
+export type AutoReviewAction = 'review' | 'accept' | 'reject' | 'dismiss';
+
+/**
+ * The text that says so. The server doesn't replace words that someone has
+ * changed since the review (409): trying again would not help there.
+ */
+export function autoReviewFailureKey(
+  action: AutoReviewAction,
+  error?: unknown
+): string {
+  const changed =
+    action === 'accept' &&
+    error instanceof HttpErrorResponse &&
+    error.status === 409;
+  return `editor.autoReview.failed.${changed ? 'changed' : action}`;
+}
 
 export interface AutoReviewClickEvent {
   attrs: AutoReviewMarkAttrs;
@@ -237,7 +255,7 @@ export class AutoReviewApiService {
               severity: toSuggestionSeverity(attrs.severity),
               paragraphStart: pos,
               paragraphEnd: pos + node.nodeSize,
-              originalText: node.textContent.slice(0, 100),
+              originalText: attrs.original ?? node.textContent.slice(0, 100),
             });
           }
         }

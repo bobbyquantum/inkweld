@@ -214,6 +214,59 @@ test.describe('AI Auto-Review — Online Mode', () => {
     await expect(page.locator('.ProseMirror')).toContainText('This is a test.');
   });
 
+  test('what was typed next to a suggestion stays when it is accepted, and undone', async ({
+    authenticatedPage: page,
+  }) => {
+    await createProjectAndOpenEditor(page, `auto-review-typing-${Date.now()}`);
+    await openPanel(page);
+    await fillEditorAndReview(page, 'This are');
+    const editor = page.locator('.ProseMirror');
+    const highlight = page.getByTestId('auto-review-highlight');
+
+    await test.step('go on writing right behind the marked words', async () => {
+      await editor.click();
+      await page.keyboard.press('Control+End');
+      await page.keyboard.type(' a test of the whole paragraph.');
+      await expect(editor).toHaveText(
+        'This are a test of the whole paragraph.'
+      );
+      await expect(highlight).toHaveText('This are');
+    });
+
+    await test.step('accept: only the reviewed words are replaced', async () => {
+      await highlight.click();
+      await expect(page.getByTestId('auto-review-popover-original')).toHaveText(
+        'This are'
+      );
+      await page.getByTestId('auto-review-popover-accept').click();
+      await expectNoHighlights(page);
+      await expect(editor).toHaveText('This is a test of the whole paragraph.');
+    });
+
+    await test.step('undo in the message puts them back', async () => {
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(editor).toHaveText(
+        'This are a test of the whole paragraph.'
+      );
+      await expect(highlight).toHaveText('This are');
+    });
+
+    await test.step('words that were changed since are left alone', async () => {
+      // The click also puts the cursor in the middle of the marked words
+      await highlight.click();
+      await page.getByTestId('auto-review-popover-close').click();
+      await editor.focus();
+      await page.keyboard.type('new');
+      await expect(highlight).toHaveText(/^T.*new.*e$/);
+      const changed = await editor.innerText();
+
+      await highlight.click();
+      await page.getByTestId('auto-review-popover-accept').click();
+      await expect(page.getByText('Nothing was replaced')).toBeVisible();
+      await expect(editor).toHaveText(changed);
+    });
+  });
+
   test('rejecting from the popover keeps the text', async ({
     authenticatedPage: page,
   }) => {

@@ -236,6 +236,10 @@ const acceptRoute = createRoute({
       content: { 'application/json': { schema: ErrorSchema } },
       description: 'Suggestion not found',
     },
+    409: {
+      content: { 'application/json': { schema: ErrorSchema } },
+      description: 'The marked text has changed since the review; it was left as it is',
+    },
     500: {
       content: { 'application/json': { schema: ErrorSchema } },
       description: 'Internal server error',
@@ -257,14 +261,17 @@ lintReviewRoutes.openapi(acceptRoute, async (c) => {
     // Read mark info before accepting (the mark is removed on accept).
     const info = await autoReviewService.getSuggestionInfo(documentId, suggestionId, runtime);
 
-    const success = await autoReviewService.acceptSuggestion(
+    const outcome = await autoReviewService.acceptSuggestion(
       documentId,
       suggestionId,
       replacement,
       runtime
     );
-    if (!success) {
+    if (outcome === 'missing') {
       return c.json({ error: 'Suggestion not found' }, 404);
+    }
+    if (outcome === 'changed') {
+      return c.json({ error: 'The marked text has changed since the review' }, 409);
     }
     if (info) {
       // Delete matching rejections since the issue is now resolved.

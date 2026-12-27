@@ -7,7 +7,7 @@ import { autoReviewMarkSpec } from '@inkweld/prosemirror/schema';
 import { Schema } from 'prosemirror-model';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 function createSchemaWithAutoReview() {
   return new Schema({
@@ -140,6 +140,59 @@ describe('createAutoReviewPlugin', () => {
       // The plugin should also have activated the suggestion id in its state.
       const pluginState = autoReviewPluginKey.getState(view.state);
       expect(pluginState?.activeSuggestionId).toBe('click-test');
+    });
+
+    describe('at the edges of the marked words', () => {
+      const onSuggestionClick = vi.fn();
+      let view: EditorView;
+
+      /** "This are a test.", with one suggestion each on "This" and " are". */
+      beforeEach(() => {
+        onSuggestionClick.mockClear();
+        const result = createViewWithPlugin({ onSuggestionClick });
+        ({ container, view } = result);
+        const { auto_review: markType } = result.schema.marks;
+        view.dispatch(
+          view.state.tr
+            .addMark(0, 4, markType.create({ id: 'first' }))
+            .addMark(4, 8, markType.create({ id: 'second' }))
+        );
+      });
+
+      /** Click on what is shown for `selector`, next to position `pos`. */
+      function clickOn(selector: string, pos: number): boolean {
+        const event = new MouseEvent('click', { bubbles: true });
+        view.dom.querySelector(selector)!.dispatchEvent(event);
+        const plugin = createAutoReviewPlugin({ onSuggestionClick });
+        return plugin.props.handleClick!.call(
+          plugin,
+          view,
+          pos,
+          event
+        ) as boolean;
+      }
+
+      it.each([
+        ['the start of the first letter', 'first', 0],
+        ['the end of the last letter', 'first', 4],
+        ['the start of the letter behind it', 'second', 4],
+        ['the end of its last letter', 'second', 8],
+      ])('should open the suggestion under %s', (_where, id, pos) => {
+        expect(clickOn(`[data-auto-review-id="${id}"]`, pos)).toBe(true);
+        expect(onSuggestionClick).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ id }),
+          expect.anything()
+        );
+      });
+
+      it('should open nothing for a click on the text next to them', () => {
+        const event = new MouseEvent('click');
+        const plugin = createAutoReviewPlugin({ onSuggestionClick });
+        expect(plugin.props.handleClick!.call(plugin, view, 8, event)).toBe(
+          false
+        );
+        expect(onSuggestionClick).not.toHaveBeenCalled();
+      });
     });
 
     it('should return false (and not call back) when the mark has no id', () => {

@@ -408,6 +408,7 @@ describe('autoReviewMarkSpec', () => {
     suggestion: 'This is',
     category: 'grammar',
     severity: 'error',
+    original: 'This are',
   };
 
   /**
@@ -432,7 +433,25 @@ describe('autoReviewMarkSpec', () => {
       suggestion: { default: '' },
       category: { default: 'grammar' },
       severity: { default: 'suggestion' },
+      original: { default: null },
     });
+  });
+
+  it('is not carried on to the text typed at either edge', () => {
+    const schema = new Schema({
+      nodes: { doc: { content: 'text*' }, text: { inline: true } },
+      marks: { [AUTO_REVIEW_MARK_NAME]: autoReviewMarkSpec },
+    });
+    const mark = schema.marks[AUTO_REVIEW_MARK_NAME].create(attrs);
+    const doc = schema.node('doc', null, [
+      schema.text('He dont', [mark]),
+      schema.text(' knock.'),
+    ]);
+
+    // What ProseMirror gives to text typed at these places
+    expect(doc.resolve(0).marks()).toEqual([]);
+    expect(doc.resolve('He '.length).marks()).toEqual([mark]);
+    expect(doc.resolve('He dont'.length).marks()).toEqual([]);
   });
 
   it('allows multiple marks to coexist on the same range (excludes: "")', () => {
@@ -455,6 +474,7 @@ describe('autoReviewMarkSpec', () => {
       autoReviewSuggestion: 'This is',
       autoReviewCategory: 'grammar',
       autoReviewSeverity: 'error',
+      autoReviewOriginal: 'This are',
     });
 
     const getAttrs = autoReviewMarkSpec.parseDOM![0]
@@ -465,6 +485,7 @@ describe('autoReviewMarkSpec', () => {
       suggestion: 'This is',
       category: 'grammar',
       severity: 'error',
+      original: 'This are',
     });
   });
 
@@ -479,6 +500,7 @@ describe('autoReviewMarkSpec', () => {
       suggestion: '',
       category: 'grammar',
       severity: 'suggestion',
+      original: null,
     });
   });
 
@@ -506,6 +528,7 @@ describe('autoReviewMarkSpec', () => {
     expect(domAttrs['data-auto-review-suggestion']).toBe('This is');
     expect(domAttrs['data-auto-review-category']).toBe('grammar');
     expect(domAttrs['data-auto-review-severity']).toBe('error');
+    expect(domAttrs['data-auto-review-original']).toBe('This are');
     expect(inline).toBe(0);
   });
 
@@ -530,6 +553,7 @@ describe('autoReviewMarkSpec', () => {
     ];
     expect(domAttrs['data-auto-review-category']).toBe('grammar');
     expect(domAttrs['data-auto-review-severity']).toBe('suggestion');
+    expect(domAttrs).not.toHaveProperty('data-auto-review-original');
   });
 
   it('round-trips through a real Schema (parseDOM ← toDOM)', () => {
@@ -554,6 +578,7 @@ describe('autoReviewMarkSpec', () => {
       autoReviewSuggestion: domAttrs['data-auto-review-suggestion'],
       autoReviewCategory: domAttrs['data-auto-review-category'],
       autoReviewSeverity: domAttrs['data-auto-review-severity'],
+      autoReviewOriginal: domAttrs['data-auto-review-original'],
     };
     const domNode = fakeElement(dataset);
 
