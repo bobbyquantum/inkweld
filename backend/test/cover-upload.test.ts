@@ -113,4 +113,11 @@ describe('uploading a cover', () => {
     expect(await servedCover()).toBe('blue');
     expect(await storedCovers()).toBe(1);
   });
+
+  it('lets no browser keep the answer, because the next cover has the same address', async () => {
+    const { response } = await client.request(`/api/v1/projects/${OWNER}/${SLUG}/cover`);
+    await response.body?.cancel();
+
+    expect(response.headers.get('cache-control')).toBe('private, no-cache');
+  });
 });

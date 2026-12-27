@@ -144,7 +144,7 @@ describe('ProjectCoverComponent', () => {
 
       // Expect HTTP request using the server URL from SetupService
       const expectedUrl =
-        'http://localhost:8333/api/v1/projects/testuser/test-project/cover';
+        'http://localhost:8333/api/v1/projects/testuser/test-project/cover?v=cover';
       const req = httpTestingController.expectOne(expectedUrl);
       expect(req.request.method).toBe('GET');
       expect(req.request.responseType).toBe('blob');
@@ -165,6 +165,26 @@ describe('ProjectCoverComponent', () => {
       expect(component.coverUrl).toBe(mockBlobUrl);
     });
 
+    it('asks for the next cover at another address, which no cache knows', async () => {
+      mockOfflineStorage.getMediaUrl.mockResolvedValue(null);
+      const asked = async (): Promise<string> => {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        const request = httpTestingController.expectOne(({ url }) =>
+          url.includes('/test-project/cover')
+        );
+        request.flush(mockBlob);
+        await new Promise(resolve => setTimeout(resolve, 10));
+        return request.request.url;
+      };
+
+      setProjectAndTriggerChanges({ ...mockProject, coverImage: 'red.jpg' });
+      const red = await asked();
+      setProjectAndTriggerChanges({ ...mockProject, coverImage: 'blue.jpg' });
+      const blue = await asked();
+
+      expect(blue).not.toBe(red);
+    });
+
     it('should handle server 404 gracefully', async () => {
       mockOfflineStorage.getMediaUrl.mockResolvedValue(null);
 
@@ -173,7 +193,7 @@ describe('ProjectCoverComponent', () => {
       await new Promise(resolve => setTimeout(resolve, 10));
 
       const expectedUrl =
-        'http://localhost:8333/api/v1/projects/testuser/test-project/cover';
+        'http://localhost:8333/api/v1/projects/testuser/test-project/cover?v=cover';
       const req = httpTestingController.expectOne(expectedUrl);
 
       // Respond with 404 error
@@ -195,7 +215,7 @@ describe('ProjectCoverComponent', () => {
       await new Promise(resolve => setTimeout(resolve, 10));
 
       const req = httpTestingController.expectOne(
-        'http://localhost:8333/api/v1/projects/a%2Fb/test-project/cover'
+        'http://localhost:8333/api/v1/projects/a%2Fb/test-project/cover?v=cover'
       );
       expect(req.request.method).toBe('GET');
       req.error(new ProgressEvent('error'), {

@@ -221,7 +221,7 @@ export function setupProjectHandlers(): void {
 
   // GET /api/v1/projects/:username/:slug - Get specific project
   mockApi.addHandler('**/api/v1/projects/*/*', async (route: Route) => {
-    const url = route.request().url();
+    const [url] = route.request().url().split('?');
 
     // Check if it's a cover image request
     if (url.endsWith('/cover')) {

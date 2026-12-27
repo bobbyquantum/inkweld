@@ -115,7 +115,7 @@ test.describe('Project Cover', () => {
         body: JSON.stringify({ error: 'Project not found' }),
       })
     );
-    await page.route(`**/api/v1/projects/*/${slug}/cover`, route =>
+    await page.route(`**/api/v1/projects/*/${slug}/cover*`, route =>
       route.fulfill({
         status: 404,
         contentType: 'application/json',
