@@ -91,6 +91,11 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  // Never squeeze out the results: a long list of filters scrolls instead
+  flex-shrink: 0;
+  max-height: 55%;
+  overflow-y: auto;
+  box-sizing: border-box;
   padding: 10px 16px 12px;
   border-bottom: 1px solid var(--sys-outline-variant);
   background-color: var(--sys-surface-container-low);
@@ -118,6 +123,13 @@
     gap: 6px;
     flex: 1;
     min-width: 0;
+  }
+
+  // A project can have dozens of tags. The height cuts through a row, which
+  // shows that there are more to scroll to.
+  .tag-chips {
+    max-height: 104px;
+    overflow-y: auto;
   }
 }
 
@@ -156,14 +168,35 @@
     color: var(--sys-on-secondary-container);
   }
 
-  &.tag-chip.selected {
-    background-color: color-mix(
+  &.tag-chip {
+    // Blended a little, so that black on dark or white on light still shows
+    border-color: color-mix(
       in srgb,
-      var(--tag-color, var(--sys-secondary)) 20%,
-      transparent
+      var(--tag-color, var(--sys-outline-variant)) 75%,
+      var(--sys-on-surface-variant)
     );
-    border-color: var(--tag-color, var(--sys-secondary));
     color: var(--sys-on-surface);
+
+    // On a disc of the tag's colour, so that any colour shows in both themes
+    .chip-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      font-size: 12px;
+      background-color: var(--tag-color, var(--sys-secondary));
+      color: var(--tag-text-color, var(--sys-on-secondary));
+    }
+
+    // The border sets a selected tag apart when its colour is close to the
+    // panel's
+    &.selected {
+      border-color: var(--sys-on-surface);
+      background-color: var(--tag-color, var(--sys-secondary));
+      color: var(--tag-text-color, var(--sys-on-secondary));
+    }
   }
 }
 
@@ -452,6 +485,59 @@
 .result-summary {
   font-size: 11px;
   color: var(--sys-on-surface-variant);
+}
+
+// ─── Small screens ───────────────────────────────────────────────────────────
+
+// Phones: labels go above their chips, and each kind of filter keeps to one
+// row that scrolls sideways.
+@mixin one-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+
+  .filter-chip {
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 599px) {
+  .filter-section {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+
+    .filter-label {
+      padding-top: 0;
+    }
+
+    .filter-chips {
+      flex: none;
+    }
+
+    .filter-chips:not(.tag-chips) {
+      @include one-row;
+    }
+
+    .tag-chips {
+      max-height: 92px;
+    }
+  }
+
+  .filter-chip {
+    min-height: 32px;
+  }
+
+  .keyboard-hints {
+    display: none;
+  }
+}
+
+// Phones on their side, and small ones: the tags get a single row too
+@media (max-height: 600px) {
+  .filter-section .filter-chips {
+    @include one-row;
+  }
 }
 
 // ─── Dialog panel overrides (applied via panelClass) ────────────────────────

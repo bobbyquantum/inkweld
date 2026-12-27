@@ -1,4 +1,8 @@
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import {
   MAT_DIALOG_DATA,
@@ -6,6 +10,7 @@ import {
   MatDialogRef,
 } from '@angular/material/dialog';
 import { type Element, ElementType } from '@inkweld/index';
+import { type TagDefinition } from '@models/tag.model';
 import { type MockedObject, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -53,6 +58,7 @@ describe('ProjectSearchDialogComponent', () => {
   let mockProjectState: MockedObject<ProjectStateService>;
   let mockFindInDocument: MockedObject<FindInDocumentService>;
   let mockTagService: Partial<TagService>;
+  let allTags: WritableSignal<TagDefinition[]>;
   let mockRelationshipService: Partial<RelationshipService>;
   let mockWorldbuildingService: Partial<WorldbuildingService>;
 
@@ -88,8 +94,9 @@ describe('ProjectSearchDialogComponent', () => {
       MockedObject<FindInDocumentService>
     > as MockedObject<FindInDocumentService>;
 
+    allTags = signal<TagDefinition[]>([]);
     mockTagService = {
-      allTags: signal([]),
+      allTags,
       elementTags: signal([]),
       getElementsWithTag: vi.fn().mockReturnValue([]),
     };
@@ -338,6 +345,33 @@ describe('ProjectSearchDialogComponent', () => {
         expect.any(AbortSignal),
         expect.objectContaining({ tagIds: ['tag-1'] })
       );
+    });
+
+    it('should list the given tags first, each in its own colour', () => {
+      const tag = (id: string, color: string) => ({
+        id,
+        name: id,
+        icon: 'label',
+        color,
+      });
+      allTags.set([tag('tag-0', '#212121'), tag('tag-1', '#ffd600')]);
+      fixture.detectChanges();
+
+      const chips = [
+        ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(
+          '.tag-chip'
+        ),
+      ];
+      expect(
+        chips.map(chip => [
+          chip.dataset['testid'],
+          chip.style.getPropertyValue('--tag-color'),
+          chip.style.getPropertyValue('--tag-text-color'),
+        ])
+      ).toEqual([
+        ['filter-tag-tag-1', '#ffd600', '#000000'],
+        ['filter-tag-tag-0', '#212121', '#ffffff'],
+      ]);
     });
   });
 

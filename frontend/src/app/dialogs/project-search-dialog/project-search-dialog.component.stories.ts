@@ -1,29 +1,37 @@
+import { inject } from '@angular/core';
 import { type ProjectSearchDialogData } from '@services/core/project-search.service';
+import { TagService } from '@services/tag/tag.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, screen, userEvent, waitFor } from 'storybook/test';
 
-import { storyApp } from '../../../testing/stories/story-app';
+import { type StoryAppOptions } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
 import { ProjectSearchDialogComponent } from './project-search-dialog.component';
 
 const meta: Meta = {
   title: 'Dialogs/Project Search',
-  decorators: [storyApp({ project: 'novel-demo' })],
 };
 
 export default meta;
 type Story = StoryObj;
 
 /** The dialog as `ProjectSearchService` opens it. */
-const searchDialog = (data: ProjectSearchDialogData = {}): Story =>
-  dialogStory(ProjectSearchDialogComponent, {
-    data,
-    width: '680px',
-    maxWidth: '92vw',
-    maxHeight: '85vh',
-    panelClass: 'project-search-dialog',
-    autoFocus: 'dialog',
-  });
+const searchDialog = (
+  data: ProjectSearchDialogData = {},
+  app: StoryAppOptions = {}
+): Story =>
+  dialogStory(
+    ProjectSearchDialogComponent,
+    {
+      data,
+      width: '680px',
+      maxWidth: '92vw',
+      maxHeight: '85vh',
+      panelClass: 'project-search-dialog',
+      autoFocus: 'dialog',
+    },
+    { project: 'novel-demo', ...app }
+  );
 
 /** Before anything is typed, every element is listed. */
 export const Browse: Story = searchDialog();
@@ -66,5 +74,37 @@ export const Filters: Story = {
 /** The filters on a phone. */
 export const FiltersPhone: Story = {
   ...Filters,
+  globals: { viewport: { value: 'mobile2', isRotated: false } },
+};
+
+const TAG_COLORS = ['#C62828', '#F9A825', '#2E7D32', '#1565C0', '#212121'];
+
+/** A project with far more tags than fit: the results still have room. */
+export const ManyTags: Story = {
+  ...searchDialog(
+    { tagIds: ['protagonist'] },
+    {
+      setup: () => {
+        const tags = inject(TagService);
+        for (let i = 1; i <= 60; i++) {
+          tags.createCustomTag({
+            name: `Story thread ${i}`,
+            icon: 'label',
+            color: TAG_COLORS[i % TAG_COLORS.length],
+          });
+        }
+      },
+    }
+  ),
+  play: async () => {
+    await screen.findByRole('button', { name: /Story thread 60/ });
+    const results = screen.getByTestId('project-search-results');
+    await waitFor(() => expect(results.clientHeight).toBeGreaterThan(180));
+  },
+};
+
+/** The same project on a phone. */
+export const ManyTagsPhone: Story = {
+  ...ManyTags,
   globals: { viewport: { value: 'mobile2', isRotated: false } },
 };

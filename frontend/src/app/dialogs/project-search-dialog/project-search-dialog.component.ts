@@ -21,6 +21,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ElementType } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
+import { contrastText } from '@utils/color';
 import { elementIcon } from '@utils/element-icon';
 
 import { FindInDocumentService } from '../../services/core/find-in-document.service';
@@ -136,8 +137,20 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
   /** Element ID to filter by relationship (empty = no filter) */
   readonly relatedToElementId = signal<string>('');
 
-  /** Available tags from the project */
-  readonly availableTags = computed(() => this.tagService.allTags());
+  /**
+   * Available tags from the project. Tags the dialog was opened with come
+   * first, so they show without scrolling the list.
+   */
+  readonly availableTags = computed(() => {
+    const tags = this.tagService.allTags();
+    const opened = new Set(this.dialogData?.tagIds);
+    return [
+      ...tags.filter(tag => opened.has(tag.id)),
+      ...tags.filter(tag => !opened.has(tag.id)),
+    ];
+  });
+
+  protected readonly contrastText = contrastText;
 
   /** Whether any tags exist in the project (controls filter button visibility) */
   readonly hasTags = computed(() => this.availableTags().length > 0);

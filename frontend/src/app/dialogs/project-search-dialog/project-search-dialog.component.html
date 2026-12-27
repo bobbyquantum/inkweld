@@ -96,12 +96,13 @@
           <span class="filter-label">{{
             'dialogs.projectSearch.tagsFilter' | transloco
           }}</span>
-          <div class="filter-chips">
+          <div class="filter-chips tag-chips">
             @for (tag of availableTags(); track tag.id) {
               <button
                 class="filter-chip tag-chip"
                 [class.selected]="isTagSelected(tag.id)"
                 [style.--tag-color]="tag.color"
+                [style.--tag-text-color]="contrastText(tag.color)"
                 (click)="toggleTag(tag.id)"
                 [attr.data-testid]="'filter-tag-' + tag.id">
                 <mat-icon class="chip-icon">{{ tag.icon }}</mat-icon>
