@@ -94,7 +94,7 @@ describe('SceneCorkboardComponent', () => {
 
   it('opens the element from the card title', () => {
     el('corkboard-open-opening')!.click();
-    expect(h.projectState.openDocument).toHaveBeenCalledWith(
+    expect(h.elementNavigation.openElement).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'opening' })
     );
   });

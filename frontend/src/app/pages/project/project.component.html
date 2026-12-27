@@ -74,7 +74,7 @@
               <button
                 type="button"
                 class="mobile-tab-item"
-                (click)="goHome()"
+                (click)="goHome(); toggleSidebar()"
                 [class.active]="projectState.selectedTabIndex() === 0">
                 <mat-icon>home</mat-icon>
                 <span class="mobile-tab-name">{{

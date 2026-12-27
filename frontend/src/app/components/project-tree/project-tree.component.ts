@@ -891,7 +891,7 @@ export class ProjectTreeComponent implements OnDestroy {
           .find(e => e.id === this.selectedItem?.id)
       : undefined;
     if (!selected) {
-      this.projectStateService.showNewElementDialog();
+      void this.elementNavigation.createAndOpen();
       return;
     }
     const parent = selected.parentId
@@ -899,7 +899,7 @@ export class ProjectTreeComponent implements OnDestroy {
           .elements()
           .find(e => e.id === selected.parentId)
       : undefined;
-    this.projectStateService.showNewElementDialog(parent, selected);
+    void this.elementNavigation.createAndOpen(parent, selected);
   }
 
   /**
@@ -907,7 +907,7 @@ export class ProjectTreeComponent implements OnDestroy {
    * on the empty space below the tree).
    */
   public onCreateNewElementAtRoot(): void {
-    this.projectStateService.showNewElementDialog();
+    void this.elementNavigation.createAndOpen();
   }
 
   /**
@@ -915,7 +915,7 @@ export class ProjectTreeComponent implements OnDestroy {
    */
   public onCreateNewElementInFolder(folder: ProjectElement): void {
     // ProjectElement extends Element, so we can pass it directly
-    this.projectStateService.showNewElementDialog(folder);
+    void this.elementNavigation.createAndOpen(folder);
   }
 
   /**
@@ -925,7 +925,7 @@ export class ProjectTreeComponent implements OnDestroy {
    */
   public onCreateNewDocument(): void {
     const parentElement = this.getParentForNewElement();
-    this.projectStateService.showNewElementDialog(parentElement);
+    void this.elementNavigation.createAndOpen(parentElement);
   }
 
   /**
@@ -935,7 +935,7 @@ export class ProjectTreeComponent implements OnDestroy {
    */
   public onCreateNewFolder(): void {
     const parentElement = this.getParentForNewElement();
-    this.projectStateService.showNewFolderDialog(parentElement);
+    void this.elementNavigation.createFolderAndOpen(parentElement);
   }
 
   /**

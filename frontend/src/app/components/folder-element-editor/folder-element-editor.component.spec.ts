@@ -140,7 +140,7 @@ describe('FolderElementEditorComponent', () => {
     create('book');
     const element = component.childElements()[0];
     component.openElement(element);
-    expect(h.projectState.openDocument).toHaveBeenCalledWith(element);
+    expect(h.elementNavigation.openElement).toHaveBeenCalledWith(element);
   });
 
   it('reorders the folder on drop without touching other elements', () => {
@@ -171,7 +171,7 @@ describe('FolderElementEditorComponent', () => {
   it('creates a new element inside the folder', () => {
     create('book');
     component.createNewElement();
-    expect(h.projectState.showNewElementDialog).toHaveBeenCalledWith(
+    expect(h.elementNavigation.createAndOpen).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'book' })
     );
   });

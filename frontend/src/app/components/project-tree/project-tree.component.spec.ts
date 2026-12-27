@@ -17,6 +17,7 @@ import { provideRouter } from '@angular/router';
 import { ElementType } from '@inkweld/index';
 import { ProjectsService } from '@inkweld/index';
 import { SettingsService } from '@services/core/settings.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import {
   afterEach,
@@ -25,6 +26,7 @@ import {
   expect,
   it,
   type MockedObject,
+  type MockInstance,
   vi,
 } from 'vitest';
 
@@ -41,6 +43,7 @@ describe('ProjectTreeComponent', () => {
   let component: ProjectTreeComponent;
   let fixture: ComponentFixture<ProjectTreeComponent>;
   let projectStateService: MockedObject<ProjectStateService>;
+  let createAndOpen: MockInstance<ElementNavigationService['createAndOpen']>;
   let settingsService: MockedObject<SettingsService>;
   let folderClickOpens: ReturnType<typeof signal<boolean>>;
   let quickOpenService: MockedObject<QuickOpenService>;
@@ -122,7 +125,6 @@ describe('ProjectTreeComponent', () => {
       renameNode: vi.fn(),
       setDocumentRole: vi.fn(),
       setDocumentFormat: vi.fn(),
-      showNewElementDialog: vi.fn(),
       toggleExpanded: vi.fn(),
       moveElement: vi.fn().mockResolvedValue(undefined),
       renameElement: vi.fn().mockResolvedValue(undefined),
@@ -164,6 +166,10 @@ describe('ProjectTreeComponent', () => {
         { provide: QuickOpenService, useValue: quickOpenService },
       ],
     }).compileComponents();
+
+    createAndOpen = vi
+      .spyOn(TestBed.inject(ElementNavigationService), 'createAndOpen')
+      .mockResolvedValue();
 
     fixture = TestBed.createComponent(ProjectTreeComponent);
     component = fixture.componentInstance;
@@ -951,10 +957,7 @@ describe('ProjectTreeComponent', () => {
 
       component.onCreateNewElement();
 
-      expect(projectStateService.showNewElementDialog).toHaveBeenCalledWith(
-        folder,
-        scene
-      );
+      expect(createAndOpen).toHaveBeenCalledWith(folder, scene);
     });
 
     it('creates after a selected root element with no parent', () => {
@@ -963,10 +966,7 @@ describe('ProjectTreeComponent', () => {
 
       component.onCreateNewElement();
 
-      expect(projectStateService.showNewElementDialog).toHaveBeenCalledWith(
-        undefined,
-        folder
-      );
+      expect(createAndOpen).toHaveBeenCalledWith(undefined, folder);
     });
 
     it('falls back to the root when nothing is selected', () => {
@@ -974,7 +974,7 @@ describe('ProjectTreeComponent', () => {
 
       component.onCreateNewElement();
 
-      expect(projectStateService.showNewElementDialog).toHaveBeenCalledWith();
+      expect(createAndOpen).toHaveBeenCalledWith();
     });
   });
 
@@ -984,7 +984,7 @@ describe('ProjectTreeComponent', () => {
       '[data-testid="create-new-element"]'
     );
     createButton?.click();
-    expect(projectStateService.showNewElementDialog).toHaveBeenCalled();
+    expect(createAndOpen).toHaveBeenCalled();
   });
 
   it('should not render the create footer when user cannot write', () => {
@@ -1056,7 +1056,7 @@ describe('ProjectTreeComponent', () => {
 
       component.onCreateNewElementAtRoot();
 
-      expect(projectStateService.showNewElementDialog).toHaveBeenCalledWith();
+      expect(createAndOpen).toHaveBeenCalledWith();
     });
 
     it('offers only search when the user cannot write', () => {

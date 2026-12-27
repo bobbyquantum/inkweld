@@ -26,6 +26,7 @@ import { ScrollHintDirective } from '@directives/scroll-hint.directive';
 import { ElementType } from '@inkweld/index';
 import { compareNames } from '@inkweld/project-library';
 import { TranslocoModule } from '@jsverse/transloco';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { contrastText } from '@utils/color';
 import { elementIcon } from '@utils/element-icon';
 
@@ -87,6 +88,7 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
   );
   private readonly projectSearchService = inject(ProjectSearchService);
   private readonly projectState = inject(ProjectStateService);
+  private readonly elementNavigation = inject(ElementNavigationService);
   private readonly findInDocumentService = inject(FindInDocumentService);
   private readonly tagService = inject(TagService);
   private readonly relationshipService = inject(RelationshipService);
@@ -552,7 +554,7 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
     if (!result) return;
 
     const query = this.searchQuery().trim();
-    this.projectState.openDocument(result.element);
+    this.elementNavigation.openElement(result.element);
     this.dialogRef.close();
 
     // After the editor has had time to mount, open find-in-document

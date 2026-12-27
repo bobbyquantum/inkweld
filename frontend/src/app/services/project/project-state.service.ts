@@ -1868,6 +1868,12 @@ export class ProjectStateService implements OnDestroy {
   // Tab Operations
   // ─────────────────────────────────────────────────────────────────────────────
 
+  /**
+   * Open a tab for an element and select it. That alone shows the element only
+   * where there is a tab bar, which goes to the address of the selected tab: a
+   * phone, a pop-out window and a desktop without tabs stay on their page. To
+   * show an element call `ElementNavigationService.openElement`.
+   */
   openDocument(element: Element): void {
     const project = this.project();
     if (!project) return;
@@ -2195,40 +2201,36 @@ export class ProjectStateService implements OnDestroy {
    * Opens the new-element dialog. `parentElement` makes the result its first
    * child; `afterElement` instead places it right after that element, as a
    * sibling in the same parent. `dialogData` preselects a type (the command
-   * palette's "New scene", "New worldbuilding element", …).
+   * palette's "New scene", "New worldbuilding element", …). Resolves with the
+   * new element, or with undefined when the writer cancelled; opening it is up
+   * to the caller (`ElementNavigationService.createAndOpen`).
    */
-  showNewElementDialog(
+  async showNewElementDialog(
     parentElement?: Element,
     afterElement?: Element,
     dialogData?: NewElementDialogData
-  ): void {
-    void this.dialogGateway
-      .openNewElementDialog(dialogData)
-      .then(async result => {
-        if (!result) return;
+  ): Promise<Element | undefined> {
+    const result = await this.dialogGateway.openNewElementDialog(dialogData);
+    if (!result) return undefined;
 
-        // A canvas is set up before it exists: its page colours are document
-        // state shared by every collaborator, and its size fixes the export
-        // bounds, so ask now instead of handing out a white sheet by default.
-        let canvasSetup: CanvasSetupDialogResult | undefined;
-        if (result.type === ElementType.Canvas) {
-          canvasSetup = await this.dialogGateway.openCanvasSetupDialog(
-            canvasSetupDataFor(result.preset)
-          );
-          if (!canvasSetup) return;
-        }
+    // A canvas is set up before it exists: its page colours are document
+    // state shared by every collaborator, and its size fixes the export
+    // bounds, so ask now instead of handing out a white sheet by default.
+    let canvasSetup: CanvasSetupDialogResult | undefined;
+    if (result.type === ElementType.Canvas) {
+      canvasSetup = await this.dialogGateway.openCanvasSetupDialog(
+        canvasSetupDataFor(result.preset)
+      );
+      if (!canvasSetup) return undefined;
+    }
 
-        const newElement = this.createElement(result.type, result.name, {
-          parentId: parentElement?.id,
-          afterElementId: afterElement?.id,
-          schemaId: result.schemaId,
-          preset: result.preset,
-          canvasSetup,
-        });
-        if (newElement) {
-          this.openDocument(newElement);
-        }
-      });
+    return this.createElement(result.type, result.name, {
+      parentId: parentElement?.id,
+      afterElementId: afterElement?.id,
+      schemaId: result.schemaId,
+      preset: result.preset,
+      canvasSetup,
+    });
   }
 
   /**
@@ -2403,24 +2405,23 @@ export class ProjectStateService implements OnDestroy {
     return this.elements().find(e => e.id === elementId);
   }
 
-  showNewFolderDialog(parentElement?: Element): void {
-    void this.dialogGateway.openNewFolderDialog().then(result => {
-      if (result) {
-        const newElementId = this.addElement(
-          ElementType.Folder,
-          result.name,
-          parentElement?.id
-        );
+  /**
+   * Opens the new-folder dialog. Resolves with the new folder, or with
+   * undefined when the writer cancelled; opening it is up to the caller
+   * (`ElementNavigationService.createFolderAndOpen`).
+   */
+  async showNewFolderDialog(
+    parentElement?: Element
+  ): Promise<Element | undefined> {
+    const result = await this.dialogGateway.openNewFolderDialog();
+    if (!result) return undefined;
 
-        if (newElementId) {
-          const elements = this.elements();
-          const newElement = elements.find(e => e.id === newElementId);
-          if (newElement) {
-            this.openDocument(newElement);
-          }
-        }
-      }
-    });
+    const newElementId = this.addElement(
+      ElementType.Folder,
+      result.name,
+      parentElement?.id
+    );
+    return this.elements().find(e => e.id === newElementId);
   }
 
   showEditProjectDialog(): void {

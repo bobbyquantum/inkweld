@@ -67,6 +67,7 @@ import { DocumentStorageService } from '@services/local/document-storage.service
 import { CommentService } from '@services/project/comment.service';
 import { ConversationService } from '@services/project/conversation.service';
 import { DocumentService } from '@services/project/document.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { ZenModeService } from '@services/project/zen-mode.service';
 import { RelationshipService } from '@services/relationship';
@@ -176,6 +177,7 @@ export class DocumentElementEditorComponent
 {
   private readonly documentService = inject(DocumentService);
   protected projectState = inject(ProjectStateService);
+  private readonly elementNavigation = inject(ElementNavigationService);
   private readonly settingsService = inject(SettingsService);
   private readonly relationshipService = inject(RelationshipService);
   private readonly dialog = inject(MatDialog);
@@ -1049,10 +1051,9 @@ export class DocumentElementEditorComponent
         break;
 
       case 'navigate': {
-        // Navigate to the element by opening it as a tab
         const element = this.elementRefService.getElementById(action.elementId);
         if (element) {
-          this.projectState.openDocument(element);
+          this.elementNavigation.openElement(element);
         }
         this.contextMenuData.set(null);
         break;
