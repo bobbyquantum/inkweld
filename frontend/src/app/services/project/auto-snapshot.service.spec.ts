@@ -12,6 +12,7 @@ import {
   LocalSnapshotService,
   type StoredSnapshot,
 } from '../local/local-snapshot.service';
+import { UserService } from '../user/user.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import {
   AUTO_SNAPSHOT_NAME_PREFIX,
@@ -48,6 +49,8 @@ describe('AutoSnapshotService', () => {
     warn: ReturnType<typeof vi.fn>;
     error: ReturnType<typeof vi.fn>;
   };
+  const forgetLogout = vi.fn();
+  const beforeLogout = vi.fn((_task: () => Promise<void>) => forgetLogout);
 
   const mockProject: Partial<Project> = {
     username: 'testuser',
@@ -72,6 +75,7 @@ describe('AutoSnapshotService', () => {
   });
 
   beforeEach(() => {
+    vi.clearAllMocks();
     projectSignal = signal<Project | undefined>(mockProject as Project);
     elementsSignal = signal<ProjectElement[]>([
       createElement('doc1', 'Chapter 1', ElementType.Item),
@@ -121,11 +125,23 @@ describe('AutoSnapshotService', () => {
         { provide: UnifiedSnapshotService, useValue: snapshotService },
         { provide: LocalSnapshotService, useValue: localSnapshots },
         { provide: SettingsService, useValue: settingsService },
+        { provide: UserService, useValue: { beforeLogout } },
         { provide: LoggerService, useValue: logger },
       ],
     });
 
     service = TestBed.inject(AutoSnapshotService);
+  });
+
+  it('makes the snapshots before a sign-out', async () => {
+    localEdit$.next('testuser:test-project:doc1');
+
+    await beforeLogout.mock.calls[0][0]();
+    expect(snapshotService.createSnapshot).toHaveBeenCalledTimes(1);
+    expect(service.getDirtyCount()).toBe(0);
+
+    TestBed.resetTestingModule();
+    expect(forgetLogout).toHaveBeenCalledTimes(1);
   });
 
   describe('markDirty / getDirtyCount / clearDirtyState', () => {

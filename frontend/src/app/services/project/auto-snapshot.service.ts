@@ -8,6 +8,7 @@ import {
   LocalSnapshotService,
   type StoredSnapshot,
 } from '../local/local-snapshot.service';
+import { UserService } from '../user/user.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { DocumentService } from './document.service';
 import { ProjectStateService } from './project-state.service';
@@ -50,9 +51,11 @@ const AUTO_SNAPSHOT_SETTING_KEY = 'autoSnapshotsEnabled';
  * 2. When the user closes a document tab, a snapshot is created for that document
  * 3. When the user navigates away from the project (canDeactivate guard),
  *    createAutoSnapshots() is called for all remaining dirty documents
- * 4. Auto-snapshots are throttled (max once per 5 minutes per document)
- * 5. Old auto-snapshots are pruned (max 10 per document)
- * 6. Auto-snapshots are visually distinct from manual ones in the UI
+ * 4. When the user signs out inside a project, that happens before the sign-in
+ *    is removed, or the server would refuse the snapshots
+ * 5. Auto-snapshots are throttled (max once per 5 minutes per document)
+ * 6. Old auto-snapshots are pruned (max 10 per document)
+ * 7. Auto-snapshots are visually distinct from manual ones in the UI
  *
  * Auto-snapshots are stored locally in IndexedDB and synced to server
  * when online, just like manual snapshots.
@@ -96,6 +99,10 @@ export class AutoSnapshotService implements OnDestroy {
    */
   private readonly tabCloseSubscription: Subscription;
 
+  private readonly forgetLogout = inject(UserService).beforeLogout(() =>
+    this.createAutoSnapshots()
+  );
+
   constructor() {
     this.editSubscription = this.documentService.localEdit$.subscribe(
       (documentId: string) => {
@@ -133,6 +140,7 @@ export class AutoSnapshotService implements OnDestroy {
     this.editSubscription.unsubscribe();
     this.wbEditSubscription.unsubscribe();
     this.tabCloseSubscription.unsubscribe();
+    this.forgetLogout();
   }
 
   /**
@@ -177,9 +185,9 @@ export class AutoSnapshotService implements OnDestroy {
   /**
    * Create auto-snapshots for all dirty documents.
    *
-   * This is the main entry point, called from ProjectComponent.ngOnDestroy().
-   * It's fire-and-forget — writes to IndexedDB are fast enough that they'll
-   * complete before the page navigates away.
+   * This is the main entry point, called when the project is left and when the
+   * user signs out. It waits until the snapshots are stored on this device,
+   * not until the server has them.
    */
   async createAutoSnapshots(): Promise<void> {
     if (!this.isEnabled()) {

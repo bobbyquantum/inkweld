@@ -1,4 +1,4 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 import {
@@ -25,7 +25,9 @@ import {
 import { firstValueFrom } from 'rxjs';
 import type * as Y from 'yjs';
 
+import { REQUEST_AUTH_TOKEN } from '../../interceptors/auth.interceptor';
 import { withLock } from '../../utils/with-lock';
+import { AuthTokenService } from '../auth/auth-token.service';
 import { LoggerService } from '../core/logger.service';
 import {
   type CreateSnapshotOptions,
@@ -110,6 +112,7 @@ const ELEMENT_IDENTITY_SNAPSHOT_KEY = '__elementIdentity';
 export class UnifiedSnapshotService {
   private readonly logger = inject(LoggerService);
   private readonly projectState = inject(ProjectStateService);
+  private readonly authToken = inject(AuthTokenService);
   private readonly syncFactory = inject(ElementSyncProviderFactory);
   private readonly localSnapshots = inject(LocalSnapshotService);
   private readonly snapshotsApi = inject(SnapshotsService);
@@ -187,8 +190,11 @@ export class UnifiedSnapshotService {
     // Not awaited: it is stored here, and its turn may come only when a long
     // pass over other snapshots is through, maybe in another window.
     if (!this.syncFactory.isLocalMode()) {
+      // By then the user may have signed out, which is one of the moments when
+      // the app makes snapshots.
+      const token = this.authToken.getToken();
       this.oneAtATime(() =>
-        this.sendSnapshots(projectKey, localSnapshot.id)
+        this.sendSnapshots(projectKey, { onlyId: localSnapshot.id, token })
       ).catch(error =>
         this.logger.warn('UnifiedSnapshot', 'Could not send snapshot', error)
       );
@@ -691,7 +697,7 @@ export class UnifiedSnapshotService {
     onProgress?: (done: number, total: number) => void
   ): Promise<StoredSnapshot[]> {
     return this.oneAtATime(() =>
-      this.sendSnapshots(projectKey, undefined, onProgress)
+      this.sendSnapshots(projectKey, { onProgress })
     );
   }
 
@@ -709,11 +715,21 @@ export class UnifiedSnapshotService {
     return pass;
   }
 
-  /** Send what a project still has to send, or only the snapshot `onlyId`. */
+  /**
+   * Send what a project still has to send, or only the snapshot `onlyId`, with
+   * the current sign-in, or with the one that `token` stands for.
+   */
   private async sendSnapshots(
     projectKey: string,
-    onlyId?: string,
-    onProgress?: (done: number, total: number) => void
+    {
+      onlyId,
+      token = null,
+      onProgress,
+    }: {
+      onlyId?: string;
+      token?: string | null;
+      onProgress?: (done: number, total: number) => void;
+    }
   ): Promise<StoredSnapshot[]> {
     const unsynced = (await this.findUnsentSnapshots(projectKey))
       .filter(s => onlyId === undefined || s.id === onlyId)
@@ -724,7 +740,9 @@ export class UnifiedSnapshotService {
     // since it dates them by their arrival.
     await forEachSequential(unsynced, async (snapshot, index) => {
       onProgress?.(index, unsynced.length);
-      if (!(await this.syncSnapshotToServer(snapshot))) failed.push(snapshot);
+      if (!(await this.syncSnapshotToServer(snapshot, token))) {
+        failed.push(snapshot);
+      }
     });
 
     this.logger.info(
@@ -736,7 +754,8 @@ export class UnifiedSnapshotService {
 
   /** Sync a single snapshot to server. Resolves to whether it took it. */
   private async syncSnapshotToServer(
-    snapshot: StoredSnapshot
+    snapshot: StoredSnapshot,
+    token: string | null
   ): Promise<boolean> {
     const [username, slug] = snapshot.projectKey.split('/');
 
@@ -755,7 +774,14 @@ export class UnifiedSnapshotService {
       };
 
       const serverSnapshot = await firstValueFrom(
-        this.snapshotsApi.createProjectSnapshot(username, slug, request)
+        this.snapshotsApi.createProjectSnapshot(
+          username,
+          slug,
+          request,
+          'body',
+          false,
+          { context: new HttpContext().set(REQUEST_AUTH_TOKEN, token) }
+        )
       );
 
       // Mark as synced with server ID

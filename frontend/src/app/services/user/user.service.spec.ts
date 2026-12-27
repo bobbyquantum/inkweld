@@ -21,6 +21,7 @@ import { saveReturnUrl, takeReturnUrl } from '@utils/return-url';
 import { defer, firstValueFrom, NEVER, of, Subject, throwError } from 'rxjs';
 import { type Mock, vi } from 'vitest';
 
+import { fakeClock } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { userServiceMock } from '../../../testing/user-api.mock';
 import { AuthTokenService } from '../auth/auth-token.service';
@@ -1093,14 +1094,58 @@ describe('UserService', () => {
       expect(routerMock.navigate).toHaveBeenCalledWith(['/']);
     });
 
-    it('should handle logout failure', async () => {
-      // Use the mocks from beforeEach instead of re-injecting
-      authServiceMock.logout.mockReturnValue(
-        throwError(() => new Error('Logout failed'))
-      );
+    it.each([
+      ['refuses', throwError(() => new Error('Logout failed'))],
+      ['never answers', NEVER],
+    ])('signs out when the server %s', async (_, answer) => {
+      await service.setCurrentUser(TEST_USER);
+      authServiceMock.logout.mockReturnValue(answer);
 
-      await expect(service.logout()).rejects.toThrow(UserServiceError);
-      // User should not be cleared on failure since error is thrown before clearCurrentUser
+      await service.logout();
+
+      expect(service.isAuthenticated()).toBe(false);
+      expect(await service.hasCachedUser()).toBe(false);
+      expect(service.error()).toBeUndefined();
+      expect(routerMock.navigate).toHaveBeenCalledWith(['/']);
+    });
+
+    it('finishes what needs the sign-in before that is gone', async () => {
+      const tokens = TestBed.inject(AuthTokenService);
+      tokens.setToken('session');
+      const seen: (string | null)[] = [];
+      const note = () => {
+        seen.push(tokens.getToken());
+      };
+      const takeBack = service.beforeLogout(() => {
+        note();
+        return Promise.reject(new Error('A task that fails'));
+      });
+      authServiceMock.logout.mockImplementation(() => defer(() => of(note())));
+
+      await service.logout();
+      expect(seen).toEqual(['session', 'session']);
+      expect(tokens.getToken()).toBeNull();
+
+      takeBack();
+      await service.logout();
+      expect(seen).toEqual(['session', 'session', null]);
+    });
+
+    it('does not wait for a task that hangs', async () => {
+      authServiceMock.logout.mockReturnValue(NEVER);
+      await service.setCurrentUser(TEST_USER);
+      service.beforeLogout(() => new Promise(() => {}));
+
+      fakeClock();
+      try {
+        const leaving = service.logout();
+        await vi.advanceTimersByTimeAsync(3_000);
+        await leaving;
+      } finally {
+        vi.useRealTimers();
+      }
+
+      expect(service.isAuthenticated()).toBe(false);
     });
   });
 

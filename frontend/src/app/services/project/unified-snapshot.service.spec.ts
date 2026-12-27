@@ -19,7 +19,9 @@ import * as Y from 'yjs';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { extendedSchema } from '../../components/element-ref/extended-schema';
+import { REQUEST_AUTH_TOKEN } from '../../interceptors/auth.interceptor';
 import { type ProjectElement } from '../../models/project-element';
+import { AuthTokenService } from '../auth/auth-token.service';
 import { LoggerService } from '../core/logger.service';
 import {
   LocalSnapshotService,
@@ -274,6 +276,26 @@ describe('UnifiedSnapshotService', () => {
         expect(localSnapshots.markSynced).toHaveBeenCalled()
       );
       expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalledTimes(1);
+    });
+
+    it('should send with the sign-in of the moment it was made', async () => {
+      const tokens = TestBed.inject(AuthTokenService);
+      vi.spyOn(tokens, 'getToken').mockReturnValueOnce('session');
+      documentService.getYDoc.mockResolvedValue(new Y.Doc());
+      localSnapshots.createSnapshot.mockResolvedValue(mockStoredSnapshot);
+      localSnapshots.getUnsyncedSnapshots.mockResolvedValue([
+        mockStoredSnapshot,
+      ]);
+
+      // Signed out before its turn comes
+      await service.createSnapshot('doc-123', 'Test Snapshot');
+      await vi.waitFor(() =>
+        expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalled()
+      );
+
+      const [, , , , , options] = snapshotsApi.createProjectSnapshot.mock
+        .calls[0] as Parameters<SnapshotsService['createProjectSnapshot']>;
+      expect(options?.context?.get(REQUEST_AUTH_TOKEN)).toBe('session');
     });
 
     it('should not send what a running pass has sent already', async () => {

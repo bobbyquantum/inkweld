@@ -16,6 +16,7 @@ import {
 } from '@inkweld/index';
 import { appUrl, isHomeAssistantIngress } from '@utils/app-base';
 import { takeReturnUrl, takeReturnUrlForNewProfile } from '@utils/return-url';
+import { waitAtMost } from '@utils/wait-at-most';
 import {
   catchError,
   firstValueFrom,
@@ -68,6 +69,8 @@ const REMEMBERED_USER_WAIT_MS = 4_000;
 const UNKNOWN_USER_WAIT_MS = 15_000;
 /** A re-check without an answer gives up, so that the next one can start. */
 const RECHECK_WAIT_MS = 30_000;
+/** Signing out doesn't wait any longer for what is done before it. */
+const LOGOUT_TASKS_WAIT_MS = 3_000;
 /** How long someone found to have no picture is not asked about again */
 const MISSING_AVATAR_MS = 5 * 60_000;
 /**
@@ -90,6 +93,9 @@ export class UserService {
   private readonly authTokenService = inject(AuthTokenService);
   private readonly storageContext = inject(StorageContextService);
   private readonly destroyRef = inject(DestroyRef);
+
+  /** What is done before a sign-out, see {@link beforeLogout} */
+  private readonly logoutTasks = new Set<() => Promise<void>>();
 
   /** Avatar requests under way, and the answers for people without one */
   private readonly avatarRequests = new Map<
@@ -550,12 +556,34 @@ export class UserService {
     });
   }
 
+  /**
+   * Have `task` done when the person signs out, while the sign-in is still
+   * there. It must not wait for the server, which may be out of reach.
+   *
+   * @returns The function that takes the task back.
+   */
+  beforeLogout(task: () => Promise<void>): () => void {
+    this.logoutTasks.add(task);
+    return () => this.logoutTasks.delete(task);
+  }
+
+  /**
+   * Sign out on this device. The server keeps no sessions, so it is told, but
+   * not waited for: a computer that others use too must not stay signed in
+   * because the server can't be reached.
+   */
   async logout(): Promise<void> {
     this.isLoading.set(true);
     this.error.set(undefined);
 
     try {
-      await firstValueFrom(this.authenticationService.logout());
+      const tasks = [...this.logoutTasks].map(task => task());
+      await waitAtMost(Promise.allSettled(tasks), LOGOUT_TASKS_WAIT_MS);
+      // Carries the sign-in that is removed next
+      this.authenticationService.logout().subscribe({
+        error: error =>
+          this.logger.warn('UserService', 'Could not tell the server', error),
+      });
       await this.clearCurrentUser();
       if (isHomeAssistantIngress()) {
         this.setIngressSignedOut(true);
