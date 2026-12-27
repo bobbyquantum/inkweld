@@ -816,21 +816,23 @@
       <span class="cdk-visually-hidden">{{ syncTooltip() }}</span>
     </span>
     <span class="status-actions">
-      <button
-        type="button"
-        class="status-chip snapshots-btn"
-        (click)="openSnapshotsDialog()"
-        [matTooltip]="
-          (templateEditingEnabled()
-            ? 'worldbuilding.schemaEdit.snapshots'
-            : 'worldbuilding.editor.snapshots'
-          ) | transloco
-        "
-        matTooltipShowDelay="600"
-        data-testid="toolbar-snapshots">
-        <mat-icon aria-hidden="true" class="chip-icon">history</mat-icon>
-        <span>{{ 'worldbuilding.editor.snapshotsLabel' | transloco }}</span>
-      </button>
+      @if (projectState.canWrite()) {
+        <button
+          type="button"
+          class="status-chip snapshots-btn"
+          (click)="openSnapshotsDialog()"
+          [matTooltip]="
+            (templateEditingEnabled()
+              ? 'worldbuilding.schemaEdit.snapshots'
+              : 'worldbuilding.editor.snapshots'
+            ) | transloco
+          "
+          matTooltipShowDelay="600"
+          data-testid="toolbar-snapshots">
+          <mat-icon aria-hidden="true" class="chip-icon">history</mat-icon>
+          <span>{{ 'worldbuilding.editor.snapshotsLabel' | transloco }}</span>
+        </button>
+      }
       @if (!previewMode() && schemaState()) {
         <button
           type="button"

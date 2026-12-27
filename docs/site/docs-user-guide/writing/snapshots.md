@@ -23,6 +23,8 @@ Each snapshot stores:
 
 Canvases, including the canvas tabs of a worldbuilding element, are not saved in snapshots, so restoring one leaves them as they are.
 
+Snapshots are for people who can edit the project. Somebody who can only read it, as a [Viewer](../collaboration/sharing) or with a public link, doesn't see them.
+
 ## Creating a Snapshot
 
 1. Open a document or worldbuilding element

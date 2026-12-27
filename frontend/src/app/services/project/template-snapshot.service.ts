@@ -3,6 +3,7 @@ import { type ElementTypeSchema } from '@models/schema-types';
 
 import { type StoredSnapshot } from '../local/local-snapshot.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
+import { ProjectStateService } from './project-state.service';
 import {
   type UnifiedSnapshot,
   UnifiedSnapshotService,
@@ -25,6 +26,7 @@ export function templateSnapshotDocumentId(schemaId: string): string {
 export class TemplateSnapshotService {
   private readonly snapshots = inject(UnifiedSnapshotService);
   private readonly worldbuildingService = inject(WorldbuildingService);
+  private readonly projectState = inject(ProjectStateService);
 
   /**
    * Create a snapshot of a template as it is in the library.
@@ -63,6 +65,10 @@ export class TemplateSnapshotService {
 
   /** Make a template what it was when a snapshot was taken. */
   async restoreTemplateSnapshot(snapshotId: string): Promise<void> {
+    if (!this.projectState.canWrite()) {
+      throw new Error('Restoring a snapshot needs write access');
+    }
+
     const snapshot = await this.snapshots.getSnapshotForRestore(snapshotId);
     const schema = snapshot?.worldbuildingData?.['schema'] as
       ElementTypeSchema | undefined;

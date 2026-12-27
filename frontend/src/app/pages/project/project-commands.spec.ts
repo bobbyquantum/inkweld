@@ -147,10 +147,12 @@ describe('buildProjectCommands', () => {
       ]);
     });
 
-    it('cannot take a snapshot without write access', () => {
+    it('leave snapshots to people who can edit', () => {
       host.currentDocumentId.mockReturnValue('alice:novel:doc');
+      expect(enabled('project.openSnapshots')).toBe(true);
       host.canWrite.mockReturnValue(false);
       expect(enabled('project.takeSnapshot')).toBe(false);
+      expect(enabled('project.openSnapshots')).toBe(false);
     });
 
     it('show Mod-f for find, bound by the editor', () => {

@@ -416,6 +416,12 @@ export class UnifiedSnapshotService {
     documentId: string,
     snapshotId: string
   ): Promise<boolean> {
+    // The server refuses what a viewer changes, but this device would keep the
+    // old text, and send it as soon as they become an editor
+    if (!this.projectState.canWrite()) {
+      throw new Error('Restoring a snapshot needs write access');
+    }
+
     const snapshot = await this.getSnapshotForRestore(snapshotId);
     if (!snapshot) {
       throw new Error(`Snapshot ${snapshotId} not found`);

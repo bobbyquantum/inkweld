@@ -1618,6 +1618,8 @@ describe('DocumentElementEditorComponent', () => {
       return commentService;
     };
     const root = () => fixture.nativeElement as HTMLElement;
+    const snapshotsButton = () =>
+      root().querySelector('[data-testid="toolbar-snapshots"]');
 
     it('keeps the comments a project shows its readers', async () => {
       await render();
@@ -1627,6 +1629,13 @@ describe('DocumentElementEditorComponent', () => {
         root().querySelector('.editor-container')?.classList
       ).not.toContain('comments-hidden');
       expect(component.commentPopoverAttrs()).toEqual(clicked);
+    });
+
+    it('hides snapshots, which only a writer can restore', async () => {
+      await render();
+
+      expect(root().querySelector('.status-actions')).toBeTruthy();
+      expect(snapshotsButton()).toBeNull();
     });
 
     it('hides comments a public link does not share', async () => {
@@ -1642,7 +1651,7 @@ describe('DocumentElementEditorComponent', () => {
       expect(commentService.commentClickEvent()).toBeNull();
     });
 
-    it('keeps the toolbar for a writer', () => {
+    it('keeps the toolbar and snapshots for a writer', () => {
       showCommentsSignal.set(false);
       canWriteSignal.set(true);
       // Checked straight away: a writer's toolbar schedules a selection
@@ -1650,6 +1659,7 @@ describe('DocumentElementEditorComponent', () => {
       fixture.detectChanges();
 
       expect(root().querySelector('app-editor-toolbar')).toBeTruthy();
+      expect(snapshotsButton()).toBeTruthy();
     });
   });
 

@@ -48,6 +48,7 @@ describe('UnifiedSnapshotService', () => {
   let projectState: {
     project: ReturnType<typeof signal<Project | undefined>>;
     elements: ReturnType<typeof signal<ProjectElement[]>>;
+    canWrite: ReturnType<typeof signal<boolean>>;
   };
   let documentService: { getYDoc: ReturnType<typeof vi.fn> };
   let localSnapshots: {
@@ -138,6 +139,7 @@ describe('UnifiedSnapshotService', () => {
     projectState = {
       project: projectSignal,
       elements: elementsSignal,
+      canWrite: signal(true),
     };
 
     documentService = {
@@ -648,6 +650,18 @@ describe('UnifiedSnapshotService', () => {
   });
 
   describe('restoreFromSnapshot', () => {
+    it('should leave the copy of somebody who can only read alone', async () => {
+      const ydoc = new Y.Doc();
+      documentService.getYDoc.mockResolvedValue(ydoc);
+      projectState.canWrite.set(false);
+
+      await expect(
+        service.restoreFromSnapshot('doc-123', mockStoredSnapshot.id)
+      ).rejects.toThrow('write access');
+
+      expect(ydoc.getXmlFragment('prosemirror')).toHaveLength(0);
+    });
+
     it('should throw if snapshot not found', async () => {
       localSnapshots.getSnapshotById.mockResolvedValue(undefined);
       syncFactory.isLocalMode.mockReturnValue(true);

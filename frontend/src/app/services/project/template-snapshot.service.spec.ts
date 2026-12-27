@@ -1,10 +1,11 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { type ElementTypeSchema } from '@models/schema-types';
 import { type StoredSnapshot } from '@services/local/local-snapshot.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { vi } from 'vitest';
 
+import { ProjectStateService } from './project-state.service';
 import {
   templateSnapshotDocumentId,
   TemplateSnapshotService,
@@ -23,6 +24,7 @@ describe('TemplateSnapshotService', () => {
     getSchemaById: ReturnType<typeof vi.fn>;
     saveSchemaToLibrary: ReturnType<typeof vi.fn>;
   };
+  const canWrite = signal(true);
 
   const schema: ElementTypeSchema = {
     id: 'char',
@@ -46,6 +48,7 @@ describe('TemplateSnapshotService', () => {
   };
 
   beforeEach(() => {
+    canWrite.set(true);
     snapshots = {
       saveSnapshot: vi.fn().mockResolvedValue(snapshot),
       listSnapshots: vi.fn().mockResolvedValue([]),
@@ -63,6 +66,7 @@ describe('TemplateSnapshotService', () => {
         TemplateSnapshotService,
         { provide: UnifiedSnapshotService, useValue: snapshots },
         { provide: WorldbuildingService, useValue: worldbuilding },
+        { provide: ProjectStateService, useValue: { canWrite } },
       ],
     });
     service = TestBed.inject(TemplateSnapshotService);
@@ -146,6 +150,15 @@ describe('TemplateSnapshotService', () => {
 
     await expect(service.restoreTemplateSnapshot(snapshot.id)).rejects.toThrow(
       'Template snapshot not found'
+    );
+    expect(worldbuilding.saveSchemaToLibrary).not.toHaveBeenCalled();
+  });
+
+  it('should not restore for somebody who can only read', async () => {
+    canWrite.set(false);
+
+    await expect(service.restoreTemplateSnapshot(snapshot.id)).rejects.toThrow(
+      'write access'
     );
     expect(worldbuilding.saveSchemaToLibrary).not.toHaveBeenCalled();
   });
