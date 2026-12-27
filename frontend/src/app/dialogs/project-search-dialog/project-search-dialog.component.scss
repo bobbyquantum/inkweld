@@ -31,6 +31,9 @@
 
   .search-input {
     flex: 1;
+    // Below a field's own width, or it pushes the buttons out of sight on a
+    // small phone
+    min-width: 0;
     border: none;
     outline: none;
     font-size: 16px;
@@ -271,20 +274,19 @@
   display: flex;
   flex-direction: column;
   background-color: var(--sys-surface);
+  outline: none;
 
   .search-wrapper {
     padding: 8px;
     gap: 4px;
   }
-
-  .search-input {
-    min-width: 0;
-  }
 }
 
-// Out of reach of the keyboard and screen readers while it is covered
+// Out of reach of the keyboard and screen readers while it is covered. Not by
+// `visibility`: with reduced motion that changes a moment too late for the
+// focus to go back.
 .picker ~ * {
-  visibility: hidden;
+  display: none;
 }
 
 .picker-list {

@@ -1,7 +1,14 @@
 <div class="project-search-container" data-testid="project-search-dialog">
   <!-- Small screens: a screen of its own to look for a tag or a template -->
   @if (picker(); as kind) {
-    <div class="picker" data-testid="filter-picker">
+    <div
+      #pickerPanel
+      class="picker"
+      role="group"
+      tabindex="-1"
+      [attr.aria-label]="'dialogs.projectSearch.picker.' + kind | transloco"
+      (keydown.escape)="onPickerEscape($event)"
+      data-testid="filter-picker">
       <div class="search-wrapper">
         <button
           mat-icon-button
@@ -130,7 +137,7 @@
 
       <!-- Worldbuilding Schema Filter -->
       @if (hasSchemas()) {
-        <div class="filter-section">
+        <div class="filter-section" #section>
           <span class="filter-label">{{
             'dialogs.projectSearch.schemaFilter' | transloco
           }}</span>
@@ -151,7 +158,7 @@
           >
           <button
             class="find-button"
-            (click)="openPicker('schemas')"
+            (click)="openPicker('schemas', section)"
             data-testid="find-schemas">
             <mat-icon>search</mat-icon>
             <span class="find-text">{{
@@ -163,7 +170,7 @@
 
       <!-- Tag Filter -->
       @if (hasTags()) {
-        <div class="filter-section">
+        <div class="filter-section" #section>
           <span class="filter-label">{{
             'dialogs.projectSearch.tagsFilter' | transloco
           }}</span>
@@ -186,7 +193,7 @@
           >
           <button
             class="find-button"
-            (click)="openPicker('tags')"
+            (click)="openPicker('tags', section)"
             data-testid="find-tags">
             <mat-icon>search</mat-icon>
             <span class="find-text">{{
@@ -205,15 +212,18 @@
           <div class="filter-chips">
             <select
               class="relationship-select"
-              [value]="relatedToElementId()"
               (change)="setRelatedToElement($any($event.target).value)"
               data-testid="filter-related-to"
               id="project-search-related-to-select">
-              <option value="">
+              <option value="" [selected]="!relatedToElementId()">
                 {{ 'dialogs.projectSearch.anyElement' | transloco }}
               </option>
               @for (el of relatedElements(); track el.id) {
-                <option [value]="el.id">{{ el.name }}</option>
+                <option
+                  [value]="el.id"
+                  [selected]="el.id === relatedToElementId()">
+                  {{ el.name }}
+                </option>
               }
             </select>
           </div>

@@ -1,4 +1,5 @@
 import {
+  afterNextRender,
   type AfterViewInit,
   ChangeDetectionStrategy,
   Component,
@@ -6,9 +7,11 @@ import {
   type ElementRef,
   HostListener,
   inject,
+  Injector,
   type OnDestroy,
   signal,
   ViewChild,
+  viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import {
@@ -87,8 +90,11 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
   private readonly tagService = inject(TagService);
   private readonly relationshipService = inject(RelationshipService);
   private readonly worldbuildingService = inject(WorldbuildingService);
+  private readonly injector = inject(Injector);
 
   @ViewChild('searchInput') searchInput!: ElementRef<HTMLInputElement>;
+  private readonly pickerPanel =
+    viewChild<ElementRef<HTMLElement>>('pickerPanel');
 
   /** Current search query entered by the user */
   readonly searchQuery = signal('');
@@ -212,6 +218,9 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
   /** The filter whose choices a small screen shows in a list of their own */
   readonly picker = signal<FilterPicker | null>(null);
 
+  /** The part of the filter panel that the list was opened from */
+  private pickerSection: HTMLElement | null = null;
+
   /** What was typed to narrow that list */
   readonly pickerQuery = signal('');
 
@@ -298,16 +307,37 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
     this.debounceTimer = setTimeout(() => this.runSearch(value), 300);
   }
 
-  /** Open the list of a filter's choices */
-  openPicker(kind: FilterPicker): void {
+  /** Open the list of a filter's choices, from its part of the filter panel */
+  openPicker(kind: FilterPicker, section: HTMLElement): void {
     this.pickerQuery.set('');
+    this.pickerSection = section;
     this.picker.set(kind);
+    // The button that had the focus is covered now. The list gets it rather
+    // than its field, which would open a phone's keyboard over the list.
+    this.afterRender(() => this.pickerPanel()?.nativeElement.focus());
   }
 
   /** Go back from the list to the results */
   closePicker(): void {
     this.leadWithChosen();
     this.picker.set(null);
+    this.afterRender(() => {
+      const row = this.pickerSection?.querySelector('.filter-chips');
+      // Swiped along or not: what was chosen is at its start now
+      if (row) row.scrollLeft = 0;
+      this.pickerSection?.querySelector<HTMLElement>('.find-button')?.focus();
+    });
+  }
+
+  /** Leave only the list: the dialog, which closes on Escape, isn't told. */
+  onPickerEscape(event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.closePicker();
+  }
+
+  private afterRender(callback: () => void): void {
+    afterNextRender(callback, { injector: this.injector });
   }
 
   /** Choose, or stop choosing, an item of the list */
@@ -326,15 +356,15 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
     if (!last) return;
 
     // What was deleted since can't be shown or unchosen, so it has to go
-    const existing = (ids: string[] = [], items: { id: string }[]) =>
+    const existing = (items: { id: string }[], ids: string[] = []) =>
       ids.filter(id => items.some(item => item.id === id));
-    this.selectedTagIds.set(existing(last.tagIds, this.availableTags()));
+    this.selectedTagIds.set(existing(this.availableTags(), last.tagIds));
     this.selectedSchemaIds.set(
-      existing(last.schemaIds, this.availableSchemas())
+      existing(this.availableSchemas(), last.schemaIds)
     );
     this.selectedElementTypes.set(last.elementTypes ?? []);
     this.relatedToElementId.set(
-      existing([last.relatedToElementId ?? ''], this.relatedElements())[0] ?? ''
+      existing(this.relatedElements(), [last.relatedToElementId ?? ''])[0] ?? ''
     );
     this.showFilters.set(last.panelOpen);
   }
@@ -472,14 +502,7 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
 
   private handleKeydown(event: KeyboardEvent): void {
     // The results are out of sight behind the picker
-    if (this.picker()) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        this.closePicker();
-      }
-      return;
-    }
+    if (this.picker()) return;
 
     const results = this.resultsList();
 

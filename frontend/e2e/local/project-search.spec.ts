@@ -168,8 +168,25 @@ test.describe('Project Search', () => {
       await expect(results).toContainText('Dragon Story');
       await page.getByTestId('clear-filters').click();
       await expect(results.getByRole('option')).not.toHaveCount(1);
+    });
+
+    await test.step('Escape leaves only the list of tags a small window has', async () => {
+      const size = page.viewportSize()!;
+      await page.setViewportSize({ width: 390, height: 800 });
+      await page.getByTestId('find-tags').click();
+      await page.getByTestId('filter-picker-input').fill('wing');
+      await page
+        .locator('[data-testid^="filter-picker-item-"]')
+        .filter({ hasText: 'Winged' })
+        .click();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('filter-picker')).toBeHidden();
+      await expect(page.getByTestId('find-tags')).toBeFocused();
+      await expect(results.getByRole('option')).toHaveCount(1);
+
       await page.keyboard.press('Escape');
       await expect(dialog).not.toBeVisible();
+      await page.setViewportSize(size);
     });
 
     await test.step("a tag's count in the settings lists the document", async () => {

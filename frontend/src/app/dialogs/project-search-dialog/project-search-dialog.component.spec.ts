@@ -59,6 +59,7 @@ describe('ProjectSearchDialogComponent', () => {
   let mockFindInDocument: MockedObject<FindInDocumentService>;
   let mockTagService: Partial<TagService>;
   let allTags: WritableSignal<TagDefinition[]>;
+  let elements: WritableSignal<Element[]>;
   let mockRelationshipService: Partial<RelationshipService>;
   let mockWorldbuildingService: Partial<WorldbuildingService>;
 
@@ -81,9 +82,10 @@ describe('ProjectSearchDialogComponent', () => {
       MockedObject<ProjectSearchService>
     > as MockedObject<ProjectSearchService>;
 
+    elements = signal<Element[]>([]);
     mockProjectState = {
       openDocument: vi.fn(),
-      elements: signal<Element[]>([]),
+      elements,
       project: signal(undefined),
     } as Partial<
       MockedObject<ProjectStateService>
@@ -410,6 +412,26 @@ describe('ProjectSearchDialogComponent', () => {
       ]);
     });
 
+    it('should show whom the elements are related to', () => {
+      mockRelationshipService.hasRelationships = () => true;
+      elements.set([makeElement('el-1', 'Ada'), makeElement('el-2', 'Ben')]);
+      mockProjectSearchService.rememberedFilters.mockReturnValue({
+        relatedToElementId: 'el-2',
+        panelOpen: true,
+      });
+
+      const reopened = TestBed.createComponent(ProjectSearchDialogComponent);
+      reopened.detectChanges();
+      const select = (
+        reopened.nativeElement as HTMLElement
+      ).querySelector<HTMLSelectElement>('[data-testid="filter-related-to"]')!;
+      expect(select.value).toBe('el-2');
+
+      reopened.componentInstance.clearFilters();
+      reopened.detectChanges();
+      expect(select.value).toBe('');
+    });
+
     it('should hand over its filters when it closes', () => {
       component.toggleFilters();
       component.toggleTag('tag-1');
@@ -463,21 +485,40 @@ describe('ProjectSearchDialogComponent', () => {
     });
 
     it('should pick schemas too', () => {
-      component.openPicker('schemas');
+      component.openPicker('schemas', document.createElement('div'));
       component.togglePickerItem('schema-1');
       expect(component.selectedSchemaIds()).toEqual(['schema-1']);
     });
 
-    it('should go back on Escape without closing the search', () => {
+    it('should take the focus from the button that it covers', () => {
+      expect(document.activeElement).toBe(find('filter-picker'));
+    });
+
+    it('should show the start of the row afterwards, where the chosen are', () => {
+      const row = find('filter-tag-tag-0')!.parentElement!;
+      row.scrollLeft = 50;
+      find('filter-picker-done')!.click();
+      fixture.detectChanges();
+      expect(row.scrollLeft).toBe(0);
+    });
+
+    it('should not open the result behind it on Enter', () => {
       component.onDocumentKeydown(
         new KeyboardEvent('keydown', { key: 'Enter' })
       );
-      component.onDocumentKeydown(
-        new KeyboardEvent('keydown', { key: 'Escape' })
+      expect(component.picker()).toBe('tags');
+      expect(mockDialogRef.close).not.toHaveBeenCalled();
+    });
+
+    it('should go back on Escape, and not pass it on to the dialog', () => {
+      const passedOn = vi.fn();
+      fixture.nativeElement.addEventListener('keydown', passedOn);
+      find('filter-picker-input')!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
       );
 
       expect(component.picker()).toBeNull();
-      expect(mockDialogRef.close).not.toHaveBeenCalled();
+      expect(passedOn).not.toHaveBeenCalled();
     });
   });
 
