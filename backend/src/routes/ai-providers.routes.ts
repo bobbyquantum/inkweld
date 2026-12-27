@@ -15,7 +15,9 @@ import {
   type ParsedFalModelInfo,
 } from '../services/fal-model-metadata.service';
 import { hasEditVariant } from '../services/image-providers/falai-references';
+import { fetchModelList, ModelListError } from '../services/ai-model-list';
 import { logger } from '../services/logger.service';
+import { isOpenAiEndpoint } from '../services/openai-lint.service';
 import { stripTrailingSlashes } from '../utils/string-utils';
 import {
   ErrorSchema,
@@ -515,6 +517,12 @@ const falaiModelsCacheByCategory: Record<
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
+/** What an administrator reads when a list can't be shown. */
+const missingModels = (error: unknown) => {
+  if (error instanceof ModelListError) return { error: error.message };
+  throw error;
+};
+
 // Get OpenRouter models
 const getOpenRouterModelsRoute = createRoute({
   method: 'get',
@@ -564,42 +572,29 @@ aiProvidersRoutes.openapi(getOpenRouterModelsRoute, async (c) => {
   }
 
   try {
-    // Fetch models from OpenRouter
-    const response = await fetch('https://openrouter.ai/api/v1/models', {
-      headers: {
-        Authorization: `Bearer ${apiKeyConfig.value}`,
-        'HTTP-Referer': getAppUrl(c),
-        'X-Title': getAppName(c),
-      },
+    const listed = await fetchModelList<{
+      id: string;
+      name: string;
+      description?: string;
+      context_length?: number;
+      pricing?: {
+        prompt?: string;
+        completion?: string;
+      };
+      architecture?: {
+        modality?: string;
+        input_modalities?: string[];
+        output_modalities?: string[];
+      };
+    }>('OpenRouter', 'https://openrouter.ai/api/v1/models', {
+      Authorization: `Bearer ${apiKeyConfig.value}`,
+      'HTTP-Referer': getAppUrl(c),
+      'X-Title': getAppName(c),
     });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      providerLog.error('Failed to fetch models', { status: response.status, error: errorText });
-      return c.json({ error: `OpenRouter API error: ${response.status}` }, 502);
-    }
-
-    const data = (await response.json()) as {
-      data: Array<{
-        id: string;
-        name: string;
-        description?: string;
-        context_length?: number;
-        pricing?: {
-          prompt?: string;
-          completion?: string;
-        };
-        architecture?: {
-          modality?: string;
-          input_modalities?: string[];
-          output_modalities?: string[];
-        };
-      }>;
-    };
 
     // Transform and filter models (only include text models)
     // Use output_modalities to properly detect text vs image-only models
-    const models = data.data
+    const models = listed
       .filter((m) => {
         // Include models that output text
         const outputModalities = m.architecture?.output_modalities || [];
@@ -637,8 +632,7 @@ aiProvidersRoutes.openapi(getOpenRouterModelsRoute, async (c) => {
       200
     );
   } catch (err) {
-    providerLog.error(' Error fetching models:', err);
-    return c.json({ error: 'Failed to fetch models from OpenRouter' }, 502);
+    return c.json(missingModels(err), 502);
   }
 });
 
@@ -646,9 +640,9 @@ aiProvidersRoutes.openapi(getOpenRouterModelsRoute, async (c) => {
 // OpenAI-Compatible Models Fetching
 // ============================================================================
 
-// Cache for OpenAI-compatible models. It belongs to the address and the key that
-// it was loaded with, so a changed setting never shows the models of the old one.
-let openaiCompatibleModelsCache: {
+// Cache for OpenAI's models. It belongs to the address and the key that it was
+// loaded with, so a changed setting never shows the models of the old one.
+let openaiModelsCache: {
   source: string;
   models: Array<{ id: string; name: string }>;
   timestamp: number;
@@ -661,7 +655,7 @@ const getOpenaiCompatibleModelsRoute = createRoute({
   tags: ['AI Providers'],
   summary: 'Get OpenAI-compatible models',
   description:
-    'Fetch available models from the configured OpenAI-compatible endpoint (OpenAI API, Ollama, LM Studio, etc.). Results are cached for 1 hour.',
+    'Fetch available models from the configured OpenAI-compatible endpoint (OpenAI API, Ollama, LM Studio, etc.). The list of OpenAI is cached for 1 hour, another server is asked each time.',
   operationId: 'getOpenaiCompatibleModels',
   responses: {
     200: {
@@ -713,69 +707,36 @@ aiProvidersRoutes.openapi(getOpenaiCompatibleModelsRoute, async (c) => {
 
   const source = `${endpoint} ${apiKey}`;
   if (
-    openaiCompatibleModelsCache?.source === source &&
-    Date.now() - openaiCompatibleModelsCache.timestamp < CACHE_TTL_MS
+    openaiModelsCache?.source === source &&
+    Date.now() - openaiModelsCache.timestamp < CACHE_TTL_MS
   ) {
     return c.json(
       {
-        models: openaiCompatibleModelsCache.models,
+        models: openaiModelsCache.models,
         cached: true,
-        lastUpdated: new Date(openaiCompatibleModelsCache.timestamp).toISOString(),
+        lastUpdated: new Date(openaiModelsCache.timestamp).toISOString(),
       },
       200
     );
   }
 
   try {
-    const modelsUrl = `${stripTrailingSlashes(endpoint)}/models`;
-    const response = await fetch(modelsUrl, {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-    });
+    const isOpenAi = isOpenAiEndpoint(endpoint);
+    const listed = await fetchModelList<{ id?: string; name?: string }>(
+      isOpenAi ? 'OpenAI' : 'The server',
+      `${stripTrailingSlashes(endpoint)}/models`,
+      { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }
+    );
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      providerLog.error('Failed to fetch OpenAI-compatible models', {
-        status: response.status,
-        error: errorText,
-      });
-      return c.json({ error: `OpenAI-compatible API error: ${response.status}` }, 502);
-    }
+    // Ollama's own API has only a name: { models: [{ name: "llama3:latest", ... }] }
+    const models = listed
+      .map((model) => model.id ?? model.name)
+      .filter((id) => id !== undefined)
+      .map((id) => ({ id, name: id }))
+      .sort((a, b) => a.name.localeCompare(b.name));
 
-    const data = (await response.json()) as {
-      data?: Array<{ id: string; object?: string; owned_by?: string }>;
-      // Ollama returns { models: [...] } with a different shape
-      models?: Array<{ name: string; model?: string }>;
-    };
-
-    // Normalize both OpenAI and Ollama response formats
-    let models: Array<{ id: string; name: string }>;
-    if (data.data && Array.isArray(data.data)) {
-      // OpenAI format: { data: [{ id: "gpt-6-luna", ... }] }
-      models = data.data.map((m) => ({
-        id: m.id,
-        name: m.id,
-      }));
-    } else if (data.models && Array.isArray(data.models)) {
-      // Ollama format: { models: [{ name: "llama3:latest", ... }] }
-      models = data.models.map((m) => ({
-        id: m.name,
-        name: m.name,
-      }));
-    } else {
-      models = [];
-    }
-
-    models.sort((a, b) => a.name.localeCompare(b.name));
-
-    // Update cache
-    openaiCompatibleModelsCache = {
-      source,
-      models,
-      timestamp: Date.now(),
-    };
+    // On a server of one's own, a model that was just installed shows up at once
+    if (isOpenAi) openaiModelsCache = { source, models, timestamp: Date.now() };
 
     return c.json(
       {
@@ -786,8 +747,7 @@ aiProvidersRoutes.openapi(getOpenaiCompatibleModelsRoute, async (c) => {
       200
     );
   } catch (err) {
-    providerLog.error('Error fetching OpenAI-compatible models:', err);
-    return c.json({ error: 'Failed to fetch models from OpenAI-compatible endpoint' }, 502);
+    return c.json(missingModels(err), 502);
   }
 });
 

@@ -1,5 +1,5 @@
 import { provideZonelessChangeDetection, signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
@@ -39,6 +39,7 @@ async function flushPromises(): Promise<void> {
 
 describe('AdminAiSettingsComponent', () => {
   let component: AdminAiSettingsComponent;
+  let fixture: ComponentFixture<AdminAiSettingsComponent>;
   let mockConfigService: MockedObject<AdminConfigService>;
   let mockImageService: MockedObject<AIImageGenerationService>;
   let mockProvidersService: MockedObject<AIProvidersService>;
@@ -308,7 +309,7 @@ describe('AdminAiSettingsComponent', () => {
       .overrideProvider(MatDialog, { useValue: mockDialog })
       .compileComponents();
 
-    const fixture = TestBed.createComponent(AdminAiSettingsComponent);
+    fixture = TestBed.createComponent(AdminAiSettingsComponent);
     component = fixture.componentInstance;
   });
 
@@ -1078,6 +1079,69 @@ describe('AdminAiSettingsComponent', () => {
 
       expect(savingDuringCall).toBe(true);
       expect(component.isSaving()).toBe(false);
+    });
+  });
+
+  describe('A server that was away for a moment', () => {
+    const covers = {
+      id: 'covers',
+      name: 'Book covers',
+      provider: AdminImageModelProfileProvider.Falai,
+      modelId: 'fal-ai/flux/dev',
+      enabled: true,
+    };
+    const byTestId = (id: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        `[data-testid="${id}"]`
+      );
+    const shown = async (): Promise<void> => {
+      await flushPromises();
+      await fixture.whenStable();
+    };
+
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const down = throwError(() => new Error('502'));
+      mockProfilesService.adminListImageProfiles.mockReturnValueOnce(down);
+    });
+
+    const isBack = () =>
+      mockProfilesService.adminListImageProfiles.mockReturnValue(
+        of([covers]) as never
+      );
+
+    it('shows the profiles after Retry on the whole page', async () => {
+      mockConfigService.getAllConfig.mockRejectedValueOnce(new Error('502'));
+      await shown();
+      expect(byTestId('profiles-section-card')).toBeNull();
+      isBack();
+
+      (fixture.nativeElement as HTMLElement)
+        .querySelector<HTMLButtonElement>('.error-card button')!
+        .click();
+      await shown();
+
+      expect(byTestId('profile-item-covers')).not.toBeNull();
+      expect(component.imageProfileProviders()).toHaveLength(3);
+    });
+
+    it("doesn't call profiles that it couldn't read none, and reads them again", async () => {
+      await shown();
+
+      expect(byTestId('profiles-error-state')?.textContent).toContain(
+        'Failed to load image profiles'
+      );
+      expect(byTestId('profiles-empty-state')).toBeNull();
+      // Its form would have no provider to choose
+      expect(byTestId('create-profile-button')).toBeNull();
+      isBack();
+
+      byTestId('profiles-retry')!.click();
+      await shown();
+
+      expect(byTestId('profiles-error-state')).toBeNull();
+      expect(byTestId('profile-item-covers')).not.toBeNull();
+      expect(byTestId('create-profile-button')).not.toBeNull();
     });
   });
 

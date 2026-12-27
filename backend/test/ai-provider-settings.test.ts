@@ -352,10 +352,10 @@ describe('AI provider settings', () => {
     it('come from the address that is set now, whichever copy of the server saved it', async () => {
       await configService.set(db, 'AI_OPENAI_API_KEY', TEST_API_KEYS.OPENAI);
       expect(await models('openai/models')).toEqual([200, 'model of api.openai.com']);
+      expect(await models('openai/models')).toEqual([200, 'model of api.openai.com']);
 
       // As another copy of the server does it: this one hears nothing of it.
       await configService.set(db, 'AI_OPENAI_ENDPOINT', OWN_SERVER);
-      expect(await models('openai/models')).toEqual([200, 'model of 192.168.1.20:11434']);
       expect(await models('openai/models')).toEqual([200, 'model of 192.168.1.20:11434']);
 
       await configService.set(db, 'AI_OPENAI_API_KEY', TEST_API_KEYS.GENERIC);
@@ -367,12 +367,92 @@ describe('AI provider settings', () => {
       ]);
     });
 
+    it("are read anew from a server of one's own, where models come and go", async () => {
+      await configService.set(db, 'AI_OPENAI_API_KEY', TEST_API_KEYS.OPENAI);
+      await configService.set(db, 'AI_OPENAI_ENDPOINT', OWN_SERVER);
+
+      await models('openai/models');
+      await models('openai/models');
+
+      expect(asked).toHaveLength(2);
+    });
+
     it('are gone with the key', async () => {
       await configService.set(db, 'AI_OPENROUTER_API_KEY', TEST_API_KEYS.GENERIC);
       expect(await models('openrouter/models')).toEqual([200, 'model of openrouter.ai']);
 
       await configService.delete(db, 'AI_OPENROUTER_API_KEY');
       expect(await models('openrouter/models')).toEqual([400]);
+    });
+  });
+
+  describe("a list of models that doesn't come", () => {
+    const answers: Record<string, () => Response | Promise<Response>> = {
+      '/v1/models': () => Response.json({ object: 'list', data: [{ id: 'llama3.1:8b' }] }),
+      '/empty/models': () => Response.json({ object: 'list', data: null }),
+      '/ollama/models': () => Response.json({ models: [{ name: 'phi4:latest' }] }),
+      '/page/models': () => new Response('<h1>Hello</h1>'),
+      '/polite/models': () => Response.json({ error: 'Unexpected endpoint' }),
+      '/silent/models': () => new Promise(() => {}),
+    };
+    let own: ReturnType<typeof Bun.serve>;
+    let timeoutSpy: ReturnType<typeof spyOn>;
+
+    beforeAll(() => {
+      own = Bun.serve({
+        port: 0,
+        fetch: (request) =>
+          answers[new URL(request.url).pathname]?.() ??
+          new Response('404 page not found', { status: 404 }),
+      });
+    });
+
+    beforeEach(async () => {
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      timeoutSpy = spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(ms / 50));
+      await configService.set(db, 'AI_OPENAI_API_KEY', TEST_API_KEYS.OPENAI);
+    });
+
+    afterEach(() => timeoutSpy.mockRestore());
+
+    afterAll(() => own.stop(true));
+
+    const listOf = async (address: string) => {
+      await configService.set(db, 'AI_OPENAI_ENDPOINT', address);
+      const { response, json } = await admin.request('/api/v1/ai/providers/openai/models');
+      return [response.status, await json()];
+    };
+
+    it.each([
+      ['', 'The server answered 404 Not Found.'],
+      ['/page', 'The server answered without a list of models.'],
+      ['/polite', 'The server answered without a list of models.'],
+      ['/silent', 'The server gave no answer within 5 seconds.'],
+    ])('has a reason, at the address %p', async (path, error) => {
+      expect(await listOf(`${own.url.origin}${path}`)).toEqual([502, { error }]);
+    });
+
+    it('has a reason when nothing is there', async () => {
+      const nobody = Bun.serve({ port: 0, fetch: () => new Response() });
+      const address = nobody.url.origin;
+      await nobody.stop(true);
+
+      expect(await listOf(address)).toEqual([502, { error: "The server can't be reached." }]);
+    });
+
+    it.each([
+      ['/v1', ['llama3.1:8b']],
+      ['/empty', []],
+      ['/ollama', ['phi4:latest']],
+    ])('is another matter than the one at %p', async (path, ids) => {
+      expect(await listOf(`${own.url.origin}${path}`)).toEqual([
+        200,
+        {
+          models: ids.map((id) => ({ id, name: id })),
+          cached: false,
+          lastUpdated: expect.any(String),
+        },
+      ]);
     });
   });
 });

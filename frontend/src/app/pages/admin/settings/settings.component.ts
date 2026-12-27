@@ -42,7 +42,7 @@ function parseCspMode(value: string | undefined): CspMode {
   return value === 'report-only' || value === 'off' ? value : 'enforce';
 }
 
-import { settleToggle } from '@utils/settle-toggle';
+import { settleSelect, settleToggle } from '@utils/settle-toggle';
 
 @Component({
   selector: 'app-admin-settings',
@@ -66,6 +66,7 @@ import { settleToggle } from '@utils/settle-toggle';
 })
 export class AdminSettingsComponent implements OnInit {
   protected readonly settleToggle = settleToggle;
+  protected readonly settleSelect = settleSelect;
   private readonly configService = inject(AdminConfigService);
   private readonly systemConfigService = inject(SystemConfigService);
   private readonly dialog = inject(MatDialog);

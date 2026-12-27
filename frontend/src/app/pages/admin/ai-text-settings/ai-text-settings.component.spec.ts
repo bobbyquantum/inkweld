@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonModule } from '@angular/material/button';
@@ -21,7 +22,7 @@ import {
 } from '@services/admin/admin-config.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { AIProvidersService, AITextGenerationService } from 'api-client';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
@@ -41,6 +42,43 @@ describe('AdminAiTextSettingsComponent', () => {
     isAiKillSwitchEnabled: ReturnType<typeof signal<boolean>>;
     isAiKillSwitchLockedByEnv: ReturnType<typeof signal<boolean>>;
     refreshSystemFeatures: ReturnType<typeof vi.fn>;
+  };
+
+  /** Loads the page with these settings in the place of the usual ones. */
+  const loadWith = async (
+    changes: Record<string, Partial<ConfigValue>>
+  ): Promise<void> => {
+    const config = createMockConfig();
+    for (const [key, value] of Object.entries(changes)) {
+      config[key] = { key, value: '', source: 'database', ...value };
+    }
+    mockConfigService.getAllConfig.mockResolvedValue(config);
+    await fixture.whenStable();
+    void component.loadConfig();
+    await fixture.whenStable();
+  };
+
+  const matSelect = (place: string): MatSelect =>
+    fixture.debugElement.query(By.css(place)).query(By.directive(MatSelect))
+      .componentInstance as MatSelect;
+
+  /** What the drop-down list offers, line by line. */
+  const offered = async (
+    place = '[data-testid="lint-model-select"]'
+  ): Promise<string[]> => {
+    const select = matSelect(place);
+    select.open();
+    await fixture.whenStable();
+    return select.options.map(option =>
+      option.viewValue.replace(/\s+/g, ' ').trim()
+    );
+  };
+
+  const textOf = (selector: string): string | undefined => {
+    const found = fixture.debugElement.query(By.css(selector));
+    return (found?.nativeElement as HTMLElement | undefined)?.textContent
+      ?.replace(/\s+/g, ' ')
+      .trim();
   };
 
   const createMockConfig = (
@@ -196,10 +234,10 @@ describe('AdminAiTextSettingsComponent', () => {
       ),
     } as unknown as MockedObject<AITextGenerationService>;
 
-    const noKey = () => throwError(() => new Error('API key not configured'));
+    const noModels = () => of({ models: [], cached: false });
     mockProvidersService = {
-      getOpenRouterModels: vi.fn().mockImplementation(noKey),
-      getOpenaiCompatibleModels: vi.fn().mockImplementation(noKey),
+      getOpenRouterModels: vi.fn().mockImplementation(noModels),
+      getOpenaiCompatibleModels: vi.fn().mockImplementation(noModels),
     } as unknown as MockedObject<AIProvidersService>;
 
     mockSystemConfigService = {
@@ -319,20 +357,11 @@ describe('AdminAiTextSettingsComponent', () => {
         provider: string,
         changes: Record<string, Partial<ConfigValue>> = {}
       ) => {
-        const config = createMockConfig();
-        const store = (key: string, value: Partial<ConfigValue>) => {
-          config[key] = { key, value: '', source: 'database', ...value };
-        };
-        store('AI_TEXT_DEFAULT_PROVIDER', { value: provider });
-        for (const [key, value] of Object.entries(changes)) store(key, value);
-        mockConfigService.getAllConfig.mockResolvedValue(config);
-        await fixture.whenStable();
-        await component.loadConfig();
-        await fixture.whenStable();
-        const notice = fixture.debugElement.query(
-          By.css('[data-testid="ai-text-provider-problem"]')
-        );
-        return (notice?.nativeElement as HTMLElement | undefined)?.textContent;
+        await loadWith({
+          AI_TEXT_DEFAULT_PROVIDER: { value: provider },
+          ...changes,
+        });
+        return textOf('[data-testid="ai-text-provider-problem"]');
       };
       const KEY = { AI_OPENROUTER_API_KEY: { value: '********' } };
 
@@ -397,33 +426,16 @@ describe('AdminAiTextSettingsComponent', () => {
         lintModel: string,
         ...providersWithKey: string[]
       ) => {
-        const config = createMockConfig();
-        const store = (key: string, value: string) => {
-          config[key] = { key, value, source: 'database' };
-        };
-        store('AI_TEXT_DEFAULT_PROVIDER', provider);
-        store('AI_TEXT_LINT_MODEL', lintModel);
-        for (const name of providersWithKey) {
-          store(`AI_${name.toUpperCase()}_API_KEY`, '********');
-        }
-        mockConfigService.getAllConfig.mockResolvedValue(config);
-        await fixture.whenStable();
-        await component.loadConfig();
-        await fixture.whenStable();
-      };
-
-      /** What the drop-down list offers, line by line. */
-      const offered = async (search = ''): Promise<string[]> => {
-        const select = fixture.debugElement
-          .query(By.css('[data-testid="lint-model-select"]'))
-          .injector.get(MatSelect);
-        select.open();
-        await fixture.whenStable();
-        component.lintModelSearch.set(search);
-        await fixture.whenStable();
-        return select.options.map(option =>
-          option.viewValue.replace(/\s+/g, ' ').trim()
-        );
+        await loadWith({
+          AI_TEXT_DEFAULT_PROVIDER: { value: provider },
+          AI_TEXT_LINT_MODEL: { value: lintModel },
+          ...Object.fromEntries(
+            providersWithKey.map(name => [
+              `AI_${name.toUpperCase()}_API_KEY`,
+              { value: '********' },
+            ])
+          ),
+        });
       };
 
       it('holds only models that the default provider knows', async () => {
@@ -456,16 +468,6 @@ describe('AdminAiTextSettingsComponent', () => {
         expect(await offered()).toEqual([
           'Use Default (GPT-4o) Not listed',
           'llama3.1:8b OpenAI Compatible',
-        ]);
-      });
-
-      it('takes a model that is typed in because the list lacks it', async () => {
-        await load('anthropic', '', 'anthropic');
-
-        expect(await offered('claude-haiku-9 ')).toEqual([
-          'Use Default (Claude 3.5 Sonnet)',
-          'No models matching "claude-haiku-9 "',
-          'Use "claude-haiku-9"',
         ]);
       });
 
@@ -563,83 +565,139 @@ describe('AdminAiTextSettingsComponent', () => {
         )
       ).toBe(true);
     });
+  });
 
-    it('should return all models when lint search is empty', async () => {
-      await component.loadConfig();
-      await flushPromises();
-
-      component.lintModelSearch.set('');
-
-      expect(component.filteredLintModels()).toHaveLength(
-        component.availableModels().length
+  describe('Lists of models', () => {
+    const OWN_SERVER = 'http://ollama:11434/v1';
+    const OWN = {
+      AI_OPENAI_ENDPOINT: { value: OWN_SERVER },
+      AI_TEXT_LINT_MODEL: { value: 'llama3.1:8b' },
+    };
+    const refusal = (error: string) =>
+      throwError(
+        () => new HttpErrorResponse({ status: 502, error: { error } })
       );
+
+    it('are not waited for', async () => {
+      mockProvidersService.getOpenaiCompatibleModels.mockReturnValue(NEVER);
+
+      await loadWith(OWN);
+
+      expect(component.isLoading()).toBe(false);
+      expect(component.lintModel()).toBe('llama3.1:8b');
+      expect(await offered()).toEqual([
+        'Use Default (GPT-4o)',
+        'llama3.1:8b',
+        'Loading models...',
+      ]);
     });
 
-    it('should filter image prompt models by search term', async () => {
-      await component.loadConfig();
-      await flushPromises();
+    it("say why a server of one's own has none, without OpenAI's in their place", async () => {
+      mockProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+        refusal('The server gave no answer within 5 seconds.')
+      );
 
-      component.imagePromptModelSearch.set('gpt-4');
+      await loadWith(OWN);
 
-      const filtered = component.filteredImagePromptModels();
-      expect(filtered.length).toBeGreaterThan(0);
+      expect(textOf('[data-testid="ai-text-provider-problem"]')).toContain(
+        `no list of models from ${OWN_SERVER}. The server gave no answer within 5 seconds.`
+      );
+      expect(await offered()).toEqual([
+        'Use Default (GPT-4o)',
+        'llama3.1:8b',
+        "The list of models couldn't be loaded",
+      ]);
+      // It is there, only silent
+      expect(textOf('.empty-state-card')).toBeUndefined();
+    });
+
+    it("are empty for a server of one's own without a model", async () => {
+      await loadWith({ ...OWN, AI_TEXT_LINT_MODEL: { value: '' } });
+
       expect(
-        filtered.every(
-          m =>
-            m.name.toLowerCase().includes('gpt-4') ||
-            m.id.toLowerCase().includes('gpt-4')
-        )
-      ).toBe(true);
+        textOf('[data-testid="ai-text-provider-problem"]')
+      ).toBeUndefined();
+      expect(await offered()).toEqual([
+        'Use Default (GPT-4o)',
+        'This server has no models yet',
+      ]);
     });
 
-    it('should return all models when image prompt search is empty', async () => {
-      await component.loadConfig();
-      await flushPromises();
+    it.each(['', 'https://api.openai.com/v1', 'https://eu.api.openai.com/v1'])(
+      "hold the built-in models when OpenAI's own can't be read (address %s)",
+      async address => {
+        mockProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+          refusal('OpenAI answered 401 Unauthorized.')
+        );
 
-      component.imagePromptModelSearch.set('');
+        await loadWith({ AI_OPENAI_ENDPOINT: { value: address } });
 
-      expect(component.filteredImagePromptModels()).toHaveLength(
-        component.availableModels().length
+        expect(textOf('[data-testid="ai-text-provider-problem"]')).toContain(
+          'only those that Inkweld knows are offered. OpenAI answered 401 Unauthorized.'
+        );
+        expect(await offered()).toEqual([
+          'Use Default (GPT-4o)',
+          'GPT-4o OpenAI Compatible',
+          'GPT-4o Mini OpenAI Compatible',
+        ]);
+      }
+    );
+
+    it('miss the models of one provider among those for image prompts', async () => {
+      mockProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 0 }))
       );
-    });
 
-    it('should filter by provider name', async () => {
-      await component.loadConfig();
-      await flushPromises();
+      await loadWith({
+        ...OWN,
+        AI_TEXT_DEFAULT_PROVIDER: { value: 'anthropic' },
+        AI_ANTHROPIC_API_KEY: { value: '********' },
+        AI_TEXT_IMAGE_PROMPT_MODEL: { value: 'llama3.1:8b' },
+      });
 
-      component.lintModelSearch.set('OpenAI Compatible');
-
-      const filtered = component.filteredLintModels();
-      expect(filtered.length).toBeGreaterThan(0);
-      expect(filtered.every(m => m.provider === 'OpenAI Compatible')).toBe(
-        true
-      );
-    });
-
-    it('should handle whitespace in search term', async () => {
-      await component.loadConfig();
-      await flushPromises();
-
-      component.lintModelSearch.set('  gpt-4  ');
-
-      const filtered = component.filteredLintModels();
-      expect(filtered.length).toBeGreaterThan(0);
       expect(
-        filtered.every(
-          m =>
-            m.name.toLowerCase().includes('gpt-4') ||
-            m.id.toLowerCase().includes('gpt-4')
-        )
-      ).toBe(true);
+        textOf('[data-testid="ai-text-provider-problem"]')
+      ).toBeUndefined();
+      expect(textOf('.setting-problem')).toContain(
+        `no list of models from ${OWN_SERVER}. The request failed.`
+      );
+      expect(
+        await offered('[data-testid="image-prompt-model-select"]')
+      ).toEqual(['Use Default', 'llama3.1:8b', 'Claude 3.5 Sonnet Anthropic']);
     });
 
-    it('should return empty array when search matches nothing', async () => {
-      await component.loadConfig();
-      await flushPromises();
+    it('are asked for only where there is a key', async () => {
+      await loadWith({ AI_OPENAI_API_KEY: {} });
 
-      component.lintModelSearch.set('nonexistent-model-xyz');
+      expect(
+        mockProvidersService.getOpenaiCompatibleModels
+      ).not.toHaveBeenCalled();
+      expect(mockProvidersService.getOpenRouterModels).not.toHaveBeenCalled();
+      expect(
+        await offered('[data-testid="image-prompt-model-select"]')
+      ).toEqual(['Use Default', 'No Providers Configured']);
+      expect(textOf('.empty-state-card')).toContain('No Providers Configured');
+    });
+  });
 
-      expect(component.filteredLintModels()).toHaveLength(0);
+  describe('A choice that the server refuses', () => {
+    it.each([
+      ['.provider-select', 'openai', 'anthropic'],
+      ['[data-testid="lint-model-select"]', 'gpt-4o', 'gpt-4o-mini'],
+      ['[data-testid="image-prompt-model-select"]', '', 'gpt-4o'],
+    ])('is taken back in the list %s', async (place, saved, refused) => {
+      await loadWith({});
+      mockConfigService.setConfig.mockRejectedValue(new Error('refused'));
+      await offered(place);
+      const select = matSelect(place);
+      const option = select.options.find(({ value }) => value === refused);
+
+      option?._selectViaInteraction();
+      expect(select.value).toBe(refused);
+      await fixture.whenStable();
+
+      expect(mockConfigService.setConfig).toHaveBeenCalledTimes(1);
+      expect(select.value).toBe(saved);
     });
   });
 

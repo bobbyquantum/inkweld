@@ -209,6 +209,8 @@ export class AdminAiSettingsComponent implements OnInit {
     AdminListImageProviders200ResponseInner[]
   >([]);
   readonly isLoadingProfiles = signal(false);
+  /** Whether the profiles couldn't be read, which isn't the same as none. */
+  readonly profilesFailed = signal(false);
   /** The models that the OpenAI provider lists now, null when it didn't say */
   private readonly openaiModelIds = signal<ReadonlySet<string> | null>(null);
 
@@ -282,6 +284,11 @@ export class AdminAiSettingsComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.load();
+  }
+
+  /** Loads the settings and, beside them, the image profiles. */
+  load(): void {
     void this.loadConfig();
     void this.loadImageProfiles();
   }
@@ -1251,6 +1258,7 @@ export class AdminAiSettingsComponent implements OnInit {
    */
   async loadImageProfiles(): Promise<void> {
     this.isLoadingProfiles.set(true);
+    this.profilesFailed.set(false);
 
     try {
       const [profilesResponse, providersResponse] = await Promise.all([
@@ -1262,7 +1270,7 @@ export class AdminAiSettingsComponent implements OnInit {
       this.imageProfileProviders.set(providersResponse);
     } catch (err) {
       console.error('Failed to load image profiles:', err);
-      this.saver.notify('admin.aiSettings.profilesLoadFailed', 3000);
+      this.profilesFailed.set(true);
     } finally {
       this.isLoadingProfiles.set(false);
     }

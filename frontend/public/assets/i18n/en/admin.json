@@ -565,6 +565,12 @@
     "notInList": "Not listed",
     "noModelsMatch": "No models matching \"{{query}}\"",
     "noModelsWithoutKey": "This provider has no API key yet",
+    "loadingModels": "Loading models...",
+    "listMissing": "The list of models couldn't be loaded",
+    "noModels": "This server has no models yet",
+    "listProblem": "The list of models couldn't be loaded, so only those that Inkweld knows are offered. {{reason}}",
+    "ownServerProblem": "There is no list of models from {{address}}. {{reason}} Check that the server is running and that its address is right. It usually ends with /v1. You can also type the name of a model into the list.",
+    "listUnknownProblem": "The request failed.",
     "customLintPrompt": "Custom Lint Prompt",
     "customLintPromptDesc": "Customize the system prompt sent to the AI for linting. Leave empty to use the default prompt.",
     "customLintPromptLabel": "Custom lint prompt",
@@ -613,7 +619,7 @@
     "adjustFilters": "Try adjusting your filters",
     "auditsWillAppear": "Image generation audits will appear here",
     "loadFailed": "Failed to load image audits",
-    "noOutputImages": "No output images available"
+    "imageName": "Image made with {{profile}}"
   },
   "imageProfile": {
     "editTitle": "Edit Image Profile",

@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs';
 import { chunk, firstResultSequential } from '@inkweld/async';
 import { notifySessionsRevoked, sessionWatermarkNow } from '../utils/session-validity';
-import { eq, ne, like, or, asc, and, sql, isNull, inArray, type SQL } from 'drizzle-orm';
+import { containsText } from '../utils/sql-text';
+import { eq, ne, or, asc, and, sql, isNull, inArray, type SQL } from 'drizzle-orm';
 import type { DatabaseInstance } from '../types/context';
 import type { D1DatabaseInstance } from '../db/d1';
 import { users, type User, type InsertUser, type ProfileVisibility } from '../db/schema';
@@ -659,7 +660,7 @@ class UserService {
   async listAll(db: DatabaseInstance, options?: ListUsersOptions): Promise<PaginatedUsersResult> {
     const limit = options?.limit ?? 50;
     const offset = options?.offset ?? 0;
-    const search = options?.search?.trim().toLowerCase();
+    const search = options?.search?.trim();
     const activeOnly = options?.activeOnly ?? false;
     const searchEmail = options?.searchEmail ?? false;
 
@@ -678,10 +679,9 @@ class UserService {
     let whereClause: ReturnType<typeof and> | ReturnType<typeof or> | undefined;
 
     if (search) {
-      const searchPattern = `%${search}%`;
       const searchCondition = searchEmail
-        ? or(like(users.username, searchPattern), like(users.email, searchPattern))
-        : like(users.username, searchPattern);
+        ? or(containsText(users.username, search), containsText(users.email, search))
+        : containsText(users.username, search);
 
       if (conditions.length > 0) {
         // Combine activeOnly conditions with search

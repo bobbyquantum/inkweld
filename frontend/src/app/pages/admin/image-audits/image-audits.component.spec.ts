@@ -1,6 +1,6 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
+import { ImageViewerDialogComponent } from '@dialogs/image-viewer-dialog/image-viewer-dialog.component';
 import {
   AdminImageAuditsService,
   type ImageGenerationAudit,
@@ -20,8 +20,6 @@ describe('AdminImageAuditsComponent', () => {
     adminListImageAudits: ReturnType<typeof vi.fn>;
     adminGetImageAuditStats: ReturnType<typeof vi.fn>;
   };
-
-  let mockSnackBar: { open: ReturnType<typeof vi.fn> };
 
   let mockDialog: { open: ReturnType<typeof vi.fn> };
 
@@ -62,10 +60,6 @@ describe('AdminImageAuditsComponent', () => {
       ),
     };
 
-    mockSnackBar = {
-      open: vi.fn(),
-    };
-
     mockDialog = {
       open: vi.fn().mockReturnValue({
         afterClosed: () => of(undefined),
@@ -76,7 +70,6 @@ describe('AdminImageAuditsComponent', () => {
       imports: [translocoTestProvider(), AdminImageAuditsComponent],
       providers: [
         { provide: AdminImageAuditsService, useValue: mockAuditService },
-        { provide: MatSnackBar, useValue: mockSnackBar },
         { provide: MatDialog, useValue: mockDialog },
       ],
     }).compileComponents();
@@ -212,16 +205,42 @@ describe('AdminImageAuditsComponent', () => {
     });
   });
 
-  describe('viewOutputImages', () => {
-    it('should open dialog when outputImageUrls exist', () => {
+  describe('the generated picture', () => {
+    // What the server stores for a picture that came as data
+    const KEPT_NOWHERE = 'data:image/png;base64,[generated-image]';
+    const LINK = 'https://v3.fal.media/files/b/cover.png';
+
+    const viewButton = async (
+      outputImageUrls: string[] | null
+    ): Promise<HTMLElement | null> => {
+      mockAuditService.adminListImageAudits.mockReturnValue(
+        of({ audits: [createMockAudit({ outputImageUrls })], total: 1 })
+      );
       fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="audit-view-image"]'
+      );
+    };
 
-      const audit = createMockAudit({
-        outputImageUrls: ['http://example.com/image.png'],
-      });
-      component.viewOutputImages(audit);
+    it.each([
+      ['there was none', null],
+      ['the list is empty', []],
+      ['only a note of it was kept', [KEPT_NOWHERE]],
+    ])("can't be opened when %s", async (_, urls) => {
+      expect(await viewButton(urls)).toBeNull();
+    });
 
-      expect(mockDialog.open).toHaveBeenCalled();
+    it('opens from its link', async () => {
+      (await viewButton([KEPT_NOWHERE, LINK]))!.click();
+
+      expect(mockDialog.open).toHaveBeenCalledExactlyOnceWith(
+        ImageViewerDialogComponent,
+        expect.objectContaining({
+          data: { imageUrl: LINK, fileName: 'Image made with Test Profile' },
+        })
+      );
     });
   });
 

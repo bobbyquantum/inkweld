@@ -26,14 +26,20 @@ import {
   type ConfigValue,
 } from '@services/admin/admin-config.service';
 import { SystemConfigService } from '@services/core/system-config.service';
+import { serverReason } from '@utils/server-reason';
+import { settleSelect, settleToggle } from '@utils/settle-toggle';
 import {
   AIProvidersService,
   AITextGenerationService,
   type DefaultTextModelsResponse,
-  type OpenRouterModel,
   type TextModelInfo,
 } from 'api-client';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, type Observable } from 'rxjs';
+
+import {
+  AiModelSelectComponent,
+  type OfferedModel,
+} from './ai-model-select/ai-model-select.component';
 
 /** Supported AI text provider identifiers */
 type TextProvider = 'openai' | 'openrouter' | 'anthropic';
@@ -43,6 +49,22 @@ const PROVIDER_NAMES: Record<TextProvider, string> = {
   openrouter: 'OpenRouter',
   anthropic: 'Anthropic',
 };
+
+const TEXT_PROVIDERS: TextProvider[] = ['openai', 'openrouter', 'anthropic'];
+
+/** The list of models that a provider gives out itself. */
+interface LiveList {
+  /** Null until it is there. */
+  models: { id: string; name: string }[] | null;
+  /** Why it doesn't come. */
+  problem?: string;
+}
+
+/** An address, unless it is one of OpenAI's. */
+function unlessOpenAi(address = ''): string {
+  const host = URL.canParse(address) ? new URL(address).hostname : '';
+  return host === 'openai.com' || host.endsWith('.openai.com') ? '' : address;
+}
 
 interface ProviderConfig {
   /** Whether texts may be sent there. The switch is on the page AI Providers. */
@@ -82,13 +104,6 @@ interface UnifiedModel {
   costTier?: number;
 }
 
-/** A model as the drop-down lists show it. */
-interface OfferedModel {
-  id: string;
-  name: string;
-  provider: string;
-}
-
 /** The provider that the server asks for a stored setting: anything unknown means OpenAI. */
 function asTextProvider(provider: string): TextProvider {
   return provider === 'openrouter' || provider === 'anthropic'
@@ -96,24 +111,10 @@ function asTextProvider(provider: string): TextProvider {
     : 'openai';
 }
 
-function matchingModels(
-  models: OfferedModel[],
-  searchText: string
-): OfferedModel[] {
-  const search = searchText.toLowerCase().trim();
-  if (!search) return models;
-  return models.filter(model =>
-    [model.name, model.id, model.provider].some(text =>
-      text.toLowerCase().includes(search)
-    )
-  );
-}
-
-import { settleToggle } from '@utils/settle-toggle';
-
 @Component({
   selector: 'app-admin-ai-text-settings',
   imports: [
+    AiModelSelectComponent,
     MatButtonModule,
     MatCardModule,
     MatDividerModule,
@@ -136,6 +137,7 @@ import { settleToggle } from '@utils/settle-toggle';
 })
 export class AdminAiTextSettingsComponent implements OnInit {
   protected readonly settleToggle = settleToggle;
+  protected readonly settleSelect = settleSelect;
   private readonly configService = inject(AdminConfigService);
   private readonly snackBar = inject(MatSnackBar);
   private readonly transloco = inject(TranslocoService);
@@ -198,14 +200,13 @@ export class AdminAiTextSettingsComponent implements OnInit {
   private readonly defaultModelsCache =
     signal<DefaultTextModelsResponse | null>(null);
 
-  // Dynamic OpenRouter models (fetched from OpenRouter API)
-  private readonly dynamicOpenrouterModels = signal<OpenRouterModel[]>([]);
+  /** The address of an own server in the place of OpenAI's (Ollama, LM Studio). */
+  private readonly ownServer = signal('');
 
-  // Dynamic OpenAI-compatible models (fetched from configured endpoint —
-  // OpenAI API, Ollama, LM Studio, etc.)
-  private readonly dynamicOpenaiModels = signal<
-    Array<{ id: string; name: string }>
-  >([]);
+  /** The lists of the providers that can be asked and have a key. */
+  private readonly liveLists = signal<Partial<Record<TextProvider, LiveList>>>(
+    {}
+  );
 
   // Track if models have been modified
   readonly openaiModelsModified = signal(false);
@@ -305,40 +306,42 @@ export class AdminAiTextSettingsComponent implements OnInit {
   });
 
   /**
-   * The models of each provider that has an API key: its live list when it
-   * could be fetched (OpenAI, Ollama, LM Studio, OpenRouter), else the
-   * built-in one.
+   * The models of each provider that has an API key: its live list when that is
+   * there, else the built-in one. A server of one's own has no built-in list:
+   * it doesn't have OpenAI's models.
    */
   private readonly offeredModels = computed<
     Record<TextProvider, OfferedModel[]>
   >(() => {
+    const live = this.liveLists();
     const offered = (
-      hasApiKey: boolean,
+      id: TextProvider,
       provider: string,
-      models: { id: string; name: string }[]
-    ): OfferedModel[] =>
-      hasApiKey ? models.map(({ id, name }) => ({ id, name, provider })) : [];
-    const liveOpenai = this.dynamicOpenaiModels();
-    const liveOpenrouter = this.dynamicOpenrouterModels();
+      builtIn: { id: string; name: string }[]
+    ): OfferedModel[] => {
+      if (!this.providerConfig(id).hasApiKey) return [];
+      const listed = live[id]?.models ?? [];
+      return (listed.length > 0 ? listed : builtIn).map(model => ({
+        id: model.id,
+        name: model.name,
+        provider,
+      }));
+    };
 
     return {
       openai: offered(
-        this.openaiConfig().hasApiKey,
+        'openai',
         'OpenAI Compatible',
-        liveOpenai.length > 0 ? liveOpenai : this.openaiModels()
+        this.ownServer() ? [] : this.openaiModels()
       ),
-      openrouter: offered(
-        this.openrouterConfig().hasApiKey,
-        'OpenRouter',
-        liveOpenrouter.length > 0 ? liveOpenrouter : this.openrouterModels()
-      ),
-      anthropic: offered(
-        this.anthropicConfig().hasApiKey,
-        'Anthropic',
-        this.anthropicModels()
-      ),
+      openrouter: offered('openrouter', 'OpenRouter', this.openrouterModels()),
+      anthropic: offered('anthropic', 'Anthropic', this.anthropicModels()),
     };
   });
+
+  protected readonly providersWithKey = computed(() =>
+    TEXT_PROVIDERS.filter(id => this.providerConfig(id).hasApiKey)
+  );
 
   // Computed: every model of a provider with an API key, for the image prompts
   readonly availableModels = computed(() => {
@@ -346,72 +349,82 @@ export class AdminAiTextSettingsComponent implements OnInit {
     return [...openai, ...openrouter, ...anthropic];
   });
 
+  /** The provider that reviews documents. */
+  protected readonly lintProvider = computed(() =>
+    asTextProvider(this.defaultProvider())
+  );
+
   /** Documents are reviewed by the default provider, which knows only its own models. */
-  private readonly lintModels = computed(
-    () => this.offeredModels()[asTextProvider(this.defaultProvider())]
+  protected readonly lintModels = computed(
+    () => this.offeredModels()[this.lintProvider()]
   );
 
   /** The model that "Use Default" stands for: the first one of the built-in list. */
   readonly defaultLintModel = computed<{ id: string; name: string } | null>(
-    () =>
-      this.getDefaultModelsForProvider(
-        asTextProvider(this.defaultProvider())
-      )[0] ?? null
+    () => this.getDefaultModelsForProvider(this.lintProvider())[0] ?? null
   );
 
-  /** Why nothing is reviewed, although text generation is on. */
+  /** Why nothing is reviewed although text generation is on, or why the list of models is missing. */
   protected readonly providerProblem = computed(() => {
-    const provider = asTextProvider(this.defaultProvider());
-    const { hasApiKey, enabled } = {
-      openai: this.openaiConfig,
-      openrouter: this.openrouterConfig,
-      anthropic: this.anthropicConfig,
-    }[provider]();
-    if (hasApiKey && enabled) return null;
+    const id = this.lintProvider();
+    const { hasApiKey, enabled } = this.providerConfig(id);
+    if (hasApiKey && enabled) return this.listProblem(id);
     return {
-      provider: PROVIDER_NAMES[provider],
       text: hasApiKey
         ? 'admin.aiText.providerSwitchedOff'
         : 'admin.aiText.providerWithoutKey',
+      params: { provider: PROVIDER_NAMES[id] },
     };
   });
 
-  // Search filters for model dropdowns
-  readonly lintModelSearch = signal('');
-  readonly imagePromptModelSearch = signal('');
-
-  // Filtered models for lint dropdown
-  readonly filteredLintModels = computed(() =>
-    matchingModels(this.lintModels(), this.lintModelSearch())
+  /** The same for the image prompts, where every provider's models can be chosen. */
+  protected readonly otherListProblem = computed(
+    () =>
+      TEXT_PROVIDERS.filter(id => id !== this.lintProvider())
+        .map(id => this.listProblem(id))
+        .find(problem => problem !== null) ?? null
   );
 
-  /**
-   * A model ID typed into the search field that isn't on the list. Providers
-   * bring out new models faster than the built-in lists can follow.
-   */
-  readonly typedLintModel = computed(() => {
-    const typed = this.lintModelSearch().trim();
-    return this.isListedLintModel(typed) ? '' : typed;
-  });
-
-  /** The chosen model when the list doesn't hold it: typed by hand, or withdrawn since. */
-  readonly unlistedLintModel = computed(() => {
-    const chosen = this.lintModel();
-    return this.isListedLintModel(chosen) ? '' : chosen;
-  });
-
-  // Filtered models for image prompt dropdown
-  readonly filteredImagePromptModels = computed(() =>
-    matchingModels(this.availableModels(), this.imagePromptModelSearch())
-  );
-
-  /** Whether the provider is known not to offer a model. Without a key nothing is known. */
-  isMissingLintModel(id: string): boolean {
-    return this.lintModels().length > 0 && !this.isListedLintModel(id);
+  private listProblem(
+    id: TextProvider
+  ): { text: string; params: Record<string, string> } | null {
+    const reason = this.liveLists()[id]?.problem;
+    if (!reason) return null;
+    const address = id === 'openai' ? this.ownServer() : '';
+    return address
+      ? { text: 'admin.aiText.ownServerProblem', params: { address, reason } }
+      : { text: 'admin.aiText.listProblem', params: { reason } };
   }
 
-  private isListedLintModel(id: string): boolean {
-    return this.lintModels().some(model => model.id === id);
+  /** Whether a model that these providers don't list is known to be missing. */
+  protected hasWholeLists(ids: TextProvider[]): boolean {
+    // Anthropic isn't asked, its list is built in
+    const isWhole = (id: TextProvider) =>
+      id === 'anthropic'
+        ? this.anthropicConfig().hasApiKey
+        : !!this.liveLists()[id]?.models?.length;
+    return ids.length > 0 && ids.every(isWhole);
+  }
+
+  /** What to say while the list of these providers is empty. */
+  protected emptyListText(ids: TextProvider[]): string {
+    if (ids.length === 0) return 'admin.aiText.noProviders';
+    if (!ids.some(id => this.providerConfig(id).hasApiKey)) {
+      return 'admin.aiText.noModelsWithoutKey';
+    }
+    const lists = ids.map(id => this.liveLists()[id]);
+    if (lists.some(list => list?.problem)) return 'admin.aiText.listMissing';
+    return lists.some(list => list && !list.models)
+      ? 'admin.aiText.loadingModels'
+      : 'admin.aiText.noModels';
+  }
+
+  private providerConfig(id: TextProvider): ProviderConfig {
+    return {
+      openai: this.openaiConfig,
+      openrouter: this.openrouterConfig,
+      anthropic: this.anthropicConfig,
+    }[id]();
   }
 
   ngOnInit(): void {
@@ -423,11 +436,10 @@ export class AdminAiTextSettingsComponent implements OnInit {
     this.error.set(null);
 
     try {
-      // Fetch default models from API first
-      await this.fetchDefaultModels();
-
-      // Load all config keys
-      const config = await this.configService.getAllConfig();
+      const [config] = await Promise.all([
+        this.configService.getAllConfig(),
+        this.fetchDefaultModels(),
+      ]);
 
       // Global settings
       this.textGenerationEnabled.set(
@@ -458,6 +470,7 @@ export class AdminAiTextSettingsComponent implements OnInit {
         hasApiKey: openaiHasKey,
         models: openaiModelsJson,
       });
+      this.ownServer.set(unlessOpenAi(config['AI_OPENAI_ENDPOINT']?.value));
 
       // OpenRouter text config (uses shared API key from image gen)
       const openrouterHasKey =
@@ -495,9 +508,12 @@ export class AdminAiTextSettingsComponent implements OnInit {
       this.error.set(
         err instanceof Error ? err : new Error('Failed to load configuration')
       );
+      return;
     } finally {
       this.isLoading.set(false);
     }
+
+    await this.loadLiveLists();
   }
 
   /** Fetch default models from the backend API */
@@ -511,38 +527,34 @@ export class AdminAiTextSettingsComponent implements OnInit {
       console.error('Failed to fetch default text models:', err);
       // Continue with empty defaults - the component will still work
     }
-
-    // Also try to fetch dynamic OpenRouter models
-    await this.fetchOpenRouterModels();
-
-    // Fetch dynamic OpenAI-compatible models (Ollama, LM Studio, etc.)
-    await this.fetchOpenaiCompatibleModels();
   }
 
-  /** Fetch dynamic models from OpenRouter API */
-  private async fetchOpenRouterModels(): Promise<void> {
-    try {
-      const response = await firstValueFrom(
-        this.providersService.getOpenRouterModels()
-      );
-      this.dynamicOpenrouterModels.set(response.models || []);
-    } catch (err) {
-      // This will fail if OpenRouter key not configured - that's OK
-      console.debug('OpenRouter models not available:', err);
-    }
-  }
+  /** Ask the providers for their models. The page doesn't wait: a server of one's own may be off. */
+  private async loadLiveLists(): Promise<void> {
+    const load = async (
+      id: TextProvider,
+      request: () => Observable<{ models: { id: string; name: string }[] }>
+    ) => {
+      if (!this.providerConfig(id).hasApiKey) return;
+      const show = (list: LiveList) =>
+        this.liveLists.update(lists => ({ ...lists, [id]: list }));
+      show({ models: null });
+      try {
+        const { models } = await firstValueFrom(request());
+        show({ models });
+      } catch (err) {
+        console.error(`No list of models from ${id}:`, err);
+        const problem =
+          serverReason(err) ??
+          this.transloco.translate('admin.aiText.listUnknownProblem');
+        show({ models: null, problem });
+      }
+    };
 
-  /** Fetch dynamic models from the configured OpenAI-compatible endpoint */
-  private async fetchOpenaiCompatibleModels(): Promise<void> {
-    try {
-      const response = await firstValueFrom(
-        this.providersService.getOpenaiCompatibleModels()
-      );
-      this.dynamicOpenaiModels.set(response.models || []);
-    } catch (err) {
-      // This will fail if the endpoint/key isn't configured - that's OK
-      console.debug('OpenAI-compatible models not available:', err);
-    }
+    await Promise.all([
+      load('openai', () => this.providersService.getOpenaiCompatibleModels()),
+      load('openrouter', () => this.providersService.getOpenRouterModels()),
+    ]);
   }
 
   /** Get default models for a provider from the cached API response */
@@ -627,7 +639,9 @@ export class AdminAiTextSettingsComponent implements OnInit {
       this.defaultProvider.set(provider);
       this.systemConfigService.refreshSystemFeatures();
       // The new provider doesn't know a model that was chosen for the old one.
-      const resetModel = this.unlistedLintModel() !== '';
+      const chosen = this.lintModel();
+      const resetModel =
+        chosen !== '' && !this.lintModels().some(({ id }) => id === chosen);
       if (resetModel) {
         await this.configService.setConfig('AI_TEXT_LINT_MODEL', '');
         this.lintModel.set('');

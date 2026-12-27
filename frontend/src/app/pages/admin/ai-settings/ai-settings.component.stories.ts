@@ -215,6 +215,18 @@ export const Loading: Story = {
   decorators: [adminApp({ 'GET /api/v1/admin/config': API_PENDING })],
 };
 
+/** The settings are there, the profiles could not be loaded. */
+export const ProfilesError: Story = {
+  decorators: [adminApp({ 'GET /api/v1/admin/image-profiles': apiError(500) })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId('profiles-retry')).toBeVisible();
+    await expect(
+      canvas.queryByTestId('profiles-empty-state')
+    ).not.toBeInTheDocument();
+  },
+};
+
 /** The settings could not be loaded. */
 export const LoadError: Story = {
   decorators: [adminApp({ 'GET /api/v1/admin/config': apiError(500) })],

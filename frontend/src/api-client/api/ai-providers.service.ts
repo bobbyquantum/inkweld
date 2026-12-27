@@ -717,7 +717,7 @@ export class AIProvidersService extends BaseService {
 
   /**
    * Get OpenAI-compatible models
-   * Fetch available models from the configured OpenAI-compatible endpoint (OpenAI API, Ollama, LM Studio, etc.). Results are cached for 1 hour.
+   * Fetch available models from the configured OpenAI-compatible endpoint (OpenAI API, Ollama, LM Studio, etc.). The list of OpenAI is cached for 1 hour, another server is asked each time.
    * @endpoint get /api/v1/ai/providers/openai/models
    * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
    * @param reportProgress flag to report request and response progress.

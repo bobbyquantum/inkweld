@@ -12636,7 +12636,7 @@
           "AI Providers"
         ],
         "summary": "Get OpenAI-compatible models",
-        "description": "Fetch available models from the configured OpenAI-compatible endpoint (OpenAI API, Ollama, LM Studio, etc.). Results are cached for 1 hour.",
+        "description": "Fetch available models from the configured OpenAI-compatible endpoint (OpenAI API, Ollama, LM Studio, etc.). The list of OpenAI is cached for 1 hour, another server is asked each time.",
         "operationId": "getOpenaiCompatibleModels",
         "responses": {
           "200": {

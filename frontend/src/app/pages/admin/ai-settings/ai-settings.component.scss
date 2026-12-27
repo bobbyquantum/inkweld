@@ -481,7 +481,7 @@
   padding: 32px;
   color: var(--sys-on-surface-variant);
 
-  mat-icon {
+  > mat-icon {
     font-size: 48px;
     width: 48px;
     height: 48px;
