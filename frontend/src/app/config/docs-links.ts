@@ -23,6 +23,10 @@ export const APP_PRIVACY_POLICY_PATH = '/privacy';
 export const APPLE_INSTALL_GUIDE_PATH =
   '/user-guide/getting-started/install-app#iphone-and-ipad';
 
+/** What to do when the browser doesn't store what is written */
+export const STORAGE_REFUSAL_GUIDE_PATH =
+  '/user-guide/organizing/local-first-design#when-the-browser-doesnt-save';
+
 /** When a browser deletes projects by itself, and how to keep a second copy */
 export const STORAGE_DELETION_GUIDE_PATH =
   '/user-guide/organizing/local-first-design#when-the-browser-deletes-by-itself';

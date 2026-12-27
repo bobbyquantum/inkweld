@@ -197,6 +197,24 @@ Any of these keeps your projects safe:
 - Open Inkweld in that browser at least once a month, and click or type something.
 - On an iPhone, an iPad or a Mac, [install the app](../getting-started/install-app#iphone-and-ipad). Safari never deletes what an installed app has stored, but the app starts empty, so take your projects along.
 
+### When the Browser Doesn't Save
+
+Sometimes a browser refuses to store what a website gives it. Mostly the disk is nearly full: Chrome and Edge store nothing more once less than about 1 GB of it is free. On an iPhone or iPad it can also happen for a moment when you come back to the app. Inkweld then keeps your changes in the open page and tries again, so you won't notice a short refusal.
+
+If it lasts, a red bar at the top says **This browser isn't saving your changes**. Until it goes away, your latest changes exist only in that page:
+
+1. **Keep the page open.** Don't reload it.
+2. **Free some disk space.** Inkweld keeps trying, and the bar goes away as soon as everything is stored.
+3. If the bar stays, [export the project](./import-export#exporting-a-project) and keep the file somewhere else. The export has the changes that aren't stored too. Then reload the page, because some versions of Safari only store again after that. If something is missing afterwards, [import](./import-export#importing-a-project) the file.
+
+With a Server profile the bar only comes while the server can't be reached either. As long as you're connected, the server has your changes.
+
+A bar that says **Another window renamed or removed this project** is about something else: you deleted or renamed the project in another window or tab, or removed its copy from this device. This page still shows the project, but keeps nothing you write from then on. Copy what you wrote since, and go back to the **Bookshelf**.
+
+### When Something Can't Be Opened
+
+If the browser can't read what it has stored, Inkweld says **This browser can't open this project right now** (or this document, or this entry) instead of showing it empty. Nothing has been deleted. Close other Inkweld windows, free some disk space or restart the browser, and choose **Try Again**. With a Server profile it also opens once you're connected.
+
 ### If the App Gets Stuck
 
 If Inkweld won't load or keeps misbehaving after a reload, you can wipe its local data and start fresh from the **Clear All Data** page at `/reset` on your Inkweld address (for example `https://your-inkweld-address/reset`). Click **Proceed and Clear Data** to confirm.

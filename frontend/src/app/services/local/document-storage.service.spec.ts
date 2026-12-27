@@ -101,11 +101,9 @@ describe('DocumentStorageService', () => {
     full = refuseWrites();
     write(document.doc, 'text');
     await idle();
-    expect(isAskedBeforeLeaving()).toBe(true);
-    vi.advanceTimersByTime(RETRY_DELAYS_MS[0]);
-    await idle();
 
     expect(service.isRefusing()).toBe(true);
+    expect(isAskedBeforeLeaving()).toBe(true);
     expect(logger.warn).toHaveBeenCalledWith(
       'DocumentStorage',
       expect.stringContaining(CHAPTER),
@@ -113,7 +111,7 @@ describe('DocumentStorageService', () => {
     );
 
     full.mockRestore();
-    vi.advanceTimersByTime(RETRY_DELAYS_MS[1]);
+    vi.advanceTimersByTime(RETRY_DELAYS_MS[0]);
     await idle();
     expect(service.isRefusing()).toBe(false);
     expect(isAskedBeforeLeaving()).toBe(false);
@@ -122,6 +120,7 @@ describe('DocumentStorageService', () => {
   it('stores the text of a closed document as soon as it can', async () => {
     await closeRefused('text');
     expect(service.isRefusing()).toBe(true);
+    expect(service.holdsUnsentText()).toBe(true);
     expect(isAskedBeforeLeaving()).toBe(true);
 
     vi.advanceTimersByTime(HELD_RETRY_MS);
@@ -153,6 +152,7 @@ describe('DocumentStorageService', () => {
     await closeRefused('text', true);
 
     expect(service.isRefusing()).toBe(true);
+    expect(service.holdsUnsentText()).toBe(false);
     expect(isAskedBeforeLeaving()).toBe(false);
   });
 
@@ -233,12 +233,24 @@ describe('DocumentStorageService', () => {
 
     expect(service.isUnreadable(CHAPTER)).toBe(true);
     expect(service.isUnreadable(`${NOVEL}chapter-2`)).toBe(false);
-    expect(service.isRefusing()).toBe(true);
+    // There is nothing yet that could be stored
+    expect(service.isRefusing()).toBe(false);
 
-    vi.advanceTimersByTime(RETRY_DELAYS_MS[1]);
+    vi.advanceTimersByTime(RETRY_DELAYS_MS[0]);
     await idle();
     expect(service.isUnreadable(CHAPTER)).toBe(false);
-    expect(service.isRefusing()).toBe(false);
+  });
+
+  it('counts the text of the server that joins an unreadable one', async () => {
+    vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+      throw new DOMException('Internal error', 'UnknownError');
+    });
+    const document = service.open(CHAPTER, new Y.Doc());
+    await expect(document.whenSynced).rejects.toThrow(UnreadableDocumentError);
+    write(document.doc, 'from the server');
+
+    expect(service.isUnreadable(CHAPTER)).toBe(false);
+    expect(service.isRefusing()).toBe(true);
   });
 
   it('knows which open documents another window has deleted', async () => {
@@ -248,9 +260,11 @@ describe('DocumentStorageService', () => {
     await deleteDatabase(CHAPTER);
     expect(service.isRemoved(CHAPTER)).toBe(true);
     expect(service.isRefusing()).toBe(false);
+    expect(service.isNotSaving()).toBe(true);
 
     await document.close();
     expect(service.isRemoved(CHAPTER)).toBe(false);
+    expect(service.isNotSaving()).toBe(false);
   });
 
   it('does not count what this window deletes itself', async () => {

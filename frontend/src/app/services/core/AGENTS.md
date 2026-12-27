@@ -46,6 +46,17 @@ services that keep things in IndexedDB expect that, so go through them:
   or renames document databases emits `StorageContextService.databaseRemoval$`
   first, or an open document writes its text back.
 
+The person has to know when that happens:
+
+- `DocumentStorageService.isNotSaving()` is true while something isn't stored.
+  The bar at the top of the page (`NotSavedBarComponent`) shows it, and every
+  text that says "saved" has to ask for it first.
+- A document whose copy can't be read fails with `UnreadableDocumentError`.
+  Show `UnreadableNoticeComponent` then: an empty page would look like lost
+  writing.
+- Store a picture that somebody adds with `InsertImageService.store()`, and add
+  it only if that resolves with `true`. It has told the person if not.
+
 ## Public project browsing
 
 `PublicProjectContextService` is an ephemeral context for

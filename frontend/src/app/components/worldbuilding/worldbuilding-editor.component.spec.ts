@@ -19,6 +19,7 @@ import {
   type TabSchema,
 } from '../../models/schema-types';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
+import { DocumentStorageService } from '../../services/local/document-storage.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
 import { RelationshipFieldService } from '../../services/relationship/relationship-field.service';
 import { ElementSyncProviderFactory } from '../../services/sync/element-sync-provider.factory';
@@ -315,6 +316,18 @@ describe('WorldbuildingEditorComponent', () => {
     it('should return offline tooltip for local state', () => {
       syncStateSubject.next(DocumentSyncState.Local);
       expect(component.syncTooltip()).toBe('Offline - changes saved locally');
+    });
+
+    it('says when the browser does not store the changes', () => {
+      syncStateSubject.next(DocumentSyncState.Local);
+      TestBed.inject(DocumentStorageService).hold('alice:novel:chapter', {
+        text: new Uint8Array(),
+        isWhole: true,
+        isSent: false,
+      });
+      expect(component.syncTooltip()).toBe(
+        "This browser isn't saving your changes"
+      );
     });
 
     it('should return unavailable tooltip for unavailable state', () => {

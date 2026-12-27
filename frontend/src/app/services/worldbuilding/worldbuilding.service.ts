@@ -319,6 +319,17 @@ export class WorldbuildingService {
     return `${this.publicContext.active() ? 'public:' : ''}${username}:${slug}:${elementId}`;
   }
 
+  /** Where this browser stores the document of an element. */
+  private databaseName(
+    elementId: string,
+    username: string,
+    slug: string
+  ): string {
+    return this.storageContext.prefixDocumentId(
+      `worldbuilding:${username}:${slug}:${elementId}`
+    );
+  }
+
   /**
    * Return all schemas currently loaded for the active project.
    * Useful for populating filter dropdowns, schema pickers, etc.
@@ -414,9 +425,7 @@ export class WorldbuildingService {
     // named after the project (no cross-project collisions) under the active
     // profile's prefix (no cross-profile sharing); the WebSocket doc id is
     // unprefixed.
-    const dbKey = this.storageContext.prefixDocumentId(
-      `worldbuilding:${username}:${slug}:${elementId}`
-    );
+    const dbKey = this.databaseName(elementId, username, slug);
     const wsUrl = this.setupService.getWebSocketUrl();
     const connection: WorldbuildingConnection = {
       ydoc,
@@ -855,6 +864,16 @@ export class WorldbuildingService {
       return indexeddbProvider.isLoaded();
     }
     return isKnownEmpty(indexeddbProvider).catch(() => false);
+  }
+
+  /**
+   * Whether an open element is empty because this browser can't read its copy.
+   * It is read again and again, see {@link contentArrivals}.
+   */
+  isUnreadable(elementId: string, username: string, slug: string): boolean {
+    return this.documentStorage.isUnreadable(
+      this.databaseName(elementId, username, slug)
+    );
   }
 
   /**

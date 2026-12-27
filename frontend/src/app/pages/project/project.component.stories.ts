@@ -7,7 +7,7 @@ import {
   moduleMetadata,
   type StoryObj,
 } from '@storybook/angular-vite';
-import { expect } from 'storybook/test';
+import { expect, waitFor } from 'storybook/test';
 
 import {
   STORY_PROJECT_SLUG,
@@ -58,7 +58,8 @@ type Story = StoryObj<ProjectComponent>;
 export const Chapter: Story = {
   decorators: [projectPage('document/doc-chapter-1')],
   play: async ({ canvas }) => {
-    await expect(await canvas.findByTestId('document-editor')).toBeVisible();
+    const editor = await canvas.findByTestId('document-editor');
+    await waitFor(() => expect(editor).toBeVisible());
   },
 };
 

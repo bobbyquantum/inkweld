@@ -281,18 +281,17 @@ describe('DocumentPersistence', () => {
       write(first.doc, 'Later. ');
       await idle();
       expect(first.hasUnsavedText()).toBe(true);
-      // A single failure is no reason to alarm anybody
-      expect(first.state()).toBe('stored');
+      expect(first.state()).toBe('refused');
 
       vi.advanceTimersByTime(RETRY_DELAYS_MS[0]);
       await idle();
 
       expect(first.hasUnsavedText()).toBe(false);
+      expect(first.state()).toBe('stored');
       expect(await storedText()).toBe('Before. Refused. Later. ');
       write(first.doc, 'After.');
       await idle();
       expect(await storedText()).toBe('Before. Refused. Later. After.');
-      expect(keeper.refused).not.toHaveBeenCalled();
     });
 
     it('says so, and goes on trying', async () => {
@@ -300,21 +299,24 @@ describe('DocumentPersistence', () => {
       await first.whenSynced;
       await idle();
       const full = refuseWrites();
-      write(first.doc, 'text');
-      await idle();
-      vi.advanceTimersByTime(RETRY_DELAYS_MS[0]);
+      // Several refusals at a time count as one
+      write(first.doc, 'te');
+      write(first.doc, 'xt');
       await idle();
       expect(first.state()).toBe('refused');
       expect(keeper.refused).toHaveBeenCalledWith(first, expect.anything());
 
       const more = vi.spyOn(indexedDB, 'open');
+      vi.advanceTimersByTime(RETRY_DELAYS_MS[0]);
+      await idle();
       vi.advanceTimersByTime(RETRY_DELAYS_MS[1]);
       await idle();
       vi.advanceTimersByTime(RETRY_DELAYS_MS[2]);
       await idle();
       vi.advanceTimersByTime(RETRY_DELAYS_MS[2] - 1);
       await idle();
-      expect(more).toHaveBeenCalledTimes(2);
+      expect(more).toHaveBeenCalledTimes(3);
+      expect(first.state()).toBe('refused');
       expect(keeper.refused).toHaveBeenCalledTimes(1);
 
       full.mockRestore();
@@ -359,7 +361,7 @@ describe('DocumentPersistence', () => {
       expect(textOf(second.doc)).toBe('Before. Refused.');
       await second.whenSynced;
       full.mockRestore();
-      vi.advanceTimersByTime(RETRY_DELAYS_MS[1]);
+      vi.advanceTimersByTime(RETRY_DELAYS_MS[0]);
       await idle();
       expect(keeper.release).toHaveBeenCalledWith(NAME, held);
       keeper = createKeeper();
@@ -507,8 +509,10 @@ describe('DocumentPersistence', () => {
       expect(first.isLoaded()).toBe(false);
 
       write(first.doc, 'from the server ');
+      // There is something now that the browser doesn't store
+      expect(first.state()).toBe('refused');
       broken.mockRestore();
-      vi.advanceTimersByTime(RETRY_DELAYS_MS[1]);
+      vi.advanceTimersByTime(RETRY_DELAYS_MS[0]);
       await idle();
       expect(first.state()).toBe('stored');
       expect(first.isLoaded()).toBe(true);

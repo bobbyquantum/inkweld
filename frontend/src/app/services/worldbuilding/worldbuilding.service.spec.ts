@@ -2375,6 +2375,8 @@ describe('WorldbuildingService', () => {
       throw new Error('no storage');
     });
     expect(await isKnown()).toBe(false);
+    expect(service.isUnreadable('unreadable', username, slug)).toBe(true);
+    expect(service.isUnreadable('another', username, slug)).toBe(false);
     open.mockRestore();
   });
 

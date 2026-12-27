@@ -1,0 +1,16 @@
+<section role="alert" [attr.data-testid]="'unreadable-' + what()">
+  <mat-icon aria-hidden="true">sd_card_alert</mat-icon>
+  <h2>{{ titleKey() | transloco }}</h2>
+  <p>{{ 'app.unreadable.message' | transloco }}</p>
+  <p>{{ hintKey | transloco }}</p>
+  <div class="actions">
+    <button
+      mat-flat-button
+      type="button"
+      data-testid="unreadable-try-again"
+      (click)="tryAgain()">
+      {{ 'app.unreadable.tryAgain' | transloco }}
+    </button>
+    <ng-content />
+  </div>
+</section>

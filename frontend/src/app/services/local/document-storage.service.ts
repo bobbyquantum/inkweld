@@ -42,13 +42,29 @@ export class DocumentStorageService implements DocumentKeeper {
   private readonly held = signal<ReadonlyMap<string, HeldText>>(new Map());
   private heldTimer?: ReturnType<typeof setInterval>;
 
-  /** Whether the browser refuses to store something, or to read it. */
+  /**
+   * Whether something isn't stored at this moment, though it should be. That
+   * is mostly over with the next try, so wait a little before saying so.
+   */
   readonly isRefusing = computed(
     () =>
       this.held().size > 0 ||
-      this.opened().some(document =>
-        ['refused', 'unreadable'].includes(document.state())
-      )
+      this.opened().some(document => document.state() === 'refused')
+  );
+
+  /**
+   * Whether it would be wrong to say that this browser saves what is written:
+   * it refuses to, or another window has removed an open document.
+   */
+  readonly isNotSaving = computed(
+    () =>
+      this.isRefusing() ||
+      this.opened().some(document => document.state() === 'removed')
+  );
+
+  /** Whether the text of a closed document is only here, in memory. */
+  readonly holdsUnsentText = computed(() =>
+    [...this.held().values()].some(held => !held.isSent)
   );
 
   constructor() {
@@ -120,7 +136,9 @@ export class DocumentStorageService implements DocumentKeeper {
     return isStored;
   }
 
-  /** Whether the browser can't read its copy of an open document. */
+  /**
+   * Whether an open document is empty because the browser can't read its copy.
+   */
   isUnreadable(name: string): boolean {
     return this.isIn(name, 'unreadable');
   }
@@ -221,7 +239,7 @@ export class DocumentStorageService implements DocumentKeeper {
 
   private readonly askBeforeLeaving = (event: Event): void => {
     const isUnsaved =
-      [...this.held().values()].some(held => !held.isSent) ||
+      this.holdsUnsentText() ||
       this.opened().some(document => document.hasUnsavedText());
     if (isUnsaved) event.preventDefault();
   };

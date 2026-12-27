@@ -28,9 +28,11 @@ export class UnreadableDocumentError extends Error {
 
 /**
  * - `stored`: the browser has the document, or gets it at this moment
- * - `unreadable`: it can't read its copy, and is asked again and again
- * - `refused`: the same when it doesn't store what is in the document
+ * - `unreadable`: it can't read its copy, so the document is empty
+ * - `refused`: it doesn't store what is in the document
  * - `removed`: another window deleted the database, or renamed the project
+ *
+ * An unreadable or refused document is tried again and again.
  */
 export type StoringState = 'stored' | 'unreadable' | 'refused' | 'removed';
 
@@ -289,6 +291,7 @@ export class DocumentPersistence {
     }
     const isNoticed = this.isIncomplete || !this.isRead;
     this.isIncomplete = true;
+    this.updateState();
     // Otherwise the next try is under way, or planned
     if (!isNoticed) void this.catchUp();
   };
@@ -301,9 +304,11 @@ export class DocumentPersistence {
         // If that is refused, the single changes are still there
         this.storeWhole().catch(() => undefined);
       }
-    } catch {
-      this.isIncomplete = !this.isRemoved;
-      this.plan();
+    } catch (error) {
+      // Of several changes that fail together, the first is enough
+      if (this.isIncomplete || this.isRemoved) return;
+      this.isIncomplete = true;
+      this.noteFailure(error);
     }
   }
 
@@ -362,18 +367,24 @@ export class DocumentPersistence {
   }
 
   private noteSuccess(): void {
-    this.failures = 0;
-    if (this.isRemoved || this.storing() === 'stored') return;
-    this.storing.set(this.isIncomplete ? 'refused' : 'stored');
+    // It can also have read the document, and still refuse to store it
+    if (!this.isIncomplete) this.failures = 0;
+    this.updateState();
   }
 
   private noteFailure(reason: unknown): void {
     const isMissing = this.isIncomplete || !this.isRead;
     if (!isMissing || !this.isLasting()) return;
+    if (this.failures === 0) this.keeper.refused(this, reason);
     this.failures++;
-    if (this.storing() === 'stored') this.keeper.refused(this, reason);
-    this.storing.set(this.isLoaded() ? 'refused' : 'unreadable');
+    this.updateState();
     this.plan();
+  }
+
+  private updateState(): void {
+    if (this.isRemoved) return;
+    const failed = this.isRead || this.hasText() ? 'refused' : 'unreadable';
+    this.storing.set(this.failures > 0 ? failed : 'stored');
   }
 
   /** Whether there will be another try. */
@@ -384,10 +395,13 @@ export class DocumentPersistence {
   private plan(): void {
     if (this.timer !== undefined || !this.isLasting()) return;
     const last = RETRY_DELAYS_MS.length - 1;
-    this.timer = setTimeout(() => {
-      this.timer = undefined;
-      void this.catchUp();
-    }, RETRY_DELAYS_MS[Math.min(this.failures, last)]);
+    this.timer = setTimeout(
+      () => {
+        this.timer = undefined;
+        void this.catchUp();
+      },
+      RETRY_DELAYS_MS[Math.min(this.failures - 1, last)]
+    );
   }
 
   private connect(): Promise<Connection> {
