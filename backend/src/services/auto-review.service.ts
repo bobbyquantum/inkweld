@@ -26,6 +26,7 @@ import {
 } from './auto-review-placement';
 import { openAILintService } from './openai-lint.service';
 import { openEditableDocument, type DocumentRuntime } from './yjs-document-access';
+import { YjsWorkerService } from './yjs-worker.service';
 import { logger } from './logger.service';
 import { autoReviewRejectionService, type RejectionContext } from './auto-review-rejection.service';
 import { projectService } from './project.service';
@@ -376,16 +377,18 @@ export class AutoReviewService {
     replacement: string,
     runtime?: DocumentRuntime
   ): Promise<AcceptOutcome> {
+    const namespace = runtime?.env?.YJS_PROJECTS;
+    if (namespace) {
+      // On a copy, a change that someone makes meanwhile would go unnoticed
+      const worker = new YjsWorkerService({
+        env: { YJS_PROJECTS: namespace },
+        authToken: runtime?.authToken ?? '',
+      });
+      return worker.acceptSuggestion(documentId, suggestionId, replacement);
+    }
     const Y = await import('yjs');
-    const editable = await openEditableDocument(documentId, runtime);
-    const fragment = editable.doc.getXmlFragment('prosemirror');
-
-    let outcome: AcceptOutcome = 'missing';
-    editable.doc.transact(() => {
-      outcome = this.findAndReplaceMark(Y, fragment, suggestionId, replacement);
-    });
-    await editable.commit();
-    return outcome;
+    const { doc } = await openEditableDocument(documentId);
+    return acceptInDocument(Y, doc, suggestionId, replacement);
   }
 
   /**
@@ -445,22 +448,6 @@ export class AutoReviewService {
     return walkXmlTexts(Y, fragment, (text) => readMarkInfoFromText(text, suggestionId));
   }
 
-  /**
-   * Walk the fragment, find the auto_review mark with matching id,
-   * replace its text content with `replacement` and strip the mark.
-   */
-  private findAndReplaceMark(
-    Y: typeof YModule,
-    fragment: YModule.XmlFragment,
-    suggestionId: string,
-    replacement: string
-  ): AcceptOutcome {
-    return (
-      walkXmlTexts(Y, fragment, (text) => replaceInText(text, suggestionId, replacement)) ??
-      'missing'
-    );
-  }
-
   private findAndRemoveMark(
     Y: typeof YModule,
     fragment: YModule.XmlFragment,
@@ -468,6 +455,26 @@ export class AutoReviewService {
   ): boolean {
     return walkXmlTexts(Y, fragment, (text) => removeFromText(text, suggestionId)) !== null;
   }
+}
+
+/**
+ * Find the auto_review mark with the given id, replace the text that it covers
+ * with `replacement` and strip the mark. `doc` must be the document that
+ * everyone writes in, not a copy: whether the text is still the one that was
+ * reviewed is looked at in the same step.
+ */
+export function acceptInDocument(
+  Y: typeof YModule,
+  doc: YModule.Doc,
+  suggestionId: string,
+  replacement: string
+): AcceptOutcome {
+  return doc.transact(
+    () =>
+      walkXmlTexts(Y, doc.getXmlFragment('prosemirror'), (text) =>
+        replaceInText(text, suggestionId, replacement)
+      ) ?? 'missing'
+  );
 }
 
 /**
@@ -541,10 +548,8 @@ function replaceInText(
   for (const run of runs.toReversed()) {
     text.delete(run.offset, run.text.length);
   }
-  if (replacement) {
-    const { offset, attributes } = runs[0];
-    text.insert(offset, replacement, { ...attributes, ...buildAutoReviewNullMap(attributes) });
-  }
+  const { offset, attributes } = runs[0];
+  text.insert(offset, replacement, { ...attributes, ...buildAutoReviewNullMap(attributes) });
   return 'accepted';
 }
 

@@ -12,6 +12,7 @@ import type { DurableObjectNamespace, DurableObjectStub } from '../types/cloudfl
 import { type Element } from '../types/element.types';
 import { logger } from './logger.service';
 import { stripTrailingSlashes } from '../utils/string-utils';
+import type { AcceptOutcome } from './auto-review.service';
 import type {
   RelationshipFieldReconcile,
   RelationshipFieldReconcileResult,
@@ -454,7 +455,32 @@ export class YjsWorkerService {
     return body.results;
   }
 
-  private async postRelationships(docId: string, relationships: unknown): Promise<Response> {
+  private postRelationships(docId: string, relationships: unknown): Promise<Response> {
+    return this.post('/api/document', docId, { relationships }, 'mutate relationships');
+  }
+
+  /**
+   * Have the Durable Object put the words of an Auto-Review suggestion in
+   * place of those that it marks, unless they have changed since the review.
+   * The object looks at its shared document and changes it in one step, so
+   * nobody's edit falls in between, as it could with a copy here.
+   */
+  async acceptSuggestion(
+    docId: string,
+    suggestionId: string,
+    replacement: string
+  ): Promise<AcceptOutcome> {
+    const response = await this.post(
+      '/api/accept-suggestion',
+      docId,
+      { suggestionId, replacement },
+      'accept the suggestion'
+    );
+    return ((await response.json()) as { outcome: AcceptOutcome }).outcome;
+  }
+
+  /** Send a change to the project's Durable Object. Throws when it wasn't made. */
+  private async post(path: string, docId: string, body: object, what: string): Promise<Response> {
     const parts = stripTrailingSlashes(docId).split(':');
     if (parts.length < 2) {
       throw new Error(`Invalid docId format: ${docId}`);
@@ -465,19 +491,19 @@ export class YjsWorkerService {
     const stub = getDoStub(this.ctx.env, username, slug);
 
     const response = await stub.fetch(
-      new Request(`https://yjs-do/api/document?documentId=${encodeURIComponent(docId)}`, {
+      new Request(`https://yjs-do${path}?documentId=${encodeURIComponent(docId)}`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${this.ctx.authToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ relationships }),
+        body: JSON.stringify(body),
       })
     );
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`Failed to mutate relationships: ${response.status} ${errorText}`);
+      throw new Error(`Failed to ${what}: ${response.status} ${errorText}`);
     }
     return response;
   }

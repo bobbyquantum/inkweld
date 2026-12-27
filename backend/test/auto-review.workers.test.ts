@@ -5,8 +5,9 @@
  * `indexedDB is not defined` and crashed every auto-review request. With a
  * `DocumentRuntime` carrying the `YJS_PROJECTS` binding, the service loads the
  * document's state from the project's Durable Object, edits a local copy and
- * sends only its changes back. A fake namespace stands in for the DO here,
- * holding the "server" Y.Doc and answering the two endpoints the service uses.
+ * sends only its changes back; accepting is left to the object itself. A fake
+ * namespace stands in for the DO here, holding the "server" Y.Doc and answering
+ * the endpoints the service uses.
  */
 
 import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
@@ -15,7 +16,7 @@ import type { DatabaseInstance } from '../src/types/context';
 import type { DurableObjectNamespace } from '../src/types/cloudflare';
 
 const { yjsService } = await import('../src/services/yjs.service');
-const { autoReviewService } = await import('../src/services/auto-review.service');
+const { acceptInDocument, autoReviewService } = await import('../src/services/auto-review.service');
 const { openAILintService } = await import('../src/services/openai-lint.service');
 const { projectService } = await import('../src/services/project.service');
 const { autoReviewRejectionService } =
@@ -53,6 +54,15 @@ function makeFakeDo(serverDoc: Y.Doc): FakeDo {
           Uint8Array.from(atob(body.yUpdate), (c) => c.codePointAt(0) ?? 0)
         );
         return new Response('{}', { status: 200 });
+      }
+      if (request.method === 'POST' && url.pathname === '/api/accept-suggestion') {
+        const { suggestionId, replacement } = (await request.json()) as {
+          suggestionId: string;
+          replacement: string;
+        };
+        return Response.json({
+          outcome: acceptInDocument(Y, serverDoc, suggestionId, replacement),
+        });
       }
       return new Response('not found', { status: 404 });
     },
@@ -234,7 +244,7 @@ describe('AutoReviewService on Workers', () => {
     const serverDoc = makeDocWithParagraph('This are bad.');
     markSuggestion(serverDoc, 'sug-1', 'These');
     const fake = makeFakeDo(serverDoc);
-    const runtime = { env: { YJS_PROJECTS: fake.namespace } };
+    const runtime = { env: { YJS_PROJECTS: fake.namespace }, authToken: 'token-1' };
 
     const info = await autoReviewService.getSuggestionInfo(DOCUMENT_ID, 'sug-1', runtime);
     expect(info?.originalText).toBe('This');
@@ -247,6 +257,14 @@ describe('AutoReviewService on Workers', () => {
     expect(plainText(serverDoc)).toBe('These are bad.');
     expect(markIds(serverDoc)).toEqual([]);
 
+    // The object does it itself: a copy might miss what someone types meanwhile
+    expect(fake.requests.at(-1)).toEqual({
+      method: 'POST',
+      path: '/api/accept-suggestion',
+      documentId: DOCUMENT_ID,
+      auth: 'Bearer token-1',
+    });
+
     markSuggestion(serverDoc, 'sug-2', 'Those');
     expect(await autoReviewService.rejectSuggestion(DOCUMENT_ID, 'sug-2', runtime)).toBe(true);
     expect(markIds(serverDoc)).toEqual([]);
@@ -255,6 +273,19 @@ describe('AutoReviewService on Workers', () => {
     markSuggestion(serverDoc, 'sug-3', 'Those');
     expect(await autoReviewService.clearAllMarks(DOCUMENT_ID, runtime)).toBe(1);
     expect(markIds(serverDoc)).toEqual([]);
+  });
+
+  it('fails when the object refuses to accept a suggestion', async () => {
+    const refusing = {
+      idFromName: (name: string) => name,
+      get: () => ({ fetch: () => Promise.resolve(new Response('Forbidden', { status: 403 })) }),
+    } as unknown as DurableObjectNamespace;
+
+    await expect(
+      autoReviewService.acceptSuggestion(DOCUMENT_ID, 'sug-1', 'These', {
+        env: { YJS_PROJECTS: refusing },
+      })
+    ).rejects.toThrow('Failed to accept the suggestion: 403 Forbidden');
   });
 
   it('sends nothing when a reject finds no matching suggestion', async () => {

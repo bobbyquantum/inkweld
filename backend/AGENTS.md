@@ -119,7 +119,9 @@ LevelDB per project for Yjs documents (Durable Objects on Workers). The root
 documentRuntime(c))` (`services/yjs-document-access.ts`). On Bun it returns
   the live document. On Workers it loads a copy from the project DO's
   `GET /api/document-state`, and `commit()` sends only that copy's changes back
-  as a `yUpdate`. AI auto-review uses it.
+  as a `yUpdate`. AI auto-review uses it. An edit that depends on what the
+  document says right now can't be made on a copy, which may be older: the
+  project DO makes it, as `POST /api/accept-suggestion` does.
 
 Layout of `src/`: `config/` (environment, route registration), `db/` (Drizzle
 schema), `durable-objects/` (Workers), `middleware/` (auth, session, CSRF,

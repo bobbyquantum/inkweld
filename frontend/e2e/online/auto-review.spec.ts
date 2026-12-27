@@ -16,8 +16,8 @@
  * corrections, so the full backend pipeline — Yjs mark insertion, sync,
  * accept/reject — runs for real.
  *
- * Only the online suite has the mock LLM, so the Wrangler and Docker configs
- * leave this spec out.
+ * `wrangler-setup.ts` starts the same mock, so this spec covers the Worker and
+ * its Durable Object too. The Docker config has none and leaves it out.
  */
 
 import { expect, type Page } from '@playwright/test';
