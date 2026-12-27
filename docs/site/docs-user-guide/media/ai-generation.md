@@ -80,7 +80,14 @@ When generation completes, select an image from the results and click **Use Sele
 
 ## Background Jobs
 
-Active generation jobs appear at the top of the media tab, under **Generating Images**. How long they take depends on the model and options.
+While the images are being made, you can close the dialog. A message tells you when they are in the media library, or why there are none. How long it takes depends on the model and options.
+
+The top of the media tab shows them under **AI images**. An image that couldn't be made stays there:
+
+- **Try Again** opens the generator with the same prompt and options.
+- **Remove** takes it off the list.
+
+If your device has no room for a finished image, make some room and click **Save again**. Do that before you close or reload Inkweld: the list isn't kept.
 
 ## If It's Not Working
 

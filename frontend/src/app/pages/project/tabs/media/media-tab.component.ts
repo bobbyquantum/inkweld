@@ -9,6 +9,7 @@ import {
   type OnDestroy,
   type OnInit,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -32,6 +33,7 @@ import {
   type AddMediaDialogResult,
 } from '@dialogs/add-media-dialog/add-media-dialog.component';
 import { FileUploadComponent } from '@dialogs/file-upload/file-upload.component';
+import { type ImageGenerationDialogData } from '@dialogs/image-generation-dialog/image-generation-dialog.component';
 import {
   TagPickerDialogComponent,
   type TagPickerDialogData,
@@ -50,7 +52,9 @@ import {
 import { type TagDefinition } from '@models/tag.model';
 import {
   type GenerationJob,
+  hasUnsavedImages,
   ImageGenerationService,
+  isRunning,
 } from '@services/ai/image-generation.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { PublicProjectContextService } from '@services/core/public-project-context.service';
@@ -271,23 +275,22 @@ export class MediaTabComponent implements OnInit, OnDestroy {
   totalSize = signal<number>(0);
   totalCount = signal<number>(0);
 
-  // Active generation jobs for this project
-  readonly activeJobs = computed(() => {
+  /** Images being made for this project, and those that need attention. */
+  readonly shownJobs = computed(() => {
     const project = this.projectState.project();
     if (!project?.username || !project?.slug) return [];
-    const projectKey = `${project.username}/${project.slug}`;
     return this.generationService
-      .getProjectJobs(projectKey)
+      .getProjectJobs(`${project.username}/${project.slug}`)
       .filter(
-        j =>
-          j.status === 'pending' ||
-          j.status === 'generating' ||
-          j.status === 'saving'
+        job =>
+          isRunning(job) || job.status === 'failed' || hasUnsavedImages(job)
       );
   });
 
-  // Poll interval for active jobs
-  private jobPollInterval: ReturnType<typeof setInterval> | null = null;
+  protected readonly isRunning = isRunning;
+
+  /** The project whose files are in the list */
+  private listedProject: string | null = null;
 
   // Track if we've already synced for this project (to avoid repeated syncs)
   private hasSyncedProject: string | null = null;
@@ -296,20 +299,17 @@ export class MediaTabComponent implements OnInit, OnDestroy {
   private readonly projectEffect = effect(() => {
     const project = this.projectState.project();
     if (project) {
-      void this.loadMedia();
+      untracked(() => void this.loadMedia());
     }
   });
 
-  // Effect to reload media when jobs complete
-  private readonly jobEffect = effect(() => {
-    const jobs = this.activeJobs();
-    // Start/stop polling based on active jobs
-    if (jobs.length > 0 && !this.jobPollInterval) {
-      this.startJobPolling();
-    } else if (jobs.length === 0 && this.jobPollInterval) {
-      this.stopJobPolling();
-      // Reload media when all jobs complete
-      void this.loadMedia();
+  // Effect to reload media when generated images were stored
+  private savedCountAtLoad = this.generationService.savedCount();
+  private readonly savedImagesEffect = effect(() => {
+    const count = this.generationService.savedCount();
+    if (count > this.savedCountAtLoad) {
+      this.savedCountAtLoad = count;
+      untracked(() => void this.loadMedia());
     }
   });
 
@@ -321,7 +321,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     // Skip the initial run — we already load media in ngOnInit/projectEffect
     if (version > this.syncVersionAtLoad) {
       this.syncVersionAtLoad = version;
-      void this.loadMedia();
+      untracked(() => void this.loadMedia());
     }
   });
 
@@ -338,10 +338,9 @@ export class MediaTabComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.projectEffect.destroy();
-    this.jobEffect.destroy();
+    this.savedImagesEffect.destroy();
     this.syncVersionEffect.destroy();
     this.persistEffect.destroy();
-    this.stopJobPolling();
     // Cleanup blob URLs
     this.revokeAllUrls();
   }
@@ -379,44 +378,11 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     }
   }
 
-  private startJobPolling(): void {
-    this.stopJobPolling();
-    // Poll every second to update job status display
-    this.jobPollInterval = setInterval(() => {
-      // Force re-evaluation of activeJobs
-      const jobs = this.generationService.jobs();
-      // Check if any completed - if so, reload media
-      const project = this.projectState.project();
-      if (project?.username && project?.slug) {
-        const projectKey = `${project.username}/${project.slug}`;
-        const projectJobs = jobs.filter(j => j.projectKey === projectKey);
-        const hasActive = projectJobs.some(
-          j =>
-            j.status === 'pending' ||
-            j.status === 'generating' ||
-            j.status === 'saving'
-        );
-        if (!hasActive && this.jobPollInterval) {
-          this.stopJobPolling();
-          void this.loadMedia();
-        }
-      }
-    }, 1000);
-  }
-
-  private stopJobPolling(): void {
-    if (this.jobPollInterval) {
-      clearInterval(this.jobPollInterval);
-      this.jobPollInterval = null;
-    }
-  }
-
   /**
    * Load all media items for the current project.
    * In online mode, first syncs from server to ensure we have latest media.
    */
   async loadMedia(): Promise<void> {
-    this.isLoading.set(true);
     this.error.set(null);
 
     try {
@@ -430,6 +396,11 @@ export class MediaTabComponent implements OnInit, OnDestroy {
       }
 
       const projectKey = `${project.username}/${project.slug}`;
+      if (projectKey !== this.listedProject) this.mediaItems.set([]);
+      this.listedProject = projectKey;
+      // The grid stays while it is loaded again: without it the page would
+      // jump back to the top
+      if (this.mediaItems().length === 0) this.isLoading.set(true);
 
       // In online/server mode, sync from server on first load for this project
       if (
@@ -480,6 +451,8 @@ export class MediaTabComponent implements OnInit, OnDestroy {
         );
       });
 
+      // Another project may have been opened while this one was read
+      if (projectKey !== this.listedProject) return;
       this.mediaItems.set(items);
       this.totalCount.set(items.length);
       this.totalSize.set(items.reduce((sum, item) => sum + item.size, 0));
@@ -707,20 +680,11 @@ export class MediaTabComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Check if there are active generation jobs
-   */
-  hasActiveJobs(): boolean {
-    return this.activeJobs().length > 0;
-  }
-
-  /**
    * Get a display label for a generation job's provider
    */
   getJobProviderLabel(job: GenerationJob): string {
-    // Provider comes from the response after generation completes
-    const provider = job.response?.provider;
-    if (!provider) return this.transloco.translate('media.tab.generating');
-    switch (provider as string) {
+    const provider: string = job.response?.provider ?? job.providerType ?? '';
+    switch (provider) {
       case 'openrouter':
         return 'OpenRouter';
       case 'openai':
@@ -1360,39 +1324,32 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     }
   }
 
-  /**
-   * Open the image generation dialog
-   */
-  private async openImageGenerator(): Promise<void> {
-    const result = await this.dialogGateway.openImageGenerationDialog();
-
-    if (result?.saved && result.imageData) {
-      const project = this.projectState.project();
-      if (!project?.username || !project?.slug) return;
-
-      try {
-        const response = await fetch(result.imageData);
-        const blob = await response.blob();
-
-        const timestamp = Date.now();
-        const mediaId = `generated-${timestamp}`;
-        const projectKey = `${project.username}/${project.slug}`;
-
-        await this.localStorage.saveMedia(
-          projectKey,
-          mediaId,
-          blob,
-          `ai-generated-${timestamp}.png`
-        );
-
-        void this.mediaAutoSync.triggerSyncAfterUpload();
-        await this.loadMedia();
-      } catch (err) {
-        console.error('Failed to save generated image:', err);
-        this.error.set(
-          this.transloco.translate('media.tab.saveGeneratedFailed')
-        );
-      }
+  /** Make the images of a failed job, or store those that couldn't be. */
+  async tryAgain(job: GenerationJob): Promise<void> {
+    if (job.status === 'completed') {
+      await this.generationService.saveAgain(job.id);
+      return;
     }
+    await this.openImageGenerator({
+      retryOf: job,
+      forCover: job.forCover,
+      selectedElementIds: job.request.worldbuildingContext?.map(
+        ({ elementId }) => elementId
+      ),
+    });
+  }
+
+  dismiss(job: GenerationJob): void {
+    this.generationService.removeJob(job.id);
+  }
+
+  /**
+   * Open the image generation dialog. The generation service stores the images,
+   * which also reloads this list.
+   */
+  private async openImageGenerator(
+    data?: ImageGenerationDialogData
+  ): Promise<void> {
+    await this.dialogGateway.openImageGenerationDialog(data);
   }
 }

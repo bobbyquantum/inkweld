@@ -12,13 +12,14 @@
     "addMedia": "Add media",
     "openFilters": "Open filters",
     "filters": "Filters",
-    "generatingImages": "Generating Images",
+    "aiImages": "AI images",
     "queued": "Queued...",
     "generating": "Generating...",
     "savingToLibrary": "Saving to library...",
-    "imagesSaved": "Images saved: {{count}}",
     "failedPrefix": "Failed:",
-    "generatedPreview": "Generated preview",
+    "notSaved": "Couldn't be saved. There may be no room left on this device.",
+    "saveAgain": "Save again",
+    "dismiss": "Remove",
     "loadingMedia": "Loading media...",
     "tryAgain": "Try Again",
     "noMatch": "No media matching \"{{query}}\"",
@@ -55,7 +56,6 @@
     "projectUnavailable": "Project not available",
     "loadFailed": "Failed to load media",
     "uploadFailed": "Failed to upload media",
-    "saveGeneratedFailed": "Failed to save generated image",
     "starting": "Starting...",
     "saving": "Saving...",
     "inUse": "This media is currently in use:",
@@ -205,6 +205,7 @@
     "tryAgain": "Try Again",
     "generatedImages": "Generated Images",
     "autoSaved": "Images automatically saved to Media Library",
+    "notSaved": "Couldn't save to the Media Library. There may be no room left on this device. Once there is, you can save again from the library.",
     "selectedPreview": "Selected preview",
     "generatedResult": "Generated result {{index}}",
     "nextEditPrompt": "Next: Edit Prompt",
@@ -245,5 +246,12 @@
       "stableDiffusion": "Stable Diffusion"
     },
     "generatedResultAlt": "Generated image {{index}}"
+  },
+  "background": {
+    "imageReady": "Your image is in the Media Library",
+    "imagesReady": "Your images are in the Media Library",
+    "failed": "An image couldn't be made: {{reason}}",
+    "notSaved": "An image couldn't be saved. There may be no room left on this device.",
+    "show": "Show"
   }
 }

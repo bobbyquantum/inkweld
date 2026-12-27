@@ -455,6 +455,9 @@ export class FalAiImageProvider extends BaseImageProvider {
       const result = (await fal.subscribe(model, {
         input,
         logs: true,
+        // The app stops waiting a little later. Images that come in after that
+        // are paid for, and nobody gets them.
+        timeout: 300_000,
         onQueueUpdate: (update) => {
           if (update.status === 'IN_PROGRESS') {
             falLog.debug('Generation in progress...');

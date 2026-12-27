@@ -638,10 +638,20 @@
           ) {
             <div class="results-section">
               <h3>{{ 'media.imageGeneration.generatedImages' | transloco }}</h3>
-              <p class="auto-saved-notice">
-                <mat-icon>check_circle</mat-icon>
-                {{ 'media.imageGeneration.autoSaved' | transloco }}
-              </p>
+              @if (isUnsaved()) {
+                <p
+                  class="auto-saved-notice not-saved"
+                  role="alert"
+                  data-testid="image-gen-not-saved">
+                  <mat-icon>error</mat-icon>
+                  {{ 'media.imageGeneration.notSaved' | transloco }}
+                </p>
+              } @else {
+                <p class="auto-saved-notice">
+                  <mat-icon>check_circle</mat-icon>
+                  {{ 'media.imageGeneration.autoSaved' | transloco }}
+                </p>
+              }
 
               <div class="results-layout">
                 <!-- Large selected image preview on the left -->

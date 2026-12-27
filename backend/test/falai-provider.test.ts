@@ -100,11 +100,11 @@ describe('FalAiImageProvider', () => {
       subscribe.mockRestore();
     });
 
-    async function inputFor(
+    async function optionsFor(
       model: string,
       size: string,
       usesAspectRatioOnly?: boolean
-    ): Promise<Record<string, unknown>> {
+    ): Promise<{ input: Record<string, unknown>; timeout?: number }> {
       await provider.generate({
         prompt: 'a lighthouse',
         profileId: 'p1',
@@ -115,10 +115,21 @@ describe('FalAiImageProvider', () => {
       });
       const [, options] = subscribe.mock.calls.at(-1) as [
         string,
-        { input: Record<string, unknown> },
+        { input: Record<string, unknown>; timeout?: number },
       ];
-      return options.input;
+      return options;
     }
+
+    async function inputFor(
+      ...request: Parameters<typeof optionsFor>
+    ): Promise<Record<string, unknown>> {
+      return (await optionsFor(...request)).input;
+    }
+
+    it('gives up before the app stops waiting', async () => {
+      const { timeout } = await optionsFor('openai/gpt-image-2', '1024x1024');
+      expect(timeout).toBe(300_000);
+    });
 
     it('sends aspect_ratio + resolution for a scanned model with a K resolution', async () => {
       const input = await inputFor('google/nano-banana-2.1', '16:9@2K');

@@ -59,7 +59,9 @@ import {
 } from '../../components/worldbuilding-element-selector/worldbuilding-element-selector.component';
 import {
   type GenerationJob,
+  hasUnsavedImages,
   ImageGenerationService,
+  isRunning,
 } from '../../services/ai/image-generation.service';
 import { LoggerService } from '../../services/core/logger.service';
 import { SystemConfigService } from '../../services/core/system-config.service';
@@ -75,6 +77,8 @@ export interface ImageGenerationDialogData {
   selectedElementIds?: string[];
   /** Whether this is for cover generation (affects sizing) */
   forCover?: boolean;
+  /** A job that failed, to ask for its images again */
+  retryOf?: GenerationJob;
 }
 
 export interface ImageGenerationDialogResult {
@@ -240,12 +244,14 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   // Form state (provider and model are set from profile)
   readonly selectedProvider = signal<ImageProviderType | null>(null);
   readonly selectedModel = signal<string | null>(null);
-  readonly imageCount = signal<number>(1);
+  readonly imageCount = signal<number>(this.data.retryOf?.request.n ?? 1);
   readonly selectedSize = signal<string>('1024x1024');
   readonly quality = signal<ImageGenerateRequestQuality>(
-    ImageGenerateRequestQuality.Standard
+    this.data.retryOf?.request.quality ?? ImageGenerateRequestQuality.Standard
   );
-  readonly negativePrompt = signal<string>('');
+  readonly negativePrompt = signal<string>(
+    this.data.retryOf?.request.negativePrompt ?? ''
+  );
 
   readonly takesNegativePrompt = computed(() => {
     const provider = this.selectedProfile()?.provider;
@@ -271,11 +277,13 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     source: this.autoPrompt,
     computation: (filledIn, previous) => {
       const draft = previous?.value ?? {
-        text: this.data.prompt ?? '',
+        text: this.data.retryOf?.request.prompt ?? this.data.prompt ?? '',
         filledIn: '',
       };
-      const isOwn = draft.text.trim() !== '' && draft.text !== draft.filledIn;
-      return isOwn ? draft : { text: filledIn, filledIn };
+      const notOwn = ['', draft.filledIn, filledIn].map(text => text.trim());
+      return notOwn.includes(draft.text.trim())
+        ? { text: filledIn, filledIn }
+        : draft;
     },
   });
 
@@ -338,11 +346,14 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     return job?.status === 'completed' && job.images.length > 0;
   });
 
+  /** Whether the media library misses some of the images */
+  readonly isUnsaved = computed(() => {
+    const job = this.currentJob();
+    return !!job && hasUnsavedImages(job);
+  });
+
   // Generation results (for selection in generating stage)
   readonly selectedImageIndex = signal<number>(0);
-
-  // Poll interval for job updates
-  private pollInterval: ReturnType<typeof setInterval> | null = null;
 
   // Custom sizes loaded from backend
   readonly customSizes = signal<CustomImageSize[]>([]);
@@ -546,7 +557,8 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.stopPolling();
+    const jobId = this.currentJobId();
+    if (jobId) this.generationService.release(jobId);
   }
 
   /** The settings open in a new tab, so that the prompt isn't lost. */
@@ -622,15 +634,18 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
         `Set profiles signal with ${profiles.length} profiles`
       );
 
-      // If profiles exist, select the first one by default
-      if (profiles.length > 0) {
+      // The first one, or the one that was asked before
+      const request = this.data.retryOf?.request;
+      const profile =
+        profiles.find(({ id }) => id === request?.profileId) ?? profiles[0];
+      if (profile) {
         this.logger.info(
           'ImageGenDialog',
-          `Selecting first profile: ${profiles[0].name}`,
-          { profile: profiles[0] }
+          `Selecting profile: ${profile.name}`,
+          { profile }
         );
-        this.selectedProfile.set(profiles[0]);
-        this.applyProfileSettings(profiles[0]);
+        this.onProfileChange(profile);
+        if (request?.size) this.selectedSize.set(request.size);
       } else {
         this.logger.warn(
           'ImageGenDialog',
@@ -1048,24 +1063,26 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
       providerType: profile.provider,
     });
     this.currentJobId.set(jobId);
-
-    // Start polling for job updates
-    this.startPolling();
+    if (this.data.retryOf) {
+      this.generationService.removeJob(this.data.retryOf.id);
+    }
   }
 
   /**
    * Go back to prompt stage (only if not actively generating)
    */
   goBack(): void {
+    // Can't go back during active generation
+    if (this.isBackDisabled()) return;
+
     const job = this.currentJob();
-    if (job && (job.status === 'generating' || job.status === 'saving')) {
-      // Can't go back during active generation
-      return;
-    }
     this.stage.set('edit-prompt');
     this.currentJobId.set(null);
     this.selectedImageIndex.set(0);
-    this.stopPolling();
+
+    // What a failed one was asked for is still in the fields
+    if (job?.status === 'failed') this.generationService.removeJob(job.id);
+    else if (job) this.generationService.release(job.id);
   }
 
   /**
@@ -1073,28 +1090,7 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
    */
   isBackDisabled(): boolean {
     const job = this.currentJob();
-    return !!job && (job.status === 'generating' || job.status === 'saving');
-  }
-
-  /**
-   * Start polling for job updates
-   */
-  private startPolling(): void {
-    this.stopPolling();
-    // Poll every 500ms for updates
-    this.pollInterval = setInterval(() => {
-      const job = this.generationService.getJob(this.currentJobId() ?? '');
-      if (job && (job.status === 'completed' || job.status === 'failed')) {
-        this.stopPolling();
-      }
-    }, 500);
-  }
-
-  private stopPolling(): void {
-    if (this.pollInterval) {
-      clearInterval(this.pollInterval);
-      this.pollInterval = null;
-    }
+    return !!job && isRunning(job);
   }
 
   selectImage(index: number): void {
@@ -1141,7 +1137,7 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const mediaId = this.savedMediaIdFor(job);
+    const mediaId = job.savedMediaIds[this.selectedImageIndex()] ?? undefined;
     const imageData = await this.resolveImageDataUrl(
       job,
       selectedImage,
@@ -1165,18 +1161,6 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     };
 
     this.dialogRef.close(result);
-  }
-
-  /**
-   * The media id the generation service saved the selected image under.
-   * savedMediaIds is only reliably index-aligned with job.images when every
-   * save succeeded (failed saves are skipped, compacting the array), so the
-   * index is only trusted when the lengths match.
-   */
-  private savedMediaIdFor(job: GenerationJob): string | undefined {
-    return job.savedMediaIds.length === job.images.length
-      ? job.savedMediaIds[this.selectedImageIndex()]
-      : undefined;
   }
 
   /**
@@ -1216,8 +1200,7 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
    * Close dialog without selecting - generation continues in background
    */
   cancel(): void {
-    const job = this.currentJob();
-    if (job && (job.status === 'generating' || job.status === 'saving')) {
+    if (this.isBackDisabled()) {
       this.snackBar.open(
         this.transloco.translate('media.imageGeneration.backgroundContinue'),
         this.transloco.translate('ok'),

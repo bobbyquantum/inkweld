@@ -13,6 +13,7 @@ import { AITextGenerationService } from '../../../api-client/api/ai-text-generat
 import { ImageProfilesService } from '../../../api-client/api/image-profiles.service';
 import {
   type CustomSizesResponse,
+  ImageGenerateRequestQuality,
   type ImageGenerationStatus,
   ImageProviderType,
   type PublicImageModelProfile,
@@ -146,6 +147,8 @@ describe('ImageGenerationDialogComponent', () => {
     generationService = {
       startGeneration: vi.fn().mockReturnValue('job-123'),
       getJob: vi.fn().mockReturnValue(null),
+      release: vi.fn(),
+      removeJob: vi.fn(),
       jobs: signal<GenerationJob[]>([]),
       activeJobs: signal<GenerationJob[]>([]),
     } as unknown as MockedObject<ImageGenerationService>;
@@ -431,10 +434,10 @@ describe('ImageGenerationDialogComponent', () => {
       });
     });
 
-    it('omits mediaId when the saved media ids are not index-aligned', async () => {
+    it('names no media item for an image that could not be stored', async () => {
       generationService.getJob.mockReturnValue({
         ...mockCompletedJob,
-        savedMediaIds: [],
+        savedMediaIds: [null, 'media-2'],
       });
 
       await component.saveAndClose();
@@ -444,6 +447,55 @@ describe('ImageGenerationDialogComponent', () => {
         imageData: 'data:image/png;base64,base64data1',
         response: mockCompletedJob.response,
       });
+    });
+
+    it.each([
+      [['media-1', 'media-2'], 'Images automatically saved'],
+      [['media-1', null], "Couldn't save to the Media Library"],
+    ])('should say what the library has: %s', (savedMediaIds, notice) => {
+      generationService.getJob.mockReturnValue({
+        ...mockCompletedJob,
+        savedMediaIds,
+      });
+      component.currentJobId.set('job-124');
+      fixture.detectChanges();
+
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '.auto-saved-notice'
+        )?.textContent
+      ).toContain(notice);
+    });
+
+    it('should let go of the images when the dialog is gone', () => {
+      fixture.destroy();
+
+      expect(generationService.release).toHaveBeenCalledExactlyOnceWith(
+        'job-123'
+      );
+    });
+
+    it('should let go of the images on the way back', () => {
+      component.goBack();
+
+      expect(generationService.release).toHaveBeenCalledExactlyOnceWith(
+        'job-123'
+      );
+      expect(generationService.removeJob).not.toHaveBeenCalled();
+    });
+
+    it('should forget a failed job on the way back', () => {
+      generationService.getJob.mockReturnValue({
+        ...mockCompletedJob,
+        status: 'failed',
+        images: [],
+      });
+
+      component.goBack();
+
+      expect(generationService.removeJob).toHaveBeenCalledExactlyOnceWith(
+        'job-123'
+      );
     });
 
     it('should close dialog without saving when cancel is called', () => {
@@ -483,16 +535,15 @@ describe('ImageGenerationDialogComponent', () => {
     });
 
     it('refuses to close claiming success when no image data can be resolved', async () => {
-      // Misaligned savedMediaIds (a save failed, compacting the array) must
-      // not be trusted by index; with the fetch fallback also failing there
-      // is no usable payload — the dialog must NOT close with saved: true.
+      // Neither the library nor the address has the image, so the dialog must
+      // NOT close with saved: true.
       const urlJob: GenerationJob = {
         ...mockCompletedJob,
         images: [
           { url: 'https://cdn.example.com/a.png', index: 0 },
           { url: 'https://cdn.example.com/b.png', index: 1 },
         ],
-        savedMediaIds: ['only-one-saved'],
+        savedMediaIds: [null, 'media-2'],
       };
       generationService.getJob.mockReturnValue(urlJob);
       const localStorageService = TestBed.inject(LocalStorageService);
@@ -1623,39 +1674,68 @@ describe('ImageGenerationDialogComponent', () => {
     });
   });
 
-  describe('cleanup', () => {
-    it('should handle destroy gracefully', async () => {
+  it('should have nothing to let go of when no image was asked for', () => {
+    fixture.detectChanges();
+
+    fixture.destroy();
+
+    expect(generationService.release).not.toHaveBeenCalled();
+  });
+
+  describe('trying a failed job again', () => {
+    const failed: GenerationJob = {
+      id: 'job-1',
+      projectKey: 'testuser/test-project',
+      request: {
+        prompt: 'A harbour in fog',
+        profileId: 'profile-2',
+        size: '1024x1536',
+        n: 4,
+        quality: ImageGenerateRequestQuality.Hd,
+        negativePrompt: 'people',
+      },
+      status: 'failed',
+      message: 'Generation failed',
+      error: 'No credit left',
+      images: [],
+      createdAt: new Date(),
+      savedMediaIds: [],
+    };
+
+    beforeEach(async () => {
+      imageProfilesService.listImageProfiles.mockReturnValue(
+        of(
+          ['profile-1', 'profile-2'].map(id => ({
+            ...mockProfiles[0],
+            id,
+            supportedSizes: ['1024x1024', '1024x1536'],
+          }))
+        ) as never
+      );
+      await createDialog({ retryOf: failed });
       fixture.detectChanges();
       await flushPromises();
+      fixture.detectChanges();
+    });
 
-      // Set up provider and model for generation
-      component.selectedProvider.set(ImageProviderType.Openrouter);
-      component.selectedModel.set('model-1');
+    it('should start with what was asked for', () => {
+      expect(component.prompt()).toBe('A harbour in fog');
+      expect(component.selectedProfile()?.id).toBe('profile-2');
+      expect(component.selectedSize()).toBe('1024x1536');
+      expect(component.imageCount()).toBe(4);
+      expect(component.quality()).toBe('hd');
+      expect(component.negativePrompt()).toBe('people');
+    });
 
-      generationService.getJob.mockReturnValue({
-        id: 'job-123',
-        projectKey: 'test',
-        request: {
-          prompt: 'test',
-          profileId: 'profile-1',
-          size: '1024x1024',
-        },
-        status: 'generating',
-        message: 'Generating...',
-        images: [],
-        createdAt: new Date(),
-        savedMediaIds: [],
-      });
+    it('should keep the failed one until images are asked for again', () => {
+      expect(generationService.removeJob).not.toHaveBeenCalled();
 
       component.generate();
 
-      // Verify generation started
-      expect(generationService.startGeneration).toHaveBeenCalled();
-      expect(component.stage()).toBe('generating');
-
-      expect(component['pollInterval']).not.toBeNull();
-      component.ngOnDestroy();
-      expect(component['pollInterval']).toBeNull();
+      expect(generationService.startGeneration).toHaveBeenCalledOnce();
+      expect(generationService.removeJob).toHaveBeenCalledExactlyOnceWith(
+        'job-1'
+      );
     });
   });
 
@@ -1822,6 +1902,18 @@ describe('ImageGenerationDialogComponent', () => {
       component.fillInPrompt();
       expect(component.prompt()).toBe('Ada\nHair: red');
       expect(component.canUndo()).toBe(false);
+    });
+
+    it('should follow a new choice after a failed job about another one', async () => {
+      await createDialog({
+        retryOf: { request: { prompt: 'Ada\nHair: red' } } as GenerationJob,
+      });
+      choose(ada);
+      expect(component.canFillIn()).toBe(false);
+
+      choose(ben);
+
+      expect(component.prompt()).toBe('Ben\nHair: black');
     });
 
     it('should not take the place of a text that the dialog was opened with', async () => {

@@ -1,3 +1,4 @@
+import { inject } from '@angular/core';
 import {
   type ImageGenerateResponse,
   type ImageGenerationStatus,
@@ -6,7 +7,7 @@ import {
   PublicImageModelProfileProvider,
 } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { expect, screen, userEvent, waitFor } from 'storybook/test';
+import { expect, screen, spyOn, userEvent, waitFor } from 'storybook/test';
 
 import {
   API_PENDING,
@@ -15,6 +16,7 @@ import {
 } from '../../../testing/stories/story-api';
 import { type StoryAppOptions } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
+import { LocalStorageService } from '../../services/local/local-storage.service';
 import {
   ImageGenerationDialogComponent,
   type ImageGenerationDialogData,
@@ -221,6 +223,26 @@ export const Results: Story = {
     await waitFor(() =>
       expect(screen.getByTestId('image-gen-use-image-button')).toBeEnabled()
     );
+  },
+};
+
+/** The pictures are there, but this device has no room for them. */
+export const NotSaved: Story = {
+  ...generation({ 'POST /api/v1/ai/image/generate': GENERATED }, undefined, {
+    setup: () => {
+      spyOn(inject(LocalStorageService), 'saveMedia').mockRejectedValue(
+        new DOMException('Full', 'QuotaExceededError')
+      );
+    },
+  }),
+  play: async () => {
+    await startGenerating();
+    await waitFor(() =>
+      expect(screen.getByTestId('image-gen-not-saved')).toBeVisible()
+    );
+    await expect(
+      screen.getByTestId('image-gen-use-image-button')
+    ).toBeEnabled();
   },
 };
 
