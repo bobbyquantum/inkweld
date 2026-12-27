@@ -12,6 +12,7 @@ import {
   tabCanvasId,
   writeCanvasEdit,
   type CanvasEdit,
+  type CanvasImage,
   type CanvasLayer,
   type CanvasObject,
   type CanvasPin,
@@ -39,10 +40,9 @@ import { CanvasFontSet, readFontPack } from '../src/services/canvas-render/font-
 import {
   loadCanvasImages,
   MAX_RENDER_IMAGE_BYTES,
-  MAX_RENDER_IMAGE_PIXELS,
   MAX_RENDER_TOTAL_IMAGE_BYTES,
-  MAX_RENDER_TOTAL_IMAGE_PIXELS,
 } from '../src/services/canvas-render/images';
+import { MAX_RENDER_IMAGE_PIXELS } from '../src/services/canvas-render/raster-image';
 import { parseFontMetrics, readFontFamily } from '../src/services/canvas-render/ttf';
 import { FileStorageService } from '../src/services/file-storage.service';
 import { imageService } from '../src/services/image.service';
@@ -684,7 +684,7 @@ describe('render_canvas', () => {
   });
 
   describe('warnings', () => {
-    const image = (src: string): CanvasObject => ({
+    const image = (src: string): CanvasImage => ({
       ...base,
       id: 'i',
       type: 'image',
@@ -692,6 +692,20 @@ describe('render_canvas', () => {
       width: 50,
       height: 50,
     });
+
+    /** What becomes of one image on the page. */
+    const load = async (src: string, media = NO_MEDIA) => {
+      const place = image(src);
+      const view = { region: PAGE, scale: 1 };
+      const { resolve, warnings } = await loadCanvasImages([place], media, view);
+      return { drawn: resolve(src, place), warnings };
+    };
+
+    const withoutSharp = () =>
+      spies.push(
+        spyOn(imageService, 'readUprightSize').mockResolvedValue(null),
+        spyOn(imageService, 'cutOut').mockResolvedValue(null)
+      );
 
     it('says when an image is not there, and draws the rest', async () => {
       spies.push(
@@ -724,12 +738,12 @@ describe('render_canvas', () => {
     });
 
     it('turns a failed read into a grey box, as a rejecting R2 read would be', async () => {
-      const { resolve, warnings } = await loadCanvasImages([image('media://a.png')], {
+      const { drawn, warnings } = await load('media://a.png', {
         ...NO_MEDIA,
         read: () => Promise.reject(new Error('storage is down')),
       });
       expect(warnings[0]).toContain('could not be read');
-      expect(resolve('media://a.png')).toBeNull();
+      expect(drawn).toBeNull();
     });
 
     it('holds an inline image to the same size limit as a file', async () => {
@@ -740,9 +754,9 @@ describe('render_canvas', () => {
         .toBuffer();
       const big = Buffer.concat([png, Buffer.alloc(MAX_RENDER_IMAGE_BYTES)]);
       const src = `data:image/png;base64,${big.toString('base64')}`;
-      const { resolve, warnings } = await loadCanvasImages([image(src)], NO_MEDIA);
+      const { drawn, warnings } = await load(src);
       expect(warnings[0]).toContain('An inline image is too large');
-      expect(resolve(src)).toBeNull();
+      expect(drawn).toBeNull();
     });
 
     it('turns a failed lookup into a grey box too', async () => {
@@ -816,9 +830,7 @@ describe('render_canvas', () => {
           .toBuffer();
 
       it('brings it down to size where sharp is available', async () => {
-        const convert = spyOn(imageService, 'convertToPng');
         spies.push(
-          convert,
           spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(
             (await huge()) as never
           )
@@ -826,16 +838,12 @@ describe('render_canvas', () => {
         seed({ frames: [PAGE], background: '#ffffff', upserts: [image('media://huge.png')] });
         const json = await call('render_canvas', { maxSize: 400 });
         expect(warningsOf(json)).toEqual([]);
-        expect(convert).toHaveBeenCalledTimes(1);
-        const smaller = (await convert.mock.results[0]?.value) as Buffer;
-        const { width, height } = await sharp(smaller).metadata();
-        expect(Math.max(width, height)).toBe(2048);
         expect(await pixelAt(imageOf(json), 25, 25)).toEqual([255, 0, 0]);
       });
 
       it('leaves it out where sharp is not, without decoding it', async () => {
+        withoutSharp();
         spies.push(
-          spyOn(imageService, 'convertToPng').mockResolvedValue(null),
           spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(
             (await huge()) as never
           )
@@ -847,7 +855,7 @@ describe('render_canvas', () => {
       });
 
       it('does the same for an inline image', async () => {
-        spies.push(spyOn(imageService, 'convertToPng').mockResolvedValue(null));
+        withoutSharp();
         const inline = `data:image/png;base64,${(await huge()).toString('base64')}`;
         seed({ frames: [PAGE], upserts: [image(inline)] });
         const warnings = warningsOf(await call('render_canvas'));
@@ -863,31 +871,6 @@ describe('render_canvas', () => {
       );
       seed({ frames: [PAGE], upserts: [image('media://broken.jpg')] });
       expect(warningsOf(await call('render_canvas'))[0]).toContain('grey box');
-    });
-
-    it('counts an image once for each place it is drawn', async () => {
-      const side = Math.floor(Math.sqrt(MAX_RENDER_IMAGE_PIXELS));
-      const copies = Math.ceil(MAX_RENDER_TOTAL_IMAGE_PIXELS / MAX_RENDER_IMAGE_PIXELS) + 1;
-      const big = await sharp({
-        create: { width: side, height: side, channels: 3, background: '#ff0000' },
-      })
-        .png()
-        .toBuffer();
-      spies.push(
-        spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(big as never)
-      );
-      seed({
-        frames: [PAGE],
-        upserts: Array.from({ length: copies }, (_, i) => ({
-          ...image('media://big.png'),
-          id: `i${i}`,
-        })),
-      });
-      const json = await call('render_canvas', { maxSize: 400 });
-      const warnings = warningsOf(json);
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toContain('past what one render');
-      expect(await pixelAt(imageOf(json), 25, 25)).toEqual([204, 204, 204]);
     });
 
     it('stops reading images once a render is full', async () => {
@@ -957,9 +940,9 @@ describe('render_canvas', () => {
       const data = Buffer.concat([png, Buffer.alloc(MAX_RENDER_IMAGE_BYTES - png.length - 1000)]);
       const wrapped = data.toString('base64').replaceAll(/.{76}/g, '$&\n');
       const src = `data:image/png;base64,${wrapped}`;
-      const { resolve, warnings } = await loadCanvasImages([image(src)], NO_MEDIA);
+      const { drawn, warnings } = await load(src);
       expect(warnings).toEqual([]);
-      expect(resolve(src)).not.toBeNull();
+      expect(drawn).not.toBeNull();
     });
 
     it('does not decode a picture inside an SVG, so its pixels need no counting', async () => {
@@ -985,7 +968,7 @@ describe('render_canvas', () => {
       const decode = spyOn(Buffer, 'from');
       spies.push(decode);
       const src = `data:image/png;base64,${'A'.repeat((MAX_RENDER_IMAGE_BYTES * 4) / 3 + 8)}`;
-      const { warnings } = await loadCanvasImages([image(src)], NO_MEDIA);
+      const { warnings } = await load(src);
       expect(warnings[0]).toContain('An inline image is too large');
       expect(decode).not.toHaveBeenCalled();
     });
@@ -1012,8 +995,8 @@ describe('render_canvas', () => {
       });
 
       it('shows a grey box where sharp is not', async () => {
+        withoutSharp();
         spies.push(
-          spyOn(imageService, 'convertToPng').mockResolvedValue(null),
           spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(
             (await gif()) as never
           )

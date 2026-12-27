@@ -87,7 +87,7 @@ export async function renderCanvasToPng(
   // Nothing else needs drawing, and an image left in would be embedded in the
   // SVG, however far off the area it was.
   const shown = canvasObjectsShown(contents, plan.region, fonts.measure);
-  const images = await loadCanvasImages(shown, media);
+  const images = await loadCanvasImages(shown, media, plan);
 
   const svg = buildSvgDocument(
     {
@@ -100,6 +100,7 @@ export async function renderCanvasToPng(
       measureText: fonts.measure,
       mapFontFamily: (family) => fonts.rasteriserFamily(family),
       resolveImage: images.resolve,
+      imageSize: images.sizeOf,
       shown: plan.region,
     }
   );

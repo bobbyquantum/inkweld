@@ -133,6 +133,12 @@ export interface PixelSize {
   height: number;
 }
 
+/** A part of an image, in its own pixels. */
+export interface PixelRect extends PixelSize {
+  x: number;
+  y: number;
+}
+
 /** The segments of a JPEG that come before its pixels. */
 function* jpegSegments(buffer: Buffer): Generator<{ marker: number; content: Buffer }> {
   let offset = 2;
@@ -302,40 +308,45 @@ export class ImageService {
   }
 
   /**
-   * Convert an image to a PNG no longer than `maxSide` either way, which also
-   * bounds what comes out. Null where sharp is not available (Workers) or cannot
-   * read it.
+   * The size of an image of any kind once it stands upright. Null where sharp is
+   * not available (Workers) or cannot read it.
    */
-  async convertToPng(buffer: Buffer, maxSide: number): Promise<Buffer | null> {
+  async readUprightSize(buffer: Buffer): Promise<PixelSize | null> {
     const sharp = await getSharp();
     if (!sharp) return null;
     try {
-      return await sharp(buffer, { limitInputPixels: MAX_BACKGROUND_INPUT_PIXELS })
-        .autoOrient()
-        .resize({ width: maxSide, height: maxSide, fit: 'inside', withoutEnlargement: true })
-        .png()
-        .toBuffer();
+      const { autoOrient } = await sharp(buffer, {
+        limitInputPixels: MAX_IMAGE_INPUT_PIXELS,
+      }).metadata();
+      return { width: autoOrient.width, height: autoOrient.height };
     } catch {
       return null;
     }
   }
 
   /**
-   * Turn an image upright and make it no longer than `maxSide` either way. A
-   * photo stays a JPEG; the rest become PNGs, which lose nothing. Null where
-   * sharp is not available (Workers) or cannot read it.
+   * Turn an image upright, cut a part out of it (null for all of it) and scale
+   * that to a size. A photo stays a JPEG; the rest become PNGs, which lose
+   * nothing. Null where sharp is not available (Workers) or cannot read it.
    */
-  async uprightCopy(
+  async cutOut(
     buffer: Buffer,
-    maxSide: number
+    part: PixelRect | null,
+    size: PixelSize
   ): Promise<{ data: Buffer; contentType: string } | null> {
     const sharp = await getSharp();
     if (!sharp) return null;
     try {
       // A browser shows what it can of a damaged file, so this does too.
-      const image = sharp(buffer, { limitInputPixels: MAX_IMAGE_INPUT_PIXELS, failOn: 'none' })
-        .autoOrient()
-        .resize({ width: maxSide, height: maxSide, fit: 'inside', withoutEnlargement: true });
+      let image = sharp(buffer, {
+        limitInputPixels: MAX_IMAGE_INPUT_PIXELS,
+        failOn: 'none',
+      }).autoOrient();
+      if (part) {
+        const { x: left, y: top, width, height } = part;
+        image = image.extract({ left, top, width, height });
+      }
+      image = image.resize({ ...size, fit: 'fill' });
       return sniffImageType(buffer) === 'image/jpeg'
         ? {
             data: await image.jpeg({ quality: 90, chromaSubsampling: '4:4:4' }).toBuffer(),
