@@ -18,7 +18,15 @@ import { UserSettingsDialogComponent } from '@dialogs/user-settings-dialog/user-
 import { AuthenticationService, type User } from '@inkweld/index';
 import { UsersService } from '@inkweld/index';
 import { saveReturnUrl, takeReturnUrl } from '@utils/return-url';
-import { defer, firstValueFrom, NEVER, of, Subject, throwError } from 'rxjs';
+import {
+  defer,
+  firstValueFrom,
+  NEVER,
+  type Observable,
+  of,
+  Subject,
+  throwError,
+} from 'rxjs';
 import { type Mock, vi } from 'vitest';
 
 import { fakeClock } from '../../../testing/document-database';
@@ -338,6 +346,25 @@ describe('UserService', () => {
         await vi.waitFor(() => expect(service.isAuthenticated()).toBe(false));
       });
 
+      it('goes on with a sign-in that another tab made meanwhile', async () => {
+        await startOffline();
+        const tokens = TestBed.inject(AuthTokenService);
+        userServiceMock.getCurrentUser
+          .mockReturnValueOnce(
+            defer(() => {
+              tokens.setToken('new-token');
+              return throwError(() => new HttpErrorResponse({ status: 401 }));
+            })
+          )
+          .mockReturnValue(of({ ...TEST_USER, name: 'Signed in again' }));
+
+        globalThis.dispatchEvent(new Event('online'));
+        await vi.waitFor(() =>
+          expect(service.currentUser().name).toBe('Signed in again')
+        );
+        expect(tokens.getToken()).toBe('new-token');
+      });
+
       it('says that the session is being re-checked until the server answers', async () => {
         expect(service.isRecheckingSession()).toBe(false);
         await startOffline();
@@ -457,6 +484,40 @@ describe('UserService', () => {
       expect(service.isLoading()).toBe(false);
       expect(authServiceMock.ingressLogin).not.toHaveBeenCalled();
     });
+
+    it.each([
+      [
+        'without a session',
+        null,
+        () => of({ ...TEST_USER, username: 'anonymous' }),
+      ],
+      [
+        'with one that has expired',
+        'old-token',
+        () => throwError(() => new HttpErrorResponse({ status: 401 })),
+      ],
+    ])(
+      'keeps a sign-in that came while it was asking %s',
+      async (_, token, answer) => {
+        const tokens = TestBed.inject(AuthTokenService);
+        tokens.clearToken();
+        if (token) tokens.setToken(token);
+        userServiceMock.getCurrentUser
+          .mockReturnValueOnce(
+            defer((): Observable<User> => {
+              tokens.setToken('new-token');
+              return answer();
+            })
+          )
+          .mockReturnValue(of(TEST_USER));
+
+        await service.loadCurrentUser();
+
+        expect(tokens.getToken()).toBe('new-token');
+        expect(service.currentUser()).toEqual(TEST_USER);
+        expect(service.error()).toBeUndefined();
+      }
+    );
 
     describe('behind Home Assistant ingress', () => {
       let meta: HTMLMetaElement;
