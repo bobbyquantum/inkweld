@@ -190,14 +190,17 @@ export class CanvasPlacementService {
     const defaultSize = 100;
     const isLinear =
       settings.shapeType === 'line' || settings.shapeType === 'arrow';
+    // The middle goes to the pointer, and an ellipse is placed by its middle.
+    const left = settings.shapeType === 'ellipse' ? 0 : defaultSize / 2;
+    const up = isLinear ? 0 : left;
     const layerId = handlers.ensureLayer();
     if (!layerId) return;
     const shapeObj: CanvasShape = {
       id: nanoid(),
       layerId,
       type: 'shape',
-      x: pos.x - defaultSize / 2,
-      y: pos.y - defaultSize / 2,
+      x: pos.x - left,
+      y: pos.y - up,
       rotation: 0,
       scaleX: 1,
       scaleY: 1,

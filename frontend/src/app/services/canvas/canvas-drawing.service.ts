@@ -1054,23 +1054,13 @@ export class CanvasDrawingService {
     h: DrawingHandlers
   ): boolean {
     let committed = false;
-    let w: number, hh: number, sx: number, sy: number;
+    // Stored as it was drawn: a rectangle by its corner, an ellipse by its
+    // centre.
+    const shape = this.drawingShape as Konva.Rect | Konva.Ellipse;
+    const width = shape.width();
+    const height = shape.height();
 
-    if (settings.shapeType === 'ellipse') {
-      const e = this.drawingShape as Konva.Ellipse;
-      w = e.radiusX() * 2;
-      hh = e.radiusY() * 2;
-      sx = e.x() - e.radiusX();
-      sy = e.y() - e.radiusY();
-    } else {
-      const r = this.drawingShape as Konva.Rect;
-      w = r.width();
-      hh = r.height();
-      sx = r.x();
-      sy = r.y();
-    }
-
-    if (w > RECT_MIN_SIZE && hh > RECT_MIN_SIZE) {
+    if (width > RECT_MIN_SIZE && height > RECT_MIN_SIZE) {
       const layerId = h.ensureLayer();
       if (layerId) {
         committed = true;
@@ -1078,8 +1068,8 @@ export class CanvasDrawingService {
           id: nanoid(),
           layerId,
           type: 'shape',
-          x: sx,
-          y: sy,
+          x: shape.x(),
+          y: shape.y(),
           rotation: 0,
           scaleX: 1,
           scaleY: 1,
@@ -1087,15 +1077,15 @@ export class CanvasDrawingService {
           locked: false,
           opacity: settings.opacity,
           shapeType: settings.shapeType,
-          width: w,
-          height: hh,
+          width,
+          height,
           stroke: settings.stroke,
           strokeWidth: settings.strokeWidth,
           fill: settings.fillEnabled ? settings.fill : undefined,
         });
       }
     }
-    this.drawingShape?.destroy();
+    shape.destroy();
     this.drawingShape = null;
     this.drawingStartPos = null;
     this.canvasRenderer.previewLayer?.batchDraw();

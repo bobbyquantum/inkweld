@@ -356,6 +356,20 @@ describe('CanvasDrawingService', () => {
       });
     });
 
+    it.each([
+      ['a rectangle by its corner', 'rect' as const, { x: 10, y: 20 }],
+      ['an ellipse by its centre', 'ellipse' as const, { x: 60, y: 50 }],
+    ])('places %s', (_label, shapeType, place) => {
+      const settings = { ...baseSettings, shapeType };
+      service.start('shape', settings, handlers);
+      pointer.set({ x: 110, y: 80 });
+      service.move('shape', settings, handlers);
+      service.end('shape', settings, handlers);
+      expect(canvasSvc.addObject).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ shapeType, ...place, width: 100, height: 60 })
+      );
+    });
+
     describe('shape draw – ellipse (rect-based)', () => {
       it('calls addObject with type shape for ellipse when big enough', () => {
         service.start(

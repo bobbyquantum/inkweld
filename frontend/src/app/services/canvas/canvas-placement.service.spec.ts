@@ -218,6 +218,22 @@ describe('CanvasPlacementService', () => {
       );
     });
 
+    it.each([
+      ['rect', { x: 50, y: 150, width: 100, height: 100 }],
+      ['ellipse', { x: 100, y: 200, width: 100, height: 100 }],
+      ['line', { x: 50, y: 200, width: 100, height: 0 }],
+      ['arrow', { x: 50, y: 200, width: 100, height: 0 }],
+    ] as const)(
+      'puts the middle of the %s at the pointer',
+      (shapeType, box) => {
+        const settings = { shapeType, stroke: '#000', strokeWidth: 2 };
+        service.placeDefaultShape(handlers, settings as CanvasToolSettings);
+        expect(canvasService.addObject).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ shapeType, ...box })
+        );
+      }
+    );
+
     it('creates a line with points when shapeType is line', () => {
       const settings: CanvasToolSettings = {
         shapeType: 'line',
