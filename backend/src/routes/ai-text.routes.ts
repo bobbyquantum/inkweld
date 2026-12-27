@@ -14,6 +14,7 @@ import {
   DEFAULT_OPENAI_TEXT_MODELS,
   DEFAULT_OPENROUTER_TEXT_MODELS,
   DEFAULT_ANTHROPIC_TEXT_MODELS,
+  defaultTextModel,
 } from '../config/default-text-models';
 import type { AppContext } from '../types/context';
 import type { TextProviderType } from '../types/text-generation';
@@ -407,7 +408,7 @@ aiTextRoutes.openapi(optimizeImagePromptRoute, async (c) => {
 
   // Determine which provider to use based on the model
   let provider: TextProviderType = (defaultProvider as TextProviderType) || 'openai';
-  const model = imagePromptModel || 'gpt-4o-mini';
+  const model = imagePromptModel || defaultTextModel(provider);
 
   // Try to infer provider from model ID if not explicitly set
   if (model.includes('/')) {
@@ -500,7 +501,13 @@ ${body.maxLength ? 'Maximum length: approximately ' + body.maxLength + ' charact
 
 // ============================================================================
 // Provider API Helpers
+//
+// No request sets a temperature: the current models of OpenAI and Anthropic
+// answer 400 to any value but their own.
 // ============================================================================
+
+/** Enough for a long prompt and for what the model thinks before it writes it. */
+const MAX_ANSWER_TOKENS = 4000;
 
 async function callOpenAI(
   apiKey: string,
@@ -520,8 +527,7 @@ async function callOpenAI(
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userInput },
       ],
-      max_tokens: 1000,
-      temperature: 0.7,
+      max_completion_tokens: MAX_ANSWER_TOKENS,
     }),
   });
 
@@ -556,8 +562,7 @@ async function callOpenRouter(
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userInput },
       ],
-      max_tokens: 1000,
-      temperature: 0.7,
+      max_tokens: MAX_ANSWER_TOKENS,
     }),
   });
 
@@ -585,7 +590,7 @@ async function callAnthropic(
     },
     body: JSON.stringify({
       model,
-      max_tokens: 1000,
+      max_tokens: MAX_ANSWER_TOKENS,
       system: systemPrompt,
       messages: [{ role: 'user', content: userInput }],
     }),

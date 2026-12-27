@@ -11,7 +11,7 @@
           appTooltipAriaLabel
           [matTooltip]="'editor.autoReview.reReview' | transloco"
           [disabled]="reviewing()"
-          (click)="onRereview()"
+          (click)="onReview()"
           data-testid="auto-review-rereview-btn">
           @if (reviewing()) {
             <mat-spinner

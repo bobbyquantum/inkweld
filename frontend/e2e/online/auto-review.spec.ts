@@ -22,6 +22,7 @@
 
 import { expect, type Page } from '@playwright/test';
 
+import { OUT_OF_CREDIT } from '../common/mock-llm-server';
 import { TEST_PASSWORDS } from '../common/test-credentials';
 import { test } from './fixtures';
 
@@ -315,6 +316,40 @@ test.describe('AI Auto-Review — Online Mode', () => {
       await page.getByTestId('auto-review-dismiss-header-btn').click();
       await expectNoHighlights(page);
       await expect(page.getByTestId('auto-review-panel-form')).toBeVisible();
+    });
+  });
+
+  test('a review that fails says so, and keeps the open suggestions', async ({
+    authenticatedPage: page,
+  }) => {
+    await createProjectAndOpenEditor(page, `auto-review-fails-${Date.now()}`);
+    await openPanel(page);
+    const failure = page.getByText("The review couldn't be run");
+
+    await test.step('the first review', async () => {
+      await replaceEditorText(page, OUT_OF_CREDIT);
+      await page.getByTestId('auto-review-btn').click();
+      await expect(failure).toBeVisible();
+      await expect(page.getByTestId('auto-review-panel-form')).toBeVisible();
+      await page.getByRole('button', { name: 'Dismiss' }).click();
+      await expect(failure).not.toBeVisible();
+    });
+
+    await test.step('a later one', async () => {
+      await fillEditorAndReview(page, 'This are a test.');
+      const highlight = page.getByTestId('auto-review-highlight');
+      const id = await highlight.getAttribute('data-auto-review-id');
+      await page.locator('.ProseMirror').click();
+      await page.keyboard.press('Control+End');
+      await page.keyboard.type(` ${OUT_OF_CREDIT}`);
+
+      await page.getByTestId('auto-review-rereview-btn').click();
+      await expect(failure).toBeVisible();
+      await expect(highlight).toHaveText('This are');
+      await expect(highlight).toHaveAttribute('data-auto-review-id', id!);
+      await expect(
+        page.getByTestId('auto-review-panel-suggestion')
+      ).toHaveCount(1);
     });
   });
 

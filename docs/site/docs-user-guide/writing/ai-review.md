@@ -41,6 +41,8 @@ The review reads the copy of the document held on the server, so let your latest
 
 If the review finds nothing, the panel says **No suggestions**, with a **Run Again** button.
 
+If the review can't be run, Inkweld says so, and suggestions that are still open stay as they are. The AI provider may be busy, or something is wrong on its side: the credit is used up, or it no longer offers the chosen model. Try again later, and tell your administrator if it keeps failing.
+
 ## Working Through Suggestions
 
 Suggested problems are underlined in the document and listed in the panel beside the text they refer to. Each one has a category such as grammar or spelling.
@@ -65,7 +67,7 @@ Use this **Undo** to take back an Accept; the editor's own undo does not cover i
 
 At the top of the panel, once a review has run:
 
-- **Re-review**: Clears the current marks and runs a fresh review
+- **Re-review**: Runs a fresh review. Its suggestions take the place of the current ones
 - **Dismiss review**: Removes all the review highlights and returns the panel to its starting state
 - **Close**: Hides the panel. Highlights and suggestions stay in the document until you dismiss them
 

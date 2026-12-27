@@ -249,6 +249,11 @@ export class AutoReviewPanelComponent {
     );
   }
 
+  /**
+   * Run a review, the first one or another. The server takes the marks of the
+   * last review off in the step that puts the new ones on, so a review that
+   * fails leaves the open suggestions as they are.
+   */
   async onReview(): Promise<void> {
     const username = this.username();
     const slug = this.slug();
@@ -257,7 +262,9 @@ export class AutoReviewPanelComponent {
     try {
       await this.autoReviewApi.reviewDocument(username, slug, docId);
       this.hasReviewed.set(true);
+      this.expandedSuggestionId.set(null);
       this.resolvedStore.set(new Map());
+      this.reviewCleared.emit();
     } catch {
       this.showApiError('review');
     }
@@ -417,24 +424,6 @@ export class AutoReviewPanelComponent {
       this.reviewCleared.emit();
     } catch {
       this.showApiError('dismiss');
-    }
-  }
-
-  /** Dismiss + re-review in one action (common workflow). */
-  async onRereview(): Promise<void> {
-    const username = this.username();
-    const slug = this.slug();
-    const docId = this.docId();
-    if (!username || !slug || !docId) return;
-    try {
-      await this.autoReviewApi.clearAllMarks(username, slug, docId);
-      this.resolvedStore.set(new Map());
-      this.expandedSuggestionId.set(null);
-      this.reviewCleared.emit();
-      await this.autoReviewApi.reviewDocument(username, slug, docId);
-      this.hasReviewed.set(true);
-    } catch {
-      this.showApiError('review');
     }
   }
 

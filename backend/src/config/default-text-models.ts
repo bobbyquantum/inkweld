@@ -1,6 +1,12 @@
 /**
- * Default text-to-text models for each provider.
- * These serve as the single source of truth and are exposed via the API.
+ * Text models offered for each provider while its own list can't be fetched.
+ *
+ * The first model of each list is the one that "Use Default" stands for: the
+ * provider's small model, fast and cheap enough to read a whole chapter.
+ *
+ * Providers switch their models off after a year or two, and a request for a
+ * model that is gone fails, so look at these lists now and then. Last checked
+ * in December 2026.
  */
 import type { TextModelInfo, TextProviderType } from '../types/text-generation';
 
@@ -9,64 +15,44 @@ import type { TextModelInfo, TextProviderType } from '../types/text-generation';
  */
 export const DEFAULT_OPENAI_TEXT_MODELS: TextModelInfo[] = [
   {
-    id: 'gpt-4o',
-    name: 'GPT-4o',
+    id: 'gpt-6-luna',
+    name: 'GPT-6 Luna',
     provider: 'openai',
-    maxTokens: 128000,
+    maxTokens: 1050000,
     supportsJsonMode: true,
     supportsStreaming: true,
-    description: 'Most capable GPT-4 model with vision and excellent reasoning',
-    costTier: 4,
-  },
-  {
-    id: 'gpt-4o-mini',
-    name: 'GPT-4o Mini',
-    provider: 'openai',
-    maxTokens: 128000,
-    supportsJsonMode: true,
-    supportsStreaming: true,
-    description: 'Fast and cost-effective GPT-4 variant',
-    costTier: 2,
-  },
-  {
-    id: 'gpt-4-turbo',
-    name: 'GPT-4 Turbo',
-    provider: 'openai',
-    maxTokens: 128000,
-    supportsJsonMode: true,
-    supportsStreaming: true,
-    description: 'GPT-4 Turbo with improved performance',
-    costTier: 4,
-  },
-  {
-    id: 'gpt-3.5-turbo',
-    name: 'GPT-3.5 Turbo',
-    provider: 'openai',
-    maxTokens: 16385,
-    supportsJsonMode: true,
-    supportsStreaming: true,
-    description: 'Fast and affordable for simple tasks',
+    description: 'Fast and cost-effective, for focused tasks',
     costTier: 1,
   },
   {
-    id: 'o1',
-    name: 'o1',
+    id: 'gpt-6.1-terra',
+    name: 'GPT-6.1 Terra',
     provider: 'openai',
-    maxTokens: 200000,
-    supportsJsonMode: false,
-    supportsStreaming: false,
-    description: 'Advanced reasoning model for complex tasks',
-    costTier: 5,
+    maxTokens: 1050000,
+    supportsJsonMode: true,
+    supportsStreaming: true,
+    description: 'Efficient model with clear writing',
+    costTier: 2,
   },
   {
-    id: 'o1-mini',
-    name: 'o1 Mini',
+    id: 'gpt-6.2-sol',
+    name: 'GPT-6.2 Sol',
     provider: 'openai',
-    maxTokens: 128000,
-    supportsJsonMode: false,
-    supportsStreaming: false,
-    description: 'Smaller reasoning model, faster and cheaper',
+    maxTokens: 1050000,
+    supportsJsonMode: true,
+    supportsStreaming: true,
+    description: 'Balance of intelligence and cost for everyday work',
     costTier: 3,
+  },
+  {
+    id: 'gpt-6.3-astra',
+    name: 'GPT-6.3 Astra',
+    provider: 'openai',
+    maxTokens: 1050000,
+    supportsJsonMode: true,
+    supportsStreaming: true,
+    description: 'Most capable model, for the hardest tasks',
+    costTier: 5,
   },
 ];
 
@@ -76,84 +62,50 @@ export const DEFAULT_OPENAI_TEXT_MODELS: TextModelInfo[] = [
  */
 export const DEFAULT_OPENROUTER_TEXT_MODELS: TextModelInfo[] = [
   {
-    id: 'anthropic/claude-3.5-sonnet',
-    name: 'Claude 3.5 Sonnet',
+    id: 'openai/gpt-6-luna',
+    name: 'GPT-6 Luna',
     provider: 'openrouter',
-    maxTokens: 200000,
+    maxTokens: 1050000,
     supportsJsonMode: true,
     supportsStreaming: true,
-    description: 'Excellent balance of intelligence and speed',
-    costTier: 3,
+    description: 'Fast and cost-effective, for focused tasks',
+    costTier: 1,
   },
   {
-    id: 'anthropic/claude-3-opus',
-    name: 'Claude 3 Opus',
+    id: 'anthropic/claude-haiku-5.5',
+    name: 'Claude Haiku 5.5',
     provider: 'openrouter',
-    maxTokens: 200000,
-    supportsJsonMode: true,
-    supportsStreaming: true,
-    description: 'Most capable Claude model for complex tasks',
-    costTier: 5,
-  },
-  {
-    id: 'anthropic/claude-3-haiku',
-    name: 'Claude 3 Haiku',
-    provider: 'openrouter',
-    maxTokens: 200000,
-    supportsJsonMode: true,
+    maxTokens: 1000000,
     supportsStreaming: true,
     description: 'Fast and efficient for simple tasks',
     costTier: 1,
   },
   {
-    id: 'google/gemini-2.0-flash-exp',
-    name: 'Gemini 2.0 Flash',
+    id: 'google/gemini-3.8-flash',
+    name: 'Gemini 3.8 Flash',
     provider: 'openrouter',
     maxTokens: 1000000,
-    supportsJsonMode: true,
     supportsStreaming: true,
-    description: 'Google Gemini 2.0 with massive context',
+    description: 'Fast Google model with a large context',
     costTier: 2,
   },
   {
-    id: 'google/gemini-pro-1.5',
-    name: 'Gemini Pro 1.5',
+    id: 'anthropic/claude-sonnet-5.6',
+    name: 'Claude Sonnet 5.6',
     provider: 'openrouter',
-    maxTokens: 2000000,
-    supportsJsonMode: true,
+    maxTokens: 1000000,
     supportsStreaming: true,
-    description: 'Gemini Pro with 2M token context',
+    description: 'Balance of intelligence and speed',
     costTier: 3,
   },
   {
-    id: 'meta-llama/llama-3.3-70b-instruct',
-    name: 'Llama 3.3 70B',
+    id: 'anthropic/claude-opus-5.6',
+    name: 'Claude Opus 5.6',
     provider: 'openrouter',
-    maxTokens: 131072,
-    supportsJsonMode: true,
+    maxTokens: 1000000,
     supportsStreaming: true,
-    description: 'Meta Llama 3.3 large model',
-    costTier: 2,
-  },
-  {
-    id: 'mistralai/mistral-large',
-    name: 'Mistral Large',
-    provider: 'openrouter',
-    maxTokens: 128000,
-    supportsJsonMode: true,
-    supportsStreaming: true,
-    description: 'Mistral flagship model',
-    costTier: 3,
-  },
-  {
-    id: 'deepseek/deepseek-chat',
-    name: 'DeepSeek Chat',
-    provider: 'openrouter',
-    maxTokens: 64000,
-    supportsJsonMode: true,
-    supportsStreaming: true,
-    description: 'DeepSeek V3 - excellent cost-performance ratio',
-    costTier: 1,
+    description: 'Capable Claude model for complex tasks',
+    costTier: 4,
   },
 ];
 
@@ -162,44 +114,44 @@ export const DEFAULT_OPENROUTER_TEXT_MODELS: TextModelInfo[] = [
  */
 export const DEFAULT_ANTHROPIC_TEXT_MODELS: TextModelInfo[] = [
   {
-    id: 'claude-sonnet-4-20250514',
-    name: 'Claude Sonnet 4',
+    id: 'claude-haiku-5-5',
+    name: 'Claude Haiku 5.5',
     provider: 'anthropic',
-    maxTokens: 200000,
-    supportsJsonMode: true,
+    maxTokens: 1000000,
+    supportsJsonMode: false,
     supportsStreaming: true,
-    description: 'Latest Claude Sonnet with excellent capabilities',
-    costTier: 3,
-  },
-  {
-    id: 'claude-3-5-sonnet-20241022',
-    name: 'Claude 3.5 Sonnet',
-    provider: 'anthropic',
-    maxTokens: 200000,
-    supportsJsonMode: true,
-    supportsStreaming: true,
-    description: 'Excellent balance of intelligence and speed',
-    costTier: 3,
-  },
-  {
-    id: 'claude-3-opus-20240229',
-    name: 'Claude 3 Opus',
-    provider: 'anthropic',
-    maxTokens: 200000,
-    supportsJsonMode: true,
-    supportsStreaming: true,
-    description: 'Most capable Claude for complex reasoning',
-    costTier: 5,
-  },
-  {
-    id: 'claude-3-haiku-20240307',
-    name: 'Claude 3 Haiku',
-    provider: 'anthropic',
-    maxTokens: 200000,
-    supportsJsonMode: true,
-    supportsStreaming: true,
-    description: 'Fast and efficient for quick tasks',
+    description: 'Fast and efficient for simple tasks',
     costTier: 1,
+  },
+  {
+    id: 'claude-sonnet-5-6',
+    name: 'Claude Sonnet 5.6',
+    provider: 'anthropic',
+    maxTokens: 1000000,
+    supportsJsonMode: false,
+    supportsStreaming: true,
+    description: 'Balance of intelligence and speed',
+    costTier: 3,
+  },
+  {
+    id: 'claude-opus-5-6',
+    name: 'Claude Opus 5.6',
+    provider: 'anthropic',
+    maxTokens: 1000000,
+    supportsJsonMode: false,
+    supportsStreaming: true,
+    description: 'Capable model for complex tasks',
+    costTier: 4,
+  },
+  {
+    id: 'claude-fable-5-2',
+    name: 'Claude Fable 5.2',
+    provider: 'anthropic',
+    maxTokens: 1000000,
+    supportsJsonMode: false,
+    supportsStreaming: true,
+    description: 'Most capable Claude model, for the hardest tasks',
+    costTier: 5,
   },
 ];
 
@@ -217,6 +169,15 @@ export function getDefaultTextModels(provider: TextProviderType): TextModelInfo[
     default:
       return [];
   }
+}
+
+/**
+ * The model to ask for when the administrator has chosen none: each provider
+ * knows only its own names.
+ */
+export function defaultTextModel(provider: TextProviderType): string {
+  const [first = DEFAULT_OPENAI_TEXT_MODELS[0]] = getDefaultTextModels(provider);
+  return first.id;
 }
 
 /**

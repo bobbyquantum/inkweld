@@ -19,6 +19,9 @@
  *
  * Unknown paragraphs produce no corrections, simulating a clean review.
  *
+ * A text that contains `OUT_OF_CREDIT` is refused the way OpenAI refuses it
+ * when the account has no credit left.
+ *
  * The server is intentionally stateless so parallel test workers can all
  * hit the same instance without interference.
  */
@@ -81,6 +84,9 @@ const PATTERNS: Array<{
     recommendation: 'Contraction requires an apostrophe.',
   },
 ];
+
+/** Written into a text, it makes the mock refuse the review. */
+export const OUT_OF_CREDIT = 'My credit is used up.';
 
 /**
  * Inspect the chat-completion request body and return a canned
@@ -167,6 +173,20 @@ export async function startMockLlmServer(
           userMessage = userMsg?.content ?? '';
         } catch {
           // Malformed body — respond with empty corrections.
+        }
+
+        if (userMessage.includes(OUT_OF_CREDIT)) {
+          res.writeHead(429, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              error: {
+                message: 'You exceeded your current quota.',
+                type: 'insufficient_quota',
+                code: 'insufficient_quota',
+              },
+            })
+          );
+          return;
         }
 
         const lintResponse = buildCannedResponse(userMessage);

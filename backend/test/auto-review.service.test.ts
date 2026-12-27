@@ -578,6 +578,61 @@ describe('AutoReviewService', () => {
       expect(marks[0].text).toBe('This are');
     });
 
+    it('should fail when the AI fails, and leave the open suggestions alone', async () => {
+      const ydoc = makeDocWithParagraph('This are a test.');
+      const fragment = ydoc.getXmlFragment('prosemirror');
+      getDocumentSpy = spyOn(yjsService, 'getDocument').mockResolvedValue({
+        name: 'test:doc',
+        doc: ydoc,
+        awareness: {} as never,
+        conns: new Map(),
+        wsUserIds: new Map(),
+      });
+      processDocSpy = spyOn(openAILintService, 'processDocument').mockResolvedValueOnce({
+        corrections: [
+          {
+            paragraph_index: 0,
+            start_pos: 5,
+            end_pos: 8,
+            original_text: 'are',
+            corrected_text: 'is',
+            error_type: 'grammar',
+            recommendation: 'Subject-verb agreement',
+          },
+        ],
+        style_recommendations: [],
+        source: 'openai',
+      } as never);
+      await autoReviewService.reviewDocument(fakeDb, 'test:doc', 'general', 'medium');
+      const open = readLintMarks(fragment);
+      expect(open).toHaveLength(1);
+
+      processDocSpy.mockRejectedValueOnce(new Error('Failed to process document with lint API'));
+
+      await expect(
+        autoReviewService.reviewDocument(fakeDb, 'test:doc', 'general', 'medium')
+      ).rejects.toThrow('Failed to process document with lint API');
+      expect(readLintMarks(fragment)).toEqual(open);
+    });
+
+    it('should not ask the AI about a document without text', async () => {
+      getDocumentSpy = spyOn(yjsService, 'getDocument').mockResolvedValue({
+        name: 'test:doc',
+        doc: new Y.Doc(),
+        awareness: {} as never,
+        conns: new Map(),
+        wsUserIds: new Map(),
+      });
+      processDocSpy = spyOn(openAILintService, 'processDocument').mockRejectedValue(
+        new Error('Failed to process document with lint API')
+      );
+
+      await expect(
+        autoReviewService.reviewDocument(fakeDb, 'test:doc', 'general', 'medium')
+      ).resolves.toEqual({ suggestions: [], clearedMarks: 0 });
+      expect(processDocSpy).not.toHaveBeenCalled();
+    });
+
     it('should throw when AI auto-review is not configured', async () => {
       isAiEnabledSpy.mockResolvedValue(false);
       getDocumentSpy = spyOn(yjsService, 'getDocument').mockResolvedValue({

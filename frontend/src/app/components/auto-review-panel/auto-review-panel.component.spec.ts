@@ -143,6 +143,79 @@ describe('AutoReviewPanelComponent', () => {
     expect(component.hasReviewed()).toBe(false);
   });
 
+  describe('reviewing again', () => {
+    const suggestion = (id: string): AutoReviewSuggestion => ({
+      id,
+      message: 'fix',
+      suggestion: 'fixed',
+      category: 'grammar',
+      severity: AutoReviewSuggestionSeverity.Suggestion,
+      paragraphStart: 0,
+      paragraphEnd: 4,
+      originalText: 'test',
+    });
+    const button = (testId: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+        `[data-testid="${testId}"]`
+      );
+
+    /** One suggestion of the last review is open, another was rejected. */
+    beforeEach(async () => {
+      await component.onReject(suggestion('rejected'), new Event('click'));
+      vi.mocked(mockAutoReviewApi.scanDocumentMarks!).mockReturnValue([
+        suggestion('open'),
+      ]);
+      fixture.componentRef.setInput('editorView', {
+        dom: document.createElement('div'),
+      });
+      await fixture.whenStable();
+      expect(component.totalCount()).toBe(2);
+    });
+
+    it('should leave everything as it is when the review fails', async () => {
+      const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+      vi.mocked(mockAutoReviewApi.reviewDocument!).mockRejectedValue(
+        new HttpErrorResponse({ status: 503 })
+      );
+
+      button('auto-review-rereview-btn')!.click();
+      await fixture.whenStable();
+
+      expect(open.mock.lastCall![0]).toContain("The review couldn't be run");
+      expect(mockAutoReviewApi.clearAllMarks).not.toHaveBeenCalled();
+      expect(component.totalCount()).toBe(2);
+    });
+
+    it('should take what was decided off the list when the review is done', async () => {
+      const cleared = vi.fn();
+      component.reviewCleared.subscribe(cleared);
+
+      button('auto-review-rereview-btn')!.click();
+      await fixture.whenStable();
+
+      expect(mockAutoReviewApi.reviewDocument).toHaveBeenCalledOnce();
+      expect(component.positionedSuggestions().map(({ id }) => id)).toEqual([
+        'open',
+      ]);
+      expect(cleared).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('should not say that there are no suggestions when the first review fails', async () => {
+    vi.mocked(mockAutoReviewApi.reviewDocument!).mockRejectedValue(
+      new HttpErrorResponse({ status: 503 })
+    );
+
+    await component.onReview();
+    await fixture.whenStable();
+
+    const panel = fixture.nativeElement as HTMLElement;
+    expect(
+      panel.querySelector('[data-testid="auto-review-panel-form"]')
+    ).not.toBeNull();
+    expect(panel.textContent).not.toContain('No suggestions');
+  });
+
   it('should show totalCount of active + resolved suggestions', async () => {
     // Initially idle: no suggestions.
     expect(component.totalCount()).toBe(0);

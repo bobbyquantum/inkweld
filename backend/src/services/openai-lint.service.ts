@@ -3,6 +3,7 @@ import { configService } from './config.service';
 import { logger } from './logger.service';
 import { stripTrailingSlashes } from '../utils/string-utils';
 import { isAiKillSwitchOn } from '../utils/ai-kill-switch';
+import { defaultTextModel } from '../config/default-text-models';
 import type { DatabaseInstance } from '../types/context';
 import type { RejectionContext } from './auto-review-rejection.service';
 
@@ -34,6 +35,21 @@ export function isOpenAiEndpoint(endpoint: string | undefined): boolean {
     return false;
   }
   return hostname === 'openai.com' || hostname.endsWith('.openai.com');
+}
+
+/**
+ * The JSON object in a model's answer. Models that can't be held to bare JSON
+ * put it in a code block now and then, write a sentence in front of it or
+ * think aloud first, although they are told not to.
+ */
+export function parseJsonAnswer(content: string): unknown {
+  const thoughtsEnd = Math.max(content.lastIndexOf('</think>'), 0);
+  const start = content.indexOf('{', thoughtsEnd);
+  const end = content.lastIndexOf('}');
+  if (start < 0 || end < start) {
+    throw new Error('No JSON in the response from lint API');
+  }
+  return JSON.parse(content.slice(start, end + 1));
 }
 
 interface CacheEntry<T> {
@@ -76,7 +92,9 @@ interface LintConfig {
   customPrompt: string;
 }
 
-const DEFAULT_MODEL = 'gpt-4o-mini';
+const ANTHROPIC_ENDPOINT = 'https://api.anthropic.com/v1';
+/** Room for the corrections of a long chapter and for what the model thinks before it writes them. */
+const ANTHROPIC_MAX_TOKENS = 32000;
 const CACHE_TTL = 300000; // 5 minutes
 
 export class OpenAILintService {
@@ -93,7 +111,10 @@ export class OpenAILintService {
       configService.get(db, 'AI_TEXT_LINT_PROMPT'),
     ]);
 
-    const provider = providerCfg.value || 'openai';
+    const provider =
+      providerCfg.value === 'openrouter' || providerCfg.value === 'anthropic'
+        ? providerCfg.value
+        : 'openai';
 
     // Resolve the API key + endpoint based on the configured provider.
     let apiKey: string;
@@ -108,7 +129,7 @@ export class OpenAILintService {
       apiKey = keyCfg.value || process.env.AI_ANTHROPIC_API_KEY || '';
       // Anthropic offers an OpenAI-compatible endpoint at /v1/chat/completions.
       // Store only the base URL; callChatCompletions appends /chat/completions.
-      endpoint = 'https://api.anthropic.com/v1';
+      endpoint = ANTHROPIC_ENDPOINT;
     } else {
       // Default: OpenAI-compatible (OpenAI, Ollama, LM Studio, etc.)
       const [keyCfg, endpointCfg] = await Promise.all([
@@ -122,7 +143,7 @@ export class OpenAILintService {
     return {
       apiKey,
       endpoint,
-      model: modelCfg.value || process.env.AI_TEXT_LINT_MODEL || DEFAULT_MODEL,
+      model: modelCfg.value || process.env.AI_TEXT_LINT_MODEL || defaultTextModel(provider),
       customPrompt: promptCfg.value || '',
     };
   }
@@ -208,12 +229,45 @@ The JSON must follow this format:
   }
 
   /**
+   * What is sent to the chat-completions endpoint. There is no `temperature`:
+   * the current models of OpenAI and Anthropic answer 400 to any value but
+   * their own.
+   */
+  private createRequestBody(
+    cfg: LintConfig,
+    systemMsg: string,
+    userMsg: string
+  ): Record<string, unknown> {
+    const body: Record<string, unknown> = {
+      model: cfg.model,
+      messages: [
+        { role: 'system', content: systemMsg },
+        { role: 'user', content: userMsg },
+      ],
+      stream: false,
+    };
+
+    // response_format: { type: 'json_object' } is OpenAI-specific and not
+    // supported by all OpenAI-compatible servers (Anthropic answers 400).
+    // Only send it when the endpoint is OpenAI (no custom endpoint
+    // configured, or an openai.com host).
+    if (isOpenAiEndpoint(cfg.endpoint)) {
+      body['response_format'] = { type: 'json_object' };
+    }
+    if (cfg.endpoint === ANTHROPIC_ENDPOINT) {
+      body['max_completion_tokens'] = ANTHROPIC_MAX_TOKENS;
+    }
+    return body;
+  }
+
+  /**
    * Shared helper: call the configured OpenAI-compatible chat-completions
    * endpoint with a system+user message pair and return the parsed JSON
-   * content. Handles abort/timeout, non-2xx responses, and empty payloads so
-   * the two public methods (`processText`, `processDocument`) can stay thin.
+   * content. Handles abort/timeout, non-2xx responses, and payloads without a
+   * usable answer so the two public methods (`processText`,
+   * `processDocument`) can stay thin.
    */
-  private async callChatCompletions<T extends { source: 'openai' | 'languagetool' }>(
+  private async callChatCompletions<T extends LintResponseDto | DocumentLintResponseDto>(
     cfg: LintConfig,
     systemMsg: string,
     userMsg: string,
@@ -229,31 +283,13 @@ The JSON must follow this format:
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-      const body: Record<string, unknown> = {
-        model: cfg.model,
-        messages: [
-          { role: 'system', content: systemMsg },
-          { role: 'user', content: userMsg },
-        ],
-        temperature: 0.3,
-        stream: false,
-      };
-
-      // response_format: { type: 'json_object' } is OpenAI-specific and not
-      // supported by all OpenAI-compatible servers (e.g. Ollama). Only send it
-      // when the endpoint is OpenAI (no custom endpoint configured, or an
-      // openai.com host).
-      if (isOpenAiEndpoint(cfg.endpoint)) {
-        body['response_format'] = { type: 'json_object' };
-      }
-
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${cfg.apiKey}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(this.createRequestBody(cfg, systemMsg, userMsg)),
         signal: controller.signal,
       });
 
@@ -277,7 +313,10 @@ The JSON must follow this format:
         throw new Error('Empty response from lint API');
       }
 
-      const parsed = JSON.parse(content) as T;
+      const parsed = parseJsonAnswer(content) as T;
+      if (!Array.isArray(parsed.corrections)) {
+        throw new Error('No list of corrections in the response from lint API');
+      }
       parsed.source = 'openai';
       return parsed;
     } catch (error: unknown) {

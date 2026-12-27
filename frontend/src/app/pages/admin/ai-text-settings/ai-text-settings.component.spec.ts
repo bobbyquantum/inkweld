@@ -1,5 +1,5 @@
 import { provideZonelessChangeDetection, signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDividerModule } from '@angular/material/divider';
@@ -9,18 +9,19 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatListModule } from '@angular/material/list';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSelectModule } from '@angular/material/select';
+import { MatSelect, MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import {
   AdminConfigService,
   type ConfigValue,
 } from '@services/admin/admin-config.service';
 import { SystemConfigService } from '@services/core/system-config.service';
-import { AITextGenerationService } from 'api-client';
-import { of } from 'rxjs';
+import { AIProvidersService, AITextGenerationService } from 'api-client';
+import { of, throwError } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
@@ -32,8 +33,10 @@ async function flushPromises(): Promise<void> {
 
 describe('AdminAiTextSettingsComponent', () => {
   let component: AdminAiTextSettingsComponent;
+  let fixture: ComponentFixture<AdminAiTextSettingsComponent>;
   let mockConfigService: MockedObject<AdminConfigService>;
   let mockTextService: MockedObject<AITextGenerationService>;
+  let mockProvidersService: MockedObject<AIProvidersService>;
   let mockSystemConfigService: {
     isAiKillSwitchEnabled: ReturnType<typeof signal<boolean>>;
     isAiKillSwitchLockedByEnv: ReturnType<typeof signal<boolean>>;
@@ -192,6 +195,12 @@ describe('AdminAiTextSettingsComponent', () => {
       ),
     } as unknown as MockedObject<AITextGenerationService>;
 
+    const noKey = () => throwError(() => new Error('API key not configured'));
+    mockProvidersService = {
+      getOpenRouterModels: vi.fn().mockImplementation(noKey),
+      getOpenaiCompatibleModels: vi.fn().mockImplementation(noKey),
+    } as unknown as MockedObject<AIProvidersService>;
+
     mockSystemConfigService = {
       isAiKillSwitchEnabled: signal(false),
       isAiKillSwitchLockedByEnv: signal(false),
@@ -220,11 +229,12 @@ describe('AdminAiTextSettingsComponent', () => {
         provideRouter([]),
         { provide: AdminConfigService, useValue: mockConfigService },
         { provide: AITextGenerationService, useValue: mockTextService },
+        { provide: AIProvidersService, useValue: mockProvidersService },
         { provide: SystemConfigService, useValue: mockSystemConfigService },
       ],
     }).compileComponents();
 
-    const fixture = TestBed.createComponent(AdminAiTextSettingsComponent);
+    fixture = TestBed.createComponent(AdminAiTextSettingsComponent);
     component = fixture.componentInstance;
   });
 
@@ -314,6 +324,107 @@ describe('AdminAiTextSettingsComponent', () => {
         'AI_TEXT_LINT_MODEL',
         'gpt-4o-mini'
       );
+    });
+
+    describe('list of models', () => {
+      const load = async (
+        provider: string,
+        lintModel: string,
+        ...providersWithKey: string[]
+      ) => {
+        const config = createMockConfig();
+        const store = (key: string, value: string) => {
+          config[key] = { key, value, source: 'database' };
+        };
+        store('AI_TEXT_DEFAULT_PROVIDER', provider);
+        store('AI_TEXT_LINT_MODEL', lintModel);
+        for (const name of providersWithKey) {
+          store(`AI_${name.toUpperCase()}_API_KEY`, '********');
+        }
+        mockConfigService.getAllConfig.mockResolvedValue(config);
+        await fixture.whenStable();
+        await component.loadConfig();
+        await fixture.whenStable();
+      };
+
+      /** What the drop-down list offers, line by line. */
+      const offered = async (search = ''): Promise<string[]> => {
+        const select = fixture.debugElement
+          .query(By.css('[data-testid="lint-model-select"]'))
+          .injector.get(MatSelect);
+        select.open();
+        await fixture.whenStable();
+        component.lintModelSearch.set(search);
+        await fixture.whenStable();
+        return select.options.map(option =>
+          option.viewValue.replace(/\s+/g, ' ').trim()
+        );
+      };
+
+      it('holds only models that the default provider knows', async () => {
+        await load('anthropic', '', 'openrouter', 'anthropic');
+
+        expect(await offered()).toEqual([
+          'Use Default (Claude 3.5 Sonnet)',
+          'Claude 3.5 Sonnet Anthropic',
+        ]);
+      });
+
+      it('says so when the default provider has no key', async () => {
+        await load('anthropic', '', 'openrouter');
+
+        expect(await offered()).toEqual([
+          'Use Default (Claude 3.5 Sonnet)',
+          'This provider has no API key yet',
+        ]);
+      });
+
+      it('marks the default model when an own AI server lacks it', async () => {
+        mockProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+          of({
+            models: [{ id: 'llama3.1:8b', name: 'llama3.1:8b' }],
+            cached: false,
+          }) as never
+        );
+        await load('openai', 'llama3.1:8b');
+
+        expect(await offered()).toEqual([
+          'Use Default (GPT-4o) Not listed',
+          'llama3.1:8b OpenAI Compatible',
+        ]);
+      });
+
+      it('takes a model that is typed in because the list lacks it', async () => {
+        await load('anthropic', '', 'anthropic');
+
+        expect(await offered('claude-haiku-9 ')).toEqual([
+          'Use Default (Claude 3.5 Sonnet)',
+          'No models matching "claude-haiku-9 "',
+          'Use "claude-haiku-9"',
+        ]);
+      });
+
+      it('still shows a chosen model that the provider has withdrawn', async () => {
+        await load('anthropic', 'claude-sonnet-4-20250514', 'anthropic');
+
+        expect(await offered()).toEqual([
+          'Use Default (Claude 3.5 Sonnet)',
+          'claude-sonnet-4-20250514 Not listed',
+          'Claude 3.5 Sonnet Anthropic',
+        ]);
+      });
+
+      it('goes back to the default model when the new provider lacks the chosen one', async () => {
+        await load('openai', 'gpt-4o', 'anthropic');
+
+        await component.saveDefaultProvider('anthropic');
+
+        expect(mockConfigService.setConfig.mock.calls).toEqual([
+          ['AI_TEXT_DEFAULT_PROVIDER', 'anthropic'],
+          ['AI_TEXT_LINT_MODEL', ''],
+        ]);
+        expect(component.lintModel()).toBe('');
+      });
     });
 
     it('should save lint prompt', async () => {

@@ -110,7 +110,7 @@
     "reject": "Reject",
     "undo": "Undo",
     "failed": {
-      "review": "The review couldn't be run. Please try again.",
+      "review": "The review couldn't be run. Please try again. If it keeps failing, an administrator can check the AI settings.",
       "accept": "The suggestion couldn't be accepted. Please try again.",
       "reject": "The suggestion couldn't be rejected. Please try again.",
       "dismiss": "The review couldn't be dismissed. Please try again.",

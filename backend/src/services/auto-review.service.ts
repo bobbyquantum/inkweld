@@ -500,6 +500,8 @@ export class AutoReviewService {
     // Extract paragraphs before mutation.
     const paragraphs = extractParagraphs(Y, fragment);
     autoReviewLog.info(`Reviewing ${paragraphs.length} paragraphs for ${documentId}`);
+    // Providers refuse an empty message.
+    if (paragraphs.length === 0) return { suggestions: [], clearedMarks: 0 };
 
     // Extract element references for LLM context (characters, locations, etc.)
     const elementRefs = extractElementRefs(Y, fragment);
@@ -518,55 +520,52 @@ export class AutoReviewService {
       }
     }
 
-    // Single LLM call with the full document for coherent context.
+    // Single LLM call with the full document for coherent context. When it
+    // fails, so does the review: the marks of the last one stay, and the
+    // writer is told, instead of reading that there is nothing to improve.
     const allSuggestions: LintSuggestion[] = [];
+    const result = await openAILintService.processDocument(
+      db,
+      paragraphs.map((p) => p.text),
+      style,
+      level,
+      { rejections, elementRefs }
+    );
 
-    try {
-      const result = await openAILintService.processDocument(
-        db,
-        paragraphs.map((p) => p.text),
-        style,
-        level,
-        { rejections, elementRefs }
-      );
+    for (const correction of result.corrections) {
+      const pIdx = correction.paragraph_index;
+      const para = paragraphs[pIdx];
+      if (!para?.text.trim()) continue;
 
-      for (const correction of result.corrections) {
-        const pIdx = correction.paragraph_index;
-        const para = paragraphs[pIdx];
-        if (!para?.text.trim()) continue;
+      let start = correction.start_pos;
+      let end = correction.end_pos;
 
-        let start = correction.start_pos;
-        let end = correction.end_pos;
-
-        // Validate / fix offsets via substring match.
-        if (
-          start < 0 ||
-          end > para.text.length ||
-          start >= end ||
-          para.text.substring(start, end) !== correction.original_text
-        ) {
-          const found = para.text.indexOf(correction.original_text);
-          if (found >= 0) {
-            start = found;
-            end = found + correction.original_text.length;
-          } else {
-            continue;
-          }
+      // Validate / fix offsets via substring match.
+      if (
+        start < 0 ||
+        end > para.text.length ||
+        start >= end ||
+        para.text.substring(start, end) !== correction.original_text
+      ) {
+        const found = para.text.indexOf(correction.original_text);
+        if (found >= 0) {
+          start = found;
+          end = found + correction.original_text.length;
+        } else {
+          continue;
         }
-
-        allSuggestions.push({
-          id: `${pIdx}-${start}-${crypto.randomUUID()}`,
-          message: correction.recommendation,
-          suggestion: correction.corrected_text,
-          category: correction.error_type,
-          severity: severityOf(correction.error_type),
-          paragraphStart: start,
-          paragraphEnd: end,
-          originalText: correction.original_text,
-        });
       }
-    } catch (err) {
-      autoReviewLog.warn(`Failed to review document: ${err}`);
+
+      allSuggestions.push({
+        id: `${pIdx}-${start}-${crypto.randomUUID()}`,
+        message: correction.recommendation,
+        suggestion: correction.corrected_text,
+        category: correction.error_type,
+        severity: severityOf(correction.error_type),
+        paragraphStart: start,
+        paragraphEnd: end,
+        originalText: correction.original_text,
+      });
     }
 
     // Filter out suggestions that overlap elementRef chip positions —

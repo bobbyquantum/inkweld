@@ -181,6 +181,22 @@ describe('Lint Review Routes', () => {
     expect(body.clearedMarks).toBeDefined();
   });
 
+  it('should say so when the AI fails', async () => {
+    processDocSpy.mockRejectedValueOnce(new Error('Failed to process document with lint API'));
+
+    const { response, json } = await ownerClient.request(
+      `/api/v1/projects/${ownerUsername}/${projectSlug}/docs/doc-1/auto-review/review`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ style: 'general', level: 'medium' }),
+      }
+    );
+
+    expect(response.status).toBe(503);
+    expect(await json()).toEqual({ error: 'Failed to process document with lint API' });
+  });
+
   it('should clear all lint marks', async () => {
     const { response, json } = await ownerClient.request(
       `/api/v1/projects/${ownerUsername}/${projectSlug}/docs/doc-1/auto-review/clear`,
