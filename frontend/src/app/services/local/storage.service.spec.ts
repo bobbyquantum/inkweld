@@ -117,6 +117,17 @@ describe('StorageService', () => {
       expect(await service.get(db, KEYED, 'a')).toEqual({ id: 'a', n: 2 });
     });
 
+    it('should leave nothing where a change says so', async () => {
+      await service.put(db, KEYED, { id: 'a' });
+
+      await expect(
+        service.update(db, KEYED, 'a', () => undefined)
+      ).resolves.toBeUndefined();
+      await service.update(db, KEYED, 'b', stored => stored);
+
+      expect(await service.getAll(db, KEYED)).toEqual([]);
+    });
+
     it('should delete data', async () => {
       await service.put(db, STORE_NAME, TEST_VALUE, TEST_KEY);
       await service.delete(db, STORE_NAME, TEST_KEY);

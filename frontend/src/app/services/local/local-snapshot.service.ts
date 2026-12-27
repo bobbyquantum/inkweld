@@ -345,20 +345,17 @@ export class LocalSnapshotService {
    *
    * @param id Composite snapshot ID
    * @param serverId Server-assigned ID
+   * @returns Whether it is still here. One that was deleted meanwhile, maybe in
+   *   another window, stays deleted.
    */
-  async markSynced(id: string, serverId: string): Promise<void> {
-    const db = await this.ensureDb();
-    const snapshot = await this.storageService.get<StoredSnapshot>(
-      db,
+  async markSynced(id: string, serverId: string): Promise<boolean> {
+    const marked = await this.storageService.update<StoredSnapshot | undefined>(
+      await this.ensureDb(),
       STORE_NAME,
-      id
+      id,
+      stored => stored && { ...stored, synced: true, serverId }
     );
-
-    if (snapshot) {
-      snapshot.synced = true;
-      snapshot.serverId = serverId;
-      await this.storageService.put(db, STORE_NAME, snapshot);
-    }
+    return marked !== undefined;
   }
 
   /**

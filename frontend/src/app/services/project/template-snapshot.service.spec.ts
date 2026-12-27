@@ -10,7 +10,10 @@ import {
   templateSnapshotDocumentId,
   TemplateSnapshotService,
 } from './template-snapshot.service';
-import { UnifiedSnapshotService } from './unified-snapshot.service';
+import {
+  type SnapshotList,
+  UnifiedSnapshotService,
+} from './unified-snapshot.service';
 
 describe('TemplateSnapshotService', () => {
   let service: TemplateSnapshotService;
@@ -47,11 +50,13 @@ describe('TemplateSnapshotService', () => {
     synced: false,
   };
 
+  const noSnapshots: SnapshotList = { snapshots: [], isComplete: true };
+
   beforeEach(() => {
     canWrite.set(true);
     snapshots = {
       saveSnapshot: vi.fn().mockResolvedValue(snapshot),
-      listSnapshots: vi.fn().mockResolvedValue([]),
+      listSnapshots: vi.fn().mockResolvedValue(noSnapshots),
       getSnapshotForRestore: vi.fn().mockResolvedValue(snapshot),
       deleteSnapshot: vi.fn().mockResolvedValue(undefined),
     };
@@ -105,7 +110,9 @@ describe('TemplateSnapshotService', () => {
   });
 
   it('should list snapshots for a template', async () => {
-    await expect(service.listTemplateSnapshots('char')).resolves.toEqual([]);
+    await expect(service.listTemplateSnapshots('char')).resolves.toBe(
+      noSnapshots
+    );
     expect(snapshots.listSnapshots).toHaveBeenCalledWith('template:char');
   });
 

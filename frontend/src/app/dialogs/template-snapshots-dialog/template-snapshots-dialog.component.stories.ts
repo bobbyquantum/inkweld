@@ -16,7 +16,7 @@ export default meta;
 type Story = StoryObj;
 
 /** The dialog as the template editor opens it. */
-function templateSnapshots(setup?: StoryAppOptions['setup']): Story {
+function templateSnapshots(app: StoryAppOptions = {}): Story {
   return dialogStory(
     TemplateSnapshotsDialogComponent,
     {
@@ -24,23 +24,33 @@ function templateSnapshots(setup?: StoryAppOptions['setup']): Story {
       width: '550px',
       autoFocus: false,
     },
-    { project: 'worldbuilding-demo', setup }
+    { project: 'worldbuilding-demo', ...app }
   );
 }
 
 /** Earlier versions of the character template. */
-export const Default: Story = templateSnapshots(async () => {
-  const snapshots = inject(TemplateSnapshotService);
-  await snapshots.createTemplateSnapshot(
-    TEMPLATE_ID,
-    'The template we began with'
-  );
-  await snapshots.createTemplateSnapshot(
-    TEMPLATE_ID,
-    'Before splitting Magic into its own tab',
-    'Affinity, discipline and cost were still one free-text field on the Background tab.'
-  );
+export const Default: Story = templateSnapshots({
+  setup: async () => {
+    const snapshots = inject(TemplateSnapshotService);
+    await snapshots.createTemplateSnapshot(
+      TEMPLATE_ID,
+      'The template we began with'
+    );
+    await snapshots.createTemplateSnapshot(
+      TEMPLATE_ID,
+      'Before splitting Magic into its own tab',
+      'Affinity, discipline and cost were still one free-text field on the Background tab.'
+    );
+  },
 });
 
 /** A template that hasn't been saved yet. */
 export const Empty: Story = templateSnapshots();
+
+/** This device has none, and the server doesn't say which it has. */
+export const ServerListMissing: Story = templateSnapshots({
+  setup: () => {
+    inject(TemplateSnapshotService).listTemplateSnapshots = () =>
+      Promise.resolve({ snapshots: [], isComplete: false });
+  },
+});

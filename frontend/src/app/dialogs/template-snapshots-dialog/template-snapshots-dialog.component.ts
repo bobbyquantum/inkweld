@@ -16,6 +16,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { RetryNoticeComponent } from '@components/retry-notice/retry-notice.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { TemplateSnapshotService } from '@services/project/template-snapshot.service';
@@ -54,6 +55,7 @@ export interface TemplateSnapshotsDialogData {
     MatIconModule,
     MatTooltipModule,
     MatProgressSpinnerModule,
+    RetryNoticeComponent,
     TranslocoModule,
   ],
   templateUrl: './template-snapshots-dialog.component.html',
@@ -72,6 +74,8 @@ export class TemplateSnapshotsDialogComponent implements OnInit {
 
   loading = signal(false);
   snapshots = signal<UnifiedSnapshot[]>([]);
+  /** False when the server's snapshots may be missing from the list */
+  isComplete = signal(true);
   error = signal<string | null>(null);
 
   ngOnInit(): void {
@@ -82,10 +86,12 @@ export class TemplateSnapshotsDialogComponent implements OnInit {
     this.loading.set(true);
     this.error.set(null);
     try {
-      const result = await this.templateSnapshotService.listTemplateSnapshots(
-        this.data.templateId
-      );
-      this.snapshots.set(result);
+      const { snapshots, isComplete } =
+        await this.templateSnapshotService.listTemplateSnapshots(
+          this.data.templateId
+        );
+      this.snapshots.set(snapshots);
+      this.isComplete.set(isComplete);
     } catch (err) {
       console.error('Failed to load template snapshots:', err);
       this.error.set(this.transloco.translate('dialogs.snapshots.loadFailed'));

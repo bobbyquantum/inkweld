@@ -62,7 +62,10 @@ export function snapshotTools(
         const documentId = snapshotDocumentId(element);
         const list = await snapshots.listSnapshots(documentId);
         return {
-          snapshots: list
+          ...(!list.isComplete && {
+            note: 'The server could not be asked: snapshots from other devices may be missing.',
+          }),
+          snapshots: list.snapshots
             .filter(s => isSnapshotOf(s.documentId, element.id))
             .map(s => ({
               id: s.id,

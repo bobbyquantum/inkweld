@@ -59,6 +59,7 @@ describe('LocalSnapshotService', () => {
     storageService.initializeDatabase.mockResolvedValue(db);
     storageService.getAll.mockImplementation((...args) => real.getAll(...args));
     storageService.delete.mockImplementation((...args) => real.delete(...args));
+    storageService.update.mockImplementation((...args) => real.update(...args));
     return db;
   }
 
@@ -268,29 +269,28 @@ describe('LocalSnapshotService', () => {
 
   describe('markSynced', () => {
     it('should mark a snapshot as synced with server ID', async () => {
-      storageService.get.mockResolvedValue({ ...mockSnapshot });
-      storageService.put.mockResolvedValue(undefined);
-      storageService.getAll.mockResolvedValue([]);
+      const [id, other] = snapshotsOfThreeProjects;
+      const db = await storeForReal([id, other]);
 
-      await service.markSynced(mockSnapshot.id, 'server-id-123');
+      await expect(service.markSynced(id, 'server-id-123')).resolves.toBe(true);
 
-      expect(storageService.put).toHaveBeenCalledWith(
-        mockDb,
-        'snapshots',
-        expect.objectContaining({
-          id: mockSnapshot.id,
-          synced: true,
-          serverId: 'server-id-123',
-        })
-      );
+      expect(await real.getAll(db, 'snapshots')).toEqual([
+        { ...mockSnapshot, id, synced: true, serverId: 'server-id-123' },
+        { ...mockSnapshot, id: other },
+      ]);
     });
 
-    it('should do nothing when snapshot not found', async () => {
-      storageService.get.mockResolvedValue(undefined);
+    it('should not bring back one that was deleted meanwhile', async () => {
+      const [id, other] = snapshotsOfThreeProjects;
+      const db = await storeForReal([other]);
 
-      await service.markSynced('non-existent-id', 'server-id-123');
+      await expect(service.markSynced(id, 'server-id-123')).resolves.toBe(
+        false
+      );
 
-      expect(storageService.put).not.toHaveBeenCalled();
+      expect(await real.getAll(db, 'snapshots')).toEqual([
+        { ...mockSnapshot, id: other },
+      ]);
     });
   });
 

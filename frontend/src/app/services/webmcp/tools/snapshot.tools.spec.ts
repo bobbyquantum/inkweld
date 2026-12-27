@@ -36,28 +36,31 @@ describe('snapshot tools', () => {
     ]);
     doc = new Y.Doc();
     snapshots = {
-      listSnapshots: vi.fn().mockResolvedValue([
-        {
-          id: 's1',
-          documentId: 'alice:novel:ch1',
-          name: 'Before edit',
-          wordCount: 10,
-          createdAt: '2026-10-01',
-        },
-        {
-          id: 's2',
-          documentId: 'alice:novel:ch2',
-          name: 'Other doc',
-          createdAt: '2026-10-01',
-        },
-        // From before the project was renamed
-        {
-          id: 's0',
-          documentId: 'alice:draft:ch1',
-          name: 'First draft',
-          createdAt: '2026-09-01',
-        },
-      ]),
+      listSnapshots: vi.fn().mockResolvedValue({
+        isComplete: true,
+        snapshots: [
+          {
+            id: 's1',
+            documentId: 'alice:novel:ch1',
+            name: 'Before edit',
+            wordCount: 10,
+            createdAt: '2026-10-01',
+          },
+          {
+            id: 's2',
+            documentId: 'alice:novel:ch2',
+            name: 'Other doc',
+            createdAt: '2026-10-01',
+          },
+          // From before the project was renamed
+          {
+            id: 's0',
+            documentId: 'alice:draft:ch1',
+            name: 'First draft',
+            createdAt: '2026-09-01',
+          },
+        ],
+      }),
       createSnapshot: vi
         .fn()
         .mockResolvedValue({ id: 's3', name: 'Checkpoint', wordCount: 4 }),
@@ -124,6 +127,18 @@ describe('snapshot tools', () => {
       's1',
       's0',
     ]);
+    expect(data).not.toHaveProperty('note');
+  });
+
+  it("says when the server's snapshots may be missing", async () => {
+    snapshots['listSnapshots'].mockResolvedValue({
+      isComplete: false,
+      snapshots: [],
+    });
+    const { data } = await callTool(tools, 'list_snapshots', {
+      elementId: 'ch1',
+    });
+    expect(data.note).toContain('may be missing');
   });
 
   it('files worldbuilding snapshots under the element id', async () => {

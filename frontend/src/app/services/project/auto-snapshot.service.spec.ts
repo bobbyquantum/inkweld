@@ -322,13 +322,11 @@ describe('AutoSnapshotService', () => {
       // Oldest snapshots (snap-0, snap-1) should be deleted
       expect(snapshotService.deleteSnapshot).toHaveBeenCalledWith(
         'snap-0',
-        mockProject,
-        true
+        mockProject
       );
       expect(snapshotService.deleteSnapshot).toHaveBeenCalledWith(
         'snap-1',
-        mockProject,
-        true
+        mockProject
       );
     });
 
@@ -375,8 +373,7 @@ describe('AutoSnapshotService', () => {
       // Manual snapshot should NOT be deleted
       expect(snapshotService.deleteSnapshot).not.toHaveBeenCalledWith(
         'manual-1',
-        expect.anything(),
-        true
+        expect.anything()
       );
     });
   });

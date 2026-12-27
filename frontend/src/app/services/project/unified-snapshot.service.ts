@@ -67,6 +67,13 @@ export interface UnifiedSnapshot {
   serverId?: string;
 }
 
+/** The snapshots of a document that could be found, newest first */
+export interface SnapshotList {
+  snapshots: UnifiedSnapshot[];
+  /** Whether these are all: false when the server didn't say which it has */
+  isComplete: boolean;
+}
+
 /**
  * Unified Snapshot Service
  *
@@ -87,8 +94,8 @@ export interface UnifiedSnapshot {
  * // Create a snapshot
  * const snapshot = await snapshotService.createSnapshot('doc-123', 'Before major edit');
  *
- * // List snapshots for current project
- * const snapshots = await snapshotService.listSnapshots('doc-123');
+ * // List the snapshots of a document
+ * const { snapshots } = await snapshotService.listSnapshots('doc-123');
  *
  * // Restore from snapshot
  * await snapshotService.restoreFromSnapshot('doc-123', snapshotId);
@@ -127,6 +134,9 @@ export class UnifiedSnapshotService {
 
   /** The last call of {@link sendPendingSnapshots}, which the next waits for */
   private lastPass: Promise<unknown> = Promise.resolve();
+
+  /** Deleted here before the server had them, maybe on their way there */
+  private readonly deletedUnsent = new Set<string>();
 
   // ─────────────────────────────────────────────────────────────────────────────
   // Create Snapshot
@@ -258,89 +268,53 @@ export class UnifiedSnapshotService {
   // ─────────────────────────────────────────────────────────────────────────────
 
   /**
-   * List all snapshots for a document.
-   *
-   * Returns merged list of local and server snapshots.
+   * List the snapshots of a document, those on this device and the server's.
    *
    * @param documentId Document element ID
-   * @returns Array of unified snapshots
    */
-  async listSnapshots(documentId: string): Promise<UnifiedSnapshot[]> {
+  async listSnapshots(documentId: string): Promise<SnapshotList> {
     const project = this.projectState.project();
     if (!project) {
       throw new Error('No active project');
     }
 
-    const projectKey = `${project.username}/${project.slug}`;
-
-    // Get server snapshots if online
-    let serverSnapshots: DocumentSnapshot[] = [];
-    if (!this.syncFactory.isLocalMode()) {
-      try {
-        serverSnapshots = await firstValueFrom(
-          this.snapshotsApi.listProjectSnapshots(project.username, project.slug)
-        );
-        // Filter to just this document
-        const elementId = this.elementIdOf(documentId);
-        serverSnapshots = serverSnapshots.filter(s =>
-          isSnapshotOf(s.documentId, elementId)
-        );
-      } catch (err) {
-        this.logger.warn(
-          'UnifiedSnapshot',
-          'Failed to fetch server snapshots',
-          err
-        );
-      }
-    }
-
-    // Get local snapshots, after the server's: one that has arrived there
-    // meanwhile must be known here as sent, or it would be listed twice
+    const serverSnapshots = await this.listServerSnapshots(project, documentId);
+    // After the server's: one that has arrived there meanwhile must be known
+    // here as sent, or it would be listed twice
     const localSnapshots = await this.localSnapshots.listSnapshotsForDocument(
-      projectKey,
+      `${project.username}/${project.slug}`,
       documentId
     );
 
-    // Merge local and server snapshots
-    return this.mergeSnapshots(localSnapshots, serverSnapshots);
+    return {
+      snapshots: this.mergeSnapshots(localSnapshots, serverSnapshots ?? []),
+      isComplete: !!serverSnapshots,
+    };
   }
 
-  /**
-   * List all snapshots for the current project.
-   *
-   * @returns Array of unified snapshots
-   */
-  async listProjectSnapshots(): Promise<UnifiedSnapshot[]> {
-    const project = this.projectState.project();
-    if (!project) {
-      throw new Error('No active project');
+  /** The server's snapshots of a document, `undefined` if it doesn't answer. */
+  private async listServerSnapshots(
+    project: Project,
+    documentId: string
+  ): Promise<DocumentSnapshot[] | undefined> {
+    // The server keeps those of the owner, and refuses everybody else
+    if (this.syncFactory.isLocalMode() || !this.projectState.isOwner()) {
+      return [];
     }
-
-    const projectKey = `${project.username}/${project.slug}`;
-
-    // Get server snapshots if online
-    let serverSnapshots: DocumentSnapshot[] = [];
-    if (!this.syncFactory.isLocalMode()) {
-      try {
-        serverSnapshots = await firstValueFrom(
-          this.snapshotsApi.listProjectSnapshots(project.username, project.slug)
-        );
-      } catch (err) {
-        this.logger.warn(
-          'UnifiedSnapshot',
-          'Failed to fetch server snapshots',
-          err
-        );
-      }
+    try {
+      const all = await firstValueFrom(
+        this.snapshotsApi.listProjectSnapshots(project.username, project.slug)
+      );
+      const elementId = this.elementIdOf(documentId);
+      return all.filter(s => isSnapshotOf(s.documentId, elementId));
+    } catch (err) {
+      this.logger.warn(
+        'UnifiedSnapshot',
+        'Failed to fetch server snapshots',
+        err
+      );
+      return undefined;
     }
-
-    // Get local snapshots, after the server's: one that has arrived there
-    // meanwhile must be known here as sent, or it would be listed twice
-    const localSnapshots =
-      await this.localSnapshots.listSnapshotsForProject(projectKey);
-
-    // Merge local and server snapshots
-    return this.mergeSnapshots(localSnapshots, serverSnapshots);
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -599,82 +573,62 @@ export class UnifiedSnapshotService {
   // ─────────────────────────────────────────────────────────────────────────────
 
   /**
-   * Delete a snapshot.
-   *
-   * Deletes from local storage and server (if synced and online).
+   * Delete a snapshot, first on the server if that has it. Throws when the
+   * server doesn't do it, and keeps the copy on this device: with the server's
+   * copy the snapshot would be back in the next list.
    *
    * @param snapshotId Snapshot ID
    * @param project Project it belongs to; the open one unless the caller may
    *   still be running after the user left it
-   * @param requireServer Keep the local record and throw when the server's
-   *   copy can't be deleted, so the caller can try again later
    */
   async deleteSnapshot(
     snapshotId: string,
     project:
       | Pick<Project, 'username' | 'slug'>
-      | undefined = this.projectState.project(),
-    requireServer = false
+      | undefined = this.projectState.project()
   ): Promise<void> {
     if (!project) {
       throw new Error('No active project');
     }
 
-    // Get local snapshot to check if it's synced
-    const readLocal = () => this.localSnapshots.getSnapshotById(snapshotId);
-    let localSnapshot = await readLocal();
-    if (
-      localSnapshot &&
-      !localSnapshot.synced &&
-      !requireServer &&
-      !this.syncFactory.isLocalMode()
-    ) {
-      // It may be on its way to the server, which then has a copy to delete.
-      localSnapshot = await this.oneAtATime(readLocal);
-    }
-
-    // Delete from local storage
-    if (!requireServer) {
-      await this.localSnapshots.deleteSnapshotById(snapshotId);
-    }
-
+    const localSnapshot = await this.localSnapshots.getSnapshotById(snapshotId);
     // Without a local record, the ID is the server's own
-    const serverId = localSnapshot
-      ? localSnapshot.synced && localSnapshot.serverId
-      : snapshotId;
-    if (serverId && !this.syncFactory.isLocalMode()) {
-      await this.deleteServerSnapshot(project, serverId, requireServer);
+    const serverId = localSnapshot ? localSnapshot.serverId : snapshotId;
+    if (!this.syncFactory.isLocalMode()) {
+      if (serverId) {
+        await this.deleteServerSnapshot(project, serverId);
+      } else {
+        this.deletedUnsent.add(snapshotId);
+      }
     }
-    if (requireServer) {
-      await this.localSnapshots.deleteSnapshotById(snapshotId);
-    }
+    await this.localSnapshots.deleteSnapshotById(snapshotId);
 
     this.logger.info('UnifiedSnapshot', `Deleted snapshot ${snapshotId}`);
   }
 
-  /** Delete the server's copy. A failure is only logged, unless `required`. */
+  /**
+   * Delete the server's copy, with the current sign-in, or with the one that
+   * `token` stands for.
+   */
   private async deleteServerSnapshot(
-    project: Pick<Project, 'username' | 'slug'>,
+    { username, slug }: Pick<Project, 'username' | 'slug'>,
     serverId: string,
-    required: boolean
+    token: string | null = null
   ): Promise<void> {
     try {
       await firstValueFrom(
         this.snapshotsApi.deleteProjectSnapshot(
-          project.username,
-          project.slug,
-          serverId
+          username,
+          slug,
+          serverId,
+          'body',
+          false,
+          { context: new HttpContext().set(REQUEST_AUTH_TOKEN, token) }
         )
       );
     } catch (err) {
       // One that is gone from the server already is as good as deleted
-      const gone = err instanceof HttpErrorResponse && err.status === 404;
-      if (required && !gone) throw err;
-      this.logger.warn(
-        'UnifiedSnapshot',
-        `Failed to delete snapshot from server: ${serverId}`,
-        err
-      );
+      if (!(err instanceof HttpErrorResponse && err.status === 404)) throw err;
     }
   }
 
@@ -736,6 +690,7 @@ export class UnifiedSnapshotService {
     // since an older version of it dates them by their arrival.
     await forEachSequential(unsynced, async (snapshot, index) => {
       onProgress?.(index, unsynced.length);
+      if (this.deletedUnsent.has(snapshot.id)) return;
       if (!(await this.syncSnapshotToServer(snapshot, token))) {
         failed.push(snapshot);
       }
@@ -781,8 +736,19 @@ export class UnifiedSnapshotService {
         )
       );
 
-      // Mark as synced with server ID
-      await this.localSnapshots.markSynced(snapshot.id, serverSnapshot.id);
+      const isKept = await this.localSnapshots.markSynced(
+        snapshot.id,
+        serverSnapshot.id
+      );
+      // Deleted meanwhile, maybe in another window. Asked only now: whoever
+      // deletes it later finds the server's ID
+      if (!isKept || this.deletedUnsent.has(snapshot.id)) {
+        await this.deleteServerSnapshot(
+          { username, slug },
+          serverSnapshot.id,
+          token
+        );
+      }
 
       this.logger.debug(
         'UnifiedSnapshot',

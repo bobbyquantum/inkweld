@@ -64,6 +64,8 @@ Restoring a snapshot replaces the current content of your document. Consider cre
 
 Deleted snapshots cannot be recovered.
 
+With a server, a snapshot is deleted there first. While the server can't be reached, Inkweld says that it couldn't delete the snapshot, and keeps it.
+
 :::note
 There is no preview of a snapshot. To see an older version, restore it (after taking a snapshot of your current text, as above).
 :::
@@ -109,7 +111,7 @@ Both types are stored the same way and can be restored identically.
 Snapshots are stored in your browser, alongside your project data. With a **Browser profile**, that is the only place.
 
 - **Cloud Sync profile**: they are also copied to your folder in the cloud storage, and from there to your other devices.
-- **Server profile**: each snapshot of your own project is also sent to the server, so that you find it on your other devices. One that you take without a connection, or while the server can't be reached, is sent later, with the time you took it: open the project again when you are back online. Snapshots that you take in somebody else's project stay in your browser.
+- **Server profile**: each snapshot of your own project is also sent to the server, so that you find it on your other devices. One that you take without a connection, or while the server can't be reached, is sent later, with the time you took it: open the project again when you are back online. Snapshots that you take in somebody else's project stay in your browser. When the server can't be reached, the list shows the snapshots of this browser, and says that others may be missing.
 
 ## Worldbuilding Snapshots
 

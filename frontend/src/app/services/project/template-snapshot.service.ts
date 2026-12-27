@@ -5,7 +5,7 @@ import { type StoredSnapshot } from '../local/local-snapshot.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { ProjectStateService } from './project-state.service';
 import {
-  type UnifiedSnapshot,
+  type SnapshotList,
   UnifiedSnapshotService,
 } from './unified-snapshot.service';
 
@@ -54,7 +54,7 @@ export class TemplateSnapshotService {
   }
 
   /** List snapshots for a template. */
-  listTemplateSnapshots(schemaId: string): Promise<UnifiedSnapshot[]> {
+  listTemplateSnapshots(schemaId: string): Promise<SnapshotList> {
     return this.snapshots.listSnapshots(templateSnapshotDocumentId(schemaId));
   }
 

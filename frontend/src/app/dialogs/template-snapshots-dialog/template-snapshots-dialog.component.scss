@@ -1,6 +1,10 @@
 .snapshots-content {
   min-height: 180px;
 
+  .incomplete-notice {
+    margin-bottom: 16px;
+  }
+
   .loading-state {
     display: flex;
     align-items: center;

@@ -403,7 +403,7 @@ export class AutoSnapshotService implements OnDestroy {
             try {
               // Drops the server's copy as well, or they would pile up there.
               // When that fails, the local record stays for the next run.
-              await this.snapshotService.deleteSnapshot(snap.id, project, true);
+              await this.snapshotService.deleteSnapshot(snap.id, project);
               pruned++;
             } catch (err) {
               this.logger.warn(

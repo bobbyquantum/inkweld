@@ -166,6 +166,13 @@ async function serverDocumentText(
   }
 }
 
+/** Ask to delete the only snapshot in the open list. */
+async function deleteSnapshot(page: Page): Promise<void> {
+  await page.locator('[data-testid^="snapshot-menu-"]').click();
+  await page.locator('[data-testid^="delete-snapshot-"]').click();
+  await page.getByTestId('confirm-delete-button').click();
+}
+
 test.describe('Reconnect after an offline start', () => {
   test.describe.configure({ timeout: 240_000 });
 
@@ -310,16 +317,36 @@ test.describe('Reconnect after an offline start', () => {
       await expect(openProse(page)).toHaveCount(0);
     });
 
+    const onTheTrain = async () =>
+      (await serverSnapshots(page, `${username}/${slug}`)).filter(
+        ({ name }) => name === 'On the train'
+      );
     await test.step('and the snapshot, with the time it was taken', async () => {
-      const onTheTrain = async () =>
-        (await serverSnapshots(page, `${username}/${slug}`)).filter(
-          ({ name }) => name === 'On the train'
-        );
       await expect
         .poll(onTheTrain, { timeout: 30_000 })
         .toEqual([expect.objectContaining({ name: 'On the train' })]);
       const [{ createdAt }] = await onTheTrain();
       expect(Date.parse(createdAt)).toBeLessThan(arrivedAt);
+    });
+
+    await test.step('deletes the snapshot in both places or in none', async () => {
+      const name = page.getByTestId('snapshot-name');
+      const retry = page.getByTestId('retry-notice-button');
+      await page.getByTestId('element-README').click();
+      await server.takeDown();
+      await page.getByTestId('toolbar-snapshots').click();
+      // Others may be missing from this list, and it says so
+      await expect(retry).toBeVisible();
+      await deleteSnapshot(page);
+      await expect(page.getByText('Failed to delete snapshot')).toBeVisible();
+      await expect(name).toHaveText('On the train');
+
+      await server.bringUp();
+      await retry.click();
+      await expect(retry).toHaveCount(0);
+      await deleteSnapshot(page);
+      await expect(name).toHaveCount(0);
+      expect(await onTheTrain()).toEqual([]);
     });
   });
 });
