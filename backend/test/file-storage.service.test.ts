@@ -102,6 +102,32 @@ describe('FileStorageService', () => {
 
   // ──────────────────────────────── File CRUD ──────────────────────────────────────
 
+  describe('assertProjectWritable', () => {
+    const files = () => fs.readdir(service.getProjectPath(testUser, testSlug));
+
+    it('passes when the disk has the room, and leaves nothing behind', async () => {
+      await service.assertProjectWritable(testUser, testSlug, 1024);
+      expect(await files()).toEqual([]);
+    });
+
+    it('rejects when the disk has less room', async () => {
+      await expect(service.assertProjectWritable(testUser, testSlug, 2 ** 60)).rejects.toThrow(
+        `${2 ** 60} are needed`
+      );
+    });
+
+    it('rejects when the disk takes nothing, whatever room it reports', async () => {
+      const write = spyOn(fs, 'writeFile').mockRejectedValue(new Error('read-only file system'));
+      try {
+        await expect(service.assertProjectWritable(testUser, testSlug, 1024)).rejects.toThrow(
+          'read-only file system'
+        );
+      } finally {
+        write.mockRestore();
+      }
+    });
+  });
+
   describe('saveProjectFile / readProjectFile', () => {
     it('should save and read a text file', async () => {
       await service.saveProjectFile(testUser, testSlug, 'chapter1.txt', 'Hello World');

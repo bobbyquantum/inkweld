@@ -421,6 +421,10 @@ The texts were stored inside the old container and were deleted together with it
 
 Every browser that has opened a project still has its own copy. On each of them, open Inkweld's home page, press **Sync All**, and then open each project once. This sends the texts and pictures that the browser still has back to the server. Until then, don't clear the data of those browsers. Published files have to be made again.
 
+### The disk was full
+
+While the disk takes nothing, the server keeps what people write in memory and logs `Could not store a change of` with the document's name. Free some space and leave the server running until the log says that the store of the project `takes changes again`, at most half a minute later. What is only in memory is gone if the server stops before that. Every browser still has what was written in it, so open the project there once and press **Sync All** on the home page.
+
 ### WebSocket connection fails
 
 Ensure your reverse proxy is configured to handle WebSocket upgrades (see examples above).

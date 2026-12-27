@@ -62,6 +62,10 @@ LevelDB per project for Yjs documents (Durable Objects on Workers). The root
   a second handle can't take the LevelDB lock, so y-leveldb drops every write
   through it with only a console warning. Close handles with
   `releasePersistence()`, which waits for the lock before a reopen.
+  After a write that failed, as on a full disk, a store loses what it takes next
+  as soon as it is opened again. So `noteFailedWrite()` stops writing to it,
+  the project's documents stay in memory, and `renewStore()` opens it again and
+  writes each of them whole once the disk has room.
 - **MCP canvas tools** (`mcp/tools/canvas.tools.ts`) only do the storage; what
   they accept and return is in `@inkweld/canvas`, shared with WebMCP. An edit
   must also mirror the canvas onto its element's `canvasConfig` metadata, which

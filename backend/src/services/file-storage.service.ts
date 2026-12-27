@@ -62,6 +62,24 @@ export class FileStorageService {
     await fs.mkdir(projectPath, { recursive: true });
   }
 
+  /** Rejects if the project's directory can't take `bytes` more at the moment. */
+  async assertProjectWritable(username: string, projectSlug: string, bytes: number): Promise<void> {
+    await this.ensureProjectDirectory(username, projectSlug);
+    const projectPath = this.getProjectPath(username, projectSlug);
+    const { blocks, bavail, bsize } = await fs.statfs(projectPath);
+    // Some network drives report no sizes at all.
+    if (blocks > 0 && bavail * bsize < bytes) {
+      throw new Error(`Only ${bavail * bsize} bytes are free on the disk, ${bytes} are needed`);
+    }
+    // There can be room and still no way to write: a quota, a disk that turned read-only.
+    const trialPath = path.join(projectPath, `.${randomUUID()}.tmp`);
+    try {
+      await fs.writeFile(trialPath, new Uint8Array(4096));
+    } finally {
+      await fs.rm(trialPath, { force: true });
+    }
+  }
+
   /**
    * Save a file to a project directory
    */
