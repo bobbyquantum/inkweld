@@ -3,7 +3,7 @@ import {
   type Meta,
   type StoryObj,
 } from '@storybook/angular-vite';
-import { expect, userEvent } from 'storybook/test';
+import { expect, fn, userEvent, waitFor } from 'storybook/test';
 
 import { ColorSwatchesComponent } from './color-swatches.component';
 
@@ -43,5 +43,21 @@ export const Gradient: Story = {
   args: {
     allowGradient: true,
     selectedColor: 'linear-gradient(135deg, #1b2a4a 0%, #c06c84 100%)',
+  },
+};
+
+/** The first gradient, made of the current colour, is there to be used. */
+export const FirstGradient: Story = {
+  args: { allowGradient: true, colorChange: fn() },
+  play: async ({ args, canvas, canvasElement }) => {
+    await userEvent.click(canvas.getByTestId('color-mode-gradient'));
+    await expect(args.colorChange).toHaveBeenCalledExactlyOnceWith(
+      'linear-gradient(90deg, #1E88E5 0%, #000000 100%)'
+    );
+    await waitFor(() =>
+      expect(canvasElement.querySelector('input[name=color]')).toHaveValue(
+        '#1e88e5'
+      )
+    );
   },
 };

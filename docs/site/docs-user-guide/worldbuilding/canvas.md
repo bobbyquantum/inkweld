@@ -150,7 +150,7 @@ the canvas's default ink each time you open it.
 | **Stroke width**  | Six presets plus a slider — `[` and `]` step through the presets while you draw |
 | **Brush options** | Pressure, smoothing, opacity, and eraser size                                   |
 
-The colour choosers are the same ones used for worldbuilding appearance: pick from the swatches, or expand **Custom color** for a full picker. The fill chooser also has a **Gradient** mode — choose linear or radial, set the angle, and add colour stops to fill shapes with a gradient. Gradients survive export to SVG.
+The colour choosers are the same ones used for worldbuilding appearance: pick from the swatches, or expand **Custom color** for a full picker. The fill chooser also has a **Gradient** mode. It starts from the solid colour that was chosen before; choose linear or radial, set the angle, and add, move, or recolour the stops. Gradients survive export to SVG.
 
 With an object selected, picking a colour recolours it immediately — no dialog
 needed.
