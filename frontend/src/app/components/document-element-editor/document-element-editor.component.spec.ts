@@ -354,6 +354,27 @@ describe('DocumentElementEditorComponent', () => {
     expect(component.autoReviewPanelOpen()).toBe(false);
   });
 
+  it('takes the open auto-review panel away when "No AI" is chosen', async () => {
+    const enabled = signal(true);
+    vi.spyOn(
+      TestBed.inject(SystemConfigService),
+      'isAiAutoReviewEnabled'
+    ).mockImplementation(() => enabled());
+    component.autoReviewPanelOpen.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(component.autoReviewPanelOpen()).toBe(true);
+
+    enabled.set(false);
+    await fixture.whenStable();
+    expect(component.autoReviewPanelOpen()).toBe(false);
+
+    // It doesn't come back by itself either
+    enabled.set(true);
+    await fixture.whenStable();
+    expect(component.autoReviewPanelOpen()).toBe(false);
+  });
+
   describe('status bar tag button', () => {
     function tagButton(): HTMLButtonElement {
       return fixture.nativeElement.querySelector(

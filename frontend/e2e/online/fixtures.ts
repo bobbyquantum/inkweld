@@ -117,24 +117,19 @@ export type OnlineTestFixtures = {
   allowAi: boolean;
 };
 
-/** Start the page with the user's AI preference on "Allow AI". */
-async function allowAiInPage(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    localStorage.setItem('inkweld-ai', 'allow');
-  });
-}
-
 /**
- * Make this page's AI choice win over the one stored on the account. The
- * pre-seeded admin is shared by every worker, and the app adopts the
- * account's choice on load unless the browser has an unsynced one, so
- * without this an `allowAi` spec could turn AI on (or off) for another
- * worker's admin page.
+ * Make this page's AI choice win over the one stored on the account, as a
+ * choice does that was made in the browser and not sent yet: the app adopts
+ * the account's on load otherwise, and an account that never chose is on
+ * "No AI". The pre-seeded admin is shared by every worker too, so without
+ * this an `allowAi` spec could turn AI on (or off) for another worker's
+ * admin page.
  */
 async function pinAiChoiceInPage(page: Page, allow: boolean): Promise<void> {
   await page.addInitScript((allowAi: boolean) => {
     localStorage.setItem('inkweld-ai', allowAi ? 'allow' : 'none');
     localStorage.setItem('inkweld-ai-unsynced', '1');
+    localStorage.removeItem('inkweld-ai-account');
   }, allow);
 }
 
@@ -198,7 +193,7 @@ export const test = base.extend<OnlineTestFixtures>({
     // Create a new context for isolation
     const context = await browser.newContext();
     const page = await context.newPage();
-    if (allowAi) await allowAiInPage(page);
+    if (allowAi) await pinAiChoiceInPage(page, true);
 
     // Suppress console logs for cleaner test output
     page.on('console', () => {});

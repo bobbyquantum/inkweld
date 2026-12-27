@@ -42,7 +42,9 @@ class MockAccountSettingsComponent {
   changeDetection: ChangeDetectionStrategy.Eager,
   template: '',
 })
-class MockGeneralSettingsComponent {}
+class MockGeneralSettingsComponent {
+  readonly showApps = output<void>();
+}
 
 @Component({
   selector: 'app-appearance-settings',
@@ -163,6 +165,18 @@ describe('UserSettingsDialogComponent', () => {
       panel.componentInstance as MockAccountSettingsComponent
     ).viewProfile.emit();
     expect(dialogRef.close).toHaveBeenCalled();
+  });
+
+  it('should show the authorized apps when the general tab asks for them', async () => {
+    tabs()[1].click();
+    fixture.detectChanges();
+    const panel = fixture.debugElement.query(By.css('app-general-settings'));
+
+    (panel.componentInstance as MockGeneralSettingsComponent).showApps.emit();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(renderedPanels()).toEqual(['app-authorized-apps']);
   });
 
   it('should change category when selectCategory is called', () => {

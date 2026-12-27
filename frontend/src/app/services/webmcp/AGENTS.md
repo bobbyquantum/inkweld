@@ -10,10 +10,11 @@ agent built into the browser can do what the user can do in the app. Docs:
   Settings → General and on /setup, with a "?" that opens
   `AiPreferenceInfoDialogComponent`). It is stored under the unprefixed
   `inkweld-ai` key so it is shared by every profile and can be chosen before
-  one exists. The server's AI kill switch does not apply to WebMCP: no request
-  goes to an AI provider, and the tools work in every mode. Detection re-runs
-  after startup (`refreshSupport`) because extensions and runtime origin-trial
-  tokens add the API late.
+  one exists. `inkweld-ai-account` says which server account it belongs to:
+  the next person who signs in doesn't inherit it. The server's AI kill switch
+  does not apply to WebMCP: no request goes to an AI provider, and the tools
+  work in every mode. Detection re-runs after startup (`refreshSupport`)
+  because extensions and runtime origin-trial tokens add the API late.
 - **Lazy**: the tools load through `WEBMCP_REGISTRY_LOADER` (a dynamic
   `import('./tools')`) only once enabled in a supporting browser. Keep
   `webmcp.service.ts` free of static imports of the tool modules, or the

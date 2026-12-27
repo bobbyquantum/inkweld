@@ -1,4 +1,10 @@
-import { computed, inject, Injectable, signal } from '@angular/core';
+import {
+  computed,
+  DestroyRef,
+  inject,
+  Injectable,
+  signal,
+} from '@angular/core';
 import {
   DEFAULT_EDITOR_APPEARANCE,
   type EditorAppearance,
@@ -31,9 +37,28 @@ export const AI_PREFERENCE_KEY = 'inkweld-ai';
 /**
  * Set (`'1'`) while a choice made in this browser hasn't reached a server
  * account yet: made on /setup, offline, or in Browser mode. The next server
- * account that signs in here takes it instead of overwriting it.
+ * account that signs in here takes it instead of overwriting it, unless it
+ * belongs to another account ({@link AI_PREFERENCE_ACCOUNT_KEY}).
  */
 export const AI_PREFERENCE_UNSYNCED_KEY = 'inkweld-ai-unsynced';
+
+/**
+ * Id of the server account that this browser's choice belongs to. Absent
+ * while it is nobody's: made on /setup or in Browser mode, or stored by a
+ * version that didn't keep this. People who share a browser each have their
+ * own account, and one's "Allow AI" is not the other's.
+ */
+export const AI_PREFERENCE_ACCOUNT_KEY = 'inkweld-ai-account';
+
+/** This browser's copy of the "No AI / Allow AI" choice. */
+interface AiChoice {
+  /** `null` while nobody has chosen, which counts as "No AI" */
+  value: 'allow' | 'none' | null;
+  /** See {@link AI_PREFERENCE_UNSYNCED_KEY} */
+  unsynced: boolean;
+  /** See {@link AI_PREFERENCE_ACCOUNT_KEY} */
+  accountId: string | null;
+}
 
 function readStorage(key: string): string | null {
   try {
@@ -52,9 +77,20 @@ function writeStorage(key: string, value: string | null): void {
   }
 }
 
-function readAiAllowed(): boolean {
-  return readStorage(AI_PREFERENCE_KEY) === 'allow';
+function readAiChoice(): AiChoice {
+  const value = readStorage(AI_PREFERENCE_KEY);
+  return {
+    value: value === 'allow' || value === 'none' ? value : null,
+    unsynced: readStorage(AI_PREFERENCE_UNSYNCED_KEY) === '1',
+    accountId: readStorage(AI_PREFERENCE_ACCOUNT_KEY),
+  };
 }
+
+const AI_PREFERENCE_KEYS: ReadonlySet<string> = new Set([
+  AI_PREFERENCE_KEY,
+  AI_PREFERENCE_UNSYNCED_KEY,
+  AI_PREFERENCE_ACCOUNT_KEY,
+]);
 
 @Injectable({
   providedIn: 'root',
@@ -189,14 +225,15 @@ export class SettingsService {
   readonly zenFocusMode = computed(() => this.writing().focus);
 
   /**
-   * Internal writable signal backing the "No AI / Allow AI" choice. Updates
-   * must go through {@link setAiAllowed}.
+   * The "No AI / Allow AI" choice as this tab knows it. Changes go through
+   * {@link saveAiChoice}, which stores them too.
    */
-  private readonly _aiAllowed = signal<boolean>(readAiAllowed());
+  private readonly aiChoice = signal<AiChoice>(readAiChoice());
 
-  private readonly _aiChoiceUnsynced = signal<boolean>(
-    readStorage(AI_PREFERENCE_UNSYNCED_KEY) === '1'
-  );
+  /** The server account that is signed in in this tab, once it is known */
+  private aiAccountId: string | null = null;
+
+  private readonly _aiChoicesMade = signal(0);
 
   /**
    * The user's own consent to AI features, on top of the admin's AI kill
@@ -206,19 +243,30 @@ export class SettingsService {
    * access) through `SystemConfigService`, and the WebMCP tools for the
    * browser's own agent, which need no server. Stored per browser under
    * {@link AI_PREFERENCE_KEY}, shared by every profile, and on the signed-in
-   * server account so it follows the user to other devices.
+   * server account so it follows the user to other devices. Follows a choice
+   * made in another tab.
    */
-  readonly aiAllowed = this._aiAllowed.asReadonly();
+  readonly aiAllowed = computed(() => this.aiChoice().value === 'allow');
 
   /**
    * True while a choice made in this browser still has to be sent to a
    * server account (see {@link AI_PREFERENCE_UNSYNCED_KEY}).
    */
-  readonly aiChoiceUnsynced = this._aiChoiceUnsynced.asReadonly();
+  readonly aiChoiceUnsynced = computed(() => this.aiChoice().unsynced);
 
-  /** Whether this browser has a choice of its own (not just the default). */
-  hasLocalAiChoice(): boolean {
-    return readStorage(AI_PREFERENCE_KEY) !== null;
+  /** Goes up with every choice made in this tab, not in another one. */
+  readonly aiChoicesMade = this._aiChoicesMade.asReadonly();
+
+  constructor() {
+    // Another tab changed a preference. Only the others are told.
+    const onStorage = ({ key }: StorageEvent): void => {
+      if (key === null || AI_PREFERENCE_KEYS.has(key)) this.followAiChoice();
+      if (key === null || key === this.safeSettingsKey()) this.readAgain();
+    };
+    globalThis.addEventListener('storage', onStorage);
+    inject(DestroyRef).onDestroy(() =>
+      globalThis.removeEventListener('storage', onStorage)
+    );
   }
 
   getSetting<T>(key: string, defaultValue: T): T {
@@ -318,18 +366,44 @@ export class SettingsService {
    * to the signed-in account, or to the next one that signs in here.
    */
   setAiAllowed(value: boolean): void {
-    this.storeAiAllowed(value);
-    this._aiChoiceUnsynced.set(true);
-    writeStorage(AI_PREFERENCE_UNSYNCED_KEY, '1');
+    this.saveAiChoice({
+      value: value ? 'allow' : 'none',
+      unsynced: true,
+      accountId: this.aiAccountId,
+    });
+    this._aiChoicesMade.update(count => count + 1);
   }
 
   /**
-   * Take the choice stored on the signed-in account, which wins over this
-   * browser's copy unless that has an unsynced change of its own.
+   * Whether this browser has a choice that `accountId` still has to be told:
+   * one of its own, or one made here without an account.
    */
-  applyAccountAiChoice(value: boolean): void {
-    if (this._aiAllowed() === value && this.hasLocalAiChoice()) return;
-    this.storeAiAllowed(value);
+  hasUnsentAiChoice(accountId: string): boolean {
+    const { unsynced, accountId: owner } = this.aiChoice();
+    return unsynced && (owner === null || owner === accountId);
+  }
+
+  /** The choice made in this browser is `accountId`'s from now on. */
+  assignAiChoice(accountId: string): void {
+    this.aiAccountId = accountId;
+    this.saveAiChoice({ ...this.aiChoice(), accountId });
+  }
+
+  /** Nobody is signed in in this tab: a choice made now is nobody's. */
+  leaveAiAccount(): void {
+    this.aiAccountId = null;
+  }
+
+  /**
+   * Take the choice stored on the signed-in account in place of whatever this
+   * browser has. `null`: this person has never chosen, so that somebody
+   * else's choice doesn't count for them either.
+   */
+  applyAccountAiChoice(accountId: string, allowed: boolean | null): void {
+    this.aiAccountId = accountId;
+    let value: AiChoice['value'] = null;
+    if (allowed !== null) value = allowed ? 'allow' : 'none';
+    this.saveAiChoice({ value, unsynced: false, accountId });
   }
 
   /**
@@ -337,14 +411,29 @@ export class SettingsService {
    * changed the choice again while it was being sent.
    */
   markAiChoiceSynced(value: boolean): void {
-    if (this._aiAllowed() !== value) return;
-    this._aiChoiceUnsynced.set(false);
-    writeStorage(AI_PREFERENCE_UNSYNCED_KEY, null);
+    if (this.aiAllowed() !== value) return;
+    this.saveAiChoice({ ...this.aiChoice(), unsynced: false });
   }
 
-  private storeAiAllowed(value: boolean): void {
-    this._aiAllowed.set(value);
-    writeStorage(AI_PREFERENCE_KEY, value ? 'allow' : 'none');
+  private saveAiChoice(choice: AiChoice): void {
+    this.aiChoice.set(choice);
+    writeStorage(AI_PREFERENCE_KEY, choice.value);
+    writeStorage(AI_PREFERENCE_UNSYNCED_KEY, choice.unsynced ? '1' : null);
+    writeStorage(AI_PREFERENCE_ACCOUNT_KEY, choice.accountId);
+  }
+
+  /**
+   * Take over what another tab stored: "No AI" has to end what runs here too.
+   * Not when it is another account's: two tabs can be signed in to different
+   * ones, each in a profile of its own.
+   */
+  private followAiChoice(): void {
+    const stored = readAiChoice();
+    const isOfAnotherAccount =
+      stored.accountId !== null &&
+      this.aiAccountId !== null &&
+      stored.accountId !== this.aiAccountId;
+    if (!isOfAnotherAccount) this.aiChoice.set(stored);
   }
 
   /**
@@ -371,6 +460,15 @@ export class SettingsService {
     } catch {
       // Storage can be unavailable (private mode/quota); keep UI reactive.
     }
+  }
+
+  /** Read the active profile's settings again, which another tab changed. */
+  private readAgain(): void {
+    this._showBreadcrumbs.set(this.getSetting('showBreadcrumbs', true));
+    this._denseLayout.set(this.getSetting('denseLayout', true));
+    this._folderClickOpens.set(this.getSetting('folderClickOpens', false));
+    this._markdownShortcuts.set(this.getSetting('markdownShortcuts', false));
+    this._writing.set(this.readWritingSettings(this.safeSettingsKey()));
   }
 
   /**
