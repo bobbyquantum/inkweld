@@ -276,7 +276,7 @@ Content uses the same formats as update_document_content: "markdown" (default; "
           content: {
             type: 'string',
             description:
-              'The blocks to write, in the chosen format. Required except for "delete"; may be empty for "replace" and "replace_body".',
+              'The blocks to write, in the chosen format. Required except for "delete". With "replace" and "replace_body", "" empties the section.',
           },
           format: {
             type: 'string',

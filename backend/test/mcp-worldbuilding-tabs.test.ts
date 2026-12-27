@@ -421,7 +421,7 @@ describe.each(RUNTIMES)('worldbuilding tabs on %s', (_runtime, start) => {
       canvas ? 'is a prose tab' : 'is a canvas tab'
     );
     expect(await refusal({ tabKey: LORE, elementId: 'doc-1' })).toContain('leave it out');
-    expect(await refusal({ tabKey: 7 })).toContain('tabKey must be');
+    expect(await refusal({ tabKey: ['notes'] })).toContain('tabKey must be a string');
   });
 
   it('says to pass tabKey when a worldbuilding element is written to without it', async () => {
@@ -521,9 +521,13 @@ describe.each(RUNTIMES)('worldbuilding tabs on %s', (_runtime, start) => {
       const { call, doc } = await start(commentedDocs());
 
       const expected = { elementId: 'elara', tabKey: LORE, markUpdated: true };
-      const reply = await call('reply_to_comment', { threadId: THREAD, text: latest.text });
+      const reply = await call('reply_to_comment', {
+        elementId: undefined,
+        threadId: THREAD,
+        text: latest.text,
+      });
       expect(reply.result?.structuredContent).toMatchObject(expected);
-      const resolved = await call('resolve_comment', { threadId: THREAD });
+      const resolved = await call('resolve_comment', { elementId: undefined, threadId: THREAD });
       expect(resolved.result?.structuredContent).toMatchObject(expected);
 
       const xml = proseOf(await doc('elara'), LORE);
@@ -648,8 +652,10 @@ describe.each(RUNTIMES)('worldbuilding tabs on %s', (_runtime, start) => {
       // Kept when its tab was removed, but no tool can open it.
       setProse(docs.elara, 'gone', '<paragraph>basilisk</paragraph>');
       const { call } = await start(docs);
+      const search = (query: string) =>
+        call('search_worldbuilding', { elementId: undefined, query });
 
-      const found = await call('search_worldbuilding', { query: 'griffin' });
+      const found = await search('griffin');
       expect(found.result?.structuredContent).toMatchObject({
         total: 1,
         results: [{ elementId: 'elara', matchedField: 'prose.notes' }],
@@ -659,7 +665,7 @@ describe.each(RUNTIMES)('worldbuilding tabs on %s', (_runtime, start) => {
       expect(match.matchedValue).toContain('griffin');
       expect(match.matchedValue.length).toBeLessThanOrEqual(201);
 
-      const removed = await call('search_worldbuilding', { query: 'basilisk' });
+      const removed = await search('basilisk');
       expect(removed.result?.structuredContent).toMatchObject({ total: 0 });
     });
 

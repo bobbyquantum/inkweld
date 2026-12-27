@@ -683,6 +683,8 @@ This tool only updates name and type without changing position.`,
       };
     }
 
+    if (newName === '') return toErrorResult('Error: name cannot be empty');
+
     if (newName === undefined && newType === undefined) {
       return {
         content: [{ type: 'text', text: 'Error: at least one of name or type must be provided' }],
@@ -856,10 +858,11 @@ To move multiple elements, call this tool multiple times or provide all IDs.`,
         },
         newParentId: {
           type: 'string',
+          nullable: true,
           description: 'ID of the new parent folder. Use null or empty string for root level.',
         },
       },
-      required: ['project', 'elementIds'],
+      required: ['project', 'elementIds', 'newParentId'],
     },
   },
   requiredPermissions: [MCP_PERMISSIONS.WRITE_ELEMENTS],
@@ -1128,6 +1131,28 @@ to a new position among its siblings.`,
 // sort_elements tool
 // ============================================
 
+interface FolderOrder {
+  parentId: string | null;
+  elementIds: string[];
+}
+
+/** The children of each folder in `before` that come in another order in `after`. */
+function changedOrders(before: Element[], after: Element[]): FolderOrder[] {
+  const childrenIn = (elements: Element[]) => {
+    const children = new Map<string | null, string[]>();
+    for (const [index, element] of elements.entries()) {
+      const parentId = findParentByPosition(elements, index)?.id ?? null;
+      const siblings = children.get(parentId) ?? [];
+      children.set(parentId, [...siblings, element.id]);
+    }
+    return children;
+  };
+  const sorted = childrenIn(after);
+  return [...childrenIn(before)]
+    .filter(([parentId, ids]) => ids.some((id, i) => sorted.get(parentId)?.[i] !== id))
+    .map(([parentId, elementIds]) => ({ parentId, elementIds }));
+}
+
 registerTool({
   tool: {
     name: 'sort_elements',
@@ -1135,7 +1160,8 @@ registerTool({
     annotations: IDEMPOTENT_WRITE_TOOL,
     description: `Sort children of a folder alphabetically or by type.
 
-This properly handles positional hierarchy - subtrees move with their parents.`,
+This properly handles positional hierarchy - subtrees move with their parents.
+It replaces the order people have made by hand. The result names the order from before (previousOrder), folder by folder, which reorder_element can put back.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1177,14 +1203,11 @@ This properly handles positional hierarchy - subtrees move with their parents.`,
     if ('error' in result) return result.error;
     const { username, slug } = result.project;
 
-    let parentId: string | null = null;
-    if (typeof args.parentId === 'string' && args.parentId !== '') {
-      parentId = args.parentId;
-    }
-    const sortBy = (args.sortBy as string) || 'name';
-    const descending = Boolean(args.descending);
+    const parentId = (args.parentId as string | undefined) || null;
+    const sortBy = (args.sortBy as string | undefined) ?? 'name';
+    const descending = args.descending === true;
     const foldersFirst = args.foldersFirst !== false; // Default true
-    const recursive = Boolean(args.recursive);
+    const recursive = args.recursive === true;
 
     try {
       // Type order for sorting
@@ -1222,12 +1245,29 @@ This properly handles positional hierarchy - subtrees move with their parents.`,
         return descending ? -result : result;
       };
 
-      await runtimeChangeElements(ctx, username, slug, (current) => ({
-        elements: sortChildren(current, parentId, compareFn, recursive),
-        result: undefined,
-      }));
+      const { parentName, previousOrder } = await runtimeChangeElements(
+        ctx,
+        username,
+        slug,
+        (current) => {
+          validateMoveParent(current, parentId);
+          const elements = sortChildren(current, parentId, compareFn, recursive);
+          return {
+            elements,
+            result: {
+              parentName: current.find((e) => e.id === parentId)?.name,
+              previousOrder: changedOrders(current, elements),
+            },
+          };
+        }
+      );
 
       const sortDescription = `${sortBy}${descending ? ' (descending)' : ''}${foldersFirst ? ', folders first' : ''}`;
+      const sorted = parentName === undefined ? 'the root level' : `"${parentName}"`;
+      const undo =
+        previousOrder.length > 0
+          ? ` The order before was ${JSON.stringify(previousOrder)}.`
+          : ' It was in that order already.';
 
       await activityService.record(db, {
         projectId: result.project.projectId,
@@ -1248,15 +1288,17 @@ This properly handles positional hierarchy - subtrees move with their parents.`,
         content: [
           {
             type: 'text',
-            text: `Sorted elements by ${sortDescription}${recursive ? ' (recursive)' : ''}`,
+            text: `Sorted ${sorted} by ${sortDescription}${recursive ? ' (recursive)' : ''}.${undo}`,
           },
         ],
         structuredContent: {
           success: true,
+          parentId,
           sortBy,
           descending,
           foldersFirst,
           recursive,
+          previousOrder,
         },
       };
     } catch (err) {

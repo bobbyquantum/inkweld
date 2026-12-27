@@ -437,6 +437,18 @@ describe('document section tools', () => {
         expect(
           (await edit({ section: 'Part One', operation: 'append' })).error
         ).toBe('content is required for "append"');
+        // As when the agent names it 'markdown' or 'text'
+        expect(
+          (
+            await edit({
+              section: 'Part One',
+              operation: 'replace',
+              markdown: '# Part One',
+            })
+          ).error
+        ).toBe(
+          'content is required for "replace"; pass "" to empty the section'
+        );
         expect(
           (
             await edit({

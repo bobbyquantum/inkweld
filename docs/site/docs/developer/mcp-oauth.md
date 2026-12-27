@@ -91,9 +91,9 @@ statelessly.
 | `update_element`          | Modify existing elements                                            |
 | `delete_element`          | Remove elements from the tree                                       |
 | `replace_all_elements`    | Replace the whole element tree in one call (destructive, see below) |
-| `move_elements`           | Move elements to a new parent                                       |
+| `move_elements`           | Move elements to a new parent, or to the root level                 |
 | `reorder_element`         | Change element position within siblings                             |
-| `sort_elements`           | Sort children alphabetically                                        |
+| `sort_elements`           | Sort children by name or type; the result gives the order before    |
 | `update_worldbuilding`    | Update worldbuilding data for an element                            |
 | `update_document_content` | Replace prose content of a document element                         |
 | `update_document_section` | Replace, add to or delete one section of a document                 |
@@ -109,6 +109,8 @@ statelessly.
 | `create_snapshot`         | Create a snapshot of a document's current state                     |
 | `reply_to_comment`        | Reply to a comment thread as the signed-in user                     |
 | `resolve_comment`         | Resolve a comment thread, or reopen it                              |
+
+The arguments of a call are checked against the tool's input schema first. Values sent as text (`"false"`, `"3"`, `"[\"id-1\"]"`) are read as the type the schema asks for, and `null` counts as left out. A call with an unknown name, a missing argument or a value that doesn't fit changes nothing, and its error says what is wrong.
 
 An agent can send several of these calls at once. Each one is made to the tree as it is at that moment, so it keeps what the other calls and the people in the app have changed. Only `replace_all_elements` can delete what somebody has just added.
 

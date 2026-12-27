@@ -121,9 +121,13 @@ async function call(name: string, args: Record<string, unknown>) {
   };
   const res = await handleMcpRequest(c as never);
   const { result } = (await res.json()) as {
-    result: { isError?: boolean; content: { text: string }[] };
+    result: { isError?: boolean; content: { text: string }[]; structuredContent?: unknown };
   };
-  return { isError: result.isError ?? false, text: result.content[0].text };
+  return {
+    isError: result.isError ?? false,
+    text: result.content[0].text,
+    structured: result.structuredContent,
+  };
 }
 
 describe('tree tools while others change the tree', () => {
@@ -200,6 +204,12 @@ describe('tree tools while others change the tree', () => {
     ['move_elements', { elementIds: ['gone'], newParentId: null }, 'no elements moved. Errors: '],
     ['create_element', { name: 'x', type: 'ITEM', parentId: 'gone' }, 'element "gone" not found'],
     ['replace_all_elements', { elements: [] }, 'nothing was changed. The list is empty.'],
+    ['update_element', { elementId: 'a', name: ' ' }, 'name cannot be empty'],
+    ['move_elements', { elementIds: ['a'], parentId: 'folder-2' }, 'Missing: newParentId.'],
+    ['sort_elements', { folderId: 'folder-1' }, "sort_elements doesn't know folderId."],
+    ['sort_elements', { parentId: 'gone' }, 'parent "gone" not found'],
+    ['sort_elements', { parentId: 'd' }, 'parent "d" is not a folder'],
+    ['sort_elements', { sortBy: 'title' }, 'sortBy must be one of "name", "type"'],
   ])('%s changes nothing when it cannot be done (%p)', async (tool, args, reason) => {
     const project = seedProject();
     const before = project.paths();
@@ -210,6 +220,41 @@ describe('tree tools while others change the tree', () => {
     expect(text).toStartWith('Error: ');
     expect(text).toContain(reason);
     expect(project.paths()).toEqual(before);
+  });
+
+  it('sorts one folder from A to Z when a client sends every value as text', async () => {
+    const project = seedProject();
+
+    const { text, structured } = await call('sort_elements', {
+      parentId: 'folder-1',
+      descending: 'false',
+      recursive: 'false',
+    });
+
+    expect(project.paths()).toEqual(['folder-1', 'folder-1/a', 'folder-1/b', 'folder-2', 'd', 'c']);
+    expect(text).toBe(
+      'Sorted "folder-1" by name, folders first. ' +
+        'The order before was [{"parentId":"folder-1","elementIds":["b","a"]}].'
+    );
+    expect(structured).toMatchObject({ parentId: 'folder-1', recursive: false });
+  });
+
+  it('gives the order from before of every folder that a sort changed', async () => {
+    const project = seedProject();
+    const sortAll = () => call('sort_elements', { recursive: true });
+
+    const { structured } = await sortAll();
+
+    expect(project.paths()).toEqual(['folder-1', 'folder-1/a', 'folder-1/b', 'folder-2', 'c', 'd']);
+    expect(structured).toMatchObject({
+      previousOrder: [
+        { parentId: null, elementIds: ['folder-1', 'folder-2', 'd', 'c'] },
+        { parentId: 'folder-1', elementIds: ['b', 'a'] },
+      ],
+    });
+    expect((await sortAll()).text).toBe(
+      'Sorted the root level by name, folders first (recursive). It was in that order already.'
+    );
   });
 
   it('writes no entry for an element whose parent does not exist', async () => {

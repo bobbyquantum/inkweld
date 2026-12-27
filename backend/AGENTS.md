@@ -89,6 +89,15 @@ LevelDB per project for Yjs documents (Durable Objects on Workers). The root
   `edit_canvas`) say "potentially destructive" in their description instead,
   so agents take care without the client taking away the user's approval
   choice. `backend/test/mcp-tool-annotations.test.ts` enforces the hints.
+- **MCP tool arguments**: `readToolArguments` (`mcp/tool-arguments.ts`) checks
+  every call against the tool's `inputSchema` before `execute` runs, because
+  clients send values as text (`'false'`, `'["a"]'`) and assistants get names
+  wrong. It reads text as the declared type, takes `null` for an argument that
+  was left out, and refuses unknown names and all other values. So a schema has
+  to name every argument, form and option its tool takes. Where `null` means
+  more than "left out", set `nullable: true` rather than a list of types, which
+  not every client can read. An argument whose absence would change a lot
+  (`newParentId`, the `content` of a section) is required.
 - **MCP upload URLs** (`routes/mcp-upload.routes.ts`) authenticate by the token
   in the path, since the caller is an agent's HTTP tool. Anything added there
   must re-check what the token was issued against. A URL works once because

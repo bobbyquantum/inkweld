@@ -54,6 +54,23 @@ async function listTools(): Promise<McpTool[]> {
   return json.result.tools;
 }
 
+describe('MCP tool arguments', () => {
+  // The types that readToolArguments can check and read from text
+  const TYPES = ['string', 'number', 'integer', 'boolean', 'array', 'object', 'null'];
+
+  it('are declared in types that a call can be checked against', async () => {
+    for (const { name, inputSchema } of await listTools()) {
+      const { properties = {}, required = [] } = inputSchema;
+      expect(Object.keys(properties), name).toEqual(expect.arrayContaining(required));
+      for (const [key, schema] of Object.entries(properties)) {
+        const { type, items } = schema as { type: string; items?: { type: string } };
+        const types = [type, items?.type ?? []].flat();
+        expect(TYPES, `${name}.${key}`).toEqual(expect.arrayContaining(types));
+      }
+    }
+  });
+});
+
 describe('MCP tool annotations', () => {
   it('declares every hint on every tool', async () => {
     const tools = await listTools();

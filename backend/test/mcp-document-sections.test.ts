@@ -539,8 +539,17 @@ describe('parseSectionEditArgs', () => {
     });
   });
 
+  it.each(['replace', 'replace_body'])(
+    'does not read missing content for %s as empty',
+    (operation) => {
+      expect(parseSectionEditArgs({ ...base, operation })).toEqual({
+        error: `content is required for "${operation}"; pass "" to empty the section`,
+      });
+    }
+  );
+
   it('allows empty content for replace and replace_body', () => {
-    expect(parseSectionEditArgs({ ...base, operation: 'replace_body' })).toEqual({
+    expect(parseSectionEditArgs({ ...base, operation: 'replace_body', content: '' })).toEqual({
       elementId: 'doc-1',
       tabKey: null,
       operation: 'replace_body',

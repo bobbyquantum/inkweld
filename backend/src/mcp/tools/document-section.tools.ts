@@ -192,7 +192,7 @@ Content uses the same formats as update_document_content: "prosemirror_xml" (def
         content: {
           type: 'string',
           description:
-            'The blocks to write, in the chosen format. Required except for "delete"; may be empty for "replace" and "replace_body".',
+            'The blocks to write, in the chosen format. Required except for "delete". With "replace" and "replace_body", "" empties the section.',
         },
         format: {
           type: 'string',
@@ -346,11 +346,15 @@ export function parseSectionEditArgs(
   }
 
   const op = operation as SectionOperation;
-  const content = args.content ?? '';
-  if (typeof content !== 'string') return { error: 'content must be a string' };
-  const contentOptional = op === 'delete' || op === 'replace' || op === 'replace_body';
-  if (!contentOptional && !content.trim()) {
-    return { error: `content is required for "${op}"` };
+  const content = args.content ?? null;
+  if (content !== null && typeof content !== 'string') {
+    return { error: 'content must be a string' };
+  }
+  // Content that is missing is a slip, not a wish to empty the section
+  const canBeEmpty = op === 'replace' || op === 'replace_body';
+  if (op !== 'delete' && (content === null || !(canBeEmpty || content.trim()))) {
+    const hint = canBeEmpty ? '; pass "" to empty the section' : '';
+    return { error: `content is required for "${op}"${hint}` };
   }
 
   const address = parseSectionAddress(args);
@@ -368,7 +372,7 @@ export function parseSectionEditArgs(
     operation: op,
     format,
     // A delete writes nothing, whatever content came with it.
-    content: op === 'delete' ? '' : content,
+    content: op === 'delete' ? '' : (content ?? ''),
     address: address.address,
   };
 }

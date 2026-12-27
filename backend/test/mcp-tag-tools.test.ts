@@ -141,7 +141,9 @@ describe('tag tool listing', () => {
     const create = json.result?.tools?.find((t) => t.name === 'create_tag');
     expect(create).toBeDefined();
     expect(create?.inputSchema.properties.icon.enum).toEqual([...TAG_ICONS]);
-    expect(create?.inputSchema.properties.color.enum).toEqual(TAG_COLORS.map((c) => c.hex));
+    expect(create?.inputSchema.properties.color.enum).toEqual(
+      TAG_COLORS.flatMap((c) => [c.hex, c.name])
+    );
     const names = json.result?.tools?.map((t) => t.name) ?? [];
     for (const name of ['list_tags', 'create_tag', 'update_tag', 'delete_tag', 'tag_element']) {
       expect(names).toContain(name);
@@ -243,7 +245,7 @@ describe('create_tag', () => {
     seedProject();
     const json = await call('create_tag', { name: 'X', icon: 'star', color: '#123456' });
     expect(json.result?.isError).toBe(true);
-    expect(textOf(json)).toContain('#4169E1 (royal blue)');
+    expect(textOf(json)).toContain('"#4169E1", "royal blue"');
   });
 
   it('requires an icon and a colour', async () => {
