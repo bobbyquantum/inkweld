@@ -10,10 +10,11 @@ import { registerTool } from '../mcp.handler';
 import type { McpContext, McpToolResult, ActiveProjectContext } from '../mcp.types';
 import { getProjectByKey, hasProjectPermission } from '../mcp.types';
 import { MCP_PERMISSIONS } from '../mcp-permissions';
+import { createHash } from 'node:crypto';
 import { lookup } from 'mime-types';
 import { imageGenerationService } from '../../services/image-generation.service';
 import { imageProfileService } from '../../services/image-profile.service';
-import { imageService } from '../../services/image.service';
+import { imageService, isWholeImage, sniffImageType } from '../../services/image.service';
 import { projectService } from '../../services/project.service';
 import { getStorageService } from '../../services/storage.service';
 import { quotaService } from '../../services/quota.service';
@@ -25,7 +26,8 @@ import {
 } from '../../utils/image-request';
 import { isProjectMediaName } from '../../utils/storage-segment';
 import { storedProjectFileSize } from '../../utils/quota-context';
-import { updateWorldbuilding, updateProjectMetaCoverMediaId } from './yjs-runtime';
+import { FORMAT_EXTENSIONS } from './media-upload.tools';
+import { getElements, updateWorldbuilding, updateProjectMetaCoverMediaId } from './yjs-runtime';
 import type { ImageSize, ResolvedImageRequest } from '../../types/image-generation';
 import type { DatabaseInstance } from '../../types/context';
 import { logger } from '../../services/logger.service';
@@ -210,6 +212,8 @@ interface AcquiredImage {
   buffer: Buffer;
   mimeType: string;
   meta: GenerationMeta;
+  /** The file in the project's media that it comes from */
+  filename?: string;
 }
 
 interface ImageContext {
@@ -247,6 +251,9 @@ async function chargeImageWrite(
     replacedBytes
   );
 }
+
+/** Why an image can't be taken or assigned, in words for the assistant. */
+class ImageToolError extends Error {}
 
 type AcquireResult = { image: AcquiredImage } | { error: McpToolResult };
 
@@ -377,10 +384,11 @@ async function acquireFromGenerate(
     };
   }
 
+  const buffer = Buffer.from(image.b64Json, 'base64');
   return {
     image: {
-      buffer: Buffer.from(image.b64Json, 'base64'),
-      mimeType: 'image/png',
+      buffer,
+      mimeType: sniffImageType(buffer) ?? 'image/png',
       meta: {
         revisedPrompt: image.revisedPrompt,
         profileId: profile.id,
@@ -391,10 +399,16 @@ async function acquireFromGenerate(
   };
 }
 
-function acquireFromUpload(args: Record<string, unknown>): AcquireResult {
-  let rawBase64 = stringArg(args.base64Data);
+/** The ending of a picture's file name, undefined for a type that projects don't hold. */
+function imageExtension(mimeType: string | null): string | undefined {
+  return FORMAT_EXTENSIONS[mimeType?.replace('image/', '') ?? ''];
+}
 
-  if (!rawBase64) {
+/** What it is, the bytes say: whatever the caller calls it isn't looked at. */
+function acquireFromUpload(args: Record<string, unknown>): AcquireResult {
+  const data = stringArg(args.base64Data);
+
+  if (!data) {
     return {
       error: {
         content: [{ type: 'text', text: 'Error: base64Data is required for source "upload"' }],
@@ -403,21 +417,17 @@ function acquireFromUpload(args: Record<string, unknown>): AcquireResult {
     };
   }
 
-  let mimeType = 'image/png';
-  if (rawBase64.startsWith('data:')) {
-    const matches = /^data:(image\/[^;]+);base64,(.+)$/.exec(rawBase64);
-    if (matches) {
-      mimeType = matches[1];
-      rawBase64 = matches[2];
-    } else {
-      const commaIndex = rawBase64.indexOf(',');
-      if (commaIndex > 0) {
-        rawBase64 = rawBase64.substring(commaIndex + 1);
-      }
-    }
+  const base64 = data.startsWith('data:') ? data.substring(data.indexOf(',') + 1) : data;
+  const buffer = Buffer.from(base64, 'base64');
+  const mimeType = sniffImageType(buffer);
+  if (!mimeType || !imageExtension(mimeType) || !isWholeImage(buffer, mimeType)) {
+    throw new ImageToolError(
+      'base64Data must be all of a PNG, JPEG, WebP or GIF file, base64-encoded. ' +
+        'For a file on disk, use create_media_upload and then source "media".'
+    );
   }
 
-  return { image: { buffer: Buffer.from(rawBase64, 'base64'), mimeType, meta: {} } };
+  return { image: { buffer, mimeType, meta: {} } };
 }
 
 async function acquireFromMedia(
@@ -443,6 +453,11 @@ async function acquireFromMedia(
     };
   }
 
+  const mimeType = String(lookup(filename) || 'image/png');
+  if (!mimeType.startsWith('image/')) {
+    throw new ImageToolError(`${filename} is not an image.`);
+  }
+
   const exists = await storageService.projectFileExists(username, slug, filename);
   if (!exists) {
     return {
@@ -463,13 +478,24 @@ async function acquireFromMedia(
     };
   }
 
-  return {
-    image: {
-      buffer: toBuffer(data),
-      mimeType: String(lookup(filename) || 'image/png'),
-      meta: {},
-    },
-  };
+  return { image: { buffer: toBuffer(data), mimeType, meta: {}, filename } };
+}
+
+/**
+ * Store a picture as a file that no other picture has the name of, and return
+ * that name. Open apps know a picture by its name, so one that replaced
+ * another under the same name would not be shown until much later, if at all.
+ */
+async function storeImage(
+  ic: ImageContext,
+  prefix: string,
+  { buffer, mimeType }: AcquiredImage
+): Promise<string> {
+  const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 32);
+  const filename = `${prefix}-${hash}.${imageExtension(mimeType) ?? 'png'}`;
+  await chargeImageWrite(ic, buffer.length, filename);
+  await ic.storageService.saveProjectFile(ic.username, ic.slug, filename, buffer, mimeType);
+  return filename;
 }
 
 async function applyToProjectCover(
@@ -543,27 +569,35 @@ async function applyToProjectCover(
   };
 }
 
+/** Refuse an element that has no image, before one is made and paid for. */
+async function requireImageElement(
+  { ctx, username, slug }: ImageContext,
+  elementId: string
+): Promise<void> {
+  const elements = await getElements(ctx, username, slug);
+  const element = elements.find((e) => e.id === elementId);
+  if (!element) {
+    throw new ImageToolError(
+      `There is no element "${elementId}" in this project. search_elements finds the ID of an element by its name.`
+    );
+  }
+  if (element.type !== 'WORLDBUILDING') {
+    throw new ImageToolError(
+      `Element "${elementId}" is type "${element.type}", and only WORLDBUILDING elements have an image.`
+    );
+  }
+}
+
+/** A file that the project has is used as it is, like one that is chosen in the app. */
 async function applyToElementImage(
   ic: ImageContext,
   elementId: string,
-  imageBuffer: Buffer,
-  imageMimeType: string,
-  source: string,
-  generationMeta: GenerationMeta
+  image: AcquiredImage,
+  source: string
 ): Promise<McpToolResult> {
-  const extension = imageMimeType === 'image/jpeg' ? 'jpg' : 'png';
-  const savedFilename = `element-${elementId}.${extension}`;
+  const savedFilename = image.filename ?? (await storeImage(ic, `element-${elementId}`, image));
   const savedMediaUrl = `media://${savedFilename}`;
 
-  await chargeImageWrite(ic, imageBuffer.length, savedFilename);
-
-  await ic.storageService.saveProjectFile(
-    ic.username,
-    ic.slug,
-    savedFilename,
-    imageBuffer,
-    imageMimeType
-  );
   await updateWorldbuilding(
     ic.ctx,
     ic.username,
@@ -577,7 +611,7 @@ async function applyToElementImage(
     content: [
       {
         type: 'text',
-        text: `Set image for element "${elementId}": ${savedFilename} (${Math.round(imageBuffer.length / 1024)}KB)`,
+        text: `Set image for element "${elementId}": ${savedMediaUrl} (${Math.round(image.buffer.length / 1024)}KB)`,
       },
     ],
     structuredContent: {
@@ -587,43 +621,28 @@ async function applyToElementImage(
       elementId,
       filename: savedFilename,
       mediaUrl: savedMediaUrl,
-      sizeBytes: imageBuffer.length,
-      ...generationMeta,
+      sizeBytes: image.buffer.length,
+      ...image.meta,
     },
   };
 }
 
 async function saveAndReturnImage(
   ic: ImageContext,
-  imageBuffer: Buffer,
-  imageMimeType: string,
-  source: string,
-  generationMeta: GenerationMeta
+  image: AcquiredImage,
+  source: string
 ): Promise<McpToolResult> {
-  const extension = imageMimeType === 'image/jpeg' ? 'jpg' : 'png';
-  const savedFilename = `generated-${Date.now()}.${extension}`;
+  const { buffer, mimeType, meta } = image;
+  const savedFilename = await storeImage(ic, 'generated', image);
   const savedMediaUrl = `media://${savedFilename}`;
-
-  await chargeImageWrite(ic, imageBuffer.length);
-
-  await ic.storageService.saveProjectFile(
-    ic.username,
-    ic.slug,
-    savedFilename,
-    imageBuffer,
-    imageMimeType
-  );
-  const base64 = imageBuffer.toString('base64');
 
   return {
     content: [
       {
         type: 'text',
-        text: `Image ready: ${savedFilename} (${Math.round(imageBuffer.length / 1024)}KB)`,
+        text: `Image ready: ${savedMediaUrl} (${Math.round(buffer.length / 1024)}KB)`,
       },
-      ...(imageMimeType.startsWith('image/')
-        ? [{ type: 'image' as const, data: base64, mimeType: imageMimeType }]
-        : []),
+      { type: 'image', data: buffer.toString('base64'), mimeType },
     ],
     structuredContent: {
       success: true,
@@ -631,8 +650,8 @@ async function saveAndReturnImage(
       target: 'none',
       filename: savedFilename,
       mediaUrl: savedMediaUrl,
-      sizeBytes: imageBuffer.length,
-      ...generationMeta,
+      sizeBytes: buffer.length,
+      ...meta,
     },
   };
 }
@@ -1001,7 +1020,7 @@ registerTool({
 
 **target** controls what happens with the image:
 - \`projectCover\` — set as the project cover image
-- \`elementImage\` — set as a worldbuilding element's image (requires \`elementId\`)
+- \`elementImage\` — set as a worldbuilding element's image (requires \`elementId\`). The one it had stays in the project's media.
 - omit or \`none\` — just generate/upload and return the result without assigning`,
     inputSchema: {
       type: 'object',
@@ -1096,6 +1115,7 @@ registerTool({
       const storageService = getStorageServiceForContext(ctx);
 
       const ic: ImageContext = { db, ctx, storageService, username, slug, projectId };
+      if (target === 'elementImage') await requireImageElement(ic, elementId as string);
 
       // Step 1: Acquire image buffer
       let acquireResult: AcquireResult;
@@ -1108,31 +1128,20 @@ registerTool({
       }
       if ('error' in acquireResult) return acquireResult.error;
 
-      const {
-        buffer: imageBuffer,
-        mimeType: imageMimeType,
-        meta: generationMeta,
-      } = acquireResult.image;
+      const { image } = acquireResult;
 
       // Step 2: Apply to target
       if (target === 'projectCover') {
-        return await applyToProjectCover(ic, projectId, imageBuffer, source, generationMeta);
+        return await applyToProjectCover(ic, projectId, image.buffer, source, image.meta);
       }
 
       if (target === 'elementImage') {
-        return await applyToElementImage(
-          ic,
-          elementId as string,
-          imageBuffer,
-          imageMimeType,
-          source,
-          generationMeta
-        );
+        return await applyToElementImage(ic, elementId as string, image, source);
       }
 
       // target === 'none'
       if (source === 'upload' || source === 'generate') {
-        return await saveAndReturnImage(ic, imageBuffer, imageMimeType, source, generationMeta);
+        return await saveAndReturnImage(ic, image, source);
       }
 
       // source === 'media' + target === 'none': just confirm the media exists
@@ -1141,7 +1150,7 @@ registerTool({
         content: [
           {
             type: 'text',
-            text: `Media file exists: ${mediaUrlArg} (${Math.round(imageBuffer.length / 1024)}KB)`,
+            text: `Media file exists: ${mediaUrlArg} (${Math.round(image.buffer.length / 1024)}KB)`,
           },
         ],
         structuredContent: {
@@ -1149,10 +1158,16 @@ registerTool({
           source,
           target: 'none',
           mediaUrl: mediaUrlArg,
-          sizeBytes: imageBuffer.length,
+          sizeBytes: image.buffer.length,
         },
       };
     } catch (err) {
+      if (err instanceof ImageToolError) {
+        return {
+          content: [{ type: 'text', text: `Error: nothing was done. ${err.message}` }],
+          isError: true,
+        };
+      }
       if (err instanceof QuotaExceededError) {
         return {
           content: [

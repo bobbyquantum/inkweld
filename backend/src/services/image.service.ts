@@ -101,6 +101,23 @@ export function sniffImageType(buffer: Buffer): string | null {
   return null;
 }
 
+/**
+ * Whether a file of the type {@link sniffImageType} found is there to its end.
+ * Only a PNG, a JPEG and a WebP say where that is; the others count as whole.
+ */
+export function isWholeImage(buffer: Buffer, type: string): boolean {
+  switch (type) {
+    case 'image/png':
+      return buffer.lastIndexOf('IEND') > 0;
+    case 'image/jpeg':
+      return buffer.lastIndexOf(Buffer.from([0xff, 0xd9])) > 0;
+    case 'image/webp':
+      return buffer.length >= buffer.readUInt32LE(4) + 8;
+    default:
+      return true;
+  }
+}
+
 /** A JPEG's size is in its frame header, after any number of other segments. */
 function readJpegSize(buffer: Buffer): { width: number; height: number } | null {
   let offset = 2;
