@@ -3,8 +3,13 @@ import 'fake-indexeddb/auto';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { StorageService } from '@services/local/storage.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  closeLikeSystem,
+  refuseWrites,
+} from '../../../testing/document-database';
 import {
   type DocumentSyncRecord,
   DocumentSyncStateService,
@@ -55,6 +60,29 @@ describe('DocumentSyncStateService', () => {
 
     await service.delete('u:p:d');
     expect(await service.get('u:p:d')).toBeNull();
+  });
+
+  it('goes on after the system has closed the database', async () => {
+    await service.set(record('u:p:d'));
+    closeLikeSystem(
+      await TestBed.inject(StorageService).initializeDatabase({
+        dbName: `${prefix}inkweld-document-sync-state`,
+        version: 1,
+        stores: {},
+      })
+    );
+
+    expect(await service.get('u:p:d')).toEqual(record('u:p:d'));
+  });
+
+  it('fails when a full disk undoes what it wrote', async () => {
+    const full = refuseWrites();
+
+    await expect(service.set(record('u:p:a'))).rejects.toThrow('No room');
+    await expect(service.setMany([record('u:p:b')])).rejects.toThrow('No room');
+
+    full.mockRestore();
+    expect((await service.getMany(['u:p:a', 'u:p:b'])).size).toBe(0);
   });
 
   it('reads many records in one call and omits missing keys', async () => {
@@ -142,14 +170,12 @@ describe('DocumentSyncStateService', () => {
     await service.set(record('u:p:d', 'rA'));
     const accountB = `${accountA}b:`;
 
-    // A new instance has no open connection, so account A's read starts an
-    // open that is still pending when the context switches to account B.
-    const fresh = TestBed.runInInjectionContext(
-      () => new DocumentSyncStateService()
-    );
-    const readA = fresh.get('u:p:d');
+    // Without a connection, account A's read starts an open that is still
+    // pending when the context switches to account B.
+    TestBed.inject(StorageService).closeAll();
+    const readA = service.get('u:p:d');
     prefix = accountB;
-    const readB = fresh.get('u:p:d');
+    const readB = service.get('u:p:d');
 
     expect((await readA)?.serverRevision).toBe('rA');
     expect(await readB).toBeNull();

@@ -509,10 +509,7 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
       await this.projectState.loadProject(username, slug);
       return;
     }
-    // Ensure activation state is loaded from IndexedDB (needed after full page reloads)
-    await this.activationService.initialize();
-
-    if (!this.activationService.isActivated(`${username}/${slug}`)) {
+    if (!(await this.isOnThisDevice(`${username}/${slug}`))) {
       // Tell the user WHY they were bounced — a silent redirect here reads
       // as the app mysteriously "going back to the main screen" (e.g. after
       // clearing browser data, activations are per-device and gone).
@@ -544,6 +541,20 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     // No selectTab(0) here: loadProject already resets the selection, and
     // selectTab saves the (now empty) tab list over the cached tabs before
     // they can be restored. Tab selection comes from the restore and the URL.
+  }
+
+  /**
+   * Whether the project was downloaded to this device. When the browser can't
+   * tell, the project is opened, and the page says what it finds.
+   */
+  private async isOnThisDevice(projectKey: string): Promise<boolean> {
+    try {
+      // After a page load the list has to be read first
+      await this.activationService.initialize();
+    } catch {
+      return true;
+    }
+    return this.activationService.isActivated(projectKey);
   }
 
   ngOnInit() {

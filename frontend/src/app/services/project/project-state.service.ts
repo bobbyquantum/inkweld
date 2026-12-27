@@ -225,9 +225,6 @@ export class ProjectStateService implements OnDestroy {
   /** The newest loadProject() run; an older one must not end its loading state. */
   private currentLoad: symbol | null = null;
 
-  // Document cache
-  private documentCacheDb: Promise<IDBDatabase> | null = null;
-
   /**
    * `username/slug` of the project whose tabs have been restored and may now
    * be saved. Null while a project is loading: the tab list is empty then, and
@@ -500,7 +497,6 @@ export class ProjectStateService implements OnDestroy {
   });
 
   constructor() {
-    void this.initializeDocumentCache();
     this.projectService.accessUpdates$
       .pipe(takeUntilDestroyed())
       .subscribe(update => this.applyAccessUpdate(update));
@@ -2426,29 +2422,18 @@ export class ProjectStateService implements OnDestroy {
   // Document Cache (Tab Persistence)
   // ─────────────────────────────────────────────────────────────────────────────
 
-  private initializeDocumentCache(): void {
-    if (this.publicContext.active()) return;
-    if (this.storageService.isAvailable()) {
-      try {
-        this.documentCacheDb = this.storageService.initializeDatabase({
-          dbName: this.storageContext.prefixDbName(DOCUMENT_CACHE_DB_BASE_NAME),
-          version: 1,
-          stores: { openedDocuments: null },
-        });
-        this.logger.info('ProjectState', 'Document cache initialized');
-      } catch (error) {
-        this.logger.error(
-          'ProjectState',
-          'Failed to initialize document cache',
-          error
-        );
-      }
-    }
+  /** The active profile's open tabs. StorageService keeps the connection. */
+  private tabCache(): Promise<IDBDatabase> {
+    return this.storageService.initializeDatabase({
+      dbName: this.storageContext.prefixDbName(DOCUMENT_CACHE_DB_BASE_NAME),
+      version: 1,
+      stores: { openedDocuments: null },
+    });
   }
 
   async saveOpenedDocumentsToCache(): Promise<void> {
     if (this.publicContext.active()) return;
-    if (!this.documentCacheDb || !this.storageService.isAvailable()) return;
+    if (!this.storageService.isAvailable()) return;
 
     // A popped-out window holds one document, not the user's working set.
     // Saving from here would replace the main window's tabs with that pair.
@@ -2474,7 +2459,7 @@ export class ProjectStateService implements OnDestroy {
     );
 
     try {
-      const db = await this.documentCacheDb;
+      const db = await this.tabCache();
 
       await this.storageService.put(
         db,
@@ -2535,7 +2520,7 @@ export class ProjectStateService implements OnDestroy {
   }
 
   async restoreOpenedDocumentsFromCache(): Promise<void> {
-    if (!this.documentCacheDb || !this.storageService.isAvailable()) return;
+    if (!this.storageService.isAvailable()) return;
 
     const project = this.project();
     if (!project?.username || !project?.slug) return;
@@ -2553,7 +2538,7 @@ export class ProjectStateService implements OnDestroy {
     const tabsCacheKey = `${cacheKey}/tabs`;
 
     try {
-      const db = await this.documentCacheDb;
+      const db = await this.tabCache();
 
       const tabs = await this.storageService.get<AppTab[]>(
         db,

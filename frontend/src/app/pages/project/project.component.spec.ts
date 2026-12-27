@@ -1382,6 +1382,24 @@ describe('ProjectComponent', () => {
       });
       expect(router.navigate).not.toHaveBeenCalledWith(['/']);
     });
+
+    it('should load a project when the browser cannot tell', async () => {
+      const activationService = TestBed.inject(ProjectActivationService);
+      vi.mocked(activationService.initialize).mockRejectedValueOnce(
+        new Error('no answer')
+      );
+      vi.mocked(activationService.isActivated).mockReturnValue(false);
+
+      paramsSubject.next({ username: 'testuser', slug: 'some-project' });
+
+      await vi.waitFor(() => {
+        expect(projectStateService.loadProject).toHaveBeenCalledWith(
+          'testuser',
+          'some-project'
+        );
+      });
+      expect(router.navigate).not.toHaveBeenCalledWith(['/']);
+    });
   });
 
   describe('a URL naming an element that is gone', () => {

@@ -2886,6 +2886,20 @@ describe('ProjectStateService', () => {
   });
 
   describe('restoreOpenedDocumentsFromCache', () => {
+    it('saves tabs again after their cache could not be opened', async () => {
+      mockStorageService.initializeDatabase.mockRejectedValueOnce(
+        new Error('no answer')
+      );
+
+      await service.loadProject('testuser', 'test-project');
+      const { openTabs } = TestBed.inject(TabManagerService);
+      expect(openTabs().map(tab => tab.systemType)).toEqual(['home']);
+      expect(mockStorageService.put).not.toHaveBeenCalled();
+
+      await service.saveOpenedDocumentsToCache();
+      expect(mockStorageService.put).toHaveBeenCalled();
+    });
+
     it('should resolve tab index for system tab URL', async () => {
       const cachedTabs: AppTab[] = [
         { id: 'home', name: 'Home', type: 'system', systemType: 'home' },

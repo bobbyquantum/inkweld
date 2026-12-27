@@ -2,6 +2,7 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
 import {
+  closeLikeSystem,
   deleteDatabase,
   fakeClock,
   readRecords,
@@ -66,8 +67,7 @@ describe('DocumentPersistence', () => {
     const { db } = (
       persistence as unknown as { connection: { db: IDBDatabase } }
     ).connection;
-    db.close();
-    db.onclose?.(new Event('close'));
+    closeLikeSystem(db);
   }
 
   beforeEach(async () => {

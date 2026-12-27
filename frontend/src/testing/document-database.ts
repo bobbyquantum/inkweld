@@ -65,22 +65,39 @@ export function fakeClock(): void {
   });
 }
 
+/** The ways to change what a database holds. */
+type Change = (...args: unknown[]) => IDBRequest;
+const CHANGES = ['add', 'put', 'delete', 'clear'] as const;
+
 /**
- * From now on the browser refuses what is stored in databases whose name
- * matches, as it does on a full disk: the request succeeds, and then the
- * transaction is aborted. `mockRestore` ends that.
+ * From now on the browser refuses changes to databases whose name matches, as
+ * it does on a full disk: the request succeeds, and then the transaction is
+ * aborted. `mockRestore` ends that.
  */
 export function refuseWrites(name = /./): { mockRestore(): void } {
-  const add = IDBObjectStore.prototype.add;
-  return vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
-    this: IDBObjectStore,
-    value,
-    key
-  ) {
-    const request = add.call(this, value, key);
-    if (name.test(this.transaction.db.name)) {
-      request.addEventListener('success', () => this.transaction.abort());
-    }
-    return request;
+  const store = IDBObjectStore.prototype as unknown as Record<string, Change>;
+  const spies = CHANGES.map(change => {
+    const original = store[change];
+    return vi.spyOn(store, change).mockImplementation(function (
+      this: IDBObjectStore,
+      ...args
+    ) {
+      const request = original.apply(this, args);
+      if (name.test(this.transaction.db.name)) {
+        request.addEventListener('success', () => {
+          const error = new DOMException('No room', 'QuotaExceededError');
+          Object.assign(this.transaction, { error });
+          this.transaction.abort();
+        });
+      }
+      return request;
+    });
   });
+  return { mockRestore: () => spies.forEach(spy => spy.mockRestore()) };
+}
+
+/** What the system does to the databases of an app in the background. */
+export function closeLikeSystem(db: IDBDatabase): void {
+  db.close();
+  db.onclose?.(new Event('close'));
 }

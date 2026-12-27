@@ -245,15 +245,10 @@ export class ProjectService {
   /** Tail of the project-list mutation queue. See {@link mutateProjectList}. */
   private listMutations: Promise<unknown> = Promise.resolve();
 
-  private readonly db: Promise<IDBDatabase> = this.storage
-    .initializeDatabase(this.projectCacheConfig)
-    .catch(error => {
-      console.error('Project cache initialization failed:', error);
-      throw new ProjectServiceError(
-        'SERVER_ERROR',
-        'Failed to initialize project cache'
-      );
-    });
+  /** The active profile's cache. StorageService keeps the connection. */
+  private projectCache(): Promise<IDBDatabase> {
+    return this.storage.initializeDatabase(this.projectCacheConfig);
+  }
 
   async loadAllProjects(): Promise<void> {
     if (!this.initialized()) {
@@ -787,7 +782,7 @@ export class ProjectService {
   async forgetCachedProject(username: string, slug: string): Promise<void> {
     if (!this.storage.isAvailable()) return;
     try {
-      const db = await this.db;
+      const db = await this.projectCache();
       await this.storage.delete(db, 'projects', `${username}/${slug}`);
     } catch (error) {
       console.warn('Failed to remove cached project:', error);
@@ -803,7 +798,7 @@ export class ProjectService {
   async keepsProjectAt(username: string, slug: string): Promise<boolean> {
     const projectKey = `${username}/${slug}`;
     const kept = await this.storage.get<Project>(
-      await this.db,
+      await this.projectCache(),
       'projects',
       projectKey
     );
@@ -1188,7 +1183,7 @@ export class ProjectService {
   async clearCache(): Promise<void> {
     if (this.storage.isAvailable()) {
       try {
-        const db = await this.db;
+        const db = await this.projectCache();
         await this.storage.delete(db, 'projectsList', PROJECTS_LIST_CACHE_KEY);
 
         // Clear all projects from the 'projects' store
@@ -1224,7 +1219,7 @@ export class ProjectService {
   ): Promise<void> {
     if (this.storage.isAvailable()) {
       try {
-        const db = await this.db;
+        const db = await this.projectCache();
         await this.storage.put(
           db,
           'projectsList',
@@ -1322,7 +1317,7 @@ export class ProjectService {
     if (!this.storage.isAvailable()) return;
 
     try {
-      const db = await this.db;
+      const db = await this.projectCache();
       await this.storage.put(db, 'projects', project, key);
     } catch (error) {
       console.warn(`Failed to cache project ${key}:`, error);
@@ -1331,7 +1326,7 @@ export class ProjectService {
 
   private async getCachedProjects(): Promise<Project[] | undefined> {
     try {
-      const db = await this.db;
+      const db = await this.projectCache();
       return await this.storage.get<Project[]>(
         db,
         'projectsList',
@@ -1345,7 +1340,7 @@ export class ProjectService {
 
   private async getCachedProject(key: string): Promise<Project | undefined> {
     try {
-      const db = await this.db;
+      const db = await this.projectCache();
       return await this.storage.get<Project>(db, 'projects', key);
     } catch (error) {
       console.warn(`Failed to get cached project ${key}:`, error);

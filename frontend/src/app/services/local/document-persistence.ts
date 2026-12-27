@@ -1,4 +1,5 @@
 import { signal } from '@angular/core';
+import { openInTime, whenComplete } from '@utils/indexed-db';
 import * as Y from 'yjs';
 
 import { openExistingDatabase } from '../core/storage-context.service';
@@ -16,9 +17,6 @@ export const RECORDS_BEFORE_JOINING = 500;
 
 /** Waits before the browser is asked again. The last one repeats. */
 export const RETRY_DELAYS_MS = [1_000, 5_000, 30_000];
-
-/** A browser that can't open a database may never say so. */
-const OPEN_LIMIT_MS = 15_000;
 
 /** This device's copy of a document can't be opened or read. */
 export class UnreadableDocumentError extends Error {
@@ -187,7 +185,7 @@ export class DocumentPersistence {
     const { db } = await this.connect();
     const transaction = db.transaction(NOTES);
     const note = transaction.objectStore(NOTES).get(key);
-    await ended(transaction);
+    await whenComplete(transaction);
     return note.result as unknown;
   }
 
@@ -196,7 +194,7 @@ export class DocumentPersistence {
     const { db } = await this.connect();
     const transaction = db.transaction(NOTES, 'readwrite');
     transaction.objectStore(NOTES).put(value, key);
-    await ended(transaction);
+    await whenComplete(transaction);
   }
 
   private readonly closeWithDocument = () => void this.close();
@@ -270,7 +268,7 @@ export class DocumentPersistence {
     const updates = transaction.objectStore(UPDATES);
     const allKeys = updates.getAllKeys();
     const changes = updates.getAll() as IDBRequest<Uint8Array[]>;
-    await ended(transaction);
+    await whenComplete(transaction);
     const applyAll = () =>
       changes.result.forEach(change => Y.applyUpdate(this.doc, change));
     Y.transact(this.doc, applyAll, this, false);
@@ -354,7 +352,7 @@ export class DocumentPersistence {
     try {
       const transaction = connection.db.transaction(UPDATES, 'readwrite');
       const added = work(transaction.objectStore(UPDATES));
-      await ended(transaction);
+      await whenComplete(transaction);
       return added.result;
     } catch (error) {
       // The connection may be dead, so the next try gets a new one
@@ -397,7 +395,7 @@ export class DocumentPersistence {
     if (this.isRemoved || this.isClosed) {
       return Promise.reject(new Error(`${this.name} is closed`));
     }
-    this.opening ??= inTime(openDatabase(this.name))
+    this.opening ??= openInTime(openDatabase(this.name))
       .then(db => this.adopt(db))
       .finally(() => (this.opening = undefined));
     return this.opening;
@@ -408,7 +406,7 @@ export class DocumentPersistence {
    * as being on this device.
    */
   private async connectToExisting(): Promise<Connection | null> {
-    const db = await inTime(openExistingDatabase(this.name));
+    const db = await openInTime(openExistingDatabase(this.name));
     if (db && hasStore(db, UPDATES)) return this.adopt(db);
     db?.close();
     return null;
@@ -441,11 +439,11 @@ export async function storeHeldText(
   name: string,
   text: Uint8Array
 ): Promise<void> {
-  const db = await inTime(openDatabase(name));
+  const db = await openInTime(openDatabase(name));
   try {
     const transaction = db.transaction(UPDATES, 'readwrite');
     transaction.objectStore(UPDATES).add(text);
-    await ended(transaction);
+    await whenComplete(transaction);
   } finally {
     db.close();
   }
@@ -476,32 +474,5 @@ function requestDatabase(name: string, version?: number): Promise<IDBDatabase> {
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error!);
-  });
-}
-
-/** Rejects when the browser doesn't answer. What it opens later is closed. */
-function inTime<T extends IDBDatabase | null>(opening: Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const limit = AbortSignal.timeout(OPEN_LIMIT_MS);
-    const giveUp = () => {
-      reject(new Error('The browser did not answer in time'));
-      opening.then(db => db?.close()).catch(() => undefined);
-    };
-    limit.addEventListener('abort', giveUp);
-    opening
-      .then(resolve, reject)
-      .finally(() => limit.removeEventListener('abort', giveUp));
-  });
-}
-
-/**
- * Resolves when a transaction is stored. The success of a single request
- * doesn't tell: the browser can still find that there is no room.
- */
-function ended(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () =>
-      reject(transaction.error ?? new Error('The transaction was aborted'));
   });
 }

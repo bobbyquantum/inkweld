@@ -27,6 +27,25 @@ deletion) removes a profile's documents and worldbuilding data without
 touching another profile's copy of the same `username:slug`, and
 `renameProjectInContext()` moves both.
 
+## The browser's storage can fail for a moment
+
+A browser may refuse to store something (full disk), close all databases of a
+page (iOS, while the app is in the background) or fail to open one. The two
+services that keep things in IndexedDB expect that, so go through them:
+
+- **Records** (`StorageService`): ask `initializeDatabase()` for the connection
+  before each use and never keep it in a field. The service keeps it, and opens
+  the database again after the browser has closed it. What it writes is stored
+  when the call resolves. In a transaction of your own, wait for
+  `whenComplete()` (`utils/indexed-db.ts`): a request can succeed and be undone
+  after that, because there is no room.
+- **Yjs documents** (`DocumentStorageService`): `open()` stores a document for
+  as long as it is open and tries again after a refusal. Use `use()` to read or
+  change one that isn't open, then `flush()` to know that a change is stored,
+  and `isStored()` to ask for one without making a database. Code that deletes
+  or renames document databases emits `StorageContextService.databaseRemoval$`
+  first, or an open document writes its text back.
+
 ## Public project browsing
 
 `PublicProjectContextService` is an ephemeral context for

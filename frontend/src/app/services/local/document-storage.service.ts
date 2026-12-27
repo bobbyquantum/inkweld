@@ -7,6 +7,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forEachSequential } from '@inkweld/async';
+import { openInTime } from '@utils/indexed-db';
 import * as Y from 'yjs';
 
 import { LoggerService } from '../core/logger.service';
@@ -113,7 +114,7 @@ export class DocumentStorageService implements DocumentKeeper {
    */
   async isStored(name: string): Promise<boolean> {
     if (this.held().has(name)) return true;
-    const db = await openExistingDatabase(name);
+    const db = await openInTime(openExistingDatabase(name));
     const isStored = !!db?.objectStoreNames.length;
     db?.close();
     return isStored;

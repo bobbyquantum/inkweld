@@ -41,9 +41,7 @@ export class ProjectActivationService {
   private readonly storageContext = inject(StorageContextService);
   private readonly setupService = inject(SetupService);
   private readonly logger = inject(LoggerService);
-  private db: IDBDatabase | null = null;
   private currentDbName: string | null = null;
-  private initPromise: Promise<IDBDatabase> | null = null;
   private initializePromise: Promise<void> | null = null;
 
   /** In-memory cache of activation states — projectKey → true */
@@ -71,39 +69,23 @@ export class ProjectActivationService {
     // Through StorageService, so its cache doesn't hand out the closed
     // connection to the next caller
     this.storageService.closeDatabase(this.currentDbName);
-    this.db = null;
     this.currentDbName = null;
-    this.initPromise = null;
     this.initializePromise = null;
     this.activatedKeys.set(new Set());
   }
 
+  /** The active profile's database. StorageService keeps the connection. */
   private ensureDb(): Promise<IDBDatabase> {
-    const expectedDbName = this.dbConfig.dbName;
     this.forgetInactiveProfile();
-
-    if (this.db) {
-      return Promise.resolve(this.db);
-    }
-
-    if (this.initPromise) {
-      return this.initPromise;
-    }
-
-    this.initPromise = this.storageService
-      .initializeDatabase(this.dbConfig)
-      .then(db => {
-        this.db = db;
-        this.currentDbName = expectedDbName;
-        return db;
-      });
-
-    return this.initPromise;
+    const config = this.dbConfig;
+    this.currentDbName = config.dbName;
+    return this.storageService.initializeDatabase(config);
   }
 
   /**
-   * Load all activation records from IndexedDB into memory.
-   * Safe to call multiple times — only reads from IndexedDB once.
+   * Load all activation records from IndexedDB into memory. Safe to call
+   * often: they are read once. Rejects when they can't be read; the next call
+   * tries again.
    */
   initialize(): Promise<void> {
     if (!this.isActivationRequired()) {
@@ -113,41 +95,31 @@ export class ProjectActivationService {
     // Reset if the storage context has changed (e.g., user switched servers)
     this.forgetInactiveProfile();
 
-    this.initializePromise ??= this.doInitialize();
+    if (!this.initializePromise) {
+      const loading = this.loadActivations();
+      this.initializePromise = loading;
+      loading.catch((error: unknown) => {
+        if (this.initializePromise === loading) this.initializePromise = null;
+        this.logger.error(
+          'ProjectActivation',
+          'Failed to load activations',
+          error
+        );
+      });
+    }
     return this.initializePromise;
   }
 
-  private async doInitialize(): Promise<void> {
-    try {
-      const db = await this.ensureDb();
-      const records = await new Promise<StoredActivation[]>(
-        (resolve, reject) => {
-          const tx = db.transaction(STORE_NAME, 'readonly');
-          const store = tx.objectStore(STORE_NAME);
-          const request = store.getAll();
-          request.onsuccess = () =>
-            resolve(request.result as StoredActivation[]);
-          request.onerror = () =>
-            reject(
-              new Error(`Failed to load activations: ${request.error?.message}`)
-            );
-        }
-      );
-
-      const keys = new Set(records.map(r => r.projectKey));
-      this.activatedKeys.set(keys);
-
-      this.logger.info(
-        'ProjectActivation',
-        `Loaded ${keys.size} activation(s)`
-      );
-    } catch (error) {
-      this.logger.error(
-        'ProjectActivation',
-        'Failed to initialize activations',
-        error
-      );
-    }
+  private async loadActivations(): Promise<void> {
+    const records = await this.storageService.getAll<StoredActivation>(
+      await this.ensureDb(),
+      STORE_NAME
+    );
+    this.activatedKeys.set(new Set(records.map(r => r.projectKey)));
+    this.logger.info(
+      'ProjectActivation',
+      `Loaded ${records.length} activation(s)`
+    );
   }
 
   /**
