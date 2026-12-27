@@ -170,9 +170,24 @@ test.describe('Project Search', () => {
       await expect(results.getByRole('option')).not.toHaveCount(1);
     });
 
-    await test.step('Escape leaves only the list of tags a small window has', async () => {
+    await test.step('a small window works with a mouse, and Escape leaves only its list of tags', async () => {
       const size = page.viewportSize()!;
       await page.setViewportSize({ width: 390, height: 800 });
+
+      // A mouse has no swipe: the arrows and the wheel move the rows
+      const types = page
+        .getByTestId('project-search-filters')
+        .locator('.filter-section')
+        .first();
+      const last = types.getByRole('button', { name: 'Timelines' });
+      const first = types.getByRole('button', { name: 'Documents' });
+      await expect(last).not.toBeInViewport({ ratio: 0.9 });
+      await types.getByRole('button', { name: 'Show more filters' }).click();
+      await expect(last).toBeInViewport({ ratio: 0.9 });
+      await last.hover();
+      await page.mouse.wheel(0, -1000);
+      await expect(first).toBeInViewport({ ratio: 0.9 });
+
       await page.getByTestId('find-tags').click();
       await page.getByTestId('filter-picker-input').fill('wing');
       await page

@@ -337,6 +337,8 @@
     "relatedTo": "Related to",
     "anyElement": "Any element",
     "clearAllFilters": "Clear all filters",
+    "scrollBack": "Show the filters before",
+    "scrollOn": "Show more filters",
     "picker": {
       "tags": "Find a tag",
       "schemas": "Find a schema",

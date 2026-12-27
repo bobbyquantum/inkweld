@@ -119,7 +119,7 @@
         <span class="filter-label">{{
           'dialogs.projectSearch.typeFilter' | transloco
         }}</span>
-        <div class="filter-chips" appScrollHint>
+        <div class="filter-chips" appScrollHint #typeRow="appScrollHint">
           @for (opt of elementTypeOptions; track opt.type) {
             <button
               class="filter-chip"
@@ -131,7 +131,22 @@
             </button>
           }
         </div>
-        <mat-icon class="more-icon" aria-hidden="true">chevron_right</mat-icon>
+        <button
+          class="more-button before"
+          tabindex="-1"
+          (mousedown)="$event.preventDefault()"
+          (click)="typeRow.scrollPage(-1)"
+          [attr.aria-label]="'dialogs.projectSearch.scrollBack' | transloco">
+          <mat-icon>chevron_left</mat-icon>
+        </button>
+        <button
+          class="more-button after"
+          tabindex="-1"
+          (mousedown)="$event.preventDefault()"
+          (click)="typeRow.scrollPage(1)"
+          [attr.aria-label]="'dialogs.projectSearch.scrollOn' | transloco">
+          <mat-icon>chevron_right</mat-icon>
+        </button>
       </div>
 
       <!-- Worldbuilding Schema Filter -->
@@ -140,7 +155,7 @@
           <span class="filter-label">{{
             'dialogs.projectSearch.schemaFilter' | transloco
           }}</span>
-          <div class="filter-chips" appScrollHint>
+          <div class="filter-chips" appScrollHint #schemaRow="appScrollHint">
             @for (schema of availableSchemas(); track schema.id) {
               <button
                 class="filter-chip schema-chip"
@@ -152,9 +167,22 @@
               </button>
             }
           </div>
-          <mat-icon class="more-icon" aria-hidden="true"
-            >chevron_right</mat-icon
-          >
+          <button
+            class="more-button before"
+            tabindex="-1"
+            (mousedown)="$event.preventDefault()"
+            (click)="schemaRow.scrollPage(-1)"
+            [attr.aria-label]="'dialogs.projectSearch.scrollBack' | transloco">
+            <mat-icon>chevron_left</mat-icon>
+          </button>
+          <button
+            class="more-button after"
+            tabindex="-1"
+            (mousedown)="$event.preventDefault()"
+            (click)="schemaRow.scrollPage(1)"
+            [attr.aria-label]="'dialogs.projectSearch.scrollOn' | transloco">
+            <mat-icon>chevron_right</mat-icon>
+          </button>
           <button
             class="find-button"
             (click)="openPicker('schemas', section)"
@@ -173,7 +201,10 @@
           <span class="filter-label">{{
             'dialogs.projectSearch.tagsFilter' | transloco
           }}</span>
-          <div class="filter-chips tag-chips" appScrollHint>
+          <div
+            class="filter-chips tag-chips"
+            appScrollHint
+            #tagRow="appScrollHint">
             @for (tag of availableTags(); track tag.id) {
               <button
                 class="filter-chip tag-chip"
@@ -187,9 +218,22 @@
               </button>
             }
           </div>
-          <mat-icon class="more-icon" aria-hidden="true"
-            >chevron_right</mat-icon
-          >
+          <button
+            class="more-button before"
+            tabindex="-1"
+            (mousedown)="$event.preventDefault()"
+            (click)="tagRow.scrollPage(-1)"
+            [attr.aria-label]="'dialogs.projectSearch.scrollBack' | transloco">
+            <mat-icon>chevron_left</mat-icon>
+          </button>
+          <button
+            class="more-button after"
+            tabindex="-1"
+            (mousedown)="$event.preventDefault()"
+            (click)="tagRow.scrollPage(1)"
+            [attr.aria-label]="'dialogs.projectSearch.scrollOn' | transloco">
+            <mat-icon>chevron_right</mat-icon>
+          </button>
           <button
             class="find-button"
             (click)="openPicker('tags', section)"

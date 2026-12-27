@@ -262,7 +262,7 @@
 // ─── Picker ──────────────────────────────────────────────────────────────────
 
 // Only small screens have a way in; everything below does nothing elsewhere
-.more-icon,
+.more-button,
 .find-button {
   display: none;
 }
@@ -619,7 +619,7 @@
       );
 
       &.more-before {
-        --fade-before: 32px;
+        --fade-before: 56px;
       }
 
       &.more-after {
@@ -627,13 +627,10 @@
       }
     }
 
-    .more-after + .more-icon {
-      display: block;
-      grid-area: chips;
-      justify-self: end;
-      margin-right: -6px;
-      color: var(--sys-on-surface-variant);
-      pointer-events: none;
+    // Swiping needs a finger or a trackpad; with a mouse, these move the row
+    .more-before ~ .more-button.before,
+    .more-after ~ .more-button.after {
+      display: inline-flex;
     }
   }
 
@@ -644,6 +641,34 @@
   .filter-chip,
   .relationship-select {
     min-height: 32px;
+  }
+
+  .more-button {
+    grid-area: chips;
+    z-index: 1;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--sys-on-surface-variant);
+    cursor: pointer;
+
+    &.before {
+      justify-self: start;
+      margin-left: -8px;
+    }
+
+    &.after {
+      justify-self: end;
+      margin-right: -8px;
+    }
+
+    &:hover {
+      color: var(--sys-primary);
+    }
   }
 
   .find-button {
