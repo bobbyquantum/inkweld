@@ -364,9 +364,8 @@ export class DocumentElementEditorComponent
 
   /** Resolved tags assigned to the current element */
   readonly elementTags = computed((): ResolvedTag[] => {
-    const docId = this.documentIdSignal();
-    if (!docId || docId === 'invalid') return [];
-    return this.tagService.getResolvedTagsForElement(docId);
+    const id = this.bareElementId();
+    return id ? this.tagService.getResolvedTagsForElement(id) : [];
   });
 
   /** Comma-separated names of the assigned tags, for the tag button's label */
@@ -1037,7 +1036,7 @@ export class DocumentElementEditorComponent
    */
   openTagsDialog(): void {
     const data: TagEditorDialogData = {
-      elementId: this.documentId,
+      elementId: this.bareElementId(),
       elementName: this.elementName(),
     };
 
