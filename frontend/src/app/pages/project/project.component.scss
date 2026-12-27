@@ -416,6 +416,48 @@
   }
 }
 
+// A phone held sideways. The links below the tree share one row there, so that
+// the chapters keep most of the height.
+@mixin links-in-one-row($link) {
+  flex-direction: row;
+
+  #{$link} {
+    flex: 1;
+    justify-content: center;
+    padding: 8px 4px;
+
+    mat-icon {
+      margin: 0;
+    }
+
+    .nav-title {
+      display: none;
+    }
+
+    &.exit-item {
+      border-top: none;
+      margin-top: 0;
+    }
+  }
+}
+
+@media (max-height: 500px) {
+  // Home is in the bar above the tree as well
+  .mobile-open-tabs {
+    display: none;
+  }
+
+  .mobile-sidenav-bottom-nav {
+    @include links-in-one-row('.mobile-nav-item');
+  }
+}
+
+@media (max-height: 420px) {
+  .sidebar-bottom-nav {
+    @include links-in-one-row('.sidebar-nav-item');
+  }
+}
+
 .mobile-sidenav-divider {
   height: 1px;
   background-color: var(--sys-outline-variant);

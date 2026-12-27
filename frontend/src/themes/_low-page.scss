@@ -1,0 +1,42 @@
+// The keyboard of an Android phone held sideways leaves a page of 100 to 190
+// pixels, which is less than the bars around a text take. While the text has
+// the cursor they make room for it, the ones a writer needs least go first.
+// They are back when the keyboard closes, or when the focus leaves the text.
+@media (max-height: 260px) {
+  :root:has(.ProseMirror-focused) {
+    app-document-breadcrumbs,
+    app-scene-strip,
+    .editor-status-bar {
+      display: none;
+    }
+
+    // The tabs set this one on the element, hence !important.
+    app-document-element-editor {
+      --breadcrumb-height: 0px !important;
+    }
+  }
+}
+
+@media (max-height: 200px) {
+  :root:has(.ProseMirror-focused) {
+    // ViewportService sets this one on the element, hence !important.
+    --visual-viewport-height-48: calc(
+      var(--visual-viewport-height) - var(--app-bar-height, 0px)
+    ) !important;
+
+    .mobile-toolbar,
+    .tabs-header {
+      display: none;
+    }
+
+    mat-sidenav-content {
+      padding-top: 0;
+    }
+  }
+}
+
+@media (max-height: 140px) {
+  :root:has(.ProseMirror-focused) app-editor-toolbar {
+    display: none;
+  }
+}
