@@ -262,11 +262,11 @@ configRoutes.openapi(getFeaturesRoute, async (c) => {
       const provider = cfg.AI_TEXT_DEFAULT_PROVIDER.value || 'openai';
       let providerKey: string;
       if (provider === 'openrouter') {
-        providerKey = cfg.AI_OPENROUTER_API_KEY.value || process.env.AI_OPENROUTER_API_KEY || '';
+        providerKey = cfg.AI_OPENROUTER_API_KEY.value;
       } else if (provider === 'anthropic') {
-        providerKey = cfg.AI_ANTHROPIC_API_KEY.value || process.env.AI_ANTHROPIC_API_KEY || '';
+        providerKey = cfg.AI_ANTHROPIC_API_KEY.value;
       } else {
-        providerKey = cfg.AI_OPENAI_API_KEY.value || process.env.OPENAI_API_KEY || '';
+        providerKey = cfg.AI_OPENAI_API_KEY.value;
       }
       hasOpenAI = providerKey.trim().length > 0;
       hasImagePrompt = !('error' in (await resolveImagePromptModel(db)));

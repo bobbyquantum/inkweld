@@ -1,11 +1,18 @@
 import {
+  ProviderSettingSource,
   type ProvidersStatusResponse,
   type ProviderStatus,
+  ProviderStatusMissing,
+  type SetProviderEndpointRequest,
 } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, userEvent, within } from 'storybook/test';
 
-import { API_PENDING, apiError } from '../../../../testing/stories/story-api';
+import {
+  API_PENDING,
+  apiError,
+  type StoryRequest,
+} from '../../../../testing/stories/story-api';
 import { storyApp } from '../../../../testing/stories/story-app';
 import { AdminAiProvidersComponent } from './ai-providers.component';
 
@@ -19,6 +26,7 @@ const PROVIDERS: ProviderStatus[] = [
     supportsImages: true,
     supportsText: true,
     hasApiKey: false,
+    missing: [ProviderStatusMissing.ApiKey],
     requiresEndpoint: true,
     hasEndpoint: false,
     imageEnabled: false,
@@ -30,6 +38,7 @@ const PROVIDERS: ProviderStatus[] = [
     supportsImages: true,
     supportsText: true,
     hasApiKey: false,
+    missing: [ProviderStatusMissing.ApiKey],
     imageEnabled: false,
   },
   {
@@ -39,6 +48,7 @@ const PROVIDERS: ProviderStatus[] = [
     supportsImages: false,
     supportsText: true,
     hasApiKey: false,
+    missing: [ProviderStatusMissing.ApiKey],
   },
   {
     id: 'stable-diffusion',
@@ -47,7 +57,7 @@ const PROVIDERS: ProviderStatus[] = [
     supportsImages: true,
     supportsText: false,
     hasApiKey: false,
-    apiKeyOptional: true,
+    missing: [ProviderStatusMissing.Endpoint],
     requiresEndpoint: true,
     hasEndpoint: false,
     imageEnabled: false,
@@ -59,7 +69,7 @@ const PROVIDERS: ProviderStatus[] = [
     supportsImages: true,
     supportsText: false,
     hasApiKey: false,
-    apiKeyOptional: true,
+    missing: [ProviderStatusMissing.Endpoint],
     requiresEndpoint: true,
     hasEndpoint: false,
     imageEnabled: false,
@@ -71,43 +81,91 @@ const PROVIDERS: ProviderStatus[] = [
     supportsImages: true,
     supportsText: false,
     hasApiKey: false,
+    missing: [ProviderStatusMissing.ApiKey],
     imageEnabled: false,
   },
   {
     id: 'workersai',
     name: 'Cloudflare Workers AI',
     description:
-      'Cloudflare AI models (Llama, Mistral, FLUX). Free tier: 10K neurons/day.',
+      'Image models on Cloudflare (FLUX and others). Free tier: 10K neurons/day.',
     supportsImages: true,
-    supportsText: true,
+    supportsText: false,
     hasApiKey: false,
+    missing: [ProviderStatusMissing.ApiKey, ProviderStatusMissing.AccountId],
     requiresAccountId: true,
     hasAccountId: false,
     imageEnabled: false,
   },
 ];
 
+const SAVED = {
+  hasApiKey: true,
+  apiKeySource: ProviderSettingSource.Database,
+  missing: [],
+};
+
 /** A few set up: one in use, one switched off, one missing its account ID. */
 const SOME_CONFIGURED = PROVIDERS.map((provider): ProviderStatus => {
   switch (provider.id) {
     case 'comfyui':
-      return { ...provider, hasEndpoint: true, imageEnabled: true };
+      return {
+        ...provider,
+        missing: [],
+        hasEndpoint: true,
+        endpoint: 'http://writing-room.home.arpa:8188',
+        endpointSource: ProviderSettingSource.Database,
+        imageEnabled: true,
+      };
     case 'openrouter':
-      return { ...provider, hasApiKey: true, imageEnabled: true };
+      return { ...provider, ...SAVED, imageEnabled: true };
     case 'falai':
     case 'anthropic':
+      return { ...provider, ...SAVED };
     case 'workersai':
-      return { ...provider, hasApiKey: true };
+      return {
+        ...provider,
+        ...SAVED,
+        missing: [ProviderStatusMissing.AccountId],
+      };
     default:
       return provider;
   }
 });
 
-const withProviders = (answer: unknown) =>
+const OWN_SERVER = 'http://writing-room.home.arpa:11434/v1';
+
+/** Two servers of one's own, with a key that the environment brings. */
+const OWN_SERVERS = PROVIDERS.map((provider): ProviderStatus => {
+  switch (provider.id) {
+    case 'openai':
+      return {
+        ...provider,
+        ...SAVED,
+        apiKeySource: ProviderSettingSource.Environment,
+        hasEndpoint: true,
+        endpoint: OWN_SERVER,
+        endpointSource: ProviderSettingSource.Database,
+      };
+    case 'stable-diffusion':
+      return {
+        ...provider,
+        missing: [],
+        hasEndpoint: true,
+        endpoint: 'http://writing-room.home.arpa:7860',
+        endpointSource: ProviderSettingSource.Environment,
+        imageEnabled: true,
+      };
+    default:
+      return provider;
+  }
+});
+
+const withProviders = (answer: unknown, more: Record<string, unknown> = {}) =>
   storyApp({
     mode: 'server',
     user: { isAdmin: true },
-    api: { 'GET /api/v1/ai/providers/status': answer },
+    api: { 'GET /api/v1/ai/providers/status': answer, ...more },
   });
 
 const meta: Meta<AdminAiProvidersComponent> = {
@@ -160,6 +218,75 @@ export const Editing: Story = {
     await expect(
       await canvas.findByTestId('ai-provider-endpoint-save')
     ).toBeDisabled();
+  },
+};
+
+/** Servers of one's own: their addresses, and a key of the environment. */
+export const OwnServers: Story = {
+  decorators: [
+    withProviders({
+      providers: OWN_SERVERS,
+    } satisfies ProvidersStatusResponse),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const openai = within(await canvas.findByTestId('ai-provider-card-openai'));
+    await expect(openai.getByText(OWN_SERVER)).toBeVisible();
+    await expect(
+      openai.getByText("Configured (from the server's environment)")
+    ).toBeVisible();
+    await expect(
+      openai.queryByTestId('ai-provider-delete-key-openai')
+    ).toBeNull();
+  },
+};
+
+/** The address that the stand-in for the server holds in the next story. */
+let savedAddress = OWN_SERVER;
+
+/** The address of an own server goes when its field is emptied and saved. */
+export const RemovingAnAddress: Story = {
+  beforeEach: () => {
+    savedAddress = OWN_SERVER;
+  },
+  decorators: [
+    withProviders(
+      () => ({
+        providers: OWN_SERVERS.map(provider =>
+          provider.id === 'openai'
+            ? {
+                ...provider,
+                hasEndpoint: savedAddress !== '',
+                endpoint: savedAddress || undefined,
+              }
+            : provider
+        ),
+      }),
+      {
+        'PUT /api/v1/ai/providers/openai/endpoint': ({
+          body,
+        }: StoryRequest) => {
+          savedAddress = (body as SetProviderEndpointRequest).endpoint;
+          return { success: true };
+        },
+      }
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByTestId('ai-provider-update-endpoint-openai')
+    );
+    const field = await canvas.findByTestId('ai-provider-endpoint-input');
+    await expect(field).toHaveValue(OWN_SERVER);
+    await userEvent.clear(field);
+    await userEvent.click(canvas.getByTestId('ai-provider-endpoint-save'));
+
+    const openai = within(canvas.getByTestId('ai-provider-card-openai'));
+    await expect(
+      await openai.findByTestId('ai-provider-endpoint-optional')
+    ).toBeVisible();
+    await expect(openai.queryByText(OWN_SERVER)).toBeNull();
   },
 };
 

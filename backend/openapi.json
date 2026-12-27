@@ -3284,9 +3284,20 @@
             "type": "boolean",
             "description": "Whether an API key is configured"
           },
-          "apiKeyOptional": {
-            "type": "boolean",
-            "description": "Whether the provider works with an endpoint and no API key"
+          "apiKeySource": {
+            "$ref": "#/components/schemas/ProviderSettingSource"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "apiKey",
+                "endpoint",
+                "accountId"
+              ]
+            },
+            "description": "What still has to be set up before the provider works"
           },
           "description": {
             "type": "string",
@@ -3308,6 +3319,13 @@
             "type": "boolean",
             "description": "Whether a custom endpoint is configured"
           },
+          "endpoint": {
+            "type": "string",
+            "description": "The custom endpoint in use. Only administrators get it"
+          },
+          "endpointSource": {
+            "$ref": "#/components/schemas/ProviderSettingSource"
+          },
           "requiresAccountId": {
             "type": "boolean",
             "description": "Whether provider requires an account ID (e.g., Workers AI)"
@@ -3315,6 +3333,13 @@
           "hasAccountId": {
             "type": "boolean",
             "description": "Whether an account ID is configured"
+          },
+          "accountId": {
+            "type": "string",
+            "description": "The account ID in use. Only administrators get it"
+          },
+          "accountIdSource": {
+            "$ref": "#/components/schemas/ProviderSettingSource"
           },
           "imageEnabled": {
             "type": "boolean",
@@ -3333,6 +3358,14 @@
           "supportsImages",
           "supportsText"
         ]
+      },
+      "ProviderSettingSource": {
+        "type": "string",
+        "enum": [
+          "database",
+          "environment"
+        ],
+        "description": "Where a setting comes from: saved by an administrator, or the server's environment. Only a saved one can be removed here."
       },
       "ProviderError": {
         "type": "object",
@@ -3364,7 +3397,7 @@
           "apiKey": {
             "type": "string",
             "minLength": 1,
-            "description": "API key to set (or empty to clear)"
+            "description": "API key to set"
           }
         },
         "required": [
@@ -3376,7 +3409,7 @@
         "properties": {
           "endpoint": {
             "type": "string",
-            "description": "Custom endpoint URL (or empty to clear)"
+            "description": "Custom endpoint URL (or empty to remove the saved one)"
           }
         },
         "required": [
@@ -3388,7 +3421,7 @@
         "properties": {
           "accountId": {
             "type": "string",
-            "description": "Account ID (or empty to clear)"
+            "description": "Account ID (or empty to remove the saved one)"
           }
         },
         "required": [
@@ -12178,7 +12211,7 @@
           "AI Providers"
         ],
         "summary": "Delete provider API key",
-        "description": "Remove the API key for a provider",
+        "description": "Remove the saved API key of a provider. One in the server's environment counts again after that",
         "operationId": "deleteAiProviderKey",
         "parameters": [
           {
@@ -12242,7 +12275,7 @@
           "AI Providers"
         ],
         "summary": "Set provider endpoint",
-        "description": "Set or update the custom endpoint for a provider (e.g., Stable Diffusion)",
+        "description": "Set, update or, with an empty one, remove the custom endpoint of a provider (e.g., Stable Diffusion)",
         "operationId": "setAiProviderEndpoint",
         "parameters": [
           {
@@ -12315,7 +12348,7 @@
           "AI Providers"
         ],
         "summary": "Set provider account ID",
-        "description": "Set or update the account ID for a provider (e.g., Cloudflare Workers AI)",
+        "description": "Set, update or, with an empty one, remove the account ID of a provider (e.g., Cloudflare Workers AI)",
         "operationId": "setAiProviderAccountId",
         "parameters": [
           {

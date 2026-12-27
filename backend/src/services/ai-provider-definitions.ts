@@ -1,6 +1,11 @@
 /**
  * Static AI provider definitions and request-environment helpers.
  */
+import type { ConfigKey } from '../db/schema/config';
+
+/** The settings that a provider can need before it works. */
+export const PROVIDER_NEEDS = ['apiKey', 'endpoint', 'accountId'] as const;
+export type ProviderNeed = (typeof PROVIDER_NEEDS)[number];
 
 export interface ProviderDef {
   id: string;
@@ -8,11 +13,12 @@ export interface ProviderDef {
   description: string;
   supportsImages: boolean;
   supportsText: boolean;
-  apiKeyConfigKey: string;
-  apiKeyOptional?: boolean; // Works with an endpoint alone (self-hosted servers)
-  endpointConfigKey?: string;
-  accountIdConfigKey?: string; // Config key for account ID (e.g., Workers AI)
-  imageEnabledConfigKey?: string; // Config key for image generation enabled state
+  /** What has to be set up before the provider works. */
+  needs: readonly ProviderNeed[];
+  apiKeyConfigKey: ConfigKey;
+  endpointConfigKey?: ConfigKey;
+  accountIdConfigKey?: ConfigKey; // Config key for account ID (e.g., Workers AI)
+  imageEnabledConfigKey?: ConfigKey; // Config key for image generation enabled state
 }
 
 export const PROVIDER_DEFINITIONS: ProviderDef[] = [
@@ -23,6 +29,7 @@ export const PROVIDER_DEFINITIONS: ProviderDef[] = [
       'GPT models for text and image generation, or any OpenAI-compatible API (Ollama, LM Studio, Open WebUI, etc.)',
     supportsImages: true,
     supportsText: true,
+    needs: ['apiKey'],
     apiKeyConfigKey: 'AI_OPENAI_API_KEY',
     endpointConfigKey: 'AI_OPENAI_ENDPOINT',
     imageEnabledConfigKey: 'AI_IMAGE_OPENAI_ENABLED',
@@ -33,6 +40,7 @@ export const PROVIDER_DEFINITIONS: ProviderDef[] = [
     description: 'Access to many models including Claude, Gemini, Flux',
     supportsImages: true,
     supportsText: true,
+    needs: ['apiKey'],
     apiKeyConfigKey: 'AI_OPENROUTER_API_KEY',
     imageEnabledConfigKey: 'AI_IMAGE_OPENROUTER_ENABLED',
   },
@@ -42,6 +50,7 @@ export const PROVIDER_DEFINITIONS: ProviderDef[] = [
     description: 'Claude models for text generation',
     supportsImages: false,
     supportsText: true,
+    needs: ['apiKey'],
     apiKeyConfigKey: 'AI_ANTHROPIC_API_KEY',
   },
   {
@@ -50,8 +59,8 @@ export const PROVIDER_DEFINITIONS: ProviderDef[] = [
     description: 'Self-hosted Stable Diffusion WebUI (AUTOMATIC1111 and compatible)',
     supportsImages: true,
     supportsText: false,
+    needs: ['endpoint'],
     apiKeyConfigKey: 'AI_SD_API_KEY',
-    apiKeyOptional: true,
     endpointConfigKey: 'AI_SD_ENDPOINT',
     imageEnabledConfigKey: 'AI_IMAGE_SD_ENABLED',
   },
@@ -61,8 +70,8 @@ export const PROVIDER_DEFINITIONS: ProviderDef[] = [
     description: 'Self-hosted ComfyUI, with your own workflows',
     supportsImages: true,
     supportsText: false,
+    needs: ['endpoint'],
     apiKeyConfigKey: 'AI_COMFYUI_API_KEY',
-    apiKeyOptional: true,
     endpointConfigKey: 'AI_COMFYUI_ENDPOINT',
     imageEnabledConfigKey: 'AI_IMAGE_COMFYUI_ENABLED',
   },
@@ -72,15 +81,17 @@ export const PROVIDER_DEFINITIONS: ProviderDef[] = [
     description: 'Fal.ai image generation (Flux, SDXL)',
     supportsImages: true,
     supportsText: false,
+    needs: ['apiKey'],
     apiKeyConfigKey: 'AI_FALAI_API_KEY',
     imageEnabledConfigKey: 'AI_IMAGE_FALAI_ENABLED',
   },
   {
     id: 'workersai',
     name: 'Cloudflare Workers AI',
-    description: 'Cloudflare AI models (Llama, Mistral, FLUX). Free tier: 10K neurons/day.',
+    description: 'Image models on Cloudflare (FLUX and others). Free tier: 10K neurons/day.',
     supportsImages: true,
-    supportsText: true,
+    supportsText: false,
+    needs: ['apiKey', 'accountId'],
     apiKeyConfigKey: 'AI_WORKERSAI_API_TOKEN',
     accountIdConfigKey: 'AI_WORKERSAI_ACCOUNT_ID',
     imageEnabledConfigKey: 'AI_IMAGE_WORKERSAI_ENABLED',

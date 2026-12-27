@@ -1,24 +1,27 @@
 import { provideZonelessChangeDetection } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatIconTestingModule } from '@angular/material/icon/testing';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { provideRouter } from '@angular/router';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import {
   AIProvidersService,
+  ProviderSettingSource,
   type ProvidersStatusResponse,
   type ProviderStatus,
+  ProviderStatusMissing,
   type ProviderSuccessResponse,
 } from 'api-client';
-import { of } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
@@ -30,7 +33,9 @@ async function flushPromises(): Promise<void> {
 
 describe('AdminAiProvidersComponent', () => {
   let component: AdminAiProvidersComponent;
+  let fixture: ComponentFixture<AdminAiProvidersComponent>;
   let mockProvidersService: MockedObject<AIProvidersService>;
+  let refreshSystemFeatures: ReturnType<typeof vi.fn>;
 
   const createMockProviders = (): ProvidersStatusResponse => ({
     providers: [
@@ -97,7 +102,19 @@ describe('AdminAiProvidersComponent', () => {
         .mockReturnValue(
           of({ success: true } satisfies ProviderSuccessResponse)
         ),
+      setAiProviderAccountId: vi
+        .fn()
+        .mockReturnValue(
+          of({ success: true } satisfies ProviderSuccessResponse)
+        ),
+      setAiProviderImageEnabled: vi
+        .fn()
+        .mockReturnValue(
+          of({ success: true } satisfies ProviderSuccessResponse)
+        ),
     } as unknown as MockedObject<AIProvidersService>;
+
+    refreshSystemFeatures = vi.fn();
 
     await TestBed.configureTestingModule({
       imports: [
@@ -108,6 +125,7 @@ describe('AdminAiProvidersComponent', () => {
         MatDividerModule,
         MatFormFieldModule,
         MatIconModule,
+        MatIconTestingModule,
         MatInputModule,
         MatProgressSpinnerModule,
         MatSnackBarModule,
@@ -119,12 +137,12 @@ describe('AdminAiProvidersComponent', () => {
         { provide: AIProvidersService, useValue: mockProvidersService },
         {
           provide: SystemConfigService,
-          useValue: { refreshSystemFeatures: vi.fn() },
+          useValue: { refreshSystemFeatures },
         },
       ],
     }).compileComponents();
 
-    const fixture = TestBed.createComponent(AdminAiProvidersComponent);
+    fixture = TestBed.createComponent(AdminAiProvidersComponent);
     component = fixture.componentInstance;
   });
 
@@ -152,137 +170,352 @@ describe('AdminAiProvidersComponent', () => {
     });
   });
 
-  describe('API key management', () => {
-    beforeEach(async () => {
-      component.ngOnInit();
-      await flushPromises();
+  /** The page with the default answer, changed for one provider. */
+  const show = async (id?: string, changes: Partial<ProviderStatus> = {}) => {
+    const { providers } = createMockProviders();
+    mockProvidersService.getAiProvidersStatus = vi.fn().mockReturnValue(
+      of({
+        providers: providers.map(p => (p.id === id ? { ...p, ...changes } : p)),
+      })
+    );
+    fixture.detectChanges();
+    await settle();
+  };
+
+  const settle = async () => {
+    await flushPromises();
+    fixture.detectChanges();
+  };
+
+  const card = (id: string) =>
+    fixture.nativeElement.querySelector(
+      `[data-testid="ai-provider-card-${id}"]`
+    ) as HTMLElement;
+
+  const find = <T extends HTMLElement>(id: string, testId: string) =>
+    card(id).querySelector<T>(`[data-testid="ai-provider-${testId}"]`);
+
+  const click = async (id: string, testId: string) => {
+    find<HTMLButtonElement>(id, testId)!.click();
+    await settle();
+  };
+
+  const typeInto = async (id: string, field: string, text: string) => {
+    const input = find<HTMLInputElement>(id, `${field}-input`)!;
+    input.value = text;
+    input.dispatchEvent(new Event('input'));
+    await settle();
+  };
+
+  const typed = (id: string, field: string) =>
+    find<HTMLInputElement>(id, `${field}-input`)?.value;
+
+  describe('API key', () => {
+    beforeEach(() => show());
+
+    it('should open and close its field', async () => {
+      await click('openai', 'update-key-openai');
+      expect(typed('openai', 'key')).toBe('');
+      expect(find('openai', 'update-key-openai')).toBeNull();
+
+      await click('openai', 'key-cancel');
+      expect(typed('openai', 'key')).toBeUndefined();
+      expect(find('openai', 'update-key-openai')).not.toBeNull();
     });
 
-    it('should start editing key', () => {
-      const provider = component.providers()[0];
-      component.startEditingKey(provider);
-
-      const updatedProvider = component.providers()[0];
-      expect(updatedProvider.isEditingKey).toBe(true);
-    });
-
-    it('should cancel editing key', () => {
-      const provider = component.providers()[0];
-      component.startEditingKey(provider);
-      component.cancelEditingKey(provider);
-
-      const updatedProvider = component.providers()[0];
-      expect(updatedProvider.isEditingKey).toBe(false);
-    });
-
-    it('should save API key', async () => {
-      const provider = component.providers()[0];
-      component.startEditingKey(provider);
-      component.updateProviderApiKey(component.providers()[0], 'new-api-key');
-
-      await component.saveApiKey(component.providers()[0]);
-      await flushPromises();
+    it('should save what was typed, without blanks around it', async () => {
+      await click('openrouter', 'add-key-openrouter');
+      await typeInto('openrouter', 'key', ' new-api-key ');
+      await click('openrouter', 'key-save');
 
       expect(mockProvidersService.setAiProviderKey).toHaveBeenCalledWith(
-        'openai',
+        'openrouter',
         { apiKey: 'new-api-key' }
       );
+      expect(typed('openrouter', 'key')).toBeUndefined();
+      expect(refreshSystemFeatures).toHaveBeenCalled();
     });
 
-    it('should not save empty API key', async () => {
-      const provider = component.providers()[0];
-      component.startEditingKey(provider);
-      component.updateProviderApiKey(component.providers()[0], '   ');
+    it('should not save an empty one', async () => {
+      await click('openai', 'update-key-openai');
+      await typeInto('openai', 'key', '   ');
 
-      await component.saveApiKey(component.providers()[0]);
-
+      const save = find<HTMLButtonElement>('openai', 'key-save')!;
+      expect(save.disabled).toBe(true);
+      await component.saveSetting(
+        component.providers()[0],
+        component.providers()[0].settings[0]
+      );
       expect(mockProvidersService.setAiProviderKey).not.toHaveBeenCalled();
     });
 
-    it('should delete API key with confirmation', async () => {
-      const confirmSpy = vi
-        .spyOn(TestBed.inject(DialogGatewayService), 'openConfirmationDialog')
-        .mockResolvedValue(true);
-      const provider = component.providers()[0];
-
-      await component.deleteApiKey(provider);
-      await flushPromises();
-
-      expect(confirmSpy).toHaveBeenCalled();
-      expect(mockProvidersService.deleteAiProviderKey).toHaveBeenCalledWith(
-        'openai'
+    it('should keep the field open when saving fails', async () => {
+      vi.spyOn(console, 'error').mockReturnValue();
+      const message = vi.spyOn(
+        fixture.debugElement.injector.get(MatSnackBar),
+        'open'
       );
+      mockProvidersService.setAiProviderKey.mockReturnValue(
+        throwError(() => new Error('refused'))
+      );
+      await click('openrouter', 'add-key-openrouter');
+      await typeInto('openrouter', 'key', 'new-api-key');
+      await click('openrouter', 'key-save');
+
+      expect(message.mock.calls.map(([text]) => text)).toEqual([
+        'Failed to save OpenRouter API key',
+      ]);
+      expect(typed('openrouter', 'key')).toBe('new-api-key');
+      expect(find<HTMLButtonElement>('openrouter', 'key-save')!.disabled).toBe(
+        false
+      );
+      expect(refreshSystemFeatures).not.toHaveBeenCalled();
     });
 
-    it('should not delete API key when cancelled', async () => {
-      const confirmSpy = vi
-        .spyOn(TestBed.inject(DialogGatewayService), 'openConfirmationDialog')
-        .mockResolvedValue(false);
-      const provider = component.providers()[0];
+    it.each([true, false])(
+      'should be deleted only once that is confirmed (%s)',
+      async confirmed => {
+        const confirmSpy = vi
+          .spyOn(TestBed.inject(DialogGatewayService), 'openConfirmationDialog')
+          .mockResolvedValue(confirmed);
 
-      await component.deleteApiKey(provider);
+        await click('openai', 'delete-key-openai');
 
-      expect(confirmSpy).toHaveBeenCalled();
-      expect(mockProvidersService.deleteAiProviderKey).not.toHaveBeenCalled();
-    });
+        expect(confirmSpy).toHaveBeenCalled();
+        const deletions = mockProvidersService.deleteAiProviderKey.mock.calls;
+        expect(deletions).toEqual(confirmed ? [['openai']] : []);
+        expect(refreshSystemFeatures).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+      }
+    );
   });
 
-  describe('endpoint management', () => {
-    beforeEach(async () => {
-      component.ngOnInit();
-      await flushPromises();
+  it("should not offer to delete a key of the server's environment", async () => {
+    await show('openai', { apiKeySource: ProviderSettingSource.Environment });
+
+    expect(find('openai', 'key-configured')!.textContent).toContain(
+      "Configured (from the server's environment)"
+    );
+    expect(find('openai', 'delete-key-openai')).toBeNull();
+
+    await click('openai', 'update-key-openai');
+    expect(find('openai', 'key-edit')!.textContent).toContain(
+      'What you save here is used instead'
+    );
+  });
+
+  it('should say what a provider works without', async () => {
+    await show('stable-diffusion', {
+      missing: [ProviderStatusMissing.Endpoint],
     });
 
-    it('should start editing endpoint', () => {
-      const sdProvider = component
-        .providers()
-        .find(p => p.id === 'stable-diffusion')!;
-      component.startEditingEndpoint(sdProvider);
+    expect(find('stable-diffusion', 'key-optional')).not.toBeNull();
+    expect(find('stable-diffusion', 'key-not-configured')).toBeNull();
+    expect(find('stable-diffusion', 'endpoint-not-configured')).not.toBeNull();
+    // An older server doesn't say what its providers need
+    expect(find('falai', 'key-optional')).toBeNull();
+    expect(find('falai', 'key-not-configured')).not.toBeNull();
+  });
 
-      const updatedProvider = component
-        .providers()
-        .find(p => p.id === 'stable-diffusion')!;
-      expect(updatedProvider.isEditingEndpoint).toBe(true);
+  describe('address of an own server', () => {
+    const OWN_SERVER = 'http://ai.home.arpa:11434/v1';
+    const withAddress: Partial<ProviderStatus> = {
+      requiresEndpoint: true,
+      hasEndpoint: true,
+      endpoint: OWN_SERVER,
+      endpointSource: ProviderSettingSource.Database,
+    };
+
+    it.each([
+      ['stable-diffusion', 'http://192.168.1.20:7860'],
+      ['comfyui', 'http://192.168.1.20:8188'],
+      ['openai', 'http://192.168.1.20:11434/v1'],
+    ])('should have an example for %s', async (id, example) => {
+      // ComfyUI takes the place of Fal.ai here
+      const place = id === 'comfyui' ? 'falai' : id;
+      await show(place, { id, requiresEndpoint: true });
+      await click(id, `add-endpoint-${id}`);
+
+      expect(find<HTMLInputElement>(id, 'endpoint-input')!.placeholder).toBe(
+        example
+      );
     });
 
-    it('should save endpoint', async () => {
-      const sdProvider = component
-        .providers()
-        .find(p => p.id === 'stable-diffusion')!;
-      component.startEditingEndpoint(sdProvider);
-      component.updateProviderEndpoint(
-        component.providers().find(p => p.id === 'stable-diffusion')!,
-        'https://sd.example.com'
-      );
+    it('should be saved', async () => {
+      await show();
+      await click('stable-diffusion', 'add-endpoint-stable-diffusion');
+      const save = find<HTMLButtonElement>(
+        'stable-diffusion',
+        'endpoint-save'
+      )!;
+      expect(save.disabled).toBe(true);
 
-      await component.saveEndpoint(
-        component.providers().find(p => p.id === 'stable-diffusion')!
-      );
-      await flushPromises();
+      await typeInto('stable-diffusion', 'endpoint', 'https://sd.example.com');
+      await click('stable-diffusion', 'endpoint-save');
 
       expect(mockProvidersService.setAiProviderEndpoint).toHaveBeenCalledWith(
         'stable-diffusion',
         { endpoint: 'https://sd.example.com' }
       );
     });
+
+    it('should be on the card, and in the field to change it', async () => {
+      await show('openai', withAddress);
+
+      expect(find('openai', 'endpoint-configured')!.textContent).toContain(
+        OWN_SERVER
+      );
+      await click('openai', 'update-endpoint-openai');
+      expect(typed('openai', 'endpoint')).toBe(OWN_SERVER);
+    });
+
+    it('should be removed by saving an empty field', async () => {
+      await show('openai', withAddress);
+      const message = vi.spyOn(
+        fixture.debugElement.injector.get(MatSnackBar),
+        'open'
+      );
+      await click('openai', 'update-endpoint-openai');
+      await typeInto('openai', 'endpoint', '');
+      await click('openai', 'endpoint-save');
+
+      expect(mockProvidersService.setAiProviderEndpoint).toHaveBeenCalledWith(
+        'openai',
+        { endpoint: '' }
+      );
+      expect(message.mock.calls.map(([text]) => text)).toEqual([
+        'OpenAI endpoint removed',
+      ]);
+    });
+
+    it("should not be removable when it comes from the server's environment", async () => {
+      await show('openai', {
+        ...withAddress,
+        endpointSource: ProviderSettingSource.Environment,
+      });
+      await click('openai', 'update-endpoint-openai');
+      await typeInto('openai', 'endpoint', '');
+
+      const save = find<HTMLButtonElement>('openai', 'endpoint-save')!;
+      expect(save.disabled).toBe(true);
+    });
   });
 
-  it('lets a self-hosted provider be enabled with an endpoint alone', () => {
-    const server: ProviderStatus = {
-      ...createMockProviders().providers[3],
-      apiKeyOptional: true,
+  it('should show, save and remove the account ID of Workers AI', async () => {
+    const { providers } = createMockProviders();
+    const workersai: ProviderStatus = {
+      ...providers[4],
+      id: 'workersai',
+      requiresAccountId: true,
+      hasAccountId: true,
+      accountId: 'my-account',
+      accountIdSource: ProviderSettingSource.Database,
     };
-    expect(component.isConfigured(server)).toBe(false);
-    expect(component.isConfigured({ ...server, hasApiKey: true })).toBe(false);
-    expect(component.isConfigured({ ...server, hasEndpoint: true })).toBe(true);
-    // Others need their key, whatever else is set
-    expect(
-      component.isConfigured({
-        ...server,
-        apiKeyOptional: undefined,
+    mockProvidersService.getAiProvidersStatus = vi
+      .fn()
+      .mockReturnValue(of({ providers: [workersai] }));
+    fixture.detectChanges();
+    await settle();
+
+    expect(find('workersai', 'account-id-configured')!.textContent).toContain(
+      'my-account'
+    );
+    await click('workersai', 'update-account-id-workersai');
+    await typeInto('workersai', 'account-id', 'other-account');
+    await click('workersai', 'account-id-save');
+    await click('workersai', 'update-account-id-workersai');
+    await typeInto('workersai', 'account-id', '');
+    await click('workersai', 'account-id-save');
+
+    expect(mockProvidersService.setAiProviderAccountId.mock.calls).toEqual([
+      ['workersai', { accountId: 'other-account' }],
+      ['workersai', { accountId: '' }],
+    ]);
+  });
+
+  describe('several open fields', () => {
+    beforeEach(async () => {
+      await show('openai', { requiresEndpoint: true, hasEndpoint: false });
+      await click('openai', 'update-key-openai');
+      await typeInto('openai', 'key', 'typed-key');
+      await click('openai', 'add-endpoint-openai');
+      await typeInto('openai', 'endpoint', 'http://ai.home.arpa/v1');
+      await click('openrouter', 'add-key-openrouter');
+      await typeInto('openrouter', 'key', 'other-key');
+    });
+
+    it('should keep what is typed in the others when one is saved', async () => {
+      await click('openai', 'key-save');
+
+      expect(typed('openai', 'key')).toBeUndefined();
+      expect(typed('openai', 'endpoint')).toBe('http://ai.home.arpa/v1');
+      expect(typed('openrouter', 'key')).toBe('other-key');
+    });
+
+    it('should keep the cards on the page while they are read again', async () => {
+      const answer = new Subject<ProvidersStatusResponse>();
+      mockProvidersService.getAiProvidersStatus = vi
+        .fn()
+        .mockReturnValue(answer);
+      const before = card('openrouter');
+
+      await click('openai', 'key-save');
+      expect(card('openrouter')).toBe(before);
+
+      answer.next(createMockProviders());
+      answer.complete();
+      await settle();
+      expect(card('openrouter')).toBe(before);
+    });
+
+    it('should each belong to a label of their own', () => {
+      const inputs = [...fixture.nativeElement.querySelectorAll('input')];
+      expect(
+        new Set(inputs.map((input: HTMLInputElement) => input.id)).size
+      ).toBe(3);
+    });
+  });
+
+  describe('switch', () => {
+    const toggle = (id: string) =>
+      find(id, `toggle-${id}`)!.querySelector<HTMLButtonElement>('button')!;
+
+    it('should wait for what the provider needs', async () => {
+      await show('stable-diffusion', {
+        missing: [ProviderStatusMissing.Endpoint],
+      });
+
+      expect(toggle('stable-diffusion').disabled).toBe(true);
+      expect(component.providers()[3].missing).toEqual(['endpoint']);
+    });
+
+    it('should work for Stable Diffusion without a key', async () => {
+      await show('stable-diffusion', {
+        hasApiKey: false,
         hasEndpoint: true,
-      })
-    ).toBe(false);
+        missing: [],
+        imageEnabled: true,
+      });
+      expect(toggle('stable-diffusion').disabled).toBe(false);
+
+      toggle('stable-diffusion').click();
+      await settle();
+
+      expect(
+        mockProvidersService.setAiProviderImageEnabled
+      ).toHaveBeenCalledWith('stable-diffusion', { enabled: false });
+      expect(toggle('stable-diffusion').getAttribute('aria-checked')).toBe(
+        'false'
+      );
+    });
+
+    it('should turn a provider off whose key is gone', async () => {
+      await show('falai', {
+        missing: [ProviderStatusMissing.ApiKey],
+        imageEnabled: true,
+      });
+
+      expect(toggle('falai').disabled).toBe(false);
+    });
   });
 
   describe('helper methods', () => {

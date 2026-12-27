@@ -574,6 +574,7 @@ export class AdminAiTextSettingsComponent implements OnInit {
     try {
       await this.configService.setConfig('AI_TEXT_ENABLED', String(enabled));
       this.textGenerationEnabled.set(enabled);
+      this.systemConfigService.refreshSystemFeatures();
       this.showSuccess(
         this.transloco.translate(
           enabled ? 'admin.aiText.turnedOn' : 'admin.aiText.turnedOff'
@@ -591,6 +592,7 @@ export class AdminAiTextSettingsComponent implements OnInit {
     try {
       await this.configService.setConfig('AI_TEXT_DEFAULT_PROVIDER', provider);
       this.defaultProvider.set(provider);
+      this.systemConfigService.refreshSystemFeatures();
       // The new provider doesn't know a model that was chosen for the old one.
       const resetModel = this.unlistedLintModel() !== '';
       if (resetModel) {

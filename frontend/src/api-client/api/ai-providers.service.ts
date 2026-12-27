@@ -66,7 +66,7 @@ export class AIProvidersService extends BaseService {
 
   /**
    * Delete provider API key
-   * Remove the API key for a provider
+   * Remove the saved API key of a provider. One in the server\&#39;s environment counts again after that
    * @endpoint delete /api/v1/ai/providers/{providerId}/key
    * @param providerId Provider ID
    * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
@@ -1078,7 +1078,7 @@ export class AIProvidersService extends BaseService {
 
   /**
    * Set provider account ID
-   * Set or update the account ID for a provider (e.g., Cloudflare Workers AI)
+   * Set, update or, with an empty one, remove the account ID of a provider (e.g., Cloudflare Workers AI)
    * @endpoint put /api/v1/ai/providers/{providerId}/account-id
    * @param providerId Provider ID
    * @param setProviderAccountIdRequest
@@ -1206,7 +1206,7 @@ export class AIProvidersService extends BaseService {
 
   /**
    * Set provider endpoint
-   * Set or update the custom endpoint for a provider (e.g., Stable Diffusion)
+   * Set, update or, with an empty one, remove the custom endpoint of a provider (e.g., Stable Diffusion)
    * @endpoint put /api/v1/ai/providers/{providerId}/endpoint
    * @param providerId Provider ID
    * @param setProviderEndpointRequest

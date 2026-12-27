@@ -10,7 +10,7 @@
 
 export interface SetProviderKeyRequest {
   /**
-   * API key to set (or empty to clear)
+   * API key to set
    */
   apiKey: string;
 }

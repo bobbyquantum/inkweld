@@ -129,26 +129,12 @@ describe('OpenAI-compatible image servers', () => {
   });
 
   it('refuses to generate when the endpoint cannot be read, instead of using OpenAI', async () => {
-    const settings: Record<string, string> = {
-      AI_IMAGE_ENABLED: 'true',
-      AI_IMAGE_OPENAI_ENABLED: 'true',
-      AI_OPENAI_API_KEY: TEST_API_KEYS.OPENAI,
-    };
-    const read = spyOn(configService, 'get').mockImplementation((_db, key) =>
-      key === 'AI_OPENAI_ENDPOINT'
-        ? Promise.reject(new Error('database is locked'))
-        : Promise.resolve({
-            key,
-            value: settings[key] ?? '',
-            category: 'ai',
-            description: '',
-            encrypted: false,
-            source: 'database',
-          })
-    );
+    const read = spyOn(configService, 'getMany').mockRejectedValue(new Error('database is locked'));
+    imageGenerationService.invalidateConfiguration();
     try {
-      await expect(imageGenerationService.configure(getDatabase())).rejects.toThrow('locked');
-      expect(imageGenerationService.getProvider('openai')?.isAvailable()).toBe(false);
+      await expect(imageGenerationService.generate(getDatabase(), request)).rejects.toThrow(
+        'locked'
+      );
     } finally {
       read.mockRestore();
     }

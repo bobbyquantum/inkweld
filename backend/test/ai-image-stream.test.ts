@@ -12,7 +12,7 @@ import { configService } from '../src/services/config.service';
 import { imageAuditService } from '../src/services/image-audit.service';
 import { imageGenerationService } from '../src/services/image-generation.service';
 import { imageProfileService } from '../src/services/image-profile.service';
-import type { OpenAIImageProvider } from '../src/services/image-providers/openai-provider';
+import { OpenAIImageProvider } from '../src/services/image-providers/openai-provider';
 import type { ImageGenerateResponse, ImageStreamEvent } from '../src/types/image-generation';
 import {
   enablePasswordLoginForTests,
@@ -126,7 +126,7 @@ describe('AI image generation: streaming', () => {
 
   // A picture costs money, whether or not anybody is still there to see it
   describe('of a picture from OpenAI', () => {
-    const openai = imageGenerationService.getProvider('openai') as OpenAIImageProvider;
+    const openai = OpenAIImageProvider.prototype;
     let audit: ReturnType<typeof spyOn<typeof imageAuditService, 'create'>>;
     /** What the provider does, one event after the other. */
     let provider: () => AsyncGenerator<ImageStreamEvent>;

@@ -137,12 +137,10 @@ export class OpenAILintService {
     let endpoint: string;
 
     if (provider === 'openrouter') {
-      const keyCfg = await configService.get(db, 'AI_OPENROUTER_API_KEY');
-      apiKey = keyCfg.value || process.env.AI_OPENROUTER_API_KEY || '';
+      apiKey = (await configService.get(db, 'AI_OPENROUTER_API_KEY')).value;
       endpoint = 'https://openrouter.ai/api/v1';
     } else if (provider === 'anthropic') {
-      const keyCfg = await configService.get(db, 'AI_ANTHROPIC_API_KEY');
-      apiKey = keyCfg.value || process.env.AI_ANTHROPIC_API_KEY || '';
+      apiKey = (await configService.get(db, 'AI_ANTHROPIC_API_KEY')).value;
       // Anthropic offers an OpenAI-compatible endpoint at /v1/chat/completions.
       // Store only the base URL; callChatCompletions appends /chat/completions.
       endpoint = ANTHROPIC_ENDPOINT;
@@ -152,8 +150,8 @@ export class OpenAILintService {
         configService.get(db, 'AI_OPENAI_API_KEY'),
         configService.get(db, 'AI_OPENAI_ENDPOINT'),
       ]);
-      apiKey = keyCfg.value || process.env.OPENAI_API_KEY || '';
-      endpoint = endpointCfg.value || process.env.OPENAI_API_BASE || '';
+      apiKey = keyCfg.value;
+      endpoint = endpointCfg.value;
     }
 
     return {

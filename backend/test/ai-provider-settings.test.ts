@@ -1,0 +1,284 @@
+/**
+ * What an administrator saves and removes on the page AI Providers: where each
+ * setting comes from, what is left once it is removed, and who still uses it.
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import * as bcrypt from 'bcryptjs';
+import { eq, inArray } from 'drizzle-orm';
+import { getDatabase } from '../src/db/index';
+import { config, CONFIG_KEYS, type ConfigKey } from '../src/db/schema/config';
+import { users } from '../src/db/schema/index';
+import { configService } from '../src/services/config.service';
+import { imageGenerationService } from '../src/services/image-generation.service';
+import { openAILintService } from '../src/services/openai-lint.service';
+import {
+  enablePasswordLoginForTests,
+  startTestServer,
+  stopTestServer,
+  TestClient,
+} from './server-test-helper';
+import { TEST_API_KEYS, TEST_PASSWORDS } from './test-credentials';
+
+const ADMIN = 'provider-settings-admin';
+const WRITER = 'provider-settings-writer';
+const OWN_SERVER = 'http://192.168.1.20:11434/v1';
+const FROM_ENVIRONMENT = 'sk-from-the-environment';
+
+const KEYS = [
+  'AI_KILL_SWITCH',
+  'AI_TEXT_ENABLED',
+  'AI_TEXT_DEFAULT_PROVIDER',
+  'AI_OPENAI_API_KEY',
+  'AI_OPENAI_ENDPOINT',
+  'AI_IMAGE_OPENAI_ENABLED',
+  'AI_OPENROUTER_API_KEY',
+  'AI_SD_API_KEY',
+  'AI_SD_ENDPOINT',
+  'AI_IMAGE_SD_ENABLED',
+  'AI_WORKERSAI_API_TOKEN',
+  'AI_WORKERSAI_ACCOUNT_ID',
+  'AI_IMAGE_WORKERSAI_ENABLED',
+] as const satisfies readonly ConfigKey[];
+
+interface Status {
+  id: string;
+  hasApiKey: boolean;
+  apiKeySource?: string;
+  missing?: string[];
+  hasEndpoint?: boolean;
+  endpoint?: string;
+  endpointSource?: string;
+  hasAccountId?: boolean;
+  accountId?: string;
+  accountIdSource?: string;
+  imageEnabled?: boolean;
+}
+
+describe('AI provider settings', () => {
+  const db = getDatabase();
+  const env = new Map(
+    KEYS.map((key) => [CONFIG_KEYS[key].envVar, undefined as string | undefined])
+  );
+  let admin: TestClient;
+  let writer: TestClient;
+
+  const clear = () => db.delete(config).where(inArray(config.key, [...KEYS]));
+
+  const send = async (method: 'PUT' | 'DELETE', path: string, body?: object) => {
+    const { response } = await admin.request(`/api/v1/ai/providers/${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body && JSON.stringify(body),
+    });
+    return response.status;
+  };
+
+  const status = async (id: string, client = admin): Promise<Status> => {
+    const { json } = await client.request('/api/v1/ai/providers/status');
+    const { providers } = (await json()) as { providers: Status[] };
+    const found = providers.find((provider) => provider.id === id);
+    if (!found) throw new Error(`There is no provider ${id}`);
+    return found;
+  };
+
+  const stored = async (key: ConfigKey) =>
+    (await db.select().from(config).where(eq(config.key, key))).length;
+
+  beforeAll(async () => {
+    const { baseUrl } = await startTestServer();
+    await enablePasswordLoginForTests();
+    const password = await bcrypt.hash(TEST_PASSWORDS.DEFAULT, 10);
+    await db.delete(users).where(inArray(users.username, [ADMIN, WRITER]));
+    await db.insert(users).values(
+      [ADMIN, WRITER].map((username) => ({
+        id: crypto.randomUUID(),
+        username,
+        password,
+        approved: true,
+        enabled: true,
+        isAdmin: username === ADMIN,
+      }))
+    );
+    admin = new TestClient(baseUrl);
+    writer = new TestClient(baseUrl);
+    expect(await admin.login(ADMIN, TEST_PASSWORDS.DEFAULT)).toBe(true);
+    expect(await writer.login(WRITER, TEST_PASSWORDS.DEFAULT)).toBe(true);
+  });
+
+  beforeEach(async () => {
+    for (const name of env.keys()) {
+      env.set(name, process.env[name]);
+      delete process.env[name];
+    }
+    await clear();
+  });
+
+  afterEach(async () => {
+    for (const [name, value] of env) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await clear();
+    imageGenerationService.invalidateConfiguration();
+  });
+
+  afterAll(async () => {
+    await db.delete(users).where(inArray(users.username, [ADMIN, WRITER]));
+    await stopTestServer();
+  });
+
+  it('says whether a key was saved here or comes from the environment', async () => {
+    process.env.OPENAI_API_KEY = FROM_ENVIRONMENT;
+    expect(await status('openai')).toMatchObject({ hasApiKey: true, apiKeySource: 'environment' });
+
+    expect(await send('PUT', 'openai/key', { apiKey: TEST_API_KEYS.OPENAI })).toBe(200);
+    expect(await status('openai')).toMatchObject({ hasApiKey: true, apiKeySource: 'database' });
+
+    // The saved one goes, and the environment counts again.
+    expect(await send('DELETE', 'openai/key')).toBe(200);
+    expect(await stored('AI_OPENAI_API_KEY')).toBe(0);
+    expect(await status('openai')).toMatchObject({ hasApiKey: true, apiKeySource: 'environment' });
+  });
+
+  it('leaves nothing of a deleted key when the environment has none', async () => {
+    await send('PUT', 'openai/key', { apiKey: TEST_API_KEYS.OPENAI });
+    await send('DELETE', 'openai/key');
+
+    const openai = await status('openai');
+    expect(openai.hasApiKey).toBe(false);
+    expect(openai.apiKeySource).toBeUndefined();
+    expect(openai.missing).toEqual(['apiKey']);
+  });
+
+  it('takes the empty value that Delete Key used to store for no key, everywhere', async () => {
+    process.env.OPENAI_API_KEY = FROM_ENVIRONMENT;
+    await configService.set(db, 'AI_KILL_SWITCH', 'false');
+    await configService.set(db, 'AI_TEXT_ENABLED', 'true');
+    const reviews = async () => {
+      const { json } = await writer.request('/api/v1/config/features');
+      const { aiAutoReview } = (await json()) as { aiAutoReview: boolean };
+      return [aiAutoReview, await openAILintService.isAiEnabled(db)];
+    };
+    expect(await reviews()).toEqual([true, true]);
+
+    await configService.set(db, 'AI_OPENAI_API_KEY', '');
+
+    expect(await reviews()).toEqual([false, false]);
+    expect(await status('openai')).toMatchObject({ hasApiKey: false, missing: ['apiKey'] });
+    const { response } = await admin.request('/api/v1/ai/providers/openai/models');
+    expect(response.status).toBe(400);
+  });
+
+  it('shows the address of an own server to administrators only, and removes it', async () => {
+    expect(await send('PUT', 'openai/endpoint', { endpoint: ` ${OWN_SERVER} ` })).toBe(200);
+    expect(await status('openai')).toMatchObject({
+      hasEndpoint: true,
+      endpoint: OWN_SERVER,
+      endpointSource: 'database',
+    });
+    const seenByWriter = await status('openai', writer);
+    expect(seenByWriter.hasEndpoint).toBe(true);
+    expect(seenByWriter.endpoint).toBeUndefined();
+
+    expect(await send('PUT', 'openai/endpoint', { endpoint: '' })).toBe(200);
+    expect(await stored('AI_OPENAI_ENDPOINT')).toBe(0);
+    const openai = await status('openai');
+    expect(openai.hasEndpoint).toBe(false);
+    expect(openai.endpoint).toBeUndefined();
+  });
+
+  it('shows the account to administrators only, and removes it', async () => {
+    process.env.WORKERSAI_ACCOUNT_ID = 'account-of-the-environment';
+    await send('PUT', 'workersai/account-id', { accountId: 'saved-account' });
+    expect(await status('workersai')).toMatchObject({
+      hasAccountId: true,
+      accountId: 'saved-account',
+      accountIdSource: 'database',
+    });
+    expect((await status('workersai', writer)).accountId).toBeUndefined();
+
+    await send('PUT', 'workersai/account-id', { accountId: '' });
+    expect(await status('workersai')).toMatchObject({
+      hasAccountId: true,
+      accountId: 'account-of-the-environment',
+      accountIdSource: 'environment',
+    });
+  });
+
+  it('refuses a key of blanks', async () => {
+    expect(await send('PUT', 'openai/key', { apiKey: '  ' })).toBe(400);
+    expect(await stored('AI_OPENAI_API_KEY')).toBe(0);
+  });
+
+  it('says what each provider still needs, and turns it on once it has that', async () => {
+    const states = async () => {
+      const [sd, workersai] = [await status('stable-diffusion'), await status('workersai')];
+      return [sd.missing, sd.imageEnabled, workersai.missing, workersai.imageEnabled];
+    };
+    expect(await states()).toEqual([['endpoint'], false, ['apiKey', 'accountId'], false]);
+
+    await send('PUT', 'workersai/key', { apiKey: TEST_API_KEYS.GENERIC });
+    expect(await states()).toEqual([['endpoint'], false, ['accountId'], false]);
+
+    // Stable Diffusion on a machine of one's own asks for no key.
+    await send('PUT', 'stable-diffusion/endpoint', { endpoint: 'http://192.168.1.20:7860' });
+    await send('PUT', 'workersai/account-id', { accountId: 'account' });
+    expect(await states()).toEqual([[], true, [], true]);
+
+    await send('PUT', 'stable-diffusion/image-enabled', { enabled: false });
+    expect((await status('stable-diffusion')).imageEnabled).toBe(false);
+  });
+
+  describe('lists of models', () => {
+    let asked: { url: string; key: string | null }[];
+    let fetchSpy: ReturnType<typeof spyOn>;
+
+    beforeEach(() => {
+      const realFetch = globalThis.fetch;
+      asked = [];
+      fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (
+        input: string | URL | Request,
+        init?: RequestInit
+      ) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (!url.endsWith('/models') || url.includes('/api/v1/ai/')) return realFetch(input, init);
+        asked.push({ url, key: new Headers(init?.headers).get('Authorization') });
+        return Response.json({ data: [{ id: `model of ${new URL(url).host}` }] });
+      }) as typeof fetch);
+    });
+
+    afterEach(() => fetchSpy.mockRestore());
+
+    const models = async (path: string) => {
+      const { response, json } = await admin.request(`/api/v1/ai/providers/${path}`);
+      const { models: list = [] } = (await json()) as { models?: { id: string }[] };
+      return [response.status, ...list.map((model) => model.id)];
+    };
+
+    it('come from the address that is set now, whichever copy of the server saved it', async () => {
+      await configService.set(db, 'AI_OPENAI_API_KEY', TEST_API_KEYS.OPENAI);
+      expect(await models('openai/models')).toEqual([200, 'model of api.openai.com']);
+
+      // As another copy of the server does it: this one hears nothing of it.
+      await configService.set(db, 'AI_OPENAI_ENDPOINT', OWN_SERVER);
+      expect(await models('openai/models')).toEqual([200, 'model of 192.168.1.20:11434']);
+      expect(await models('openai/models')).toEqual([200, 'model of 192.168.1.20:11434']);
+
+      await configService.set(db, 'AI_OPENAI_API_KEY', TEST_API_KEYS.GENERIC);
+      await models('openai/models');
+      expect(asked.map(({ url, key }) => [new URL(url).host, key])).toEqual([
+        ['api.openai.com', `Bearer ${TEST_API_KEYS.OPENAI}`],
+        ['192.168.1.20:11434', `Bearer ${TEST_API_KEYS.OPENAI}`],
+        ['192.168.1.20:11434', `Bearer ${TEST_API_KEYS.GENERIC}`],
+      ]);
+    });
+
+    it('are gone with the key', async () => {
+      await configService.set(db, 'AI_OPENROUTER_API_KEY', TEST_API_KEYS.GENERIC);
+      expect(await models('openrouter/models')).toEqual([200, 'model of openrouter.ai']);
+
+      await configService.delete(db, 'AI_OPENROUTER_API_KEY');
+      expect(await models('openrouter/models')).toEqual([400]);
+    });
+  });
+});

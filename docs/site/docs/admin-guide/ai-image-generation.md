@@ -90,7 +90,11 @@ The **Custom Image Sizes** card on **Admin → AI Images** adds your own entries
 
 ### Provider Setup
 
-On **Admin → AI Providers**, expand a provider card and add your API key to enable it.
+On **Admin → AI Providers**, press **Add Key** on a provider's card and enter your API key. The provider is on from then on. Stable Diffusion needs an endpoint instead of a key, and Workers AI an account ID as well.
+
+- The card says which settings are there, and shows the address of a server of your own. A key is never shown.
+- **Delete Key** removes a saved key for every AI feature at once. To remove an endpoint or an account ID, press **Update Endpoint** or **Update Account ID**, empty the field and save. Without an endpoint, the **OpenAI Compatible** provider uses OpenAI's own address.
+- What comes from the server's environment is marked as such. It can't be removed on this page, but a value saved here is used instead, and once that is removed the environment counts again.
 
 | Provider         | API Key Source                                                                                                                  |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------- |

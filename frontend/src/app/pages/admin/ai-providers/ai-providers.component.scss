@@ -111,6 +111,7 @@
     margin-bottom: 8px;
 
     .status-label {
+      flex: none;
       font-weight: 500;
       min-width: 80px;
       color: var(--sys-on-surface);
@@ -120,11 +121,19 @@
       display: flex;
       align-items: center;
       gap: 4px;
+      min-width: 0;
 
       mat-icon {
+        flex: none;
         font-size: 18px;
         width: 18px;
         height: 18px;
+      }
+
+      // The address of a server can be longer than the card.
+      .status-text {
+        min-width: 0;
+        overflow-wrap: anywhere;
       }
 
       &.configured {
@@ -138,7 +147,7 @@
   }
 
   .edit-section {
-    margin-top: 16px;
+    margin: 16px 0;
     padding: 16px;
     background: var(--sys-surface-variant);
     border-radius: 8px;

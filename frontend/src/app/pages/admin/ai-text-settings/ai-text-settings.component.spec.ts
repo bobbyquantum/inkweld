@@ -40,6 +40,7 @@ describe('AdminAiTextSettingsComponent', () => {
   let mockSystemConfigService: {
     isAiKillSwitchEnabled: ReturnType<typeof signal<boolean>>;
     isAiKillSwitchLockedByEnv: ReturnType<typeof signal<boolean>>;
+    refreshSystemFeatures: ReturnType<typeof vi.fn>;
   };
 
   const createMockConfig = (
@@ -204,6 +205,7 @@ describe('AdminAiTextSettingsComponent', () => {
     mockSystemConfigService = {
       isAiKillSwitchEnabled: signal(false),
       isAiKillSwitchLockedByEnv: signal(false),
+      refreshSystemFeatures: vi.fn(),
     };
 
     await TestBed.configureTestingModule({
@@ -310,6 +312,21 @@ describe('AdminAiTextSettingsComponent', () => {
         'AI_TEXT_DEFAULT_PROVIDER',
         'anthropic'
       );
+    });
+
+    it('should offer or hide AI in the app without a reload', async () => {
+      const refresh = mockSystemConfigService.refreshSystemFeatures;
+      await component.loadConfig();
+      await flushPromises();
+
+      await component.saveGlobalEnabled(true);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      await component.saveDefaultProvider('anthropic');
+      expect(refresh).toHaveBeenCalledTimes(2);
+
+      mockConfigService.setConfig.mockRejectedValueOnce(new Error('refused'));
+      await component.saveGlobalEnabled(false);
+      expect(refresh).toHaveBeenCalledTimes(2);
     });
   });
 

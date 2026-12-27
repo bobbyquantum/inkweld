@@ -2,16 +2,25 @@
  * Zod/OpenAPI schemas for the AI provider routes.
  */
 import { z } from '@hono/zod-openapi';
+import { PROVIDER_NEEDS } from '../services/ai-provider-definitions';
+
+const ProviderSettingSourceSchema = z
+  .enum(['database', 'environment'])
+  .openapi('ProviderSettingSource', {
+    description:
+      "Where a setting comes from: saved by an administrator, or the server's environment. Only a saved one can be removed here.",
+  });
 
 export const ProviderStatusSchema = z
   .object({
     id: z.string().openapi({ description: 'Provider identifier' }),
     name: z.string().openapi({ description: 'Provider display name' }),
     hasApiKey: z.boolean().openapi({ description: 'Whether an API key is configured' }),
-    apiKeyOptional: z
-      .boolean()
+    apiKeySource: ProviderSettingSourceSchema.optional(),
+    missing: z
+      .array(z.enum(PROVIDER_NEEDS))
       .optional()
-      .openapi({ description: 'Whether the provider works with an endpoint and no API key' }),
+      .openapi({ description: 'What still has to be set up before the provider works' }),
     description: z.string().openapi({ description: 'Provider description' }),
     supportsImages: z
       .boolean()
@@ -25,6 +34,11 @@ export const ProviderStatusSchema = z
       .boolean()
       .optional()
       .openapi({ description: 'Whether a custom endpoint is configured' }),
+    endpoint: z
+      .string()
+      .optional()
+      .openapi({ description: 'The custom endpoint in use. Only administrators get it' }),
+    endpointSource: ProviderSettingSourceSchema.optional(),
     requiresAccountId: z
       .boolean()
       .optional()
@@ -33,6 +47,11 @@ export const ProviderStatusSchema = z
       .boolean()
       .optional()
       .openapi({ description: 'Whether an account ID is configured' }),
+    accountId: z
+      .string()
+      .optional()
+      .openapi({ description: 'The account ID in use. Only administrators get it' }),
+    accountIdSource: ProviderSettingSourceSchema.optional(),
     imageEnabled: z
       .boolean()
       .optional()
@@ -51,19 +70,25 @@ export const ProvidersStatusResponseSchema = z
 
 export const SetProviderKeyRequestSchema = z
   .object({
-    apiKey: z.string().min(1).openapi({ description: 'API key to set (or empty to clear)' }),
+    apiKey: z.string().trim().min(1).openapi({ description: 'API key to set' }),
   })
   .openapi('SetProviderKeyRequest');
 
 export const SetProviderEndpointRequestSchema = z
   .object({
-    endpoint: z.string().openapi({ description: 'Custom endpoint URL (or empty to clear)' }),
+    endpoint: z
+      .string()
+      .trim()
+      .openapi({ description: 'Custom endpoint URL (or empty to remove the saved one)' }),
   })
   .openapi('SetProviderEndpointRequest');
 
 export const SetProviderAccountIdRequestSchema = z
   .object({
-    accountId: z.string().openapi({ description: 'Account ID (or empty to clear)' }),
+    accountId: z
+      .string()
+      .trim()
+      .openapi({ description: 'Account ID (or empty to remove the saved one)' }),
   })
   .openapi('SetProviderAccountIdRequest');
 

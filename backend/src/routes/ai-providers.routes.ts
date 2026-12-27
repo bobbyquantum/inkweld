@@ -6,7 +6,7 @@
  */
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { requireAuth, requireAdmin } from '../middleware/auth';
-import { configService } from '../services/config.service';
+import { configService, type ConfigValue } from '../services/config.service';
 import { imageGenerationService } from '../services/image-generation.service';
 import {
   fetchFalModelWithSchema,
@@ -23,6 +23,7 @@ import {
   ImageModelsResponseSchema,
   type OpenRouterModelSchema,
   OpenRouterModelsResponseSchema,
+  type ProviderStatusSchema,
   ProvidersStatusResponseSchema,
   SetImageEnabledRequestSchema,
   SetProviderAccountIdRequestSchema,
@@ -31,8 +32,14 @@ import {
   SuccessResponseSchema,
   WorkersAiModelsResponseSchema,
 } from '../schemas/ai-providers.schemas';
-import { PROVIDER_DEFINITIONS, getAppName, getAppUrl } from '../services/ai-provider-definitions';
-import type { AppContext } from '../types/context';
+import {
+  PROVIDER_DEFINITIONS,
+  type ProviderDef,
+  getAppName,
+  getAppUrl,
+} from '../services/ai-provider-definitions';
+import type { ConfigKey } from '../db/schema/config';
+import type { AppContext, DatabaseInstance } from '../types/context';
 
 const providerLog = logger.child('AIProviders');
 
@@ -69,73 +76,80 @@ const getStatusRoute = createRoute({
   },
 });
 
+/** The settings behind all the cards, to be read in one go. */
+const STATUS_SETTINGS = PROVIDER_DEFINITIONS.flatMap((def) => [
+  def.apiKeyConfigKey,
+  def.endpointConfigKey,
+  def.accountIdConfigKey,
+  def.imageEnabledConfigKey,
+]).filter((key) => key !== undefined);
+
+/** A setting that is there: what it says, and where it comes from. */
+function present(setting: ConfigValue | undefined) {
+  if (!setting?.value.trim() || setting.source === 'default') return undefined;
+  return { value: setting.value, source: setting.source };
+}
+
+/** What the card of a provider shows. The key itself stays here. */
+function providerStatus(
+  def: ProviderDef,
+  settings: Partial<Record<ConfigKey, ConfigValue>>,
+  forAdmin: boolean
+): z.infer<typeof ProviderStatusSchema> {
+  const read = (key: ConfigKey | undefined) => key && settings[key];
+  const set = {
+    apiKey: present(read(def.apiKeyConfigKey)),
+    endpoint: present(read(def.endpointConfigKey)),
+    accountId: present(read(def.accountIdConfigKey)),
+  };
+  const missing = def.needs.filter((need) => !set[need]);
+  // A switch that nobody has touched is on once the provider has what it needs.
+  const imageSwitch = read(def.imageEnabledConfigKey);
+  const imageEnabledExplicit = imageSwitch && imageSwitch.source !== 'default';
+
+  return {
+    id: def.id,
+    name: def.name,
+    hasApiKey: !!set.apiKey,
+    apiKeySource: set.apiKey?.source,
+    missing,
+    description: def.description,
+    supportsImages: def.supportsImages,
+    supportsText: def.supportsText,
+    requiresEndpoint: !!def.endpointConfigKey,
+    hasEndpoint: def.endpointConfigKey && !!set.endpoint,
+    endpoint: forAdmin ? set.endpoint?.value : undefined,
+    endpointSource: set.endpoint?.source,
+    requiresAccountId: !!def.accountIdConfigKey,
+    hasAccountId: def.accountIdConfigKey && !!set.accountId,
+    accountId: forAdmin ? set.accountId?.value : undefined,
+    accountIdSource: set.accountId?.source,
+    imageEnabled:
+      imageSwitch &&
+      (imageEnabledExplicit
+        ? imageSwitch.value === 'true' || imageSwitch.value === '1'
+        : missing.length === 0),
+    imageEnabledExplicit,
+  };
+}
+
 aiProvidersRoutes.openapi(getStatusRoute, async (c) => {
-  const db = c.get('db');
-
-  const providers = await Promise.all(
-    PROVIDER_DEFINITIONS.map(async (def) => {
-      const apiKeyConfig = await configService.get(
-        db,
-        def.apiKeyConfigKey as Parameters<typeof configService.get>[1]
-      );
-      const hasApiKey = !!apiKeyConfig.value;
-
-      let hasEndpoint: boolean | undefined;
-      if (def.endpointConfigKey) {
-        const endpointConfig = await configService.get(
-          db,
-          def.endpointConfigKey as Parameters<typeof configService.get>[1]
-        );
-        hasEndpoint = !!endpointConfig.value;
-      }
-
-      // Check account ID for providers that require it (e.g., Workers AI)
-      let hasAccountId: boolean | undefined;
-      if (def.accountIdConfigKey) {
-        const accountIdConfig = await configService.get(
-          db,
-          def.accountIdConfigKey as Parameters<typeof configService.get>[1]
-        );
-        hasAccountId = !!accountIdConfig.value;
-      }
-
-      // Get image enabled state if this provider supports images
-      let imageEnabled: boolean | undefined;
-      let imageEnabledExplicit: boolean | undefined;
-      if (def.supportsImages && def.imageEnabledConfigKey) {
-        const enabledConfig = await configService.getBooleanWithSource(
-          db,
-          def.imageEnabledConfigKey as Parameters<typeof configService.get>[1]
-        );
-        imageEnabledExplicit = enabledConfig.isExplicitlySet;
-        // If explicitly set, use that value; otherwise auto-enable if API key (or endpoint, where the key is optional) is present
-        if (enabledConfig.isExplicitlySet) {
-          imageEnabled = enabledConfig.value;
-        } else {
-          imageEnabled = def.apiKeyOptional ? !!hasEndpoint : hasApiKey;
-        }
-      }
-
-      return {
-        id: def.id,
-        name: def.name,
-        hasApiKey,
-        apiKeyOptional: def.apiKeyOptional,
-        description: def.description,
-        supportsImages: def.supportsImages,
-        supportsText: def.supportsText,
-        requiresEndpoint: !!def.endpointConfigKey,
-        hasEndpoint,
-        requiresAccountId: !!def.accountIdConfigKey,
-        hasAccountId,
-        imageEnabled,
-        imageEnabledExplicit,
-      };
-    })
-  );
-
+  const settings = await configService.getMany(c.get('db'), STATUS_SETTINGS);
+  const forAdmin = !!c.get('user')?.isAdmin;
+  const providers = PROVIDER_DEFINITIONS.map((def) => providerStatus(def, settings, forAdmin));
   return c.json({ providers }, 200);
 });
+
+/**
+ * Store what an administrator entered. With nothing entered the saved value
+ * goes, and the environment counts again, as everywhere in the settings.
+ */
+async function saveSetting(db: DatabaseInstance, key: ConfigKey, value: string): Promise<void> {
+  if (value) await configService.set(db, key, value);
+  else await configService.delete(db, key);
+  // Pictures, and /config/features, go by the new settings at once.
+  imageGenerationService.invalidateConfiguration();
+}
 
 // Set provider API key (admin only)
 const setKeyRoute = createRoute({
@@ -186,19 +200,7 @@ aiProvidersRoutes.openapi(setKeyRoute, async (c) => {
     return c.json({ error: `Unknown provider: ${providerId}` }, 400);
   }
 
-  await configService.set(
-    db,
-    provider.apiKeyConfigKey as Parameters<typeof configService.set>[1],
-    apiKey
-  );
-
-  // Invalidate cached provider configuration so changes take effect immediately
-  imageGenerationService.invalidateConfiguration();
-  // Invalidate the model-list caches for the affected provider so the
-  // dropdown refreshes immediately instead of serving stale results for
-  // up to an hour after a key/endpoint rotation.
-  if (providerId === 'openai') openaiCompatibleModelsCache = null;
-  if (providerId === 'openrouter') openRouterModelsCache = null;
+  await saveSetting(db, provider.apiKeyConfigKey, apiKey);
 
   return c.json({ success: true }, 200);
 });
@@ -209,7 +211,8 @@ const deleteKeyRoute = createRoute({
   path: '/:providerId/key',
   tags: ['AI Providers'],
   summary: 'Delete provider API key',
-  description: 'Remove the API key for a provider',
+  description:
+    "Remove the saved API key of a provider. One in the server's environment counts again after that",
   operationId: 'deleteAiProviderKey',
   request: {
     params: z.object({
@@ -246,16 +249,7 @@ aiProvidersRoutes.openapi(deleteKeyRoute, async (c) => {
     return c.json({ error: `Unknown provider: ${providerId}` }, 400);
   }
 
-  await configService.set(
-    db,
-    provider.apiKeyConfigKey as Parameters<typeof configService.set>[1],
-    ''
-  );
-
-  // Invalidate cached provider configuration so changes take effect immediately
-  imageGenerationService.invalidateConfiguration();
-  if (providerId === 'openai') openaiCompatibleModelsCache = null;
-  if (providerId === 'openrouter') openRouterModelsCache = null;
+  await saveSetting(db, provider.apiKeyConfigKey, '');
 
   return c.json({ success: true }, 200);
 });
@@ -266,7 +260,8 @@ const setEndpointRoute = createRoute({
   path: '/:providerId/endpoint',
   tags: ['AI Providers'],
   summary: 'Set provider endpoint',
-  description: 'Set or update the custom endpoint for a provider (e.g., Stable Diffusion)',
+  description:
+    'Set, update or, with an empty one, remove the custom endpoint of a provider (e.g., Stable Diffusion)',
   operationId: 'setAiProviderEndpoint',
   request: {
     params: z.object({
@@ -313,15 +308,7 @@ aiProvidersRoutes.openapi(setEndpointRoute, async (c) => {
     return c.json({ error: `Provider ${providerId} does not support custom endpoints` }, 400);
   }
 
-  await configService.set(
-    db,
-    provider.endpointConfigKey as Parameters<typeof configService.set>[1],
-    endpoint
-  );
-
-  // Invalidate cached provider configuration so changes take effect immediately
-  imageGenerationService.invalidateConfiguration();
-  if (providerId === 'openai') openaiCompatibleModelsCache = null;
+  await saveSetting(db, provider.endpointConfigKey, endpoint);
 
   return c.json({ success: true }, 200);
 });
@@ -332,7 +319,8 @@ const setAccountIdRoute = createRoute({
   path: '/:providerId/account-id',
   tags: ['AI Providers'],
   summary: 'Set provider account ID',
-  description: 'Set or update the account ID for a provider (e.g., Cloudflare Workers AI)',
+  description:
+    'Set, update or, with an empty one, remove the account ID of a provider (e.g., Cloudflare Workers AI)',
   operationId: 'setAiProviderAccountId',
   request: {
     params: z.object({
@@ -379,14 +367,7 @@ aiProvidersRoutes.openapi(setAccountIdRoute, async (c) => {
     return c.json({ error: `Provider ${providerId} does not require an account ID` }, 400);
   }
 
-  await configService.set(
-    db,
-    provider.accountIdConfigKey as Parameters<typeof configService.set>[1],
-    accountId
-  );
-
-  // Invalidate cached provider configuration so changes take effect immediately
-  imageGenerationService.invalidateConfiguration();
+  await saveSetting(db, provider.accountIdConfigKey, accountId);
 
   return c.json({ success: true }, 200);
 });
@@ -444,14 +425,7 @@ aiProvidersRoutes.openapi(setImageEnabledRoute, async (c) => {
     return c.json({ error: `Provider ${providerId} does not support image generation` }, 400);
   }
 
-  await configService.set(
-    db,
-    provider.imageEnabledConfigKey as Parameters<typeof configService.set>[1],
-    enabled ? 'true' : 'false'
-  );
-
-  // Invalidate cached provider configuration so /config/features returns fresh data
-  imageGenerationService.invalidateConfiguration();
+  await saveSetting(db, provider.imageEnabledConfigKey, enabled ? 'true' : 'false');
 
   return c.json({ success: true }, 200);
 });
@@ -513,7 +487,11 @@ const getOpenRouterModelsRoute = createRoute({
 });
 
 aiProvidersRoutes.openapi(getOpenRouterModelsRoute, async (c) => {
-  const db = c.get('db');
+  // Get OpenRouter API key
+  const apiKeyConfig = await configService.get(c.get('db'), 'AI_OPENROUTER_API_KEY');
+  if (!apiKeyConfig.value) {
+    return c.json({ error: 'OpenRouter API key not configured' }, 400);
+  }
 
   // Check if we have a valid cache
   if (openRouterModelsCache && Date.now() - openRouterModelsCache.timestamp < CACHE_TTL_MS) {
@@ -525,12 +503,6 @@ aiProvidersRoutes.openapi(getOpenRouterModelsRoute, async (c) => {
       },
       200
     );
-  }
-
-  // Get OpenRouter API key
-  const apiKeyConfig = await configService.get(db, 'AI_OPENROUTER_API_KEY');
-  if (!apiKeyConfig.value) {
-    return c.json({ error: 'OpenRouter API key not configured' }, 400);
   }
 
   try {
@@ -616,8 +588,10 @@ aiProvidersRoutes.openapi(getOpenRouterModelsRoute, async (c) => {
 // OpenAI-Compatible Models Fetching
 // ============================================================================
 
-// Cache for OpenAI-compatible models
+// Cache for OpenAI-compatible models. It belongs to the address and the key that
+// it was loaded with, so a changed setting never shows the models of the old one.
 let openaiCompatibleModelsCache: {
+  source: string;
   models: Array<{ id: string; name: string }>;
   timestamp: number;
 } | null = null;
@@ -670,11 +644,18 @@ const getOpenaiCompatibleModelsRoute = createRoute({
 });
 
 aiProvidersRoutes.openapi(getOpenaiCompatibleModelsRoute, async (c) => {
-  const db = c.get('db');
+  const { AI_OPENAI_API_KEY: keyCfg, AI_OPENAI_ENDPOINT: endpointCfg } =
+    await configService.getMany(c.get('db'), ['AI_OPENAI_API_KEY', 'AI_OPENAI_ENDPOINT']);
+  const apiKey = keyCfg.value;
+  const endpoint = endpointCfg.value || 'https://api.openai.com/v1';
 
-  // Check cache
+  if (!apiKey.trim()) {
+    return c.json({ error: 'OpenAI-compatible API key not configured' }, 400);
+  }
+
+  const source = `${endpoint} ${apiKey}`;
   if (
-    openaiCompatibleModelsCache &&
+    openaiCompatibleModelsCache?.source === source &&
     Date.now() - openaiCompatibleModelsCache.timestamp < CACHE_TTL_MS
   ) {
     return c.json(
@@ -685,18 +666,6 @@ aiProvidersRoutes.openapi(getOpenaiCompatibleModelsRoute, async (c) => {
       },
       200
     );
-  }
-
-  // Get API key and endpoint from DB (fall back to env)
-  const [keyCfg, endpointCfg] = await Promise.all([
-    configService.get(db, 'AI_OPENAI_API_KEY'),
-    configService.get(db, 'AI_OPENAI_ENDPOINT'),
-  ]);
-  const apiKey = keyCfg.value || process.env.OPENAI_API_KEY || '';
-  const endpoint = endpointCfg.value || process.env.OPENAI_API_BASE || 'https://api.openai.com/v1';
-
-  if (!apiKey.trim()) {
-    return c.json({ error: 'OpenAI-compatible API key not configured' }, 400);
   }
 
   try {
@@ -745,6 +714,7 @@ aiProvidersRoutes.openapi(getOpenaiCompatibleModelsRoute, async (c) => {
 
     // Update cache
     openaiCompatibleModelsCache = {
+      source,
       models,
       timestamp: Date.now(),
     };

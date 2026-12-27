@@ -165,6 +165,7 @@ export * from './project-rename-redirect';
 export * from './project-storage-size';
 export * from './project-tombstone';
 export * from './provider-error';
+export * from './provider-setting-source';
 export * from './provider-status';
 export * from './provider-success-response';
 export * from './providers-status-response';
