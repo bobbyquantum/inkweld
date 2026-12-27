@@ -8,6 +8,7 @@ import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { requireAiEnabled } from '../utils/ai-kill-switch';
 import {
+  customImageSizes,
   imageGenerationLimit,
   PIXEL_SIZE_PATTERN,
   RATIO_PATTERN,
@@ -33,7 +34,6 @@ import type {
   ImageProviderType,
   ReferenceImage,
   WorldbuildingContext,
-  CustomImageSize,
   ResolvedImageRequest,
 } from '../types/image-generation';
 
@@ -531,19 +531,11 @@ const getCustomSizesRoute = createRoute({
   },
 });
 
-aiImageRoutes.openapi(getCustomSizesRoute, async (c) => {
-  const db = c.get('db');
-
-  try {
-    const sizesJson = await configService.get(db, 'AI_IMAGE_CUSTOM_SIZES');
-    const sizes: CustomImageSize[] =
-      sizesJson && typeof sizesJson === 'string' ? JSON.parse(sizesJson) : [];
-    return c.json({ sizes }, 200);
-  } catch (error) {
-    aiImageLog.error(' Error getting custom sizes:', error);
-    return c.json({ sizes: [] }, 200);
-  }
-});
+// A failed read is an error, not an empty list: the settings page would show
+// no sizes, and the next one saved there would replace those that are stored.
+aiImageRoutes.openapi(getCustomSizesRoute, async (c) =>
+  c.json({ sizes: await customImageSizes(c.get('db')) }, 200)
+);
 
 // Update custom image sizes (admin only)
 const updateCustomSizesRoute = createRoute({

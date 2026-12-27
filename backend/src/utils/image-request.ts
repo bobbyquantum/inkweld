@@ -5,11 +5,13 @@
  */
 import { userRateLimiter } from '../middleware/rate-limit';
 import type { ImageModelProfile } from '../db/schema/image-model-profiles';
+import { configService } from '../services/config.service';
 import { imageAuditService } from '../services/image-audit.service';
 import { imageProfileService } from '../services/image-profile.service';
 import { logger } from '../services/logger.service';
 import type { DatabaseInstance } from '../types/context';
 import type {
+  CustomImageSize,
   ImageGenerateResponse,
   ImageProviderType,
   ImageSize,
@@ -35,6 +37,23 @@ export function isUnlistedSizeAllowed(size: string): boolean {
   if (!PIXEL_SIZE_PATTERN.test(size)) return false;
   const [width, height] = size.split('x').map(Number);
   return width * height <= MAX_UNLISTED_PIXELS;
+}
+
+/** The sizes an administrator added for profiles without a list of their own. */
+export async function customImageSizes(db: DatabaseInstance): Promise<CustomImageSize[]> {
+  const { value } = await configService.get(db, 'AI_IMAGE_CUSTOM_SIZES');
+  if (!value) return [];
+  try {
+    return JSON.parse(value) as CustomImageSize[];
+  } catch (error) {
+    imageRequestLog.error('AI_IMAGE_CUSTOM_SIZES is not valid JSON', error);
+    return [];
+  }
+}
+
+async function isCustomSize(db: DatabaseInstance, size: string): Promise<boolean> {
+  const sizes = await customImageSizes(db);
+  return sizes.some(({ width, height }) => `${width}x${height}` === size);
 }
 
 /** The size providers fall back to when a request names none. */
@@ -97,7 +116,8 @@ export async function resolveProfileSettings(
     size &&
     !profile.supportedSizes &&
     size !== profile.defaultSize &&
-    !isUnlistedSizeAllowed(size)
+    !isUnlistedSizeAllowed(size) &&
+    !(await isCustomSize(db, size))
   ) {
     return {
       error: `Size '${size}' is not allowed by this profile. Ask an administrator to list it in the profile's sizes.`,

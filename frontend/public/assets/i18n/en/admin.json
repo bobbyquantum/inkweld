@@ -465,7 +465,7 @@
     "deleteProfile": "Delete profile",
     "customSizes": "Custom Image Sizes",
     "customSizesDesc": "Define custom resolution profiles for image generation",
-    "customSizesHelp": "Custom sizes are available in addition to the standard sizes offered by each provider. Users can select these when generating images.",
+    "customSizesHelp": "People can choose these in addition to the usual sizes, with every image profile that has no list of supported sizes. To offer one with a profile that has a list, add it to that list too.",
     "noCustomSizes": "No custom sizes defined",
     "removeSize": "Remove this size",
     "addCustomSize": "Add Custom Size",

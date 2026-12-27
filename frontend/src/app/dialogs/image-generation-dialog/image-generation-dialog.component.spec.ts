@@ -897,6 +897,22 @@ describe('ImageGenerationDialogComponent', () => {
   });
 
   describe('custom sizes', () => {
+    const profileWithoutSizes: PublicImageModelProfile = {
+      id: 'covers',
+      name: 'Covers',
+      description: null,
+      provider: PublicImageModelProfileProvider.Openai,
+      modelId: 'gpt-image-2.6-flare',
+      supportsImageInput: true,
+      supportsCustomResolutions: false,
+      supportedSizes: null,
+      defaultSize: null,
+      enabled: true,
+      sortOrder: 0,
+      usesAspectRatioOnly: false,
+      creditCost: 1,
+    };
+
     beforeEach(async () => {
       fixture.detectChanges();
       await flushPromises();
@@ -914,7 +930,37 @@ describe('ImageGenerationDialogComponent', () => {
       expect(options.every(o => !o.isCustom)).toBe(true);
     });
 
+    it('offers custom sizes only where the server accepts them', () => {
+      component.customSizes.set([
+        { id: 'banner', name: 'Banner', width: 1920, height: 640 },
+        { id: 'poster', name: 'Poster', width: 1600, height: 2400 },
+      ]);
+
+      component.selectedProfile.set({
+        ...profileWithoutSizes,
+        supportedSizes: ['1024x1536', '1600x2400'],
+      });
+      expect(component.sizeOptions()).toEqual([
+        { value: '1024x1536', label: '1024×1536', megapixels: '1.57' },
+        {
+          value: '1600x2400',
+          label: '1600×2400 (Poster)',
+          megapixels: '3.84',
+          isCustom: true,
+        },
+      ]);
+
+      component.selectedProfile.set(profileWithoutSizes);
+      expect(
+        component
+          .sizeOptions()
+          .filter(o => o.isCustom)
+          .map(o => o.label)
+      ).toEqual(['1920×640 (Banner)', '1600×2400 (Poster)']);
+    });
+
     it('should merge custom sizes with default sizes', () => {
+      component.selectedProfile.set(profileWithoutSizes);
       component.customSizes.set([
         { id: 'custom-1', name: 'My Custom Size', width: 1234, height: 5678 },
       ]);
@@ -926,6 +972,7 @@ describe('ImageGenerationDialogComponent', () => {
     });
 
     it('should filter out duplicate custom sizes that match defaults', () => {
+      component.selectedProfile.set(profileWithoutSizes);
       // 1024x1024 is a default size
       component.customSizes.set([
         {
@@ -943,6 +990,7 @@ describe('ImageGenerationDialogComponent', () => {
     });
 
     it('should get size label for custom size', () => {
+      component.selectedProfile.set(profileWithoutSizes);
       component.customSizes.set([
         {
           id: 'custom-test',

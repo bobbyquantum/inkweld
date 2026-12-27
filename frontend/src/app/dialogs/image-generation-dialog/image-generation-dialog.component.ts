@@ -387,10 +387,15 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     const dimensions = /^(\d+)x(\d+)$/.exec(size);
     if (dimensions) {
       const [width, height] = dimensions.slice(1).map(Number);
+      const custom = this.customSizes().find(
+        s => s.width === width && s.height === height
+      );
+      const pixels = `${width}×${height}`;
       return {
         value: size,
-        label: `${width}×${height}`,
+        label: custom ? `${pixels} (${custom.name})` : pixels,
         megapixels: ((width * height) / 1_000_000).toFixed(2),
+        ...(custom && { isCustom: true }),
       };
     }
 
@@ -456,55 +461,28 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Build size options based on:
-   * 1. Selected profile's supported sizes (if configured)
-   * 2. Custom sizes from admin configuration
-   * 3. Default size options as fallback
+   * The sizes to choose from: those of the selected profile, or, when it
+   * names none, the usual ones and those that an administrator added. The
+   * server refuses a size that a profile's own list leaves out.
    *
    * Handles both dimension format (1920x1080) and aspect ratio format (16:9@4K)
    */
   readonly sizeOptions = computed(() => {
-    const profile = this.selectedProfile();
-    const custom = this.customSizes();
+    const listed = this.sizeOptionsFor(
+      this.selectedProfile()?.supportedSizes ?? []
+    );
+    if (listed.length > 0) return listed;
 
-    // Get supported sizes from the profile, or empty array
-    const supportedSizes = profile?.supportedSizes ?? [];
+    const usual = this.defaultSizeOptions.map(({ value }) => value);
+    const added = this.customSizes().map(s => `${s.width}x${s.height}`);
+    return this.sizeOptionsFor([...new Set([...usual, ...added])]);
+  });
 
-    // First, add sizes from the profile's supported sizes
-    const options = supportedSizes
+  private sizeOptionsFor(sizes: string[]): SizeOption[] {
+    return sizes
       .map(size => this.sizeOption(size))
       .filter(option => option !== null);
-
-    // If no profile sizes configured, use defaults
-    if (options.length === 0) {
-      options.push(...this.defaultSizeOptions);
-    }
-
-    // Add custom sizes (only for dimension-based profiles)
-    const hasAspectRatioSizes = supportedSizes.some(
-      s => this.parseAspectRatioSize(s) !== null
-    );
-    if (!hasAspectRatioSizes) {
-      const customOptions = custom.map(cs => {
-        const mp = (cs.width * cs.height) / 1_000_000;
-        return {
-          value: `${cs.width}x${cs.height}`,
-          label: `${cs.width}×${cs.height} (${cs.name})`,
-          megapixels: mp.toFixed(2),
-          isCustom: true,
-        };
-      });
-
-      // Filter out any custom sizes that match existing options
-      const existingValues = new Set(options.map(o => o.value));
-      const uniqueCustom = customOptions.filter(
-        c => !existingValues.has(c.value)
-      );
-      options.push(...uniqueCustom);
-    }
-
-    return options;
-  });
+  }
 
   constructor() {
     // When profile changes, update size options if needed

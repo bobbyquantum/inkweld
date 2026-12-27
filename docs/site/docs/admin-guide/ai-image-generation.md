@@ -86,7 +86,7 @@ Providers retire their image models, OpenAI after about a year ([its list of dat
 
 ### Custom Image Sizes
 
-The **Custom Image Sizes** card on **Admin → AI Images** adds your own entries to the sizes people see when they generate an image with a profile that uses pixel sizes. They don't extend a profile's own list: if the profile has **Supported Sizes**, add the size there too (for example `1600x2560`), or the server refuses it. Give each one a name, and a width and height from 256 to 4096 pixels, click **Add Custom Size**, then **Save Custom Sizes**.
+The **Custom Image Sizes** card on **Admin → AI Images** adds your own entries to the sizes people see when they generate an image with a profile that has no **Supported Sizes**. They don't extend a profile's own list: to offer one there, add it to the list too (for example `1600x2560`), and people see it under the name you gave it here. Give each one a name, and a width and height from 256 to 4096 pixels, click **Add Custom Size**, then **Save Custom Sizes**.
 
 ### Provider Setup
 
