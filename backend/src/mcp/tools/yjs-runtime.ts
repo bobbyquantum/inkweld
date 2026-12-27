@@ -12,11 +12,10 @@ import { withProseTabs } from '../../utils/prose-tabs';
 import { type SchemaLike } from '../../utils/schema-hash';
 import type { McpContext } from '../mcp.types';
 import { type Element } from '../../schemas/element.schemas';
-import { uniqueRows, writeElementRows, writeRows } from '@inkweld/project-library';
+import { readElementRows, uniqueRows, writeElementRows, writeRows } from '@inkweld/project-library';
 import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
 import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
 import { YjsWorkerService, type YjsWorkerContext } from '../../services/yjs-worker.service';
-import { logger } from '../../services/logger.service';
 import {
   deleteYMapPath,
   expandWorldbuildingPaths,
@@ -37,8 +36,6 @@ import {
   readTagDefinitions,
   removeTagsOfElements as removeTagsOfElementsInDoc,
 } from './tag-store';
-
-const yjsRuntimeLog = logger.child('Yjs-Runtime');
 
 /**
  * Check if running on Cloudflare Workers (has DO bindings)
@@ -68,45 +65,42 @@ export async function getElements(
   }
 }
 
+/** The project tree after a change, and what the caller wants to know about it. */
+export interface TreeChange<T> {
+  /** The whole tree, in its sequence and with its levels. */
+  elements: Element[];
+  result: T;
+}
+
 /**
- * Replace all elements in a project (works on both runtimes).
- * Guards against accidentally wiping a non-empty project to zero elements
- * unless `allowEmpty` is set (e.g. by delete_element removing the last element).
+ * Change the project tree in one step (works on both runtimes). `change` gets
+ * the elements as they are now and gives back how they should be; when it
+ * throws, nothing is written.
+ *
+ * It can't wait for anything, so that nobody's change can come in between:
+ * handing over a list that was read earlier would undo what others did since,
+ * the app or another call of the same agent. On Bun `change` works on the live
+ * document. On Workers it works on a copy, and only the rows it wrote go to
+ * the Durable Object, which merges them like the change of any other device.
  */
-export async function replaceAllElements(
+export async function changeElements<T>(
   ctx: McpContext,
   username: string,
   slug: string,
-  elements: Element[],
-  options?: { allowEmpty?: boolean }
-): Promise<void> {
-  if (isCloudflareWorkers(ctx)) {
-    const workerCtx: YjsWorkerContext = {
-      env: ctx.env as { YJS_PROJECTS: NonNullable<NonNullable<typeof ctx.env>['YJS_PROJECTS']> },
-      authToken: ctx.authToken ?? '',
-    };
-    const workerService = new YjsWorkerService(workerCtx);
-    await workerService.replaceAllElements(username, slug, elements, options?.allowEmpty);
-  } else {
-    const { yjsService } = await import('../../services/yjs.service');
-    const docId = `${username}:${slug}:elements/`;
-    const sharedDoc = await yjsService.getDocument(docId);
-    const elementsArray = sharedDoc.doc.getArray<Element>('elements');
-
-    if (!options?.allowEmpty && elementsArray.length > 0 && elements.length === 0) {
-      yjsRuntimeLog.error(
-        `Blocked replace_all that would wipe ${elementsArray.length} elements to 0 for ${username}/${slug}`
-      );
-      throw new Error(
-        `Refusing to replace ${elementsArray.length} existing elements with an empty array. ` +
-          `This is likely a bug in the caller. Use delete_element to remove elements intentionally.`
-      );
-    }
-
-    sharedDoc.doc.transact(() => {
-      writeElementRows(elementsArray, elements);
-    });
-  }
+  change: (elements: Element[]) => TreeChange<T>
+): Promise<T> {
+  const editable = await openEditableDocument(`${username}:${slug}:elements/`, {
+    env: ctx.env,
+    authToken: ctx.authToken,
+  });
+  const rows = editable.doc.getArray<Element>('elements');
+  const result = editable.doc.transact(() => {
+    const changed = change(readElementRows(rows));
+    writeElementRows(rows, changed.elements);
+    return changed.result;
+  });
+  await editable.commit();
+  return result;
 }
 
 /**

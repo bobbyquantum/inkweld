@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import * as Y from 'yjs';
 import {
+  changeElements,
   getElements,
   getRelationships,
   getSchemas,
-  replaceAllElements,
   replaceAllRelationships,
 } from '../src/mcp/tools/yjs-runtime';
 import { yjsService } from '../src/services/yjs.service';
@@ -64,11 +64,10 @@ describe('elements document lists on Bun', () => {
     doc.getArray('elements').push([element('a', 0), element('b', 1), element('c', 2)]);
     const theirs = editElsewhere(doc, 'elements', element('c', 2, 'theirs'));
 
-    const elements = await getElements(ctx, 'alice', 'novel');
-    await replaceAllElements(ctx, 'alice', 'novel', [
-      { ...elements[0], name: 'ours' },
-      ...elements.slice(1),
-    ]);
+    await changeElements(ctx, 'alice', 'novel', ([first, ...others]) => ({
+      elements: [{ ...first, name: 'ours' }, ...others],
+      result: undefined,
+    }));
     Y.applyUpdate(doc, theirs);
 
     const merged = await getElements(ctx, 'alice', 'novel');

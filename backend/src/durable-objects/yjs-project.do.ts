@@ -49,7 +49,6 @@ import {
   type OrderedRow,
   proseTabFragmentName,
   readElementRows,
-  writeElementRows,
   writeRows,
 } from '@inkweld/project-library';
 import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
@@ -768,8 +767,6 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
         return this.handleDestroyProject();
       case 'GET /api/elements':
         return this.handleGetElements(documentId);
-      case 'POST /api/elements':
-        return this.handleMutateElements(request, documentId);
       case 'GET /api/document':
         return this.handleGetDocument(documentId);
       case 'GET /api/documents':
@@ -1067,154 +1064,6 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });
-  }
-
-  private guardReplaceAll(
-    elementsArray: { length: number },
-    body: { elements?: Record<string, unknown>[]; allowEmpty?: boolean }
-  ): Response | null {
-    if (!body.elements || !Array.isArray(body.elements)) {
-      return new Response(JSON.stringify({ error: 'elements array required for replace_all' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-    if (!body.allowEmpty && elementsArray.length > 0 && body.elements.length === 0) {
-      console.error(
-        `[DO-HTTP] Blocked replace_all that would wipe ${elementsArray.length} elements to 0`
-      );
-      return new Response(
-        JSON.stringify({
-          error: `Refusing to replace ${elementsArray.length} existing elements with an empty array`,
-        }),
-        { status: 409, headers: { 'Content-Type': 'application/json' } }
-      );
-    }
-    return null;
-  }
-
-  /**
-   * POST /api/elements - Mutate elements array
-   * Body: { action: 'replace_all' | 'insert' | 'update' | 'delete', elements?: Element[], element?: Element, elementId?: string, parentId?: string | null }
-   */
-  private async handleMutateElements(request: Request, documentId: string): Promise<Response> {
-    console.log('[DO-HTTP] handleMutateElements - getting document...');
-    const sharedDoc = await this.getOrCreateDocument(documentId);
-    const elementsArray = sharedDoc.getArray('elements');
-
-    const body = (await request.json()) as {
-      action: 'replace_all' | 'insert' | 'update' | 'delete';
-      elements?: Record<string, unknown>[];
-      element?: Record<string, unknown>;
-      elementId?: string;
-      position?: number;
-      allowEmpty?: boolean;
-    };
-
-    console.log('[DO-HTTP] handleMutateElements - action:', body.action);
-
-    try {
-      switch (body.action) {
-        case 'replace_all': {
-          const guardResponse = this.guardReplaceAll(elementsArray, body);
-          if (guardResponse) return guardResponse;
-          const nextElements = body.elements as unknown as OrderedRow[];
-          sharedDoc.transact(() => {
-            writeElementRows(sharedDoc.getArray<OrderedRow>('elements'), nextElements);
-          });
-          break;
-        }
-        case 'insert': {
-          // Insert a single element
-          if (!body.element) {
-            return new Response(JSON.stringify({ error: 'element required for insert' }), {
-              status: 400,
-              headers: { 'Content-Type': 'application/json' },
-            });
-          }
-          const position = body.position ?? elementsArray.length;
-          const elementToInsert = body.element;
-          sharedDoc.transact(() => {
-            elementsArray.insert(position, [elementToInsert]);
-          });
-          break;
-        }
-        case 'update': {
-          // Update a single element by ID
-          if (!body.elementId || !body.element) {
-            return new Response(
-              JSON.stringify({ error: 'elementId and element required for update' }),
-              {
-                status: 400,
-                headers: { 'Content-Type': 'application/json' },
-              }
-            );
-          }
-          const currentElements: Record<string, unknown>[] = [];
-          elementsArray.forEach((value) => {
-            if (value && typeof value === 'object') {
-              currentElements.push(this.yValueToJson(value) as Record<string, unknown>);
-            }
-          });
-          const index = currentElements.findIndex((e) => e.id === body.elementId);
-          if (index === -1) {
-            return new Response(JSON.stringify({ error: 'Element not found' }), {
-              status: 404,
-              headers: { 'Content-Type': 'application/json' },
-            });
-          }
-          const elementToUpdate = body.element;
-          sharedDoc.transact(() => {
-            elementsArray.delete(index, 1);
-            elementsArray.insert(index, [elementToUpdate]);
-          });
-          break;
-        }
-        case 'delete': {
-          // Delete a single element by ID
-          if (!body.elementId) {
-            return new Response(JSON.stringify({ error: 'elementId required for delete' }), {
-              status: 400,
-              headers: { 'Content-Type': 'application/json' },
-            });
-          }
-          const currentElements: Record<string, unknown>[] = [];
-          elementsArray.forEach((value) => {
-            if (value && typeof value === 'object') {
-              currentElements.push(this.yValueToJson(value) as Record<string, unknown>);
-            }
-          });
-          const index = currentElements.findIndex((e) => e.id === body.elementId);
-          if (index === -1) {
-            return new Response(JSON.stringify({ error: 'Element not found' }), {
-              status: 404,
-              headers: { 'Content-Type': 'application/json' },
-            });
-          }
-          sharedDoc.transact(() => {
-            elementsArray.delete(index, 1);
-          });
-          break;
-        }
-        default:
-          return new Response(JSON.stringify({ error: `Unknown action: ${body.action}` }), {
-            status: 400,
-            headers: { 'Content-Type': 'application/json' },
-          });
-      }
-
-      console.log('[DO-HTTP] handleMutateElements - success');
-      return new Response(JSON.stringify({ success: true }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    } catch (error) {
-      console.error('[DO-HTTP] handleMutateElements - error:', error);
-      return new Response(JSON.stringify({ error: 'Failed to mutate elements' }), {
-        status: 500,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
   }
 
   /**

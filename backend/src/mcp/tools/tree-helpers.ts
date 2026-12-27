@@ -23,6 +23,9 @@
 import { nanoid } from 'nanoid';
 import { type Element, type ElementType, ELEMENT_TYPES } from '../../schemas/element.schemas';
 
+/** Why a change of the tree can't be made, in words for the agent that asked for it. */
+export class TreeError extends Error {}
+
 /**
  * Get the Yjs document ID for a project's elements array.
  * Note: The trailing '/' is required because y-websocket appends it to the room URL.
@@ -234,7 +237,7 @@ export function insertElement(
   } else {
     const parentIndex = result.findIndex((e) => e.id === parentId);
     if (parentIndex === -1) {
-      throw new Error(`Parent element "${parentId}" not found`);
+      throw new TreeError(`Parent element "${parentId}" not found`);
     }
     level = result[parentIndex].level + 1;
   }
@@ -275,7 +278,7 @@ function findInsertionPoint(
 
   const parentIndex = elements.findIndex((e) => e.id === parentId);
   if (parentIndex === -1) {
-    throw new Error(`Parent "${parentId}" not found`);
+    throw new TreeError(`Parent "${parentId}" not found`);
   }
 
   if (afterSiblingId) {
@@ -321,14 +324,14 @@ export function moveElement(
 ): Element[] {
   const elementIndex = elements.findIndex((e) => e.id === elementId);
   if (elementIndex === -1) {
-    throw new Error(`Element "${elementId}" not found`);
+    throw new TreeError(`Element "${elementId}" not found`);
   }
 
   // Prevent moving to self or own descendant
   if (newParentId) {
     const subtree = getSubtree(elements, elementIndex);
     if (subtree.some((e) => e.id === newParentId)) {
-      throw new Error('Cannot move element into its own subtree');
+      throw new TreeError('Cannot move element into its own subtree');
     }
   }
 
@@ -344,7 +347,7 @@ export function moveElement(
   } else {
     const parentIndex = elements.findIndex((e) => e.id === newParentId);
     if (parentIndex === -1) {
-      throw new Error(`New parent "${newParentId}" not found`);
+      throw new TreeError(`New parent "${newParentId}" not found`);
     }
     newLevel = elements[parentIndex].level + 1;
   }

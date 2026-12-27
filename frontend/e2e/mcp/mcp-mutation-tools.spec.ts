@@ -88,6 +88,24 @@ test.describe('tree tools', () => {
     ]);
   });
 
+  test('keeps every element when several are created at once', async ({
+    mcpContext,
+    apiRequest,
+  }) => {
+    const target = { mcpContext, apiRequest };
+    const folder = await createElement(target, 'Planets', 'FOLDER');
+    const names = Array.from({ length: 10 }, (_, i) => `Planet ${i}`);
+
+    await Promise.all(
+      names.map(name => createElement(target, name, 'WORLDBUILDING', folder))
+    );
+
+    const paths = await treePaths(target);
+    expect(paths.filter(path => path.startsWith('Planets/')).sort()).toEqual(
+      names.map(name => `Planets/${name}`)
+    );
+  });
+
   test('renames and deletes an element', async ({ mcpContext, apiRequest }) => {
     const target = { mcpContext, apiRequest };
     const before = await treePaths(target);

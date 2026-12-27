@@ -3,6 +3,8 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as encoding from 'lib0/encoding';
 import * as Y from 'yjs';
 import { Y_MESSAGE_PRESENCE } from '@inkweld/presence';
+import { changeElements } from '../src/mcp/tools/yjs-runtime';
+import type { Element } from '../src/schemas/element.schemas';
 
 /**
  * Sockets that were attached to a document before the Durable Object
@@ -194,20 +196,22 @@ describe('YjsProject DO re-attaches hibernated sockets on wake', () => {
     return (doc?.getArray('elements').toArray() ?? []).map((e) => (e as { id: string }).id);
   }
 
-  async function replaceAll(doInstance: DoInstance, elements: unknown[]): Promise<void> {
-    const token = await signJwt({
+  /** A change of the tree as an MCP tool makes it on Workers, over the object's HTTP API. */
+  async function changeTree(
+    doInstance: DoInstance,
+    change: (elements: Element[]) => unknown[]
+  ): Promise<void> {
+    const authToken = await signJwt({
       userId: 'owner-1',
       username: 'alice',
       exp: Math.floor(Date.now() / 1000) + 3600,
     });
-    const res = await doInstance.fetch(
-      new Request(`https://yjs-do/api/elements?documentId=${encodeURIComponent(DOC_ID)}`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'replace_all', elements }),
-      })
-    );
-    expect(res.status).toBe(200);
+    const object = { fetch: (request: Request) => doInstance.fetch(request) };
+    const YJS_PROJECTS = { idFromName: (name: string) => name, get: () => object };
+    await changeElements({ env: { YJS_PROJECTS }, authToken } as never, 'alice', 'proj', (now) => ({
+      elements: change(now) as Element[],
+      result: undefined,
+    }));
   }
 
   const binarySends = (ws: { sent: unknown[] }) =>
@@ -230,7 +234,7 @@ describe('YjsProject DO re-attaches hibernated sockets on wake', () => {
     await doInstance.webSocketMessage(ws, elementUpdateFrame('quinara'));
     const before = binarySends(ws);
 
-    await replaceAll(doInstance, [{ id: 'act-1', name: 'Act 1', type: 'FOLDER', level: 0 }]);
+    await changeTree(doInstance, (elements) => elements.filter((e) => e.id === 'act-1'));
 
     expect(binarySends(ws) - before).toBe(1);
   });
@@ -238,8 +242,8 @@ describe('YjsProject DO re-attaches hibernated sockets on wake', () => {
   it('broadcasts an HTTP write that woke the object to the sleeping socket', async () => {
     const { doInstance, ws } = wakeWithSocket();
 
-    await replaceAll(doInstance, [
-      { id: 'act-1', name: 'Act 1', type: 'FOLDER', level: 0 },
+    await changeTree(doInstance, (elements) => [
+      ...elements,
       { id: 'nessa', name: 'Nessa', type: 'WORLDBUILDING', level: 0 },
     ]);
 
@@ -250,7 +254,7 @@ describe('YjsProject DO re-attaches hibernated sockets on wake', () => {
     await doInstance.webSocketMessage(ws, elementUpdateFrame('quinara'));
     expect(await elementIds(doInstance)).toContain('quinara');
     const before = binarySends(ws);
-    await replaceAll(doInstance, [{ id: 'act-1', name: 'Act 1', type: 'FOLDER', level: 0 }]);
+    await changeTree(doInstance, (elements) => elements.filter((e) => e.id === 'act-1'));
     expect(binarySends(ws) - before).toBe(1);
   });
 
@@ -271,7 +275,7 @@ describe('YjsProject DO re-attaches hibernated sockets on wake', () => {
     expect(ws.closes).toEqual([{ code: 4500, reason: 'Document not attached' }]);
   });
 
-  it('replace_all writes only what changed, and reads show each element once', async () => {
+  it('a change of the tree writes only what changed, and reads show each element once', async () => {
     const { doInstance } = wakeWithSocket();
     const act = (n: number, name = `Act ${n}`) => ({
       id: `act-${n}`,
@@ -280,7 +284,7 @@ describe('YjsProject DO re-attaches hibernated sockets on wake', () => {
       level: 0,
       order: n - 1,
     });
-    await replaceAll(doInstance, [act(1), act(2), act(3)]);
+    await changeTree(doInstance, () => [act(1), act(2), act(3)]);
 
     // A client renames one act while an agent renames another.
     const doc = (await doInstance.documents.get(DOC_ID))!;
@@ -290,7 +294,7 @@ describe('YjsProject DO re-attaches hibernated sockets on wake', () => {
       client.getArray('elements').delete(2, 1);
       client.getArray('elements').push([act(3, 'Theirs')]);
     });
-    await replaceAll(doInstance, [act(1, 'Ours'), act(2), act(3)]);
+    await changeTree(doInstance, ([first, ...others]) => [{ ...first, name: 'Ours' }, ...others]);
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(client));
 
     const names = () => doc.getArray('elements').map((e) => (e as { name: string }).name);
@@ -318,5 +322,27 @@ describe('YjsProject DO re-attaches hibernated sockets on wake', () => {
       ['Theirs', 2],
     ]);
     expect(body.duplicateIds).toEqual(['act-1']);
+  });
+
+  it('keeps every one of several changes that arrive at once, and what a person adds meanwhile', async () => {
+    const { doInstance, ws } = wakeWithSocket();
+    const chapter = (id: string) => ({ id, name: id, type: 'ITEM', level: 1 });
+    const added = Array.from({ length: 8 }, (_, i) => `chapter-${i}`);
+
+    await Promise.all([
+      ...added.map((id) =>
+        changeTree(doInstance, (elements) => [...elements, chapter(id)] as unknown[])
+      ),
+      changeTree(doInstance, (elements) =>
+        elements.map((e) => (e.id === 'act-1' ? { ...e, name: 'Prologue' } : e))
+      ),
+      doInstance.webSocketMessage(ws, elementUpdateFrame('mine')),
+    ]);
+
+    await changeTree(doInstance, (elements) => {
+      expect(elements.map((e) => e.id).sort()).toEqual(['act-1', ...added, 'mine'].sort());
+      expect(elements.find((e) => e.id === 'act-1')).toMatchObject({ name: 'Prologue' });
+      return elements;
+    });
   });
 });

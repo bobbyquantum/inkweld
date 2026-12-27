@@ -30,7 +30,7 @@ import { activityService } from '../../services/activity.service';
 import {
   isCloudflareWorkers,
   getElements as runtimeGetElements,
-  replaceAllElements as runtimeReplaceAllElements,
+  changeElements as runtimeChangeElements,
   getWorkerWorldbuildingData,
   updateWorldbuilding,
   updateDocumentContent as runtimeUpdateDocumentContent,
@@ -126,6 +126,7 @@ import {
   sortChildren,
   getSubtree,
   findParentByPosition,
+  TreeError,
 } from './tree-helpers';
 import { describeUnreadableXml } from '@inkweld/prosemirror/xml';
 import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
@@ -267,6 +268,20 @@ function resolveReorderTarget(
   return undefined;
 }
 
+/** Where an element is in the tree, for a change that is about to be made to it. */
+function elementIndex(elements: Element[], elementId: string): number {
+  const index = elements.findIndex((e) => e.id === elementId);
+  if (index === -1) throw new TreeError(`element "${elementId}" not found`);
+  return index;
+}
+
+/** The answer to an error of a tree tool. What the agent can put right isn't logged. */
+function treeToolError(doing: string, err: unknown): McpToolResult {
+  if (err instanceof TreeError) return toErrorResult(`Error: ${err.message}`);
+  mcpMutLog.error(`Error ${doing}`, err);
+  return toErrorResult(`Error ${doing}: ${err}`);
+}
+
 // ============================================
 // create_element tool
 // ============================================
@@ -352,8 +367,6 @@ Use move_elements or reorder_element to reposition after creation.`,
     }
 
     try {
-      const currentElements = await runtimeGetElements(ctx, username, slug);
-
       // Create new element (level will be set by insertElement)
       const newElement: Element = {
         id: nanoid(),
@@ -368,26 +381,18 @@ Use move_elements or reorder_element to reposition after creation.`,
         metadata: {},
       };
 
-      // Insert at correct position
-      let updatedElements: Element[];
-      try {
-        updatedElements = insertElement(currentElements, newElement, parentId);
-      } catch (err) {
-        return {
-          content: [{ type: 'text', text: `Error: ${err}` }],
-          isError: true,
-        };
-      }
-
       // Bind the worldbuilding doc (schemaId + schema copy) before the element
       // is published, so a client that opens it immediately never races the
-      // copy and has its own edits overwritten.
+      // copy and has its own edits overwritten. Not for a parent that is gone.
       if (type === 'WORLDBUILDING' && schemaId) {
+        insertElement(await runtimeGetElements(ctx, username, slug), newElement, parentId);
         await initializeWorldbuildingDoc(ctx, username, slug, newElement.id, name, schemaId);
       }
 
-      // Replace entire array (maintains positional integrity)
-      await runtimeReplaceAllElements(ctx, username, slug, updatedElements);
+      const insertedElement = await runtimeChangeElements(ctx, username, slug, (current) => {
+        const elements = insertElement(current, newElement, parentId);
+        return { elements, result: elements.find((e) => e.id === newElement.id) };
+      });
 
       await activityService.record(db, {
         projectId: result.project.projectId,
@@ -396,9 +401,6 @@ Use move_elements or reorder_element to reposition after creation.`,
         entityId: newElement.id,
         entityName: name,
       });
-
-      // Find the inserted element to return it
-      const insertedElement = updatedElements.find((e) => e.id === newElement.id);
 
       return {
         content: [
@@ -413,11 +415,7 @@ Use move_elements or reorder_element to reposition after creation.`,
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error creating element', err);
-      return {
-        content: [{ type: 'text', text: `Error creating element: ${err}` }],
-        isError: true,
-      };
+      return treeToolError('creating element', err);
     }
   },
 });
@@ -563,14 +561,22 @@ WARNING: Every element that is not in the list is deleted.`,
     if (inputError) return toErrorResult(`Error: nothing was changed. ${inputError}`);
 
     try {
-      const previous = await runtimeGetElements(ctx, username, slug);
-      const newElements = elementsFromInput(input, previous);
-      await runtimeReplaceAllElements(ctx, username, slug, newElements);
+      const { previous, removed } = await runtimeChangeElements(ctx, username, slug, (previous) => {
+        if (input.length === 0 && previous.length > 0) {
+          throw new TreeError(
+            'nothing was changed. The list is empty. Use delete_element to remove elements.'
+          );
+        }
+        const elements = elementsFromInput(input, previous);
+        const newIds = new Set(elements.map((e) => e.id));
+        return {
+          elements,
+          result: { previous, removed: previous.filter((e) => !newIds.has(e.id)) },
+        };
+      });
 
       // Elements left out are gone: take their tags off, or an element given
       // the same id later would inherit them. Elements kept keep their tags.
-      const newIds = new Set(newElements.map((e) => e.id));
-      const removed = previous.filter((e) => !newIds.has(e.id));
       await clearTagsOfRemovedElements(
         ctx,
         username,
@@ -578,7 +584,7 @@ WARNING: Every element that is not in the list is deleted.`,
         removed.map((e) => e.id)
       );
       const kept = previous.length - removed.length;
-      const added = newElements.length - kept;
+      const added = input.length - kept;
 
       await activityService.record(db, {
         projectId: result.project.projectId,
@@ -588,7 +594,7 @@ WARNING: Every element that is not in the list is deleted.`,
         entityName: null,
         metadata: {
           action: 'replace_all_elements',
-          count: newElements.length,
+          count: input.length,
         },
       });
 
@@ -603,18 +609,14 @@ WARNING: Every element that is not in the list is deleted.`,
         ],
         structuredContent: {
           success: true,
-          count: newElements.length,
+          count: input.length,
           kept,
           added,
           deleted: removed.map(({ id, name }) => ({ id, name })),
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error replacing elements', err);
-      return {
-        content: [{ type: 'text', text: `Error replacing elements: ${err}` }],
-        isError: true,
-      };
+      return treeToolError('replacing elements', err);
     }
   },
 });
@@ -689,32 +691,23 @@ This tool only updates name and type without changing position.`,
     }
 
     try {
-      const currentElements = await runtimeGetElements(ctx, username, slug);
-
-      const index = currentElements.findIndex((e) => e.id === elementId);
-      if (index === -1) {
-        return {
-          content: [{ type: 'text', text: `Error: element "${elementId}" not found` }],
-          isError: true,
+      const { oldName, element } = await runtimeChangeElements(ctx, username, slug, (current) => {
+        const index = elementIndex(current, elementId);
+        const stored = current[index];
+        const type = newType ?? stored.type;
+        const element: Element = {
+          ...stored,
+          name: newName ?? stored.name,
+          type,
+          version: (stored.version || 0) + 1,
+          expandable: type === 'FOLDER',
         };
-      }
-
-      const element = currentElements[index];
-
-      // Build updated element (keep position unchanged)
-      const updatedElement: Element = {
-        ...element,
-        name: newName ?? element.name,
-        type: newType ?? element.type,
-        version: element.version + 1,
-        expandable: (newType ?? element.type) === 'FOLDER',
-      };
-
-      // Update in place (no position change)
-      const updatedElements = [...currentElements];
-      updatedElements[index] = updatedElement;
-
-      await runtimeReplaceAllElements(ctx, username, slug, updatedElements);
+        // In place: neither the position nor the level change
+        return {
+          elements: current.with(index, element),
+          result: { oldName: stored.name, element },
+        };
+      });
 
       // Record rename activity
       if (newName !== undefined) {
@@ -724,7 +717,7 @@ This tool only updates name and type without changing position.`,
           eventType: 'element_renamed',
           entityId: elementId,
           entityName: newName,
-          metadata: { oldName: element.name },
+          metadata: { oldName },
         });
       }
 
@@ -736,20 +729,16 @@ This tool only updates name and type without changing position.`,
         content: [
           {
             type: 'text',
-            text: `Updated element "${element.name}": ${changes.join(', ')}`,
+            text: `Updated element "${oldName}": ${changes.join(', ')}`,
           },
         ],
         structuredContent: {
           success: true,
-          element: updatedElement,
+          element,
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error updating element', err);
-      return {
-        content: [{ type: 'text', text: `Error updating element: ${err}` }],
-        isError: true,
-      };
+      return treeToolError('updating element', err);
     }
   },
 });
@@ -799,23 +788,11 @@ this element in the array at deeper levels).`,
     }
 
     try {
-      const currentElements = await runtimeGetElements(ctx, username, slug);
-
-      const index = currentElements.findIndex((e) => e.id === elementId);
-      if (index === -1) {
-        return {
-          content: [{ type: 'text', text: `Error: element "${elementId}" not found` }],
-          isError: true,
-        };
-      }
-
-      const element = currentElements[index];
-      const subtree = getSubtree(currentElements, index);
-
-      // Remove element and its subtree
-      const updatedElements = removeElement(currentElements, elementId);
-
-      await runtimeReplaceAllElements(ctx, username, slug, updatedElements, { allowEmpty: true });
+      const subtree = await runtimeChangeElements(ctx, username, slug, (current) => ({
+        result: getSubtree(current, elementIndex(current, elementId)),
+        elements: removeElement(current, elementId),
+      }));
+      const [element] = subtree;
 
       await clearTagsOfRemovedElements(
         ctx,
@@ -846,11 +823,7 @@ this element in the array at deeper levels).`,
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error deleting element', err);
-      return {
-        content: [{ type: 'text', text: `Error deleting element: ${err}` }],
-        isError: true,
-      };
+      return treeToolError('deleting element', err);
     }
   },
 });
@@ -904,25 +877,19 @@ To move multiple elements, call this tool multiple times or provide all IDs.`,
     const { elementIds, newParentId } = parsedArgs;
 
     try {
-      let currentElements = await runtimeGetElements(ctx, username, slug);
-
-      const parentError = validateMoveParent(currentElements, newParentId);
-      if (parentError) return parentError;
-
-      const moveResult = moveRequestedElements(currentElements, elementIds, newParentId);
-      currentElements = moveResult.currentElements;
-      const { movedElements, errors } = moveResult;
-
-      if (movedElements.length === 0) {
-        return {
-          content: [
-            { type: 'text', text: `Error: no elements moved. Errors: ${errors.join(', ')}` },
-          ],
-          isError: true,
-        };
-      }
-
-      await runtimeReplaceAllElements(ctx, username, slug, currentElements);
+      const { movedElements, errors } = await runtimeChangeElements(
+        ctx,
+        username,
+        slug,
+        (current) => {
+          validateMoveParent(current, newParentId);
+          const moved = moveRequestedElements(current, elementIds, newParentId);
+          if (moved.movedElements.length === 0) {
+            throw new TreeError(`no elements moved. Errors: ${moved.errors.join(', ')}`);
+          }
+          return { elements: moved.currentElements, result: moved };
+        }
+      );
 
       await activityService.record(db, {
         projectId: result.project.projectId,
@@ -956,11 +923,7 @@ To move multiple elements, call this tool multiple times or provide all IDs.`,
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error moving elements', err);
-      return {
-        content: [{ type: 'text', text: `Error moving elements: ${err}` }],
-        isError: true,
-      };
+      return treeToolError('moving elements', err);
     }
   },
 });
@@ -984,28 +947,13 @@ export function parseMoveElementsArgs(
   return { elementIds, newParentId };
 }
 
-export function validateMoveParent(
-  elements: Element[],
-  newParentId: string | null
-): McpToolResult | undefined {
-  if (!newParentId) return undefined;
+/** Throws when elements can't be moved into `newParentId`. */
+export function validateMoveParent(elements: Element[], newParentId: string | null): void {
+  if (!newParentId) return;
 
   const parent = elements.find((e) => e.id === newParentId);
-  if (!parent) {
-    return {
-      content: [{ type: 'text', text: `Error: parent "${newParentId}" not found` }],
-      isError: true,
-    };
-  }
-
-  if (parent.type !== 'FOLDER') {
-    return {
-      content: [{ type: 'text', text: `Error: parent "${newParentId}" is not a folder` }],
-      isError: true,
-    };
-  }
-
-  return undefined;
+  if (!parent) throw new TreeError(`parent "${newParentId}" not found`);
+  if (parent.type !== 'FOLDER') throw new TreeError(`parent "${newParentId}" is not a folder`);
 }
 
 export function moveRequestedElements(
@@ -1120,52 +1068,28 @@ to a new position among its siblings.`,
     }
 
     try {
-      const currentElements = await runtimeGetElements(ctx, username, slug);
+      const element = await runtimeChangeElements(ctx, username, slug, (current) => {
+        const index = elementIndex(current, elementId);
+        const parentId = findParentByPosition(current, index)?.id ?? null;
 
-      const elementIndex = currentElements.findIndex((e) => e.id === elementId);
-      if (elementIndex === -1) {
+        // Determine the sibling to insert after
+        const insertAfterSiblingId = resolveReorderTarget(
+          current,
+          elementId,
+          parentId,
+          afterElementId,
+          position
+        );
+        if (insertAfterSiblingId === undefined && afterElementId) {
+          throw new TreeError(`"${afterElementId}" is not a sibling of "${elementId}"`);
+        }
+
+        // Use moveElement to reposition within the same parent
         return {
-          content: [{ type: 'text', text: `Error: element "${elementId}" not found` }],
-          isError: true,
+          elements: moveElement(current, elementId, parentId, insertAfterSiblingId),
+          result: current[index],
         };
-      }
-
-      const element = currentElements[elementIndex];
-      const parentId = findParentByPosition(currentElements, elementIndex)?.id ?? null;
-
-      // Determine the sibling to insert after
-      const insertAfterSiblingId = resolveReorderTarget(
-        currentElements,
-        elementId,
-        parentId,
-        afterElementId,
-        position
-      );
-
-      if (insertAfterSiblingId === undefined && afterElementId) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Error: "${afterElementId}" is not a sibling of "${elementId}"`,
-            },
-          ],
-          isError: true,
-        };
-      }
-
-      // Use moveElement to reposition within the same parent
-      let updatedElements: Element[];
-      try {
-        updatedElements = moveElement(currentElements, elementId, parentId, insertAfterSiblingId);
-      } catch (err) {
-        return {
-          content: [{ type: 'text', text: `Error: ${err}` }],
-          isError: true,
-        };
-      }
-
-      await runtimeReplaceAllElements(ctx, username, slug, updatedElements);
+      });
 
       await activityService.record(db, {
         projectId: result.project.projectId,
@@ -1195,11 +1119,7 @@ to a new position among its siblings.`,
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error reordering element', err);
-      return {
-        content: [{ type: 'text', text: `Error reordering element: ${err}` }],
-        isError: true,
-      };
+      return treeToolError('reordering element', err);
     }
   },
 });
@@ -1267,8 +1187,6 @@ This properly handles positional hierarchy - subtrees move with their parents.`,
     const recursive = Boolean(args.recursive);
 
     try {
-      const currentElements = await runtimeGetElements(ctx, username, slug);
-
       // Type order for sorting
       const typeOrder: Record<string, number> = {
         FOLDER: 0,
@@ -1304,9 +1222,10 @@ This properly handles positional hierarchy - subtrees move with their parents.`,
         return descending ? -result : result;
       };
 
-      const updatedElements = sortChildren(currentElements, parentId, compareFn, recursive);
-
-      await runtimeReplaceAllElements(ctx, username, slug, updatedElements);
+      await runtimeChangeElements(ctx, username, slug, (current) => ({
+        elements: sortChildren(current, parentId, compareFn, recursive),
+        result: undefined,
+      }));
 
       const sortDescription = `${sortBy}${descending ? ' (descending)' : ''}${foldersFirst ? ', folders first' : ''}`;
 
@@ -1341,11 +1260,7 @@ This properly handles positional hierarchy - subtrees move with their parents.`,
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error sorting elements', err);
-      return {
-        content: [{ type: 'text', text: `Error sorting elements: ${err}` }],
-        isError: true,
-      };
+      return treeToolError('sorting elements', err);
     }
   },
 });

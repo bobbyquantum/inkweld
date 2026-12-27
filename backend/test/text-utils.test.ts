@@ -266,26 +266,20 @@ describe('validateMoveParent', () => {
     },
   ];
 
-  it('returns undefined when newParentId is null', () => {
-    expect(validateMoveParent(elements, null)).toBeUndefined();
+  it('accepts the top level', () => {
+    expect(() => validateMoveParent(elements, null)).not.toThrow();
   });
 
-  it('returns undefined when parent is a FOLDER', () => {
-    expect(validateMoveParent(elements, 'folder-1')).toBeUndefined();
+  it('accepts a folder', () => {
+    expect(() => validateMoveParent(elements, 'folder-1')).not.toThrow();
   });
 
-  it('returns error when parent is not found', () => {
-    const result = validateMoveParent(elements, 'nonexistent');
-    expect(result).toBeDefined();
-    expect(result?.isError).toBe(true);
-    expect(result?.content[0].text).toContain('not found');
+  it('refuses a parent that is not in the tree', () => {
+    expect(() => validateMoveParent(elements, 'nonexistent')).toThrow('not found');
   });
 
-  it('returns error when parent is not a FOLDER', () => {
-    const result = validateMoveParent(elements, 'item-1');
-    expect(result).toBeDefined();
-    expect(result?.isError).toBe(true);
-    expect(result?.content[0].text).toContain('not a folder');
+  it('refuses a parent that is not a folder', () => {
+    expect(() => validateMoveParent(elements, 'item-1')).toThrow('not a folder');
   });
 });
 

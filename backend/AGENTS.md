@@ -364,6 +364,13 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
   it when someone edits in the app at the same moment
   (`frontend/src/app/services/sync/AGENTS.md`, "Lists in the elements
   document").
+- **MCP tree tools** (`mcp/tools/mutation.tools.ts`) change the project tree
+  with `changeElements` (`yjs-runtime.ts`), whose callback gets the elements as
+  they are now and can't wait for anything. Never write back a list that was
+  read before an `await`: an agent sends several calls at once and people go on
+  working in the app, and their changes since the read would be undone. When
+  the callback throws, nothing is written; `TreeError` is a reason meant for
+  the agent. Tests: `mcp-tree-changes.test.ts`.
 - **MCP tag tools** (`mcp/tools/tag.tools.ts`) write the elements doc's
   `customTags` and `elementTags` arrays, the ones the app's `TagService`
   reads. Never store tags in element metadata: the app doesn't read it.
