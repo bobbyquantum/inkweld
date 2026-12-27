@@ -107,6 +107,7 @@ import { ElementNavigationService } from '@services/project/element-navigation.s
 import { ProjectService } from '@services/project/project.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
+import { openFormDialog } from '@utils/form-dialog';
 import { formatShortcutText, isMacPlatform } from '@utils/keyboard-shortcut';
 import {
   computeOverflowGroups,
@@ -1764,11 +1765,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   ): Promise<CanvasFrameDialogResult | undefined> {
     const { CanvasFrameDialogComponent } =
       await import('../../../../dialogs/canvas-frame-dialog/canvas-frame-dialog.component');
-    const dialogRef = this.dialog.open<
+    const dialogRef = openFormDialog<
       InstanceType<typeof CanvasFrameDialogComponent>,
       CanvasFrameDialogData,
       CanvasFrameDialogResult
-    >(CanvasFrameDialogComponent, {
+    >(this.dialog, CanvasFrameDialogComponent, {
       data,
       width: '420px',
     });

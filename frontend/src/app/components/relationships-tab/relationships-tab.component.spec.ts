@@ -8,6 +8,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import {
+  EditRelationshipTypeDialogComponent,
   type EditRelationshipTypeDialogData,
   type EditRelationshipTypeDialogResult,
 } from '@dialogs/edit-relationship-type-dialog/edit-relationship-type-dialog.component';
@@ -21,9 +22,9 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
-import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { closedDialog } from '../../../testing/closed-dialog';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { RelationshipsTabComponent } from './relationships-tab.component';
 
@@ -84,16 +85,16 @@ describe('RelationshipsTabComponent', () => {
 
   /** Helper: make the MatDialog mock return a given result. */
   function mockDialogResult(result: EditRelationshipTypeDialogResult): void {
-    vi.mocked(dialogMock.open!).mockReturnValue({
-      afterClosed: () => of(result),
-    } as unknown as MatDialogRef<unknown>);
+    vi.mocked(dialogMock.open!).mockReturnValue(
+      closedDialog(result) as unknown as MatDialogRef<unknown>
+    );
   }
 
   /** Helper: make the MatDialog mock return null (cancel). */
   function mockDialogCancelled(): void {
-    vi.mocked(dialogMock.open!).mockReturnValue({
-      afterClosed: () => of(null),
-    } as unknown as MatDialogRef<unknown>);
+    vi.mocked(dialogMock.open!).mockReturnValue(
+      closedDialog(null) as unknown as MatDialogRef<unknown>
+    );
   }
 
   beforeEach(async () => {
@@ -224,7 +225,10 @@ describe('RelationshipsTabComponent', () => {
     const type = component.relationshipTypes()[0];
     await component.editType(type);
 
-    expect(dialogMock.open).toHaveBeenCalled();
+    expect(dialogMock.open).toHaveBeenCalledWith(
+      EditRelationshipTypeDialogComponent,
+      expect.objectContaining({ disableClose: true })
+    );
     const callArg = vi.mocked(dialogMock.open!).mock.calls[0][1]
       ?.data as EditRelationshipTypeDialogData;
     expect(callArg?.type?.id).toBe(type.id);

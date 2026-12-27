@@ -197,6 +197,7 @@ describe('AdminAnnouncementsComponent', () => {
         expect.anything(),
         expect.objectContaining({
           data: { mode: 'create' },
+          disableClose: true,
         })
       );
     });
@@ -214,6 +215,7 @@ describe('AdminAnnouncementsComponent', () => {
         expect.anything(),
         expect.objectContaining({
           data: { mode: 'edit', announcement },
+          disableClose: true,
         })
       );
     });

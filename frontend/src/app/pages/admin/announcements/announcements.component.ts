@@ -128,6 +128,8 @@ export class AdminAnnouncementsComponent implements OnInit {
       width: '600px',
       maxHeight: '90vh',
       data: { mode: 'create' },
+      // Only its buttons close it: the text can be long
+      disableClose: true,
     });
 
     const result = await firstValueFrom(dialogRef.afterClosed());
@@ -149,6 +151,8 @@ export class AdminAnnouncementsComponent implements OnInit {
       width: '600px',
       maxHeight: '90vh',
       data: { mode: 'edit', announcement },
+      // Only its buttons close it: the text can be long
+      disableClose: true,
     });
 
     const result = await firstValueFrom(dialogRef.afterClosed());

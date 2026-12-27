@@ -5,6 +5,7 @@ import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { MatMenuTrigger } from '@angular/material/menu';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
+import { CanvasFrameDialogComponent } from '@dialogs/canvas-frame-dialog/canvas-frame-dialog.component';
 import {
   type CanvasConfig,
   type CanvasFrame,
@@ -2742,7 +2743,7 @@ describe('CanvasTabComponent', () => {
       ...defaultConfig,
       objects: [{ ...drawn, text: 'The Twins', fontSize: 40 }],
     });
-    mockDialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
+    mockDialog.open.mockReturnValue(closedDialog());
 
     component['nodeHandlers'].onDblClickText(drawn);
 
@@ -3296,10 +3297,14 @@ describe('CanvasTabComponent', () => {
     });
 
     it('creates a custom frame from the dialog result', async () => {
-      mockDialog.open.mockReturnValue({
-        afterClosed: () => of({ name: 'Region', width: 300, height: 200 }),
-      });
+      mockDialog.open.mockReturnValue(
+        closedDialog({ name: 'Region', width: 300, height: 200 })
+      );
       await component['onAddCustomFrame']();
+      expect(mockDialog.open).toHaveBeenCalledWith(
+        CanvasFrameDialogComponent,
+        expect.objectContaining({ disableClose: true })
+      );
       const added = mockCanvasService.addFrame.mock.calls[0][0];
       expect(added).toMatchObject({
         name: 'Region',
@@ -3310,16 +3315,16 @@ describe('CanvasTabComponent', () => {
     });
 
     it('does not create a frame when the custom dialog is cancelled', async () => {
-      mockDialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
+      mockDialog.open.mockReturnValue(closedDialog());
       await component['onAddCustomFrame']();
       expect(mockCanvasService.addFrame).not.toHaveBeenCalled();
     });
 
     it('edits a frame, falling back to its current position', async () => {
       withFrames([frame]);
-      mockDialog.open.mockReturnValue({
-        afterClosed: () => of({ name: 'Renamed', width: 50, height: 60 }),
-      });
+      mockDialog.open.mockReturnValue(
+        closedDialog({ name: 'Renamed', width: 50, height: 60 })
+      );
       await component['onEditFrame']('F1');
       expect(mockCanvasService.updateFrame).toHaveBeenCalledWith('F1', {
         name: 'Renamed',

@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
+import { CanvasPinDialogComponent } from '@dialogs/canvas-pin-dialog/canvas-pin-dialog.component';
+import { CanvasTextDialogComponent } from '@dialogs/canvas-text-dialog/canvas-text-dialog.component';
 import type {
   CanvasPin,
   CanvasText,
@@ -12,7 +14,6 @@ import { LocalStorageService } from '@services/local/local-storage.service';
 import { CoverSourceService } from '@services/project/cover-source.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
-import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { closedDialog } from '../../../testing/closed-dialog';
@@ -101,7 +102,7 @@ describe('CanvasPlacementService', () => {
 
     it('opens pin dialog and adds pin on confirm', () => {
       const result = { label: 'A', color: '#fff', linkedElementId: undefined };
-      dialog.open.mockReturnValue({ afterClosed: () => of(result) });
+      dialog.open.mockReturnValue(closedDialog(result));
       service.placePin(handlers);
       expect(canvasService.createPin).toHaveBeenCalledWith(
         'layer-1',
@@ -114,7 +115,7 @@ describe('CanvasPlacementService', () => {
     });
 
     it('skips add when dialog cancelled', () => {
-      dialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
+      dialog.open.mockReturnValue(closedDialog());
       service.placePin(handlers);
       expect(canvasService.addObject).not.toHaveBeenCalled();
     });
@@ -168,18 +169,17 @@ describe('CanvasPlacementService', () => {
     });
 
     it('uses the typography chosen in the dialog', () => {
-      dialog.open.mockReturnValue({
-        afterClosed: () =>
-          of({
-            text: 'Hello',
-            color: '#111',
-            fontFamily: 'EB Garamond',
-            fontStyle: 'bold',
-            fontSize: 64,
-            lineHeight: 1.1,
-            letterSpacing: 3,
-          }),
-      });
+      dialog.open.mockReturnValue(
+        closedDialog({
+          text: 'Hello',
+          color: '#111',
+          fontFamily: 'EB Garamond',
+          fontStyle: 'bold',
+          fontSize: 64,
+          lineHeight: 1.1,
+          letterSpacing: 3,
+        })
+      );
       service.placeText(handlers, settings);
       expect(canvasService.addObject).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -193,7 +193,7 @@ describe('CanvasPlacementService', () => {
     });
 
     it('offers the drawing colour rather than the shape fill', () => {
-      dialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
+      dialog.open.mockReturnValue(closedDialog());
       service.placeText(handlers, {
         ...settings,
         stroke: '#123456',
@@ -206,7 +206,50 @@ describe('CanvasPlacementService', () => {
         })
       );
     });
+
+    it('offers a sample that typing replaces', () => {
+      dialog.open.mockReturnValue(closedDialog());
+      service.placeText(handlers, settings);
+      expect(dialog.open).toHaveBeenCalledWith(
+        CanvasTextDialogComponent,
+        expect.objectContaining({
+          data: expect.objectContaining({ text: 'Text', isSample: true }),
+        })
+      );
+    });
   });
+
+  it.each([
+    ['a new pin', CanvasPinDialogComponent, () => service.placePin(handlers)],
+    [
+      'a new text',
+      CanvasTextDialogComponent,
+      () => service.placeText(handlers, {} as CanvasToolSettings),
+    ],
+    [
+      'an old text',
+      CanvasTextDialogComponent,
+      () => service.openTextEditDialog('t1'),
+    ],
+    [
+      'an old pin',
+      CanvasPinDialogComponent,
+      () => service.openPinEditDialog({ id: 'p1' } as CanvasPin, 'elem-1'),
+    ],
+  ])(
+    'keeps the window for %s open on a click beside it',
+    (_, component, open) => {
+      canvasService.activeConfig.mockReturnValue({
+        objects: [{ id: 't1', type: 'text' }],
+      });
+      dialog.open.mockReturnValue(closedDialog());
+      open();
+      expect(dialog.open).toHaveBeenCalledExactlyOnceWith(
+        component,
+        expect.objectContaining({ disableClose: true })
+      );
+    }
+  );
 
   describe('placeDefaultShape', () => {
     it('leaves the shape unfilled when fill is switched off', () => {
@@ -309,18 +352,17 @@ describe('CanvasPlacementService', () => {
     });
 
     it('offers the text its typography, and saves what comes back', () => {
-      dialog.open.mockReturnValue({
-        afterClosed: () =>
-          of({
-            text: 'New',
-            color: '#222',
-            fontFamily: 'Lato',
-            fontStyle: 'bold',
-            fontSize: 40,
-            lineHeight: 1.2,
-            letterSpacing: 2,
-          }),
-      });
+      dialog.open.mockReturnValue(
+        closedDialog({
+          text: 'New',
+          color: '#222',
+          fontFamily: 'Lato',
+          fontStyle: 'bold',
+          fontSize: 40,
+          lineHeight: 1.2,
+          letterSpacing: 2,
+        })
+      );
       service.openTextEditDialog('t1');
       expect(dialog.open).toHaveBeenCalledWith(
         expect.anything(),
@@ -347,10 +389,9 @@ describe('CanvasPlacementService', () => {
     });
 
     it('saves only what was changed in the dialog', () => {
-      dialog.open.mockReturnValue({
-        afterClosed: () =>
-          of({ ...unchanged, fontSize: 40, lineHeight: undefined }),
-      });
+      dialog.open.mockReturnValue(
+        closedDialog({ ...unchanged, fontSize: 40, lineHeight: undefined })
+      );
       service.openTextEditDialog('t1');
       expect(canvasService.updateObject).toHaveBeenCalledWith('t1', {
         fontSize: 40,
@@ -373,7 +414,7 @@ describe('CanvasPlacementService', () => {
     });
 
     it('saves nothing when nothing was changed', () => {
-      dialog.open.mockReturnValue({ afterClosed: () => of(unchanged) });
+      dialog.open.mockReturnValue(closedDialog(unchanged));
       service.openTextEditDialog('t1');
       expect(canvasService.updateObject).not.toHaveBeenCalled();
     });
@@ -395,10 +436,9 @@ describe('CanvasPlacementService', () => {
     } as CanvasPin;
 
     it('saves only what was changed in the dialog', () => {
-      dialog.open.mockReturnValue({
-        afterClosed: () =>
-          of({ label: 'L', color: '#000', linkedElementId: 'el-9' }),
-      });
+      dialog.open.mockReturnValue(
+        closedDialog({ label: 'L', color: '#000', linkedElementId: 'el-9' })
+      );
       service.openPinEditDialog(pin, 'elem-1');
       expect(canvasService.updateObject).toHaveBeenCalledWith('p1', {
         label: 'L',
@@ -407,9 +447,9 @@ describe('CanvasPlacementService', () => {
     });
 
     it('saves a cleared link', () => {
-      dialog.open.mockReturnValue({
-        afterClosed: () => of({ label: 'old', color: '#000' }),
-      });
+      dialog.open.mockReturnValue(
+        closedDialog({ label: 'old', color: '#000' })
+      );
       service.openPinEditDialog(pin, 'elem-1');
       expect(relationship.addRelationship).not.toHaveBeenCalled();
       // Strict: a property that is left out would keep its value

@@ -12,9 +12,9 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { ProjectSearchService } from '@services/core/project-search.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { TagService } from '@services/tag/tag.service';
-import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { closedDialog } from '../../../testing/closed-dialog';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { TagsTabComponent } from './tags-tab.component';
 
@@ -89,10 +89,11 @@ describe('TagsTabComponent', () => {
     };
 
     mockDialog = {
-      open: vi.fn().mockReturnValue({
-        afterClosed: () =>
-          of({ name: 'New Tag', icon: 'star', color: '#FF0000' }),
-      }),
+      open: vi
+        .fn()
+        .mockReturnValue(
+          closedDialog({ name: 'New Tag', icon: 'star', color: '#FF0000' })
+        ),
     };
 
     mockDialogGateway = {
@@ -292,6 +293,10 @@ describe('TagsTabComponent', () => {
   describe('createTag', () => {
     it('should create tag on successful dialog', async () => {
       await component.createTag();
+      expect(mockDialog.open).toHaveBeenCalledWith(
+        TagEditDialogComponent,
+        expect.objectContaining({ disableClose: true })
+      );
       expect(mockTagService.createCustomTag).toHaveBeenCalled();
       expect(mockSnackBar.open).toHaveBeenCalledWith(
         expect.stringContaining('Created tag'),
@@ -301,9 +306,9 @@ describe('TagsTabComponent', () => {
     });
 
     it('should not create tag if dialog cancelled', async () => {
-      (mockDialog.open as ReturnType<typeof vi.fn>).mockReturnValueOnce({
-        afterClosed: () => of(undefined),
-      });
+      (mockDialog.open as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+        closedDialog()
+      );
       await component.createTag();
       expect(mockTagService.createCustomTag).not.toHaveBeenCalled();
     });
@@ -323,6 +328,7 @@ describe('TagsTabComponent', () => {
       expect(mockDialog.open).toHaveBeenCalledWith(
         TagEditDialogComponent,
         expect.objectContaining({
+          disableClose: true,
           data: {
             isNew: false,
             otherNames: ['Complete', 'Protagonist'],

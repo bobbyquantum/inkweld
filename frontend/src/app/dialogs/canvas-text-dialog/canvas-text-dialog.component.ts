@@ -1,8 +1,11 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  type ElementRef,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { form, FormField, max, min, required } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
@@ -34,6 +37,8 @@ export interface CanvasTextDialogData extends CanvasTextTypography {
   title: string;
   /** Pre-filled text content */
   text: string;
+  /** The text only stands for one to come, so typing replaces it */
+  isSample?: boolean;
   /** Current text color */
   color: string;
   /** Confirm button label */
@@ -89,6 +94,9 @@ export class CanvasTextDialogComponent {
   private readonly dialogRef = inject(MatDialogRef<CanvasTextDialogComponent>);
   private readonly transloco = inject(TranslocoService);
 
+  private readonly textInput =
+    viewChild.required<ElementRef<HTMLTextAreaElement>>('textInput');
+
   protected readonly fontStyles = FONT_STYLES;
   protected readonly cssFontFamily = cssFontFamily;
   /** The shipped fonts first, then system fonts, then the text's own if other. */
@@ -125,6 +133,11 @@ export class CanvasTextDialogComponent {
   });
 
   protected selectedColor = this.data.color;
+
+  constructor() {
+    if (!this.data.isSample) return;
+    afterNextRender(() => this.textInput().nativeElement.select());
+  }
 
   onColorChange(color: string): void {
     this.selectedColor = color;

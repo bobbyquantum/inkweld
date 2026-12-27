@@ -26,6 +26,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { TIME_SYSTEM_TEMPLATES, type TimeSystem } from '@models/time-system';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { TimeSystemLibraryService } from '@services/timeline/time-system-library.service';
+import { openFormDialog } from '@utils/form-dialog';
 
 interface UnitDraft {
   /** Stable identity used for @for tracking. */
@@ -301,11 +302,11 @@ export class TimeSystemEditPageComponent {
       i > 0 ? list[i - 1].name?.trim() || undefined : undefined;
     const childName =
       i < list.length - 1 ? list[i + 1].name?.trim() || undefined : undefined;
-    const ref = this.dialog.open<
+    const ref = openFormDialog<
       UnitEditorDialogComponent,
       UnitEditorData,
       UnitEditorResult
-    >(UnitEditorDialogComponent, {
+    >(this.dialog, UnitEditorDialogComponent, {
       data: {
         index: i,
         seed: {

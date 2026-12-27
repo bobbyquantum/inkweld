@@ -33,6 +33,7 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
+import { openFormDialog } from '@utils/form-dialog';
 import { firstValueFrom } from 'rxjs';
 
 /**
@@ -193,17 +194,15 @@ export class RelationshipsTabComponent {
     data: EditRelationshipTypeDialogData
   ): Promise<EditRelationshipTypeDialogResult | null> {
     return firstValueFrom(
-      this.dialog
-        .open<
-          EditRelationshipTypeDialogComponent,
-          EditRelationshipTypeDialogData,
-          EditRelationshipTypeDialogResult
-        >(EditRelationshipTypeDialogComponent, {
-          data,
-          width: '640px',
-          maxHeight: '90vh',
-        })
-        .afterClosed()
+      openFormDialog<
+        EditRelationshipTypeDialogComponent,
+        EditRelationshipTypeDialogData,
+        EditRelationshipTypeDialogResult
+      >(this.dialog, EditRelationshipTypeDialogComponent, {
+        data,
+        width: '640px',
+        maxHeight: '90vh',
+      }).afterClosed()
     ).then(result => result ?? null);
   }
 

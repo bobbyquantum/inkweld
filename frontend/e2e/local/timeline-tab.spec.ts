@@ -315,6 +315,15 @@ test.describe('Timeline Tab', () => {
       await page.mouse.dblclick(lanes!.x + 300, lanes!.y + lanes!.height - 40);
       await expect(page.getByTestId('timeline-event-title')).toBeVisible();
     });
+
+    await test.step('a click beside the window keeps what was written', async () => {
+      const description = page.getByTestId('timeline-event-description');
+      await description.fill('The ferry sinks at dawn.');
+      await page.mouse.click(5, 5);
+      await expect(description).toHaveValue('The ferry sinks at dawn.');
+      await description.press('Escape');
+      await expect(description).toHaveCount(0);
+    });
   });
 
   test('eras: centred name and range, background image from library', async ({

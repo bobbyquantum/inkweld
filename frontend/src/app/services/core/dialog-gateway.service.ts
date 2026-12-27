@@ -1,13 +1,8 @@
-import { hasModifierKey } from '@angular/cdk/keycodes';
 import { inject, Injectable } from '@angular/core';
-import {
-  _closeDialogVia,
-  MatDialog,
-  type MatDialogConfig,
-  type MatDialogRef,
-} from '@angular/material/dialog';
+import { MatDialog, type MatDialogConfig } from '@angular/material/dialog';
 import { ElementType, type Project } from '@inkweld/index';
-import { filter, firstValueFrom } from 'rxjs';
+import { openFormDialog } from '@utils/form-dialog';
+import { firstValueFrom } from 'rxjs';
 
 import type {
   AddRelationshipDialogData,
@@ -93,37 +88,19 @@ export class DialogGatewayService {
   /** Whether the keyboard shortcut sheet is open. */
   private keyboardShortcutsOpen = false;
 
-  /**
-   * `disableClose` keeps a stray backdrop click from throwing away what the
-   * user was doing, but it also swallows Escape. Let Escape cancel the dialog
-   * (it closes with no result, like the Cancel button); MatDialog then returns
-   * focus to the element that opened it, styled as keyboard focus.
-   */
-  private closeOnEscape<T, R>(
-    dialogRef: MatDialogRef<T, R>
-  ): MatDialogRef<T, R> {
-    dialogRef
-      .keydownEvents()
-      .pipe(filter(event => event.key === 'Escape' && !hasModifierKey(event)))
-      .subscribe(event => {
-        event.preventDefault();
-        _closeDialogVia(dialogRef, 'keyboard');
-      });
-    return dialogRef;
-  }
-
   async openConfirmationDialog(
     data: ConfirmationDialogData,
     options: Pick<MatDialogConfig, 'autoFocus'> = {}
   ): Promise<boolean> {
     const { ConfirmationDialogComponent } =
       await import('../../dialogs/confirmation-dialog/confirmation-dialog.component');
-    const dialogRef = this.closeOnEscape(
-      this.dialog.open<unknown, unknown, boolean>(ConfirmationDialogComponent, {
+    const dialogRef = openFormDialog<unknown, unknown, boolean>(
+      this.dialog,
+      ConfirmationDialogComponent,
+      {
         data,
-        disableClose: true,
         ...options,
-      })
+      }
     );
     return (await firstValueFrom(dialogRef.afterClosed())) ?? false;
   }
@@ -137,17 +114,15 @@ export class DialogGatewayService {
   ): Promise<MoveElementDialogResult | undefined> {
     const { MoveElementDialogComponent } =
       await import('../../dialogs/move-element-dialog/move-element-dialog.component');
-    const dialogRef = this.closeOnEscape(
-      this.dialog.open<unknown, MoveElementDialogData, MoveElementDialogResult>(
-        MoveElementDialogComponent,
-        {
-          data,
-          disableClose: true,
-          width: '460px',
-          maxWidth: '95vw',
-        }
-      )
-    );
+    const dialogRef = openFormDialog<
+      unknown,
+      MoveElementDialogData,
+      MoveElementDialogResult
+    >(this.dialog, MoveElementDialogComponent, {
+      data,
+      width: '460px',
+      maxWidth: '95vw',
+    });
     return firstValueFrom(dialogRef.afterClosed());
   }
 
@@ -177,18 +152,16 @@ export class DialogGatewayService {
   ): Promise<NewElementDialogResult | null> {
     const { NewElementDialogComponent } =
       await import('../../dialogs/new-element-dialog/new-element-dialog.component');
-    const dialogRef = this.closeOnEscape(
-      this.dialog.open<unknown, unknown, NewElementDialogResult | null>(
-        NewElementDialogComponent,
-        {
-          disableClose: true,
-          width: data?.skipTypeSelection ? '500px' : '800px',
-          maxWidth: '90vw',
-          maxHeight: '90vh',
-          ...(data ? { data } : {}),
-        }
-      )
-    );
+    const dialogRef = openFormDialog<
+      unknown,
+      unknown,
+      NewElementDialogResult | null
+    >(this.dialog, NewElementDialogComponent, {
+      width: data?.skipTypeSelection ? '500px' : '800px',
+      maxWidth: '90vw',
+      maxHeight: '90vh',
+      ...(data ? { data } : {}),
+    });
     return (await firstValueFrom(dialogRef.afterClosed())) ?? null;
   }
 
@@ -201,36 +174,31 @@ export class DialogGatewayService {
   ): Promise<CanvasSetupDialogResult | undefined> {
     const { CanvasSetupDialogComponent } =
       await import('../../dialogs/canvas-setup-dialog/canvas-setup-dialog.component');
-    const dialogRef = this.closeOnEscape(
-      this.dialog.open<
-        InstanceType<typeof CanvasSetupDialogComponent>,
-        CanvasSetupDialogData,
-        CanvasSetupDialogResult
-      >(CanvasSetupDialogComponent, {
-        data,
-        disableClose: true,
-        width: '480px',
-        maxWidth: '95vw',
-      })
-    );
+    const dialogRef = openFormDialog<
+      InstanceType<typeof CanvasSetupDialogComponent>,
+      CanvasSetupDialogData,
+      CanvasSetupDialogResult
+    >(this.dialog, CanvasSetupDialogComponent, {
+      data,
+      width: '480px',
+      maxWidth: '95vw',
+    });
     return firstValueFrom(dialogRef.afterClosed());
   }
 
   async openNewFolderDialog(): Promise<{ name: string } | null> {
     const { NewElementDialogComponent } =
       await import('../../dialogs/new-element-dialog/new-element-dialog.component');
-    const dialogRef = this.closeOnEscape(
-      this.dialog.open<unknown, unknown, { name: string } | null>(
-        NewElementDialogComponent,
-        {
-          disableClose: true,
-          width: '500px',
-          data: {
-            skipTypeSelection: true,
-            preselectedType: ElementType.Folder,
-          },
-        }
-      )
+    const dialogRef = openFormDialog<unknown, unknown, { name: string } | null>(
+      this.dialog,
+      NewElementDialogComponent,
+      {
+        width: '500px',
+        data: {
+          skipTypeSelection: true,
+          preselectedType: ElementType.Folder,
+        },
+      }
     );
     return (await firstValueFrom(dialogRef.afterClosed())) ?? null;
   }
@@ -240,30 +208,28 @@ export class DialogGatewayService {
   ): Promise<SceneDetailsDialogResult | undefined> {
     const { SceneDetailsDialogComponent } =
       await import('../../dialogs/scene-details-dialog/scene-details-dialog.component');
-    const dialogRef = this.closeOnEscape(
-      this.dialog.open<
-        InstanceType<typeof SceneDetailsDialogComponent>,
-        SceneDetailsDialogData,
-        SceneDetailsDialogResult
-      >(SceneDetailsDialogComponent, {
-        data,
-        disableClose: true,
-        width: '520px',
-        maxWidth: '95vw',
-      })
-    );
+    const dialogRef = openFormDialog<
+      InstanceType<typeof SceneDetailsDialogComponent>,
+      SceneDetailsDialogData,
+      SceneDetailsDialogResult
+    >(this.dialog, SceneDetailsDialogComponent, {
+      data,
+      width: '520px',
+      maxWidth: '95vw',
+    });
     return firstValueFrom(dialogRef.afterClosed());
   }
 
   async openRenameDialog(data: RenameDialogData): Promise<string | null> {
     const { RenameDialogComponent } =
       await import('../../dialogs/rename-dialog/rename-dialog.component');
-    const dialogRef = this.closeOnEscape(
-      this.dialog.open<unknown, unknown, string | null>(RenameDialogComponent, {
+    const dialogRef = openFormDialog<unknown, unknown, string | null>(
+      this.dialog,
+      RenameDialogComponent,
+      {
         data,
-        disableClose: true,
         width: '400px',
-      })
+      }
     );
     return (await firstValueFrom(dialogRef.afterClosed())) ?? null;
   }
@@ -296,13 +262,14 @@ export class DialogGatewayService {
   ): Promise<string | undefined> {
     const { IconPickerDialogComponent } =
       await import('../../dialogs/icon-picker-dialog/icon-picker-dialog.component');
-    const dialogRef = this.closeOnEscape(
-      this.dialog.open<unknown, unknown, string>(IconPickerDialogComponent, {
+    const dialogRef = openFormDialog<unknown, unknown, string>(
+      this.dialog,
+      IconPickerDialogComponent,
+      {
         data,
-        disableClose: true,
         width: '480px',
         maxWidth: '92vw',
-      })
+      }
     );
     return firstValueFrom(dialogRef.afterClosed());
   }
@@ -310,11 +277,12 @@ export class DialogGatewayService {
   async openFileUploadDialog(): Promise<File | null> {
     const { FileUploadComponent } =
       await import('../../dialogs/file-upload/file-upload.component');
-    const dialogRef = this.closeOnEscape(
-      this.dialog.open<unknown, unknown, File | null>(FileUploadComponent, {
+    const dialogRef = openFormDialog<unknown, unknown, File | null>(
+      this.dialog,
+      FileUploadComponent,
+      {
         width: '500px',
-        disableClose: true,
-      })
+      }
     );
     return (await firstValueFrom(dialogRef.afterClosed())) ?? null;
   }
@@ -419,13 +387,12 @@ export class DialogGatewayService {
   ): Promise<ImageGenerationDialogResult | undefined> {
     const { ImageGenerationDialogComponent } =
       await import('../../dialogs/image-generation-dialog/image-generation-dialog.component');
-    const dialogRef = this.dialog.open<
+    const dialogRef = openFormDialog<
       unknown,
       unknown,
       ImageGenerationDialogResult
-    >(ImageGenerationDialogComponent, {
+    >(this.dialog, ImageGenerationDialogComponent, {
       data: data || {},
-      disableClose: false,
       width: '700px',
       maxWidth: '95vw',
       maxHeight: '90vh',

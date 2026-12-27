@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
+import { UnitEditorDialogComponent } from '@dialogs/unit-editor-dialog/unit-editor-dialog.component';
 import {
   FANTASY_SEASONS_SYSTEM,
   GREGORIAN_SYSTEM,
@@ -10,9 +11,10 @@ import {
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { type IElementSyncProvider } from '@services/sync/element-sync-provider.interface';
 import { TimeSystemLibraryService } from '@services/timeline/time-system-library.service';
-import { BehaviorSubject, of } from 'rxjs';
+import { BehaviorSubject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { closedDialog } from '../../../testing/closed-dialog';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { TimeSystemEditPageComponent } from './time-system-edit-page.component';
 
@@ -34,8 +36,7 @@ async function createComponent(
   initialSystems: TimeSystem[] = []
 ) {
   const libraryMock = makeLibraryMock(initialSystems);
-  const dialogRef = { afterClosed: vi.fn().mockReturnValue(of(null)) };
-  const dialogMock = { open: vi.fn().mockReturnValue(dialogRef) };
+  const dialogMock = { open: vi.fn().mockReturnValue(closedDialog(null)) };
 
   await TestBed.configureTestingModule({
     imports: [translocoTestProvider(), TimeSystemEditPageComponent],
@@ -405,26 +406,29 @@ describe('TimeSystemEditPageComponent', () => {
     ).units();
     const oldName = unitsBefore[1].name;
 
-    dialogMock.open.mockReturnValueOnce({
-      afterClosed: () =>
-        of({
-          kind: 'save',
-          unit: {
-            name: 'Updated Month',
-            subdivision: 12,
-            allowZero: false,
-            inputMode: 'numeric' as const,
-            aliases: {},
-            subdivisionOverrides: {},
-          },
-        }),
-    });
+    dialogMock.open.mockReturnValueOnce(
+      closedDialog({
+        kind: 'save',
+        unit: {
+          name: 'Updated Month',
+          subdivision: 12,
+          allowZero: false,
+          inputMode: 'numeric' as const,
+          aliases: {},
+          subdivisionOverrides: {},
+        },
+      })
+    );
 
     (component as unknown as { onEditUnit: (i: number) => void }).onEditUnit(1);
     const unitsAfter = (
       component as unknown as { units: () => Array<{ name: string }> }
     ).units();
     expect(unitsAfter[1].name).toBe('Updated Month');
+    expect(dialogMock.open).toHaveBeenCalledWith(
+      UnitEditorDialogComponent,
+      expect.objectContaining({ disableClose: true })
+    );
     expect(oldName).not.toBe('Updated Month');
   });
 
@@ -434,9 +438,7 @@ describe('TimeSystemEditPageComponent', () => {
       component as unknown as { units: () => Array<{ name: string }> }
     ).units();
 
-    dialogMock.open.mockReturnValueOnce({
-      afterClosed: () => of({ kind: 'cancel' }),
-    });
+    dialogMock.open.mockReturnValueOnce(closedDialog({ kind: 'cancel' }));
 
     (component as unknown as { onEditUnit: (i: number) => void }).onEditUnit(1);
     const unitsAfter = (

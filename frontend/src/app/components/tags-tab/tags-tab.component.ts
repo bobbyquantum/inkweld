@@ -27,6 +27,7 @@ import { ProjectSearchService } from '@services/core/project-search.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { TagService } from '@services/tag/tag.service';
 import { contrastText } from '@utils/color';
+import { openFormDialog } from '@utils/form-dialog';
 import { firstValueFrom } from 'rxjs';
 
 /**
@@ -159,11 +160,11 @@ export class TagsTabComponent {
    */
   async createTag(): Promise<void> {
     if (!this.canWrite()) return;
-    const dialogRef = this.dialog.open<
+    const dialogRef = openFormDialog<
       TagEditDialogComponent,
       unknown,
       TagEditDialogResult | undefined
-    >(TagEditDialogComponent, {
+    >(this.dialog, TagEditDialogComponent, {
       data: { isNew: true, otherNames: this.otherTagNames() },
       width: '500px',
     });
@@ -201,11 +202,11 @@ export class TagsTabComponent {
    */
   async editTag(tag: TagView): Promise<void> {
     if (!this.canWrite()) return;
-    const dialogRef = this.dialog.open<
+    const dialogRef = openFormDialog<
       TagEditDialogComponent,
       unknown,
       TagEditDialogResult | undefined
-    >(TagEditDialogComponent, {
+    >(this.dialog, TagEditDialogComponent, {
       data: {
         isNew: false,
         otherNames: this.otherTagNames(tag.id),

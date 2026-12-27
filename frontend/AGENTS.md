@@ -249,6 +249,10 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   bumped for it, so builds from before the Trash may still drop links to
   trashed elements until they update (`services/sync/AGENTS.md`).
   Design: `docs/site/docs/developer/architecture.md`, "The Trash".
+- **A window in which somebody writes something** opens with
+  `openFormDialog()` (`utils/form-dialog.ts`), or a stray click beside it
+  throws the text away. In a spec, `closedDialog(result)`
+  (`src/testing/closed-dialog.ts`) stands for the window.
 - **Markdown input rules** are opt-in (`components/editor-input-rules/AGENTS.md`).
 - **Commands and keyboard shortcuts** go through `CommandRegistryService`;
   never add a raw global `keydown` listener for a shortcut
