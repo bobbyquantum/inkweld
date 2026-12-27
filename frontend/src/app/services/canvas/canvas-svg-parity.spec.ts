@@ -9,7 +9,12 @@ import {
   canvasPathToSvg,
   layoutCanvasText,
 } from '@inkweld/canvas';
-import type { CanvasPath, CanvasShape, CanvasText } from '@models/canvas.model';
+import type {
+  CanvasPath,
+  CanvasPin,
+  CanvasShape,
+  CanvasText,
+} from '@models/canvas.model';
 import Konva from 'konva';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -236,5 +241,34 @@ describe('an SVG of the canvas', () => {
         }
       }
     });
+
+    it.each(['Old Harbour Gate', 'Rhûn', '第三の港'])(
+      'under the marker of a pin: %s',
+      label => {
+        const measureText = browserTextMeasurer();
+        const pin: CanvasPin = {
+          ...base,
+          type: 'pin',
+          label,
+          icon: 'place',
+          color: '#f00',
+        };
+        const group = CanvasRendererService.createPinNode(pin, {});
+        const name = group.findOne<Konva.Text>('.pinLabel')!;
+        const placed = name.getClientRect({ relativeTo: group });
+        const svg = canvasObjectToSvgElement(pin, { measureText });
+        const [x, y] = /<text transform="translate\((\S+),(\S+)\)"/
+          .exec(svg)!
+          .slice(1)
+          .map(Number);
+        const edge = name.strokeWidth() / 2;
+        expectClose([x - edge, y - edge], [placed.x, placed.y]);
+
+        const room = canvasObjectBounds(pin, measureText)!;
+        expect(room.y + room.height).toBeCloseTo(placed.y + placed.height);
+        expect(room.x).toBeCloseTo(Math.min(placed.x, -15));
+        expect(room.width).toBeCloseTo(Math.max(placed.width, 30));
+      }
+    );
   });
 });

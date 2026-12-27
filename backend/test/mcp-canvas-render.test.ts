@@ -13,6 +13,7 @@ import {
   writeCanvasEdit,
   type CanvasEdit,
   type CanvasObject,
+  type CanvasPin,
   type CanvasText,
 } from '@inkweld/canvas';
 import { Resvg } from '@resvg/resvg-wasm';
@@ -565,6 +566,41 @@ describe('render_canvas', () => {
     const json = await call('render_canvas', { maxSize: 400 });
     expect(warningsOf(json)).toEqual([]);
     expect(await pixelAt(imageOf(json), 50, 50)).toEqual([0, 0, 255]);
+  });
+
+  describe('pins', () => {
+    const pin = (extra: Partial<CanvasPin> = {}): CanvasPin => ({
+      ...base,
+      id: 'p',
+      type: 'pin',
+      x: 200,
+      y: 200,
+      label: 'Northreach',
+      icon: 'place',
+      color: '#e53935',
+      ...extra,
+    });
+    /** Under the marker, where the canvas has the name too. */
+    const under = { left: 160, top: 216, width: 80, height: 16 };
+
+    it('shows their names, as the canvas does', async () => {
+      seed({ frames: [PAGE], background: '#ffffff', upserts: [pin()] });
+      const named = await call('render_canvas', { maxSize: 400 });
+      expect(await inkIn(imageOf(named), under)).toBeGreaterThan(50);
+      expect(warningsOf(named)).toEqual([]);
+
+      seed({ frames: [PAGE], background: '#ffffff', upserts: [pin({ label: '' })] });
+      const nameless = await call('render_canvas', { maxSize: 400 });
+      expect(await inkIn(imageOf(nameless), under)).toBe(0);
+    });
+
+    it('says when it has no letters for a name', async () => {
+      seed({ frames: [PAGE], upserts: [pin({ label: '第三の港' })] });
+      const [warning, ...more] = warningsOf(await call('render_canvas'));
+      expect(warning).toContain('Pin "p" has characters the server\'s fonts lack');
+      expect(warning).toContain('第 三 の 港');
+      expect(more).toEqual([]);
+    });
   });
 
   describe('warnings', () => {

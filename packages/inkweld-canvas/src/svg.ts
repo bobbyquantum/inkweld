@@ -32,6 +32,7 @@ import {
   type CanvasText,
   isBackgroundImage,
 } from './model';
+import { canvasPinLabel } from './pin';
 import { type CanvasRect, grownRect, rectAround, rectUnion } from './rect';
 import {
   estimateTextSize,
@@ -60,8 +61,6 @@ export interface SvgOptions {
    * {@link hasPictureCorners}. Without it, its box gets the round corners.
    */
   imageSize?: (src: string, image: CanvasImage) => ImageSize | undefined;
-  /** Whether a pin shows its label. The canvas itself does not. Default true. */
-  pinLabels?: boolean;
 }
 
 /** A part of an image, and where it goes in the image's own coordinates. */
@@ -90,10 +89,7 @@ interface Bounds {
   maxY: number;
 }
 
-/**
- * The space a pin's marker takes up either side of its position. Its label
- * sits below, so an export needs room for that too.
- */
+/** The space a pin's marker takes up either side of its position. */
 const PIN_REACH = 15;
 
 /** How far a shadow's blur shows: three standard deviations, each half a blur. */
@@ -227,16 +223,8 @@ function unrotatedBounds(
       return shapeBounds(obj);
     case 'text':
       return textBounds(obj, measure);
-    case 'pin': {
-      const reach =
-        PIN_REACH * Math.max(Math.abs(obj.scaleX), Math.abs(obj.scaleY));
-      return {
-        x: obj.x - reach,
-        y: obj.y - reach,
-        width: reach * 2,
-        height: reach * 2,
-      };
-    }
+    case 'pin':
+      return pinBounds(obj, measure);
     default:
       return placedBox(obj, { x: 0, y: 0, width: obj.width, height: obj.height });
   }
@@ -286,6 +274,22 @@ function textBounds(obj: CanvasText, measure: TextMeasurer): CanvasRect {
   const { width, height } = layoutCanvasText(obj, measure);
   const reach = strokeReach(obj.stroke, obj.strokeWidth);
   return placedBox(obj, grownRect({ x: 0, y: 0, width, height }, reach));
+}
+
+function pinBounds(obj: CanvasPin, measure: TextMeasurer): CanvasRect {
+  const marker = grownRect({ x: 0, y: 0, width: 0, height: 0 }, PIN_REACH);
+  const label = centredPinLabel(obj, measure);
+  const box = label ? rectUnion(marker, textBounds(label, measure)) : marker;
+  return placedBox(obj, box);
+}
+
+/** The name of a pin, moved left until its middle is under the marker. */
+function centredPinLabel(
+  obj: CanvasPin,
+  measure: TextMeasurer,
+): CanvasText | null {
+  const label = canvasPinLabel(obj);
+  return label && { ...label, x: -layoutCanvasText(label, measure).width / 2 };
 }
 
 /** Compute SVG viewBox from visible objects across visible layers */
@@ -666,18 +670,18 @@ function defaultImageSource(src: string): string | null {
   return src.startsWith('media:') ? null : src;
 }
 
-/** Convert a CanvasPin to an SVG circle marker with label */
+/** Convert a CanvasPin to an SVG circle marker with its name under it */
 export function canvasPinToSvg(
   obj: CanvasPin,
   tf: string,
   options: SvgOptions = {},
 ): string {
-  const color = svgEsc(obj.color);
-  const label =
-    obj.label && options.pinLabels !== false
-      ? `<text y="24" text-anchor="middle" font-size="12" fill="${color}">${svgEsc(obj.label)}</text>`
-      : '';
-  return `<g ${tf}><circle r="12" fill="${color}" stroke="#fff" stroke-width="2"/>${label}</g>`;
+  const marker = `<circle r="12" fill="${svgEsc(obj.color)}" stroke="#fff" stroke-width="2"/>`;
+  const label = centredPinLabel(obj, options.measureText ?? estimateTextSize);
+  const name = label
+    ? canvasTextToSvg(label, buildTransformAttr(label), options)
+    : '';
+  return `<g ${tf}>${marker}${name}</g>`;
 }
 
 /** A rectangular export region in canvas world coordinates. */

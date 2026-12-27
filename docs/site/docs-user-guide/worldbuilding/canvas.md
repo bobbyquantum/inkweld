@@ -213,7 +213,7 @@ Images on the canvas are references to your media library — they don't duplica
 
 ## Pins
 
-The **Pin** tool (`P`) drops a location marker on the canvas. When you place one, a small dialog asks for a label, a colour, and optionally an element to link it to.
+The **Pin** tool (`P`) drops a location marker on the canvas. When you place one, a small dialog asks for a label, a colour, and optionally an element to link it to. The label shows under the marker, on the canvas and in exports.
 
 Pins are annotations rather than artwork: they sit on their own overlay above every layer, so they stay visible whatever layers you hide, and deleting a layer never deletes its pins. The **Pins** section of the sidebar lists every pin on the canvas; click one to select it on the stage.
 

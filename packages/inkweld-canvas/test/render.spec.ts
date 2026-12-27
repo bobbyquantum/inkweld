@@ -279,6 +279,21 @@ describe('canvasLayoutWarnings', () => {
     ]);
   });
 
+  it('counts the name of a pin, which is wider than its marker', () => {
+    const pin: CanvasObject = {
+      ...base,
+      id: 'p',
+      type: 'pin',
+      x: 480,
+      y: 250,
+      label: 'The Old Harbour',
+      icon: 'place',
+      color: '#f00',
+    };
+    expect(warnings([pin])).toEqual(['pin "p" runs past the right of Cover.']);
+    expect(warnings([{ ...pin, label: '' }])).toEqual([]);
+  });
+
   it('judges a turned object by where it ends up', () => {
     // On the page as stored, but turning around its corner takes it off the left.
     expect(warnings([rect('a', { x: 40, y: 10, rotation: 90 })])).toEqual([

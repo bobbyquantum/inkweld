@@ -3,6 +3,7 @@ import {
   extractMediaId,
   isMediaUrl,
 } from '@components/image-paste/image-paste-plugin';
+import { canvasPinLabel } from '@inkweld/canvas';
 import {
   type CanvasFrame,
   type CanvasImage,
@@ -1153,6 +1154,23 @@ export class CanvasRendererService {
   private static applyPinStyle(node: Konva.Group, obj: CanvasPin): void {
     node.findOne<Konva.Circle>('.pinMarker')?.fill(obj.color);
     CanvasRendererService.updatePinLinkIndicator(node, !!obj.linkedElementId);
+    CanvasRendererService.updatePinLabel(node, obj);
+  }
+
+  /** Write the name of a pin under its marker, as an SVG does. */
+  private static updatePinLabel(group: Konva.Group, obj: CanvasPin): void {
+    const label = canvasPinLabel(obj);
+    let node = group.findOne<Konva.Text>('.pinLabel');
+    if (!label) {
+      node?.destroy();
+      return;
+    }
+    if (!node) {
+      node = new Konva.Text({ name: 'pinLabel', x: label.x, y: label.y });
+      group.add(node);
+    }
+    node.setAttrs(CanvasRendererService.textAttrs(label));
+    node.offsetX(node.width() / 2);
   }
 
   createKonvaNode(
@@ -1593,6 +1611,7 @@ export class CanvasRendererService {
       group.add(linkIcon);
     }
 
+    CanvasRendererService.updatePinLabel(group, obj);
     return group;
   }
 

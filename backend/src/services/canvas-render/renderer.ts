@@ -15,7 +15,9 @@ import {
   canvasLayoutWarnings,
   type CanvasObject,
   canvasObjectsShown,
+  canvasPinLabel,
   type CanvasRenderPlan,
+  type CanvasText,
   canvasTextFont,
   LIGHT_PAGE,
 } from '@inkweld/canvas';
@@ -47,19 +49,27 @@ export async function loadCanvasFontSet(): Promise<CanvasFontSet> {
 
 /** What in the text shown this font set cannot show as it is stored. */
 function textWarnings(objects: readonly CanvasObject[], fonts: CanvasFontSet): string[] {
-  const warnings = new Set<string>();
+  const warnings = new Set<string | null>();
   for (const obj of objects) {
-    if (obj.type !== 'text') continue;
-    const substituted = fontSubstitutionWarning(fonts, obj.fontFamily);
-    if (substituted) warnings.add(substituted);
-    const missing = fonts.missingCharacters(obj.text, canvasTextFont(obj));
-    if (missing.length > 0) {
-      warnings.add(
-        `Text "${obj.name ?? obj.id}" has characters the server's fonts lack (${missing.slice(0, 8).join(' ')}), which show as boxes here. The app falls back to the viewer's fonts for them.`
-      );
+    const name = obj.name ?? obj.id;
+    if (obj.type === 'text') {
+      warnings.add(fontSubstitutionWarning(fonts, obj.fontFamily));
+      warnings.add(missingCharactersWarning(fonts, `Text "${name}"`, obj));
+    } else if (obj.type === 'pin') {
+      warnings.add(missingCharactersWarning(fonts, `Pin "${name}"`, canvasPinLabel(obj)));
     }
   }
-  return [...warnings];
+  return [...warnings].filter((warning) => warning !== null);
+}
+
+function missingCharactersWarning(
+  fonts: CanvasFontSet,
+  name: string,
+  text: CanvasText | null
+): string | null {
+  const missing = text ? fonts.missingCharacters(text.text, canvasTextFont(text)) : [];
+  if (missing.length === 0) return null;
+  return `${name} has characters the server's fonts lack (${missing.slice(0, 8).join(' ')}), which show as boxes here. The app falls back to the viewer's fonts for them.`;
 }
 
 export interface CanvasRenderResult {
@@ -90,7 +100,6 @@ export async function renderCanvasToPng(
       measureText: fonts.measure,
       mapFontFamily: (family) => fonts.rasteriserFamily(family),
       resolveImage: images.resolve,
-      pinLabels: false,
     }
   );
 

@@ -246,10 +246,29 @@ describe('computeSvgViewBox', () => {
     };
     const config = makeConfig([obj]);
     const result = computeSvgViewBox(config, [defaultLayer]);
-    // Pin: width/height not in object, defaults to 30
-    // min: (100, 200), max: (130, 230)
+    // 15 to each side of (100, 200) for the marker, and a margin of 20
     expect(result.vX).toBe(65);
     expect(result.vY).toBe(165);
+  });
+
+  it('should leave room for the name of a pin at the edge', () => {
+    const pin: CanvasPin = {
+      ...baseObj,
+      layerId: 'layer-1',
+      type: 'pin',
+      x: 100,
+      y: 200,
+      label: 'Old Harbour Gate',
+      icon: 'place',
+      color: '#f00',
+    };
+    const area = computeSvgViewBox(makeConfig([pin]), [defaultLayer], {
+      measureText: () => ({ width: 90, ascent: 10, descent: 2 }),
+    });
+    expect(area.vX).toBe(100 - 45 - 1.5 - 20);
+    expect(area.vX + area.vW).toBe(100 + 45 + 1.5 + 20);
+    // The name is one line of 12 that starts 14 under the pin's place
+    expect(area.vY + area.vH).toBe(200 + 14 + 12 + 1.5 + 20);
   });
 });
 
@@ -723,7 +742,23 @@ describe('canvasPinToSvg', () => {
     expect(svg).toContain('<g');
     expect(svg).toContain('<circle r="12"');
     expect(svg).toContain('fill="#E53935"');
-    expect(svg).toContain('>Town</text>');
+    expect(svg).toContain('>Town</tspan></text>');
+  });
+
+  it('should centre the label under the marker, whatever the font', () => {
+    const obj: CanvasPin = {
+      ...baseObj,
+      type: 'pin',
+      label: 'Town',
+      icon: 'place',
+      color: '#E53935',
+    };
+    const svg = canvasPinToSvg(obj, tf, {
+      measureText: () => ({ width: 30, ascent: 10, descent: 2 }),
+    });
+    expect(svg).toContain('<text transform="translate(-15,14)"');
+    expect(svg).toContain('text-anchor="middle"');
+    expect(svg).toContain('<tspan x="15" y="10">Town</tspan>');
   });
 
   it('should omit label text when label is empty', () => {
@@ -1365,22 +1400,6 @@ describe('matching the canvas', () => {
         makeConfig([{ ...rect, layerId: 'layer-1', blendMode: 'multiply' }]),
       );
       expect(svg).toContain('style="isolation:isolate"');
-    });
-  });
-
-  describe('pins', () => {
-    const pin: CanvasPin = {
-      ...baseObj,
-      type: 'pin',
-      label: 'Town',
-      icon: 'place',
-      color: '#f00',
-    };
-
-    it('leaves it out to match the canvas, when asked', () => {
-      expect(canvasPinToSvg(pin, tf, { pinLabels: false })).not.toContain(
-        'Town',
-      );
     });
   });
 

@@ -778,6 +778,21 @@ describe('CanvasRendererService', () => {
       expect(group.findOne('.linkBadge')).toBeDefined();
       expect(group.findOne('.linkIcon')).toBeDefined();
     });
+
+    it('writes the name of the pin under its marker', () => {
+      const group = CanvasRendererService.createPinNode(makePin(), {});
+      const label = group.findOne<Konva.Text>('.pinLabel')!;
+      expect(label.text()).toBe('Pin 1');
+      expect(label.y()).toBeGreaterThan(12);
+    });
+
+    it('has no text for a pin without a name', () => {
+      const group = CanvasRendererService.createPinNode(
+        makePin({ label: ' ' }),
+        {}
+      );
+      expect(group.findOne('.pinLabel')).toBeUndefined();
+    });
   });
 
   // ─── updatePinLinkIndicator (static) ────────────────────────────────────
@@ -1832,6 +1847,40 @@ describe('CanvasRendererService', () => {
       service.konvaNodes.get('p1')!.fire('dblclick');
       service.konvaNodes.get('s1')!.fire('dblclick');
       expect(handlers.onOpenLinkedObject).toHaveBeenCalledTimes(2);
+    });
+
+    it('follows the name of a pin, and centres each new one', () => {
+      // The stand-in for a canvas has no letters to measure
+      vi.spyOn(Konva.Text.prototype, 'getTextWidth').mockImplementation(
+        function (this: Konva.Text) {
+          return this.text().length * 6;
+        }
+      );
+      const handlers = makeHandlers();
+      const show = (label: string) => {
+        service.syncKonvaFromConfig(
+          [makeLayer()],
+          [makePin({ id: 'p1', label })],
+          null,
+          handlers
+        );
+        const group = service.konvaNodes.get('p1') as Konva.Group;
+        return group.find<Konva.Text>('.pinLabel');
+      };
+      service.initStage(container, [makeLayer()], [], null, handlers);
+      const [first] = show('Town');
+      expect(first.offsetX()).toBe(12);
+      const node = service.konvaNodes.get('p1');
+
+      const [renamed, ...more] = show('The Old Harbour');
+      expect(more).toEqual([]);
+      expect(renamed.text()).toBe('The Old Harbour');
+      expect(renamed.offsetX()).toBe(45);
+      expect(renamed).toBe(first);
+      expect(service.konvaNodes.get('p1')).toBe(node);
+
+      expect(show('')).toEqual([]);
+      expect(show('Back')[0].text()).toBe('Back');
     });
 
     it('leaves the selection and the page alone for the right button', () => {
