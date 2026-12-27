@@ -1427,6 +1427,25 @@ describe('CanvasRendererService', () => {
       expect(service.konvaNodes.get('o1')!.opacity()).toBe(0.4);
     });
 
+    it('fades a layer as a whole, not its objects', () => {
+      const layer = makeLayer({ opacity: 0.6 });
+      const handlers = makeHandlers();
+      service.initStage(container, [layer], [makeText()], null, handlers);
+      const shown = () =>
+        service.konvaLayers.get('L1')!.getNativeCanvasElement().style.opacity;
+      expect(shown()).toBe('0.6');
+
+      service.syncKonvaFromConfig(
+        [{ ...layer, opacity: 0.25 }],
+        [makeText()],
+        null,
+        handlers
+      );
+
+      expect(shown()).toBe('0.25');
+      expect(service.konvaNodes.get('o1')!.getAbsoluteOpacity()).toBe(1);
+    });
+
     it('mirrors object array order into z-order', () => {
       const layer = makeLayer();
       const a = makeText({ id: 'a' });

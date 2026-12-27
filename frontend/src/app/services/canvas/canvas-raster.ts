@@ -1,6 +1,7 @@
 import Konva from 'konva';
 
 import { base64ToBlob } from '../../utils/base64-utils';
+import { fadeForImage } from './canvas-layer-fade';
 
 /** A rectangular region in canvas world coordinates. */
 export interface RasterRect {
@@ -82,6 +83,7 @@ export function renderStageRegion(
     (layer): layer is Konva.Layer => !!layer && layer.visible()
   );
   let backgroundLayer: Konva.Layer | null = null;
+  const putBack: (() => void)[] = [];
 
   try {
     for (const layer of hiddenChrome) layer.visible(false);
@@ -104,6 +106,7 @@ export function renderStageRegion(
       backgroundLayer.moveToBottom();
     }
 
+    for (const layer of stage.getLayers()) putBack.push(fadeForImage(layer));
     stage.batchDraw();
     return rendered(
       stage.toDataURL({
@@ -117,6 +120,7 @@ export function renderStageRegion(
     options.onError?.(error);
     return null;
   } finally {
+    for (const undo of putBack) undo();
     backgroundLayer?.destroy();
     for (const layer of hiddenChrome) layer.visible(true);
     stage.size({ width: saved.width, height: saved.height });

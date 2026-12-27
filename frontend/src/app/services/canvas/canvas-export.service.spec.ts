@@ -12,6 +12,7 @@ import { CanvasExportService } from './canvas-export.service';
 import { CanvasRendererService } from './canvas-renderer.service';
 
 interface MockStage {
+  getLayers: ReturnType<typeof vi.fn>;
   toDataURL: ReturnType<typeof vi.fn>;
   batchDraw: ReturnType<typeof vi.fn>;
   width: ReturnType<typeof vi.fn>;
@@ -29,6 +30,7 @@ interface MockStage {
 function makeStage(): MockStage {
   return {
     add: vi.fn(),
+    getLayers: vi.fn(() => []),
     toDataURL: vi.fn(() => 'data:image/png;base64,abc'),
     batchDraw: vi.fn(),
     width: vi.fn(() => 800),

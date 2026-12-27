@@ -91,6 +91,7 @@ describe('CanvasTabComponent', () => {
       destroy: vi.fn(),
       draggable: vi.fn(),
       batchDraw: vi.fn(),
+      getLayers: vi.fn(() => []),
       container: vi.fn(() => document.createElement('div')),
       ...overrides,
     };

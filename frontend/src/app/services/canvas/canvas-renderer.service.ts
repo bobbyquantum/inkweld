@@ -39,6 +39,7 @@ import {
   parseCssGradient,
 } from '../../pages/project/tabs/canvas/canvas-utils';
 import { buildInkOutline } from '../../pages/project/tabs/canvas/ink-stroke';
+import { fadeLayer } from './canvas-layer-fade';
 
 export interface CanvasNodeHandlers {
   onSelect: (objId: string) => void;
@@ -324,9 +325,9 @@ export class CanvasRendererService {
       const kLayer = new Konva.Layer({
         id: layerDef.id,
         visible: layerDef.visible,
-        opacity: layerDef.opacity,
         listening: this._contentInteractive && !layerDef.locked,
       });
+      fadeLayer(kLayer, layerDef.opacity);
       kLayer.setAttr('inkLocked', layerDef.locked);
       this._konvaLayers.set(layerDef.id, kLayer);
       this._stage.add(kLayer);
@@ -432,7 +433,7 @@ export class CanvasRendererService {
         this._stage.add(kLayer);
       }
       kLayer.visible(layerDef.visible);
-      kLayer.opacity(layerDef.opacity);
+      fadeLayer(kLayer, layerDef.opacity);
       kLayer.setAttr('inkLocked', layerDef.locked);
       kLayer.listening(this._contentInteractive && !layerDef.locked);
       // Bottom-to-top ordering; preview and selection are lifted afterwards.
