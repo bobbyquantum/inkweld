@@ -24,6 +24,7 @@ import {
   type UnifiedSnapshot,
   UnifiedSnapshotService,
 } from '@services/project/unified-snapshot.service';
+import { openFormDialog } from '@utils/form-dialog';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -129,11 +130,11 @@ export class SnapshotsDialogComponent implements OnInit {
    * Open dialog to create a new snapshot
    */
   async createSnapshot(): Promise<void> {
-    const dialogRef = this.dialog.open<
+    const dialogRef = openFormDialog<
       CreateSnapshotDialogComponent,
       CreateSnapshotDialogData,
       CreateSnapshotDialogResult
-    >(CreateSnapshotDialogComponent, {
+    >(this.dialog, CreateSnapshotDialogComponent, {
       width: '500px',
       data: {
         wordCount: this.data.currentWordCount,

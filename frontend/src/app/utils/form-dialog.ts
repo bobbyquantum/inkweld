@@ -15,6 +15,10 @@ import { filter } from 'rxjs';
  * `disableClose` sees to that, but it also swallows Escape. Escape cancels the
  * window here (it closes with no result, like the Cancel button); MatDialog
  * then returns focus to the element that opened it, styled as keyboard focus.
+ *
+ * The window is also rendered at once and not a moment later. Until then its
+ * fields are on the page but not bound to the form, which drops what somebody
+ * types into them.
  */
 export function openFormDialog<T, D = unknown, R = unknown>(
   dialog: MatDialog,
@@ -25,6 +29,7 @@ export function openFormDialog<T, D = unknown, R = unknown>(
     ...config,
     disableClose: true,
   });
+  dialogRef.componentRef?.changeDetectorRef.detectChanges();
   dialogRef
     .keydownEvents()
     .pipe(filter(event => event.key === 'Escape' && !hasModifierKey(event)))

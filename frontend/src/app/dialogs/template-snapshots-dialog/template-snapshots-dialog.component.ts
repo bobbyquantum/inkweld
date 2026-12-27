@@ -21,6 +21,7 @@ import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.direct
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { TemplateSnapshotService } from '@services/project/template-snapshot.service';
 import { type UnifiedSnapshot } from '@services/project/unified-snapshot.service';
+import { openFormDialog } from '@utils/form-dialog';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -101,11 +102,11 @@ export class TemplateSnapshotsDialogComponent implements OnInit {
   }
 
   async createSnapshot(): Promise<void> {
-    const dialogRef = this.dialog.open<
+    const dialogRef = openFormDialog<
       CreateSnapshotDialogComponent,
       CreateSnapshotDialogData,
       CreateSnapshotDialogResult
-    >(CreateSnapshotDialogComponent, {
+    >(this.dialog, CreateSnapshotDialogComponent, {
       width: '500px',
     });
     const result = await firstValueFrom(dialogRef.afterClosed());

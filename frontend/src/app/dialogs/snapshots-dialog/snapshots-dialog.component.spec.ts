@@ -13,6 +13,7 @@ import {
 import { of } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
+import { closedDialog } from '../../../testing/closed-dialog';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   SnapshotsDialogComponent,
@@ -66,9 +67,7 @@ describe('SnapshotsDialogComponent', () => {
     } as unknown as MockedObject<UnifiedSnapshotService>;
 
     dialogMock = {
-      open: vi.fn().mockReturnValue({
-        afterClosed: vi.fn().mockReturnValue(of(null)),
-      }),
+      open: vi.fn().mockReturnValue(closedDialog()),
     } as unknown as MockedObject<MatDialog>;
 
     dialogRefMock = {
@@ -263,10 +262,6 @@ describe('SnapshotsDialogComponent', () => {
   });
 
   it('should open create snapshot dialog and handle cancel', async () => {
-    dialogMock.open.mockReturnValue({
-      afterClosed: () => of(null),
-    } as unknown as MatDialogRef<unknown>);
-
     await component.createSnapshot();
 
     expect(dialogMock.open).toHaveBeenCalled();
@@ -274,9 +269,12 @@ describe('SnapshotsDialogComponent', () => {
   });
 
   it('should create snapshot when dialog returns result', async () => {
-    dialogMock.open.mockReturnValue({
-      afterClosed: () => of({ name: 'New Snapshot', description: 'Test' }),
-    } as unknown as MatDialogRef<unknown>);
+    dialogMock.open.mockReturnValue(
+      closedDialog({
+        name: 'New Snapshot',
+        description: 'Test',
+      }) as unknown as MatDialogRef<unknown>
+    );
 
     await component.createSnapshot();
 
@@ -293,9 +291,12 @@ describe('SnapshotsDialogComponent', () => {
   });
 
   it('should handle create snapshot error', async () => {
-    dialogMock.open.mockReturnValue({
-      afterClosed: () => of({ name: 'New Snapshot', description: 'Test' }),
-    } as unknown as MatDialogRef<unknown>);
+    dialogMock.open.mockReturnValue(
+      closedDialog({
+        name: 'New Snapshot',
+        description: 'Test',
+      }) as unknown as MatDialogRef<unknown>
+    );
     snapshotServiceMock.createSnapshot.mockRejectedValue(
       new Error('Create failed')
     );
