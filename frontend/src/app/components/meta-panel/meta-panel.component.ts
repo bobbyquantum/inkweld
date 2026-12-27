@@ -267,11 +267,21 @@ export class MetaPanelComponent {
   }
 
   /**
-   * Get display name for an element by ID
+   * Get display name for an element by ID. One in the Trash keeps its links,
+   * so say where it is rather than call it unknown.
    */
   getElementName(elementId: string): string {
-    const element = this.getElement(elementId);
-    return element?.name || 'Unknown';
+    const name = this.getElement(elementId)?.name;
+    if (name) return name;
+
+    const trashed = this.projectState
+      .trashedElements()
+      .get(this.extractElementId(elementId));
+    return trashed
+      ? this.transloco.translate('relationships.metaPanel.elementInTrash', {
+          name: trashed.name,
+        })
+      : this.transloco.translate('relationships.metaPanel.unknownElement');
   }
 
   /**

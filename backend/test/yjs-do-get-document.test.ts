@@ -143,6 +143,7 @@ describe('YjsProject DO GET /api/document and /api/document-state', () => {
     doc.getMap('projectMeta').set('name', 'My Novel');
     doc.getMap('projectMeta').set('coverMediaId', 'cover-1');
     doc.getMap('planTexts').set('plan-1/i2/customContent', 'To Mira.');
+    doc.getMap('trash').set('e2', { id: 'e2', elements: [{ id: 'e2', name: 'Rival' }] });
 
     const data = await readDocument('alice:proj:elements', doc);
     expect(data.schemas).toEqual([schema]);
@@ -150,6 +151,7 @@ describe('YjsProject DO GET /api/document and /api/document-state', () => {
     expect(data.customRelationshipTypes).toEqual([relType]);
     expect(data.projectMeta).toEqual({ name: 'My Novel', coverMediaId: 'cover-1' });
     expect(data.planTexts).toEqual({ 'plan-1/i2/customContent': 'To Mira.' });
+    expect(data.trash).toEqual({ e2: { id: 'e2', elements: [{ id: 'e2', name: 'Rival' }] } });
     expect(data.elements).toHaveLength(1);
   });
 

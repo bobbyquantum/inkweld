@@ -34,6 +34,7 @@ import {
   getRelationships as runtimeGetRelationships,
   getRelationshipTypes as runtimeGetRelationshipTypes,
   getSchemas as runtimeGetSchemas,
+  getTrashedElements as runtimeGetTrashedElements,
   type Relationship,
   type RelationshipType,
 } from './yjs-runtime';
@@ -848,13 +849,51 @@ function links(relationship: Relationship, elementId: string, direction: string)
   return isSource || (direction !== 'source' && relationship.targetElementId === elementId);
 }
 
+/** The element at one end of a relationship. */
+interface LinkedElement {
+  name: string;
+  type: string;
+  schemaId?: string | null;
+  /** Deleted, and the writer can still restore it with its relationships */
+  inTrash?: true;
+}
+
+/**
+ * Look up the elements that these relationships link. One that is neither in
+ * the project nor in its Trash is gone for good, and is called "Unknown".
+ */
+async function linkedElements(
+  ctx: McpContext,
+  username: string,
+  slug: string,
+  elements: readonly Element[],
+  relationships: readonly Pick<Relationship, 'sourceElementId' | 'targetElementId'>[]
+): Promise<(id: string) => LinkedElement> {
+  const present = new Map(elements.map((e) => [e.id, e]));
+  const isMissing = relationships.some(
+    (r) => !present.has(r.sourceElementId) || !present.has(r.targetElementId)
+  );
+  const trash = isMissing
+    ? await runtimeGetTrashedElements(ctx, username, slug)
+    : new Map<string, Element>();
+
+  return (id) => {
+    const element = present.get(id);
+    if (element) return element;
+    const trashed = trash.get(id);
+    if (!trashed) return { name: 'Unknown', type: 'Unknown' };
+    const { name, type, schemaId } = trashed;
+    return { name, type, schemaId, inTrash: true };
+  };
+}
+
 registerTool({
   tool: {
     name: 'search_relationships',
     title: 'Search Relationships',
     annotations: READ_ONLY_TOOL,
     description:
-      'Find elements connected to a specific element through relationships, optionally of one type',
+      'Find elements connected to a specific element through relationships, optionally of one type. sourceInTrash or targetInTrash marks an element that the writer deleted and can still restore together with the relationship; an element named "Unknown" is gone for good.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -912,19 +951,25 @@ registerTool({
         (wanted.size === 0 || wanted.has(r.relationshipTypeId)) && links(r, elementId, direction)
     );
 
-    const elementMap = new Map(elements.map((e) => [e.id, e]));
-    if (matching.length === 0 && !elementMap.has(elementId)) {
+    if (matching.length === 0 && !elements.some((e) => e.id === elementId)) {
       throw noSuchElement(elementId);
     }
 
-    const enriched = matching.map((r) => ({
-      ...r,
-      relationshipType: typeNames.get(r.relationshipTypeId),
-      sourceName: elementMap.get(r.sourceElementId)?.name ?? 'Unknown',
-      sourceType: elementMap.get(r.sourceElementId)?.type ?? 'Unknown',
-      targetName: elementMap.get(r.targetElementId)?.name ?? 'Unknown',
-      targetType: elementMap.get(r.targetElementId)?.type ?? 'Unknown',
-    }));
+    const linked = await linkedElements(ctx, username, slug, elements, matching);
+    const enriched = matching.map((r) => {
+      const source = linked(r.sourceElementId);
+      const target = linked(r.targetElementId);
+      return {
+        ...r,
+        relationshipType: typeNames.get(r.relationshipTypeId),
+        sourceName: source.name,
+        sourceType: source.type,
+        ...(source.inTrash && { sourceInTrash: true }),
+        targetName: target.name,
+        targetType: target.type,
+        ...(target.inTrash && { targetInTrash: true }),
+      };
+    });
 
     return jsonResult({ elementId, total: matching.length, relationships: enriched });
   },
@@ -1595,7 +1640,6 @@ registerTool({
 
     // Get all elements
     const elements = await getElements(ctx, username, slug);
-    const elementMap = new Map(elements.map((e) => [e.id, e]));
 
     // Get all relationships using the runtime-aware helper
     let allRelationships: Array<{
@@ -1630,20 +1674,15 @@ registerTool({
       nodesInGraph.add(rel.targetElementId);
     }
 
+    const linked = await linkedElements(ctx, username, slug, elements, allRelationships);
     const nodes = Array.from(nodesInGraph).map((id) => {
-      const element = elementMap.get(id);
-      if (includeDetails && element) {
-        return {
-          id,
-          name: element.name,
-          type: element.type,
-          schemaId: element.schemaId,
-        };
-      }
+      const { name, type, schemaId, inTrash } = linked(id);
       return {
         id,
-        name: element?.name ?? 'Unknown',
-        type: element?.type ?? 'Unknown',
+        name,
+        type,
+        ...(includeDetails && { schemaId }),
+        ...(inTrash && { inTrash }),
       };
     });
 

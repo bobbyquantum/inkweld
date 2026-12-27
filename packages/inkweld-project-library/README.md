@@ -23,7 +23,7 @@ the project elements Yjs document, next to schemas and tags.
 - **Trash** (`trash.ts`): the shape of the project Trash, the `trash` Y.Map
   of the elements document holding deleted subtrees until they are restored
   or deleted for good (`TrashEntryRecord`, `isTrashEntryRecord`,
-  `trashedElementIds`).
+  `trashedElements`, `trashedElementIds`).
 - **Element tags** (`element-tag.ts`): `taggedElementId` gives the bare
   element id of a stored tag assignment. Older builds stored tags put on a
   document under `username:slug:elementId`.

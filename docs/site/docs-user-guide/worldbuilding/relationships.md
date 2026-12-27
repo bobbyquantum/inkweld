@@ -147,6 +147,10 @@ To remove a relationship:
 
 The relationship is removed immediately, with no confirmation step, and disappears from both elements. Backlinks (incoming relationships) can only be removed from the element that created them.
 
+### Elements in the Trash
+
+When you move an element to the [Trash](../organizing/documents#the-trash), its relationships are kept, and the panel shows **(in the Trash)** after its name. Restore the element and they work as before.
+
 ### Changing a Relationship
 
 To change a relationship's type or target:

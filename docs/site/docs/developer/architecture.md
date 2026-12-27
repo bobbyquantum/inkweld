@@ -352,9 +352,13 @@ transaction, and two people trashing different elements write different keys.
 - Documents, canvases, relationships, tags and pins of a trashed element are
   kept. Code that drops links to elements that are gone treats trashed ones
   as present (`trashedElementIds`, `isTrashed` in
-  `planRelationshipFieldLinks`), so a restore brings them back. The delete
-  cleanup runs on **Delete permanently** / **Empty Trash** (once the removal
-  is stored, and not for elements another Trash entry still holds) and on
+  `planRelationshipFieldLinks`), so a restore brings them back. Whatever
+  lists links names a trashed element and says where it is
+  (`trashedElements`): "(in the Trash)" in the Relationships panel, `inTrash`
+  in the answers of the MCP and WebMCP tools, so nobody tidies it up as a
+  link to an unknown element. The delete cleanup runs on **Delete
+  permanently** / **Empty Trash** (once the removal is stored, and not for
+  elements another Trash entry still holds) and on
   `ProjectStateService.deleteElement`, the immediate permanent delete that
   skips the Trash (used by the WebMCP `delete_element` agent tool); it too
   spares elements a Trash entry still holds.

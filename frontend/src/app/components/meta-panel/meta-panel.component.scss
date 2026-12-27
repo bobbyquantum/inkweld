@@ -299,7 +299,13 @@
   font-size: 14px;
   min-width: 0; // Allow text truncation
 
-  &:hover,
+  // The element is in the Trash or gone: there is nothing to open
+  &:disabled {
+    cursor: default;
+    color: var(--sys-on-surface-variant);
+  }
+
+  &:hover:enabled,
   &:focus-visible {
     background: var(--sys-surface-container-high);
   }

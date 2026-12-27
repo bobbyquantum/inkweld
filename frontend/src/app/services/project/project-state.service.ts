@@ -12,7 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
 import { type Element, ElementType, type Project } from '@inkweld/index';
-import { trashedElementIds } from '@inkweld/project-library';
+import { trashedElementIds, trashedElements } from '@inkweld/project-library';
 import {
   type CanvasFrame,
   createDefaultLayer,
@@ -260,8 +260,15 @@ export class ProjectStateService implements OnDestroy {
    */
   readonly trash = signal<TrashEntry[]>([]);
 
+  /** Every element in the Trash (roots and their descendants), by id. */
+  readonly trashedElements = computed(() =>
+    trashedElements<Element>(this.trash())
+  );
+
   /** Ids of every element in the Trash (roots and their descendants). */
-  readonly trashedElementIds = computed(() => trashedElementIds(this.trash()));
+  readonly trashedElementIds = computed(
+    () => new Set(this.trashedElements().keys())
+  );
 
   /**
    * The Trash as the Trash page lists it: the entries that still hold

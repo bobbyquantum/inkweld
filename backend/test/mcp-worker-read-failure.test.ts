@@ -261,7 +261,20 @@ describe('MCP read tools on Workers with project data in the elements doc', () =
         projectMeta: { name: 'My Novel', coverMediaId: 'cover-1' },
         relationships: [
           { id: 'r1', sourceElementId: 'e1', targetElementId: 'e1', relationshipTypeId: 'rival' },
+          { id: 'r2', sourceElementId: 'e1', targetElementId: 'e2', relationshipTypeId: 'rival' },
         ],
+        trash: {
+          e2: {
+            id: 'e2',
+            trashedAt: '2026-01-01T00:00:00.000Z',
+            elements: [
+              { id: 'e2', name: 'Villain', type: 'WORLDBUILDING', parentId: null, level: 0 },
+            ],
+            parentId: null,
+            previousSiblingId: null,
+            siblingIndex: 0,
+          },
+        },
       });
     }
     return json({});
@@ -295,6 +308,16 @@ describe('MCP read tools on Workers with project data in the elements doc', () =
   it('get_relationships_graph names custom relationship types', async () => {
     const outcome = await callTool('get_relationships_graph', project, populated);
     expect(JSON.stringify(outcome.result?.structuredContent)).toContain('"Rival"');
+  });
+
+  it('get_relationships_graph names an element that is in the Trash', async () => {
+    const outcome = await callTool('get_relationships_graph', project, populated);
+    expect(outcome.result?.structuredContent?.nodes).toContainEqual({
+      id: 'e2',
+      name: 'Villain',
+      type: 'WORLDBUILDING',
+      inTrash: true,
+    });
   });
 
   it('reads only documents the frontend writes', () => {

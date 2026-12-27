@@ -145,35 +145,27 @@
                 <ng-template ngAccordionContent>
                   <ul class="relationships-list">
                     @for (rel of group.relationships; track rel.id) {
+                      @let linkedId =
+                        group.isIncoming
+                          ? rel.sourceElementId
+                          : rel.targetElementId;
+                      @let isInProject = !!getElement(linkedId);
+                      @let isRemovable = canRemove(rel, group.isIncoming);
                       <li
                         class="relationship-item"
                         data-testid="relationship-item"
-                        (mouseenter)="
-                          showTooltipForElement(
-                            group.isIncoming
-                              ? rel.sourceElementId
-                              : rel.targetElementId,
-                            $event
-                          )
-                        "
+                        (mouseenter)="showTooltipForElement(linkedId, $event)"
                         (mouseleave)="hideTooltip()">
                         <button
                           type="button"
                           class="item-button"
+                          [disabled]="!isInProject"
                           (click)="navigateToElement(rel, group.isIncoming)">
                           <mat-icon class="item-icon">{{
-                            getElementIcon(
-                              group.isIncoming
-                                ? rel.sourceElementId
-                                : rel.targetElementId
-                            )
+                            getElementIcon(linkedId)
                           }}</mat-icon>
                           <span class="item-name">{{
-                            getElementName(
-                              group.isIncoming
-                                ? rel.sourceElementId
-                                : rel.targetElementId
-                            )
+                            getElementName(linkedId)
                           }}</span>
                           @if (rel.note) {
                             <span
@@ -184,24 +176,30 @@
                             >
                           }
                         </button>
-                        <button
-                          [attr.aria-label]="'moreOptions' | transloco"
-                          mat-icon-button
-                          [matMenuTriggerFor]="relationshipMenu"
-                          class="menu-button"
-                          data-testid="relationship-menu-button">
-                          <mat-icon>more_vert</mat-icon>
-                        </button>
-                        <mat-menu #relationshipMenu="matMenu">
+                        @if (isInProject || isRemovable) {
                           <button
-                            mat-menu-item
-                            (click)="navigateToElement(rel, group.isIncoming)">
-                            <mat-icon>open_in_new</mat-icon>
-                            <span>{{
-                              'relationships.metaPanel.goToElement' | transloco
-                            }}</span>
+                            [attr.aria-label]="'moreOptions' | transloco"
+                            mat-icon-button
+                            [matMenuTriggerFor]="relationshipMenu"
+                            class="menu-button"
+                            data-testid="relationship-menu-button">
+                            <mat-icon>more_vert</mat-icon>
                           </button>
-                          @if (canRemove(rel, group.isIncoming)) {
+                        }
+                        <mat-menu #relationshipMenu="matMenu">
+                          @if (isInProject) {
+                            <button
+                              mat-menu-item
+                              (click)="navigateToElement(rel, group.isIncoming)"
+                              data-testid="go-to-element-button">
+                              <mat-icon>open_in_new</mat-icon>
+                              <span>{{
+                                'relationships.metaPanel.goToElement'
+                                  | transloco
+                              }}</span>
+                            </button>
+                          }
+                          @if (isRemovable) {
                             <button
                               mat-menu-item
                               (click)="deleteRelationship(rel, $event)"
