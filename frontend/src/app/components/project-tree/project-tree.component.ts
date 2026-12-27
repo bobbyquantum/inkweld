@@ -31,6 +31,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router } from '@angular/router';
+import { LongPressMenuDirective } from '@directives/long-press-menu.directive';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -69,6 +70,7 @@ function isTouchEvent(event: unknown): event is TouchEvent {
  */
 @Component({
   imports: [
+    LongPressMenuDirective,
     TooltipAriaLabelDirective,
     MatIconModule,
     MatButtonModule,

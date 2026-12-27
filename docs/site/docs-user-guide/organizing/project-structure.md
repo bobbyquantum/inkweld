@@ -48,11 +48,11 @@ When you open documents, they appear as additional tabs. You can:
 - **Click a tab** to switch between open documents
 - **Click the X** on a tab to close it (the last remaining tab cannot be closed)
 - **Drag a tab** left or right to reorder your open tabs
-- **Right-click** a tab for more options
+- **Right-click** a tab for more options (press and hold it on a touch screen)
 
 #### Tab Context Menu
 
-Right-click any tab to access the context menu:
+Right-click any tab, or press and hold it on a touch screen, to open its menu:
 
 <ThemedImage
   src="/img/generated/tab-context-menu"
@@ -107,11 +107,11 @@ All worldbuilding entries—characters, locations, items, and more—are built f
 - **Click a folder** to expand or collapse it. **Double-click** it to open its folder view (or turn on [Clicking a Folder Opens It](../settings/user-settings#clicking-a-folder-opens-it) to make a single click do both)
 - **Click the chevron** next to a folder to expand or collapse it without opening it
 - **Drag and drop** to reorganize elements. By default Inkweld asks you to confirm each move; see [Confirm Element Moves](../settings/user-settings#confirm-element-moves)
-- **Right-click** for the context menu
+- **Right-click** for the context menu (press and hold on a touch screen)
 
 #### Tree Context Menu
 
-Right-click an element in the tree for:
+Right-click an element in the tree, or press and hold it on a touch screen, for:
 
 - **Open Document** (documents and other items) or **Open Folder** (folders)
 - **New Element** (folders only, with write access) — create something inside the folder
@@ -120,13 +120,13 @@ Right-click an element in the tree for:
 - **Rename** and **Move to Trash** (with write access). See [Deleting Documents](./documents#deleting-documents)
 - **Pin** / **Unpin** (project owner only)
 
-Right-click the empty space below the tree for **New Element** (at the top level of the project) and **Search in Project**.
+Do the same on the empty space below the tree for **New Element** (at the top level of the project) and **Search in Project**.
 
 ### Pinning
 
 Pin the elements you go back to all the time, such as an outline, a style sheet or a main character, so they are one click away.
 
-- **To pin**, right-click an element in the project tree (or its tab) and choose **Pin**.
+- **To pin**, right-click an element in the project tree (or its tab) and choose **Pin**. On a touch screen, press and hold it.
 - **To unpin**, do the same and choose **Unpin**.
 
 Pinned elements appear in a **Pinned** section above the project tree and in a **Pinned** column on the Home tab (unless it was [customized](./project-home-page) to leave them out), in the order they were pinned. Click one to open it.
@@ -177,5 +177,6 @@ On mobile devices, the interface adapts for touch:
 
 - **Hamburger menu** opens the project navigator as a slide-out panel
 - The navigator includes all navigation options in one place
+- Wherever this guide says right-click in the project tree or on a tab, **press and hold**. Move your finger while you hold it and you drag the item instead
 - Tap outside the panel to close it
 - The content area takes the full screen width

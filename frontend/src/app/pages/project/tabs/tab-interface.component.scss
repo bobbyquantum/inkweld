@@ -132,6 +132,9 @@
   font-size: 14px;
   font-weight: 500;
   outline: none;
+  // A finger that rests on a tab opens its menu; it must not select the name.
+  user-select: none;
+  -webkit-touch-callout: none;
   transition:
     background-color 0.2s ease,
     color 0.2s ease,

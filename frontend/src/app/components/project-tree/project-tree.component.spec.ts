@@ -1,5 +1,5 @@
 import {
-  type CdkDrag,
+  CdkDrag,
   type CdkDragDrop,
   type CdkDragMove,
   type CdkDragSortEvent,
@@ -12,6 +12,7 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { ElementType } from '@inkweld/index';
 import { ProjectsService } from '@inkweld/index';
@@ -28,6 +29,7 @@ import {
 } from 'vitest';
 
 import { projectServiceMock } from '../../../testing/project-api.mock';
+import { touchEvent } from '../../../testing/touch-event';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { type ProjectElement } from '../../models/project-element';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
@@ -1026,6 +1028,27 @@ describe('ProjectTreeComponent', () => {
 
       expect(openMenu('context-menu')).toBeTruthy();
       expect(openMenu('root-context-menu')).toBeNull();
+    });
+
+    it('opens for a finger that rests on a node, until it drags the node', () => {
+      vi.useFakeTimers();
+      try {
+        const node = fixture.debugElement.query(By.directive(CdkDrag));
+        (node.nativeElement as HTMLElement).dispatchEvent(
+          touchEvent('touchstart', [{ clientX: 20, clientY: 30 }])
+        );
+        vi.advanceTimersByTime(500);
+        fixture.detectChanges();
+        expect(openMenu('context-menu')).toBeTruthy();
+        expect(openMenu('root-context-menu')).toBeNull();
+
+        const drag = node.injector.get(CdkDrag);
+        drag.started.emit({ source: drag, event: new MouseEvent('mousemove') });
+
+        expect(openMenu('context-menu')).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('creates a new element at the root', () => {
