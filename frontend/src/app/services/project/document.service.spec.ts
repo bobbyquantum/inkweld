@@ -4,8 +4,10 @@ import { TestBed } from '@angular/core/testing';
 import { type Editor } from '@bobbyquantum/ngx-editor';
 import { DocumentsService } from '@inkweld/api/documents.service';
 import { type PresenceSession } from '@inkweld/presence';
+import { proseTabDocumentId } from '@inkweld/project-library';
 import { generateUserColor } from '@services/presence/user-color';
 import { type Node as ProseMirrorDoc, Schema } from 'prosemirror-model';
+import { type Plugin } from 'prosemirror-state';
 import { firstValueFrom, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeepMockProxy } from 'vitest-mock-extended';
@@ -23,6 +25,7 @@ import { SystemConfigService } from '../core/system-config.service';
 import { type BroadcastSyncProvider } from '../sync/broadcast-sync.provider';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { isKnownEmpty } from '../worldbuilding/entry-values';
+import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { type DocumentConnection, DocumentService } from './document.service';
 import { ProjectStateService } from './project-state.service';
 
@@ -798,7 +801,6 @@ describe('DocumentService', () => {
           websocketUrl: string | null,
           documentId: string,
           doc: Y.Doc,
-          editor: Editor,
           connection: OfflineConnection
         ) => Promise<void>;
         versionCompatibility: { syncBlocked: () => boolean };
@@ -809,7 +811,6 @@ describe('DocumentService', () => {
         null,
         testDocumentId,
         ydoc,
-        mockEditor,
         connection
       );
       expect(service.getSyncStatusSignal(testDocumentId)()).toBe(
@@ -821,7 +822,6 @@ describe('DocumentService', () => {
         'ws://localhost:8333',
         testDocumentId,
         ydoc,
-        mockEditor,
         connection
       );
       expect(service.getSyncStatusSignal(testDocumentId)()).toBe(
@@ -834,7 +834,6 @@ describe('DocumentService', () => {
         'ws://localhost:8333',
         testDocumentId,
         ydoc,
-        mockEditor,
         connection
       );
       expect(service.getSyncStatusSignal(testDocumentId)()).toBe(
@@ -857,7 +856,6 @@ describe('DocumentService', () => {
           websocketUrl: string | null,
           documentId: string,
           doc: Y.Doc,
-          editor: Editor,
           connection: OfflineConnection
         ) => Promise<void>;
       };
@@ -872,7 +870,6 @@ describe('DocumentService', () => {
         'ws://localhost:8333',
         testDocumentId,
         ydoc,
-        mockEditor,
         connection
       );
 
@@ -1133,14 +1130,13 @@ describe('DocumentService', () => {
 
     it('should connect websocket in the background and react to status changes', async () => {
       const ydoc = new Y.Doc();
-      const connection = {
+      const connection: DocumentConnection = {
         ydoc,
         provider: null,
         type: ydoc.getXmlFragment('prosemirror'),
         indexeddbProvider: _mockIndexedDbProvider,
         broadcastProvider: mockBroadcastProvider,
       };
-      type ConnectedDocument = typeof connection;
       const callbacks: Record<string, (payload: unknown) => void> = {};
       const editorWithView = {
         ...mockEditor,
@@ -1155,13 +1151,13 @@ describe('DocumentService', () => {
           updateState: vi.fn(),
         },
       } as unknown as DeepMockProxy<Editor>;
+      connection.editors = new Set([editorWithView]);
       const privateService = service as unknown as {
         connectWebSocketInBackground: (
           websocketUrl: string | null,
           documentId: string,
           doc: Y.Doc,
-          editor: Editor,
-          connection: ConnectedDocument
+          connection: DocumentConnection
         ) => Promise<void>;
       };
       let scheduledReconnect: (() => void) | undefined;
@@ -1188,7 +1184,6 @@ describe('DocumentService', () => {
         'ws://localhost:8333',
         testDocumentId,
         ydoc,
-        editorWithView,
         connection
       );
 
@@ -1246,9 +1241,9 @@ describe('DocumentService', () => {
       advanceReconnect: () => void;
     }> {
       const ydoc = new Y.Doc();
-      const connection = {
+      const connection: DocumentConnection = {
         ydoc,
-        provider: null as WebsocketProvider | null,
+        provider: null,
         type: ydoc.getXmlFragment('prosemirror'),
         indexeddbProvider: _mockIndexedDbProvider,
         broadcastProvider: mockBroadcastProvider,
@@ -1268,12 +1263,12 @@ describe('DocumentService', () => {
           updateState: vi.fn(),
         },
       } as unknown as DeepMockProxy<Editor>;
+      connection.editors = new Set([editorWithView]);
       const privateService = service as unknown as {
         connectWebSocketInBackground: (
           websocketUrl: string | null,
           documentId: string,
           doc: Y.Doc,
-          editor: Editor,
           connection: DocumentConnection
         ) => Promise<void>;
       };
@@ -1308,7 +1303,6 @@ describe('DocumentService', () => {
         'ws://localhost:8333',
         testDocumentId,
         ydoc,
-        editorWithView,
         connection
       );
 
@@ -1574,6 +1568,7 @@ describe('DocumentService', () => {
           updateState: vi.fn(),
         },
       } as unknown as DeepMockProxy<Editor>;
+      connection.editors = new Set([editorWithView]);
 
       service.initializeSyncStatus(testDocumentId);
       (
@@ -1585,7 +1580,6 @@ describe('DocumentService', () => {
           websocketUrl: string | null,
           documentId: string,
           doc: Y.Doc,
-          editor: Editor,
           connection: DocumentConnection
         ) => Promise<void>;
       };
@@ -1594,7 +1588,6 @@ describe('DocumentService', () => {
         'ws://localhost:8333',
         testDocumentId,
         ydoc,
-        editorWithView,
         connection
       );
 
@@ -1654,6 +1647,7 @@ describe('DocumentService', () => {
           updateState: vi.fn(),
         },
       } as unknown as DeepMockProxy<Editor>;
+      connection.editors = new Set([editorWithView]);
 
       service.initializeSyncStatus(testDocumentId);
       (
@@ -1665,7 +1659,6 @@ describe('DocumentService', () => {
           websocketUrl: string | null,
           documentId: string,
           doc: Y.Doc,
-          editor: Editor,
           connection: DocumentConnection
         ) => Promise<void>;
       };
@@ -1674,7 +1667,6 @@ describe('DocumentService', () => {
         'ws://localhost:8333',
         testDocumentId,
         ydoc,
-        editorWithView,
         connection
       );
       service.disconnect(testDocumentId);
@@ -1721,6 +1713,7 @@ describe('DocumentService', () => {
           updateState: vi.fn(),
         },
       } as unknown as DeepMockProxy<Editor>;
+      connection.editors = new Set([editorWithView]);
       service.initializeSyncStatus(testDocumentId);
       (
         service as unknown as { connections: Map<string, unknown> }
@@ -1731,7 +1724,6 @@ describe('DocumentService', () => {
             websocketUrl: string | null,
             documentId: string,
             doc: Y.Doc,
-            editor: Editor,
             connection: DocumentConnection
           ) => Promise<void>;
         }
@@ -1739,7 +1731,6 @@ describe('DocumentService', () => {
         'ws://localhost:8333',
         testDocumentId,
         ydoc,
-        editorWithView,
         connection
       );
       return connection;
@@ -1783,6 +1774,24 @@ describe('DocumentService', () => {
         DocumentSyncState.Synced
       );
       expect(connection.initialConnectRetry?.isActive).toBe(false);
+    });
+
+    it('leaves no socket behind when an attempt fails after it was connected', async () => {
+      setOnline(false);
+      const addPresence = vi
+        .spyOn(
+          service as unknown as { addPresencePluginToEditor: () => void },
+          'addPresencePluginToEditor'
+        )
+        .mockImplementationOnce(() => {
+          throw new Error('The editor is gone');
+        });
+
+      const connection = await openDocument();
+
+      expect(addPresence).toHaveBeenCalledOnce();
+      expect(mockWebSocketProvider.destroy).toHaveBeenCalledOnce();
+      expect(connection.provider).toBeNull();
     });
 
     it('stops retrying once the document is closed', async () => {
@@ -1880,6 +1889,162 @@ describe('DocumentService', () => {
         plugins: { spec: { key?: { key: string } } }[];
       };
       expect(plugins.map(p => p.spec.key?.key)).toContain('y-sync$');
+    });
+
+    describe('with two editors, or none', () => {
+      /** An editor that takes plugins; `types()` are the Yjs types it is bound to. */
+      function makeEditor() {
+        const reconfigure = vi.fn(
+          (_config: { plugins: Plugin[] }): object => ({})
+        );
+        const dom = document.createElement('div');
+        document.createElement('div').appendChild(dom);
+        const editor = {
+          ...mockEditor,
+          view: {
+            ...mockEditor.view,
+            dom,
+            state: {
+              ...mockEditor.view.state,
+              schema: testSchema,
+              plugins: [],
+              reconfigure,
+            },
+            updateState: vi.fn(),
+          },
+        } as unknown as Editor;
+        const plugins = () => reconfigure.mock.calls.flatMap(c => c[0].plugins);
+        const types = () =>
+          plugins()
+            .filter(p => pluginKey(p) === 'y-sync$')
+            .map(
+              p => (p.spec.state!.init({}, null!) as { type: unknown }).type
+            );
+        const hasPresence = () =>
+          plugins().some(p => pluginKey(p).startsWith('remote-presence-'));
+        return { editor, types, hasPresence };
+      }
+
+      const pluginKey = (plugin: Plugin): string =>
+        (plugin.spec.key as unknown as { key: string } | undefined)?.key ?? '';
+
+      /** The local copies that are loading, each with what ends the loading. */
+      function holdLocalCopies() {
+        const copies: {
+          load: () => void;
+          destroy: ReturnType<typeof vi.fn>;
+        }[] = [];
+        service['openLocalPersistence'] = () => {
+          let load!: () => void;
+          const whenSynced = new Promise<void>(resolve => (load = resolve));
+          const destroy = vi.fn().mockResolvedValue(undefined);
+          copies.push({ load, destroy });
+          return { whenSynced, destroy } as unknown as IndexeddbPersistence;
+        };
+        return copies;
+      }
+
+      it('opens a document once for two editors that ask at the same time', async () => {
+        const copies = holdLocalCopies();
+        const zen = makeEditor();
+        const tab = makeEditor();
+
+        const setups = [zen, tab].map(({ editor }) =>
+          service.setupCollaboration(editor, testDocumentId)
+        );
+        await vi.waitFor(() => expect(copies).toHaveLength(1));
+        copies[0].load();
+        await Promise.all(setups);
+
+        expect(copies).toHaveLength(1);
+        expect(mockCreateAuthWsProvider).toHaveBeenCalledOnce();
+        expect(zen.types()).toHaveLength(1);
+        expect(tab.types()).toEqual(zen.types());
+        // Others see where the user writes, in whichever of them that is
+        await vi.waitFor(() => expect(tab.hasPresence()).toBe(true));
+        expect(zen.hasPresence()).toBe(true);
+      });
+
+      it('keeps the document open until the last of them has left', async () => {
+        const tab = makeEditor();
+        const zen = makeEditor();
+        await service.setupCollaboration(tab.editor, testDocumentId);
+        await service.setupCollaboration(zen.editor, testDocumentId);
+
+        service.disconnect(testDocumentId, zen.editor);
+        expect(service.isConnected(testDocumentId)).toBe(true);
+
+        service.disconnect(testDocumentId, tab.editor);
+        expect(service.isConnected(testDocumentId)).toBe(false);
+      });
+
+      it('knows the other editor on the same document', async () => {
+        const [tab, zen, elsewhere] = [
+          makeEditor(),
+          makeEditor(),
+          makeEditor(),
+        ].map(({ editor }) => editor);
+        expect(service.otherEditor(testDocumentId, zen)).toBeUndefined();
+
+        await service.setupCollaboration(tab, testDocumentId);
+        await service.setupCollaboration(zen, testDocumentId);
+        await service.setupCollaboration(elsewhere, 'testuser:test-project:b');
+
+        expect(service.otherEditor(testDocumentId, zen)).toBe(tab);
+        expect(service.otherEditor(testDocumentId, tab)).toBe(zen);
+        service.disconnect(testDocumentId, tab);
+        expect(service.otherEditor(testDocumentId, zen)).toBeUndefined();
+      });
+
+      it('does not open a document that was left while it was loading', async () => {
+        const copies = holdLocalCopies();
+        const { editor, types } = makeEditor();
+        const setup = service.setupCollaboration(editor, testDocumentId);
+        await vi.waitFor(() => expect(copies).toHaveLength(1));
+
+        service.disconnect(testDocumentId, editor);
+        copies[0].load();
+        await setup;
+
+        expect(copies[0].destroy).toHaveBeenCalledOnce();
+        expect(service.isConnected(testDocumentId)).toBe(false);
+        expect(mockCreateAuthWsProvider).not.toHaveBeenCalled();
+        expect(types()).toEqual([]);
+      });
+
+      it('opens it for the editor that comes back while the first is still loading', async () => {
+        const copies = holdLocalCopies();
+        const first = makeEditor();
+        const second = makeEditor();
+        const setup = service.setupCollaboration(first.editor, testDocumentId);
+        await vi.waitFor(() => expect(copies).toHaveLength(1));
+        service.disconnect(testDocumentId, first.editor);
+
+        const again = service.setupCollaboration(second.editor, testDocumentId);
+        await vi.waitFor(() => expect(copies).toHaveLength(2));
+        copies.forEach(({ load }) => load());
+        await Promise.all([setup, again]);
+
+        expect(copies[0].destroy).toHaveBeenCalledOnce();
+        expect(copies[1].destroy).not.toHaveBeenCalled();
+        expect(service.isConnected(testDocumentId)).toBe(true);
+        expect(first.types()).toEqual([]);
+        expect(second.types()).toHaveLength(1);
+        expect(mockCreateAuthWsProvider).toHaveBeenCalledOnce();
+      });
+
+      it('closes every document that is still loading along with the project', async () => {
+        const copies = holdLocalCopies();
+        const { editor } = makeEditor();
+        const setup = service.setupCollaboration(editor, testDocumentId);
+        await vi.waitFor(() => expect(copies).toHaveLength(1));
+
+        service.disconnect();
+        copies[0].load();
+        await setup;
+
+        expect(service.isConnected(testDocumentId)).toBe(false);
+      });
     });
 
     it('should handle editor initialization errors', async () => {
@@ -2408,7 +2573,7 @@ describe('DocumentService', () => {
           '',
           expect.any(Y.Doc),
           'test-auth-token',
-          {}
+          expect.objectContaining({ disableBc: undefined })
         );
         expect(mockWebSocketProvider.disconnect).toHaveBeenCalledTimes(1);
         expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(1);
@@ -2656,7 +2821,7 @@ describe('DocumentService', () => {
           '',
           expect.any(Y.Doc),
           'test-auth-token',
-          {}
+          expect.objectContaining({ disableBc: undefined })
         );
         expect(mockWebSocketProvider.disconnect).toHaveBeenCalledTimes(1);
         expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(1);
@@ -2695,31 +2860,6 @@ describe('DocumentService', () => {
             'ws://localhost:8333/api/v1/ws/yjs?documentId=testuser:test-project:element123'
           );
         }
-      });
-
-      it('notes an element that has no content here nor on the server', async () => {
-        const sync = vi.spyOn(
-          service as unknown as {
-            syncViaWebSocket: (params: {
-              indexeddbProvider: IndexeddbPersistence;
-            }) => Promise<string>;
-          },
-          'syncViaWebSocket'
-        );
-        Object.assign(mockWebSocketProvider, { synced: true });
-        const id = 'worldbuilding:testuser:test-project:element123';
-
-        await service.syncWorldbuildingToServer(id);
-        service['createAuthWsProvider'] = (_url, _room, ydoc) => {
-          ydoc.getMap('worldbuilding').set('age', '42');
-          return Promise.resolve(mockWebSocketProvider);
-        };
-        await service.syncWorldbuildingToServer(id);
-
-        const noted = sync.mock.calls.map(([{ indexeddbProvider }]) =>
-          isKnownEmpty(indexeddbProvider)
-        );
-        expect(await Promise.all(noted)).toEqual([true, false]);
       });
     });
 
@@ -2834,11 +2974,400 @@ describe('DocumentService', () => {
           '',
           expect.any(Y.Doc),
           'test-auth-token',
-          {}
+          expect.objectContaining({ disableBc: undefined })
         );
         expect(mockWebSocketProvider.disconnect).toHaveBeenCalledTimes(1);
         expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(1);
       });
+    });
+
+    describe('what the server holds in the end', () => {
+      const entryId = 'worldbuilding:testuser:test-project:hero';
+      const send = {
+        chapter: () => service.syncDocumentsToServer([testDocumentId]),
+        entry: () => service.syncWorldbuildingToServerBatch([entryId]),
+      };
+
+      /** Have the next headless sync find writing stored on this device. */
+      function writtenOnThisDevice(): void {
+        const get = Y.Doc.prototype.get;
+        vi.spyOn(Y.Doc.prototype, 'get').mockImplementationOnce(function (
+          this: Y.Doc,
+          ...args
+        ) {
+          (get.call(this, 'notes', Y.Text) as Y.Text).insert(0, 'Offline.');
+          return get.apply(this, args);
+        });
+      }
+
+      /** Connect to a server that keeps what it is sent, or drops it. */
+      function connectTo(server: 'keeps' | 'drops') {
+        const request = vi.fn();
+        service['createAuthWsProvider'] = ((
+          _url: string,
+          _room: string,
+          doc: Y.Doc
+        ) => {
+          const copy = server === 'keeps' ? doc : new Y.Doc();
+          const provider = Object.assign(mockWebSocketProvider, {
+            doc,
+            synced: true,
+            messageHandlers: [
+              (_reply: unknown, _data: unknown, reader: { doc: Y.Doc }) =>
+                Y.applyUpdate(reader.doc, Y.encodeStateAsUpdate(copy)),
+            ],
+            ws: {
+              send: request.mockImplementation(() =>
+                provider.messageHandlers[0](
+                  null,
+                  { arr: [1], pos: 0 },
+                  provider,
+                  true,
+                  0
+                )
+              ),
+            },
+          }) as any;
+          return Promise.resolve(provider);
+        }) as any;
+        return request;
+      }
+
+      it.each(['chapter', 'entry'] as const)(
+        'counts a dropped %s as failed',
+        async kind => {
+          connectTo('drops');
+          writtenOnThisDevice();
+
+          const result = await send[kind]();
+
+          expect(result.failed).toHaveLength(1);
+          expect(result.success).toHaveLength(0);
+          expect(result.digests.size).toBe(0);
+        }
+      );
+
+      it.each(['chapter', 'entry'] as const)(
+        'returns the digest of a kept %s',
+        async kind => {
+          connectTo('keeps');
+          writtenOnThisDevice();
+
+          const result = await send[kind]();
+
+          expect(result.failed).toHaveLength(0);
+          expect(result.digests.size).toBe(1);
+        }
+      );
+
+      it('notes an element that has no content here nor there', async () => {
+        const sync = vi.spyOn(
+          service as unknown as {
+            syncViaWebSocket: (params: {
+              indexeddbProvider: IndexeddbPersistence;
+            }) => Promise<string>;
+          },
+          'syncViaWebSocket'
+        );
+        connectTo('keeps');
+        await send.entry();
+        const connect = service['createAuthWsProvider'];
+        service['createAuthWsProvider'] = (url, room, ydoc, ...rest) => {
+          ydoc.getMap('worldbuilding').set('age', '42');
+          return connect(url, room, ydoc, ...rest);
+        };
+        await send.entry();
+
+        const noted = sync.mock.calls.map(([{ indexeddbProvider }]) =>
+          isKnownEmpty(indexeddbProvider)
+        );
+        expect(await Promise.all(noted)).toEqual([true, false]);
+      });
+
+      // A viewer's device can have such edits, and in a bulk sync the chapters
+      // only come after the tree.
+      it('does not reject over edits of the tree the server dropped', async () => {
+        const request = connectTo('drops');
+        writtenOnThisDevice();
+
+        await service.syncElementsToServer('testuser', 'test-project');
+
+        expect(request).not.toHaveBeenCalled();
+      });
+
+      it('asks the server nothing when this device had nothing', async () => {
+        const request = connectTo('drops');
+
+        const result = await send.chapter();
+
+        expect(result.digests.size).toBe(1);
+        expect(request).not.toHaveBeenCalled();
+      });
+
+      it('asks the server nothing when a document is only fetched', async () => {
+        const request = connectTo('drops');
+        writtenOnThisDevice();
+
+        await expect(
+          service.syncDocumentToServer(testDocumentId)
+        ).resolves.toEqual(expect.any(String));
+        expect(request).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the server refuses a document opened too often', () => {
+      const THROTTLED = 'access-denied:rate-limited';
+
+      /** Have the server refuse the first `refusals` openings, then sync. */
+      function refuse(refusals: number, message = THROTTLED) {
+        mockCreateAuthWsProvider = vi.fn((...args: any[]) => {
+          const isRefused =
+            mockCreateAuthWsProvider.mock.calls.length <= refusals;
+          const provider = {
+            ...mockWebSocketProvider,
+            synced: !isRefused,
+            on: (event: string, callback: any) => {
+              if (event !== 'status') return;
+              setTimeout(() => {
+                args[4].onTextMessage(message);
+                callback({ status: 'disconnected' });
+              }, 10);
+            },
+          };
+          return Promise.resolve(provider);
+        });
+        service['createAuthWsProvider'] = mockCreateAuthWsProvider as any;
+      }
+
+      beforeEach(() => vi.useFakeTimers());
+      afterEach(() => vi.useRealTimers());
+
+      it('tries again after the cooldown', async () => {
+        refuse(1);
+        const result = service.syncDocumentsToServer([testDocumentId]);
+
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(mockCreateAuthWsProvider).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(2_000);
+
+        expect((await result).success).toEqual([testDocumentId]);
+        expect(mockCreateAuthWsProvider).toHaveBeenCalledTimes(2);
+        expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(2);
+      });
+
+      it('gives up when it is refused every time', async () => {
+        refuse(3);
+        const result = service.syncDocumentsToServer([testDocumentId]);
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect((await result).failed).toEqual([testDocumentId]);
+        expect(mockCreateAuthWsProvider).toHaveBeenCalledTimes(3);
+      });
+
+      it('does not try again after another refusal', async () => {
+        refuse(1, 'access-denied:forbidden');
+        const result = service.syncDocumentsToServer([testDocumentId]);
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect((await result).failed).toEqual([testDocumentId]);
+        expect(mockCreateAuthWsProvider).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('readServerCopy', () => {
+      it('gives what the server has, without help from other tabs', async () => {
+        mockWebSocketProvider.synced = true;
+        mockCreateAuthWsProvider = vi.fn(
+          (_url: string, _room: string, doc: Y.Doc) => {
+            doc.getText('text').insert(0, 'On the server');
+            return Promise.resolve(mockWebSocketProvider);
+          }
+        );
+        service['createAuthWsProvider'] = mockCreateAuthWsProvider as any;
+
+        const copy = await service.readServerCopy('testuser:novel:elements');
+
+        expect(copy.getText('text').toJSON()).toBe('On the server');
+        expect(mockCreateAuthWsProvider).toHaveBeenCalledWith(
+          'ws://localhost:8333/api/v1/ws/yjs?documentId=testuser:novel:elements',
+          '',
+          expect.any(Y.Doc),
+          'test-auth-token',
+          expect.objectContaining({ disableBc: true })
+        );
+        expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(1);
+      });
+
+      it('rejects without a sign-in', async () => {
+        mockAuthTokenService.getTokenForUrl.mockReturnValue(null);
+
+        await expect(
+          service.readServerCopy('testuser:novel:elements')
+        ).rejects.toThrow('Not connected');
+      });
+    });
+  });
+
+  describe('prose tabs of a worldbuilding element', () => {
+    const elementDocumentId = 'testuser:test-project:hero';
+    const tabId = proseTabDocumentId(elementDocumentId, 'lore');
+    let elementDoc: Y.Doc;
+    let openElementDocument: ReturnType<typeof vi.spyOn>;
+    let listeners: Set<(provider: WebsocketProvider) => void>;
+
+    function openWith(provider: WebsocketProvider | null) {
+      elementDoc = new Y.Doc();
+      listeners = new Set();
+      openElementDocument = vi
+        .spyOn(TestBed.inject(WorldbuildingService), 'openElementDocument')
+        .mockResolvedValue({
+          ydoc: elementDoc,
+          provider,
+          onProvider: listener => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
+        });
+    }
+
+    it("edits the text in the element's own document", async () => {
+      openWith(null);
+      await service.setupCollaboration(mockEditor, tabId);
+
+      expect(openElementDocument).toHaveBeenCalledWith(
+        'hero',
+        'testuser',
+        'test-project'
+      );
+      expect(service.isConnected(tabId)).toBe(true);
+      expect(service['connections'].get(tabId)?.type).toBe(
+        elementDoc.getXmlFragment('prose:lore')
+      );
+      expect(mockCreateAuthWsProvider).not.toHaveBeenCalled();
+      expect(service.getSyncStatusSignal(tabId)()).toBe(
+        DocumentSyncState.Local
+      );
+    });
+
+    it("reports the element's socket and leaves it open when closed", async () => {
+      let onStatus: (event: { status: string }) => void = () => {};
+      mockWebSocketProvider.on.mockImplementation(
+        (event: string, callback: any) => {
+          if (event === 'status') onStatus = callback;
+          return () => {};
+        }
+      );
+      (mockWebSocketProvider as { wsconnected: boolean }).wsconnected = true;
+      openWith(mockWebSocketProvider);
+      const destroyed = vi.fn();
+      elementDoc.on('destroy', destroyed);
+      await service.setupCollaboration(mockEditor, tabId);
+      expect(service.getSyncStatusSignal(tabId)()).toBe(
+        DocumentSyncState.Synced
+      );
+      onStatus({ status: 'disconnected' });
+      expect(service.getSyncStatusSignal(tabId)()).toBe(
+        DocumentSyncState.Local
+      );
+
+      service.disconnect(tabId);
+
+      expect(service.isConnected(tabId)).toBe(false);
+      expect(mockWebSocketProvider.off).toHaveBeenCalledWith(
+        'status',
+        onStatus
+      );
+      expect(mockWebSocketProvider.destroy).not.toHaveBeenCalled();
+      expect(destroyed).not.toHaveBeenCalled();
+    });
+
+    it('goes live when the element connects after it was opened', async () => {
+      openWith(null);
+      const addPresence = vi.spyOn(
+        service as unknown as { addPresencePluginToEditor: () => void },
+        'addPresencePluginToEditor'
+      );
+      await service.setupCollaboration(mockEditor, tabId);
+      expect(addPresence).not.toHaveBeenCalled();
+
+      (mockWebSocketProvider as { wsconnected: boolean }).wsconnected = true;
+      for (const listener of listeners) listener(mockWebSocketProvider);
+
+      expect(service.getSyncStatusSignal(tabId)()).toBe(
+        DocumentSyncState.Synced
+      );
+      expect(addPresence).toHaveBeenCalledTimes(1);
+      service.disconnect(tabId);
+      expect(mockWebSocketProvider.destroy).not.toHaveBeenCalled();
+    });
+
+    it('stops waiting for the element to connect when closed', async () => {
+      openWith(null);
+      await service.setupCollaboration(mockEditor, tabId);
+      expect(listeners.size).toBe(1);
+      service.disconnect(tabId);
+      expect(listeners.size).toBe(0);
+    });
+
+    it('leaves the document open when every document is closed', async () => {
+      openWith(null);
+      const destroyed = vi.fn();
+      elementDoc.on('destroy', destroyed);
+      await service.setupCollaboration(mockEditor, tabId);
+      service.disconnect();
+
+      expect(service.isConnected(tabId)).toBe(false);
+      expect(destroyed).not.toHaveBeenCalled();
+    });
+
+    it("leaves the element's document alone when the editor cannot show the text", async () => {
+      openWith(null);
+      const destroyed = vi.fn();
+      elementDoc.on('destroy', destroyed);
+      vi.spyOn(
+        service as unknown as { addCorePluginsToEditor: () => void },
+        'addCorePluginsToEditor'
+      ).mockImplementation(() => {
+        throw new Error('unreadable');
+      });
+      await expect(
+        service.setupCollaboration(mockEditor, tabId)
+      ).rejects.toThrow('unreadable');
+
+      service.disconnect(tabId);
+      // The document would be destroyed a few promise steps later.
+      await new Promise(resolve => setTimeout(resolve));
+      expect(destroyed).not.toHaveBeenCalled();
+    });
+
+    it('does nothing more when the tab closed while loading', async () => {
+      openWith(null);
+      (mockEditor.view as { isDestroyed: boolean }).isDestroyed = true;
+      await service.setupCollaboration(mockEditor, tabId);
+
+      expect(service.isConnected(tabId)).toBe(false);
+    });
+
+    it('fails when the element cannot be opened', async () => {
+      vi.spyOn(
+        TestBed.inject(WorldbuildingService),
+        'openElementDocument'
+      ).mockResolvedValue(null);
+
+      await expect(
+        service.setupCollaboration(mockEditor, tabId)
+      ).rejects.toThrow('Document unavailable');
+    });
+
+    it('reads the text of a tab', async () => {
+      openWith(null);
+      const paragraph = new Y.XmlElement('paragraph');
+      paragraph.insert(0, [new Y.XmlText('Born at sea')]);
+      elementDoc.getXmlFragment('prose:lore').insert(0, [paragraph]);
+
+      expect(JSON.stringify(await service.getDocumentContent(tabId))).toContain(
+        'Born at sea'
+      );
     });
   });
 });

@@ -4,12 +4,23 @@ import {
   linkedTargetIds,
   parseRelationshipFieldValue,
   planRelationshipFieldLinks,
+  proseTabFragmentName,
   relationshipFieldLinkErrors,
+  worldbuildingTabType,
 } from '@inkweld/project-library';
-import type { ElementTypeSchema, FieldSchema } from '@models/schema-types';
+import type {
+  ElementTypeSchema,
+  FieldSchema,
+  TabSchema,
+} from '@models/schema-types';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
+import { xmlFragmentToXmlString } from '@utils/yjs-xml-serializer';
+import type * as Y from 'yjs';
 
+import { xmlToProjectMarkdown } from './document.tools';
+import { countWords } from './document-sections';
+import { fieldTabs } from './element-tabs';
 import type { ProjectToolContext } from './project-context';
 import { schema, ToolError, type WebMcpToolDefinition } from './tool';
 
@@ -35,6 +46,35 @@ function describeField(field: FieldSchema): Record<string, unknown> {
   return out;
 }
 
+/** What a tab holds, with its fields when it holds those. */
+function describeTab(
+  tab: TabSchema,
+  fields: () => Record<string, unknown>
+): Record<string, unknown> {
+  const type = worldbuildingTabType(tab);
+  return { type, ...(type === 'fields' ? fields() : {}) };
+}
+
+/** Longest prose tab text `get_worldbuilding` includes; the rest is read by section. */
+const MAX_TAB_TEXT_CHARS = 4000;
+
+/** A prose tab's text in Markdown, cut short when it is long. */
+function describeProse(
+  doc: Y.Doc | null,
+  tabKey: string,
+  project: { username: string; slug: string }
+): Record<string, unknown> {
+  const xml = doc
+    ? xmlFragmentToXmlString(doc.getXmlFragment(proseTabFragmentName(tabKey)))
+    : '';
+  const markdown = xml ? xmlToProjectMarkdown(xml, project) : '';
+  return {
+    wordCount: countWords(xml),
+    text: markdown.slice(0, MAX_TAB_TEXT_CHARS),
+    ...(markdown.length > MAX_TAB_TEXT_CHARS ? { truncated: true } : {}),
+  };
+}
+
 function describeSchema(
   s: ElementTypeSchema,
   withFields: boolean
@@ -49,17 +89,20 @@ function describeSchema(
     out['tabs'] = s.tabs.map(tab => ({
       key: tab.key,
       label: tab.label,
-      fields: tab.fields.map(describeField),
+      ...describeTab(tab, () => ({ fields: tab.fields.map(describeField) })),
     }));
   } else {
-    out['fieldCount'] = s.tabs.reduce((n, tab) => n + tab.fields.length, 0);
+    out['fieldCount'] = fieldTabs(s).reduce(
+      (n, tab) => n + tab.fields.length,
+      0
+    );
   }
   return out;
 }
 
 function fieldsByKey(s: ElementTypeSchema | null): Map<string, FieldSchema> {
   const map = new Map<string, FieldSchema>();
-  for (const tab of s?.tabs ?? []) {
+  for (const tab of fieldTabs(s)) {
     for (const field of tab.fields) map.set(field.key, field);
   }
   return map;
@@ -198,7 +241,7 @@ export function worldbuildingTools(
       name: 'list_schemas',
       title: 'List templates',
       description:
-        "The worldbuilding templates (schemas) of the open project, such as Character or Location. Pass schemaId to get one template's tabs and fields.",
+        "The worldbuilding templates (schemas) of the open project, such as Character or Location. Pass schemaId to get one template's tabs and fields. A tab holds fields, prose (rich text) or a canvas (a drawing).",
       inputSchema: schema({
         schemaId: { type: 'string' },
       }),
@@ -222,7 +265,7 @@ export function worldbuildingTools(
       name: 'get_worldbuilding',
       title: 'Read worldbuilding entry',
       description:
-        "A worldbuilding element's description, its template's fields with their current values, and its relationships.",
+        "A worldbuilding element's description, its template's fields with their current values, and its prose tabs with their text in Markdown. Pass the key of a prose tab as tabKey to get_document_content and the other document tools (for a long text, which is truncated here), or the key of a canvas tab to get_canvas, render_canvas and edit_canvas.",
       inputSchema: schema({ elementId: { type: 'string' } }, ['elementId']),
       readOnly: true,
       untrustedContent: true,
@@ -235,6 +278,7 @@ export function worldbuildingTools(
           worldbuilding.getIdentityData(element.id, username, slug),
         ]);
         const values = data ?? {};
+        const doc = worldbuilding.getYDoc(element.id, username, slug);
         return {
           ...ctx.summarize(element),
           description: identity.description ?? '',
@@ -243,15 +287,21 @@ export function worldbuildingTools(
             ? { id: elementSchema.id, name: elementSchema.name }
             : null,
           tabs: (elementSchema?.tabs ?? []).map(tab => ({
+            key: tab.key,
             label: tab.label,
-            fields: tab.fields.map(field => ({
-              key: field.key,
-              label: field.label,
-              type: field.type,
-              value: isRelationshipField(field)
-                ? linkedIds(element.id, field)
-                : (values[field.key] ?? null),
+            ...describeTab(tab, () => ({
+              fields: tab.fields.map(field => ({
+                key: field.key,
+                label: field.label,
+                type: field.type,
+                value: isRelationshipField(field)
+                  ? linkedIds(element.id, field)
+                  : (values[field.key] ?? null),
+              })),
             })),
+            ...(worldbuildingTabType(tab) === 'prose'
+              ? describeProse(doc, tab.key, { username, slug })
+              : {}),
           })),
         };
       },

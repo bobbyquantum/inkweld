@@ -225,6 +225,12 @@ export class YjsService {
   private readonly closingPersistences = new Map<string, Promise<void>>();
   private readonly persistFailures = new Map<string, number>();
   /**
+   * Projects (`username:projectSlug`) with a failed write since their LevelDB
+   * was opened. It can lose what is written after that as well, so a later
+   * good write doesn't end this: only opening the store again does.
+   */
+  private readonly damagedStores = new Set<string>();
+  /**
    * Per-document count of incremental updates persisted since the last
    * LevelDB compaction. When a document reaches `LEVELDB_COMPACT_THRESHOLD`
    * a `flushDocument` compaction is fired and the counter resets immediately
@@ -479,9 +485,11 @@ export class YjsService {
               this.pendingSinceCompact.set(documentId, pending);
             }
           } else {
+            this.damagedStores.add(projectKey);
             yjsLog.warn(`No persistence available for project ${projectKey}, update not saved`);
           }
         } catch (error) {
+          this.damagedStores.add(projectKey);
           const count = (this.persistFailures.get(documentId) ?? 0) + 1;
           this.persistFailures.set(documentId, count);
           if (count === 1 || count % 10 === 0) {
@@ -583,6 +591,20 @@ export class YjsService {
   }
 
   /**
+   * The project's documents that are only known to be in memory, because a
+   * write failed since the project's store was opened.
+   */
+  async getUnsavedDocuments(username: string, projectSlug: string): Promise<string[]> {
+    const projectKey = `${username}:${projectSlug}`;
+    // Transactions run in order: after this one, all earlier writes are done.
+    await this.persistences.get(projectKey)?._transact(() => Promise.resolve(null));
+    if (!this.damagedStores.has(projectKey)) return [];
+    return Array.from(this.docs.keys())
+      .filter((documentId) => this.projectKeyOf(documentId) === projectKey)
+      .map(stripTrailingSlashes);
+  }
+
+  /**
    * Return the project's LevelDB persistence handle, creating it if absent.
    * Document loads and the revision manifest share this one handle.
    *
@@ -624,6 +646,7 @@ export class YjsService {
     const persistence = this.persistences.get(projectKey);
     if (!persistence) return Promise.resolve();
     this.persistences.delete(projectKey);
+    this.damagedStores.delete(projectKey);
     const closed = persistence.destroy();
     const released: Promise<void> = closed
       .catch(() => undefined)

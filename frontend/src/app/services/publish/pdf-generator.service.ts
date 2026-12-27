@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { firstResultSequential, forEachSequential } from '@inkweld/async';
+import { forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
 import { type PublishStyles } from '@models/publish-style';
@@ -29,9 +29,11 @@ import { LoggerService } from '../core/logger.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
+import { BookCoverService } from './book-cover.service';
 import { chapterHeadingFor } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
 import { emptyMatterWarning, matterContent } from './matter-content';
+import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
 import {
   collectImageSources,
   type PdfImageAsset,
@@ -59,6 +61,7 @@ import {
 import {
   type RenderedWorldbuildingEntry,
   type RenderedWorldbuildingField,
+  type RenderedWorldbuildingTab,
   WorldbuildingPublishRendererService,
 } from './worldbuilding-publish-renderer.service';
 
@@ -112,9 +115,10 @@ const EXTRA_FONT_LETTER = /(?![ıŒœŌōŪū\u0080-\u00FF])[^\P{L}\p{ASCII}]/u;
 /**
  * Where the cover image is mapped for Typst. Absolute, like every image
  * path: typst.ts compiles `mainContent` from a file in `/tmp`, so a relative
- * path would resolve under `/tmp` and never find the shadow file.
+ * path would resolve under `/tmp` and never find the shadow file. It has no
+ * file ending: Typst would go by that, and a cover can be a PNG or a JPEG.
  */
-const COVER_SHADOW_PATH = '/cover.jpg';
+const COVER_SHADOW_PATH = '/cover';
 
 /** Read a response to its end, reporting every piece that arrives. */
 function readAll(
@@ -143,11 +147,6 @@ interface PdfContext {
   twoColumns: boolean;
   /** Things left out of the book, shown to the user after publishing. */
   warnings: string[];
-}
-
-interface CoverImageData {
-  base64: string;
-  mimeType: string;
 }
 
 // ProseMirror node type for conversion
@@ -224,13 +223,15 @@ export class PdfGeneratorService {
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
   private readonly localStorage = inject(LocalStorageService);
+  private readonly bookCover = inject(BookCoverService);
   private readonly typstEmitter = inject(PublishTypstEmitterService);
   private readonly styleResolver = inject(PublishStyleResolverService);
   private readonly worldbuildingRenderer = inject(
     WorldbuildingPublishRendererService
   );
 
-  private coverImageData: CoverImageData | null = null;
+  /** Whether this run has a cover, mapped at {@link COVER_SHADOW_PATH}. */
+  private hasCover = false;
 
   /** Images registered with Typst for the current run. */
   private imageAssets: PdfImageAssets | null = null;
@@ -352,7 +353,7 @@ export class PdfGeneratorService {
   async generatePdf(sourcePlan: PublishPlan): Promise<PdfResult> {
     const plan = typesetPlan(sourcePlan);
     this.isCancelled = false;
-    this.coverImageData = null;
+    this.hasCover = false;
     this.resetImages();
     this.typography = typographyLanguageFor(plan);
     const startTime = Date.now();
@@ -374,7 +375,7 @@ export class PdfGeneratorService {
 
       // Load cover image if enabled
       if (plan.options.includeCover) {
-        await this.loadCoverImage();
+        await this.loadCoverImage(result.warnings);
       }
 
       this.updateProgress({
@@ -399,14 +400,6 @@ export class PdfGeneratorService {
         overallProgress: 80,
         message: 'Compiling PDF...',
       });
-
-      // Map cover image if available
-      const coverData = this.coverImageData as CoverImageData | null;
-      if (coverData) {
-        const response = await fetch(`${coverData.base64}`);
-        const buffer = await response.arrayBuffer();
-        await $typst.mapShadow(COVER_SHADOW_PATH, new Uint8Array(buffer));
-      }
 
       // Compile to PDF
       this.logger.debug(
@@ -505,64 +498,17 @@ export class PdfGeneratorService {
     this.progressSubject.next({ ...current, ...updates });
   }
 
-  private async loadCoverImage(): Promise<void> {
-    const project = this.projectStateService.project();
-    if (!project) return;
-
+  private async loadCoverImage(warnings: string[]): Promise<void> {
+    let bytes: ArrayBuffer | undefined;
     try {
-      const coverBlob = await this.loadCoverBlob(project);
-
-      if (coverBlob) {
-        // Convert blob to base64 for jsPDF
-        const base64 = await this.blobToBase64(coverBlob);
-        this.coverImageData = {
-          base64,
-          mimeType: coverBlob.type || 'image/jpeg',
-        };
-        this.logger.debug('PdfGenerator', 'Loaded cover image');
-      }
+      const cover = await this.bookCover.load(warnings);
+      bytes = await cover?.arrayBuffer();
     } catch (error) {
       this.logger.warn('PdfGenerator', 'Failed to load cover image', error);
     }
-  }
-
-  /**
-   * Try multiple media IDs to find the cover blob:
-   * 1. coverMediaId from Yjs
-   * 2. project.coverImage filename stem (DB value)
-   */
-  private async loadCoverBlob(project: {
-    username: string;
-    slug: string;
-    coverImage?: string | null;
-  }): Promise<Blob | null> {
-    const projectKey = `${project.username}/${project.slug}`;
-    const idsToTry: string[] = [];
-
-    const coverMediaId = this.projectStateService.coverMediaId();
-    if (coverMediaId) idsToTry.push(coverMediaId);
-
-    const stem = project.coverImage?.replace(/\.[^.]+$/, '');
-    if (stem && !idsToTry.includes(stem)) idsToTry.push(stem);
-
-    // Sequential: candidates are tried in priority order; first hit wins.
-    const found = await firstResultSequential(idsToTry, async id => {
-      const blob = await this.localStorage.getMedia(projectKey, id);
-      return blob ?? undefined;
-    });
-    return found ?? null;
-  }
-
-  private blobToBase64(blob: Blob): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const result = reader.result as string;
-        resolve(result);
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
+    if (!bytes) return;
+    await $typst.mapShadow(COVER_SHADOW_PATH, new Uint8Array(bytes));
+    this.hasCover = true;
   }
 
   private async processContent(
@@ -695,6 +641,7 @@ export class PdfGeneratorService {
         return [
           entry.imageRef,
           background?.type === 'image' ? background.src : undefined,
+          ...entry.tabs.map(tab => tab.canvasImage),
         ];
       })
     );
@@ -702,15 +649,16 @@ export class PdfGeneratorService {
       ctx.markup += `#pagebreak(weak: true)\n`;
       ctx.markup += `#wb-section-title(float: true)[${this.escapeTypst(item.title)}]\n\n`;
     }
-    for (const entry of entries) {
-      ctx.markup += this.renderWorldbuildingEntryTypst(entry, ctx.twoColumns);
-    }
+    // Sequential: entries are appended in order.
+    await forEachSequential(entries, async entry => {
+      ctx.markup += await this.renderWorldbuildingEntryTypst(entry, ctx);
+    });
   }
 
-  private renderWorldbuildingEntryTypst(
+  private async renderWorldbuildingEntryTypst(
     entry: RenderedWorldbuildingEntry,
-    twoColumns: boolean
-  ): string {
+    ctx: PdfContext
+  ): Promise<string> {
     const parts: string[] = [];
     const titleArg = `[${this.escapeTypst(entry.title)}]`;
     const body: string[] = [];
@@ -727,27 +675,53 @@ export class PdfGeneratorService {
     } else if (description) {
       body.push(description, '#v(4pt)');
     }
-    for (const tab of entry.tabs) {
-      // Fields sit on the schema's 12-column layout grid, as in the editor
-      // and the HTML output, so six ability scores share a row.
-      const cells: string[] = [];
-      const spans = tab.fields.map(f => this.fieldSpan(f.span, twoColumns));
-      for (const [index, start] of packFieldRows(spans).entries()) {
-        const f = tab.fields[index];
-        if (start > 0) cells.push(`grid.cell(colspan: ${start})[]`);
-        cells.push(
-          `grid.cell(colspan: ${spans[index]})[#wb-cell([${this.escapeTypst(f.label)}], [${this.fieldValueTypst(f)}])]`
-        );
-      }
-      body.push(
-        `#wb-tab([${this.escapeTypst(tab.label)}], [\n#wb-fields(${cells.join(', ')})\n])`
-      );
-    }
+    // Sequential: tabs are appended in order.
+    await forEachSequential(entry.tabs, async tab => {
+      const tabBody = await this.renderWorldbuildingTabTypst(entry, tab, ctx);
+      body.push(`#wb-tab([${this.escapeTypst(tab.label)}], [\n${tabBody}\n])`);
+    });
     const fillArg = this.entryBackgroundArgs(entry);
     parts.push(
       `#wb-entry(${titleArg}, [\n${body.join('\n')}\n]${fillArg})\n\n`
     );
     return parts.join('');
+  }
+
+  /** A tab below its heading: its text, a picture of its canvas or its fields. */
+  private async renderWorldbuildingTabTypst(
+    entry: RenderedWorldbuildingEntry,
+    tab: RenderedWorldbuildingTab,
+    ctx: PdfContext
+  ): Promise<string> {
+    if (tab.proseDocumentId) {
+      const tabCtx: PdfContext = { ...ctx, markup: '' };
+      await this.addDocumentContent(
+        tab.proseDocumentId,
+        tabCtx,
+        null,
+        TAB_HEADING_LEVEL + 1
+      );
+      return tabCtx.markup;
+    }
+    if (tab.canvasImage) {
+      const alt = `${entry.title}: ${tab.label}`;
+      return this.imageBlockTypst({
+        type: 'image',
+        attrs: { src: tab.canvasImage, alt },
+      });
+    }
+    // Fields sit on the schema's 12-column layout grid, as in the editor
+    // and the HTML output, so six ability scores share a row.
+    const cells: string[] = [];
+    const spans = tab.fields.map(f => this.fieldSpan(f.span, ctx.twoColumns));
+    for (const [index, start] of packFieldRows(spans).entries()) {
+      const f = tab.fields[index];
+      if (start > 0) cells.push(`grid.cell(colspan: ${start})[]`);
+      cells.push(
+        `grid.cell(colspan: ${spans[index]})[#wb-cell([${this.escapeTypst(f.label)}], [${this.fieldValueTypst(f)}])]`
+      );
+    }
+    return `#wb-fields(${cells.join(', ')})`;
   }
 
   /**
@@ -975,18 +949,18 @@ export class PdfGeneratorService {
    * whether or not the plan has a title page.
    */
   private generateFullBleedCover(ctx: PdfContext): void {
-    if (!this.coverImageData || !ctx.options.coverFullBleed) return;
+    if (!this.hasCover || !ctx.options.coverFullBleed) return;
     ctx.markup += `#page(margin: 0pt, columns: 1, header: none, footer: none)[#image(${typstString(
       COVER_SHADOW_PATH
     )}, width: 100%, height: 100%, fit: "cover")]\n\n`;
   }
 
   private generateTitlePage(metadata: PublishMetadata, ctx: PdfContext): void {
-    const fullBleed = !!this.coverImageData && !!ctx.options.coverFullBleed;
+    const fullBleed = this.hasCover && !!ctx.options.coverFullBleed;
     this.beginFrontPage(ctx);
     ctx.markup += '#align(center + horizon)[\n';
 
-    if (this.coverImageData && !fullBleed) {
+    if (this.hasCover && !fullBleed) {
       ctx.markup += `  #image(${typstString(COVER_SHADOW_PATH)}, width: 60%)\n`;
       ctx.markup += '  #v(2em)\n';
     } else {
@@ -1067,7 +1041,8 @@ export class PdfGeneratorService {
   private async addDocumentContent(
     elementId: string,
     ctx: PdfContext,
-    heading: string | null = null
+    heading: string | null = null,
+    headingLevel?: number
   ): Promise<void> {
     const fullDocId = this.getFullDocumentId(elementId);
 
@@ -1084,8 +1059,11 @@ export class PdfGeneratorService {
       if (heading && !this.startsWithHeading(content)) {
         ctx.markup += `#chapter-title[${this.escapeTypst(heading)}]\n\n`;
       }
+      const typeset = this.typography
+        ? smartenDocument(content, this.typography)
+        : content;
       this.processProseMirrorNode(
-        this.typography ? smartenDocument(content, this.typography) : content,
+        headingLevel ? nestHeadings(typeset, headingLevel) : typeset,
         ctx
       );
     } catch (error) {
@@ -1410,7 +1388,8 @@ export class PdfGeneratorService {
       typeof title === 'string' && title.trim()
         ? `\n  #v(4pt)\n  #text(size: 0.85em, style: "italic")[${this.escapeTypst(title)}]`
         : '';
-    const widthArg = `width: ${typstImageWidth(asset)}`;
+    // Without `contain`, Typst crops a picture that is taller than the page.
+    const widthArg = `width: ${typstImageWidth(asset)}, fit: "contain"`;
     return (
       `#block(breakable: false, above: 10pt, below: 10pt, width: 100%)[#align(center)[\n` +
       `  #${this.imageCallTypst(asset, widthArg, node)}${caption}\n]]\n\n`
@@ -1664,25 +1643,16 @@ export class PdfGeneratorService {
     this.typography = typographyLanguageFor(plan);
     this.isCancelled = false;
     this.initTypst();
-    this.coverImageData = null;
+    this.hasCover = false;
     this.resetImages();
 
+    const result: PdfResult = { success: false, warnings: [] };
     if (plan.options.includeCover) {
-      await this.loadCoverImage();
+      await this.loadCoverImage(result.warnings);
     }
 
     const ctx = this.createContext(plan);
-
-    const result: PdfResult = { success: false, warnings: [] };
     await this.processContent(plan, ctx, result);
-
-    // Map cover image if available
-    const coverData = this.coverImageData as CoverImageData | null;
-    if (coverData) {
-      const response = await fetch(coverData.base64);
-      const buffer = await response.arrayBuffer();
-      await $typst.mapShadow(COVER_SHADOW_PATH, new Uint8Array(buffer));
-    }
 
     const svg = await $typst.svg({ mainContent: ctx.markup });
     this.assertFontsLoaded();

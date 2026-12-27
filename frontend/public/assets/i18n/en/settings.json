@@ -79,7 +79,6 @@
     "offline": "Reset needs a connection to the server, because it downloads the project again. Try again once you're connected.",
     "title": "Reset local data?",
     "message": "This deletes everything stored on this device for \"{{title}}\" and downloads it again from the server.",
-    "unsynced": "Changes that haven't synced yet will be lost.",
     "confirm": "Reset"
   },
   "accountTab": {

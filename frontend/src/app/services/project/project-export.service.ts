@@ -7,20 +7,20 @@ import {
   type Project,
   SnapshotsService,
 } from '@inkweld/index';
-import { CANVAS_CONFIG_META_KEY } from '@models/canvas-edit';
+import { canvasMetadataKey, parseCanvasId } from '@models/canvas-edit';
 import { type ElementAppearance } from '@models/element-appearance';
 import JSZip from '@progress/jszip-esm';
 import { mediaExtension } from '@utils/media-extension';
+import { readProseTabs } from '@utils/prose-tabs';
 import { firstValueFrom } from 'rxjs';
 
 import {
-  ARCHIVE_VERSION,
   type ArchiveDocumentContent,
   type ArchiveElement,
-  type ArchiveManifest,
   type ArchiveMediaFile,
   type ArchiveProgress,
   type ArchiveSnapshot,
+  archiveVersionFor,
   type ArchiveWorldbuildingData,
   ExportPhase,
   type ProjectArchive,
@@ -209,8 +209,17 @@ export class ProjectExportService {
         'Creating archive...'
       );
 
+      const archiveElements = elements.map(e => this.elementToArchive(e));
       const archive: ProjectArchive = {
-        manifest: this.createManifest(project.title, slug),
+        manifest: {
+          version: archiveVersionFor({
+            elements: archiveElements,
+            worldbuilding,
+          }),
+          exportedAt: new Date().toISOString(),
+          projectTitle: project.title,
+          originalSlug: slug,
+        },
         project: {
           title: project.title,
           description: project.description ?? undefined,
@@ -220,7 +229,7 @@ export class ProjectExportService {
           coverSource,
           homePage,
         },
-        elements: elements.map(e => this.elementToArchive(e)),
+        elements: archiveElements,
         documents,
         worldbuilding,
         schemas: lists.schemas,
@@ -388,9 +397,7 @@ export class ProjectExportService {
     const fromServer = this.syncFactory.isLocalMode()
       ? undefined
       : {
-          elements: this.projectState
-            .elements()
-            .map(e => this.withLiveCanvas(e)),
+          elements: this.withLiveCanvases(this.projectState.elements()),
           schemas: this.worldbuildingService.getAllSchemas(),
         };
     const local = this.localElements;
@@ -415,21 +422,28 @@ export class ProjectExportService {
   }
 
   /**
-   * A canvas's drawing is copied to its element's metadata, which archives
-   * read, a few seconds after an edit. Take the drawing itself.
+   * The drawing of a canvas, or of a canvas tab, is copied to its element's
+   * metadata, which archives read, a few seconds after an edit. Take the
+   * drawings themselves.
    */
-  private withLiveCanvas(element: Element): Element {
-    if (element.type !== ElementType.Canvas) return element;
-    const contents = this.projectState.getCanvasContents(element.id);
-    // Imported and never opened: only the metadata holds the drawing.
-    if (!contents?.layers.length && !contents?.objects.length) return element;
-    return {
-      ...element,
-      metadata: {
-        ...element.metadata,
-        [CANVAS_CONFIG_META_KEY]: JSON.stringify(contents),
-      },
-    };
+  private withLiveCanvases(elements: Element[]): Element[] {
+    const drawings = new Map<string, Record<string, string>>();
+    for (const canvasId of this.projectState.listCanvasIds()) {
+      const contents = this.projectState.getCanvasContents(canvasId);
+      // Imported and never drawn on: only the metadata holds the drawing.
+      if (!contents?.layers.length && !contents?.objects.length) continue;
+      const { elementId } = parseCanvasId(canvasId);
+      drawings.set(elementId, {
+        ...drawings.get(elementId),
+        [canvasMetadataKey(canvasId)]: JSON.stringify(contents),
+      });
+    }
+    return elements.map(element => {
+      const drawn = drawings.get(element.id);
+      return drawn
+        ? { ...element, metadata: { ...element.metadata, ...drawn } }
+        : element;
+    });
   }
 
   /**
@@ -523,6 +537,13 @@ export class ProjectExportService {
               slug
             );
 
+          const doc = await this.worldbuildingService.openElementDocument(
+            elem.id,
+            username,
+            slug
+          );
+          const prose = doc ? readProseTabs(doc.ydoc) : {};
+
           worldbuilding.push({
             elementId: elem.id,
             schemaId,
@@ -534,6 +555,7 @@ export class ProjectExportService {
                   schemaBaseHash: schemaCopy.baseHash,
                 }
               : {}),
+            ...(Object.keys(prose).length > 0 ? { prose } : {}),
           });
         }
       } catch (err) {
@@ -753,18 +775,6 @@ export class ProjectExportService {
   // ─────────────────────────────────────────────────────────────────────────────
   // Archive Creation
   // ─────────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Create the archive manifest.
-   */
-  private createManifest(title: string, slug: string): ArchiveManifest {
-    return {
-      version: ARCHIVE_VERSION,
-      exportedAt: new Date().toISOString(),
-      projectTitle: title,
-      originalSlug: slug,
-    };
-  }
 
   /**
    * Convert an Element to ArchiveElement.

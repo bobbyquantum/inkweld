@@ -59,15 +59,20 @@ export class FindInDocumentService {
 
   /**
    * Register the editor instance for find operations.
-   * Called when a document is opened.
+   * Called when a document is opened, and when zen mode opens or closes.
    */
   setEditor(editor: Editor | null): void {
+    // A search ends with the editor it was made in
+    if (editor !== this.currentEditor) this.close();
     this.currentEditor = editor;
+  }
 
-    // Clear state when editor changes
-    if (!editor) {
-      this.close();
-    }
+  /**
+   * The editor is about to go, or another one is in front of it. Does nothing
+   * when that one is registered already.
+   */
+  releaseEditor(editor: Editor): void {
+    if (editor === this.currentEditor) this.setEditor(null);
   }
 
   /** Offer replacing or not, after the editor became editable or read-only. */
@@ -96,8 +101,9 @@ export class FindInDocumentService {
    * Close the find bar and clear highlights.
    */
   close(): void {
-    if (this.currentEditor?.view) {
-      dispatchClose(this.currentEditor.view);
+    const view = this.currentEditor?.view;
+    if (view && !view.isDestroyed) {
+      dispatchClose(view);
     }
 
     this.isOpen.set(false);

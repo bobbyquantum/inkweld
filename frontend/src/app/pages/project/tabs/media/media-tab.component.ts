@@ -39,11 +39,13 @@ import {
 } from '@dialogs/tag-picker-dialog/tag-picker-dialog.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { forEachSequential } from '@inkweld/async';
-import { ElementType } from '@inkweld/index';
+import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
-  CANVAS_CONFIG_META_KEY,
-  parseCanvasContents,
+  canvasIdsInMetadata,
+  canvasMetadataKey,
+  parseCanvasId,
+  resolveCanvasContents,
 } from '@models/canvas-edit';
 import { type TagDefinition } from '@models/tag.model';
 import {
@@ -69,6 +71,7 @@ import { TagService } from '@services/tag/tag.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { mediaExtension } from '@utils/media-extension';
 import { mediaIdFromReference } from '@utils/media-reference';
+import { proseTabContent, writtenProseTabKeys } from '@utils/prose-tabs';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { firstValueFrom } from 'rxjs';
 
@@ -865,7 +868,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
 
     const elements = this.projectState.elements();
 
-    // 2. Canvas images
+    // 2. Canvas images, on canvas elements and in canvas tabs
     this.findCanvasUsages(elements, mediaId, usages);
 
     // 3. Document embedded images
@@ -877,8 +880,8 @@ export class MediaTabComponent implements OnInit, OnDestroy {
       usages
     );
 
-    // 4. Worldbuilding identity images and backgrounds
-    await this.findIdentityUsages(
+    // 4. Worldbuilding identity images, backgrounds and prose tabs
+    await this.findWorldbuildingUsages(
       elements,
       project.username,
       project.slug,
@@ -904,19 +907,27 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     mediaId: string,
     usages: string[]
   ): void {
-    for (const el of elements.filter(e => e.type === ElementType.Canvas)) {
-      // An imported canvas has only its metadata until it is first opened.
-      const synced = this.projectState.getCanvasContents(el.id);
-      const contents =
-        synced && (synced.layers.length > 0 || synced.objects.length > 0)
-          ? synced
-          : parseCanvasContents(el.metadata?.[CANVAS_CONFIG_META_KEY]);
-      const hasImage = contents?.objects.some(obj =>
-        isImageOfMedia(obj, mediaId)
-      );
-      if (hasImage) {
+    const showsMedia = (el: Element, canvasId: string): boolean =>
+      resolveCanvasContents(
+        this.projectState.getCanvasContents(canvasId),
+        el.metadata?.[canvasMetadataKey(canvasId)]
+      ).contents.objects.some(obj => isImageOfMedia(obj, mediaId));
+    const synced = this.projectState.listCanvasIds();
+    for (const el of elements) {
+      const canvasIds = new Set([
+        ...synced.filter(id => parseCanvasId(id).elementId === el.id),
+        // An imported canvas has only its metadata until it is first drawn on.
+        ...canvasIdsInMetadata(el.id, el.metadata),
+      ]);
+      const showing = [...canvasIds].filter(id => showsMedia(el, id));
+      if (showing.includes(el.id)) {
         usages.push(
-          this.transloco.translate('media.tab.usedOnCanvas', {
+          this.transloco.translate('media.tab.usedOnCanvas', { name: el.name })
+        );
+      }
+      if (showing.some(id => id !== el.id)) {
+        usages.push(
+          this.transloco.translate('media.tab.usedOnTabCanvas', {
             name: el.name,
           })
         );
@@ -924,7 +935,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
     }
   }
 
-  private async findIdentityUsages(
+  private async findWorldbuildingUsages(
     elements: ReturnType<typeof this.projectState.elements>,
     username: string,
     slug: string,
@@ -962,6 +973,27 @@ export class MediaTabComponent implements OnInit, OnDestroy {
           if (backgrounds.some(isMedia)) {
             usages.push(
               this.transloco.translate('media.tab.usedAsBackground', {
+                name: el.name,
+              })
+            );
+          }
+          // Text left behind by a removed tab counts: the tab can come back.
+          const doc = await this.worldbuildingService.openElementDocument(
+            el.id,
+            username,
+            slug
+          );
+          const inProse =
+            !!doc &&
+            writtenProseTabKeys(doc.ydoc).some(tabKey =>
+              this.prosemirrorContainsMedia(
+                proseTabContent(doc.ydoc, tabKey),
+                mediaId
+              )
+            );
+          if (inProse) {
+            usages.push(
+              this.transloco.translate('media.tab.usedInProseTab', {
                 name: el.name,
               })
             );

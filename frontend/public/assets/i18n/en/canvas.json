@@ -157,6 +157,7 @@
     },
     "coverErrors": {
       "render-failed": "the browser couldn't render the frame; images from other websites can't be exported",
+      "image-missing": "an image in the frame isn't on this device",
       "unknown": "see the browser console for details"
     }
   },

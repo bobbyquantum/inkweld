@@ -7,6 +7,7 @@ import {
   type Project,
   SnapshotsService,
 } from '@inkweld/index';
+import { readProseTabs, writeProseTabs } from '@utils/prose-tabs';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -55,7 +56,7 @@ describe('UnifiedSnapshotService', () => {
     getUnsyncedSnapshots: ReturnType<typeof vi.fn>;
     getSnapshotsForExport: ReturnType<typeof vi.fn>;
     importSnapshot: ReturnType<typeof vi.fn>;
-    updatePendingCount: ReturnType<typeof vi.fn>;
+    markSynced: ReturnType<typeof vi.fn>;
   };
   let syncFactory: { isLocalMode: ReturnType<typeof vi.fn> };
   let snapshotsApi: {
@@ -150,7 +151,7 @@ describe('UnifiedSnapshotService', () => {
       getUnsyncedSnapshots: vi.fn().mockResolvedValue([]),
       getSnapshotsForExport: vi.fn().mockResolvedValue([mockStoredSnapshot]),
       importSnapshot: vi.fn().mockResolvedValue(mockStoredSnapshot),
-      updatePendingCount: vi.fn().mockResolvedValue(undefined),
+      markSynced: vi.fn().mockResolvedValue(undefined),
     };
 
     syncFactory = {
@@ -207,10 +208,6 @@ describe('UnifiedSnapshotService', () => {
     it('should initialize isSyncing as false', () => {
       expect(service.isSyncing()).toBe(false);
     });
-
-    it('should initialize pendingCount as 0', () => {
-      expect(service.pendingCount()).toBe(0);
-    });
   });
 
   describe('createSnapshot', () => {
@@ -264,14 +261,36 @@ describe('UnifiedSnapshotService', () => {
     it('should try to sync to server when online', async () => {
       const ydoc = new Y.Doc();
       documentService.getYDoc.mockResolvedValue(ydoc);
-      localSnapshots.createSnapshot.mockResolvedValue({
-        ...mockStoredSnapshot,
-        yDocState: new Uint8Array([1, 2, 3]),
-      });
+      localSnapshots.createSnapshot.mockResolvedValue(mockStoredSnapshot);
+      localSnapshots.getUnsyncedSnapshots.mockResolvedValue([
+        mockStoredSnapshot,
+        { ...mockStoredSnapshot, id: 'testuser/test-project:doc-1:older' },
+      ]);
 
       await service.createSnapshot('doc-123', 'Test Snapshot');
 
-      expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalled();
+      await vi.waitFor(() =>
+        expect(localSnapshots.markSynced).toHaveBeenCalled()
+      );
+      expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not send what a running pass has sent already', async () => {
+      documentService.getYDoc.mockResolvedValue(new Y.Doc());
+      localSnapshots.createSnapshot.mockResolvedValue(mockStoredSnapshot);
+      localSnapshots.getUnsyncedSnapshots
+        .mockResolvedValueOnce([mockStoredSnapshot])
+        .mockResolvedValue([]);
+
+      await Promise.all([
+        service.sendPendingSnapshots('testuser/test-project'),
+        service.createSnapshot('doc-123', 'Test Snapshot'),
+      ]);
+      await vi.waitFor(() =>
+        expect(localSnapshots.getUnsyncedSnapshots).toHaveBeenCalledTimes(2)
+      );
+
+      expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalledTimes(1);
     });
 
     it('should not sync to server when offline', async () => {
@@ -875,6 +894,115 @@ describe('UnifiedSnapshotService', () => {
       expect(Y.encodeStateAsUpdate(wbYdoc)).toEqual(before);
     });
 
+    describe('prose tabs', () => {
+      const journal = '<paragraph>Day one</paragraph>';
+      let wbYdoc: Y.Doc;
+
+      beforeEach(() => {
+        elementsSignal.set([
+          createElement('wb-prose', 'Mira', ElementType.Worldbuilding),
+        ]);
+        wbYdoc = new Y.Doc();
+        worldbuildingService.getYDoc.mockReturnValue(wbYdoc);
+      });
+
+      async function restore(
+        worldbuildingData: Record<string, unknown>
+      ): Promise<void> {
+        const snapshot: StoredSnapshot = {
+          ...mockStoredSnapshot,
+          id: 'testuser/test-project:wb-prose:snap',
+          documentId: 'wb-prose',
+          xmlContent: '',
+          worldbuildingData,
+        };
+        localSnapshots.getSnapshotById.mockResolvedValue(snapshot);
+        await service.restoreFromSnapshot('wb-prose', snapshot.id);
+      }
+
+      it('captures them and counts their words', async () => {
+        writeProseTabs(wbYdoc, { journal });
+        documentService.getYDoc.mockResolvedValue(new Y.Doc());
+        localSnapshots.createSnapshot.mockResolvedValue(mockStoredSnapshot);
+
+        await service.createSnapshot('wb-prose', 'Before');
+
+        expect(localSnapshots.createSnapshot).toHaveBeenCalledWith(
+          'testuser/test-project',
+          'wb-prose',
+          expect.objectContaining({
+            wordCount: 2,
+            worldbuildingData: expect.objectContaining({
+              __proseTabs: { journal },
+            }),
+          })
+        );
+      });
+
+      it('records that no tab had text', async () => {
+        documentService.getYDoc.mockResolvedValue(null);
+        localSnapshots.createSnapshot.mockResolvedValue(mockStoredSnapshot);
+
+        await service.createSnapshot('wb-prose', 'Before');
+
+        expect(localSnapshots.createSnapshot).toHaveBeenCalledWith(
+          'testuser/test-project',
+          'wb-prose',
+          expect.objectContaining({
+            wordCount: 0,
+            worldbuildingData: { __elementIdentity: {}, __proseTabs: {} },
+          })
+        );
+      });
+
+      it('restores them, and empties a tab written since', async () => {
+        writeProseTabs(wbYdoc, {
+          journal: '<paragraph>Rewritten</paragraph>',
+          later: '<paragraph>Later</paragraph>',
+        });
+
+        await restore({ name: 'Mira', __proseTabs: { journal } });
+
+        expect(readProseTabs(wbYdoc)).toEqual({ journal });
+        // The reserved key never lands in the data map.
+        expect(wbYdoc.getMap('worldbuilding').toJSON()).toEqual({
+          name: 'Mira',
+        });
+      });
+
+      it('keeps them apart from the identity and the schema copy', async () => {
+        const identity = wbYdoc.getMap('identity');
+        const schema = wbYdoc.getMap('schema');
+        wbYdoc.getMap('worldbuilding').set('name', 'Mira');
+        identity.set('description', 'A smuggler');
+        schema.set('name', 'Character');
+        writeProseTabs(wbYdoc, { journal });
+        const { worldbuildingData } = await service[
+          'extractWorldbuildingContent'
+        ]('wb-prose', 'wb-prose');
+
+        identity.set('description', 'A captain');
+        schema.set('name', 'Person');
+        writeProseTabs(wbYdoc, { journal: '<paragraph>New</paragraph>' });
+        await restore(structuredClone(worldbuildingData!));
+
+        expect(wbYdoc.getMap('worldbuilding').toJSON()).toEqual({
+          name: 'Mira',
+        });
+        expect(identity.toJSON()).toEqual({ description: 'A smuggler' });
+        expect(schema.toJSON()).toEqual({ name: 'Character' });
+        expect(readProseTabs(wbYdoc)).toEqual({ journal });
+      });
+
+      it('leaves them alone for a snapshot from before prose tabs', async () => {
+        writeProseTabs(wbYdoc, { journal });
+
+        await restore({ name: 'Mira' });
+
+        expect(readProseTabs(wbYdoc)).toEqual({ journal });
+      });
+    });
+
     it('should successfully restore worldbuilding data from snapshot', async () => {
       const wbElement = createElement(
         'wb-ok',
@@ -1123,6 +1251,177 @@ describe('UnifiedSnapshotService', () => {
       await promise;
 
       expect(service.isSyncing()).toBe(false);
+    });
+  });
+
+  describe('sendPendingSnapshots', () => {
+    const closedBook = (uuid: string, createdAt: string): StoredSnapshot => ({
+      ...mockStoredSnapshot,
+      id: `testuser/closed-book:doc-123:${uuid}`,
+      projectKey: 'testuser/closed-book',
+      name: uuid,
+      createdAt,
+    });
+
+    it('should send a project that is not open, oldest snapshot first', async () => {
+      localSnapshots.getUnsyncedSnapshots.mockResolvedValue([
+        closedBook('second', '2024-02-02T00:00:00.000Z'),
+        closedBook('first', '2024-02-01T00:00:00.000Z'),
+        { ...mockStoredSnapshot, id: 'testuser/test-project:doc-123:open' },
+      ]);
+
+      await expect(
+        service.sendPendingSnapshots('testuser/closed-book')
+      ).resolves.toEqual([]);
+
+      expect(
+        snapshotsApi.createProjectSnapshot.mock.calls.map(
+          ([username, slug, body]) => [
+            username,
+            slug,
+            (body as { name: string }).name,
+          ]
+        )
+      ).toEqual([
+        ['testuser', 'closed-book', 'first'],
+        ['testuser', 'closed-book', 'second'],
+      ]);
+    });
+
+    it('should leave out what an archive says is not there, as the server refuses null', async () => {
+      const fromArchive = {
+        ...closedBook('first', '2024-02-01T00:00:00.000Z'),
+        worldbuildingData: null,
+        metadata: null,
+      } as unknown as StoredSnapshot;
+      localSnapshots.getUnsyncedSnapshots.mockResolvedValue([fromArchive]);
+
+      await service.sendPendingSnapshots('testuser/closed-book');
+
+      const [, , body] = snapshotsApi.createProjectSnapshot.mock.calls[0];
+      expect(Object.values(body as object)).not.toContain(null);
+    });
+
+    it('should report the snapshots the server did not take', async () => {
+      const refused = closedBook('first', '2024-02-01T00:00:00.000Z');
+      localSnapshots.getUnsyncedSnapshots.mockResolvedValue([
+        refused,
+        closedBook('second', '2024-02-02T00:00:00.000Z'),
+      ]);
+      snapshotsApi.createProjectSnapshot.mockReturnValueOnce(
+        throwError(() => new Error('Server error'))
+      );
+
+      await expect(
+        service.sendPendingSnapshots('testuser/closed-book')
+      ).resolves.toEqual([refused]);
+      expect(localSnapshots.markSynced).toHaveBeenCalledTimes(1);
+    });
+
+    it('should wait for a pass that is running, or both would send the same', async () => {
+      localSnapshots.getUnsyncedSnapshots.mockResolvedValue([
+        closedBook('first', '2024-02-01T00:00:00.000Z'),
+      ]);
+
+      await Promise.all([
+        service.sendPendingSnapshots('testuser/closed-book'),
+        service.sendPendingSnapshots('testuser/closed-book'),
+      ]);
+
+      const [firstSent] = localSnapshots.markSynced.mock.invocationCallOrder;
+      const [, secondLook] =
+        localSnapshots.getUnsyncedSnapshots.mock.invocationCallOrder;
+      expect(firstSent).toBeLessThan(secondLook);
+    });
+
+    it('should wait for a pass that is running in another window', async () => {
+      let finishOther = () => {};
+      const otherWindow = new Promise<void>(resolve => (finishOther = resolve));
+      const request = vi.fn((_name: string, pass: () => Promise<unknown>) =>
+        otherWindow.then(pass)
+      );
+      Object.defineProperty(navigator, 'locks', {
+        value: { request },
+        configurable: true,
+      });
+
+      try {
+        const sending = service.sendPendingSnapshots('testuser/closed-book');
+        await vi.waitFor(() => expect(request).toHaveBeenCalled());
+        expect(localSnapshots.getUnsyncedSnapshots).not.toHaveBeenCalled();
+
+        finishOther();
+        await sending;
+        expect(localSnapshots.getUnsyncedSnapshots).toHaveBeenCalledTimes(1);
+      } finally {
+        Reflect.deleteProperty(navigator, 'locks');
+      }
+    });
+  });
+
+  describe('a snapshot while others are being sent', () => {
+    it('should be made without waiting for its turn', async () => {
+      const never = new Promise<never>(() => {});
+      localSnapshots.getUnsyncedSnapshots.mockReturnValue(never);
+      void service.sendPendingSnapshots('testuser/closed-book');
+
+      await expect(service.createSnapshot('doc-123', 'New')).resolves.toBe(
+        mockStoredSnapshot
+      );
+    });
+
+    it('should be listed once when it arrives while the list is loaded', async () => {
+      let isSent = false;
+      snapshotsApi.listProjectSnapshots.mockImplementation(() => {
+        isSent = true;
+        return of([mockServerSnapshot]);
+      });
+      const local = (): unknown =>
+        Promise.resolve([
+          isSent
+            ? { ...mockSnapshotInfo, synced: true, serverId: 'server-snap-1' }
+            : mockSnapshotInfo,
+        ]);
+      localSnapshots.listSnapshotsForDocument.mockImplementation(local);
+      localSnapshots.listSnapshotsForProject.mockImplementation(local);
+
+      await expect(service.listSnapshots('doc-123')).resolves.toHaveLength(1);
+      isSent = false;
+      await expect(service.listProjectSnapshots()).resolves.toHaveLength(1);
+    });
+
+    it('should only log that it could not be sent', async () => {
+      localSnapshots.getUnsyncedSnapshots.mockRejectedValue(
+        new Error('closed')
+      );
+
+      await service.createSnapshot('doc-123', 'New');
+
+      await vi.waitFor(() =>
+        expect(logger.warn).toHaveBeenCalledWith(
+          'UnifiedSnapshot',
+          'Could not send snapshot',
+          expect.any(Error)
+        )
+      );
+    });
+
+    it('should be deleted on the server too when it was on its way there', async () => {
+      localSnapshots.getSnapshotById
+        .mockResolvedValueOnce(mockStoredSnapshot)
+        .mockResolvedValue({
+          ...mockStoredSnapshot,
+          synced: true,
+          serverId: 'server-snap-1',
+        });
+
+      await service.deleteSnapshot(mockStoredSnapshot.id);
+
+      expect(snapshotsApi.deleteProjectSnapshot).toHaveBeenCalledWith(
+        'testuser',
+        'test-project',
+        'server-snap-1'
+      );
     });
   });
 

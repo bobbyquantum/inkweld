@@ -3,6 +3,7 @@ import { inject, Injectable } from '@angular/core';
 import {
   _closeDialogVia,
   MatDialog,
+  type MatDialogConfig,
   type MatDialogRef,
 } from '@angular/material/dialog';
 import { ElementType, type Project } from '@inkweld/index';
@@ -75,7 +76,6 @@ import type {
   WorldbuildingImageDialogData,
   WorldbuildingImageDialogResult,
 } from '../../dialogs/worldbuilding-image-dialog/worldbuilding-image-dialog.component';
-import { ProjectActivationService } from '../local/project-activation.service';
 
 /**
  * Central place to open dialogs.
@@ -92,7 +92,6 @@ import { ProjectActivationService } from '../local/project-activation.service';
 })
 export class DialogGatewayService {
   private readonly dialog = inject(MatDialog);
-  private readonly activationService = inject(ProjectActivationService);
 
   /** Whether the keyboard shortcut sheet is open. */
   private keyboardShortcutsOpen = false;
@@ -116,13 +115,17 @@ export class DialogGatewayService {
     return dialogRef;
   }
 
-  async openConfirmationDialog(data: ConfirmationDialogData): Promise<boolean> {
+  async openConfirmationDialog(
+    data: ConfirmationDialogData,
+    options: Pick<MatDialogConfig, 'autoFocus'> = {}
+  ): Promise<boolean> {
     const { ConfirmationDialogComponent } =
       await import('../../dialogs/confirmation-dialog/confirmation-dialog.component');
     const dialogRef = this.closeOnEscape(
       this.dialog.open<unknown, unknown, boolean>(ConfirmationDialogComponent, {
         data,
         disableClose: true,
+        ...options,
       })
     );
     return (await firstValueFrom(dialogRef.afterClosed())) ?? false;
@@ -449,16 +452,7 @@ export class DialogGatewayService {
       width: '500px',
       maxWidth: '95vw',
     });
-    const result = await firstValueFrom(dialogRef.afterClosed());
-
-    // Auto-activate imported project on this device
-    if (result?.success && result.slug && username) {
-      await this.activationService
-        .activate(`${username}/${result.slug}`)
-        .catch(() => {});
-    }
-
-    return result;
+    return firstValueFrom(dialogRef.afterClosed());
   }
 
   async openMediaSelectorDialog(

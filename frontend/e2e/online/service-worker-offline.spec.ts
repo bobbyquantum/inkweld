@@ -108,6 +108,11 @@ test.describe('Service worker offline support', () => {
 
     await goOffline(page);
     expect(await checkPdfWasmModules(page)).toEqual([true, true]);
+    // Nobody has asked for them yet, but a project can be created offline
+    const templates = await page.evaluate(async () =>
+      (await fetch('/assets/project-templates/index.json?v=x')).json()
+    );
+    expect(templates.templates.length).toBeGreaterThan(1);
 
     const offlineTab = await page.context().newPage();
     const response = await offlineTab.goto('/');

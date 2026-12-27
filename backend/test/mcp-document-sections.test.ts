@@ -510,6 +510,7 @@ describe('parseSectionEditArgs', () => {
   it('allows empty content for replace and replace_body', () => {
     expect(parseSectionEditArgs({ ...base, operation: 'replace_body' })).toEqual({
       elementId: 'doc-1',
+      tabKey: null,
       operation: 'replace_body',
       format: 'prosemirror_xml',
       content: '',

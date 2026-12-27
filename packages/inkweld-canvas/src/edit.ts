@@ -11,12 +11,13 @@
  * clobbers. They are pure: no Yjs, no Angular, no I/O.
  */
 
-import type {
-  CanvasConfig,
-  CanvasFrame,
-  CanvasLayer,
-  CanvasObject,
-  CanvasPageSettings,
+import {
+  type CanvasConfig,
+  type CanvasFrame,
+  type CanvasLayer,
+  type CanvasObject,
+  type CanvasPageSettings,
+  withMissingLayers,
 } from './model';
 
 /**
@@ -76,9 +77,11 @@ export function parseCanvasContents(
   if (!serialized) return null;
   try {
     const parsed = JSON.parse(serialized) as Partial<CanvasContents>;
+    const layers = Array.isArray(parsed.layers) ? parsed.layers : [];
+    const objects = Array.isArray(parsed.objects) ? parsed.objects : [];
     const contents: CanvasContents = {
-      layers: Array.isArray(parsed.layers) ? parsed.layers : [],
-      objects: Array.isArray(parsed.objects) ? parsed.objects : [],
+      layers: withMissingLayers(layers, objects),
+      objects,
     };
     // Absent stays absent — a snapshot without frames must not be
     // mistaken for one that deleted them.

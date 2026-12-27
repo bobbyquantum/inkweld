@@ -21,8 +21,10 @@ import { MediaTagService } from '@services/media-tag/media-tag.service';
 import { MediaProjectTagService } from '@services/project/media-project-tag.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { TagService } from '@services/tag/tag.service';
+import { writeProseTabs } from '@utils/prose-tabs';
 import { of } from 'rxjs';
 import { type Mock, vi } from 'vitest';
+import * as Y from 'yjs';
 
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../../../models/document-sync-state';
@@ -45,6 +47,7 @@ describe('MediaTabComponent', () => {
   let documentService: Partial<DocumentService>;
   let worldbuildingService: {
     getIdentityData: Mock<WorldbuildingService['getIdentityData']>;
+    openElementDocument: Mock<WorldbuildingService['openElementDocument']>;
   };
 
   const mockProject = {
@@ -92,6 +95,7 @@ describe('MediaTabComponent', () => {
       coverMediaId: signal(undefined),
       homePage: signal(undefined),
       getCanvasContents: vi.fn(() => null),
+      listCanvasIds: vi.fn(() => []),
     };
 
     localStorage = {
@@ -149,6 +153,9 @@ describe('MediaTabComponent', () => {
       getIdentityData: vi
         .fn<WorldbuildingService['getIdentityData']>()
         .mockResolvedValue({}),
+      openElementDocument: vi
+        .fn<WorldbuildingService['openElementDocument']>()
+        .mockResolvedValue(null),
     };
 
     await TestBed.configureTestingModule({
@@ -826,17 +833,26 @@ describe('MediaTabComponent', () => {
             canvasConfig: JSON.stringify(contents(TARGET_MEDIA_URL)),
           },
         },
+        { id: 'wb-1', name: 'Saltmere', type: 'WORLDBUILDING' },
       ] as never[]);
+      vi.mocked(projectStateService.listCanvasIds!).mockReturnValue([
+        'canvas-1',
+        'canvas-2',
+        'wb-1#map',
+      ]);
       vi.mocked(projectStateService.getCanvasContents!).mockImplementation(
         id =>
           contents(
-            id === 'canvas-1' ? `media://${TARGET_MEDIA_ID}.png` : 'media:other'
+            id === 'canvas-2' ? 'media:other' : `media://${TARGET_MEDIA_ID}.png`
           ) as never
       );
 
       const usages = await getUsagesFor(TARGET_MEDIA_ID);
 
-      expect(usages).toEqual(['Placed on canvas "New"']);
+      expect(usages).toEqual([
+        'Placed on canvas "New"',
+        'Placed on a canvas of element "Saltmere"',
+      ]);
     });
 
     it('should not report canvas usage when image src does not match', async () => {
@@ -872,6 +888,59 @@ describe('MediaTabComponent', () => {
       // Should not throw; usages list should not include the canvas
       const usages = await getUsagesFor(TARGET_MEDIA_ID);
       expect(usages ?? []).not.toContain('Placed on canvas "Bad Canvas"');
+    });
+
+    it('should detect an image on the canvas of a worldbuilding tab', async () => {
+      const withImage = JSON.stringify({
+        objects: [{ type: 'image', src: `media://${TARGET_MEDIA_ID}.png` }],
+      });
+      (projectStateService.elements as ReturnType<typeof signal>).set([
+        {
+          id: 'wb-1',
+          name: 'Saltmere',
+          type: 'WORLDBUILDING',
+          sortIndex: 0,
+          metadata: {
+            'canvasConfig#map': withImage,
+            'canvasConfig#old%20map': withImage,
+          },
+        },
+        {
+          id: 'wb-2',
+          name: 'Elsewhere',
+          type: 'WORLDBUILDING',
+          sortIndex: 1,
+          metadata: { 'canvasConfig#map': '{"objects":[]}' },
+        },
+      ] as never[]);
+
+      expect(await getUsagesFor(TARGET_MEDIA_ID)).toEqual([
+        'Placed on a canvas of element "Saltmere"',
+      ]);
+    });
+
+    it('should detect an image in a prose tab', async () => {
+      (projectStateService.elements as ReturnType<typeof signal>).set([
+        { id: 'wb-1', name: 'Elara', type: 'WORLDBUILDING', sortIndex: 0 },
+        { id: 'wb-2', name: 'Other', type: 'WORLDBUILDING', sortIndex: 1 },
+      ] as never[]);
+      const image = (src: string) =>
+        `<paragraph>Here: <image src="${src}"/></paragraph>`;
+      worldbuildingService.openElementDocument.mockImplementation(id => {
+        const ydoc = new Y.Doc();
+        writeProseTabs(ydoc, {
+          history: image(id === 'wb-1' ? TARGET_MEDIA_URL : 'media:other'),
+        });
+        return Promise.resolve({
+          ydoc,
+          provider: null,
+          onProvider: () => () => {},
+        });
+      });
+
+      expect(await getUsagesFor(TARGET_MEDIA_ID)).toEqual([
+        'Embedded in the text of element "Elara"',
+      ]);
     });
 
     it('skips broken objects on a canvas and still finds the image', async () => {

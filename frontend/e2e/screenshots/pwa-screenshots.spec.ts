@@ -81,6 +81,7 @@ test.describe('PWA Screenshots', () => {
     await expect(
       page.locator('[data-testid="project-card"]').first()
     ).toBeVisible();
+    await expect(page.getByTestId('download-hint')).toHaveCount(0);
 
     await test.step('light', async () => {
       await applyColorScheme(page, 'light');
@@ -112,6 +113,7 @@ test.describe('PWA Screenshots', () => {
     await expect(page.getByTestId('covers-grid')).toBeVisible();
     const projectCards = page.locator('[data-testid="project-card"]');
     await expect(projectCards.first()).toBeVisible();
+    await expect(page.getByTestId('download-hint')).toHaveCount(0);
 
     await test.step('light', async () => {
       await applyColorScheme(page, 'light');

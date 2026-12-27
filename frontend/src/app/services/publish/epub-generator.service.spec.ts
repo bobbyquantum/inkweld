@@ -22,7 +22,9 @@ import {
   SeparatorStyle,
 } from '../../models/publish-plan';
 import { LoggerService } from '../core/logger.service';
+import { SetupService } from '../core/setup.service';
 import { LocalStorageService } from '../local/local-storage.service';
+import { MediaSyncService } from '../local/media-sync.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import {
@@ -200,6 +202,8 @@ describe('EpubGeneratorService', () => {
           useValue: defaultCoverMock,
         },
         { provide: LocalStorageService, useValue: localStorageMock },
+        { provide: SetupService, useValue: { getMode: () => 'local' } },
+        { provide: MediaSyncService, useValue: {} },
       ],
     });
 
@@ -298,12 +302,15 @@ describe('EpubGeneratorService', () => {
         styles: createDefaultPublishStyles(),
       };
 
-      await service.generateEpub(planWithCover);
+      const { warnings } = await service.generateEpub(planWithCover);
 
       expect(localStorageMock.getMedia).toHaveBeenCalledWith(
         'testuser/test-project',
         'cover-1'
       );
+      expect(warnings).toEqual([
+        "The cover image isn't on this device, so it was left out",
+      ]);
     });
 
     it('should not load cover when includeCover is false', async () => {

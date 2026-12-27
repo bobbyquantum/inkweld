@@ -1,4 +1,8 @@
-import { signal } from '@angular/core';
+import {
+  createEnvironmentInjector,
+  EnvironmentInjector,
+  signal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type {
   CanvasConfig,
@@ -6,6 +10,8 @@ import type {
   CanvasPin,
   CanvasShape,
 } from '@models/canvas.model';
+import { StorageContextService } from '@services/core/storage-context.service';
+import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -56,8 +62,12 @@ describe('CanvasClipboardService', () => {
     addRawType: ReturnType<typeof vi.fn>;
   };
   let cfg: CanvasConfig;
+  let openProjectKey: ReturnType<typeof signal<string | null>>;
+  let prefix: ReturnType<typeof signal<string>>;
 
   beforeEach(() => {
+    openProjectKey = signal<string | null>('ann/novel');
+    prefix = signal('srv:1:');
     cfg = {
       layers: [
         {
@@ -93,6 +103,11 @@ describe('CanvasClipboardService', () => {
         CanvasClipboardService,
         { provide: CanvasService, useValue: mockCanvas },
         { provide: RelationshipService, useValue: mockRel },
+        { provide: ProjectStateService, useValue: { openProjectKey } },
+        {
+          provide: StorageContextService,
+          useValue: { prefixKey: (key: string) => `${prefix()}${key}` },
+        },
       ],
     });
     service = TestBed.inject(CanvasClipboardService);
@@ -193,16 +208,63 @@ describe('CanvasClipboardService', () => {
       expect(added.relationshipId).toBe('new-rel');
     });
 
-    it('clears the clipboard after pasting a cut object', () => {
-      service.cutObjects(['s1']);
-      service.paste('L1', { x: 0, y: 0 }, 'el');
-      expect(service.clipboard()).toBeNull();
-    });
-
     it('keeps the clipboard after pasting a copied object', () => {
       service.copy(['s1']);
       service.paste('L1', { x: 0, y: 0 }, 'el');
       expect(service.clipboard()).not.toBeNull();
+    });
+
+    it('keeps the clipboard after pasting a cut object', () => {
+      service.cutObjects(['s1']);
+      service.paste('L1', { x: 0, y: 0 }, 'el');
+      expect(service.clipboard()?.[0].id).toBe('s1');
+    });
+  });
+
+  describe('with another canvas open', () => {
+    /** Open a canvas: it gets a clipboard service of its own. */
+    const openCanvas = () => {
+      const canvas = { activeConfig: signal(null), addObjects: vi.fn() };
+      const clipboard = createEnvironmentInjector(
+        [CanvasClipboardService, { provide: CanvasService, useValue: canvas }],
+        TestBed.inject(EnvironmentInjector)
+      ).get(CanvasClipboardService);
+      return { canvas, clipboard };
+    };
+
+    it('pastes there what was cut here', () => {
+      service.cutObjects(['p1']);
+
+      const { canvas, clipboard } = openCanvas();
+      const [id] = clipboard.paste('other-layer', { x: 0, y: 0 }, 'other-el');
+
+      expect(canvas.addObjects).toHaveBeenCalledWith([
+        expect.objectContaining({
+          id,
+          type: 'pin',
+          layerId: 'other-layer',
+          linkedElementId: 'el-1',
+          relationshipId: 'new-rel',
+        }),
+      ]);
+      expect(id).not.toBe('p1');
+      expect(mockRel.addRelationship).toHaveBeenCalledWith(
+        'other-el',
+        'el-1',
+        expect.any(String)
+      );
+    });
+
+    it('offers it in the same project and profile only', () => {
+      service.copy(['s1']);
+
+      openProjectKey.set('ann/other');
+      expect(openCanvas().clipboard.clipboard()).toBeNull();
+      openProjectKey.set('ann/novel');
+      expect(openCanvas().clipboard.clipboard()?.[0].id).toBe('s1');
+
+      prefix.set('local:');
+      expect(openCanvas().clipboard.clipboard()).toBeNull();
     });
   });
 

@@ -58,7 +58,7 @@ Inkweld remembers your choice on this device. Projects you have pinned always st
 Each project cover has a **⋮** menu (**Project options**):
 
 - **Pin to top** / **Unpin** keeps favourite projects first, whatever the sort order. Pins are remembered on this device.
-- **Download to this device** / **Deactivate on this device** (server and Cloud Sync profiles) — projects that live on a server or in your cloud storage appear as covers first and are downloaded in full only when you open them or choose Download. Deactivating removes the local copy from this device only; you can download it again at any time.
+- **Download to this device** / **Deactivate on this device** (server and Cloud Sync profiles) — projects that live on a server or in your cloud storage appear as covers first and are downloaded in full only when you open them or choose Download. Deactivating removes the local copy from this device only; you can download it again at any time. Before it asks, Inkweld sends whatever only this device has. If something can't be sent, the question lists it, and you have to type `DELETE` to go on.
 - **Delete project** (projects you own) — asks you to type the project's URL name (its slug) to confirm.
 
 ### Sync All

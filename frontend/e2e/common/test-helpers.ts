@@ -954,3 +954,43 @@ export async function expandTreeFolder(
   }
   await expect(folder).toHaveAttribute('aria-expanded', 'true');
 }
+
+/**
+ * Add a prose or canvas tab to the open template and return its generated key.
+ */
+export async function addTemplateContentTab(
+  page: Page,
+  label: string,
+  type: 'prose' | 'canvas'
+): Promise<string> {
+  const added = page.locator('[data-testid^="nav-tab_"]');
+  const before = await added.count();
+  await page.getByTestId('add-tab-button').click();
+  await expect(added).toHaveCount(before + 1);
+  const navId = (await added.last().getAttribute('data-testid')) ?? '';
+  const key = navId.replace('nav-', '');
+  await added.last().click();
+
+  await page.getByTestId(`tab-label-input-${key}`).fill(label);
+  await page.getByTestId(`tab-label-input-${key}`).blur();
+  await page.getByTestId(`tab-type-select-${key}`).click();
+  await page.getByTestId(`tab-type-option-${type}`).click();
+  await expect(page.getByTestId('content-tab-note')).toBeVisible();
+  await expect(page.getByTestId(`add-field-${key}`)).toHaveCount(0);
+  await expect(page.getByTestId(`nav-${key}`)).toContainText(label);
+  return key;
+}
+
+/** Open the Character template of the open project in the template editor. */
+export async function openCharacterTemplate(page: Page): Promise<void> {
+  await page.getByTestId('sidebar-settings-button').click();
+  await page.waitForURL(/\/settings$/);
+  await page.getByTestId('nav-templates').click();
+  await page
+    .getByTestId('template-card')
+    .filter({ hasText: 'Character' })
+    .first()
+    .getByTestId('edit-template-button')
+    .click();
+  await expect(page.getByTestId('template-editor-page')).toBeVisible();
+}

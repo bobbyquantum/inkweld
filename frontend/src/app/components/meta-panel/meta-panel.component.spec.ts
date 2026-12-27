@@ -248,6 +248,44 @@ describe('MetaPanelComponent', () => {
       expect(groups[0].isIncoming).toBe(false);
     });
 
+    it("names the mentions in the element's own text from its side", () => {
+      relationshipServiceMock.relationships.set([
+        {
+          id: 'rel-1',
+          sourceElementId: 'test-doc-id',
+          targetElementId: 'char-1',
+          relationshipTypeId: 'referenced-in',
+        },
+        {
+          id: 'rel-2',
+          sourceElementId: 'char-2',
+          targetElementId: 'test-doc-id',
+          relationshipTypeId: 'referenced-in',
+        },
+      ]);
+      relationshipServiceMock.allTypes.set([
+        {
+          id: 'referenced-in',
+          name: 'Referenced in',
+          inverseLabel: 'Referenced in',
+          showInverse: true,
+          category: RelationshipCategory.Reference,
+          isBuiltIn: true,
+          sourceEndpoint: { allowedSchemas: [] },
+          targetEndpoint: { allowedSchemas: [] },
+        },
+      ]);
+
+      expect(
+        component
+          .groupedRelationships()
+          .map(g => [g.isIncoming, g.displayLabel])
+      ).toEqual([
+        [false, 'Mentions'],
+        [true, 'Referenced in'],
+      ]);
+    });
+
     it('should group incoming relationships separately', () => {
       // Set up relationships
       relationshipServiceMock.relationships.set([

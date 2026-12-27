@@ -1,9 +1,12 @@
 import { inject, Injectable, signal } from '@angular/core';
 import { type Element, ElementType } from '@inkweld/index';
 import {
+  PLAN_TEXTS_MAP_KEY,
   readElementRows,
+  readPlanRows,
   readRows,
   writeElementRows,
+  writePlanRows,
   writeRows,
 } from '@inkweld/project-library';
 import { parseCoverSource, serializeCoverSource } from '@models/cover-source';
@@ -57,6 +60,7 @@ interface YjsProjectConnection {
   broadcastProvider: BroadcastSyncProvider;
   elementsArray: Y.Array<Element>;
   publishPlansArray: Y.Array<PublishPlan>;
+  planTextsMap: Y.Map<string>;
   relationshipsArray: Y.Array<ElementRelationship>;
   customTypesArray: Y.Array<RelationshipTypeDefinition>;
   schemasArray: Y.Array<ElementTypeSchema>;
@@ -87,7 +91,8 @@ interface YjsProjectConnection {
  * Document ID format: `${prefix}${username}:${slug}:elements`
  * Arrays in document:
  * - 'elements' - project tree structure
- * - 'publishPlans' - publishing configuration
+ * - 'publishPlans' - publishing configuration (what is typed into the pages of
+ *   a plan is in the map 'planTexts')
  * - 'relationships' - element references
  * - 'customRelationshipTypes' - user-defined relationship types
  * - 'schemas' - worldbuilding template schemas
@@ -151,7 +156,9 @@ export class LocalProjectElementsService {
 
       // Load all data from the unified Yjs document
       this.elements.set(readElementRows(connection.elementsArray));
-      this.publishPlans.set(readRows(connection.publishPlansArray));
+      this.publishPlans.set(
+        readPlanRows(connection.publishPlansArray, connection.planTextsMap)
+      );
       this.relationships.set(readRows(connection.relationshipsArray));
       this.customRelationshipTypes.set(readRows(connection.customTypesArray));
       this.schemas.set(readRows(connection.schemasArray));
@@ -282,7 +289,11 @@ export class LocalProjectElementsService {
       const connection = await this.getOrCreateConnection(username, slug);
 
       connection.doc.transact(() => {
-        writeRows(connection.publishPlansArray, plans);
+        writePlanRows(
+          connection.publishPlansArray,
+          connection.planTextsMap,
+          plans
+        );
       });
 
       if (this.isShown(username, slug)) this.publishPlans.set(plans);
@@ -747,6 +758,7 @@ export class LocalProjectElementsService {
     // Get all arrays from the unified document
     const elementsArray = doc.getArray<Element>('elements');
     const publishPlansArray = doc.getArray<PublishPlan>('publishPlans');
+    const planTextsMap = doc.getMap<string>(PLAN_TEXTS_MAP_KEY);
     const relationshipsArray =
       doc.getArray<ElementRelationship>('relationships');
     const customTypesArray = doc.getArray<RelationshipTypeDefinition>(
@@ -769,9 +781,12 @@ export class LocalProjectElementsService {
       if (isShown()) this.elements.set(readElementRows(elementsArray));
     });
 
-    publishPlansArray.observe(() => {
-      if (isShown()) this.publishPlans.set(readRows(publishPlansArray));
-    });
+    const showPlans = () => {
+      if (isShown())
+        this.publishPlans.set(readPlanRows(publishPlansArray, planTextsMap));
+    };
+    publishPlansArray.observe(showPlans);
+    planTextsMap.observe(showPlans);
 
     relationshipsArray.observe(() => {
       if (isShown()) this.relationships.set(readRows(relationshipsArray));
@@ -829,6 +844,7 @@ export class LocalProjectElementsService {
       broadcastProvider: new BroadcastSyncProvider(docId, doc),
       elementsArray,
       publishPlansArray,
+      planTextsMap,
       relationshipsArray,
       customTypesArray,
       schemasArray,

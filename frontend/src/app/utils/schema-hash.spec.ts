@@ -133,4 +133,12 @@ describe('schema-hash utils', () => {
       );
     });
   });
+
+  it('changes with what a tab holds', () => {
+    const base = makeSchema();
+    const prose = makeSchema({
+      tabs: [{ ...base.tabs[0], type: 'prose' }],
+    });
+    expect(schemaContentHash(prose)).not.toBe(schemaContentHash(base));
+  });
 });

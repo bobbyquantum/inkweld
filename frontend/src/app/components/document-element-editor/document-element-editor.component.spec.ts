@@ -10,6 +10,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { type Editor } from '@bobbyquantum/ngx-editor';
 import { type InsertLinkDialogResult } from '@dialogs/insert-link-dialog/insert-link-dialog.component';
 import { type Element, type Project } from '@inkweld/index';
+import { proseTabDocumentId } from '@inkweld/project-library';
 import { TranslocoService } from '@jsverse/transloco';
 import {
   DEFAULT_EDITOR_APPEARANCE,
@@ -17,6 +18,9 @@ import {
 } from '@models/editor-appearance';
 import { type ResolvedTag } from '@models/tag.model';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { FindInDocumentService } from '@services/core/find-in-document.service';
+import { InsertImageService } from '@services/core/insert-image.service';
+import { InsertLinkService } from '@services/core/insert-link.service';
 import { SettingsService } from '@services/core/settings.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { AutoReviewApiService } from '@services/lint/auto-review.service';
@@ -37,11 +41,13 @@ import {
   type EditorView,
   EditorView as ProseMirrorView,
 } from 'prosemirror-view';
+import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { type CommentMarkAttrs } from '../comment-mark/comment-mark-schema';
+import { ElementRefService } from '../element-ref/element-ref.service';
 import { extendedSchema } from '../element-ref/extended-schema';
 import { createWritingModesPlugin, getWritingModes } from '../writing-modes';
 import { DocumentElementEditorComponent } from './document-element-editor.component';
@@ -84,6 +90,7 @@ describe('DocumentElementEditorComponent', () => {
 
     documentServiceMock = {
       setupCollaboration: vi.fn().mockResolvedValue(undefined),
+      otherEditor: vi.fn(),
       disconnect: vi.fn(),
       getSyncStatusSignal: vi.fn().mockReturnValue(syncStatusSignal),
       getWordCountSignal: vi.fn().mockReturnValue(wordCountSignal),
@@ -506,18 +513,9 @@ describe('DocumentElementEditorComponent', () => {
       component.ngOnDestroy();
 
       expect(documentServiceMock.disconnect).toHaveBeenCalledWith(
-        'testuser:test-project:doc-1'
+        'testuser:test-project:doc-1',
+        component.editor
       );
-    });
-
-    it('should not disconnect if in zen mode', () => {
-      component.documentId = 'testuser:test-project:doc-1';
-      component.zenMode = true;
-      fixture.detectChanges();
-      component.ngOnInit();
-      component.ngOnDestroy();
-
-      expect(documentServiceMock.disconnect).not.toHaveBeenCalled();
     });
   });
 
@@ -712,6 +710,244 @@ describe('DocumentElementEditorComponent', () => {
 
       first.destroy();
       second.destroy();
+    });
+  });
+
+  describe('zen mode over the tab', () => {
+    const documentId = 'testuser:test-project:doc-1';
+    let zenFixture: ComponentFixture<DocumentElementEditorComponent>;
+    let tab: DocumentElementEditorComponent;
+    let zen: DocumentElementEditorComponent;
+    const mounts: HTMLElement[] = [];
+
+    /** Give a component a real editor on the document. */
+    function open(
+      target: ComponentFixture<DocumentElementEditorComponent>,
+      zenMode: boolean
+    ): void {
+      const mount = document.body.appendChild(document.createElement('div'));
+      mounts.push(mount);
+      const paragraph = extendedSchema.node('paragraph', null, [
+        extendedSchema.text('The night ferry'),
+      ]);
+      const view = new ProseMirrorView(mount, {
+        state: EditorState.create({
+          doc: extendedSchema.node('doc', null, [paragraph]),
+        }),
+      });
+      vi.spyOn(view, 'coordsAtPos').mockReturnValue(new DOMRect());
+      target.componentInstance['createEditor'] = () =>
+        ({
+          view,
+          update: new Subject(),
+          destroy: () => view.destroy(),
+        }) as unknown as Editor;
+      target.componentRef.setInput('zenMode', zenMode);
+      target.componentRef.setInput('documentId', documentId);
+      target.detectChanges();
+    }
+
+    function startZenMode(): void {
+      zenFixture = TestBed.createComponent(DocumentElementEditorComponent);
+      zen = zenFixture.componentInstance;
+      open(zenFixture, true);
+    }
+
+    async function openZenMode(): Promise<void> {
+      startZenMode();
+      await vi.waitFor(() => expect(zen['editorReady']()).toBe(true));
+      TestBed.tick();
+    }
+
+    function closeZenMode(): void {
+      zenFixture.destroy();
+      TestBed.tick();
+    }
+
+    const cursor = (editor: Editor) => editor.view.state.selection.from;
+    const moveTo = ({ view }: Editor, pos: number) =>
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, pos))
+      );
+    /** How many of an element the tab shows, and how many zen mode does. */
+    const shown = (selector: string) =>
+      [fixture, zenFixture].map(
+        ({ nativeElement }) =>
+          (nativeElement as HTMLElement).querySelectorAll(selector).length
+      );
+
+    beforeEach(async () => {
+      tab = component;
+      documentServiceMock.otherEditor = (_id, editor) =>
+        [tab, zen].map(c => c.editor).find(other => other !== editor);
+      open(fixture, false);
+      await vi.waitFor(() => expect(tab['editorReady']()).toBe(true));
+      TestBed.tick();
+    });
+
+    afterEach(() => mounts.splice(0).forEach(mount => mount.remove()));
+
+    it('goes on where the cursor was, and so does the tab afterwards', async () => {
+      moveTo(tab.editor, 5);
+      await openZenMode();
+      expect(cursor(zen.editor)).toBe(5);
+      expect(zen.editor.view.hasFocus()).toBe(true);
+
+      moveTo(zen.editor, 9);
+      closeZenMode();
+      expect(cursor(tab.editor)).toBe(9);
+      expect(tab.editor.view.hasFocus()).toBe(true);
+    });
+
+    it('takes no focus for someone who can only read', async () => {
+      canWriteSignal.set(false);
+      await openZenMode();
+      expect(zen.editor.view.hasFocus()).toBe(false);
+
+      closeZenMode();
+      expect(tab.editor.view.hasFocus()).toBe(false);
+    });
+
+    it('leaves the cursor of the tab alone when it closes before it was ready', () => {
+      moveTo(tab.editor, 5);
+      startZenMode();
+      closeZenMode();
+      expect(cursor(tab.editor)).toBe(5);
+      expect(TestBed.inject(ZenModeService).editorOpen()).toBe(false);
+    });
+
+    it.each([
+      [
+        'openInsertImageDialog',
+        () => TestBed.inject(InsertImageService).trigger(),
+      ],
+      [
+        'openInsertLinkDialog',
+        () => TestBed.inject(InsertLinkService).trigger(),
+      ],
+      [
+        'addComment',
+        () =>
+          TestBed.inject(CommentService).addCommentTrigger.update(n => n + 1),
+      ],
+    ] as const)(
+      'answers a shortcut only in the editor in front (%s)',
+      async (method, press) => {
+        const inTab = vi.spyOn(tab, method).mockResolvedValue();
+        press();
+        TestBed.tick();
+        expect(inTab).toHaveBeenCalledTimes(1);
+
+        await openZenMode();
+        const inZen = vi.spyOn(zen, method).mockResolvedValue();
+        press();
+        TestBed.tick();
+        expect(inZen).toHaveBeenCalledTimes(1);
+        expect(inTab).toHaveBeenCalledTimes(1);
+
+        closeZenMode();
+        press();
+        TestBed.tick();
+        expect(inTab).toHaveBeenCalledTimes(2);
+      }
+    );
+
+    it('answers a shortcut once, whatever happens to the project later', () => {
+      const openDialog = vi.fn().mockResolvedValue(undefined);
+      dialogGatewayMock.openInsertImageDialog = openDialog;
+      TestBed.inject(InsertImageService).trigger();
+      TestBed.tick();
+      expect(openDialog).toHaveBeenCalledOnce();
+
+      // As after a reconnect
+      (projectStateServiceMock.project as WritableSignal<Project>).set({
+        ...mockProject,
+      });
+      TestBed.tick();
+      expect(openDialog).toHaveBeenCalledOnce();
+    });
+
+    it('shows the @ list only in the editor it was opened in', async () => {
+      await openZenMode();
+      const elementRefs = TestBed.inject(ElementRefService);
+      elementRefs.openPopup({ x: 0, y: 0 });
+      TestBed.tick();
+      expect(shown('app-element-ref-popup')).toEqual([0, 1]);
+
+      closeZenMode();
+      expect(elementRefs.isPopupOpen()).toBe(false);
+    });
+
+    it('takes the find bar, and gives it back', async () => {
+      const find = TestBed.inject(FindInDocumentService);
+      await openZenMode();
+      find.open();
+      TestBed.tick();
+      expect(shown('app-find-in-document')).toEqual([0, 1]);
+
+      closeZenMode();
+      expect(find.isOpen()).toBe(false);
+      find.open();
+      TestBed.tick();
+      expect(shown('app-find-in-document')[0]).toBe(1);
+    });
+
+    it('keeps new comments with the document of the tab', async () => {
+      const setDocument = vi.spyOn(
+        TestBed.inject(CommentService),
+        'setActiveDocumentId'
+      );
+      await openZenMode();
+      closeZenMode();
+      expect(setDocument).toHaveBeenLastCalledWith(documentId);
+    });
+
+    it('opens a clicked comment only in the editor in front', async () => {
+      await openZenMode();
+      TestBed.inject(CommentService).commentClickEvent.set({
+        attrs: { commentId: 'c1' } as CommentMarkAttrs,
+        coords: { x: 1, y: 2 },
+      });
+      TestBed.tick();
+      expect(zen.commentPopoverAttrs()?.commentId).toBe('c1');
+      expect(tab.commentPopoverAttrs()).toBeNull();
+    });
+
+    it('leaves the document to the tab', async () => {
+      await openZenMode();
+      const { editor } = zen;
+      closeZenMode();
+      expect(documentServiceMock.disconnect).toHaveBeenCalledExactlyOnceWith(
+        documentId,
+        editor
+      );
+    });
+
+    it('puts the editor of another document on the page', async () => {
+      await openZenMode();
+      const { editor } = zen;
+      const page = zenFixture.nativeElement as HTMLElement;
+      const first = page.querySelector('ngx-editor');
+      expect(first).not.toBeNull();
+
+      const next = 'testuser:test-project:doc-2';
+      vi.mocked(documentServiceMock.disconnect!).mockClear();
+      zen['createEditor'] = () =>
+        ({
+          ...editor,
+          view: new ProseMirrorView(null, {
+            state: EditorState.create({ schema: extendedSchema }),
+          }),
+        }) as unknown as Editor;
+      zenFixture.componentRef.setInput('documentId', next);
+      zenFixture.detectChanges();
+
+      expect(documentServiceMock.disconnect).toHaveBeenCalledWith(
+        documentId,
+        editor
+      );
+      expect(page.querySelectorAll('ngx-editor')).toHaveLength(1);
+      expect(page.querySelector('ngx-editor')).not.toBe(first);
     });
   });
 
@@ -1447,6 +1683,54 @@ describe('DocumentElementEditorComponent', () => {
       component.onSpeakerPicked({ id: null, name: 'Ana' });
       component.onSpeakerAction('delete');
       expect(speakers()).toEqual(['Mara', 'Tomas']);
+    });
+  });
+
+  describe('in a worldbuilding tab', () => {
+    const documentId = proseTabDocumentId('testuser:test-project:hero', 'lore');
+
+    beforeEach(() => {
+      component.documentId = documentId;
+      fixture.componentRef.setInput('embedded', true);
+      fixture.detectChanges();
+    });
+
+    it('leaves what belongs to the whole element to the page', () => {
+      const host = fixture.nativeElement as HTMLElement;
+      const find = (id: string) => host.querySelector(`[data-testid="${id}"]`);
+      expect(host.classList).toContain('embedded');
+      expect(find('toolbar-zen-mode')).toBeNull();
+      expect(find('toolbar-snapshots')).toBeNull();
+      expect(find('status-bar-tags-button')).toBeNull();
+      expect(find('document-sync-dot')).not.toBeNull();
+    });
+
+    it('looks the element up by its own id', () => {
+      expect(component.documentId).toBe(documentId);
+      expect(component.bareElementId()).toBe('hero');
+    });
+
+    it('starts relationships from the element, in the context of the tab', () => {
+      const add = vi
+        .spyOn(TestBed.inject(RelationshipService), 'addRelationship')
+        .mockReturnValue({} as never);
+      component.editor = {
+        view: {
+          state: EditorState.create({ schema: extendedSchema }),
+          dispatch: vi.fn(),
+          focus: vi.fn(),
+        },
+        destroy: vi.fn(),
+      } as unknown as Editor;
+
+      component.onElementSelected({
+        element: { id: 'ada', name: 'Ada', type: 'WORLDBUILDING' },
+      } as never);
+
+      expect(add).toHaveBeenCalledWith('hero', 'ada', 'referenced-in', {
+        displayText: 'Ada',
+        documentContext: { documentId },
+      });
     });
   });
 });

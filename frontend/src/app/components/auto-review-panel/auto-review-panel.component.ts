@@ -14,6 +14,7 @@ import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { ScrollWithDirective } from '@directives/scroll-with.directive';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
@@ -42,6 +43,7 @@ interface PositionedSuggestion extends AutoReviewSuggestion {
   selector: 'app-auto-review-panel',
   standalone: true,
   imports: [
+    ScrollWithDirective,
     TooltipAriaLabelDirective,
     MatButtonModule,
     MatIconModule,
@@ -64,7 +66,7 @@ export class AutoReviewPanelComponent {
   slug = input.required<string>();
   /** Document element ID (bare, no trailing slash). */
   docId = input.required<string>();
-  /** Editor view for mark scanning + position computation. */
+  /** Editor view for mark scanning, position computation and scrolling. */
   editorView = input<EditorView | null>(null);
   /** Whether the panel is open. */
   isOpen = input(false);
@@ -72,18 +74,12 @@ export class AutoReviewPanelComponent {
   canWrite = input(false);
   /** Map of suggestionId → Y offset (px) relative to editor content top. */
   suggestionPositions = input<Record<string, number>>({});
-  /** Editor scroll container's scrollTop / scrollHeight. */
-  editorScrollTop = input(0);
-  editorContentHeight = input(0);
 
   closed = output<void>();
   suggestionAccepted = output<string>();
   suggestionRejected = output<string>();
   suggestionHovered = output<string | null>();
   reviewCleared = output<void>();
-  /** Emitted when the user scrolls (wheel) over the panel gutter.
-   *  The editor listens and scrolls its content to match. */
-  scrollEditor = output<number>();
 
   expandedSuggestionId = signal<string | null>(null);
 
@@ -172,23 +168,16 @@ export class AutoReviewPanelComponent {
     // Sort by position.
     combined.sort((a, b) => a.position - b.position);
 
-    // Layout: prevent overlap, clamp items that would overflow the bottom.
+    // Layout: prevent overlap.
     const minGap = 4;
     const collapsedHeight = 52;
     const expandedHeight = 140;
-    const contentHeight = this.editorContentHeight();
     let lastBottom = 0;
 
     return combined.map(({ suggestion, position, resolved: res }) => {
-      const naturalTop = position;
-      let displayTop = Math.max(naturalTop, lastBottom);
+      const displayTop = Math.max(position, lastBottom);
       const height =
         expanded === suggestion.id ? expandedHeight : collapsedHeight;
-      // Clamp: if the item would render below the editor content area,
-      // push it up so it stays visible (buttons accessible).
-      if (contentHeight > 0 && displayTop + height > contentHeight) {
-        displayTop = Math.max(0, contentHeight - height);
-      }
       lastBottom = displayTop + height + minGap;
       return { ...suggestion, displayTop, resolved: res };
     });
@@ -456,18 +445,6 @@ export class AutoReviewPanelComponent {
 
   onHover(id: string | null): void {
     this.suggestionHovered.emit(id);
-  }
-
-  /**
-   * Relay wheel scroll events over the gutter to the editor so the user
-   * can scroll the editor content by scrolling over the side panel.
-   * We preventDefault so the panel itself doesn't try to scroll (it has
-   * overflow:hidden), and emit the deltaY so the editor component scrolls
-   * its content container.
-   */
-  onWheel(event: WheelEvent): void {
-    event.preventDefault();
-    this.scrollEditor.emit(event.deltaY);
   }
 
   getPreview(suggestion: AutoReviewSuggestion): string {

@@ -476,7 +476,7 @@ function copyPlain<T>(value: T): T {
 }
 
 /** Deep equality of plain data; a property set to undefined counts as absent. */
-function sameContent(a: unknown, b: unknown): boolean {
+export function sameContent(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (Array.isArray(a) && Array.isArray(b)) {
     return (

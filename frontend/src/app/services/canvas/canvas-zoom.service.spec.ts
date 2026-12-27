@@ -142,6 +142,55 @@ describe('CanvasZoomService', () => {
     });
   });
 
+  describe('fitOnOpening', () => {
+    const open = (width: number, height: number) => {
+      const stage = createStageStub();
+      mockRenderer.stage = stage;
+      mockCanvasService.activeConfig.set({
+        objects: [{ id: 'o1' }],
+        layers: [],
+      });
+      mockRenderer.konvaLayers.set('l1', {
+        visible: vi.fn(() => true),
+        getClientRect: vi.fn(() => ({ x: 10, y: 10, width, height })),
+      });
+      return stage;
+    };
+
+    it('leaves a canvas alone that is in view at 100%', () => {
+      const stage = open(100, 50);
+      expect(service.fitOnOpening()).toBeNull();
+      expect(stage.scale).not.toHaveBeenCalled();
+    });
+
+    it('zooms out to show all of a larger one', () => {
+      const stage = open(5000, 3000);
+      const scale = service.fitOnOpening();
+      expect(scale).toBeLessThan(1);
+      expect(stage.scale).toHaveBeenCalledWith({ x: scale, y: scale });
+    });
+
+    it.each([
+      [0, 200],
+      [400, 80],
+    ])('leaves the view alone without room (%i x %i)', (width, height) => {
+      const stage = open(5000, 3000);
+      stage.width.mockReturnValue(width);
+      stage.height.mockReturnValue(height);
+      expect(service.fitOnOpening()).toBeNull();
+      expect(stage.scale).not.toHaveBeenCalled();
+      expect(stage.position).not.toHaveBeenCalled();
+    });
+
+    it('does nothing for an empty canvas', () => {
+      const stage = createStageStub();
+      mockRenderer.stage = stage;
+      mockCanvasService.activeConfig.set({ objects: [], layers: [] });
+      expect(service.fitOnOpening()).toBeNull();
+      expect(stage.scale).not.toHaveBeenCalled();
+    });
+  });
+
   describe('fitAll with pins on the annotations overlay', () => {
     it('includes the annotations layer so a pins-only canvas still fits', () => {
       const stage = createStageStub();

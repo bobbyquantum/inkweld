@@ -24,6 +24,7 @@
  */
 
 import * as Y from 'yjs';
+import { readProseTabs } from './prose-tabs';
 
 /** Decoded content metrics for a snapshot, used by the storage diagnostic. */
 export interface SnapshotContent {
@@ -93,6 +94,13 @@ export function decodeSnapshotMetrics(bytes: Uint8Array): SnapshotContent {
     }
     try {
       topLevel.prosemirror = doc.getXmlFragment('prosemirror').length;
+    } catch {
+      /* none */
+    }
+    try {
+      // Only when there are any: most documents have no prose tabs.
+      const proseTabs = Object.keys(readProseTabs(doc)).length;
+      if (proseTabs > 0) topLevel.proseTabs = proseTabs;
     } catch {
       /* none */
     }

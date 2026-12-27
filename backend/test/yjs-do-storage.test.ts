@@ -464,6 +464,48 @@ describe('YjsDocStorage.persist', () => {
     expect(key).not.toBeNull();
     expect(errorLog).toHaveBeenCalledTimes(1);
   });
+
+  it('names a document with a failed write until a snapshot holds all of it', async () => {
+    const storage = makeStorage();
+    const put = storage.put;
+    let failing = true;
+    storage.put = async (key, value) => {
+      if (failing) throw new Error('row too large');
+      return put(key, value);
+    };
+    const ds = new YjsDocStorage(storage, noopLogger);
+    const sync = new Uint8Array([Y_MESSAGE_SYNC, 2, 0]);
+
+    await ds.persist('d', sync);
+    expect(ds.getUnsavedDocuments()).toEqual(['d']);
+
+    // Too large for a snapshot, or refused again: still only in memory.
+    await ds.compact('d', new Uint8Array(SNAPSHOT_VALUE_LIMIT + 1));
+    await ds.compact('d', new Uint8Array([1])).catch(() => {});
+    expect(ds.getUnsavedDocuments()).toEqual(['d']);
+
+    failing = false;
+    await ds.persist('d', sync);
+    expect(ds.getUnsavedDocuments()).toEqual(['d']);
+    await ds.compact('d', new Uint8Array([1]));
+    expect(ds.getUnsavedDocuments()).toEqual([]);
+  });
+
+  it('still names a document whose write failed while a snapshot was made', async () => {
+    const storage = makeStorage();
+    const put = storage.put;
+    const ds = new YjsDocStorage(storage, noopLogger);
+    storage.put = async (key, value) => {
+      if (key.includes(':update:')) throw new Error('row too large');
+      // Written after the state for the snapshot was read.
+      await ds.persist('d', new Uint8Array([Y_MESSAGE_SYNC, 2, 0]));
+      return put(key, value);
+    };
+
+    await ds.compact('d', new Uint8Array([1]));
+
+    expect(ds.getUnsavedDocuments()).toEqual(['d']);
+  });
 });
 
 describe('YjsDocStorage.compact', () => {

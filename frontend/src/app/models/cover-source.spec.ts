@@ -72,6 +72,7 @@ describe('cover-source model', () => {
       elementId: 'el-1',
       frameId: 'F1',
       renderedHash: 'abc',
+      drawnHash: 'abc',
       renderedAt: '2026-01-01T00:00:00.000Z',
     };
 
@@ -90,6 +91,7 @@ describe('cover-source model', () => {
           elementId: 'el-1',
           frameId: 'F1',
           renderedHash: 42,
+          drawnHash: 42,
         })
       ).toEqual({ type: 'canvas', elementId: 'el-1', frameId: 'F1' });
     });

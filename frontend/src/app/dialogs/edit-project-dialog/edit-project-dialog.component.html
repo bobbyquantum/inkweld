@@ -108,15 +108,17 @@
                   <mat-icon>open_in_new</mat-icon>
                   {{ 'dialogs.editProject.openCanvas' | transloco }}
                 </button>
-                <button
-                  type="button"
-                  mat-button
-                  data-testid="live-cover-rerender"
-                  [disabled]="isLoadingCover()"
-                  (click)="rerenderLiveCover()">
-                  <mat-icon>refresh</mat-icon>
-                  {{ 'dialogs.editProject.rerenderCover' | transloco }}
-                </button>
+                @if (isOwner()) {
+                  <button
+                    type="button"
+                    mat-button
+                    data-testid="live-cover-rerender"
+                    [disabled]="isLoadingCover()"
+                    (click)="rerenderLiveCover()">
+                    <mat-icon>refresh</mat-icon>
+                    {{ 'dialogs.editProject.rerenderCover' | transloco }}
+                  </button>
+                }
               }
               <button
                 type="button"

@@ -54,7 +54,6 @@
       "background.birthplace": "A small elven enclave near Thornwood Forest",
       "background.family": "Mother (deceased) - Lirael Nightwhisper, elven archivist. Father (deceased) - Marcus Webb, human merchant. No known siblings.",
       "background.education": "Formally trained at Cloudspire Academy. Self-taught in numerous additional fields. Apprenticed under the legendary historian Aldric the Grey.",
-      "background.history": "Born during a time of relative peace, Elara showed an early aptitude for magic and scholarship. After her parents' deaths (her mother to illness, her father to old age), she threw herself into research as a way to cope. She discovered references to the Library of Moonveil fifty years ago and has been searching ever since.",
       "abilities.skills": [
         "Ancient languages",
         "Magical theory",
@@ -86,6 +85,9 @@
         "light": "linear-gradient(160deg, #f7f4fb 0%, #f4eaf6 55%, #f1dfeb 100%)",
         "dark": "linear-gradient(160deg, #130d1c 0%, #231325 55%, #2e1927 100%)"
       }
+    },
+    "prose": {
+      "backstory": "<heading level=\"2\">The enclave</heading><paragraph>Elara was born in a time of peace, in a small elven enclave near <elementRef elementId=\"loc-thornwood\" elementType=\"WORLDBUILDING\" displayText=\"Thornwood Forest\" originalName=\"Thornwood Forest\" relationshipTypeId=\"referenced-in\"/>. Her mother, <elementRef elementId=\"char-lirael\" elementType=\"WORLDBUILDING\" displayText=\"Lirael\" originalName=\"Lirael\" relationshipTypeId=\"referenced-in\"/>, kept the enclave’s archive; her father, <elementRef elementId=\"char-marcus\" elementType=\"WORLDBUILDING\" displayText=\"Marcus\" originalName=\"Marcus\" relationshipTypeId=\"referenced-in\"/>, came through with a trade caravan and stayed. She showed an early gift for magic, and a larger one for reading.</paragraph><heading level=\"2\">Cloudspire</heading><paragraph>At <elementRef elementId=\"loc-cloudspire\" elementType=\"WORLDBUILDING\" displayText=\"Cloudspire Academy\" originalName=\"Cloudspire Academy\" relationshipTypeId=\"referenced-in\"/> she studied under the historian Aldric the Grey. Illness took her mother while she was still young, and old age took her father before she had finished her studies. She threw herself into research, because the dead at least stay where you leave them.</paragraph><heading level=\"2\">The search</heading><paragraph>Fifty years ago she found the first mention of the Library of Moonveil: one line, in a shipping ledger, in her mother’s hand.</paragraph><blockquote><paragraph>Returned to Moonveil, with thanks. L.N.</paragraph></blockquote><paragraph>She has been looking for it ever since, and has told almost nobody why.</paragraph>"
     }
   },
   {
@@ -143,7 +145,6 @@
       "background.birthplace": "Silverhollow",
       "background.family": "Estranged from family. Parents still live in Silverhollow but believe him dead. Has a younger sister, Clara, who runs the family trading post.",
       "background.education": "Military training in the King's Rangers. Self-taught forest lore. Learned herb craft from a forest witch.",
-      "background.history": "Born to a merchant family, Theron joined the military seeking adventure. The Border Wars changed him. After witnessing his commander order the burning of a village, he deserted and fled into Thornwood. The forest witch Grandmother Moss took him in and taught him its ways. He's served as its guardian for ten years.",
       "abilities.skills": [
         "Archery",
         "Tracking",
@@ -174,6 +175,9 @@
         "light": "linear-gradient(160deg, #f7f4fb 0%, #f4eaf6 55%, #f1dfeb 100%)",
         "dark": "linear-gradient(160deg, #130d1c 0%, #231325 55%, #2e1927 100%)"
       }
+    },
+    "prose": {
+      "backstory": "<heading level=\"2\">The King’s Rangers</heading><paragraph>Theron was born to a merchant family in <elementRef elementId=\"loc-silverhollow\" elementType=\"WORLDBUILDING\" displayText=\"Silverhollow\" originalName=\"Silverhollow\" relationshipTypeId=\"referenced-in\"/> and joined the military looking for adventure. The Border Wars changed him. When his commander gave the order to burn a village, he walked away from his post in the night and did not stop until he reached the trees.</paragraph><heading level=\"2\">The forest</heading><paragraph>The forest witch Grandmother Moss found him half dead at the edge of <elementRef elementId=\"loc-thornwood\" elementType=\"WORLDBUILDING\" displayText=\"Thornwood\" originalName=\"Thornwood\" relationshipTypeId=\"referenced-in\"/>. She took him in and taught him its paths, its herbs and its manners. He has served as its guardian for ten years.</paragraph><paragraph>His parents, an hour’s walk away, still believe that he died in the war.</paragraph>"
     }
   },
   {
@@ -231,7 +235,6 @@
       "background.birthplace": "Ironhold, in the Stonehart Mountains",
       "background.family": "The Stonehart clan are renowned weaponsmiths. Her father Borin is the current Forge Master. Her mother Hilda manages the clan's business affairs. She has three older brothers who never took her seriously.",
       "background.education": "Trained from childhood in the family forges. Completed her masterwork at age 25, the youngest in clan history. Secretly studied forbidden techniques in ancient texts.",
-      "background.history": "Mira discovered that her clan's renowned weapons were being sold to those who would use them for conquest. When she tried to expose this, she was silenced and nearly killed. She fled with knowledge of the ancient techniques and set up shop in Silverhollow, far from dwarven territory.",
       "abilities.skills": [
         "Master smithing",
         "Metallurgy",
@@ -263,6 +266,9 @@
         "light": "linear-gradient(160deg, #f7f4fb 0%, #f4eaf6 55%, #f1dfeb 100%)",
         "dark": "linear-gradient(160deg, #130d1c 0%, #231325 55%, #2e1927 100%)"
       }
+    },
+    "prose": {
+      "backstory": "<heading level=\"2\">Ironhold</heading><paragraph>Mira grew up in the Stonehart forges of <elementRef elementId=\"settle-ironhold\" elementType=\"WORLDBUILDING\" displayText=\"Ironhold\" originalName=\"Ironhold\" relationshipTypeId=\"referenced-in\"/> and finished her masterwork at twenty-five, the youngest in the clan’s history. Then she read the order books, and learned that the clan’s famous weapons were being sold to people who wanted them for conquest.</paragraph><heading level=\"2\">The road down</heading><paragraph>She tried to expose it. She was silenced and nearly killed for her trouble, and fled with the ancient techniques in her head and her grandfather’s hammer under her cloak. She set up shop in <elementRef elementId=\"loc-silverhollow\" elementType=\"WORLDBUILDING\" displayText=\"Silverhollow\" originalName=\"Silverhollow\" relationshipTypeId=\"referenced-in\"/>, as far from dwarven territory as her money lasted.</paragraph>"
     }
   },
   {
@@ -847,7 +853,6 @@
       "veracity": "Partly True",
       "spread": "Told across Eldoria and the Silver Vales",
       "summary": "A tale of how a mortal hunter and a forest spirit ended the war between fire and leaf by sharing a single cup of rainwater.",
-      "narrative.story": "After the Sundering, the forest was wounded and angry. Trees marched on the mortal villages. The hunter Vale offered the forest a cup of rainwater, and the spirit of the woods drank from it. In sharing, they understood one another — and the First Accord was made: the forest would shelter the mortals, and the mortals would never fell a living tree without asking.",
       "narrative.characters": [
         "Vale the Hunter",
         "The Thornwood Spirit"
@@ -875,6 +880,9 @@
         "light": "linear-gradient(160deg, #f5f4fb 0%, #f0eaf6 55%, #eedff1 100%)",
         "dark": "linear-gradient(160deg, #100d1c 0%, #1c1325 55%, #2b192e 100%)"
       }
+    },
+    "prose": {
+      "story": "<paragraph>After the Sundering, the forest was wounded and angry. Trees marched on the mortal villages, and the mortals answered with fire.</paragraph><paragraph>A hunter named Vale went out to meet the trees alone. She carried no axe and no torch. It had rained in the night, and all she had with her was a cup, left out on a wall, with the rain still in it.</paragraph><paragraph>“I have nothing else that is not already yours,” said Vale, and held it out.</paragraph><paragraph>The spirit of the woods drank half. Vale drank the rest. And in sharing it they understood one another: the hunter felt the burning, and the forest felt the cold of a winter without wood.</paragraph><paragraph>So the First Accord was made. The forest would shelter the mortals, and the mortals would never fell a living tree without asking. Where the cup was set down, the first silver leaf grew.</paragraph>"
     }
   },
   {

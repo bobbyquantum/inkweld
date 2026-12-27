@@ -3,6 +3,7 @@
  * Shared between services and components
  */
 
+import type { WorldbuildingTabType } from '@inkweld/project-library';
 import type { ElementAppearance } from '@models/element-appearance';
 
 export enum FieldType {
@@ -74,6 +75,13 @@ export interface TabSchema {
   label: string;
   icon?: string;
   order?: number;
+  /**
+   * What the tab holds: fields (when absent), prose or a canvas. Read it with
+   * `worldbuildingTabType`, and store a tab of fields without it: the schema
+   * hash covers whole tabs, so writing it would change every template's.
+   */
+  type?: WorldbuildingTabType;
+  /** The tab's fields. Empty for a tab that holds prose or a canvas. */
   fields: FieldSchema[];
 }
 

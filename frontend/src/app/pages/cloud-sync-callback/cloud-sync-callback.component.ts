@@ -15,6 +15,7 @@ import {
 } from '@services/cloud-sync/cloud-sync-connect.service';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { LoggerService } from '@services/core/logger.service';
+import { peekProfileUpgradeSource } from '@services/core/profile-manager.service';
 import {
   type CloudProvider,
   getCloudProviderDisplayName,
@@ -70,6 +71,15 @@ export class CloudSyncCallbackComponent implements OnInit {
   readonly failure = signal<CallbackFailure | null>(null);
   /** Empty when the address names no provider this app knows. */
   readonly providerName = signal('');
+  /**
+   * "Back to setup" names what the sign-in was for. Without `upgradeFrom` the
+   * setup page would add an empty profile instead of moving the projects.
+   */
+  protected readonly retryParams = {
+    mode: 'cloud',
+    provider: this.route.snapshot.paramMap.get('provider'),
+    upgradeFrom: peekProfileUpgradeSource(),
+  };
 
   ngOnInit(): void {
     void this.handleCallback();

@@ -31,7 +31,14 @@ import { quotaService } from '../../services/quota.service';
 import { getStorageService } from '../../services/storage.service';
 import { rethrowDocumentReadError } from '../../services/yjs-worker.service';
 import type { DatabaseInstance } from '../../types/context';
-import { canvasToolProperties, errorResult, openCanvas, readElementId } from './canvas.tools';
+import {
+  canvasToolProperties,
+  errorResult,
+  openCanvas,
+  readCanvasTarget,
+  withCanvasTab,
+  type CanvasTarget,
+} from './canvas.tools';
 import { parseProjectParam } from './search.tools';
 import { READ_ONLY_TOOL, WRITE_TOOL } from '../tool-annotations';
 
@@ -115,12 +122,10 @@ async function renderForTool(
   ctx: McpContext,
   username: string,
   slug: string,
-  elementId: string,
+  target: CanvasTarget,
   args: Record<string, unknown>
 ): Promise<CanvasRenderOutcome | { error: string }> {
-  const outcome = await withRenderPlace(ctx, () =>
-    drawForTool(ctx, username, slug, elementId, args)
-  );
+  const outcome = await withRenderPlace(ctx, () => drawForTool(ctx, username, slug, target, args));
   return outcome ?? { error: 'Too many renders at once: try again in a moment.' };
 }
 
@@ -128,7 +133,7 @@ async function drawForTool(
   ctx: McpContext,
   username: string,
   slug: string,
-  elementId: string,
+  target: CanvasTarget,
   args: Record<string, unknown>
 ): Promise<CanvasRenderOutcome | { error: string }> {
   const waitSeconds = rateLimitsDisabled() ? null : renderWindow.take(ctx.userId);
@@ -136,7 +141,7 @@ async function drawForTool(
     return { error: `Too many renders: try again in ${waitSeconds} seconds.` };
   }
 
-  const canvas = await openCanvas(ctx, username, slug, elementId);
+  const canvas = await openCanvas(ctx, username, slug, target);
   if ('error' in canvas) return canvas;
 
   const fonts = await loadCanvasFontSet();
@@ -151,7 +156,10 @@ async function drawForTool(
   );
   return {
     ...result,
-    details: describeCanvasRender(elementId, canvas.element.name, plan, result.warnings),
+    details: withCanvasTab(
+      describeCanvasRender(target.elementId, canvas.element.name, plan, result.warnings),
+      target
+    ),
   };
 }
 
@@ -205,11 +213,11 @@ The server draws this image as a close preview: text in the fonts that ship with
     if ('error' in result) return result.error;
     const { username, slug } = result.project;
 
-    const elementId = readElementId(args);
-    if (!elementId) return errorResult('elementId is required');
+    const target = readCanvasTarget(args);
+    if ('error' in target) return errorResult(target.error);
 
     return withRenderErrors('render the canvas', async () => {
-      const outcome = await renderForTool(ctx, username, slug, elementId, args);
+      const outcome = await renderForTool(ctx, username, slug, target, args);
       if ('error' in outcome) return errorResult(outcome.error);
       return {
         content: [
@@ -246,15 +254,15 @@ Takes the same arguments as render_canvas. Use a larger maxSize for an image peo
     if ('error' in result) return result.error;
     const { username, slug, projectId } = result.project;
 
-    const elementId = readElementId(args);
-    if (!elementId) return errorResult('elementId is required');
+    const target = readCanvasTarget(args);
+    if ('error' in target) return errorResult(target.error);
 
     return withRenderErrors('save the canvas image', async () => {
       // A grant outlives its project, and the file would be left with no owner.
       const project = await projectService.findById(db, projectId);
       if (!project) return errorResult('this project no longer exists');
 
-      const outcome = await renderForTool(ctx, username, slug, elementId, args);
+      const outcome = await renderForTool(ctx, username, slug, target, args);
       if ('error' in outcome) return errorResult(outcome.error);
 
       const counted = await quotaService.assertCanStore(
