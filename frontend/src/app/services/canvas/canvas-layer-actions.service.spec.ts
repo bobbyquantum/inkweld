@@ -128,18 +128,19 @@ describe('CanvasLayerActionsService', () => {
 
   describe('setOpacity', () => {
     it('clamps to [0, 1] and updates the layer', () => {
-      service.setOpacity('L1', 0.5);
-      expect(canvasService.updateLayer).toHaveBeenLastCalledWith('L1', {
-        opacity: 0.5,
-      });
-      service.setOpacity('L1', -1);
-      expect(canvasService.updateLayer).toHaveBeenLastCalledWith('L1', {
-        opacity: 0,
-      });
-      service.setOpacity('L1', 5);
-      expect(canvasService.updateLayer).toHaveBeenLastCalledWith('L1', {
-        opacity: 1,
-      });
+      const step = { coalesceKey: 'slide-1' };
+      for (const [wanted, opacity] of [
+        [0.5, 0.5],
+        [-1, 0],
+        [5, 1],
+      ]) {
+        service.setOpacity('L1', wanted, step);
+        expect(canvasService.updateLayer).toHaveBeenLastCalledWith(
+          'L1',
+          { opacity },
+          step
+        );
+      }
     });
   });
 });

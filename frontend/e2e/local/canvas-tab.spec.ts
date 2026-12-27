@@ -668,6 +668,46 @@ test.describe('Canvas Tab', () => {
     });
   });
 
+  test('undo: a whole drag through the colour field is one step', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const toolbar = page.getByTestId('canvas-toolbar');
+    const objects = page.getByTestId('object-item');
+    const undo = toolbar.getByTestId('undo-button');
+
+    await test.step('draw a shape and select it', async () => {
+      await toolbar.getByTestId('shape-tool').click();
+      await page.getByTestId('shape-rect').click();
+      await page
+        .getByTestId('canvas-stage')
+        .click({ position: { x: 300, y: 200 } });
+      await toolbar.getByTestId('select-tool').click();
+      await objects.click();
+    });
+
+    await test.step('drag through the field for its outline', async () => {
+      await toolbar.getByTestId('stroke-color-button').click();
+      await page.getByTestId('custom-color-toggle').click();
+      const picker = page.getByTestId('color-picker-input');
+      await expect(picker).toBeVisible();
+      const { x, y, width, height } = (await picker.boundingBox())!;
+      await page.mouse.move(x + width / 4, y + height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x + width / 1.5, y + height / 1.6, { steps: 20 });
+      await page.mouse.up();
+      await page.keyboard.press('Escape');
+    });
+
+    await test.step('one undo takes back the colour, the next the shape', async () => {
+      await undo.click();
+      await expect(objects).toHaveCount(1);
+      await undo.click();
+      await expect(objects).toHaveCount(0);
+      await expect(undo).toBeDisabled();
+    });
+  });
+
   test('interactive maps: map preset, linked pins, and regions', async ({
     localPageWithProject: page,
   }) => {

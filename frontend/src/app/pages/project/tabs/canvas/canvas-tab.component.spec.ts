@@ -2,6 +2,8 @@ import { BreakpointObserver } from '@angular/cdk/layout';
 import { signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
+import { MatMenuTrigger } from '@angular/material/menu';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
 import {
   type CanvasConfig,
@@ -17,7 +19,10 @@ import {
   createDefaultToolSettings,
 } from '@models/canvas.model';
 import { tabCanvasId } from '@models/canvas-edit';
-import { CanvasService } from '@services/canvas/canvas.service';
+import {
+  CanvasService,
+  type SaveOptions,
+} from '@services/canvas/canvas.service';
 import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { LoggerService } from '@services/core/logger.service';
@@ -112,6 +117,7 @@ describe('CanvasTabComponent', () => {
     addLayer: vi.fn(() => 'new-layer-id'),
     removeLayer: vi.fn(),
     updateLayer: vi.fn(),
+    duplicateLayer: vi.fn(),
     reorderLayers: vi.fn(),
     reorderObject: vi.fn(),
     getSortedLayers: vi.fn(() => defaultConfig.layers),
@@ -504,57 +510,13 @@ describe('CanvasTabComponent', () => {
       expect(mockCanvasService.updateLayer).not.toHaveBeenCalled();
     });
 
-    it('should duplicate layer objects and clear pin relationships', () => {
-      const shape: CanvasShape = {
-        id: 'shape-1',
-        layerId: defaultConfig.layers[0].id,
-        type: 'shape',
-        shapeType: 'rect',
-        x: 10,
-        y: 20,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        width: 20,
-        height: 30,
-        fill: '#fff',
-        stroke: '#000',
-        strokeWidth: 1,
-      };
-      const pin: CanvasPin = {
-        id: 'pin-1',
-        layerId: defaultConfig.layers[0].id,
-        type: 'pin',
-        x: 30,
-        y: 40,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        label: 'Pin',
-        icon: 'place',
-        color: '#f00',
-        linkedElementId: 'character-1',
-        relationshipId: 'rel-1',
-      };
-
-      mockCanvasService.activeConfig.set({
-        ...defaultConfig,
-        objects: [shape, pin],
-      });
-
-      component['onDuplicateLayer'](defaultConfig.layers[0].id);
-
-      expect(mockCanvasService.addLayer).toHaveBeenCalledWith('Layer 1 (copy)');
-      // Pins are annotations, not layer content - only the artwork copies.
-      expect(mockCanvasService.addObject).toHaveBeenCalledTimes(1);
-      expect(mockCanvasService.addObject.mock.calls[0][0]).toMatchObject({
-        layerId: 'new-layer-id',
-        type: 'shape',
-      });
+    it('should duplicate a layer under a name that says so', () => {
+      const { id } = defaultConfig.layers[0];
+      component['onDuplicateLayer'](id);
+      expect(mockCanvasService.duplicateLayer).toHaveBeenCalledWith(
+        id,
+        'Layer 1 (copy)'
+      );
     });
 
     it('should delegate delete layer to service on confirm', async () => {
@@ -589,7 +551,11 @@ describe('CanvasTabComponent', () => {
         'setOpacity'
       );
       component['onLayerOpacityChange']('layer-1', '0.75');
-      expect(setOpacitySpy).toHaveBeenCalledWith('layer-1', 0.75);
+      expect(setOpacitySpy).toHaveBeenCalledWith(
+        'layer-1',
+        0.75,
+        expect.anything()
+      );
     });
 
     it('should pass numeric value directly to opacity service', () => {
@@ -598,7 +564,11 @@ describe('CanvasTabComponent', () => {
         'setOpacity'
       );
       component['onLayerOpacityChange']('layer-1', 0.5);
-      expect(setOpacitySpy).toHaveBeenCalledWith('layer-1', 0.5);
+      expect(setOpacitySpy).toHaveBeenCalledWith(
+        'layer-1',
+        0.5,
+        expect.anything()
+      );
     });
 
     it('should not call setOpacity when value is not a finite number', () => {
@@ -2095,7 +2065,8 @@ describe('CanvasTabComponent', () => {
 
       expect(mockCanvasService.updateObject).toHaveBeenCalledWith(
         'shape-1',
-        expect.objectContaining({ fill: '#AABB00', stroke: '#112233' })
+        expect.objectContaining({ fill: '#AABB00', stroke: '#112233' }),
+        undefined
       );
     });
 
@@ -2128,7 +2099,8 @@ describe('CanvasTabComponent', () => {
 
       expect(mockCanvasService.updateObject).toHaveBeenCalledWith(
         'pin-2',
-        expect.objectContaining({ color: '#00FF00' })
+        expect.objectContaining({ color: '#00FF00' }),
+        undefined
       );
     });
 
@@ -2789,7 +2761,11 @@ describe('CanvasTabComponent', () => {
 
       component['onStrokeColorChange']('#00FF00');
 
-      expect(applyColor).toHaveBeenCalledWith('obj-1', { stroke: '#00FF00' });
+      expect(applyColor).toHaveBeenCalledWith(
+        'obj-1',
+        { stroke: '#00FF00' },
+        expect.anything()
+      );
       expect(component['toolSettings']().stroke).toBe('#00FF00');
     });
 
@@ -2804,6 +2780,128 @@ describe('CanvasTabComponent', () => {
       expect(applyColor).not.toHaveBeenCalled();
       expect(component['toolSettings']().fill).toBe('#0000FF');
       expect(component['toolSettings']().fillEnabled).toBe(true);
+    });
+  });
+
+  describe('undo steps of colours and opacity', () => {
+    const drawn: CanvasShape = {
+      id: 'obj-1',
+      layerId: 'layer-1',
+      type: 'shape',
+      shapeType: 'rect',
+      x: 0,
+      y: 0,
+      width: 20,
+      height: 20,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      visible: true,
+      locked: false,
+      stroke: '#000000',
+      strokeWidth: 1,
+    };
+
+    /** The undo step of each edit that reached the canvas so far. */
+    const steps = () => {
+      const { updateObject, updateLayer } = mockCanvasService;
+      return [...updateObject.mock.calls, ...updateLayer.mock.calls].map(
+        ([, , options]) => (options as SaveOptions | undefined)?.coalesceKey
+      );
+    };
+
+    /** Opens a chooser; what it returns presses into its colour field. */
+    function openChooser(kind: 'stroke' | 'fill'): () => void {
+      fixture.nativeElement
+        .querySelector(`[data-testid="${kind}-color-button"]`)
+        .click();
+      fixture.detectChanges();
+      const swatches = document.querySelector(
+        `[data-testid="${kind}-color-panel"] [data-testid="color-swatches"]`
+      )!;
+      return () =>
+        swatches.dispatchEvent(
+          new PointerEvent('pointerdown', { bubbles: true })
+        );
+    }
+
+    beforeEach(() => {
+      mockCanvasService.activeConfig.set({
+        ...defaultConfig,
+        objects: [drawn],
+      });
+      component['selectedObjectId'].set(drawn.id);
+      fixture.detectChanges();
+      mockCanvasService.updateObject.mockClear();
+      mockCanvasService.updateLayer.mockClear();
+    });
+
+    it.each(['stroke', 'fill'] as const)(
+      'makes each drag through the %s chooser one step',
+      kind => {
+        const press = openChooser(kind);
+        const change = (color: string) =>
+          kind === 'stroke'
+            ? component['onStrokeColorChange'](color)
+            : component['onFillColorChange'](color);
+
+        press();
+        change('#110000');
+        change('#220000');
+        press();
+        change('#330000');
+        change('#440000');
+
+        const [first, , third] = steps();
+        expect(first).toBeTruthy();
+        expect(third).not.toBe(first);
+        expect(steps()).toEqual([first, first, third, third]);
+      }
+    );
+
+    it('starts a new step after the chooser was closed', () => {
+      openChooser('stroke');
+      component['onStrokeColorChange']('#110000');
+      fixture.debugElement
+        .queryAll(By.directive(MatMenuTrigger))
+        .forEach(trigger => trigger.injector.get(MatMenuTrigger).closeMenu());
+      openChooser('stroke');
+      component['onStrokeColorChange']('#220000');
+
+      const [first, second] = steps();
+      expect(second).not.toBe(first);
+    });
+
+    it('keeps a colour apart from the drag before it', () => {
+      const { onGestureStart, onDragEnd } = component['nodeHandlers'];
+      onGestureStart();
+      onDragEnd(drawn.id, 5, 5);
+      component['onStrokeColorChange']('#110000');
+
+      const [drag, color] = steps();
+      expect(drag).toBeTruthy();
+      expect(color).not.toBe(drag);
+    });
+
+    it('makes each slide of a layer opacity one step', () => {
+      const slider: HTMLInputElement = fixture.nativeElement.querySelector(
+        '[data-testid="layer-opacity"]'
+      );
+      const slide = (...values: string[]) => {
+        values.forEach(value => {
+          slider.value = value;
+          slider.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        slider.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+
+      slide('0.9', '0.8');
+      slide('0.7', '0.6');
+
+      const [first, , third] = steps();
+      expect(first).toBeTruthy();
+      expect(third).not.toBe(first);
+      expect(steps()).toEqual([first, first, third, third]);
     });
   });
 

@@ -1,8 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
-import type { CanvasObject } from '@models/canvas.model';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
-import { nanoid } from 'nanoid';
 
 import { CanvasService } from './canvas.service';
 
@@ -50,31 +48,15 @@ export class CanvasLayerService {
 
   duplicateLayer(layerId: string): void {
     const config = this.canvasService.activeConfig();
-    if (!config) return;
-
-    const layer = config.layers.find(l => l.id === layerId);
+    const layer = config?.layers.find(l => l.id === layerId);
     if (!layer) return;
 
-    const newLayerId = this.canvasService.addLayer(`${layer.name} (copy)`);
-    if (!newLayerId) return;
-
-    // Pins are annotations, not layer content — duplicating a layer copies
-    // its artwork only. Element links are per-object relationships and are
-    // not carried onto copies.
-    const objectsToCopy = config.objects.filter(
-      o => o.layerId === layerId && o.type !== 'pin'
+    this.canvasService.duplicateLayer(
+      layerId,
+      this.transloco.translate('canvas.layerMenu.copyName', {
+        name: layer.name,
+      })
     );
-    for (const obj of objectsToCopy) {
-      const copy: CanvasObject = {
-        ...obj,
-        id: nanoid(),
-        layerId: newLayerId,
-        ...('linkedElementId' in obj
-          ? { relationshipId: undefined, linkedElementId: undefined }
-          : {}),
-      };
-      this.canvasService.addObject(copy);
-    }
   }
 
   async deleteLayer(layerId: string): Promise<boolean> {

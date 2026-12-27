@@ -300,8 +300,8 @@ Right-click an object and choose **Effects…**:
 `Ctrl+Z` / `Cmd+Z` steps back through your canvas edits, and `Ctrl+Shift+Z` /
 `Cmd+Shift+Z` (or `Ctrl+Y`) steps forward again. The toolbar has buttons for
 both. A continuous gesture — dragging an object, sweeping the eraser across
-several strokes — counts as a single step, so one undo takes back the whole
-action rather than unpicking it piece by piece.
+several strokes, dragging through a colour field — counts as a single step, so
+one undo takes back the whole action rather than unpicking it piece by piece.
 
 Undo restores objects and their positions. If you delete a linked pin or region and undo, the pin comes back with its link, but the relationship entry shown on the element's Relationships tab is not recreated — re-link it if you need the backlink.
 

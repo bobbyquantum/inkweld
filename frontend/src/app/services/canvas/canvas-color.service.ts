@@ -7,7 +7,10 @@ import {
 } from '@dialogs/canvas-color-dialog/canvas-color-dialog.component';
 import { TranslocoService } from '@jsverse/transloco';
 import { type CanvasObject, supportsGradientFill } from '@models/canvas.model';
-import { CanvasService } from '@services/canvas/canvas.service';
+import {
+  CanvasService,
+  type SaveOptions,
+} from '@services/canvas/canvas.service';
 import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
 import Konva from 'konva';
 
@@ -95,9 +98,15 @@ export class CanvasColorService {
   /**
    * Apply colours to an object without going through the dialog — used by the
    * toolbar swatches, which recolour the current selection as you pick.
-   * Colours that don't apply to the object's type are ignored.
+   * Colours that don't apply to the object's type are ignored. A drag in the
+   * colour field arrives here with every movement: give those the same
+   * `coalesceKey`, or each of them is an undo step.
    */
-  applyColor(objectId: string, result: ColorResult): void {
+  applyColor(
+    objectId: string,
+    result: ColorResult,
+    options?: SaveOptions
+  ): void {
     const obj = this.canvasService
       .activeConfig()
       ?.objects.find(o => o.id === objectId);
@@ -118,17 +127,18 @@ export class CanvasColorService {
     if (obj.type === 'pin' || obj.type === 'text') {
       const fill = result.fill;
       if (!fill) return;
-      this.applyColorUpdate(objectId, obj.type, { fill });
+      this.applyColorUpdate(objectId, obj.type, { fill }, options);
       return;
     }
 
-    this.applyColorUpdate(objectId, obj.type, result);
+    this.applyColorUpdate(objectId, obj.type, result, options);
   }
 
   private applyColorUpdate(
     objectId: string,
     type: string,
-    result: ColorResult
+    result: ColorResult,
+    options?: SaveOptions
   ): void {
     const updates: Record<string, unknown> = {};
 
@@ -142,7 +152,7 @@ export class CanvasColorService {
     }
 
     if (Object.keys(updates).length === 0) return;
-    this.canvasService.updateObject(objectId, updates);
+    this.canvasService.updateObject(objectId, updates, options);
     this.applyToKonvaNode(objectId, type, result);
   }
 

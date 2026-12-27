@@ -55,7 +55,10 @@ import {
   supportsGradientFill,
 } from '@models/canvas.model';
 import { parseCanvasId } from '@models/canvas-edit';
-import { CanvasService } from '@services/canvas/canvas.service';
+import {
+  CanvasService,
+  type SaveOptions,
+} from '@services/canvas/canvas.service';
 import { CanvasClipboardService } from '@services/canvas/canvas-clipboard.service';
 import { CanvasColorService } from '@services/canvas/canvas-color.service';
 import {
@@ -352,7 +355,10 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   protected readonly canUndo = this.canvasService.canUndo;
   protected readonly canRedo = this.canvasService.canRedo;
 
-  /** Identifies the current drag/transform gesture for undo coalescing */
+  /**
+   * Identifies the current gesture for undo coalescing: a drag or transform on
+   * the canvas, a press in a colour chooser, a slide of a layer's opacity.
+   */
   private gestureKey: string | null = null;
   private gestureCounter = 0;
 
@@ -680,12 +686,18 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   };
 
   /**
-   * Start a new drag/transform gesture. Every node touched by the same
-   * gesture shares a key so a multi-object transform is one undo step, while
-   * two separate drags stay separately undoable.
+   * Start a new gesture. Every node touched by the same drag or transform
+   * shares a key so a multi-object transform is one undo step, while two
+   * separate drags stay separately undoable. The same goes for the many
+   * values that a drag through a colour field or along a slider reports.
    */
-  private beginGesture(): void {
+  protected beginGesture(): void {
     this.gestureKey = `gesture-${++this.gestureCounter}`;
+  }
+
+  /** One undo step for all that the current gesture changes about `target`. */
+  private oneStep(target: string): SaveOptions {
+    return { coalesceKey: `${this.gestureKey}:${target}` };
   }
 
   constructor() {
@@ -1393,15 +1405,23 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   /** Toolbar stroke swatch — also recolours the current selection. */
   protected onStrokeColorChange(stroke: string): void {
     this.updateToolSettings({ stroke });
-    const selected = this.selectedObjectId();
-    if (selected) this.canvasColor.applyColor(selected, { stroke });
+    this.recolorSelection({ stroke });
   }
 
   /** Toolbar fill swatch — also recolours the current selection. */
   protected onFillColorChange(fill: string): void {
     this.updateToolSettings({ fill, fillEnabled: true });
+    this.recolorSelection({ fill });
+  }
+
+  private recolorSelection(color: { stroke: string } | { fill: string }): void {
     const selected = this.selectedObjectId();
-    if (selected) this.canvasColor.applyColor(selected, { fill });
+    if (!selected) return;
+    this.canvasColor.applyColor(
+      selected,
+      color,
+      this.oneStep(`color:${selected}`)
+    );
   }
 
   protected onStrokeWidthChange(value: number | string): void {
@@ -1617,7 +1637,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   ): void {
     const num = typeof value === 'string' ? Number.parseFloat(value) : value;
     if (!Number.isFinite(num)) return;
-    this.canvasLayerActions.setOpacity(layerId, num);
+    this.canvasLayerActions.setOpacity(
+      layerId,
+      num,
+      this.oneStep(`opacity:${layerId}`)
+    );
   }
 
   // ── Frame actions ──────────────────────────────────────────────────────

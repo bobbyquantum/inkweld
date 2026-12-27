@@ -1,6 +1,9 @@
 import { inject, Injectable } from '@angular/core';
 import type { CanvasLayer } from '@models/canvas.model';
-import { CanvasService } from '@services/canvas/canvas.service';
+import {
+  CanvasService,
+  type SaveOptions,
+} from '@services/canvas/canvas.service';
 import { CanvasLayerService } from '@services/canvas/canvas-layer.service';
 
 /** Callbacks the host component supplies for active-layer state. */
@@ -82,9 +85,9 @@ export class CanvasLayerActionsService {
   }
 
   /** Set opacity (0..1) for a layer. */
-  setOpacity(layerId: string, opacity: number): void {
+  setOpacity(layerId: string, opacity: number, options?: SaveOptions): void {
     const clamped = Math.max(0, Math.min(1, opacity));
-    this.canvasService.updateLayer(layerId, { opacity: clamped });
+    this.canvasService.updateLayer(layerId, { opacity: clamped }, options);
   }
 
   /**

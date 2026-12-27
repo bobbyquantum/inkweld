@@ -82,6 +82,11 @@ function demoteCanvasFrames(frames: CanvasFrame[]): CanvasFrame[] {
   );
 }
 
+/** The order of a layer that goes above all others. */
+function nextLayerOrder(layers: readonly CanvasLayer[]): number {
+  return layers.reduce((max, l) => Math.max(max, l.order), -1) + 1;
+}
+
 /** LocalStorage key prefix for per-user canvas viewport */
 const CANVAS_STATE_BASE_PREFIX = 'inkweld-canvas-state:';
 
@@ -414,13 +419,9 @@ export class CanvasService {
     const config = this.activeConfigSignal();
     if (!config) return '';
 
-    const maxOrder = config.layers.reduce(
-      (max, l) => Math.max(max, l.order),
-      -1
-    );
     const layer = createDefaultLayer(
       name ?? `Layer ${config.layers.length + 1}`,
-      maxOrder + 1
+      nextLayerOrder(config.layers)
     );
 
     this.saveConfig({
@@ -463,17 +464,58 @@ export class CanvasService {
     });
   }
 
-  /** Update layer properties */
-  updateLayer(layerId: string, updates: Partial<CanvasLayer>): void {
+  /**
+   * Add a copy of a layer and its artwork above all others, as one edit: one
+   * undo step, and one write however much is on the layer. Pins are
+   * annotations rather than artwork, so they are not copied, and a copied
+   * region has no link: every link has a relationship of its own behind it.
+   */
+  duplicateLayer(layerId: string, name: string): void {
     const config = this.activeConfigSignal();
-    if (!config) return;
+    const source = config?.layers.find(l => l.id === layerId);
+    if (!config || !source) return;
+
+    const layer: CanvasLayer = {
+      ...createDefaultLayer(name, nextLayerOrder(config.layers)),
+      opacity: source.opacity,
+    };
+    const copies = config.objects
+      .filter(o => o.layerId === layerId && o.type !== 'pin')
+      .map((o): CanvasObject => ({
+        ...o,
+        id: nanoid(),
+        layerId: layer.id,
+        ...(isLinkableObject(o) && {
+          linkedElementId: undefined,
+          relationshipId: undefined,
+        }),
+      }));
 
     this.saveConfig({
       ...config,
-      layers: config.layers.map(l =>
-        l.id === layerId ? { ...l, ...updates, id: layerId } : l
-      ),
+      layers: [...config.layers, layer],
+      objects: [...config.objects, ...copies],
     });
+  }
+
+  /** Update layer properties */
+  updateLayer(
+    layerId: string,
+    updates: Partial<CanvasLayer>,
+    options?: SaveOptions
+  ): void {
+    const config = this.activeConfigSignal();
+    if (!config) return;
+
+    this.saveConfig(
+      {
+        ...config,
+        layers: config.layers.map(l =>
+          l.id === layerId ? { ...l, ...updates, id: layerId } : l
+        ),
+      },
+      options
+    );
   }
 
   /** Reorder layers by setting new order values */

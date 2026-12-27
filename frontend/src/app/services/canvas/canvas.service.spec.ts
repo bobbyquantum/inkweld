@@ -16,6 +16,7 @@ import { translocoTestProvider } from '../../../testing/transloco-test-provider'
 import {
   type CanvasFrame,
   type CanvasPin,
+  type CanvasShape,
   type CanvasText,
   createDefaultCanvasConfig,
   firstCanvasLayer,
@@ -83,6 +84,28 @@ function makePinObject(overrides: Partial<CanvasPin> = {}): CanvasPin {
     label: 'Test Pin',
     icon: 'place',
     color: '#E53935',
+    ...overrides,
+  };
+}
+
+function makeRegion(overrides: Partial<CanvasShape> = {}): CanvasShape {
+  return {
+    id: 'obj-region-1',
+    layerId: 'layer-1',
+    type: 'shape',
+    shapeType: 'polygon',
+    x: 0,
+    y: 0,
+    width: 40,
+    height: 30,
+    points: [0, 0, 40, 0, 40, 30],
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
+    visible: true,
+    locked: false,
+    stroke: '#333333',
+    strokeWidth: 2,
     ...overrides,
   };
 }
@@ -785,6 +808,79 @@ describe('CanvasService', () => {
     });
   });
 
+  describe('duplicateLayer', () => {
+    /** A canvas whose only layer holds a text and a linked region and pin. */
+    function forest(): string {
+      mockElements.set([makeElement(), makeElement({ id: 'wood' })]);
+      const layerId = service.loadConfig('canvas-1').layers[0].id;
+      const linked = { linkedElementId: 'wood', relationshipId: 'rel' };
+      service.updateLayer(layerId, { name: 'Forest', opacity: 0.4 });
+      service.addObjects([
+        makeTextObject({ id: 'text', layerId, x: 7 }),
+        makeRegion({ id: 'region', layerId, ...linked }),
+        makePinObject({ id: 'pin', layerId, ...linked }),
+      ]);
+      return layerId;
+    }
+
+    it('copies a layer with its artwork, but not its pins', () => {
+      const layerId = forest();
+
+      service.duplicateLayer(layerId, 'Forest (copy)');
+
+      const { layers, objects } = service.activeConfig()!;
+      expect(layers[1]).toMatchObject({ name: 'Forest (copy)', order: 1 });
+      expect(layers[1].id).not.toBe(layerId);
+      expect(objects.slice(0, 3).map(o => o.id)).toEqual([
+        'text',
+        'region',
+        'pin',
+      ]);
+      expect(objects.slice(3)).toMatchObject([
+        { type: 'text', layerId: layers[1].id, x: 7 },
+        { type: 'shape', layerId: layers[1].id },
+      ]);
+      expect(new Set(objects.map(o => o.id)).size).toBe(5);
+    });
+
+    it('leaves the link of a region to the original', () => {
+      service.duplicateLayer(forest(), 'Copy');
+
+      const [region, copy] = service
+        .activeConfig()!
+        .objects.filter(o => o.type === 'shape');
+      expect(region).toMatchObject({ linkedElementId: 'wood' });
+      expect(copy.linkedElementId).toBeUndefined();
+      expect(copy.relationshipId).toBeUndefined();
+    });
+
+    it('fades the copy like the original', () => {
+      service.duplicateLayer(forest(), 'Copy');
+      expect(service.activeConfig()!.layers.map(l => l.opacity)).toEqual([
+        0.4, 0.4,
+      ]);
+    });
+
+    it('is one undo step and one write', () => {
+      const layerId = forest();
+      const before = service.activeConfig();
+      mockProjectState.applyCanvasEdit.mockClear();
+
+      service.duplicateLayer(layerId, 'Copy');
+      expect(mockProjectState.applyCanvasEdit).toHaveBeenCalledTimes(1);
+
+      service.undo();
+      expect(service.activeConfig()).toBe(before);
+    });
+
+    it('does nothing for a layer that is gone', () => {
+      forest();
+      const before = service.activeConfig();
+      service.duplicateLayer('missing', 'Copy');
+      expect(service.activeConfig()).toBe(before);
+    });
+  });
+
   describe('dangling element links', () => {
     it('unlinks objects whose element disappears from the project', () => {
       mockElements.set([
@@ -1243,6 +1339,18 @@ describe('CanvasService', () => {
 
       service.undo();
       expect(service.activeConfig()?.objects[0].x).toBe(0);
+    });
+
+    it('takes back a whole slide of a layer opacity at once', () => {
+      const layerId = service.activeConfig()!.layers[0].id;
+      [0.9, 0.6, 0.3].forEach(opacity =>
+        service.updateLayer(layerId, { opacity }, { coalesceKey: 'slide-1' })
+      );
+      expect(service.activeConfig()?.layers[0].opacity).toBe(0.3);
+
+      service.undo();
+      expect(service.activeConfig()?.layers[0].opacity).toBe(1);
+      expect(service.canUndo()).toBe(false);
     });
 
     it('keeps separate gestures separately undoable', () => {

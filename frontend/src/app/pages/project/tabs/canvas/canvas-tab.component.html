@@ -204,7 +204,8 @@
                     (keydown)="$event.stopPropagation()"
                     (input)="
                       onLayerOpacityChange(layer.id, $any($event.target).value)
-                    " />
+                    "
+                    (change)="beginGesture()" />
                 }
               </li>
             }
@@ -1323,9 +1324,15 @@
 </mat-menu>
 
 <!-- Stroke colour picker -->
-<mat-menu #strokeColorMenu="matMenu" class="canvas-picker-menu">
+<mat-menu
+  #strokeColorMenu="matMenu"
+  class="canvas-picker-menu"
+  (closed)="beginGesture()">
   <ng-template matMenuContent>
-    <div class="picker-panel" data-testid="stroke-color-panel">
+    <div
+      class="picker-panel"
+      data-testid="stroke-color-panel"
+      (pointerdown)="beginGesture()">
       <span class="picker-title">{{
         'canvas.toolbar.strokeColor' | transloco
       }}</span>
@@ -1337,9 +1344,15 @@
 </mat-menu>
 
 <!-- Fill colour picker -->
-<mat-menu #fillColorMenu="matMenu" class="canvas-picker-menu">
+<mat-menu
+  #fillColorMenu="matMenu"
+  class="canvas-picker-menu"
+  (closed)="beginGesture()">
   <ng-template matMenuContent>
-    <div class="picker-panel" data-testid="fill-color-panel">
+    <div
+      class="picker-panel"
+      data-testid="fill-color-panel"
+      (pointerdown)="beginGesture()">
       <div class="picker-header">
         <span class="picker-title">{{
           'canvas.toolbar.fillColor' | transloco
