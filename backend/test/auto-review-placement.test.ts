@@ -74,9 +74,10 @@ describe('findQuote', () => {
     ['inside a word when it only stands there', '他去了|学校。', '学校', 3],
     ['with a comma', 'She |late, he late.', 'late,', 7],
   ])('finds a quote %s', (_what, marked, quote, off) => {
-    const at = marked.indexOf('|');
+    const [before, after] = marked.split('|');
+    const at = before.length;
 
-    expect(findQuote(marked.replace('|', ''), quote, at + off)).toBe(at);
+    expect(findQuote(before + after, quote, at + off)).toBe(at);
   });
 
   it.each([
