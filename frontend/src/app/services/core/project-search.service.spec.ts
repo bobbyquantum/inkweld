@@ -191,6 +191,25 @@ describe('ProjectSearchService', () => {
     expect(service).toBeTruthy();
   });
 
+  describe('remembered filters', () => {
+    const filters = { tagIds: ['tag-1'], panelOpen: true };
+
+    it('should give back the filters in the same project', () => {
+      expect(service.rememberedFilters()).toBeNull();
+      service.rememberFilters(filters);
+      expect(service.rememberedFilters()).toEqual(filters);
+    });
+
+    it('should not carry them over to another project', () => {
+      service.rememberFilters(filters);
+      mockProjectState.project.mockReturnValue({
+        username: 'testuser',
+        slug: 'another-project',
+      });
+      expect(service.rememberedFilters()).toBeNull();
+    });
+  });
+
   describe('dialog management', () => {
     it('should open the dialog and set isOpen to true', () => {
       service.open();

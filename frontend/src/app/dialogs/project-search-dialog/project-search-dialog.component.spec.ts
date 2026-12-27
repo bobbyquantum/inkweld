@@ -75,6 +75,8 @@ describe('ProjectSearchDialogComponent', () => {
         .mockResolvedValue(
           undefined
         ) as MockedObject<ProjectSearchService>['search'],
+      rememberedFilters: vi.fn().mockReturnValue(null),
+      rememberFilters: vi.fn(),
     } as Partial<
       MockedObject<ProjectSearchService>
     > as MockedObject<ProjectSearchService>;
@@ -336,7 +338,6 @@ describe('ProjectSearchDialogComponent', () => {
       expect(component.selectedTagIds()).toEqual(['tag-1']);
       expect(component.showFilters()).toBe(true);
       expect(component.isTagSelected('tag-1')).toBe(true);
-      expect(component.activeGroup()).toBe('tags');
     });
 
     it('should run the initial browse with the tag filter applied', () => {
@@ -376,52 +377,107 @@ describe('ProjectSearchDialogComponent', () => {
     });
   });
 
-  describe('filter tabs', () => {
-    const tab = (id: string) =>
-      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
-        `[data-testid="filter-tab-${id}"]`
+  describe('remembered filters', () => {
+    const tag = (id: string) => ({
+      id,
+      name: id,
+      icon: 'label',
+      color: '#000',
+    });
+
+    it('should open with the filters it was closed with', () => {
+      allTags.set([tag('tag-0'), tag('tag-1')]);
+      mockProjectSearchService.rememberedFilters.mockReturnValue({
+        tagIds: ['tag-1', 'deleted-tag'],
+        elementTypes: [ElementType.Item],
+        schemaIds: ['deleted-schema'],
+        relatedToElementId: 'deleted-element',
+        panelOpen: true,
+      });
+
+      const reopened = TestBed.createComponent(
+        ProjectSearchDialogComponent
+      ).componentInstance;
+
+      expect(reopened.selectedTagIds()).toEqual(['tag-1']);
+      expect(reopened.selectedElementTypes()).toEqual([ElementType.Item]);
+      expect(reopened.selectedSchemaIds()).toEqual([]);
+      expect(reopened.relatedToElementId()).toBe('');
+      expect(reopened.showFilters()).toBe(true);
+      expect(reopened.availableTags().map(t => t.id)).toEqual([
+        'tag-1',
+        'tag-0',
+      ]);
+    });
+
+    it('should hand over its filters when it closes', () => {
+      component.toggleFilters();
+      component.toggleTag('tag-1');
+      fixture.destroy();
+
+      expect(mockProjectSearchService.rememberFilters).toHaveBeenCalledWith(
+        expect.objectContaining({ tagIds: ['tag-1'], panelOpen: true })
       );
-    const activeSections = () =>
-      (fixture.nativeElement as HTMLElement).querySelectorAll(
-        '.filter-section.active'
+    });
+  });
+
+  describe('picker', () => {
+    const find = (id: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        `[data-testid="${id}"]`
       );
 
     beforeEach(() => {
       allTags.set([
-        { id: 'tag-1', name: 'One', icon: 'label', color: '#ffd600' },
+        { id: 'tag-0', name: 'Hero', icon: 'label', color: '#212121' },
+        { id: 'tag-1', name: 'Villain', icon: 'label', color: '#ffd600' },
       ]);
       component.toggleFilters();
       fixture.detectChanges();
+      find('find-tags')!.click();
+      fixture.detectChanges();
     });
 
-    it('should show the filters of the tab that was tapped', () => {
-      expect(component.activeGroup()).toBe('types');
-
-      tab('tags')!.click();
+    it('should list the tags that match what is typed', () => {
+      const input = find('filter-picker-input') as HTMLInputElement;
+      input.value = 'vil';
+      input.dispatchEvent(new Event('input'));
       fixture.detectChanges();
 
-      expect(tab('tags')!.getAttribute('aria-pressed')).toBe('true');
-      expect(tab('types')!.getAttribute('aria-pressed')).toBe('false');
-      expect(activeSections()).toHaveLength(1);
+      expect(find('filter-picker-item-tag-1')).not.toBeNull();
+      expect(find('filter-picker-item-tag-0')).toBeNull();
+    });
+
+    it('should filter by the tapped tag and list it first afterwards', () => {
+      find('filter-picker-item-tag-1')!.click();
+      fixture.detectChanges();
+      expect(component.selectedTagIds()).toEqual(['tag-1']);
       expect(
-        activeSections()[0].querySelector('[data-testid="filter-tag-tag-1"]')
-      ).not.toBeNull();
+        find('filter-picker-item-tag-1')!.getAttribute('aria-pressed')
+      ).toBe('true');
+
+      find('filter-picker-done')!.click();
+      fixture.detectChanges();
+      expect(find('filter-picker')).toBeNull();
+      expect(component.availableTags()[0].id).toBe('tag-1');
     });
 
-    it('should count what is chosen in each tab', () => {
-      component.toggleTag('tag-1');
-      fixture.detectChanges();
-
-      expect(tab('tags')!.querySelector('.tab-count')?.textContent).toBe('1');
-      expect(tab('types')!.querySelector('.tab-count')).toBeNull();
+    it('should pick schemas too', () => {
+      component.openPicker('schemas');
+      component.togglePickerItem('schema-1');
+      expect(component.selectedSchemaIds()).toEqual(['schema-1']);
     });
 
-    it('should leave out filters the project has nothing for', () => {
-      allTags.set([]);
-      fixture.detectChanges();
+    it('should go back on Escape without closing the search', () => {
+      component.onDocumentKeydown(
+        new KeyboardEvent('keydown', { key: 'Enter' })
+      );
+      component.onDocumentKeydown(
+        new KeyboardEvent('keydown', { key: 'Escape' })
+      );
 
-      expect(tab('types')).not.toBeNull();
-      expect(tab('tags')).toBeNull();
+      expect(component.picker()).toBeNull();
+      expect(mockDialogRef.close).not.toHaveBeenCalled();
     });
   });
 

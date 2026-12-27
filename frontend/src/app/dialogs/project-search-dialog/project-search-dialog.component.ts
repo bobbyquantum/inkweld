@@ -19,6 +19,7 @@ import {
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { ScrollHintDirective } from '@directives/scroll-hint.directive';
 import { ElementType } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
 import { contrastText } from '@utils/color';
@@ -38,8 +39,8 @@ import { RelationshipService } from '../../services/relationship/relationship.se
 import { TagService } from '../../services/tag/tag.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 
-/** A kind of filter. Small screens show one at a time, behind tabs. */
-type FilterGroup = 'types' | 'schemas' | 'tags' | 'related';
+/** The filters that can have too many choices to swipe through. */
+type FilterPicker = 'schemas' | 'tags';
 
 /** Number of results to show per pagination page */
 const PAGE_SIZE = 50;
@@ -66,6 +67,7 @@ const PAGE_SIZE = 50;
     MatIconModule,
     MatProgressBarModule,
     MatTooltipModule,
+    ScrollHintDirective,
     TranslocoModule,
   ],
   templateUrl: './project-search-dialog.component.html',
@@ -141,17 +143,16 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
   readonly relatedToElementId = signal<string>('');
 
   /**
-   * Available tags from the project. Tags the dialog was opened with come
-   * first, so they show without scrolling the list.
+   * Tags and schemas listed first, so they show without scrolling: those
+   * chosen when the dialog opened or in the picker. A tap on a chip leaves
+   * the order alone, so nothing moves under the finger.
    */
-  readonly availableTags = computed(() => {
-    const tags = this.tagService.allTags();
-    const opened = new Set(this.dialogData?.tagIds);
-    return [
-      ...tags.filter(tag => opened.has(tag.id)),
-      ...tags.filter(tag => !opened.has(tag.id)),
-    ];
-  });
+  private readonly leadingIds = signal<ReadonlySet<string>>(new Set());
+
+  /** Available tags from the project */
+  readonly availableTags = computed(() =>
+    this.leadingFirst(this.tagService.allTags())
+  );
 
   protected readonly contrastText = contrastText;
 
@@ -160,7 +161,7 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
 
   /** Available worldbuilding schemas for the project */
   readonly availableSchemas = computed(() =>
-    this.worldbuildingService.getSchemas()
+    this.leadingFirst(this.worldbuildingService.getSchemas())
   );
 
   /** Whether any schemas exist in the project */
@@ -208,45 +209,30 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
     return count;
   });
 
-  /** The kind of filter shown on small screens, where they are tabs */
-  readonly activeGroup = signal<FilterGroup>(
-    this.dialogData?.tagIds?.length ? 'tags' : 'types'
-  );
+  /** The filter whose choices a small screen shows in a list of their own */
+  readonly picker = signal<FilterPicker | null>(null);
 
-  /** The kinds of filter the project has, and how many are chosen in each */
-  readonly filterGroups = computed(() => {
-    const groups: {
-      id: FilterGroup;
-      labelKey: string;
-      count: number;
-      available: boolean;
-    }[] = [
-      {
-        id: 'types',
-        labelKey: 'typeFilter',
-        count: this.selectedElementTypes().length,
-        available: true,
-      },
-      {
-        id: 'schemas',
-        labelKey: 'schemaFilter',
-        count: this.selectedSchemaIds().length,
-        available: this.hasSchemas(),
-      },
-      {
-        id: 'tags',
-        labelKey: 'tagsFilter',
-        count: this.selectedTagIds().length,
-        available: this.hasTags(),
-      },
-      {
-        id: 'related',
-        labelKey: 'relatedTo',
-        count: this.relatedToElementId() ? 1 : 0,
-        available: this.hasRelationships(),
-      },
-    ];
-    return groups.filter(group => group.available);
+  /** What was typed to narrow that list */
+  readonly pickerQuery = signal('');
+
+  /** The choices in that list, narrowed to what was typed */
+  readonly pickerItems = computed(() => {
+    const tags = this.picker() === 'tags';
+    const chosen = new Set(
+      tags ? this.selectedTagIds() : this.selectedSchemaIds()
+    );
+    const items: { id: string; name: string; icon: string; color?: string }[] =
+      tags ? this.availableTags() : this.availableSchemas();
+    const query = this.pickerQuery().trim().toLowerCase();
+    return items
+      .filter(item => item.name.toLowerCase().includes(query))
+      .map(({ id, name, icon, color }) => ({
+        id,
+        name,
+        icon,
+        color: tags ? color : undefined,
+        selected: chosen.has(id),
+      }));
   });
 
   /** Current filters object for the search service */
@@ -264,6 +250,11 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
   private abortController: AbortController | null = null;
   /** Track whether the user has moved the mouse since the dialog opened */
   private mouseMoved = false;
+
+  constructor() {
+    this.restoreFilters();
+    this.leadWithChosen();
+  }
 
   @HostListener('document:keydown', ['$event'])
   onDocumentKeydown(event: KeyboardEvent): void {
@@ -283,6 +274,10 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.projectSearchService.rememberFilters({
+      ...this.currentFilters(),
+      panelOpen: this.showFilters(),
+    });
     document.removeEventListener('mousemove', this.onMouseMove);
     if (this.debounceTimer !== null) {
       clearTimeout(this.debounceTimer);
@@ -301,6 +296,61 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
     }
 
     this.debounceTimer = setTimeout(() => this.runSearch(value), 300);
+  }
+
+  /** Open the list of a filter's choices */
+  openPicker(kind: FilterPicker): void {
+    this.pickerQuery.set('');
+    this.picker.set(kind);
+  }
+
+  /** Go back from the list to the results */
+  closePicker(): void {
+    this.leadWithChosen();
+    this.picker.set(null);
+  }
+
+  /** Choose, or stop choosing, an item of the list */
+  togglePickerItem(id: string): void {
+    if (this.picker() === 'tags') {
+      this.toggleTag(id);
+    } else {
+      this.toggleSchema(id);
+    }
+  }
+
+  /** Start from the filters of the last search, unless opened from a tag */
+  private restoreFilters(): void {
+    if (this.dialogData?.tagIds?.length) return;
+    const last = this.projectSearchService.rememberedFilters();
+    if (!last) return;
+
+    // What was deleted since can't be shown or unchosen, so it has to go
+    const existing = (ids: string[] = [], items: { id: string }[]) =>
+      ids.filter(id => items.some(item => item.id === id));
+    this.selectedTagIds.set(existing(last.tagIds, this.availableTags()));
+    this.selectedSchemaIds.set(
+      existing(last.schemaIds, this.availableSchemas())
+    );
+    this.selectedElementTypes.set(last.elementTypes ?? []);
+    this.relatedToElementId.set(
+      existing([last.relatedToElementId ?? ''], this.relatedElements())[0] ?? ''
+    );
+    this.showFilters.set(last.panelOpen);
+  }
+
+  private leadWithChosen(): void {
+    this.leadingIds.set(
+      new Set([...this.selectedTagIds(), ...this.selectedSchemaIds()])
+    );
+  }
+
+  private leadingFirst<T extends { id: string }>(items: T[]): T[] {
+    const leading = this.leadingIds();
+    return [
+      ...items.filter(item => leading.has(item.id)),
+      ...items.filter(item => !leading.has(item.id)),
+    ];
   }
 
   /** Toggle the filter panel */
@@ -421,6 +471,16 @@ export class ProjectSearchDialogComponent implements AfterViewInit, OnDestroy {
   }
 
   private handleKeydown(event: KeyboardEvent): void {
+    // The results are out of sight behind the picker
+    if (this.picker()) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.closePicker();
+      }
+      return;
+    }
+
     const results = this.resultsList();
 
     switch (event.key) {

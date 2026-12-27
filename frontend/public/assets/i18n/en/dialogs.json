@@ -337,6 +337,13 @@
     "relatedTo": "Related to",
     "anyElement": "Any element",
     "clearAllFilters": "Clear all filters",
+    "picker": {
+      "tags": "Find a tag",
+      "schemas": "Find a schema",
+      "back": "Back to the results",
+      "done": "Done",
+      "none": "Nothing is called \"{{query}}\""
+    },
     "scanning": "Scanning {{current}} / {{total}}…",
     "match": " match",
     "matches": " matches",

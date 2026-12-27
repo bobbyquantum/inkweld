@@ -162,6 +162,16 @@ test.describe('Project Search', () => {
       await expect(dialog).not.toBeVisible();
     });
 
+    await test.step('the filters are still on when search opens again', async () => {
+      await pressShortcut(page, 'Shift+f');
+      await expect(results.getByRole('option')).toHaveCount(1);
+      await expect(results).toContainText('Dragon Story');
+      await page.getByTestId('clear-filters').click();
+      await expect(results.getByRole('option')).not.toHaveCount(1);
+      await page.keyboard.press('Escape');
+      await expect(dialog).not.toBeVisible();
+    });
+
     await test.step("a tag's count in the settings lists the document", async () => {
       await page.getByTestId('sidebar-settings-button').click();
       await page.getByTestId('nav-tags').click();

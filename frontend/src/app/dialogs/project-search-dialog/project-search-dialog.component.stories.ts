@@ -76,7 +76,7 @@ export const FiltersPhone: Story = {
   ...Filters,
   play: async () => {
     await waitFor(() =>
-      expect(screen.getByTestId('clear-filters-compact')).toBeVisible()
+      expect(screen.getByTestId('clear-filters')).toBeVisible()
     );
   },
   globals: { viewport: { value: 'mobile2', isRotated: false } },
@@ -108,8 +108,20 @@ export const ManyTags: Story = {
   },
 };
 
-/** The same project on a phone, where tabs choose the kind of filter. */
+/** The same project on a phone, where each kind of filter keeps to one row. */
 export const ManyTagsPhone: Story = {
   ...ManyTags,
   globals: { viewport: { value: 'mobile2', isRotated: false } },
+};
+
+/** Looking for one of those tags on a phone. */
+export const TagPickerPhone: Story = {
+  ...ManyTagsPhone,
+  play: async () => {
+    await userEvent.click(await screen.findByTestId('find-tags'));
+    await userEvent.type(screen.getByTestId('filter-picker-input'), '4');
+    await expect(
+      screen.getByRole('button', { name: /Story thread 14/ })
+    ).toBeVisible();
+  },
 };
