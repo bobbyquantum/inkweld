@@ -77,15 +77,22 @@ export class DocumentAccess {
     const storedId = `worldbuilding:${documentId}`;
     const worldbuilding = this.injector.get(WorldbuildingService);
     const access = () => this.injector.get(YDocAccessService);
+    const element = () => this.requireElement(elementId);
     return {
       live: () => worldbuilding.getYDoc(elementId, username, slug),
       exists: () => access().worldbuildingExists(storedId),
-      acquire: () =>
-        access().acquireWorldbuilding(username, slug, elementId, storedId),
-      sync: () =>
+      acquire: async () =>
+        access().acquireWorldbuilding(username, slug, element(), storedId),
+      sync: async () =>
         this.injector
           .get(DocumentService)
-          .syncWorldbuildingToServer(storedId, SYNC_TIMEOUT_MS),
+          .syncWorldbuildingToServer(
+            storedId,
+            SYNC_TIMEOUT_MS,
+            undefined,
+            undefined,
+            element().name
+          ),
       reportEdit: () => worldbuilding.localEdit$.next(documentId),
     };
   }
@@ -114,17 +121,22 @@ export class DocumentAccess {
     };
   }
 
+  private requireElement(elementId: string): Element {
+    const element = this.injector
+      .get(ProjectStateService)
+      .elements()
+      .find(e => e.id === elementId);
+    if (!element) throw new ToolError(`No element with id "${elementId}".`);
+    return element;
+  }
+
   private requireTab(
     doc: Y.Doc,
     elementId: string,
     tabKey: string,
     type: Exclude<WorldbuildingTabType, 'fields'>
   ): void {
-    const element = this.injector
-      .get(ProjectStateService)
-      .elements()
-      .find(e => e.id === elementId);
-    if (!element) throw new ToolError(`No element with id "${elementId}".`);
+    const element = this.requireElement(elementId);
     requireElementTab(this.injector, doc, element, tabKey, type);
   }
 

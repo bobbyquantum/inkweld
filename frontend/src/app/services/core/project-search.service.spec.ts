@@ -439,7 +439,7 @@ describe('ProjectSearchService', () => {
         expect(mockYDocAccess.acquireWorldbuilding).toHaveBeenCalledWith(
           'testuser',
           'test-project',
-          'wb-1',
+          expect.objectContaining({ id: 'wb-1' }),
           'worldbuilding:testuser:test-project:wb-1'
         );
         expect(release).toHaveBeenCalledOnce();

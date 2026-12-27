@@ -96,12 +96,27 @@ sheet prepared on one device could erase what was filled in on another.
   it from counting as an edit.
 - **What a person enters** goes in with `storeValue` or `enterValue`. A plain
   `map.set` on top of a prepared value would rank as low as that one.
-- **All devices write the very same.** The client id of a group of fields
-  (`openGroup`) is computed from what is stored, so devices that create it
-  without knowing of each other write one struct instead of two that compete.
-  The computation and what is written under the id must therefore stay the same
-  in every version: of one id with two contents, each device would go on showing
-  its own, and no later message repairs that.
+- **Blank sheets of older versions** are still on people's devices, under
+  random ids. A document from `createEntryDoc` puts a value back that such a
+  sheet displaced, so wherever two copies of an element are merged (its
+  socket, "Sync all", Cloud Sync) the document must be one of those, never a
+  plain `Y.Doc`. The root map `seen` holds what a value had replaced on
+  purpose, so that an older text doesn't return in place of a newer one.
+  `enterValue` adds to it when somebody empties a field or sets it back to the
+  default or the name, because such a value looks like one of the app's own.
+  After a value was put back, `lastModified` is stored again as it is: the open
+  form of an older version hears of the outer keys only, and would save its
+  empty fields over the texts in groups. One
+  race stays: where such a sheet meets texts of two people who didn't know of
+  each other, an outdated one can remain if one of them was just correcting
+  theirs.
+- **All devices write the very same.** The client ids of a group of fields
+  (`openGroup`) and of a value put back (`putBack`) are computed from what is
+  stored, so devices that do this without knowing of each other write one
+  struct instead of two that compete. The computation, the ranges of the ids
+  and what is written under them must therefore stay the same in every
+  version: of one id with two contents, each device would go on showing its
+  own, and no later message repairs that.
 
 Its spec has a test for each rule. After a change, also try random programs of
 several devices with old and new versions: which rule applies depends on the

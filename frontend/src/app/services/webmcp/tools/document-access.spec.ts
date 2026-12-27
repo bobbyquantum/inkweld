@@ -345,7 +345,7 @@ describe('DocumentAccess on the tabs of a worldbuilding element', () => {
     expect(acquireWorldbuilding).toHaveBeenCalledWith(
       'alice',
       'novel',
-      'elena',
+      elena,
       STORED_ID
     );
     expect(release).toHaveBeenCalled();
@@ -378,10 +378,8 @@ describe('DocumentAccess on the tabs of a worldbuilding element', () => {
   it('pulls from the server before a write and pushes after it', async () => {
     mode = 'server';
     await access.editFragment(TAB_ID, fragment => fragment.delete(0, 1));
-    expect(syncWorldbuildingToServer.mock.calls).toEqual([
-      [STORED_ID, 20000],
-      [STORED_ID, 20000],
-    ]);
+    const call = [STORED_ID, 20000, undefined, undefined, elena.name];
+    expect(syncWorldbuildingToServer.mock.calls).toEqual([call, call]);
   });
 
   it('finds a tab whose key needs encoding', async () => {

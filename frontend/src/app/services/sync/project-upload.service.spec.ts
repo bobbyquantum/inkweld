@@ -204,6 +204,15 @@ describe('ProjectUploadService', () => {
     expect(held).toEqual(new Set([TREE, document('one'), entry('hero')]));
   });
 
+  it('sends the names of entries along, so that a displaced one can be told apart', async () => {
+    await storeProject(element('hero', 'Mira', ElementType.Worldbuilding));
+
+    await service.send(KEY);
+
+    const names = sendDocuments.mock.calls.map(([, , , , names]) => names);
+    expect(names.map(n => n?.get(entry('hero')))).toContain('Mira');
+  });
+
   it('sends chapters in the Trash too, which can be restored', async () => {
     await storeDocument(TREE);
     await storeDocument(document('old'));

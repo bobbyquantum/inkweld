@@ -471,7 +471,7 @@ export class ProjectSearchService {
     const acquired = await this.ydocAccess.acquireWorldbuilding(
       username,
       slug,
-      element.id,
+      element,
       docId
     );
     try {

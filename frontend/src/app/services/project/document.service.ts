@@ -102,7 +102,11 @@ import {
 import { serverHoldsDocument } from '../sync/server-copy';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { AppearanceService } from '../worldbuilding/appearance.service';
-import { hasContent, noteKnownEmpty } from '../worldbuilding/entry-values';
+import {
+  createEntryDoc,
+  hasContent,
+  noteKnownEmpty,
+} from '../worldbuilding/entry-values';
 import {
   type OpenElementDocument,
   WorldbuildingService,
@@ -3147,6 +3151,7 @@ export class DocumentService {
    * @param timeoutMs - Maximum time to wait for sync (default 30s)
    * @param sourceWorldbuildingId - Optional source worldbuilding ID for local data (if different, e.g., during migration)
    * @param sourceConfigId - Source config ID for storage prefix (e.g., 'local' for local mode migration)
+   * @param rowName - Name of the element in the project tree, where known
    * @returns Digest of the state the server holds, or null when skipped
    *   without a connection or sign-in; rejects on error/timeout
    */
@@ -3154,7 +3159,8 @@ export class DocumentService {
     worldbuildingId: string,
     timeoutMs: number = 30000,
     sourceWorldbuildingId?: string,
-    sourceConfigId?: string
+    sourceConfigId?: string,
+    rowName?: string
   ): Promise<string | null> {
     // Use sourceWorldbuildingId for local lookup if provided (migration
     // scenario). Like prose documents, the local database is profile-scoped:
@@ -3205,7 +3211,7 @@ export class DocumentService {
     }
 
     // Create a new Yjs doc for this sync operation
-    const ydoc = new Y.Doc();
+    const ydoc = createEntryDoc(() => rowName);
 
     // Initialize IndexedDB provider with LOCAL document ID (may differ from server ID during migration)
     const indexeddbProvider = new IndexeddbPersistence(localDocId, ydoc);
@@ -3245,6 +3251,7 @@ export class DocumentService {
    * @param concurrency - Maximum number of concurrent syncs (default 3)
    * @param sourceWorldbuildingIds - Optional array of source IDs for local data (for migration)
    * @param sourceConfigId - Source config ID for storage prefix (e.g., 'local' for local mode migration)
+   * @param rowNames - Names of the elements in the project tree, by worldbuilding ID
    * @returns Promise that resolves when all syncs are attempted, with digests
    *   as in {@link syncDocumentsToServer}
    */
@@ -3252,7 +3259,8 @@ export class DocumentService {
     worldbuildingIds: string[],
     concurrency: number = 3,
     sourceWorldbuildingIds?: string[],
-    sourceConfigId?: string
+    sourceConfigId?: string,
+    rowNames?: ReadonlyMap<string, string>
   ): Promise<{
     success: string[];
     failed: string[];
@@ -3276,7 +3284,8 @@ export class DocumentService {
               id,
               30000,
               sourceBatch ? sourceBatch[idx] : undefined,
-              sourceConfigId
+              sourceConfigId,
+              rowNames?.get(id)
             )
           )
         );

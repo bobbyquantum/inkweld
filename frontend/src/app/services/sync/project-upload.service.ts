@@ -416,7 +416,7 @@ export class ProjectUploadService {
     await forEachSequential(chunk(unsent, UPLOAD_CONCURRENCY), async batch => {
       if (failedBatches === MAX_FAILED_BATCHES) return;
       onProgress(this.text('sendingDocuments', { done, total: unsent.length }));
-      const digests = await this.sendBatch(batch);
+      const digests = await this.sendBatch(batch, names);
       for (const [id, digest] of digests) {
         arrived.set(id, digest);
         missing.delete(id);
@@ -455,10 +455,19 @@ export class ProjectUploadService {
   }
 
   /** Resolves to the digests of those documents that the server holds now. */
-  private async sendBatch(ids: string[]): Promise<Map<string, string>> {
+  private async sendBatch(
+    ids: string[],
+    names: ReadonlyMap<string, string>
+  ): Promise<Map<string, string>> {
     const isEntry = (id: string) => id.startsWith('worldbuilding:');
     const [entries, others] = await Promise.all([
-      this.documents.syncWorldbuildingToServerBatch(ids.filter(isEntry)),
+      this.documents.syncWorldbuildingToServerBatch(
+        ids.filter(isEntry),
+        undefined,
+        undefined,
+        undefined,
+        names
+      ),
       this.documents.syncDocumentsToServer(ids.filter(id => !isEntry(id))),
     ]);
     return new Map([...entries.digests, ...others.digests]);
