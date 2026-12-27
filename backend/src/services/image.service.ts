@@ -179,7 +179,11 @@ export class ImageService {
       limitInputPixels,
     } = options;
 
-    let image = limitInputPixels ? sharp(buffer, { limitInputPixels }) : sharp(buffer);
+    // A phone stores a photo as its sensor saw it, with a note on how to turn it.
+    // What is written here has no such note, so the photo itself is turned.
+    let image = (
+      limitInputPixels ? sharp(buffer, { limitInputPixels }) : sharp(buffer)
+    ).autoOrient();
 
     // Resize
     if (width || height) {
@@ -189,7 +193,8 @@ export class ImageService {
     // Convert format
     switch (format) {
       case 'jpeg':
-        image = image.jpeg({ quality });
+        // A JPEG has no transparency: what was empty would come out black.
+        image = image.flatten({ background: '#ffffff' }).jpeg({ quality });
         break;
       case 'png':
         image = image.png({ quality });
@@ -212,6 +217,7 @@ export class ImageService {
     if (!sharp) return null;
     try {
       return await sharp(buffer, { limitInputPixels: MAX_BACKGROUND_INPUT_PIXELS })
+        .autoOrient()
         .resize({ width: maxSide, height: maxSide, fit: 'inside', withoutEnlargement: true })
         .png()
         .toBuffer();
