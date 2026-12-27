@@ -1,3 +1,4 @@
+import { taggedElementId } from '@inkweld/project-library';
 import type { ElementTag, TagDefinition } from '@models/tag.model';
 
 /**
@@ -7,7 +8,8 @@ import type { ElementTag, TagDefinition } from '@models/tag.model';
  * merge as CRDTs, so `customTags` can end up with two entries for one id
  * and `elementTags` with two assignments of one tag to one element. Readers
  * keep the first of each; the next write of the list stores the cleaned
- * copy. The MCP tools read them the same way
+ * copy. Assignments from older builds that name a document instead of its
+ * element (see `taggedElementId`) are put right the same way. The MCP tools read them the same way
  * (`backend/src/mcp/tools/tag-store.ts`).
  */
 
@@ -24,17 +26,22 @@ export function uniqueTagDefinitions(tags: TagDefinition[]): TagDefinition[] {
 /** What identifies an assignment: its element and tag, not its own id. */
 export function elementTagKey(assignment: ElementTag): string | undefined {
   return assignment
-    ? `${assignment.elementId}\u0000${assignment.tagId}`
+    ? `${taggedElementId(assignment.elementId)}\u0000${assignment.tagId}`
     : undefined;
 }
 
-/** One assignment per element and tag, the first. */
+/** One assignment per element and tag, the first, with bare element ids. */
 export function uniqueElementTags(assignments: ElementTag[]): ElementTag[] {
   const seen = new Set<string>();
-  return assignments.filter(assignment => {
-    const key = elementTagKey(assignment);
-    if (key === undefined || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  return assignments
+    .filter(assignment => {
+      const key = elementTagKey(assignment);
+      if (key === undefined || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map(assignment => ({
+      ...assignment,
+      elementId: taggedElementId(assignment.elementId),
+    }));
 }

@@ -119,6 +119,7 @@ describe('DocumentElementEditorComponent', () => {
 
     dialogGatewayMock = {
       openInsertLinkDialog: vi.fn().mockResolvedValue(undefined),
+      openTagEditorDialog: vi.fn().mockResolvedValue(undefined),
     };
 
     await TestBed.configureTestingModule({
@@ -313,6 +314,21 @@ describe('DocumentElementEditorComponent', () => {
 
       expect(tagButton().getAttribute('aria-label')).toBe(
         'Manage tags (tagged Draft, Villain)'
+      );
+    });
+
+    it('reads and edits the tags of the element, not of the document id', () => {
+      const getTags = vi.spyOn(
+        TestBed.inject(TagService),
+        'getResolvedTagsForElement'
+      );
+      component.documentId = 'testuser:test-project:doc-1';
+      fixture.detectChanges();
+      tagButton().click();
+
+      expect(getTags).toHaveBeenCalledWith('doc-1');
+      expect(dialogGatewayMock.openTagEditorDialog).toHaveBeenCalledWith(
+        expect.objectContaining({ elementId: 'doc-1' })
       );
     });
   });

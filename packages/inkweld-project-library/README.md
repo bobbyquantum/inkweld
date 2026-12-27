@@ -24,6 +24,9 @@ the project elements Yjs document, next to schemas and tags.
   of the elements document holding deleted subtrees until they are restored
   or deleted for good (`TrashEntryRecord`, `isTrashEntryRecord`,
   `trashedElementIds`).
+- **Element tags** (`element-tag.ts`): `taggedElementId` gives the bare
+  element id of a stored tag assignment. Older builds stored tags put on a
+  document under `username:slug:elementId`.
 - **Worldbuilding tabs** (`worldbuilding-tab.ts`): what a template's tab holds
   (`worldbuildingTabType`: fields, prose or a canvas) and the Yjs fragment a
   prose tab's text is stored in (`proseTabFragmentName`).
