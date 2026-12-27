@@ -162,6 +162,9 @@ function isListable({ failures }: ProjectSyncSummary): boolean {
   );
 }
 
+/** Starts the id of a project that came from the project list in the cloud */
+const ADOPTED_ID_PREFIX = 'cloud-';
+
 /** Whether a deletion in the cloud also counts for the copy on this device */
 function isDeletedElsewhere(
   local: { updatedDate: string },
@@ -513,6 +516,8 @@ export class CloudSyncEngineService {
     // Before reading anything: an older build must not pull what a newer
     // protocol wrote (cloud-sync-protocol.ts).
     await this.checkProtocol(store);
+    // At the start of the app no project would count as activated otherwise
+    await this.activation.initialize();
     const known = new Set(
       this.localProjects.projects().map(p => projectKeyOf(p.username, p.slug))
     );
@@ -691,7 +696,7 @@ export class CloudSyncEngineService {
     const { username, slug } = parts;
     if (entry.deletedAt) {
       if (local && isDeletedElsewhere(local, entry)) {
-        await this.removeLocalProject(username, slug);
+        await this.applyDeletion(local, entry.key, entry.deletedAt);
       }
       return undefined;
     }
@@ -710,6 +715,30 @@ export class CloudSyncEngineService {
     );
   }
 
+  /**
+   * Remove a project that was deleted on another device. One that was started
+   * here and never synced can't be meant, only an earlier one at its address
+   * that was deleted by a device whose clock is ahead. So it stays, and gets a
+   * date with which it wins over the deletion.
+   */
+  private async applyDeletion(
+    project: Project,
+    key: string,
+    deletedAt: string
+  ): Promise<void> {
+    const { username, slug } = project;
+    const isNew =
+      this.activation.isActivated(key) &&
+      !project.id.startsWith(ADOPTED_ID_PREFIX) &&
+      !(await this.mirror.isKnownToCloud(username, slug));
+    if (!isNew) {
+      await this.removeLocalProject(username, slug);
+      return;
+    }
+    const updatedDate = new Date(Date.parse(deletedAt) + 1).toISOString();
+    this.localProjects.importProjects([{ ...project, updatedDate }]);
+  }
+
   /** List a project as the cloud has it, or bring its entry up to date */
   private adoptRemoteProject(
     entry: CloudManifestProject,
@@ -718,7 +747,7 @@ export class CloudSyncEngineService {
   ): void {
     this.localProjects.importProjects([
       {
-        id: local?.id ?? `cloud-${crypto.randomUUID()}`,
+        id: local?.id ?? `${ADOPTED_ID_PREFIX}${crypto.randomUUID()}`,
         slug: parts.slug,
         username: parts.username,
         title: entry.title,

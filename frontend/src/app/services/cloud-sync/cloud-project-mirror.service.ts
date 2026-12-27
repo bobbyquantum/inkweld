@@ -376,6 +376,11 @@ export class CloudProjectMirrorService {
     if (failure) summary.failures.push(failure);
   }
 
+  /** Whether this device has ever synced a project with the cloud */
+  async isKnownToCloud(username: string, slug: string): Promise<boolean> {
+    return (await this.state.get(elementsPath(username, slug))) !== null;
+  }
+
   /** Delete a project's remote folder and forget our records for it */
   async deleteRemoteProject(
     store: RemoteStore,

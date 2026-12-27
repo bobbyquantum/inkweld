@@ -82,6 +82,7 @@ describe('CloudSyncEngineService', () => {
     >;
     indexFiles: (list: RemoteFileInfo[]) => Map<string, RemoteFileInfo>;
     pullCover: ReturnType<typeof vi.fn>;
+    isKnownToCloud: Mock<() => Promise<boolean>>;
     deleteRemoteProject: Mock<
       (store: RemoteStore, username: string, slug: string) => Promise<void>
     >;
@@ -102,7 +103,10 @@ describe('CloudSyncEngineService', () => {
     deleteProject: ReturnType<typeof vi.fn>;
   };
   let localProjectData: MockProxy<LocalProjectDataService>;
-  let activation: { isActivated: ReturnType<typeof vi.fn> };
+  let activation: {
+    initialize: Mock<() => Promise<void>>;
+    isActivated: ReturnType<typeof vi.fn>;
+  };
   let projectSync: {
     getAllTombstones: Mock<() => Promise<typeof tombstones>>;
     removeTombstone: Mock<(key: string) => Promise<void>>;
@@ -175,6 +179,7 @@ describe('CloudSyncEngineService', () => {
       ),
       indexFiles: list => new Map(list.map(f => [f.path, f])),
       pullCover: vi.fn().mockResolvedValue(true),
+      isKnownToCloud: vi.fn().mockResolvedValue(true),
       deleteRemoteProject: vi.fn().mockResolvedValue(undefined),
     };
     googleAuth = {
@@ -192,7 +197,10 @@ describe('CloudSyncEngineService', () => {
         projects().find(p => p.username === username && p.slug === slug) ??
         null,
       importProjects: vi.fn((imported: Project[]) =>
-        projects.update(list => [...list, ...imported])
+        projects.update(list => [
+          ...list.filter(p => !imported.some(({ slug }) => slug === p.slug)),
+          ...imported,
+        ])
       ),
       deleteProject: vi.fn((_u: string, slug: string) =>
         projects.update(list => list.filter(p => p.slug !== slug))
@@ -201,6 +209,7 @@ describe('CloudSyncEngineService', () => {
     localProjectData = mock<LocalProjectDataService>();
     localProjectData.removeDeleted.mockResolvedValue(undefined);
     activation = {
+      initialize: vi.fn().mockResolvedValue(undefined),
       isActivated: vi.fn((key: string) => activated.has(key)),
     };
     projectSync = {
@@ -769,6 +778,81 @@ describe('CloudSyncEngineService', () => {
       'gone'
     );
     expect(mirror.syncProject.mock.calls.map(c => c[2])).not.toContain('gone');
+  });
+
+  it('waits at the start of the app until it knows what is on the device', async () => {
+    activated.clear();
+    activation.initialize.mockImplementation(() => {
+      activated.add('bobby/novel');
+      return Promise.resolve();
+    });
+
+    engine.initialize();
+    await engine.syncNow();
+
+    expect(mirror.syncProject.mock.calls[0]?.[2]).toBe('novel');
+  });
+
+  describe('a new project at the address of one that a fast clock deleted', () => {
+    const updatedDate = '2026-02-01T00:00:00.000Z';
+    // The other device's clock was ahead
+    const deletedAt = '2026-02-01T01:00:00.000Z';
+
+    beforeEach(() => {
+      projects.set([project('novel', { id: 'local-1', updatedDate })]);
+      const manifest = createCloudManifest(
+        { provider: 'dropbox', accountId: 'dbid:abc' },
+        { name: 'Bobby', username: 'bobby' }
+      );
+      manifest.projects.push({
+        key: 'bobby/novel',
+        slug: 'novel',
+        title: '',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: deletedAt,
+        deletedAt,
+      });
+      store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+      mirror.isKnownToCloud.mockResolvedValue(false);
+      mirror.syncProject.mockImplementation((_s, username, slug) =>
+        Promise.resolve({
+          ...summaryFor(`${username}/${slug}`),
+          updatedAt: projects()[0].updatedDate,
+        })
+      );
+      engine.initialize({ runStartupPass: false });
+    });
+
+    it('stays, and is listed in the cloud after the first sync', async () => {
+      await engine.syncNow();
+
+      expect(localProjects.deleteProject).not.toHaveBeenCalled();
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+      expect(projects()[0].updatedDate > deletedAt).toBe(true);
+      expect(mirror.syncProject.mock.calls.map(c => c[2])).toEqual(['novel']);
+      const [entry] = remoteManifest()!.projects;
+      expect(entry).toMatchObject({ slug: 'novel', title: 'Title novel' });
+      expect(entry.deletedAt).toBeUndefined();
+    });
+
+    it.each<[string, () => void]>([
+      [
+        'was synced before',
+        () => mirror.isKnownToCloud.mockResolvedValue(true),
+      ],
+      [
+        'came from the cloud and was not downloaded yet',
+        () => projects.set([project('novel', { id: 'cloud-1', updatedDate })]),
+      ],
+      ['is not on this device', () => activated.clear()],
+    ])('goes when it %s, so the deletion means it', async (_, change) => {
+      change();
+
+      await engine.syncNow();
+
+      expect(localProjects.deleteProject).toHaveBeenCalledOnce();
+      expect(remoteManifest()!.projects[0].deletedAt).toBe(deletedAt);
+    });
   });
 
   it('keeps a local project edited after the remote deletion', async () => {

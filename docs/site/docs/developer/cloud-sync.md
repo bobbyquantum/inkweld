@@ -265,6 +265,11 @@ A project that was deleted must not come back by accident:
 - `LocalProjectService` dates a change or a deletion after the last change of
   the project, which may come from a device whose clock is ahead.
 
+The other way round, a tombstone from a clock that is ahead must not remove a
+new project with the same address. A project that was started on this device and
+never synced can't be the one that was deleted, so it stays and gets a date just
+after the deletion.
+
 ## Sync algorithm
 
 `CloudProjectMirrorService` handles one project. For each Yjs file it keeps a

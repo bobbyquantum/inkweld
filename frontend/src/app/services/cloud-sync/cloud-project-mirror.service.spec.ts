@@ -1150,6 +1150,18 @@ describe('CloudProjectMirrorService', () => {
     expect(store.files.size).toBe(0);
     expect(records.size).toBe(0);
   });
+
+  it('knows a project from its first sync until it is deleted', async () => {
+    seedElements([{ id: 'e1', type: ElementType.Item }]);
+    await expect(service.isKnownToCloud(username, slug)).resolves.toBe(false);
+
+    await service.syncProject(store, username, slug);
+    await expect(service.isKnownToCloud(username, slug)).resolves.toBe(true);
+
+    await service.deleteRemoteProject(store, username, slug);
+    await expect(service.isKnownToCloud(username, slug)).resolves.toBe(false);
+  });
+
   describe('snapshots', () => {
     const projectKey = `${username}/${slug}`;
 
