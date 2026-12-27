@@ -281,7 +281,21 @@ describe('BackgroundSyncService', () => {
         );
       });
 
+      it('leaves a project alone that it never tried to create', async () => {
+        await expect(service.syncPendingItems()).resolves.toBe(false);
+        // The refusal doesn't count as a try either.
+        await expect(service.syncPendingItems()).resolves.toBe(false);
+
+        expect(mockProjectUpload.findCreated).not.toHaveBeenCalled();
+        const state = projectSyncService.getSyncState(projectKey);
+        expect(state().pendingCreation).toBeDefined();
+      });
+
       it('goes on with the project that an earlier try created', async () => {
+        mockProjectsApi.createProject.mockReturnValueOnce(
+          throwError(() => new HttpErrorResponse({ status: 0 }))
+        );
+        await expect(service.syncPendingItems()).resolves.toBe(false);
         const created = { id: 'server-1', title: 'Novel', slug: 'novel' };
         mockProjectUpload.findCreated.mockResolvedValue(created);
 
@@ -300,6 +314,7 @@ describe('BackgroundSyncService', () => {
       });
 
       it('leaves another project alone and keeps waiting', async () => {
+        await projectSyncService.setCreationTried(projectKey, {});
         mockProjectUpload.findCreated.mockResolvedValue(null);
 
         await expect(service.syncPendingItems()).resolves.toBe(false);
@@ -637,6 +652,10 @@ describe('BackgroundSyncService', () => {
         slug: 'deleted-project',
       });
 
+      await projectSyncService.setCreationTried('alice/deleted-project', {
+        earlierDeletion: null,
+      });
+
       // Mock one tombstone found (for deleted-project)
       mockProjectsApi.checkTombstones.mockReturnValue(
         of({
@@ -706,6 +725,54 @@ describe('BackgroundSyncService', () => {
 
       expect(mockLocalProjectService.deleteProject).not.toHaveBeenCalled();
       expect(mockProjectsApi.createProject).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not go by the clock of this device', async () => {
+      // It is behind the server's, which deleted another project before.
+      const deletedAt = new Date(Date.now() + 60_000).toISOString();
+      mockProjectsApi.checkTombstones.mockReturnValue(
+        of({ tombstones: [{ username: 'alice', slug: 'reused', deletedAt }] })
+      );
+      mockProjectsApi.createProject.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 0 }))
+      );
+      await projectSyncService.markPendingCreation('alice/reused', {
+        title: 'Another book',
+        slug: 'reused',
+      });
+
+      await service.syncPendingItems();
+      await service.syncPendingItems();
+
+      expect(mockLocalProjectService.deleteProject).not.toHaveBeenCalled();
+      expect(mockProjectsApi.createProject).toHaveBeenCalledTimes(2);
+    });
+
+    it('should send only what waits of one project when asked to', async () => {
+      for (const slug of ['wanted', 'other']) {
+        await projectSyncService.markPendingCreation(`alice/${slug}`, {
+          title: slug,
+          slug,
+        });
+        await projectSyncService.markPendingMetadata(`alice/${slug}`, {
+          isPublic: true,
+        });
+        await projectSyncService.markPendingUpload(`alice/${slug}`, 'cover');
+      }
+      mockProjectsApi.createProject.mockReturnValue(of({ id: 'server-1' }));
+      mockProjectService.getProjectByUsernameAndSlug.mockResolvedValue({});
+
+      await service.syncPendingItems('alice/wanted');
+
+      expect(mockProjectsApi.createProject.mock.calls).toEqual([
+        [expect.objectContaining({ slug: 'wanted' })],
+      ]);
+      expect(mockProjectService.updateProject.mock.calls).toEqual([
+        ['alice', 'wanted', { isPublic: true }],
+      ]);
+      expect(mockProjectService.syncPendingCoverUpload.mock.calls).toEqual([
+        ['alice/wanted'],
+      ]);
     });
 
     it('should continue syncing even if tombstone check fails', async () => {

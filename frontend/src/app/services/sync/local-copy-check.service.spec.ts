@@ -12,6 +12,7 @@ import { StorageContextService } from '@services/core/storage-context.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { ProjectSyncService } from '@services/local/project-sync.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
+import { PublishedFilesService } from '@services/publish/published-files.service';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 
@@ -38,6 +39,7 @@ describe('LocalCopyCheckService', () => {
   let projectSync: MockProxy<ProjectSyncService>;
   let activated: string[];
   let databases: string[];
+  let publishedHere: number;
   let onProgress: Mock<(step: string) => void>;
 
   /** What the server is found to lack. Projects not named are all there. */
@@ -58,6 +60,7 @@ describe('LocalCopyCheckService', () => {
     mode = 'server';
     activated = [];
     databases = [];
+    publishedHere = 0;
     onProgress = vi.fn<(step: string) => void>();
     upload = mock<ProjectUploadService>();
     upload.describe.mockImplementation(
@@ -71,6 +74,7 @@ describe('LocalCopyCheckService', () => {
     cloudState.get.mockResolvedValue(null);
     projectSync = mock<ProjectSyncService>();
     projectSync.getProjectsWithPendingCreations.mockResolvedValue([]);
+    projectSync.getProjectsWithPendingChanges.mockResolvedValue([]);
 
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
@@ -81,6 +85,10 @@ describe('LocalCopyCheckService', () => {
         { provide: CloudSyncEngineService, useValue: cloud },
         { provide: CloudSyncStateService, useValue: cloudState },
         { provide: ProjectSyncService, useValue: projectSync },
+        {
+          provide: PublishedFilesService,
+          useValue: { countDeviceOnly: () => publishedHere },
+        },
         {
           provide: ProjectActivationService,
           useValue: {
@@ -128,6 +136,21 @@ describe('LocalCopyCheckService', () => {
       expect(question.message).toContain('exists only on this device');
       expect(question.details).toEqual(['Train: Five and Ada']);
       expect(question.requireConfirmationText).toBe('DELETE');
+    });
+
+    it('names published files that the server never got', async () => {
+      publishedHere = 2;
+
+      const question = await service.checkProject(project, onProgress);
+
+      expect(question.details).toEqual([
+        'Train: published files that are not on the server (2)',
+      ]);
+      expect(question.requireConfirmationText).toBe('DELETE');
+      // A reset leaves them here.
+      await expect(
+        service.checkProject(project, onProgress, 'documents')
+      ).resolves.toEqual({});
     });
 
     it('does not call anything safe that it could not ask about', async () => {

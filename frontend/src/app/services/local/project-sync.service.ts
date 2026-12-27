@@ -17,6 +17,18 @@ export interface PendingProjectCreation {
   templateId?: string;
   /** When this was queued for creation */
   queuedAt: string;
+  /**
+   * Set once the server may have been asked to create it, until it refuses: an
+   * answer can get lost. Only then can the server's project at the address, or
+   * its deletion there, be of this one.
+   */
+  tried?: {
+    /**
+     * The deletion of an earlier project at the address that the server knew
+     * of before, null for none. Missing when it couldn't be asked.
+     */
+    earlierDeletion?: string | null;
+  };
 }
 
 /**
@@ -236,6 +248,21 @@ export class ProjectSyncService {
       },
       status: 'pending',
     }));
+  }
+
+  /** Note that the server may have created the project, or that it didn't. */
+  async setCreationTried(
+    projectKey: string,
+    tried: PendingProjectCreation['tried']
+  ): Promise<void> {
+    await this.change(projectKey, current =>
+      current.pendingCreation
+        ? {
+            ...current,
+            pendingCreation: { ...current.pendingCreation, tried },
+          }
+        : current
+    );
   }
 
   /**

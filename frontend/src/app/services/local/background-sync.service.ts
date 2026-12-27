@@ -2,11 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, Injector, type OnDestroy } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { forEachSequential, mapSequential } from '@inkweld/async';
-import {
-  type Project,
-  ProjectsService,
-  type ProjectTombstone,
-} from '@inkweld/index';
+import { type Project, ProjectsService } from '@inkweld/index';
 import { filter, firstValueFrom, skip } from 'rxjs';
 
 import { AuthTokenService } from '../auth/auth-token.service';
@@ -23,6 +19,11 @@ import {
   type PendingProjectCreation,
   ProjectSyncService,
 } from './project-sync.service';
+
+type IsWanted = (projectKey: string) => boolean;
+
+/** When the server's projects at these addresses were deleted, by its clock */
+type ServerDeletions = Map<string, string>;
 
 /**
  * Service for background synchronization of pending changes.
@@ -114,9 +115,12 @@ export class BackgroundSyncService implements OnDestroy {
    *
    * One sync runs at a time: a call during one waits and then runs its own,
    * since the first may have started before the caller's items were queued.
+   *
+   * With a `projectKey` only what waits of that project is sent.
    */
-  syncPendingItems(): Promise<boolean> {
-    const sync = this.lastSync.then(() => this.runPendingSync());
+  syncPendingItems(projectKey?: string): Promise<boolean> {
+    const isWanted = (key: string) => !projectKey || key === projectKey;
+    const sync = this.lastSync.then(() => this.runPendingSync(isWanted));
     this.lastSync = sync.catch(() => false);
     return sync;
   }
@@ -186,7 +190,7 @@ export class BackgroundSyncService implements OnDestroy {
     return [...new Set([...unfinished, ...neverSent.flat()])];
   }
 
-  private async runPendingSync(): Promise<boolean> {
+  private async runPendingSync(isWanted: IsWanted): Promise<boolean> {
     if (this.publicContext.active()) {
       this.logger.debug(
         'BackgroundSync',
@@ -202,16 +206,17 @@ export class BackgroundSyncService implements OnDestroy {
     let allSuccess = true;
 
     // First, check for tombstones and remove projects deleted from other devices
-    await this.checkAndRemoveTombstonedProjects();
+    const deletions = await this.checkAndRemoveTombstonedProjects(isWanted);
 
     // Sync pending project creations
-    allSuccess = (await this.syncPendingCreations()) && allSuccess;
+    allSuccess =
+      (await this.syncPendingCreations(isWanted, deletions)) && allSuccess;
 
     // Sync pending metadata updates
-    allSuccess = (await this.syncPendingMetadata()) && allSuccess;
+    allSuccess = (await this.syncPendingMetadata(isWanted)) && allSuccess;
 
     // Sync covers saved while the server was unreachable
-    allSuccess = (await this.syncPendingCoverUploads()) && allSuccess;
+    allSuccess = (await this.syncPendingCoverUploads(isWanted)) && allSuccess;
 
     return allSuccess;
   }
@@ -224,22 +229,32 @@ export class BackgroundSyncService implements OnDestroy {
    * Checks both:
    * - Local tombstones (from deletes on this device synced elsewhere)
    * - Server tombstones (from deletes on other devices)
+   *
+   * Resolves to the server's, or null when they aren't known.
    */
-  private async checkAndRemoveTombstonedProjects(): Promise<void> {
+  private async checkAndRemoveTombstonedProjects(
+    isWanted: IsWanted
+  ): Promise<ServerDeletions | null> {
     try {
-      const pendingCreations =
-        await this.projectSync.getProjectsWithPendingCreations();
+      const pendingCreations = (
+        await this.projectSync.getProjectsWithPendingCreations()
+      ).filter(({ projectKey }) => isWanted(projectKey));
 
       if (pendingCreations.length === 0) {
-        return;
+        return null;
       }
 
-      const tombstonedProjectKeys =
-        await this.collectTombstonedKeys(pendingCreations);
+      const deletions = await this.findServerDeletions(
+        pendingCreations.map(({ projectKey }) => projectKey)
+      );
+      const tombstonedProjectKeys = await this.collectTombstonedKeys(
+        pendingCreations,
+        deletions
+      );
 
       if (tombstonedProjectKeys.size === 0) {
         this.logger.debug('BackgroundSync', 'No tombstones found');
-        return;
+        return deletions;
       }
 
       this.logger.info(
@@ -248,8 +263,10 @@ export class BackgroundSyncService implements OnDestroy {
       );
 
       await this.removeTombstonedProjects(tombstonedProjectKeys);
+      return deletions;
     } catch (error) {
       this.logger.error('BackgroundSync', 'Failed to check tombstones', error);
+      return null;
     }
   }
 
@@ -257,69 +274,60 @@ export class BackgroundSyncService implements OnDestroy {
     pendingCreations: {
       projectKey: string;
       creation: PendingProjectCreation;
-    }[]
+    }[],
+    serverDeletions: ServerDeletions | null
   ): Promise<Set<string>> {
-    const tombstonedProjectKeys = new Set<string>();
-    // A deletion from before the project was queued was of an earlier project
-    // at the same address, not of the one that waits here.
-    const isDeleted = (projectKey: string, deletedAt: string): boolean =>
-      pendingCreations.some(
-        pending =>
-          pending.projectKey === projectKey &&
-          Date.parse(pending.creation.queuedAt) < Date.parse(deletedAt)
-      );
-
-    // Check local tombstones
+    // A deletion here from before the project was queued was of an earlier
+    // project at the same address, not of the one that waits here.
     const localTombstones = await this.projectSync.getAllTombstones();
-    for (const tombstone of localTombstones) {
-      if (isDeleted(tombstone.projectKey, tombstone.deletedAt)) {
-        tombstonedProjectKeys.add(tombstone.projectKey);
-        this.logger.debug(
-          'BackgroundSync',
-          `Found local tombstone for: ${tombstone.projectKey}`
-        );
-      }
-    }
-
-    // Check server tombstones
-    const projectKeys = pendingCreations.map(({ projectKey }) => projectKey);
-    for (const tombstone of await this.findServerTombstones(projectKeys)) {
-      const projectKey = `${tombstone.username}/${tombstone.slug}`;
-      if (isDeleted(projectKey, tombstone.deletedAt)) {
-        tombstonedProjectKeys.add(projectKey);
-        this.logger.debug(
-          'BackgroundSync',
-          `Found server tombstone for: ${projectKey}`
-        );
-      }
-    }
-
-    return tombstonedProjectKeys;
+    const isDeletedHere = (key: string, { queuedAt }: PendingProjectCreation) =>
+      localTombstones.some(
+        ({ projectKey, deletedAt }) =>
+          projectKey === key && Date.parse(queuedAt) < Date.parse(deletedAt)
+      );
+    // Not by the time: this device's clock can differ from the server's. When
+    // in doubt the project stays, since it may exist nowhere else.
+    const isDeletedThere = (key: string, { tried }: PendingProjectCreation) => {
+      const deletion = serverDeletions?.get(key);
+      return (
+        deletion !== undefined &&
+        tried?.earlierDeletion !== undefined &&
+        deletion !== tried.earlierDeletion
+      );
+    };
+    const deleted = pendingCreations.filter(
+      ({ projectKey, creation }) =>
+        isDeletedHere(projectKey, creation) ||
+        isDeletedThere(projectKey, creation)
+    );
+    return new Set(deleted.map(({ projectKey }) => projectKey));
   }
 
-  /** Which of these projects the server knows as deleted, if it can be asked. */
-  private async findServerTombstones(
+  /** What the server knows as deleted at these addresses, or null. */
+  private async findServerDeletions(
     projectKeys: string[]
-  ): Promise<ProjectTombstone[]> {
+  ): Promise<ServerDeletions | null> {
     const canAsk = navigator.onLine && this.setupService.getMode() === 'server';
-    if (!canAsk || projectKeys.length === 0) return [];
+    if (!canAsk) return null;
 
     this.logger.debug(
       'BackgroundSync',
       `Checking ${projectKeys.length} project(s) for server tombstones`
     );
     try {
-      const response = await firstValueFrom(
+      const { tombstones } = await firstValueFrom(
         this.projectsApi.checkTombstones({ projectKeys })
       );
-      return response.tombstones;
+      return new Map(
+        tombstones.map(t => [`${t.username}/${t.slug}`, t.deletedAt])
+      );
     } catch (error) {
       this.logger.error(
         'BackgroundSync',
         'Failed to check server tombstones',
         error
       );
-      return [];
+      return null;
     }
   }
 
@@ -356,10 +364,14 @@ export class BackgroundSyncService implements OnDestroy {
   /**
    * Sync all pending project creations to the server.
    */
-  private async syncPendingCreations(): Promise<boolean> {
+  private async syncPendingCreations(
+    isWanted: IsWanted,
+    deletions: ServerDeletions | null
+  ): Promise<boolean> {
     try {
-      const pendingCreations =
-        await this.projectSync.getProjectsWithPendingCreations();
+      const pendingCreations = (
+        await this.projectSync.getProjectsWithPendingCreations()
+      ).filter(({ projectKey }) => isWanted(projectKey));
 
       if (pendingCreations.length === 0) {
         return true;
@@ -386,7 +398,8 @@ export class BackgroundSyncService implements OnDestroy {
             // Create on server
             const serverProject = await this.createOnServer(
               projectKey,
-              creation
+              creation,
+              deletions ? (deletions.get(projectKey) ?? null) : undefined
             );
 
             // Update local project with server data
@@ -452,20 +465,28 @@ export class BackgroundSyncService implements OnDestroy {
    * Create a project on the server. It refuses an address that is taken, also
    * when an earlier try took it and only the answer to that got lost. Then it
    * goes on with the project of that try, which would stay empty otherwise.
+   * Without such a try the one at the address was made somewhere else.
    */
   private async createOnServer(
     projectKey: string,
-    { projectData }: PendingProjectCreation
+    { projectData, tried }: PendingProjectCreation,
+    earlierDeletion: string | null | undefined
   ): Promise<Project> {
     const { title, slug, description } = projectData;
+    if (!tried) {
+      await this.projectSync.setCreationTried(projectKey, { earlierDeletion });
+    }
     try {
       return await firstValueFrom(
         this.projectsApi.createProject({ title, slug, description })
       );
     } catch (error) {
-      if (!(error instanceof HttpErrorResponse) || error.status !== 400) {
-        throw error;
+      const status = error instanceof HttpErrorResponse ? error.status : 0;
+      const isRefused = status >= 400 && status < 500;
+      if (isRefused && !tried) {
+        await this.projectSync.setCreationTried(projectKey, undefined);
       }
+      if (status !== 400 || !tried) throw error;
       const upload = await this.loadProjectUpload();
       const created = await upload.findCreated(projectKey, title);
       if (!created) throw error;
@@ -476,10 +497,11 @@ export class BackgroundSyncService implements OnDestroy {
   /**
    * Sync all pending metadata updates to the server.
    */
-  private async syncPendingMetadata(): Promise<boolean> {
+  private async syncPendingMetadata(isWanted: IsWanted): Promise<boolean> {
     try {
-      const projectsWithChanges =
-        await this.projectSync.getProjectsWithPendingChanges();
+      const projectsWithChanges = (
+        await this.projectSync.getProjectsWithPendingChanges()
+      ).filter(isWanted);
 
       // Filter to only those with pending metadata (not just uploads)
       const projectsWithMetadata = projectsWithChanges.filter(key => {
@@ -562,10 +584,11 @@ export class BackgroundSyncService implements OnDestroy {
    * (or the user was offline). Without this, a cover set offline only ever
    * existed on the device that made it.
    */
-  private async syncPendingCoverUploads(): Promise<boolean> {
+  private async syncPendingCoverUploads(isWanted: IsWanted): Promise<boolean> {
     try {
-      const projectsWithChanges =
-        await this.projectSync.getProjectsWithPendingChanges();
+      const projectsWithChanges = (
+        await this.projectSync.getProjectsWithPendingChanges()
+      ).filter(isWanted);
       const withCovers = projectsWithChanges.filter(key =>
         this.projectSync
           .getSyncState(key)()

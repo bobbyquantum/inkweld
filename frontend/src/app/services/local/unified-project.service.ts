@@ -242,6 +242,8 @@ export class UnifiedProjectService {
         { title, slug, description },
         templateId
       );
+      // The server may have got the request, and only the answer is missing.
+      await this.projectSync.setCreationTried(projectKey, {});
 
       this.logger.info(
         'UnifiedProject',

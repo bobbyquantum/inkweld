@@ -173,7 +173,7 @@ Two profiles on one device can't be joined. If the device already has a Cloud Sy
 
 - Switch, upgrade, or move Browser projects into a server profile
 - **Remove** any profile, including the current one (except a server profile that is built into the app). This removes it and its data from the device only. Servers and cloud folders are untouched. A Browser profile's projects may exist nowhere else, so that one asks you to type `DELETE`.
-- Before you are asked to confirm the removal of the server or cloud profile you are using, Inkweld sends whatever only this device has. If something can't be sent, the question lists it and asks you to type `DELETE`, too. It doesn't list published files that never reached the server: publish them again there if you need them. A profile that you are not using can't be checked, so switch to it first if you are not sure.
+- Before you are asked to confirm the removal of the server or cloud profile you are using, Inkweld sends whatever only this device has. If something can't be sent, the question lists it and asks you to type `DELETE`, too. That includes published files that never reached the server. A profile that you are not using can't be checked, so switch to it first if you are not sure.
 - See **Storage on this device**: what each profile stores, plus any leftover data from old profiles, with a one-click clean-up
 - **Reset this device**, which removes every profile and all Inkweld data from the browser
 

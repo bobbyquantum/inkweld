@@ -252,7 +252,7 @@ export class ProjectUploadService {
         }
         checkedId = project.id;
       }
-      await this.backgroundSync.syncPendingItems();
+      await this.backgroundSync.syncPendingItems(projectKey);
       project = await this.findOnServer(projectKey);
     }
     // While it waits to be created, a project at its address is another one.

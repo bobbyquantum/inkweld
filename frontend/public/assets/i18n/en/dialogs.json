@@ -222,7 +222,8 @@
     "cloudNotSaved": "Inkweld couldn’t save everything to your cloud storage. What is listed here may exist only on this device, and will be deleted for good. It’s safer to try again once sync works.",
     "otherProfile": "Inkweld can only check the profile you are using. If this one still holds writing that was never sent, removing it deletes that for good. To be sure, cancel, switch to it, and remove it from there.",
     "savingToCloud": "Saving to your cloud storage…",
-    "latestChanges": "the latest changes"
+    "latestChanges": "the latest changes",
+    "publishedFiles": "published files that are not on the server ({{count}})"
   },
   "projectUpload": {
     "notChecked": "{{title}}: couldn’t be checked completely",

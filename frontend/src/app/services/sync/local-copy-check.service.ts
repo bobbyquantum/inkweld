@@ -12,6 +12,7 @@ import { StorageContextService } from '@services/core/storage-context.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { ProjectSyncService } from '@services/local/project-sync.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
+import { PublishedFilesService } from '@services/publish/published-files.service';
 
 import { type ConfirmationDialogData } from '../../dialogs/confirmation-dialog/confirmation-dialog.component';
 import {
@@ -48,6 +49,7 @@ export class LocalCopyCheckService {
   private readonly projectSync = inject(ProjectSyncService);
   private readonly activation = inject(ProjectActivationService);
   private readonly projectUpload = inject(ProjectUploadService);
+  private readonly publishedFiles = inject(PublishedFilesService);
   private readonly cloudSync = inject(CloudSyncEngineService);
   private readonly cloudSyncState = inject(CloudSyncStateService);
   private readonly transloco = inject(TranslocoService);
@@ -112,7 +114,7 @@ export class LocalCopyCheckService {
   ): Promise<SentProject[]> {
     switch (this.setupService.getMode()) {
       case 'server':
-        return this.projectUpload.sendAll(projects, onProgress, scope);
+        return this.sendToServer(projects, onProgress, scope);
       case 'cloud':
         return this.saveToCloud(projects, onProgress);
       default: {
@@ -125,6 +127,26 @@ export class LocalCopyCheckService {
         );
       }
     }
+  }
+
+  private async sendToServer(
+    projects: StoredProject[],
+    onProgress: (step: string) => void,
+    scope?: UploadScope
+  ): Promise<SentProject[]> {
+    const sent = await this.projectUpload.sendAll(projects, onProgress, scope);
+    if (scope === 'documents') return sent;
+    // Nothing sends these later: a move leaves them here, and so does an
+    // upload that failed.
+    return sent.map(project => {
+      const count = this.publishedFiles.countDeviceOnly(project.projectKey);
+      if (count === 0) return project;
+      const files = this.transloco.translate(
+        'dialogs.localCopy.publishedFiles',
+        { count }
+      );
+      return { ...project, missing: [...project.missing, files] };
+    });
   }
 
   private async saveToCloud(
@@ -160,8 +182,8 @@ export class LocalCopyCheckService {
 
   /**
    * Every project of the active profile that this device may hold something
-   * of: those marked as downloaded, those never created on the server, and
-   * those with a tree here, which older versions didn't mark.
+   * of: those marked as downloaded, those with something that waits to be sent,
+   * and those with a tree here, which older versions didn't mark.
    */
   private async findStoredProjects(configId: string): Promise<StoredProject[]> {
     const prefix = this.storageContext.getPrefixForConfig(configId);
@@ -171,11 +193,13 @@ export class LocalCopyCheckService {
       .map(name => name.slice(prefix.length).split(':'))
       .filter(parts => parts.length === 3 && parts[2] === 'elements');
     const waiting = await this.projectSync.getProjectsWithPendingCreations();
+    const changed = await this.projectSync.getProjectsWithPendingChanges();
     await this.activation.initialize();
 
     const keys = new Set([
       ...this.activation.getActivatedProjects(),
       ...waiting.map(({ projectKey }) => projectKey),
+      ...changed,
       ...trees.map(([username, slug]) => `${username}/${slug}`),
     ]);
     const titles = new Map(
