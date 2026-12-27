@@ -4,6 +4,7 @@
  * the profile's sizes, the hourly cap per account and the audit log.
  */
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import sharp from 'sharp';
 import '../src/mcp';
 import { handleMcpRequest } from '../src/mcp/mcp.handler';
 import { MCP_PROTOCOL_VERSION, META_KEYS } from '../src/mcp/mcp.types';
@@ -12,10 +13,23 @@ import { imageAuditService } from '../src/services/image-audit.service';
 import { imageGenerationService } from '../src/services/image-generation.service';
 import { imageProfileService } from '../src/services/image-profile.service';
 import { projectService } from '../src/services/project.service';
+import type { GeneratedImageData } from '../src/types/image-generation';
 import { imageGenerationLimit } from '../src/utils/image-request';
 
 const PROFILE_ID = '22222222-2222-4222-8222-222222222222';
 const PNG = Buffer.from('not-really-a-png').toString('base64');
+const JPEG = Buffer.from([
+  0xff,
+  0xd8,
+  0xff,
+  0xe0,
+  0,
+  16,
+  ...Buffer.from('JFIF\0-----'),
+  0xff,
+  0xd9,
+]);
+const ADDRESS = 'https://v3.fal.media/files/ferry.jpg';
 
 const grants = [
   {
@@ -23,25 +37,29 @@ const grants = [
     username: 'alice',
     slug: 'novel',
     role: 'editor',
-    permissions: ['write:worldbuilding'],
+    permissions: ['read:project', 'write:worldbuilding'],
   },
 ];
 
-async function generateImage(target: string) {
+function generateImage(target: string) {
+  return callTool('apply_image', {
+    project: 'alice/novel',
+    source: 'generate',
+    target,
+    profileId: PROFILE_ID,
+    prompt: 'A ferry at night',
+  });
+}
+
+async function callTool(name: string, args: Record<string, unknown>) {
   const mcpContext = { type: 'oauth', userId: 'agent-user', username: 'alice', grants };
   const body = {
     jsonrpc: '2.0',
     method: 'tools/call',
     id: 1,
     params: {
-      name: 'apply_image',
-      arguments: {
-        project: 'alice/novel',
-        source: 'generate',
-        target,
-        profileId: PROFILE_ID,
-        prompt: 'A ferry at night',
-      },
+      name,
+      arguments: args,
       _meta: {
         [META_KEYS.protocolVersion]: MCP_PROTOCOL_VERSION,
         [META_KEYS.clientInfo]: { name: 'test', version: '1.0.0' },
@@ -55,30 +73,45 @@ async function generateImage(target: string) {
     json: (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status }),
   };
   const res = await handleMcpRequest(c as never);
-  return (await res.json()) as { result?: { content?: { text: string }[]; isError?: boolean } };
+  return (await res.json()) as {
+    result?: {
+      content?: { text: string }[];
+      isError?: boolean;
+      structuredContent?: Record<string, unknown>;
+    };
+  };
 }
 
 describe('MCP apply_image generation rules', () => {
   const spies: Array<{ mockRestore: () => void }> = [];
   let generate: ReturnType<typeof spyOn<typeof imageGenerationService, 'generate'>>;
   let audit: ReturnType<typeof spyOn<typeof imageAuditService, 'create'>>;
+  let save: ReturnType<typeof spyOn<FileStorageService, 'saveProjectFile'>>;
   let supportedSizes: string[] | null;
   let defaultSize: string | null;
+  let generated: GeneratedImageData;
 
   beforeEach(() => {
     supportedSizes = ['1024x1024'];
     defaultSize = '1024x1024';
-    generate = spyOn(imageGenerationService, 'generate').mockResolvedValue({
-      created: 0,
-      data: [{ b64Json: PNG, index: 0 }],
-      provider: 'openai',
-      model: 'gpt-image',
-      request: { prompt: 'A ferry at night' },
-    });
+    generated = { b64Json: PNG, index: 0 };
+    generate = spyOn(imageGenerationService, 'generate').mockImplementation(() =>
+      Promise.resolve({
+        created: 0,
+        data: [generated],
+        provider: 'openai',
+        model: 'gpt-image',
+        request: { prompt: 'A ferry at night' },
+      })
+    );
     audit = spyOn(imageAuditService, 'create').mockResolvedValue(undefined as never);
+    save = spyOn(FileStorageService.prototype, 'saveProjectFile').mockResolvedValue(
+      undefined as never
+    );
     spies.push(
       generate,
       audit,
+      save,
       spyOn(imageGenerationService, 'isAvailable').mockResolvedValue(true),
       spyOn(imageProfileService, 'getById').mockImplementation(() =>
         Promise.resolve({
@@ -94,8 +127,7 @@ describe('MCP apply_image generation rules', () => {
           creditCost: 3,
         } as never)
       ),
-      spyOn(projectService, 'findById').mockResolvedValue(null as never),
-      spyOn(FileStorageService.prototype, 'saveProjectFile').mockResolvedValue(undefined as never)
+      spyOn(projectService, 'findById').mockResolvedValue(null as never)
     );
   });
 
@@ -147,6 +179,94 @@ describe('MCP apply_image generation rules', () => {
     await generateImage('none');
 
     expect(generate.mock.calls[0][1]).toMatchObject({ size: '1536x1024' });
+  });
+
+  it.each([
+    ['fetches it where the provider says it is', ADDRESS],
+    ['takes it out of a data address', `data:image/jpeg;base64,${JPEG.toString('base64')}`],
+  ])('%s', async (_what, url) => {
+    generated = { url, index: 0 };
+    const answers = new Map([[ADDRESS, JPEG]]);
+    const fetched = spyOn(globalThis, 'fetch').mockImplementation(((address: string) =>
+      Promise.resolve(new Response(answers.get(address)))) as never);
+    spies.push(fetched);
+
+    const json = await generateImage('none');
+
+    expect(json.result?.isError).toBeFalsy();
+    expect(save).toHaveBeenCalledTimes(1);
+    const [, , name, bytes] = save.mock.calls[0];
+    expect(name).toMatch(/^generated-[\da-f]{32}\.jpg$/);
+    expect(bytes).toEqual(JPEG);
+  });
+
+  it.each([
+    [ADDRESS, new Response('gone', { status: 404 }), 'HTTP 404'],
+    [ADDRESS, new Response('<html>Sign in</html>'), 'not an image'],
+    ['http://127.0.0.1/ferry.jpg', new Response(JPEG), 'not an https address'],
+  ])('says where the image is when it cannot be fetched (%#)', async (url, answer, reason) => {
+    generated = { url, index: 0 };
+    spies.push(spyOn(globalThis, 'fetch').mockResolvedValue(answer as never));
+
+    const json = await generateImage('none');
+
+    expect(json.result?.isError).toBe(true);
+    expect(json.result?.content?.[0]?.text).toContain(`could not fetch it from ${url} (${reason})`);
+    expect(save).not.toHaveBeenCalled();
+    expect(audit).toHaveBeenCalledTimes(1);
+  });
+
+  it('scales a large image down to a cover', async () => {
+    const background = { r: 20, g: 40, b: 90 };
+    const large = await sharp({ create: { width: 2048, height: 2048, channels: 3, background } })
+      .png({ compressionLevel: 0 })
+      .toBuffer();
+    expect(large.length).toBeGreaterThan(10 * 1024 * 1024);
+    generated = { b64Json: large.toString('base64'), index: 0 };
+    spies.push(
+      spyOn(projectService, 'findByUsernameAndSlug').mockResolvedValue(null as never),
+      spyOn(projectService, 'update').mockResolvedValue(undefined as never)
+    );
+
+    const json = await generateImage('projectCover');
+
+    expect(json.result?.isError).toBeFalsy();
+    const cover = await sharp(save.mock.calls[0][3] as Buffer).metadata();
+    expect(cover).toMatchObject({ format: 'jpeg', width: 1600, height: 1600 });
+  });
+
+  it('keeps an image that cannot be the cover', async () => {
+    const json = await generateImage('projectCover');
+
+    expect(json.result?.isError).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(json.result?.content?.[0]?.text).toEndWith(
+      `The image is in the project's media: media://${save.mock.calls[0][2]}`
+    );
+  });
+
+  it('lists only the profiles whose provider can be used', async () => {
+    const provider = { name: 'A provider', enabled: true, models: [] };
+    spies.push(
+      spyOn(imageGenerationService, 'getStatus').mockResolvedValue({
+        available: true,
+        providers: [
+          { ...provider, type: 'openrouter', available: false },
+          { ...provider, type: 'falai', available: true },
+        ],
+      }),
+      spyOn(imageProfileService, 'listEnabled').mockResolvedValue([
+        { id: 'without-key', provider: 'openrouter' },
+        { id: 'ready', provider: 'falai' },
+      ] as never)
+    );
+
+    const json = await callTool('list_image_profiles', {});
+
+    expect(json.result?.structuredContent).toMatchObject({
+      total: 1,
+      profiles: [{ id: 'ready' }],
+    });
   });
 
   it('stops at the hourly cap without generating', async () => {

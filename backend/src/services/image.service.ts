@@ -49,6 +49,15 @@ export const MAX_BACKGROUND_INPUT_PIXELS = 40_000_000;
  */
 export const MAX_IMAGE_INPUT_PIXELS = MAX_BACKGROUND_INPUT_PIXELS;
 
+const MEGABYTE = 1024 * 1024;
+
+/** Size of an avatar or a project cover that is uploaded, before processing. */
+const MAX_IMAGE_BYTES = 10 * MEGABYTE;
+
+function tooLarge(maxBytes: number): { valid: false; error: string } {
+  return { valid: false, error: `Image too large (max ${Math.floor(maxBytes / MEGABYTE)}MB)` };
+}
+
 /**
  * Identify an image from its magic bytes.
  *
@@ -344,12 +353,7 @@ export class ImageService {
    * the decoded dimensions.
    */
   async validateBackground(buffer: Buffer): Promise<{ valid: boolean; error?: string }> {
-    if (buffer.length > MAX_BACKGROUND_UPLOAD_BYTES) {
-      return {
-        valid: false,
-        error: `Image too large (max ${Math.floor(MAX_BACKGROUND_UPLOAD_BYTES / (1024 * 1024))}MB)`,
-      };
-    }
+    if (buffer.length > MAX_BACKGROUND_UPLOAD_BYTES) return tooLarge(MAX_BACKGROUND_UPLOAD_BYTES);
 
     const sniffed = sniffImageType(buffer);
     if (!sniffed) {
@@ -378,18 +382,18 @@ export class ImageService {
   }
 
   /**
-   * Validate image file
+   * Validate image file. A caller that has it in memory anyway can allow more
+   * bytes than an upload has, except in Workers, where nothing scales it down.
    */
-  async validateImage(buffer: Buffer): Promise<{ valid: boolean; error?: string }> {
+  async validateImage(
+    buffer: Buffer,
+    maxBytes = MAX_IMAGE_BYTES
+  ): Promise<{ valid: boolean; error?: string }> {
     const sharp = await getSharp();
 
     // In Workers, do basic validation only
     if (!sharp) {
-      // Check file size (max 10MB)
-      if (buffer.length > 10 * 1024 * 1024) {
-        return { valid: false, error: 'Image too large (max 10MB)' };
-      }
-      return { valid: true };
+      return buffer.length > MAX_IMAGE_BYTES ? tooLarge(MAX_IMAGE_BYTES) : { valid: true };
     }
 
     try {
@@ -400,10 +404,7 @@ export class ImageService {
         return { valid: false, error: 'Unsupported image format' };
       }
 
-      // Check file size (max 10MB)
-      if (buffer.length > 10 * 1024 * 1024) {
-        return { valid: false, error: 'Image too large (max 10MB)' };
-      }
+      if (buffer.length > maxBytes) return tooLarge(maxBytes);
 
       // Decoding is what costs memory, and a tiny file can hold a huge image.
       // Answer here with a 400 rather than let processing throw later.

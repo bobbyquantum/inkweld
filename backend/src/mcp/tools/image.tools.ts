@@ -24,7 +24,9 @@ import {
   recordGenerationAudit,
   resolveProfileSettings,
 } from '../../utils/image-request';
+import { generatedImageBytes } from '../../utils/generated-image';
 import { isProjectMediaName } from '../../utils/storage-segment';
+import { MAX_MEDIA_UPLOAD_BYTES } from '../../utils/upload';
 import { storedProjectFileSize } from '../../utils/quota-context';
 import { FORMAT_EXTENSIONS } from './media-upload.tools';
 import { getElements, updateWorldbuilding, updateProjectMetaCoverMediaId } from './yjs-runtime';
@@ -375,16 +377,32 @@ async function acquireFromGenerate(
   }
 
   const image = genResult.data[0];
-  if (!image.b64Json) {
+  let buffer: Buffer | null;
+  try {
+    buffer = await generatedImageBytes(image);
+  } catch (err) {
+    mcpImageLog.warn('Failed to fetch a generated image', { error: err });
     return {
       error: {
-        content: [{ type: 'text', text: 'Error: No base64 image data returned' }],
+        content: [
+          {
+            type: 'text',
+            text: `Error: the image was generated, but the server could not fetch it from ${image.url} (${err instanceof Error ? err.message : String(err)}). It stays there for a while.`,
+          },
+        ],
+        isError: true,
+      },
+    };
+  }
+  if (!buffer) {
+    return {
+      error: {
+        content: [{ type: 'text', text: 'Error: No image data returned' }],
         isError: true,
       },
     };
   }
 
-  const buffer = Buffer.from(image.b64Json, 'base64');
   return {
     image: {
       buffer,
@@ -501,19 +519,24 @@ async function storeImage(
 async function applyToProjectCover(
   ic: ImageContext,
   projectId: string,
-  imageBuffer: Buffer,
-  source: string,
-  generationMeta: GenerationMeta
+  image: AcquiredImage,
+  source: string
 ): Promise<McpToolResult> {
-  const validation = await imageService.validateImage(imageBuffer);
+  // The image is here already, and it is scaled down before it is stored.
+  const validation = await imageService.validateImage(image.buffer, MAX_MEDIA_UPLOAD_BYTES);
   if (!validation.valid) {
+    // One that has been paid for is kept, whether it can be the cover or not.
+    const kept =
+      source === 'generate'
+        ? ` The image is in the project's media: media://${await storeImage(ic, 'generated', image)}`
+        : '';
     return {
-      content: [{ type: 'text', text: `Error: Invalid image - ${validation.error}` }],
+      content: [{ type: 'text', text: `Error: Invalid image - ${validation.error}.${kept}` }],
       isError: true,
     };
   }
 
-  const processedImage = await imageService.processCoverImage(imageBuffer);
+  const processedImage = await imageService.processCoverImage(image.buffer);
   const savedFilename = `cover-${Date.now()}.jpg`;
   const savedMediaUrl = `media://${savedFilename}`;
 
@@ -564,7 +587,7 @@ async function applyToProjectCover(
       filename: savedFilename,
       mediaUrl: savedMediaUrl,
       sizeBytes: processedImage.length,
-      ...generationMeta,
+      ...image.meta,
     },
   };
 }
@@ -757,7 +780,7 @@ registerTool({
     title: 'List Image Profiles',
     annotations: READ_ONLY_TOOL,
     description:
-      'List enabled image generation profiles with profile IDs to use in generate_image and related tools.',
+      'List the image generation profiles that can be used now. Pass the id of one as profileId to apply_image with source "generate".',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -771,7 +794,10 @@ registerTool({
     _args: Record<string, unknown>
   ): Promise<McpToolResult> {
     try {
-      const profiles = await imageProfileService.listEnabled(db as DatabaseInstance);
+      const { providers } = await imageGenerationService.getStatus(db as DatabaseInstance);
+      const available = new Set(providers.filter((p) => p.available).map((p) => p.type));
+      const enabled = await imageProfileService.listEnabled(db as DatabaseInstance);
+      const profiles = enabled.filter((profile) => available.has(profile.provider));
 
       const summary = profiles
         .slice(0, 20)
@@ -1132,7 +1158,7 @@ registerTool({
 
       // Step 2: Apply to target
       if (target === 'projectCover') {
-        return await applyToProjectCover(ic, projectId, image.buffer, source, image.meta);
+        return await applyToProjectCover(ic, projectId, image, source);
       }
 
       if (target === 'elementImage') {
