@@ -15,6 +15,7 @@
 
 import type * as Y from 'yjs';
 import type { McpContext, McpToolResult } from '../mcp.types';
+import { ToolArgumentError } from '../tool-arguments';
 import { logger } from '../../services/logger.service';
 import { openEditableDocument } from '../../services/yjs-document-access';
 import { deleteWhere } from './tag-store';
@@ -104,10 +105,45 @@ export function resolveRow<T extends { id: string; name?: unknown }>(
       `more than one ${kind} is named "${ref}" (ids ${ids}): pass the id instead`
     );
   }
+  throw new LibraryToolError(noSuchRow(rows, ref, kind, listTool));
+}
+
+/**
+ * The ids of all rows that a search's filter names, by id or name in any case.
+ * A name that several rows have finds them all: the results show what is what.
+ * A reference to nothing throws a `ToolArgumentError` with the list of what
+ * exists, because "0 results" would tell the agent that there is no such thing.
+ */
+export function resolveFilter(
+  rows: Array<{ id: string; name?: unknown }>,
+  refs: string[],
+  kind: string,
+  listTool: string
+): Set<string> {
+  const ids = refs.flatMap((ref) => {
+    const lower = ref.trim().toLowerCase();
+    const named = rows.filter((r) =>
+      [r.id, rowName(r)].some((name) => name.trim().toLowerCase() === lower)
+    );
+    if (named.length === 0) {
+      throw new ToolArgumentError(`There is ${noSuchRow(rows, ref, kind, listTool)}`);
+    }
+    return named.map((r) => r.id);
+  });
+  return new Set(ids);
+}
+
+/** What is wrong with a reference to nothing, with the list of what exists. */
+function noSuchRow(
+  rows: Array<{ id: string; name?: unknown }>,
+  ref: string,
+  kind: string,
+  listTool: string
+): string {
   const listed = rows.map((r) => `"${rowName(r)}" (${r.id})`).join(', ');
   const available =
     rows.length === 0 ? `This project has no ${kind}s yet.` : `Available: ${listed}.`;
-  throw new LibraryToolError(`no ${kind} "${ref}" in this project. ${available} See ${listTool}.`);
+  return `no ${kind} "${ref}" in this project. ${available} See ${listTool}.`;
 }
 
 /**

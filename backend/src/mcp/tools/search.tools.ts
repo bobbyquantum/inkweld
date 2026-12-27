@@ -27,14 +27,17 @@ import { decodeXmlEntities, yjsFragmentToXml } from '../../utils/xml-utils';
 import { YjsWorkerService, rethrowDocumentReadError } from '../../services/yjs-worker.service';
 import { getStorageService } from '../../services/storage.service';
 import { projectService } from '../../services/project.service';
-import { type Element } from '../../schemas/element.schemas';
+import { ELEMENT_TYPES, type Element } from '../../schemas/element.schemas';
 import { buildVisualTree, treeToText } from './tree-helpers';
 import {
   getProjectTags as runtimeGetProjectTags,
   getRelationships as runtimeGetRelationships,
+  getRelationshipTypes as runtimeGetRelationshipTypes,
   getSchemas as runtimeGetSchemas,
   type Relationship,
+  type RelationshipType,
 } from './yjs-runtime';
+import { resolveFilter } from './library-store';
 import { withRelationshipFieldValues } from './worldbuilding-fields';
 import { presentTag, tagsForElement } from './tag-store';
 import {
@@ -57,6 +60,7 @@ import {
 } from './document-sections';
 import { checkReadableProse, proseTabKeyProperty, readTabKey, tabsOfSchema } from './element-tabs';
 import { READ_ONLY_TOOL } from '../tool-annotations';
+import { ToolArgumentError } from '../tool-arguments';
 
 const mcpSearchLog = logger.child('MCP-Search');
 
@@ -168,6 +172,9 @@ interface SearchResult {
   elementId: string;
   elementName: string;
   elementType: string;
+  /** Template of a worldbuilding element. */
+  schemaId?: string;
+  schemaName?: string;
   matchedField?: string;
   matchedValue?: string;
   score: number;
@@ -527,24 +534,64 @@ determines hierarchy by POSITION, not by parentId.`,
 // search_elements tool
 // ============================================
 
+/**
+ * The names of `rows` by id, and of each used id whose row is gone the id: an
+ * entry outlives its template, and a search has to find it all the same.
+ */
+function namesById(
+  rows: ReadonlyArray<{ id: string; name?: unknown }>,
+  usedIds: ReadonlyArray<string | undefined>
+): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const id of usedIds) if (id) names.set(id, id);
+  for (const { id, name } of rows) names.set(id, typeof name === 'string' ? name : id);
+  return names;
+}
+
+/** `resolveFilter` for the names of `namesById`. */
+function resolveNames(
+  names: ReadonlyMap<string, string>,
+  refs: string[],
+  kind: string,
+  listTool: string
+): Set<string> {
+  const rows = [...names].map(([id, name]) => ({ id, name }));
+  return resolveFilter(rows, refs, kind, listTool);
+}
+
+/** What to search for. Without a word it is everything that the filters let through. */
+function readQuery(query: unknown): string {
+  return (typeof query === 'string' && query.trim()) || '*';
+}
+
+/** The template of a worldbuilding element; nothing for any other. */
+function templateOf(
+  { type, schemaId }: Element,
+  templates: ReadonlyMap<string, string>
+): Pick<SearchResult, 'schemaId' | 'schemaName'> {
+  if (type !== 'WORLDBUILDING' || !schemaId) return {};
+  return { schemaId, schemaName: templates.get(schemaId) };
+}
+
 registerTool({
   tool: {
     name: 'search_elements',
     title: 'Search Elements',
     annotations: READ_ONLY_TOOL,
-    description: 'Search for elements in the project by name or type',
+    description:
+      'Search for elements in the project by name, or list all of a kind (query "*"). Each result has its type, and worldbuilding elements their template.',
     inputSchema: {
       type: 'object',
       properties: {
         project: projectPropertySchema,
         query: {
           type: 'string',
-          description: 'Search query to match against element names',
+          description: 'Search query to match against element names. Use "*" to match all.',
         },
         types: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Filter by element types (e.g., CHARACTER, LOCATION, FOLDER, ITEM)',
+          description: `Filter by element type (${ELEMENT_TYPES.join(', ')}; ITEM is a document) or by template, ID or name ("Character"), as get_project_schemas lists them`,
         },
         limit: {
           type: 'number',
@@ -564,18 +611,31 @@ registerTool({
     if ('error' in result) return result.error;
     const { username, slug } = result.project;
 
-    const query = typeof args.query === 'string' ? args.query : '';
+    const query = readQuery(args.query);
     const types = (args.types as string[] | undefined) ?? [];
     const limit = Math.min(Number(args.limit) || 20, 100);
 
-    const elements = await getElements(ctx, username, slug);
+    const [elements, schemas] = await Promise.all([
+      getElements(ctx, username, slug),
+      runtimeGetSchemas(ctx, username, slug),
+    ]);
+    const templates = namesById(
+      schemas,
+      elements.map((e) => e.schemaId)
+    );
+    const kinds = resolveNames(
+      new Map([...ELEMENT_TYPES.map((type) => [type, type] as const), ...templates]),
+      types,
+      'element type or template',
+      'get_project_schemas'
+    );
 
     // Filter and score
     const results: SearchResult[] = [];
 
     for (const elem of elements) {
-      // Type filter
-      if (types.length > 0 && !types.includes(elem.type)) {
+      const { schemaId, schemaName } = templateOf(elem, templates);
+      if (kinds.size > 0 && !kinds.has(elem.type) && !(schemaId && kinds.has(schemaId))) {
         continue;
       }
 
@@ -585,6 +645,8 @@ registerTool({
           elementId: elem.id,
           elementName: elem.name,
           elementType: elem.type,
+          schemaId,
+          schemaName,
           score,
         });
       }
@@ -595,7 +657,9 @@ registerTool({
     const topResults = results.slice(0, limit);
 
     const filterSuffix = types.length > 0 ? ` (filtered by: ${types.join(', ')})` : '';
-    const matchedLines = topResults.map((r) => `- ${r.elementName} (${r.elementType})`).join('\n');
+    const matchedLines = topResults
+      .map((r) => `- ${r.elementName} (${r.schemaName ?? r.elementType})`)
+      .join('\n');
     const namesText = topResults.length > 0 ? `\n\n${matchedLines}` : '';
     return {
       content: [
@@ -630,6 +694,7 @@ function excerptAround(value: string, query: string): string {
 function collectElementMatches(
   results: SearchResult[],
   elem: Element,
+  template: Pick<SearchResult, 'schemaId' | 'schemaName'>,
   data: Record<string, unknown>,
   query: string,
   fields: string[],
@@ -641,6 +706,7 @@ function collectElementMatches(
       elementId: elem.id,
       elementName: elem.name,
       elementType: elem.type,
+      ...template,
       matchedField: 'name',
       matchedValue: elem.name,
       score: nameScore,
@@ -656,6 +722,7 @@ function collectElementMatches(
       elementId: elem.id,
       elementName: elem.name,
       elementType: elem.type,
+      ...template,
       matchedField: match.field,
       matchedValue: includeFullContent ? match.value : excerptAround(match.value, query),
       score: match.score,
@@ -695,7 +762,8 @@ registerTool({
         schemaTypes: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Filter by schema types (e.g., CHARACTER, LOCATION)',
+          description:
+            'Filter by template, ID (e.g., "character-v1") or name ("Character"), as get_project_schemas lists them',
         },
         fields: {
           type: 'array',
@@ -724,24 +792,28 @@ registerTool({
     if ('error' in result) return result.error;
     const { username, slug } = result.project;
 
-    const query = typeof args.query === 'string' ? args.query : '';
+    const query = readQuery(args.query);
     const schemaTypes = (args.schemaTypes as string[] | undefined) ?? [];
     const fields = (args.fields as string[] | undefined) ?? [];
     const limit = Math.min(Number(args.limit) || 10, 50);
     const includeFullContent = Boolean(args.includeFullContent);
 
-    const elements = await getElements(ctx, username, slug);
-
-    // Filter to worldbuilding types
+    const [elements, sharedSchemas] = await Promise.all([
+      getElements(ctx, username, slug),
+      runtimeGetSchemas(ctx, username, slug),
+    ]);
+    const templates = namesById(
+      sharedSchemas,
+      elements.map((e) => e.schemaId)
+    );
+    const wanted = resolveNames(templates, schemaTypes, 'template', 'get_project_schemas');
     const wbElements = elements.filter(
       (e) =>
-        e.type === 'WORLDBUILDING' &&
-        (schemaTypes.length === 0 || (e.schemaId && schemaTypes.includes(e.schemaId)))
+        e.type === 'WORLDBUILDING' && (wanted.size === 0 || (e.schemaId && wanted.has(e.schemaId)))
     );
 
     interface EnrichedResult extends SearchResult {
       worldbuildingData?: Record<string, unknown>;
-      schemaId?: string;
     }
 
     const results: EnrichedResult[] = [];
@@ -756,13 +828,8 @@ registerTool({
       wbElements.map((elem) => elem.id)
     );
     // Relationship fields read their value from the relationships store
-    const [relationships, sharedSchemas] =
-      wbElements.length > 0
-        ? await Promise.all([
-            runtimeGetRelationships(ctx, username, slug),
-            runtimeGetSchemas(ctx, username, slug),
-          ])
-        : [[], []];
+    const relationships =
+      wbElements.length > 0 ? await runtimeGetRelationships(ctx, username, slug) : [];
     const elementIds = new Set(elements.map((e) => e.id));
 
     for (const [index, elem] of wbElements.entries()) {
@@ -786,7 +853,8 @@ registerTool({
         elementDataCache.set(elem.id, data);
       }
 
-      collectElementMatches(results, elem, data, query, fields, includeFullContent);
+      const template = templateOf(elem, templates);
+      collectElementMatches(results, elem, template, data, query, fields, includeFullContent);
     }
 
     // Best match of each element, best first
@@ -819,12 +887,19 @@ registerTool({
 // search_relationships tool
 // ============================================
 
+/** Whether a relationship links the element in this direction: as its source, its target or both. */
+function links(relationship: Relationship, elementId: string, direction: string): boolean {
+  const isSource = direction !== 'target' && relationship.sourceElementId === elementId;
+  return isSource || (direction !== 'source' && relationship.targetElementId === elementId);
+}
+
 registerTool({
   tool: {
     name: 'search_relationships',
     title: 'Search Relationships',
     annotations: READ_ONLY_TOOL,
-    description: 'Find elements connected to a specific element through relationships',
+    description:
+      'Find elements connected to a specific element through relationships, optionally of one type',
     inputSchema: {
       type: 'object',
       properties: {
@@ -835,7 +910,8 @@ registerTool({
         },
         relationshipType: {
           type: 'string',
-          description: 'Filter by relationship type (e.g., parent-of, located-in)',
+          description:
+            'Filter by relationship type, ID (e.g., "parent") or name ("Parent of"), as get_relationships_graph lists them',
         },
         direction: {
           type: 'string',
@@ -860,33 +936,37 @@ registerTool({
     const relationshipType = args.relationshipType as string | undefined;
     const direction = (args.direction as string) || 'both';
 
-    // Get relationships using the runtime-aware helper (works on both Bun and Cloudflare)
-    const allRelationships = await runtimeGetRelationships(ctx, username, slug);
+    // Runtime-aware helpers (work on both Bun and Cloudflare)
+    const [elements, allRelationships, types] = await Promise.all([
+      getElements(ctx, username, slug),
+      runtimeGetRelationships(ctx, username, slug),
+      runtimeGetRelationshipTypes(ctx, username, slug),
+    ]);
+    const typeNames = namesById(
+      types,
+      allRelationships.map((r) => r.relationshipTypeId)
+    );
+    const wanted = resolveNames(
+      typeNames,
+      relationshipType ? [relationshipType] : [],
+      'relationship type',
+      'get_relationships_graph'
+    );
+    const matching = allRelationships.filter(
+      (r) =>
+        (wanted.size === 0 || wanted.has(r.relationshipTypeId)) && links(r, elementId, direction)
+    );
 
-    // Filter relationships
-    const matching = allRelationships.filter((r) => {
-      // Type filter
-      if (relationshipType && r.relationshipTypeId !== relationshipType) return false;
-
-      // Direction filter
-      if (direction === 'source' && r.sourceElementId !== elementId) return false;
-      if (direction === 'target' && r.targetElementId !== elementId) return false;
-      if (
-        direction === 'both' &&
-        r.sourceElementId !== elementId &&
-        r.targetElementId !== elementId
-      )
-        return false;
-
-      return true;
-    });
-
-    // Get element names
-    const elements = await getElements(ctx, username, slug);
     const elementMap = new Map(elements.map((e) => [e.id, e]));
+    if (matching.length === 0 && !elementMap.has(elementId)) {
+      throw new ToolArgumentError(
+        `There is no element "${elementId}" in this project. search_elements finds the ID of an element by its name.`
+      );
+    }
 
     const enriched = matching.map((r) => ({
       ...r,
+      relationshipType: typeNames.get(r.relationshipTypeId),
       sourceName: elementMap.get(r.sourceElementId)?.name ?? 'Unknown',
       sourceType: elementMap.get(r.sourceElementId)?.type ?? 'Unknown',
       targetName: elementMap.get(r.targetElementId)?.name ?? 'Unknown',
@@ -1558,7 +1638,7 @@ registerTool({
     title: 'Get Relationships Graph',
     annotations: READ_ONLY_TOOL,
     description:
-      'Get all relationships for a project as a graph structure, including backlinks. Useful for understanding how elements are connected.',
+      'Get all relationships for a project as a graph structure, including backlinks, and the relationship types that the project has. Useful for understanding how elements are connected.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1603,20 +1683,9 @@ registerTool({
       // No relationships
     }
 
-    // Get the project's custom relationship types. They live in the elements
-    // doc; built-in types are defined in the frontend and resolve to their id.
-    let relationshipTypes: Array<{ id: string; name: string; description?: string }> = [];
+    let relationshipTypes: RelationshipType[] = [];
     try {
-      const service = getYjsService(ctx);
-      const elementsDoc = await service.getDocument(`${username}:${slug}:elements/`);
-      const typesArray = elementsDoc.doc.getArray('customRelationshipTypes');
-      const rawTypes: unknown[] = [];
-      typesArray.forEach((value) => {
-        if (value && typeof value === 'object') {
-          rawTypes.push(convertYjsValue(value));
-        }
-      });
-      relationshipTypes = uniqueRows(rawTypes) as typeof relationshipTypes;
+      relationshipTypes = await runtimeGetRelationshipTypes(ctx, username, slug);
     } catch (err) {
       rethrowDocumentReadError(err);
       // No relationship types defined
@@ -1671,14 +1740,22 @@ registerTool({
       content: [
         {
           type: 'text',
-          text: `Relationship graph: ${nodes.length} nodes, ${edges.length} edges`,
+          text: `Relationship graph: ${nodes.length} nodes, ${edges.length} edges\n\nRelationship types: ${relationshipTypes.map((t) => `"${t.name}" (${t.id})`).join(', ') || 'none yet'}`,
         },
       ],
       structuredContent: {
         nodes,
         edges,
         adjacency,
-        relationshipTypes: relationshipTypes.map((t) => ({ id: t.id, name: t.name })),
+        relationshipTypes: relationshipTypes.map(
+          ({ id, name, sourceEndpoint, targetEndpoint }) => ({
+            id,
+            name,
+            // Templates and element types that a link can start from and point to; any when empty
+            from: sourceEndpoint?.allowedSchemas ?? [],
+            to: targetEndpoint?.allowedSchemas ?? [],
+          })
+        ),
       },
     };
   },

@@ -393,6 +393,11 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
   kind there, or the tool takes any value for it. Without these checks an agent
   hears that all is done while the writer sees nothing. Tests:
   `mcp-update-worldbuilding.test.ts`, `mcp-create-relationship.test.ts`.
+- **MCP search filters** go through `resolveFilter` (`library-store.ts`), which
+  takes ids and names in any case and refuses a value that names nothing, with
+  the list of what there is. "Found 0" for a misspelt filter reads as "Elara
+  doesn't exist", and the agent writes her a second time. Tests:
+  `mcp-search-filters.test.ts`.
 - **MCP tag tools** (`mcp/tools/tag.tools.ts`) write the elements doc's
   `customTags` and `elementTags` arrays, the ones the app's `TagService`
   reads. Never store tags in element metadata: the app doesn't read it.

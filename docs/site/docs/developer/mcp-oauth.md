@@ -64,7 +64,7 @@ statelessly.
 | `list_projects`           | List authorized projects (call first to find project keys) |
 | `get_project_schemas`     | Get a project's element schemas                            |
 | `get_project_tree`        | Get the element tree structure for a project               |
-| `search_elements`         | Full-text search across project elements                   |
+| `search_elements`         | Find elements by name, type or template                    |
 | `search_worldbuilding`    | Search worldbuilding content with optional full data       |
 | `search_relationships`    | Find relationships for a specific element                  |
 | `get_element_full`        | Get complete element data including worldbuilding          |
@@ -80,6 +80,8 @@ statelessly.
 | `list_project_media`      | List project media files and media:// URLs                 |
 | `list_image_profiles`     | List enabled image profiles and profile IDs for generation |
 | `get_media_content`       | Read media:// content as image, text, or base64            |
+
+The filters of the searches take what the project has, by id or by name in any case: `types` of `search_elements` an element type or a template (`"Character"`), `schemaTypes` of `search_worldbuilding` a template, and `relationshipType` of `search_relationships` a relationship type. A value that names none of them is refused, with the list of those there are. So `0` results always means that nothing matches.
 
 #### Write Operations
 
