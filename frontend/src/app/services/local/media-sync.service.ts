@@ -759,14 +759,19 @@ export class MediaSyncService {
    * Full bidirectional sync: download missing from server, upload local changes.
    * A file that cannot be downloaded does not hold back the uploads; the
    * failure is rethrown afterwards, also when an upload failed too.
-   * `background` honours a quota pause (see {@link uploadAllToServer}).
+   * `background` honours a quota pause (see {@link uploadAllToServer}), and
+   * `downloadOnly` leaves the uploads out.
    */
   async fullSync(
     projectKey: string,
-    options: { background?: boolean } = {}
+    options: { background?: boolean; downloadOnly?: boolean } = {}
   ): Promise<void> {
     // First check status
     await this.checkSyncStatus(projectKey);
+    if (options.downloadOnly) {
+      await this.downloadAllFromServer(projectKey);
+      return;
+    }
 
     // Download from server first (so we have latest), then upload local changes
     const state = this.getSyncState(projectKey);

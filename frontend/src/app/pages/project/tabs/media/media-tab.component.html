@@ -301,6 +301,7 @@
                       ) {
                         <mat-chip
                           class="element-tag-chip"
+                          [removable]="projectState.canWrite()"
                           (removed)="removeMediaTag(item.mediaId, elId)"
                           (click)="
                             toggleElementFilter(elId); $event.stopPropagation()
@@ -312,21 +313,24 @@
                             getElementIcon(elId)
                           }}</mat-icon>
                           {{ getElementName(elId) }}
-                          <button
-                            matChipRemove
-                            [attr.aria-label]="
-                              'removeNamed'
-                                | transloco: { name: getElementName(elId) }
-                            "
-                            (click)="$event.stopPropagation()">
-                            <mat-icon>cancel</mat-icon>
-                          </button>
+                          @if (projectState.canWrite()) {
+                            <button
+                              matChipRemove
+                              [attr.aria-label]="
+                                'removeNamed'
+                                  | transloco: { name: getElementName(elId) }
+                              "
+                              (click)="$event.stopPropagation()">
+                              <mat-icon>cancel</mat-icon>
+                            </button>
+                          }
                         </mat-chip>
                       }
                       @for (tag of getProjectTags(item.mediaId); track tag.id) {
                         <mat-chip
                           class="project-tag-chip"
                           [style.background-color]="tag.color + '44'"
+                          [removable]="projectState.canWrite()"
                           (removed)="
                             removeMediaProjectTag(item.mediaId, tag.id)
                           "
@@ -340,14 +344,16 @@
                             tag.icon
                           }}</mat-icon>
                           {{ tag.name }}
-                          <button
-                            matChipRemove
-                            [attr.aria-label]="
-                              'removeNamed' | transloco: { name: tag.name }
-                            "
-                            (click)="$event.stopPropagation()">
-                            <mat-icon>cancel</mat-icon>
-                          </button>
+                          @if (projectState.canWrite()) {
+                            <button
+                              matChipRemove
+                              [attr.aria-label]="
+                                'removeNamed' | transloco: { name: tag.name }
+                              "
+                              (click)="$event.stopPropagation()">
+                              <mat-icon>cancel</mat-icon>
+                            </button>
+                          }
                         </mat-chip>
                       }
                     </mat-chip-set>

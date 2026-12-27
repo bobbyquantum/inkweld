@@ -1012,6 +1012,30 @@ describe('MediaSyncService', () => {
       expect(httpMock.post).toHaveBeenCalledTimes(1);
       expect(projectSyncMock.markSynced).toHaveBeenCalledWith(TEST_PROJECT_KEY);
     });
+
+    it('should send nothing when it is asked only to download', async () => {
+      const photo = new Blob(['photo'], { type: 'image/jpeg' });
+      const serverResponse: ServerMediaListResponse = {
+        items: [{ filename: 'server.jpg', size: 1000, mimeType: 'image/jpeg' }],
+        total: 1,
+      };
+      httpMock.get
+        .mockReturnValueOnce(of(serverResponse))
+        .mockReturnValueOnce(of(photo));
+      localStorageMock.listMedia.mockResolvedValue([
+        {
+          mediaId: 'deleted-elsewhere',
+          mimeType: 'image/jpeg',
+          size: 500,
+          createdAt: '2024-01-01',
+        },
+      ]);
+
+      await service.fullSync(TEST_PROJECT_KEY, { downloadOnly: true });
+
+      expect(localStorageMock.saveMedia).toHaveBeenCalledOnce();
+      expect(httpMock.post).not.toHaveBeenCalled();
+    });
   });
 
   describe('checkSyncStatus - edge cases', () => {

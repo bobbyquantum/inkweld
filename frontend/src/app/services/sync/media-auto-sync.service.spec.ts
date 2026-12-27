@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
   afterEach,
@@ -13,6 +14,7 @@ import { translocoTestProvider } from '../../../testing/transloco-test-provider'
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { MediaSyncService } from '../local/media-sync.service';
+import { ProjectStateService } from '../project/project-state.service';
 import { MediaAutoSyncService } from './media-auto-sync.service';
 
 describe('MediaAutoSyncService', () => {
@@ -24,9 +26,11 @@ describe('MediaAutoSyncService', () => {
     uploadAllToServer: Mock;
   };
   let mockSetupService: { getMode: Mock };
+  const canWrite = signal(true);
   let mockLogger: { info: Mock; warn: Mock; error: Mock; debug: Mock };
 
   beforeEach(() => {
+    canWrite.set(true);
     mockMediaSyncService = {
       fullSync: vi.fn().mockResolvedValue(undefined),
       checkSyncStatus: vi.fn().mockResolvedValue({
@@ -58,6 +62,7 @@ describe('MediaAutoSyncService', () => {
         MediaAutoSyncService,
         { provide: MediaSyncService, useValue: mockMediaSyncService },
         { provide: SetupService, useValue: mockSetupService },
+        { provide: ProjectStateService, useValue: { canWrite } },
         { provide: LoggerService, useValue: mockLogger },
       ],
     });
@@ -71,12 +76,23 @@ describe('MediaAutoSyncService', () => {
   });
 
   describe('startAutoSync', () => {
+    it('should only download for somebody who can only read', async () => {
+      canWrite.set(false);
+
+      await service.startAutoSync('alice/novel');
+
+      expect(mockMediaSyncService.fullSync).toHaveBeenCalledExactlyOnceWith(
+        'alice/novel',
+        { background: true, downloadOnly: true }
+      );
+    });
+
     it('should run initial fullSync when starting', async () => {
       await service.startAutoSync('alice/novel');
 
       expect(mockMediaSyncService.fullSync).toHaveBeenCalledWith(
         'alice/novel',
-        { background: true }
+        { background: true, downloadOnly: false }
       );
       expect(service.isActive()).toBe(true);
     });
@@ -107,6 +123,7 @@ describe('MediaAutoSyncService', () => {
 
       expect(mockMediaSyncService.fullSync).toHaveBeenCalledWith('bob/story', {
         background: true,
+        downloadOnly: false,
       });
       expect(service.isActive()).toBe(true);
     });
@@ -156,7 +173,7 @@ describe('MediaAutoSyncService', () => {
 
       expect(mockMediaSyncService.fullSync).toHaveBeenCalledWith(
         'alice/novel',
-        { background: true }
+        { background: true, downloadOnly: false }
       );
     });
 
@@ -191,7 +208,7 @@ describe('MediaAutoSyncService', () => {
 
       expect(mockMediaSyncService.fullSync).toHaveBeenCalledWith(
         'alice/novel',
-        { background: true }
+        { background: true, downloadOnly: false }
       );
 
       vi.useRealTimers();

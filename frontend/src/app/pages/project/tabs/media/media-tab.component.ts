@@ -1250,6 +1250,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
 
   /** Remove a project tag from a media item */
   removeMediaProjectTag(mediaId: string, tagId: string): void {
+    if (!this.projectState.canWrite()) return;
     this.mediaProjectTagService.removeTag(mediaId, tagId);
   }
 

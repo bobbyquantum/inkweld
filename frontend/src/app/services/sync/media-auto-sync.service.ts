@@ -4,6 +4,7 @@ import { isLocalOrCloudMode } from '@services/core/storage-context.service';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { MediaSyncService } from '../local/media-sync.service';
+import { ProjectStateService } from '../project/project-state.service';
 
 /**
  * Service that automates media library synchronization.
@@ -32,6 +33,7 @@ export class MediaAutoSyncService implements OnDestroy {
   private readonly logger = inject(LoggerService);
   private readonly setupService = inject(SetupService);
   private readonly mediaSyncService = inject(MediaSyncService);
+  private readonly projectState = inject(ProjectStateService);
 
   /** Currently active project key */
   private activeProjectKey: string | null = null;
@@ -148,7 +150,12 @@ export class MediaAutoSyncService implements OnDestroy {
         `Running ${trigger} sync for ${projectKey}`
       );
 
-      await this.mediaSyncService.fullSync(projectKey, { background: true });
+      await this.mediaSyncService.fullSync(projectKey, {
+        background: true,
+        // The server refuses files of somebody who can only read. Those that
+        // are missing there have been deleted by somebody else.
+        downloadOnly: !this.projectState.canWrite(),
+      });
 
       this.lastSyncTime.set(new Date().toISOString());
 

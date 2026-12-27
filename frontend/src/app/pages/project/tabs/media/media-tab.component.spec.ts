@@ -87,6 +87,9 @@ describe('MediaTabComponent', () => {
   ];
 
   beforeEach(async () => {
+    // The page remembers its filter
+    globalThis.localStorage.clear();
+
     projectStateService = {
       canWrite: signal(true),
       project: signal(mockProject),
@@ -594,6 +597,36 @@ describe('MediaTabComponent', () => {
       expect(mediaProjectTagService.addTag).toHaveBeenCalledWith(
         'media-1',
         'tag-1'
+      );
+    });
+
+    it.each([
+      ['offers a cross on each tag to writers', true, 2],
+      ['offers no cross to somebody who can only read', false, 0],
+    ])('%s', async (_, canWrite, crosses) => {
+      const project = TestBed.inject(ProjectStateService);
+      vi.spyOn(project, 'canWrite').mockReturnValue(canWrite);
+      vi.mocked(mediaTagService.getElementsForMedia!).mockImplementation(id =>
+        id === 'img-abc123' ? ['el-1'] : []
+      );
+      vi.mocked(mediaProjectTagService.getTagsForMedia!).mockImplementation(
+        id => (id === 'img-abc123' ? ['tag-1'] : [])
+      );
+      vi.spyOn(TestBed.inject(TagService), 'allTags').mockReturnValue([
+        { id: 'tag-1', name: 'Mood board', icon: 'mood', color: '#123456' },
+      ]);
+
+      fixture.detectChanges();
+      await component.loadMedia();
+      fixture.detectChanges();
+
+      const root = fixture.nativeElement as HTMLElement;
+      expect(root.querySelectorAll('mat-chip')).toHaveLength(2);
+      expect(root.querySelectorAll('[matChipRemove]')).toHaveLength(crosses);
+
+      component.removeMediaProjectTag('img-abc123', 'tag-1');
+      expect(mediaProjectTagService.removeTag).toHaveBeenCalledTimes(
+        crosses / 2
       );
     });
 
