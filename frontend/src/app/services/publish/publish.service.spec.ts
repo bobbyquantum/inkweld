@@ -392,14 +392,17 @@ describe('PublishService', () => {
 
   describe('cancel', () => {
     it('should set phase to cancelled when cancellable', async () => {
-      // Start a publish operation
+      let endSync!: () => void;
+      projectSyncServiceMock.syncDocuments.mockReturnValueOnce(
+        new Promise<void>(resolve => (endSync = resolve))
+      );
       const publishPromise = service.publish('plan-1');
+      await vi.waitFor(() =>
+        expect(projectSyncServiceMock.syncDocuments).toHaveBeenCalled()
+      );
 
-      // Give it a moment to start
-      await new Promise(r => setTimeout(r, 5));
-
-      // Cancel it
       service.cancel();
+      endSync();
 
       const result = await publishPromise;
 

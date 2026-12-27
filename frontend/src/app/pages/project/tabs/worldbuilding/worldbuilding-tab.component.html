@@ -2,7 +2,12 @@
   <div class="error-message" data-testid="unsynchronized-document-warning">
     <p>{{ 'worldbuilding.tab.notSynced' | transloco }}</p>
     <p>
-      {{ 'worldbuilding.tab.notSyncedHint' | transloco }}
+      {{
+        (isCloudMode()
+          ? 'worldbuilding.tab.notSyncedCloudHint'
+          : 'worldbuilding.tab.notSyncedHint'
+        ) | transloco
+      }}
     </p>
     @if (syncError()) {
       <p class="sync-error" data-testid="sync-error">{{ syncError() }}</p>
@@ -24,11 +29,19 @@
         </ng-container>
       }
     </button>
+    @if (isCloudMode()) {
+      <button
+        mat-button
+        data-testid="open-empty-sheet-button"
+        (click)="openEmptySheet()">
+        {{ 'worldbuilding.tab.openEmptySheet' | transloco }}
+      </button>
+    }
   </div>
 } @else if (elementId() && elementType() && username() && slug()) {
   <app-document-breadcrumbs
     [elementId]="elementId()"></app-document-breadcrumbs>
-  @defer (on idle; on timer(2000ms)) {
+  @defer (when isChecked(); prefetch on idle; prefetch on timer(2000ms)) {
     <app-worldbuilding-editor
       [style.--breadcrumb-height.px]="breadcrumbVisible() ? 29 : 0"
       [elementId]="elementId()"

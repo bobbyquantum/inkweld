@@ -102,6 +102,7 @@ import {
 import { serverHoldsDocument } from '../sync/server-copy';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { AppearanceService } from '../worldbuilding/appearance.service';
+import { hasContent, noteKnownEmpty } from '../worldbuilding/entry-values';
 import {
   type OpenElementDocument,
   WorldbuildingService,
@@ -3230,6 +3231,10 @@ export class DocumentService {
       timeoutMs,
       confirm: true,
       description: `syncWorldbuildingToServer: worldbuilding element ${worldbuildingId}`,
+      onSynced: async () => {
+        // So the element opens as an empty one without a connection too
+        if (!hasContent(ydoc)) await noteKnownEmpty(indexeddbProvider);
+      },
     });
   }
 
@@ -3471,6 +3476,7 @@ export class DocumentService {
     timeoutMs: number;
     confirm?: boolean;
     description: string;
+    onSynced?: () => Promise<void>;
   }): Promise<string> {
     try {
       await this.withServerConnection(params, async provider => {
@@ -3528,6 +3534,7 @@ export class DocumentService {
       // now shares with the server. Callers persist it as the sync checkpoint.
       const digest = yjsStateDigest(params.ydoc);
       await storeState(params.indexeddbProvider);
+      await params.onSynced?.();
 
       this.logger.info(
         'DocumentService',

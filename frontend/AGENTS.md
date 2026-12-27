@@ -326,7 +326,7 @@ first translation.
 | Where the session token is sent, passkeys, policy acceptance                                                                                        | `src/app/services/auth/AGENTS.md`                 |
 | WebMCP tools                                                                                                                                        | `src/app/services/webmcp/AGENTS.md`               |
 | EPUB output, share links                                                                                                                            | `src/app/services/publish/AGENTS.md`              |
-| Per-element schema copies, identity images                                                                                                          | `src/app/services/worldbuilding/AGENTS.md`        |
+| Per-element schema copies, how an element's values are stored, identity images                                                                      | `src/app/services/worldbuilding/AGENTS.md`        |
 | Template (schema) editor, prose and canvas tabs                                                                                                     | `src/app/components/worldbuilding/AGENTS.md`      |
 | Editor schema and tables                                                                                                                            | `src/app/components/element-ref/AGENTS.md`        |
 | Markdown input rules                                                                                                                                | `src/app/components/editor-input-rules/AGENTS.md` |

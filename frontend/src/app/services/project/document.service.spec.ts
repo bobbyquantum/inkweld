@@ -24,6 +24,7 @@ import { SetupService } from '../core/setup.service';
 import { SystemConfigService } from '../core/system-config.service';
 import { type BroadcastSyncProvider } from '../sync/broadcast-sync.provider';
 import { UnifiedUserService } from '../user/unified-user.service';
+import { isKnownEmpty } from '../worldbuilding/entry-values';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { type DocumentConnection, DocumentService } from './document.service';
 import { ProjectStateService } from './project-state.service';
@@ -3058,6 +3059,30 @@ describe('DocumentService', () => {
           expect(result.digests.size).toBe(1);
         }
       );
+
+      it('notes an element that has no content here nor there', async () => {
+        const sync = vi.spyOn(
+          service as unknown as {
+            syncViaWebSocket: (params: {
+              indexeddbProvider: IndexeddbPersistence;
+            }) => Promise<string>;
+          },
+          'syncViaWebSocket'
+        );
+        connectTo('keeps');
+        await send.entry();
+        const connect = service['createAuthWsProvider'];
+        service['createAuthWsProvider'] = (url, room, ydoc, ...rest) => {
+          ydoc.getMap('worldbuilding').set('age', '42');
+          return connect(url, room, ydoc, ...rest);
+        };
+        await send.entry();
+
+        const noted = sync.mock.calls.map(([{ indexeddbProvider }]) =>
+          isKnownEmpty(indexeddbProvider)
+        );
+        expect(await Promise.all(noted)).toEqual([true, false]);
+      });
 
       // A viewer's device can have such edits, and in a bulk sync the chapters
       // only come after the tree.

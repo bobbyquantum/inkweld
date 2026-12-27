@@ -120,6 +120,8 @@
   "tab": {
     "notSynced": "This document has not been synced to your browser yet.",
     "notSyncedHint": "Reconnect to the server and try again once the document has finished syncing.",
+    "notSyncedCloudHint": "It opens by itself once Cloud Sync has fetched it. Another device may still be uploading it. If nobody has filled it in, you can open an empty sheet.",
+    "openEmptySheet": "Open Empty Sheet",
     "syncing": "Syncing…",
     "syncProject": "Sync Project",
     "loadingEditor": "Loading worldbuilding editor...",

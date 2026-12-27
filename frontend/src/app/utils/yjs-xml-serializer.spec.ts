@@ -709,13 +709,19 @@ describe('yjs-xml-serializer', () => {
       expect(dataMap.get('active')).toBe(true);
     });
 
-    it('should clear existing data before applying', () => {
+    it('should empty the fields that the data lacks', () => {
       dataMap.set('old', 'value');
+      dataMap.set('traits', Y.Array.from(['brave']));
+      dataMap.set('origin', new Y.Map([['town', 'Vell']]));
 
       applyJsonToYjsMap(ydoc, dataMap, { new: 'data' });
 
-      expect(dataMap.has('old')).toBe(false);
-      expect(dataMap.get('new')).toBe('data');
+      expect(dataMap.toJSON()).toEqual({
+        old: '',
+        traits: [],
+        origin: { town: '' },
+        new: 'data',
+      });
     });
 
     it('should apply nested objects', () => {
@@ -723,7 +729,7 @@ describe('yjs-xml-serializer', () => {
         nested: { inner: 'value' },
       });
 
-      expect(dataMap.get('nested')).toEqual({ inner: 'value' });
+      expect(dataMap.toJSON()).toEqual({ nested: { inner: 'value' } });
     });
 
     it('should apply arrays', () => {
@@ -731,7 +737,7 @@ describe('yjs-xml-serializer', () => {
         items: ['a', 'b', 'c'],
       });
 
-      expect(dataMap.get('items')).toEqual(['a', 'b', 'c']);
+      expect(dataMap.toJSON()).toEqual({ items: ['a', 'b', 'c'] });
     });
   });
 
