@@ -44,6 +44,11 @@ const projectKey = `${STORY_USER.username}/${STORY_PROJECT_SLUG}`;
 /** A file the server has not stored has the project key for its project. */
 const onThisDevice: Partial<PublishedFile> = { projectId: projectKey };
 
+/** The browser had no room for the file: it isn't in the project's list. */
+function withoutRoom(): void {
+  inject(PublishedFilesService).isKept = () => false;
+}
+
 /** Only the owner can store files on the server or share them. */
 function asOwner(): void {
   Object.defineProperty(inject(ProjectStateService), 'isOwner', {
@@ -70,6 +75,7 @@ function publishComplete(
       ...app,
       setup: () => {
         asOwner();
+        inject(PublishedFilesService).isKept = () => true;
         return app.setup?.();
       },
     }
@@ -78,6 +84,12 @@ function publishComplete(
 
 /** A Browser profile can only download the file. */
 export const Local: Story = publishComplete({ mode: 'local' });
+
+/** The browser couldn't store the file, so this is the only place to get it. */
+export const NotKept: Story = publishComplete({
+  mode: 'local',
+  setup: withoutRoom,
+});
 
 /** On a server, only the author can open it until they share it. */
 export const Private: Story = publishComplete({ mode: 'server' });
@@ -96,6 +108,20 @@ export const UploadFailed: Story = publishComplete(
       inject(PublishedFilesService).lastUploadError.set(
         '503 Service Unavailable'
       ),
+  },
+  onThisDevice
+);
+
+/** Neither the browser nor the server stored the file. */
+export const NotKeptAnywhere: Story = publishComplete(
+  {
+    mode: 'server',
+    setup: () => {
+      withoutRoom();
+      inject(PublishedFilesService).lastUploadError.set(
+        '503 Service Unavailable'
+      );
+    },
   },
   onThisDevice
 );

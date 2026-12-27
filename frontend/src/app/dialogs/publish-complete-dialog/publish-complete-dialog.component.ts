@@ -4,6 +4,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   inject,
   signal,
 } from '@angular/core';
@@ -134,6 +135,14 @@ export class PublishCompleteDialogComponent {
   /** Only the owner can store and share published files on the server. */
   readonly isOwner = inject(ProjectStateService).isOwner;
 
+  /**
+   * The file is stored on this device, on the server or on both. Otherwise it
+   * is gone with this window, unless it is downloaded.
+   */
+  readonly isKept = computed(() =>
+    this.publishedFilesService.isKept(this.data.projectKey, this.file())
+  );
+
   /** The file is on this device but not on the server. */
   readonly deviceOnly = computed(() =>
     this.publishedFilesService.isDeviceOnly(this.data.projectKey, this.file())
@@ -166,6 +175,13 @@ export class PublishCompleteDialogComponent {
       icon: 'public',
     },
   ];
+
+  constructor() {
+    // A click beside the window would throw the file away.
+    effect(() => {
+      this.dialogRef.disableClose = !this.isKept();
+    });
+  }
 
   /** Format display name */
   get formatName(): string {
@@ -216,6 +232,7 @@ export class PublishCompleteDialogComponent {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+    this.dialogRef.disableClose = false;
 
     this.snackBar.open(
       this.transloco.translate('publish.complete.fileDownloaded'),

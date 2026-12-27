@@ -132,7 +132,10 @@ export interface PublishingResult {
   /** The generated file blob */
   blob?: Blob;
 
-  /** Saved published file record (if saveFile option was true) */
+  /**
+   * Record of the finished file (if saveFile option was true). There may have
+   * been no room for the file itself: see `PublishedFilesService.isKept`.
+   */
   savedFile?: PublishedFile;
 
   /** What was left out of the output or could not be loaded for it. */

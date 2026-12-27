@@ -238,7 +238,8 @@ export class PublishedFilesService {
    * @param request - File metadata
    * @param options - `upload: false` keeps the file on this device, for
    *   collaborators: the server takes published files from the owner only.
-   * @returns The created PublishedFile record
+   * @returns The file's record, also when there was no room for the file: see
+   *   {@link isKept}.
    */
   async savePublishedFile(
     projectKey: string,
@@ -264,16 +265,24 @@ export class PublishedFilesService {
       metadata: request.metadata,
     };
 
-    // Save blob to offline storage
-    await this.localStorage.saveMedia(
-      projectKey,
-      `${PUBLISHED_BLOB_PREFIX}${id}`,
-      blob,
-      request.filename
-    );
+    try {
+      // Save blob to offline storage
+      await this.localStorage.saveMedia(
+        projectKey,
+        `${PUBLISHED_BLOB_PREFIX}${id}`,
+        blob,
+        request.filename
+      );
 
-    // Update metadata list, newest first like the server's
-    this.changeFiles(projectKey, files => [file, ...files]);
+      // Update metadata list, newest first like the server's
+      this.changeFiles(projectKey, files => [file, ...files]);
+    } catch (err) {
+      this.logger.warn(
+        'PublishedFiles',
+        `This browser did not store "${request.filename}"`,
+        err
+      );
+    }
 
     // Upload to server if online
     this.lastUploadRefusedForQuota.set(false);
@@ -360,9 +369,12 @@ export class PublishedFilesService {
       }
     }
 
-    this.changeFiles(projectKey, files =>
-      files.map(f => (f.id === localId ? serverFile : f))
-    );
+    // First like in the server's list. The file isn't listed yet when this
+    // browser had no room for it.
+    this.changeFiles(projectKey, files => [
+      serverFile,
+      ...files.filter(f => f.id !== localId && f.id !== serverFile.id),
+    ]);
     return serverFile;
   }
 
@@ -413,6 +425,14 @@ export class PublishedFilesService {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  }
+
+  /**
+   * Whether the file is stored on this device or on the server. If not, it
+   * exists only as long as the page that made it.
+   */
+  isKept(projectKey: string, file: PublishedFile): boolean {
+    return this.findFile(projectKey, file.id) !== undefined;
   }
 
   /**

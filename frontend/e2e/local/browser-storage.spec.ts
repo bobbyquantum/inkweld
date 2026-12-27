@@ -146,6 +146,36 @@ test.describe('Browser storage', () => {
     await expect(chapter(page)).toContainText('Written on a full disk.');
   });
 
+  test('offers a finished book that it cannot keep', async ({
+    localPage: page,
+  }) => {
+    await installFaults(page);
+    await createProjectWithTwoSteps(page, 'No Room', 'no-room');
+    await page.goto('/testuser/no-room/publish-plans');
+    await page.getByTestId('create-publish-plan-button').click();
+    await page.getByTestId('nav-contents').click();
+    await page.getByTestId('add-everything-button').click();
+    await expect(page.getByTestId('content-item-0')).toBeVisible();
+    await page.getByTestId('nav-publish').click();
+
+    await setDiskFull(page, true);
+    await page.getByTestId('generate-button').click();
+    const title = page.getByTestId('publish-complete-dialog-title');
+    await expect(title).toContainText('Download this file now');
+
+    // Neither closes it: the book would be gone
+    await page.keyboard.press('Escape');
+    await page.mouse.click(5, 5);
+    await expect(title).toBeVisible();
+
+    const downloading = page.waitForEvent('download');
+    await page.getByTestId('download-button').click();
+    expect((await downloading).suggestedFilename()).toContain('.epub');
+    await page.getByTestId('close-button').click();
+    await expect(title).toHaveCount(0);
+    await expect(page.getByTestId('published-item')).toHaveCount(0);
+  });
+
   test('goes on after the system has closed the databases', async ({
     localPage: page,
   }) => {
