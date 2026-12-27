@@ -75,7 +75,7 @@ Inkweld can automatically create snapshots of your edited documents, providing a
 Auto-snapshots are triggered in two situations:
 
 - **Closing a tab** — when you close a tab for a document or worldbuilding element you edited, an auto-snapshot is created for it.
-- **Leaving the project** — when you navigate away from the project, auto-snapshots are created for any remaining edited documents and elements that haven't been snapshotted yet.
+- **Leaving the project** — when you navigate away from the project or log out, auto-snapshots are created for any remaining edited documents and elements that haven't been snapshotted yet.
 
 Additional details:
 
@@ -102,9 +102,12 @@ Auto-snapshots are **enabled by default**. To toggle them:
 
 Both types are stored the same way and can be restored identically.
 
-## Snapshots in a Browser Profile
+## Where Snapshots Are Kept
 
-Snapshots work fully with a Browser profile (no server). They are stored in your browser's IndexedDB alongside your project data. When connected to a server, snapshots sync automatically.
+Snapshots are stored in your browser, alongside your project data. With a **Browser profile**, that is the only place.
+
+- **Cloud Sync profile**: they are also copied to your folder in the cloud storage, and from there to your other devices.
+- **Server profile**: each snapshot of your own project is also sent to the server, so that you find it on your other devices. One that you take without a connection, or while the server can't be reached, is sent later, with the time you took it: open the project again when you are back online. Snapshots that you take in somebody else's project stay in your browser.
 
 ## Worldbuilding Snapshots
 

@@ -1889,6 +1889,11 @@
             "additionalProperties": {
               "nullable": true
             }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was taken, for a snapshot that is sent later. Sending the same one again does not store it twice."
           }
         },
         "required": [

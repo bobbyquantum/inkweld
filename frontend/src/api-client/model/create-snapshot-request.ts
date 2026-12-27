@@ -16,4 +16,8 @@ export interface CreateSnapshotRequest {
   worldbuildingData?: { [key: string]: any | null };
   wordCount?: number;
   metadata?: { [key: string]: any | null };
+  /**
+   * When it was taken, for a snapshot that is sent later. Sending the same one again does not store it twice.
+   */
+  createdAt?: string;
 }

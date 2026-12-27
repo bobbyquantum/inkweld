@@ -228,5 +228,7 @@ written in one that is closed before the connection returns goes out like this:
   than the checkpoint says: the server may have lost it. It goes by the manifest
   and the checkpoints alone, so a project without changes takes two requests.
   The tree and open chapters are left to their own connections.
+  The owner's snapshots that are still `synced: false` go last, so a snapshot
+  that can't be sent when it is made needs no try of its own.
 - An edit without a connection also sets `contentPending`, so the project is
   sent when the app starts or the connection returns, even if nobody opens it.

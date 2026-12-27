@@ -2,7 +2,10 @@ import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { requireAuth } from '../middleware/auth';
 import { projectService } from '../services/project.service';
 import { userService } from '../services/user.service';
-import { documentSnapshotService } from '../services/document-snapshot.service';
+import {
+  documentSnapshotService,
+  type DocumentSnapshotSummary,
+} from '../services/document-snapshot.service';
 import { activityService } from '../services/activity.service';
 import { UnauthorizedError, ForbiddenError, NotFoundError } from '../errors';
 import { type AppContext } from '../types/context';
@@ -136,6 +139,19 @@ snapshotRoutes.openapi(getSnapshotRoute, async (c) => {
   return c.json(response, 200);
 });
 
+/** A stored snapshot as the API describes it, without its content. */
+function toDocumentSnapshot(snapshot: DocumentSnapshotSummary) {
+  return {
+    id: snapshot.id,
+    documentId: snapshot.documentId,
+    name: snapshot.name,
+    description: snapshot.description,
+    wordCount: snapshot.wordCount,
+    metadata: snapshot.metadata,
+    createdAt: new Date(snapshot.createdAt).toISOString(),
+  };
+}
+
 // Create snapshot route
 const createSnapshotRoute = createRoute({
   method: 'post',
@@ -193,6 +209,19 @@ snapshotRoutes.openapi(createSnapshotRoute, async (c) => {
     throw new NotFoundError('User not found');
   }
 
+  const createdAt = data.createdAt === undefined ? undefined : Date.parse(data.createdAt);
+  const known =
+    createdAt === undefined
+      ? undefined
+      : await documentSnapshotService.findSame(db, {
+          projectId: project.id,
+          documentId: data.documentId,
+          userId: user.id,
+          name: data.name,
+          createdAt,
+        });
+  if (known) return c.json(toDocumentSnapshot(known), 201);
+
   const snapshot = await documentSnapshotService.create(db, {
     documentId: data.documentId,
     projectId: project.id,
@@ -203,6 +232,7 @@ snapshotRoutes.openapi(createSnapshotRoute, async (c) => {
     worldbuildingData: data.worldbuildingData,
     wordCount: data.wordCount,
     metadata: data.metadata,
+    createdAt,
   });
 
   await activityService.record(db, {
@@ -217,18 +247,7 @@ snapshotRoutes.openapi(createSnapshotRoute, async (c) => {
     },
   });
 
-  return c.json(
-    {
-      id: snapshot.id,
-      documentId: snapshot.documentId,
-      name: snapshot.name,
-      description: snapshot.description,
-      wordCount: snapshot.wordCount,
-      metadata: snapshot.metadata,
-      createdAt: new Date(snapshot.createdAt).toISOString(),
-    },
-    201
-  );
+  return c.json(toDocumentSnapshot(snapshot), 201);
 });
 
 // Delete snapshot route

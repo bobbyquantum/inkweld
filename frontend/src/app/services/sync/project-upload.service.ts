@@ -144,23 +144,19 @@ export class ProjectUploadService {
    * was written here without a connection, or in a chapter that was closed
    * before it was sent, and what the server has lost since, because an older
    * backup was put in its place, say. Such a chapter would otherwise go out
-   * only when it's opened here again. The tree and what is on screen have
-   * connections of their own. Never rejects.
+   * only when it's opened here again. Snapshots that couldn't be sent when
+   * they were made go too. The tree and what is on screen have connections of
+   * their own. Never rejects.
    */
   sendChanges(projectKey: string): Promise<void> {
     return this.whenFree(projectKey, async () => {
       try {
         const project = await this.findOnServer(projectKey);
         if (!project || project.access?.canWrite === false) return;
-        const manifest = await this.readManifest(projectKey);
-        const server = { projectId: project.id, manifest };
-        const doubtful = await this.findDoubtful(projectKey, server);
-        if (doubtful.size === 0) return;
-        const left = await this.sendDocuments(projectKey, server, doubtful);
-        this.logger.info(
-          'ProjectUpload',
-          `Compared ${doubtful.size} document(s) of ${projectKey}, ${left.length} could not be sent`
-        );
+        await this.sendDoubtful(projectKey, project.id);
+        if (project.access?.isOwner !== false) {
+          await this.snapshots.sendPendingSnapshots(projectKey);
+        }
       } catch (error) {
         this.logger.warn(
           'ProjectUpload',
@@ -169,6 +165,21 @@ export class ProjectUploadService {
         );
       }
     });
+  }
+
+  private async sendDoubtful(
+    projectKey: string,
+    projectId: string
+  ): Promise<void> {
+    const manifest = await this.readManifest(projectKey);
+    const server = { projectId, manifest };
+    const doubtful = await this.findDoubtful(projectKey, server);
+    if (doubtful.size === 0) return;
+    const left = await this.sendDocuments(projectKey, server, doubtful);
+    this.logger.info(
+      'ProjectUpload',
+      `Compared ${doubtful.size} document(s) of ${projectKey}, ${left.length} could not be sent`
+    );
   }
 
   /** Run something that sends a project, one at a time over all windows. */

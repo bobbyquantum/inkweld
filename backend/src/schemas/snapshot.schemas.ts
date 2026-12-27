@@ -32,6 +32,10 @@ export const CreateSnapshotRequestSchema = z
     worldbuildingData: z.record(z.string(), z.unknown()).optional(),
     wordCount: z.number().optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
+    createdAt: z.iso.datetime().optional().openapi({
+      description:
+        'When it was taken, for a snapshot that is sent later. Sending the same one again does not store it twice.',
+    }),
   })
   .openapi('CreateSnapshotRequest');
 

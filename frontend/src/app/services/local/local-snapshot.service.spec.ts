@@ -24,6 +24,7 @@ describe('LocalSnapshotService', () => {
   let storageService: DeepMockProxy<StorageService>;
   let logger: DeepMockProxy<LoggerService>;
   let mockDb: IDBDatabase;
+  const real = new StorageService();
 
   const mockSnapshot: StoredSnapshot = {
     id: 'testuser/test-project:doc-1:snap-uuid-1',
@@ -36,6 +37,30 @@ describe('LocalSnapshotService', () => {
     createdAt: '2024-01-01T00:00:00.000Z',
     synced: false,
   };
+
+  const snapshotsOfThreeProjects = [
+    'testuser/test-project:doc-1:snap-1',
+    'testuser/test-project:doc-2:snap-2',
+    'testuser/test-project-2:doc-1:snap-3',
+    'other/project:doc-1:snap-4',
+  ];
+
+  /** Use a real database that holds a snapshot for each id. */
+  async function storeForReal(ids: string[]): Promise<IDBDatabase> {
+    const db = await real.initializeDatabase({
+      dbName: 'stored-snapshots',
+      version: 1,
+      stores: { snapshots: 'id' },
+    });
+    // Sequential: the same database for each
+    await forEachSequential(ids, id =>
+      real.put(db, 'snapshots', { ...mockSnapshot, id })
+    );
+    storageService.initializeDatabase.mockResolvedValue(db);
+    storageService.getAll.mockImplementation((...args) => real.getAll(...args));
+    storageService.delete.mockImplementation((...args) => real.delete(...args));
+    return db;
+  }
 
   beforeEach(() => {
     logger = mockDeep<LoggerService>();
@@ -65,6 +90,7 @@ describe('LocalSnapshotService', () => {
   });
 
   afterEach(() => {
+    real.closeAll();
     vi.restoreAllMocks();
   });
 
@@ -242,7 +268,7 @@ describe('LocalSnapshotService', () => {
 
   describe('markSynced', () => {
     it('should mark a snapshot as synced with server ID', async () => {
-      storageService.get.mockResolvedValue(mockSnapshot);
+      storageService.get.mockResolvedValue({ ...mockSnapshot });
       storageService.put.mockResolvedValue(undefined);
       storageService.getAll.mockResolvedValue([]);
 
@@ -366,10 +392,25 @@ describe('LocalSnapshotService', () => {
 
       storageService.getAll.mockResolvedValue(snapshots);
 
-      const result = await service.getUnsyncedSnapshots();
+      const result = await service.getUnsyncedSnapshots(
+        'testuser/test-project'
+      );
 
       expect(result).toHaveLength(2);
       expect(result.every(s => !s.synced)).toBe(true);
+    });
+
+    it('should leave out those of other projects', async () => {
+      await storeForReal(snapshotsOfThreeProjects);
+
+      const result = await service.getUnsyncedSnapshots(
+        'testuser/test-project'
+      );
+
+      expect(result.map(({ id }) => id)).toEqual([
+        'testuser/test-project:doc-1:snap-1',
+        'testuser/test-project:doc-2:snap-2',
+      ]);
     });
   });
 
@@ -394,35 +435,15 @@ describe('LocalSnapshotService', () => {
 
   describe('deleteAllForProject', () => {
     it('should delete all snapshots for a project', async () => {
-      const real = new StorageService();
-      const db = await real.initializeDatabase({
-        dbName: 'snapshots-of-two-projects',
-        version: 1,
-        stores: { snapshots: 'id' },
-      });
-      const ids = [
-        'testuser/test-project:doc-1:snap-1',
-        'testuser/test-project:doc-2:snap-2',
-        'testuser/test-project-2:doc-1:snap-3',
-        'other/project:doc-1:snap-4',
-      ];
-      // Sequential: the same database for each
-      await forEachSequential(ids, id =>
-        real.put(db, 'snapshots', { ...mockSnapshot, id })
-      );
-      storageService.initializeDatabase.mockResolvedValue(db);
-      storageService.delete.mockImplementation((...args) =>
-        real.delete(...args)
-      );
+      const db = await storeForReal(snapshotsOfThreeProjects);
 
       await service.deleteAllForProject('testuser/test-project');
 
       const left = await real.getAll<StoredSnapshot>(db, 'snapshots');
-      expect(left.map(({ id }) => id).sort()).toEqual([
+      expect(left.map(({ id }) => id)).toEqual([
         'other/project:doc-1:snap-4',
         'testuser/test-project-2:doc-1:snap-3',
       ]);
-      real.closeAll();
     });
   });
 

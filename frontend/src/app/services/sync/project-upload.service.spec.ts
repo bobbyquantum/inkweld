@@ -659,6 +659,23 @@ describe('ProjectUploadService', () => {
       expect(sent()).toEqual([]);
     });
 
+    it('sends the snapshots that wait here too', async () => {
+      await service.sendChanges(KEY);
+
+      expect(snapshots.sendPendingSnapshots).toHaveBeenCalledWith(KEY);
+    });
+
+    it("keeps a collaborator's snapshots, which the server refuses", async () => {
+      doubtful = new Set([document('one')]);
+      const access = { canRead: true, canWrite: true, isOwner: false };
+      projectsApi.getProject.mockReturnValue(of({ id: 'p1', access }));
+
+      await service.sendChanges(KEY);
+
+      expect(sent()).toEqual([document('one')]);
+      expect(snapshots.sendPendingSnapshots).not.toHaveBeenCalled();
+    });
+
     it('waits until the whole project was sent', async () => {
       doubtful = new Set([document('one')]);
 

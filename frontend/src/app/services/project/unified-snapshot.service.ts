@@ -1,5 +1,5 @@
 import { HttpContext, HttpErrorResponse } from '@angular/common/http';
-import { inject, Injectable, signal } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 import {
   type CreateSnapshotRequest,
@@ -106,6 +106,12 @@ const ELEMENT_SCHEMA_SNAPSHOT_KEY = '__elementSchema';
  */
 const ELEMENT_IDENTITY_SNAPSHOT_KEY = '__elementIdentity';
 
+/** The date of an imported snapshot is whatever its archive says. */
+function toIsoDate(date: string): string | undefined {
+  const time = Date.parse(date);
+  return Number.isNaN(time) ? undefined : new Date(time).toISOString();
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -118,9 +124,6 @@ export class UnifiedSnapshotService {
   private readonly snapshotsApi = inject(SnapshotsService);
   private readonly documentService = inject(DocumentService);
   private readonly worldbuildingService = inject(WorldbuildingService);
-
-  /** Whether a sync operation is in progress */
-  readonly isSyncing = signal(false);
 
   /** The last call of {@link sendPendingSnapshots}, which the next waits for */
   private lastPass: Promise<unknown> = Promise.resolve();
@@ -662,30 +665,6 @@ export class UnifiedSnapshotService {
   // ─────────────────────────────────────────────────────────────────────────────
 
   /**
-   * Sync all pending snapshots to server.
-   *
-   * Called when coming back online or periodically.
-   */
-  async syncPendingSnapshots(): Promise<void> {
-    if (this.syncFactory.isLocalMode()) {
-      return;
-    }
-
-    const project = this.projectState.project();
-    if (!project) {
-      return;
-    }
-
-    this.isSyncing.set(true);
-
-    try {
-      await this.sendPendingSnapshots(`${project.username}/${project.slug}`);
-    } finally {
-      this.isSyncing.set(false);
-    }
-  }
-
-  /**
    * Send a project's snapshots that only this device has, whether or not the
    * project is open. One pass runs at a time, also when the app is open in
    * several windows: the server would store what two of them send twice.
@@ -702,9 +681,8 @@ export class UnifiedSnapshotService {
   }
 
   /** The snapshots of a project that only this device has. */
-  async findUnsentSnapshots(projectKey: string): Promise<StoredSnapshot[]> {
-    const unsynced = await this.localSnapshots.getUnsyncedSnapshots();
-    return unsynced.filter(s => s.id.startsWith(`${projectKey}:`));
+  findUnsentSnapshots(projectKey: string): Promise<StoredSnapshot[]> {
+    return this.localSnapshots.getUnsyncedSnapshots(projectKey);
   }
 
   private oneAtATime<T>(send: () => Promise<T>): Promise<T> {
@@ -737,7 +715,7 @@ export class UnifiedSnapshotService {
     const failed: StoredSnapshot[] = [];
 
     // Sequential: snapshots are sent to the server one at a time, in order,
-    // since it dates them by their arrival.
+    // since an older version of it dates them by their arrival.
     await forEachSequential(unsynced, async (snapshot, index) => {
       onProgress?.(index, unsynced.length);
       if (!(await this.syncSnapshotToServer(snapshot, token))) {
@@ -771,6 +749,7 @@ export class UnifiedSnapshotService {
         worldbuildingData: snapshot.worldbuildingData ?? undefined,
         wordCount: snapshot.wordCount,
         metadata: snapshot.metadata ?? undefined,
+        createdAt: toIsoDate(snapshot.createdAt),
       };
 
       const serverSnapshot = await firstValueFrom(
@@ -798,7 +777,7 @@ export class UnifiedSnapshotService {
         `Failed to sync snapshot ${snapshot.id} to server`,
         err
       );
-      // Don't throw - we'll try again later
+      // Sent again the next time the project is open and connected
       return false;
     }
   }
@@ -820,48 +799,6 @@ export class UnifiedSnapshotService {
 
     const projectKey = `${project.username}/${project.slug}`;
     return this.localSnapshots.getSnapshotsForExport(projectKey);
-  }
-
-  /**
-   * Import snapshots from archive.
-   *
-   * @param snapshots Array of snapshot data from archive
-   */
-  async importSnapshots(
-    snapshots: Array<{
-      documentId: string;
-      name: string;
-      description?: string;
-      xmlContent?: string;
-      worldbuildingData?: Record<string, unknown>;
-      wordCount?: number;
-      metadata?: Record<string, unknown>;
-      createdAt: string;
-    }>
-  ): Promise<StoredSnapshot[]> {
-    const project = this.projectState.project();
-    if (!project) {
-      throw new Error('No active project');
-    }
-
-    const projectKey = `${project.username}/${project.slug}`;
-    const imported: StoredSnapshot[] = [];
-
-    // Sequential: imports are ordered and write to the same IndexedDB store.
-    await forEachSequential(snapshots, async snapshot => {
-      const stored = await this.localSnapshots.importSnapshot(
-        projectKey,
-        snapshot
-      );
-      imported.push(stored);
-    });
-
-    // Try to sync to server if online
-    if (!this.syncFactory.isLocalMode()) {
-      await this.syncPendingSnapshots();
-    }
-
-    return imported;
   }
 
   // ─────────────────────────────────────────────────────────────────────────────

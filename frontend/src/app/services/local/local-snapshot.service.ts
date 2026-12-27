@@ -122,6 +122,12 @@ function documentIdIn(projectKey: string, documentId: string): string {
     : [...projectKey.split('/'), elementId].join(':');
 }
 
+/** The keys of all snapshots of a project */
+function keysOf(projectKey: string): IDBKeyRange {
+  const prefix = `${projectKey}:`;
+  return IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+}
+
 /** The last part of a snapshot's composite id. */
 function uuidOf(snapshot: { id: string }): string {
   return snapshot.id.slice(snapshot.id.lastIndexOf(':') + 1);
@@ -320,15 +326,16 @@ export class LocalSnapshotService {
   }
 
   /**
-   * Get all unsynced snapshots (for sync to server).
+   * Get a project's unsynced snapshots (for sync to server).
    *
+   * @param projectKey Project key
    * @returns Array of full snapshot records that need syncing
    */
-  async getUnsyncedSnapshots(): Promise<StoredSnapshot[]> {
-    const db = await this.ensureDb();
+  async getUnsyncedSnapshots(projectKey: string): Promise<StoredSnapshot[]> {
     const all = await this.storageService.getAll<StoredSnapshot>(
-      db,
-      STORE_NAME
+      await this.ensureDb(),
+      STORE_NAME,
+      keysOf(projectKey)
     );
     return all.filter(s => !s.synced);
   }
@@ -389,11 +396,10 @@ export class LocalSnapshotService {
    * @param projectKey Project key
    */
   async deleteAllForProject(projectKey: string): Promise<void> {
-    const prefix = `${projectKey}:`;
     await this.storageService.delete(
       await this.ensureDb(),
       STORE_NAME,
-      IDBKeyRange.bound(prefix, `${prefix}\uffff`)
+      keysOf(projectKey)
     );
     this.logger.debug('LocalSnapshot', `Deleted snapshots for ${projectKey}`);
   }

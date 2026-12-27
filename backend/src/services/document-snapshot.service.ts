@@ -73,6 +73,30 @@ class DocumentSnapshotService {
   }
 
   /**
+   * Find what a device has sent before. It sends a snapshot again when it never
+   * got the answer, for example because the connection broke off.
+   */
+  async findSame(
+    db: DatabaseInstance,
+    sent: Pick<DocumentSnapshot, 'projectId' | 'documentId' | 'userId' | 'name' | 'createdAt'>
+  ): Promise<DocumentSnapshot | undefined> {
+    const result = await db
+      .select()
+      .from(documentSnapshots)
+      .where(
+        and(
+          eq(documentSnapshots.projectId, sent.projectId),
+          eq(documentSnapshots.documentId, sent.documentId),
+          eq(documentSnapshots.createdAt, sent.createdAt),
+          eq(documentSnapshots.userId, sent.userId),
+          eq(documentSnapshots.name, sent.name)
+        )
+      )
+      .limit(1);
+    return result[0];
+  }
+
+  /**
    * Create a new document snapshot
    */
   async create(
@@ -87,6 +111,8 @@ class DocumentSnapshotService {
       worldbuildingData?: Record<string, unknown>;
       wordCount?: number;
       metadata?: Record<string, unknown>;
+      /** When it was taken, if not just now. A date in the future counts as now. */
+      createdAt?: number;
     }
   ): Promise<DocumentSnapshot> {
     const id = crypto.randomUUID();
@@ -101,7 +127,7 @@ class DocumentSnapshotService {
       worldbuildingData: data.worldbuildingData || null,
       wordCount: data.wordCount || null,
       metadata: data.metadata || null,
-      createdAt: Date.now(),
+      createdAt: Math.min(data.createdAt ?? Infinity, Date.now()),
     };
 
     await db.insert(documentSnapshots).values(newSnapshot);
