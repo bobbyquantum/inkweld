@@ -971,11 +971,20 @@ export class WorldbuildingService {
       return {};
     }
 
-    const identityMap = connection.identityMap;
+    return this.readIdentity(connection.identityMap);
+  }
+
+  private readIdentity(map: Y.Map<unknown>): WorldbuildingIdentity {
+    // Imports before `ArchiveWorldbuildingData.identity` stored a group of
+    // fields called "description" here.
+    const textOf = (key: string) => {
+      const value = map.get(key);
+      return typeof value === 'string' ? value : undefined;
+    };
     return {
-      image: identityMap.get('image') as string | undefined,
-      description: identityMap.get('description') as string | undefined,
-      appearance: this.readAppearance(identityMap),
+      image: textOf('image'),
+      description: textOf('description'),
+      appearance: this.readAppearance(map),
     };
   }
 
@@ -1127,13 +1136,7 @@ export class WorldbuildingService {
     }
 
     const identityMap = connection.identityMap;
-    const observer = () => {
-      callback({
-        image: identityMap.get('image') as string | undefined,
-        description: identityMap.get('description') as string | undefined,
-        appearance: this.readAppearance(identityMap),
-      });
-    };
+    const observer = () => callback(this.readIdentity(identityMap));
 
     identityMap.observeDeep(observer);
     return () => identityMap.unobserveDeep(observer);

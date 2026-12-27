@@ -170,6 +170,8 @@ interface ArchiveWorldbuildingData {
   schemaId: string;
   /** Flattened field data */
   data: Record<string, unknown>;
+  /** Description and picture of the element's Identity section */
+  identity?: { description?: string; image?: string };
   /** The element's own schema copy, when it has one */
   schema?: ElementTypeSchema;
   /** Content hash of the shared schema this copy was last aligned to */
@@ -180,6 +182,8 @@ interface ArchiveWorldbuildingData {
   prose?: Record<string, string>;
 }
 ```
+
+`identity` holds what the element's Identity section shows. It is kept apart from `data` because schemas can use the same names there: Item has a `description` field, and Region has a `description` field group. Archives from before this field only have the two texts in `data`, and versions of Inkweld from then only read them there. So the export also writes `description` and `image` into `data` wherever the schema has no field of that name, with a field group of that name in dot notation beside it. The import leaves these copies out of the element's fields again (`archive-identity.ts`).
 
 `appearance` is stored in the element's identity map, not in `data`, because schemas such as Character already use an `appearance` field group there.
 
@@ -272,7 +276,7 @@ An archive states the oldest version that holds all of its contents (`archiveVer
 
 ### Optional Files and Compatibility
 
-`manifest.json`, `project.json`, `elements.json`, `documents.json` and `worldbuilding.json` are required: without one of them the import stops with `CorruptedArchive`. The other files, such as `time-systems.json`, `generators.json`, `media-tags.json` and `relationship-types.json`, are optional. Some were added later without a version bump, and a missing one is read as an empty list, so older archives still import. The same holds for the `appearance`, `prose`, `schema` and `schemaBaseHash` fields of a worldbuilding entry.
+`manifest.json`, `project.json`, `elements.json`, `documents.json` and `worldbuilding.json` are required: without one of them the import stops with `CorruptedArchive`. The other files, such as `time-systems.json`, `generators.json`, `media-tags.json` and `relationship-types.json`, are optional. Some were added later without a version bump, and a missing one is read as an empty list, so older archives still import. The same holds for the `identity`, `appearance`, `prose`, `schema` and `schemaBaseHash` fields of a worldbuilding entry.
 
 That says nothing about the other direction: an older version of Inkweld that doesn't know a file or field drops it without a word. If that would lose something the writer made, the archive needs a new version number.
 

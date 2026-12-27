@@ -153,6 +153,14 @@ export interface ArchiveDocumentContent {
   content: unknown;
 }
 
+/** What the Identity page of a worldbuilding element holds. */
+export interface ArchiveIdentity {
+  /** Short description for tooltips and previews */
+  description?: string;
+  /** Image URL or media reference */
+  image?: string;
+}
+
 /**
  * Worldbuilding data for a worldbuilding element.
  * Stored as plain JSON (flattened from Yjs Y.Map).
@@ -162,8 +170,14 @@ export interface ArchiveWorldbuildingData {
   elementId: string;
   /** Schema ID (e.g., 'character-v1', 'location-v1') */
   schemaId: string;
-  /** Flattened data from Y.Map */
+  /**
+   * Flattened data from Y.Map. Where no field of the template has the name,
+   * `description` and `image` are copies of what `identity` holds, for
+   * versions of Inkweld that don't know it.
+   */
   data: Record<string, unknown>;
+  /** Archives from before this only have the copies in `data`. */
+  identity?: ArchiveIdentity;
   /**
    * Per-element background appearance (menu / content regions), stored in
    * the element's identity map rather than its data map. Kept separate from

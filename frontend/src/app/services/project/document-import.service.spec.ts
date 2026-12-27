@@ -1,5 +1,7 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { type ArchiveWorldbuildingData } from '@models/project-archive';
+import { type ElementTypeSchema } from '@models/schema-types';
 import { readProseTabs } from '@utils/prose-tabs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -8,6 +10,7 @@ import { readRecords, refuseWrites } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { LoggerService } from '../core/logger.service';
 import { StorageContextService } from '../core/storage-context.service';
+import { packIdentity } from './archive-identity';
 import { DocumentImportService } from './document-import.service';
 
 /** Reads what this browser now has under `documentId` in its own profile. */
@@ -401,6 +404,94 @@ describe('DocumentImportService', () => {
           'The fertile lowlands.'
         );
       });
+    });
+
+    describe('identity', () => {
+      const region: ElementTypeSchema = {
+        id: 'region-v1',
+        name: 'Region',
+        icon: 'landscape',
+        description: '',
+        version: 1,
+        tabs: [
+          {
+            key: 'description',
+            label: 'Description',
+            fields: [
+              {
+                key: 'description.overview',
+                label: 'Overview',
+                type: 'textarea',
+              },
+            ],
+          },
+        ],
+      };
+
+      async function importEntry(
+        entry: Omit<ArchiveWorldbuildingData, 'elementId'>,
+        templates: ElementTypeSchema[]
+      ): Promise<{ data: unknown; identity: unknown }> {
+        await service.writeWorldbuildingData(
+          { elementId: 'wb-identity', ...entry },
+          'testuser',
+          'project-slug',
+          templates
+        );
+        const written = await readStored(
+          'worldbuilding:testuser:project-slug:wb-identity'
+        );
+        return {
+          data: written.getMap('worldbuilding').toJSON(),
+          identity: written.getMap('identity').toJSON(),
+        };
+      }
+
+      it('comes back beside a group of fields with the same name', async () => {
+        const data = { description: { overview: 'The breadbasket' } };
+        const identity = { description: 'Where Ada grew up' };
+
+        const imported = await importEntry(
+          { schemaId: region.id, ...packIdentity(data, identity, region) },
+          [region]
+        );
+
+        expect(imported).toEqual({
+          data: { schemaId: region.id, ...data },
+          identity,
+        });
+      });
+
+      it('is empty where an older archive has a group in its place', async () => {
+        const data = { description: { overview: 'The breadbasket' } };
+
+        await expect(
+          importEntry({ schemaId: region.id, data }, [region])
+        ).resolves.toEqual({
+          data: { schemaId: region.id, ...data },
+          identity: {},
+        });
+      });
+
+      it.each([
+        { of: 'the project', schema: undefined, templates: [region] },
+        { of: 'its own', schema: region, templates: [] },
+      ])(
+        'has no copies among the values of a template of $of',
+        async ({ schema, templates }) => {
+          const data = {
+            description: 'The fertile lowlands',
+            image: 'media://img-vales',
+          };
+
+          await expect(
+            importEntry({ schemaId: region.id, data, schema }, templates)
+          ).resolves.toEqual({
+            data: { schemaId: region.id },
+            identity: data,
+          });
+        }
+      );
     });
 
     it('keeps a field group when a flat identity key shares its name', async () => {

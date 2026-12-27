@@ -315,7 +315,12 @@ export class UnifiedProjectService {
 
     // Import worldbuilding data
     await forEachSequential(archive.worldbuilding, wb =>
-      this.documentImport.writeWorldbuildingData(wb, username, slug)
+      this.documentImport.writeWorldbuildingData(
+        wb,
+        username,
+        slug,
+        archive.schemas
+      )
     );
 
     // Import schemas

@@ -974,7 +974,8 @@ describe('ProjectImportService', () => {
       expect(documentImport.writeWorldbuildingData).toHaveBeenCalledWith(
         mira,
         'testuser',
-        'imported-project'
+        'imported-project',
+        mockArchive.schemas
       );
     });
 
@@ -1011,7 +1012,8 @@ describe('ProjectImportService', () => {
           data: { name: 'Hero' },
         },
         'testuser',
-        'imported-project'
+        'imported-project',
+        mockArchive.schemas
       );
     });
 

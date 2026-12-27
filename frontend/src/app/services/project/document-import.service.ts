@@ -1,9 +1,12 @@
 import { inject, Injectable } from '@angular/core';
 import { type ArchiveWorldbuildingData } from '@models/project-archive';
+import { type ElementTypeSchema } from '@models/schema-types';
 import { LoggerService } from '@services/core/logger.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { DocumentStorageService } from '@services/local/document-storage.service';
 import * as Y from 'yjs';
+
+import { unpackIdentity } from './archive-identity';
 
 /**
  * Service for importing document content into Yjs/IndexedDB.
@@ -67,11 +70,13 @@ export class DocumentImportService {
    * @param wb - The worldbuilding data from the archive
    * @param username - Project owner
    * @param slug - Project slug
+   * @param templates - The project's templates, which tell its fields
    */
   async writeWorldbuildingData(
     wb: ArchiveWorldbuildingData,
     username: string,
-    slug: string
+    slug: string,
+    templates: ElementTypeSchema[] = []
   ): Promise<void> {
     // Database name must match worldbuilding.service.ts createConnection():
     // the project-scoped doc id under the active profile's prefix
@@ -88,7 +93,7 @@ export class DocumentImportService {
 
       await this.documentStorage.use(docId, new Y.Doc(), async stored => {
         stored.doc.transact(() => {
-          this.writeEntry(stored.doc, wb);
+          this.writeEntry(stored.doc, wb, templates);
           if (prose) writeProse?.(stored.doc, prose);
         });
         await stored.flush();
@@ -107,7 +112,14 @@ export class DocumentImportService {
     }
   }
 
-  private writeEntry(ydoc: Y.Doc, wb: ArchiveWorldbuildingData): void {
+  private writeEntry(
+    ydoc: Y.Doc,
+    wb: ArchiveWorldbuildingData,
+    templates: ElementTypeSchema[]
+  ): void {
+    const template =
+      wb.schema ?? templates.find(({ id }) => id === wb.schemaId);
+    const { data, identity } = unpackIdentity(wb, template);
     // Map name must match worldbuilding.service.ts ('worldbuilding', not 'data')
     const dataMap = ydoc.getMap<unknown>('worldbuilding');
 
@@ -117,20 +129,16 @@ export class DocumentImportService {
     // (`{"appearance": {"height": ...}}`); built-in templates and older
     // archives use dot-notation keys (`"appearance.height"`). Both land in
     // the same nested map.
-    for (const [key, value] of Object.entries(wb.data)) {
+    for (const [key, value] of Object.entries(data)) {
       this.setWorldbuildingValue(dataMap, key, value);
     }
 
     // Also store the schema ID
     dataMap.set('schemaId', wb.schemaId);
 
-    // Copy identity fields (description, image) to the identity map
     const identityMap = ydoc.getMap<unknown>('identity');
-    if (wb.data['description']) {
-      identityMap.set('description', wb.data['description']);
-    }
-    if (wb.data['image']) {
-      identityMap.set('image', wb.data['image']);
+    for (const [key, value] of Object.entries(identity)) {
+      identityMap.set(key, value);
     }
     if (wb.appearance && typeof wb.appearance === 'object') {
       identityMap.set(

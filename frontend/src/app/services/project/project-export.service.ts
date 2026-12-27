@@ -8,7 +8,6 @@ import {
   SnapshotsService,
 } from '@inkweld/index';
 import { canvasMetadataKey, parseCanvasId } from '@models/canvas-edit';
-import { type ElementAppearance } from '@models/element-appearance';
 import JSZip from '@progress/jszip-esm';
 import { mediaExtension } from '@utils/media-extension';
 import { projectCoverUrl } from '@utils/project-cover-url';
@@ -38,7 +37,11 @@ import { MediaSyncService } from '../local/media-sync.service';
 import { DocumentRefreshService } from '../sync/document-refresh.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import { hasContent } from '../worldbuilding/entry-values';
-import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
+import {
+  type WorldbuildingIdentity,
+  WorldbuildingService,
+} from '../worldbuilding/worldbuilding.service';
+import { packIdentity } from './archive-identity';
 import { DocumentService } from './document.service';
 import { ProjectStateService } from './project-state.service';
 
@@ -216,7 +219,7 @@ export class ProjectExportService {
         'Packaging worldbuilding data...'
       );
       const { worldbuilding, missing: missingEntries } =
-        await this.getWorldbuildingData(elements, username, slug);
+        await this.getWorldbuildingData(lists, username, slug);
 
       // Phase 3: Get snapshots
       this.updateProgress(
@@ -578,7 +581,12 @@ export class ProjectExportService {
    * those whose data can't be had.
    */
   private async getWorldbuildingData(
-    elements: Element[],
+    {
+      elements,
+      schemas,
+    }: Pick<ProjectArchive, 'schemas'> & {
+      elements: Element[];
+    },
     username: string,
     slug: string
   ): Promise<{ worldbuilding: ArchiveWorldbuildingData[]; missing: string[] }> {
@@ -612,19 +620,16 @@ export class ProjectExportService {
           const schemaId = (data['schemaId'] as string) || elem.schemaId || '';
           const flatData = this.flattenYjsData(data);
 
-          const appearance = await this.mergeIdentityData(
-            elem.id,
-            username,
-            slug,
-            flatData
-          );
-
           const schemaCopy =
             await this.worldbuildingService.getElementSchemaCopy(
               elem.id,
               username,
               slug
             );
+
+          const identity = await this.readIdentity(elem.id, username, slug);
+          const template =
+            schemaCopy?.schema ?? schemas.find(({ id }) => id === schemaId);
 
           const doc = await this.worldbuildingService.openElementDocument(
             elem.id,
@@ -636,8 +641,9 @@ export class ProjectExportService {
           worldbuilding.push({
             elementId: elem.id,
             schemaId,
-            data: flatData,
-            ...(appearance ? { appearance } : {}),
+            ...(identity
+              ? packIdentity(flatData, identity, template)
+              : { data: flatData }),
             ...(schemaCopy
               ? {
                   schema: schemaCopy.schema,
@@ -686,31 +692,18 @@ export class ProjectExportService {
     );
   }
 
-  /**
-   * Merge the identity fields (image, description) stored in an element's
-   * separate identity Yjs map into its flattened data, and return the
-   * element's appearance (kept alongside the data in the archive). Identity
-   * read failures are logged and leave the data untouched.
-   */
-  private async mergeIdentityData(
+  /** What an entry's Identity page holds. Failing to read it is only logged. */
+  private async readIdentity(
     elementId: string,
     username: string,
-    slug: string,
-    flatData: Record<string, unknown>
-  ): Promise<ElementAppearance | undefined> {
+    slug: string
+  ): Promise<WorldbuildingIdentity | undefined> {
     try {
-      const identity = await this.worldbuildingService.getIdentityData(
+      return await this.worldbuildingService.getIdentityData(
         elementId,
         username,
         slug
       );
-      if (identity.image) {
-        flatData['image'] = identity.image;
-      }
-      if (identity.description && !flatData['description']) {
-        flatData['description'] = identity.description;
-      }
-      return identity.appearance;
     } catch (identityErr) {
       this.logger.warn(
         'ProjectExport',
