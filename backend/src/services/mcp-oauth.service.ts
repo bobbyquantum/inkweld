@@ -917,7 +917,8 @@ class McpOAuthService {
   // ============================================
 
   /**
-   * Get all project grants for a session
+   * Get all project grants for a session: what the app may use now. Projects
+   * that were taken away from an app with access to all projects are left out.
    */
   async getSessionGrants(
     db: DatabaseInstance,
@@ -937,6 +938,7 @@ class McpOAuthService {
       .select({
         projectId: projectCollaborators.projectId,
         role: projectCollaborators.role,
+        status: projectCollaborators.status,
         projectSlug: projects.slug,
         ownerUsername: users.username,
       })
@@ -945,13 +947,15 @@ class McpOAuthService {
       .innerJoin(users, eq(projects.userId, users.id))
       .where(eq(projectCollaborators.mcpSessionId, sessionId));
 
-    const explicit = collaborators.map((c) => ({
-      projectId: c.projectId,
-      projectSlug: c.projectSlug,
-      ownerUsername: c.ownerUsername || '',
-      role: c.role as CollaboratorRole,
-      permissions: roleToMcpPermissions(c.role as CollaboratorRole),
-    }));
+    const explicit = collaborators
+      .filter((c) => c.status !== 'declined')
+      .map((c) => ({
+        projectId: c.projectId,
+        projectSlug: c.projectSlug,
+        ownerUsername: c.ownerUsername || '',
+        role: c.role as CollaboratorRole,
+        permissions: roleToMcpPermissions(c.role as CollaboratorRole),
+      }));
 
     // A revoked session grants no access, even if accessAllProjects is still
     // set on the row (revocation removes collaborator entries and must also
@@ -962,22 +966,23 @@ class McpOAuthService {
 
     // If the session grants access to all of the user's projects, expand to the
     // full project set at the default role, letting explicit per-project grants
-    // act as overrides.
+    // act as overrides. A project that was taken away stays out.
     if (session?.accessAllProjects) {
       const defaultRole: CollaboratorRole = session.defaultRole ?? 'viewer';
       const allProjects = await projectService.findByUserId(db, session.userId);
-      const explicitByProject = new Map(explicit.map((g) => [g.projectId, g]));
-      const merged = allProjects.map((p) => {
-        const override = explicitByProject.get(p.id);
-        const role = override?.role ?? defaultRole;
-        return {
-          projectId: p.id,
-          projectSlug: p.slug,
-          ownerUsername: p.username,
-          role,
-          permissions: roleToMcpPermissions(role),
-        };
-      });
+      const byProject = new Map(collaborators.map((c) => [c.projectId, c]));
+      const merged = allProjects
+        .filter((p) => byProject.get(p.id)?.status !== 'declined')
+        .map((p) => {
+          const role = (byProject.get(p.id)?.role as CollaboratorRole) ?? defaultRole;
+          return {
+            projectId: p.id,
+            projectSlug: p.slug,
+            ownerUsername: p.username,
+            role,
+            permissions: roleToMcpPermissions(role),
+          };
+        });
       // Preserve explicit grants to projects no longer in the owner's list
       // (shouldn't happen, but keeps behaviour predictable).
       for (const g of explicit) {
@@ -1013,58 +1018,42 @@ class McpOAuthService {
     db: DatabaseInstance,
     sessionId: string,
     projectId: string,
-    role: CollaboratorRole,
-    grantedBy: string
+    role: CollaboratorRole
   ): Promise<void> {
-    const [session] = await db
-      .select()
-      .from(mcpOAuthSessions)
-      .where(eq(mcpOAuthSessions.id, sessionId))
-      .limit(1);
-
-    if (!session) {
-      throw new Error('Session not found');
-    }
-
-    const now = Date.now();
-
-    await db.insert(projectCollaborators).values({
-      projectId,
-      userId: session.userId,
-      mcpSessionId: sessionId,
-      collaboratorType: 'oauth_app',
-      role,
-      status: 'accepted',
-      invitedBy: grantedBy,
-      invitedAt: now,
-      acceptedAt: now,
-    });
-
+    await this.writeGrant(db, sessionId, projectId, role, 'accepted');
     oauthLog.info(`Granted ${role} access to project ${projectId} for session ${sessionId}`);
   }
 
   /**
-   * Revoke access to a specific project for an OAuth session
+   * Revoke access to a specific project for an OAuth session. An app that may
+   * use all projects keeps a row that says "not this one": without one the
+   * project would be back at the default role.
    */
   async revokeProjectAccess(
     db: DatabaseInstance,
     sessionId: string,
     projectId: string
   ): Promise<void> {
-    await db
-      .delete(projectCollaborators)
-      .where(
-        and(
-          eq(projectCollaborators.mcpSessionId, sessionId),
-          eq(projectCollaborators.projectId, projectId)
-        )
-      );
+    const session = await this.lookupSession(db, sessionId);
+    if (session?.accessAllProjects) {
+      await this.writeGrant(db, sessionId, projectId, 'viewer', 'declined');
+    } else {
+      await db
+        .delete(projectCollaborators)
+        .where(
+          and(
+            eq(projectCollaborators.mcpSessionId, sessionId),
+            eq(projectCollaborators.projectId, projectId)
+          )
+        );
+    }
 
     oauthLog.info(`Revoked access to project ${projectId} for session ${sessionId}`);
   }
 
   /**
-   * Update role for a project grant
+   * Update role for a project grant. For an app that may use all projects this
+   * makes an exception from the default role.
    */
   async updateProjectRole(
     db: DatabaseInstance,
@@ -1072,17 +1061,42 @@ class McpOAuthService {
     projectId: string,
     role: CollaboratorRole
   ): Promise<void> {
-    await db
-      .update(projectCollaborators)
-      .set({ role })
-      .where(
-        and(
-          eq(projectCollaborators.mcpSessionId, sessionId),
-          eq(projectCollaborators.projectId, projectId)
-        )
-      );
-
+    await this.writeGrant(db, sessionId, projectId, role, 'accepted');
     oauthLog.info(`Updated role to ${role} for project ${projectId}, session ${sessionId}`);
+  }
+
+  /** Store what a session may do in one project, whether it has a row for it yet or not. */
+  private async writeGrant(
+    db: DatabaseInstance,
+    sessionId: string,
+    projectId: string,
+    role: CollaboratorRole,
+    status: 'accepted' | 'declined'
+  ): Promise<void> {
+    const session = await this.lookupSession(db, sessionId);
+    if (!session) {
+      throw new Error('Session not found');
+    }
+
+    const now = Date.now();
+    await db
+      .insert(projectCollaborators)
+      .values({
+        projectId,
+        userId: session.userId,
+        mcpSessionId: sessionId,
+        collaboratorType: 'oauth_app',
+        role,
+        status,
+        invitedBy: session.userId,
+        invitedAt: now,
+        acceptedAt: status === 'accepted' ? now : null,
+      })
+      .onConflictDoUpdate({
+        target: [projectCollaborators.projectId, projectCollaborators.mcpSessionId],
+        targetWhere: isNotNull(projectCollaborators.mcpSessionId),
+        set: { role, status },
+      });
   }
 
   /**
@@ -1133,12 +1147,14 @@ class McpOAuthService {
       .innerJoin(mcpOAuthClients, eq(mcpOAuthSessions.clientId, mcpOAuthClients.id))
       .where(and(eq(mcpOAuthSessions.userId, userId), isNull(mcpOAuthSessions.revokedAt)));
 
-    // Explicit grant count per session, resolved in a single query instead of
-    // one getSessionGrants call per session.
-    const explicitCounts = await (db as D1DatabaseInstance)
+    // Counts per session, resolved in a single query instead of one
+    // getSessionGrants call per session: projects granted one by one, and
+    // projects taken away from an app that may use all.
+    const counts = await (db as D1DatabaseInstance)
       .select({
         sessionId: projectCollaborators.mcpSessionId,
-        count: sql<number>`count(*)`,
+        granted: sql<number>`sum(${projectCollaborators.status} <> 'declined')`,
+        takenAway: sql<number>`sum(${projectCollaborators.status} = 'declined')`,
       })
       .from(projectCollaborators)
       .where(
@@ -1146,9 +1162,7 @@ class McpOAuthService {
       )
       .groupBy(projectCollaborators.mcpSessionId);
 
-    const explicitCountBySession = new Map(
-      explicitCounts.map((r) => [r.sessionId as string, Number(r.count)])
-    );
+    const countsBySession = new Map(counts.map((r) => [r.sessionId as string, r]));
 
     // For all-projects sessions the project count equals the user's project set.
     const allProjectsCount = (await projectService.findByUserId(db, userId)).length;
@@ -1163,8 +1177,8 @@ class McpOAuthService {
       createdAt: session.createdAt,
       lastUsedAt: session.lastUsedAt,
       projectCount: session.accessAllProjects
-        ? allProjectsCount
-        : (explicitCountBySession.get(session.id) ?? 0),
+        ? allProjectsCount - Number(countsBySession.get(session.id)?.takenAway ?? 0)
+        : Number(countsBySession.get(session.id)?.granted ?? 0),
       accessAllProjects: session.accessAllProjects,
       defaultRole: session.defaultRole,
     }));

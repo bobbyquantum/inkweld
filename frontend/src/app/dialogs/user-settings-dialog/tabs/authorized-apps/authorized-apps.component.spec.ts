@@ -422,6 +422,26 @@ describe('AuthorizedAppsComponent', () => {
     expect(component.defaultRole()).toBe('admin');
   });
 
+  it.each([true, false])(
+    'should keep the switch for all projects within reach when no project is left (all projects: %s)',
+    async accessAllProjects => {
+      const session = createMockSession({ accessAllProjects });
+      oauthServiceMock.listOAuthSessions.mockReturnValue(of([session]));
+      oauthServiceMock.getOAuthSessionDetails.mockReturnValue(
+        of(createMockSessionDetails({ session, grants: [] }))
+      );
+      fixture.detectChanges();
+      await component.loadSessions();
+      await component.loadSessionDetails(session.id);
+      fixture.detectChanges();
+
+      const allProjects = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="project-grant-all-projects"]'
+      );
+      expect(allProjects !== null).toBe(accessAllProjects);
+    }
+  );
+
   it('should expose computed grant rows and all-projects state from session details', async () => {
     const details = createMockSessionDetails();
     details.session.accessAllProjects = true;

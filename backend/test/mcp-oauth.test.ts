@@ -14,6 +14,7 @@ import { Database as BunDatabase } from 'bun:sqlite';
 import { eq } from 'drizzle-orm';
 import { join } from 'node:path';
 import * as schema from '../src/db/schema';
+import { collaborationService } from '../src/services/collaboration.service';
 import { mcpOAuthService, OAuthError } from '../src/services/mcp-oauth.service';
 import { SigningSecretError } from '../src/config/signing-secret';
 import { DEV_FALLBACK_SECRET } from '../src/config/env';
@@ -341,7 +342,7 @@ describe('MCP OAuth Service - Session Management', () => {
         issuer: 'http://localhost:8333',
       });
 
-      await mcpOAuthService.grantProjectAccess(db, sessionId, testProject2Id, 'viewer', testUserId);
+      await mcpOAuthService.grantProjectAccess(db, sessionId, testProject2Id, 'viewer');
 
       const grants = await mcpOAuthService.getSessionGrants(db, sessionId);
       expect(grants).toHaveLength(2);
@@ -438,7 +439,7 @@ describe('MCP OAuth Service - Session Management', () => {
         issuer: 'http://localhost:8333',
       });
 
-      await mcpOAuthService.grantProjectAccess(db, sessionId, testProjectId, 'admin', testUserId);
+      await mcpOAuthService.grantProjectAccess(db, sessionId, testProjectId, 'admin');
 
       const grants = await mcpOAuthService.getSessionGrants(db, sessionId);
       expect(grants.find((g) => g.projectId === testProjectId)?.role).toBe('admin');
@@ -467,6 +468,74 @@ describe('MCP OAuth Service - Session Management', () => {
       const grantsAfter = await mcpOAuthService.getSessionGrants(db, sessionId);
       expect(grantsAfter).toHaveLength(1);
       expect(grantsAfter[0].projectId).toBe(testProjectId);
+    });
+
+    describe('exceptions', () => {
+      let sessionId: string;
+
+      beforeEach(async () => {
+        ({ sessionId } = await mcpOAuthService.createSession(db, {
+          userId: testUserId,
+          clientId: testClientId,
+          grants: [],
+          accessAllProjects: true,
+          defaultRole: 'editor',
+          issuer: 'http://localhost:8333',
+        }));
+      });
+
+      /** What the app may use, as project id → role. */
+      async function roles(): Promise<Record<string, string>> {
+        const grants = await mcpOAuthService.getSessionGrants(db, sessionId);
+        return Object.fromEntries(grants.map((g) => [g.projectId, g.role]));
+      }
+
+      it('should set the role of one project', async () => {
+        await mcpOAuthService.updateProjectRole(db, sessionId, testProjectId, 'viewer');
+
+        expect(await roles()).toEqual({ [testProjectId]: 'viewer', [testProject2Id]: 'editor' });
+        const grants = await mcpOAuthService.getSessionGrants(db, sessionId);
+        const permissions = grants.find((g) => g.projectId === testProjectId)?.permissions;
+        expect(permissions).not.toContain('write:elements');
+      });
+
+      it.each([
+        ['at the default role', () => Promise.resolve()],
+        [
+          'with a role of its own',
+          () => mcpOAuthService.updateProjectRole(db, sessionId, testProjectId, 'viewer'),
+        ],
+      ])('should keep a project out that is taken away %s', async (_role, prepare) => {
+        await prepare();
+        await mcpOAuthService.revokeProjectAccess(db, sessionId, testProjectId);
+
+        expect(await roles()).toEqual({ [testProject2Id]: 'editor' });
+        const details = await mcpOAuthService.getSessionDetails(db, sessionId, testUserId);
+        expect(details?.session.projectCount).toBe(1);
+        expect(details?.grants.map((g) => g.projectId)).toEqual([testProject2Id]);
+        const [listed] = await mcpOAuthService.getUserSessions(db, testUserId);
+        expect(listed.projectCount).toBe(1);
+        expect(await collaborationService.getCollaborators(db, testProjectId)).toEqual([]);
+
+        // Another default role doesn't bring it back, and neither does the switch
+        await mcpOAuthService.updateAllProjectsSettings(db, sessionId, true, 'admin');
+        expect(await roles()).toEqual({ [testProject2Id]: 'admin' });
+        await mcpOAuthService.updateAllProjectsSettings(db, sessionId, false);
+        expect(await roles()).toEqual({});
+        const [without] = await mcpOAuthService.getUserSessions(db, testUserId);
+        expect(without.projectCount).toBe(0);
+        await mcpOAuthService.updateAllProjectsSettings(db, sessionId, true, 'viewer');
+        expect(await roles()).toEqual({ [testProject2Id]: 'viewer' });
+      });
+
+      it('should give a project back that was taken away', async () => {
+        await mcpOAuthService.revokeProjectAccess(db, sessionId, testProjectId);
+        await mcpOAuthService.grantProjectAccess(db, sessionId, testProjectId, 'admin');
+
+        expect(await roles()).toEqual({ [testProjectId]: 'admin', [testProject2Id]: 'editor' });
+        const collaborators = await collaborationService.getCollaborators(db, testProjectId);
+        expect(collaborators.map((c) => [c.clientName, c.role])).toEqual([['Test Agent', 'admin']]);
+      });
     });
   });
 

@@ -200,7 +200,9 @@
                   </div>
                 }
 
-                @if (expandedSession()!.grants.length === 0) {
+                @if (
+                  expandedSession()!.grants.length === 0 && !accessAllProjects()
+                ) {
                   <p class="no-grants">
                     {{ 'settings.authorizedAppsTab.noGrants' | transloco }}
                   </p>

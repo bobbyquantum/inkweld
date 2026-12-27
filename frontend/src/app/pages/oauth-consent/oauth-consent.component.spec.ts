@@ -350,6 +350,46 @@ describe('OAuthConsentComponent', () => {
       expect(component.defaultRole()).toBe('admin');
       expect(component.hasSelection()).toBe(true);
     });
+
+    describe('while all projects are chosen', () => {
+      const rows = () =>
+        component.grantRows().map(row => [row.role, row.selected]);
+
+      beforeEach(() => {
+        component.onAllProjectsChange({
+          accessAllProjects: true,
+          defaultRole: 'editor',
+        });
+      });
+
+      it('should show the default role for every project', () => {
+        expect(rows()).toEqual([
+          ['editor', false],
+          ['editor', false],
+        ]);
+      });
+
+      it('should tick a project that is given a role of its own', () => {
+        component.onGrantRoleChange({ projectId: 'proj-2', role: 'viewer' });
+
+        expect(rows()).toEqual([
+          ['editor', false],
+          ['viewer', true],
+        ]);
+      });
+
+      it('should keep the role on show when a project is ticked', () => {
+        component.onGrantSelectionChange({
+          projectId: 'proj-1',
+          selected: true,
+        });
+
+        expect(rows()).toEqual([
+          ['editor', true],
+          ['editor', false],
+        ]);
+      });
+    });
   });
 
   describe('consent submission', () => {
@@ -512,6 +552,23 @@ describe('OAuthConsentComponent', () => {
           defaultRole: 'admin',
         }
       );
+    });
+
+    it('should send a project with a role of its own as an exception', async () => {
+      component.onAllProjectsChange({
+        accessAllProjects: true,
+        defaultRole: 'editor',
+      });
+      component.onGrantRoleChange({ projectId: 'proj-2', role: 'viewer' });
+      component.approve();
+      await fixture.whenStable();
+
+      const [consent] = oauthService.submitConsent.mock.lastCall!.slice(-1);
+      expect(consent).toEqual({
+        grants: [{ projectId: 'proj-2', role: 'viewer' }],
+        accessAllProjects: true,
+        defaultRole: 'editor',
+      });
     });
   });
 

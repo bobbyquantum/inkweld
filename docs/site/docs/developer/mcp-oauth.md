@@ -344,7 +344,7 @@ During the consent flow, users select which projects to share and choose an acce
 
 The consent page asks the server of the active profile about the request. With a Browser or Cloud Sync profile active there is no server to ask, so the page lists the server profiles on the device (or offers to connect to a server) and comes back to the same request in the chosen one. It offers the other server profiles too when the active one's server refuses the request.
 
-Users may instead choose **"Access all my projects"** plus a **default access level**. In that mode the session (`mcp_oauth_sessions.access_all_projects` / `default_role`) expands to every project the user owns (current and future) at the default role, instead of an explicit `project_collaborators` row per project. Explicit per-project grants are still honoured as overrides where present. This choice is carried from the consent page through the authorization code (`mcp_oauth_codes`) to the session.
+Users may instead choose **"Access all my projects"** plus a **default access level**. In that mode the session (`mcp_oauth_sessions.access_all_projects` / `default_role`) expands to every project the user owns (current and future) at the default role, instead of an explicit `project_collaborators` row per project. A row for one project makes an exception: its role applies instead of the default role, and with the status `declined` the project is kept from the app. Removing a project under **Authorized Apps** writes such a row, so that the project isn't back at the default role; adding the project again changes it to `accepted`. Projects created later are not affected. This choice is carried from the consent page through the authorization code (`mcp_oauth_codes`) to the session.
 
 ## Dual-Runtime Support
 
@@ -362,7 +362,7 @@ Users manage authorized OAuth clients from **User Settings → Authorized Apps**
 - View all connected apps
 - Change access levels per project
 - Toggle **"Access all my projects"** and set a default access level
-- Add / revoke individual project access
+- Add / revoke individual project access, also as an exception from **"Access all my projects"**
 - Revoke an app entirely
 
 The OAuth consent page and the Authorized Apps management tab both use the shared `ProjectGrantListComponent` (`frontend/src/app/components/project-grant-list/`) so project-grant editing stays consistent across the two flows.

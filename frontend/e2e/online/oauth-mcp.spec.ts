@@ -1,7 +1,8 @@
-import { type Browser, type Page } from '@playwright/test';
+import { type Browser, type Locator, type Page } from '@playwright/test';
 
 import { canStartIsolatedBackend } from '../common/isolated-backend';
 import { TEST_PASSWORDS } from '../common/test-credentials';
+import { mcpCallTool, performOAuthFlow } from '../mcp/fixtures';
 import { authenticateUser, expect, test } from './fixtures';
 
 const API_BASE = process.env['API_BASE_URL'] ?? 'http://localhost:9333';
@@ -556,5 +557,79 @@ test.describe('Approving an app on a first visit', () => {
 
     await expectApprovalPage(page);
     await page.context().close();
+  });
+});
+
+test.describe('Authorized Apps', () => {
+  test('keeps one project from an app that may use all others', async ({
+    authenticatedPage: page,
+  }) => {
+    const authToken = (await page.evaluate(() =>
+      localStorage.getItem('srv:server-1:auth_token')
+    )) as string;
+    const createProject = async (title: string) => {
+      const slug = `${title.toLowerCase()}-${Date.now()}`;
+      const response = await page.request.post(`${API_BASE}/api/v1/projects`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+        data: { title, slug },
+      });
+      expect(response.ok()).toBeTruthy();
+      return slug;
+    };
+    const novel = await createProject('Novel');
+    const diary = await createProject('Diary');
+    const { accessToken } = await performOAuthFlow(
+      page.request,
+      authToken,
+      novel,
+      'editor'
+    );
+    const works = async (tool: string, args: Record<string, unknown> = {}) => {
+      const { error, result } = await mcpCallTool(
+        page.request,
+        accessToken,
+        tool,
+        { project: `${page.testCredentials.username}/${diary}`, ...args }
+      );
+      return !error && !(result as { isError?: boolean }).isError;
+    };
+    const canRead = () => works('get_project_tree');
+    const canChange = () =>
+      works('create_element', { name: 'Entry', type: 'ITEM' });
+    const row = page
+      .getByTestId('project-grant-row')
+      .filter({ hasText: 'Diary' });
+    const choose = async (select: Locator, option: string) => {
+      await select.click();
+      await page.getByRole('option', { name: option }).click();
+      await expect(select).toContainText(option);
+    };
+
+    await page.goto('/settings');
+    await page.getByTestId('authorized-app-expand').click();
+    const allProjects = page.getByTestId('project-grant-all-projects');
+    await allProjects.getByRole('checkbox').click();
+    await choose(
+      page.getByTestId('project-grant-default-role-select'),
+      'View and edit'
+    );
+    await expect(row).toContainText('View and edit');
+    expect(await canChange()).toBe(true);
+
+    await choose(row.getByTestId('project-grant-role-select'), 'View only');
+    await expect(page.getByText('Permission updated')).toBeVisible();
+    expect(await canChange()).toBe(false);
+    expect(await canRead()).toBe(true);
+
+    await row.getByTestId('project-grant-remove').click();
+    await page.getByTestId('confirm-delete-button').click();
+    await expect(row).toHaveCount(0);
+    expect(await canRead()).toBe(false);
+
+    // It isn't back when the page is opened again
+    await page.reload();
+    await page.getByTestId('authorized-app-expand').click();
+    await expect(page.getByTestId('project-grant-row')).toHaveCount(1);
+    await expect(row).toHaveCount(0);
   });
 });
