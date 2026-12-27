@@ -968,15 +968,20 @@ describe('ProjectComponent', () => {
       ).mockResolvedValue({ success: true, slug: 'imported-project' });
 
       component.onImportClicked();
-      expect(dialogGateway.openImportProjectDialog).toHaveBeenCalledWith(
-        'testuser'
-      );
+      expect(dialogGateway.openImportProjectDialog).toHaveBeenCalled();
     });
 
     it('should show snackbar on successful import', async () => {
       (
         dialogGateway.openImportProjectDialog as ReturnType<typeof vi.fn>
-      ).mockResolvedValue({ success: true, slug: 'imported-project' });
+      ).mockResolvedValue({
+        success: true,
+        username: 'importer',
+        slug: 'imported-project',
+      });
+      vi.mocked(snackBar.open!).mockReturnValue({
+        onAction: () => of(undefined),
+      } as ReturnType<MatSnackBar['open']>);
 
       component.onImportClicked();
       // Wait for the promise to resolve
@@ -987,6 +992,12 @@ describe('ProjectComponent', () => {
         'View',
         { duration: 5000 }
       );
+      // Not to a project of the owner of the one that is open
+      expect(router.navigate).toHaveBeenCalledWith([
+        '/',
+        'importer',
+        'imported-project',
+      ]);
     });
   });
 

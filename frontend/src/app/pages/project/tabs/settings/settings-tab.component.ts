@@ -1316,21 +1316,19 @@ export class SettingsTabComponent implements OnDestroy {
    * Open the import project dialog.
    */
   importProject(): void {
-    const project = this.projectState.project();
-    void this.dialogGateway
-      .openImportProjectDialog(project?.username)
-      .then(result => {
-        if (result?.success && result.slug) {
-          this.snackBar
-            .open('Project imported successfully!', 'View', {
-              duration: 5000,
-            })
-            .onAction()
-            .subscribe(() => {
-              const username = project?.username ?? 'offline';
-              void this.router.navigate(['/', username, result.slug]);
-            });
-        }
-      });
+    void this.dialogGateway.openImportProjectDialog().then(result => {
+      if (result?.success && result.slug) {
+        this.snackBar
+          .open(
+            this.transloco.translate('project.snackbar.projectImported'),
+            this.transloco.translate('project.snackbar.view'),
+            { duration: 5000 }
+          )
+          .onAction()
+          .subscribe(() => {
+            void this.router.navigate(['/', result.username, result.slug]);
+          });
+      }
+    });
   }
 }

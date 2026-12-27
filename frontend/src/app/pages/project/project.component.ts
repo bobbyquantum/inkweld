@@ -815,25 +815,21 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   onImportClicked = (): void => {
-    const project = this.projectState.project();
-    void this.dialogGateway
-      .openImportProjectDialog(project?.username)
-      .then(result => {
-        if (result?.success && result.slug) {
-          this.snackBar
-            .open(
-              this.transloco.translate('project.snackbar.projectImported'),
-              this.transloco.translate('project.snackbar.view'),
-              { duration: 5000 }
-            )
-            .onAction()
-            .subscribe(() => {
-              // Navigate to the imported project
-              const username = project?.username ?? 'offline';
-              void this.router.navigate(['/', username, result.slug]);
-            });
-        }
-      });
+    void this.dialogGateway.openImportProjectDialog().then(result => {
+      if (result?.success && result.slug) {
+        this.snackBar
+          .open(
+            this.transloco.translate('project.snackbar.projectImported'),
+            this.transloco.translate('project.snackbar.view'),
+            { duration: 5000 }
+          )
+          .onAction()
+          .subscribe(() => {
+            // Navigate to the imported project
+            void this.router.navigate(['/', result.username, result.slug]);
+          });
+      }
+    });
   };
 
   exitProject() {

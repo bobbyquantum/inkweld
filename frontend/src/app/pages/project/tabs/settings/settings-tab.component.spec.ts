@@ -1898,15 +1898,17 @@ describe('SettingsTabComponent', () => {
     it('should open import dialog', () => {
       component.importProject();
 
-      expect(dialogGateway.openImportProjectDialog).toHaveBeenCalledWith(
-        'testuser'
-      );
+      expect(dialogGateway.openImportProjectDialog).toHaveBeenCalled();
     });
 
     it('should navigate to an imported project after snackbar action', async () => {
       (
         dialogGateway.openImportProjectDialog as ReturnType<typeof vi.fn>
-      ).mockResolvedValue({ success: true, slug: 'imported-project' });
+      ).mockResolvedValue({
+        success: true,
+        username: 'importer',
+        slug: 'imported-project',
+      });
 
       component.importProject();
       await Promise.resolve();
@@ -1916,9 +1918,10 @@ describe('SettingsTabComponent', () => {
         'View',
         { duration: 5000 }
       );
+      // Not to a project of the owner of the one that is open
       expect(router.navigate).toHaveBeenCalledWith([
         '/',
-        'testuser',
+        'importer',
         'imported-project',
       ]);
     });

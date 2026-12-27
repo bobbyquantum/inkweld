@@ -31,7 +31,11 @@ import { LocalStorageService } from '../local/local-storage.service';
 import { ProjectSyncService } from '../local/project-sync.service';
 import { StorageService } from '../local/storage.service';
 import { getQuotaExceeded } from '../user/storage-usage.service';
-import { ProjectServiceError, slugTakenError } from './project-service-error';
+import {
+  isSlugTaken,
+  ProjectServiceError,
+  slugTakenError,
+} from './project-service-error';
 
 /**
  * Error thrown when a project has been renamed.
@@ -131,12 +135,6 @@ function isRefusal(error: unknown): boolean {
 /** Whether the server says that it has no such project. */
 function isMissing(error: unknown): boolean {
   return isRefusal(error) && (error as HttpErrorResponse).status === 404;
-}
-
-/** Whether the server refused a new project because its address is taken. */
-function isSlugTaken(error: HttpErrorResponse): boolean {
-  const body = error.error as { code?: unknown } | null | undefined;
-  return error.status === 400 && body?.code === 'SLUG_TAKEN';
 }
 
 /** Why the server takes no new project, if it's one of the reasons it names. */

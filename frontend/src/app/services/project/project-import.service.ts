@@ -13,7 +13,7 @@ import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import JSZip from '@progress/jszip-esm';
 import { mediaIdFromReference } from '@utils/media-reference';
 import { slugify, trimHyphens } from '@utils/string-utils';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, from, timeout } from 'rxjs';
 
 import {
   ARCHIVE_VERSION,
@@ -45,6 +45,10 @@ import { UnifiedUserService } from '../user/unified-user.service';
 import { coverTimestamp, resolveMediaType } from './archive-media';
 import { DocumentImportService } from './document-import.service';
 import { ProjectService } from './project.service';
+import { isSlugTaken } from './project-service-error';
+
+/** How long the address waits for the project list of a slow server */
+const LIST_TIMEOUT_MS = 5000;
 
 /**
  * Result of slug validation.
@@ -62,8 +66,6 @@ export interface SlugValidationResult {
 export interface ImportOptions {
   /** Target slug for the imported project (user will be prompted if not provided) */
   slug?: string;
-  /** Target username - defaults to current user */
-  username?: string;
 }
 
 /**
@@ -132,7 +134,7 @@ export class ProjectImportService {
    * Import a project from a ZIP archive file.
    *
    * @param file - The ZIP file to import
-   * @param options - Import options (slug, username)
+   * @param options - Import options (slug)
    * @returns The created project
    * @throws ProjectArchiveError if import fails
    */
@@ -311,13 +313,37 @@ export class ProjectImportService {
   }
 
   /**
+   * Load the projects by which {@link validateSlug} knows what is taken. With
+   * a server the list is as old as the last visit to the bookshelf: it lacks
+   * what was imported in a project's settings or created elsewhere since then.
+   */
+  async loadTakenSlugs(): Promise<void> {
+    const { initialized, projects } = this.projectService;
+    // An empty bookshelf would show that it is loading, behind the window.
+    const isEmptyShelf = initialized() && projects().length === 0;
+    if (this.syncFactory.isLocalMode() || isEmptyShelf) return;
+    try {
+      await firstValueFrom(
+        from(this.projectService.loadAllProjects()).pipe(
+          timeout(LIST_TIMEOUT_MS)
+        )
+      );
+    } catch (err) {
+      this.logger.warn(
+        'ProjectImport',
+        'No project list; the server will say whether the address is taken',
+        err
+      );
+    }
+  }
+
+  /**
    * Validate a slug for availability.
    *
    * @param slug - The slug to validate
-   * @param username - The username context (for offline validation)
    * @returns Validation result with availability status
    */
-  validateSlug(slug: string, username?: string): SlugValidationResult {
+  validateSlug(slug: string): SlugValidationResult {
     // Basic format validation
     const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
     if (!slugRegex.test(slug)) {
@@ -345,28 +371,25 @@ export class ProjectImportService {
       };
     }
 
-    // Check availability
-    const isOffline = this.syncFactory.isLocalMode();
-    if (isOffline) {
-      // Check offline projects
-      const existing = this.localProject.getProject(username || '', slug);
-      return {
-        valid: true,
-        available: !existing,
-        error: existing ? 'A project with this slug already exists' : undefined,
-      };
-    } else {
-      // Check the projects already loaded; the server has the last word when
-      // the project is created.
-      const existing = this.projectService
-        .projects()
-        .some(p => p.username === username && p.slug === slug);
-      return {
-        valid: true,
-        available: !existing,
-        error: existing ? 'A project with this slug already exists' : undefined,
-      };
-    }
+    // Check the projects already loaded; the server has the last word when
+    // the project is created.
+    const username = this.ownUsername();
+    const taken = this.syncFactory.isLocalMode()
+      ? this.localProject.getProject(username, slug) !== null
+      : this.projectService
+          .projects()
+          .some(p => p.username === username && p.slug === slug);
+    return {
+      valid: true,
+      available: !taken,
+      error: taken ? 'A project with this slug already exists' : undefined,
+    };
+  }
+
+  /** An import belongs to the person who does it, whoever owns the project
+   * from which the window was opened. */
+  private ownUsername(): string {
+    return this.userService.currentUser()?.username ?? '';
   }
 
   /**
@@ -374,11 +397,11 @@ export class ProjectImportService {
    * when a project is imported next to its original, the first free number is
    * added.
    */
-  suggestSlug(title: string, username?: string): string {
+  suggestSlug(title: string): string {
     const base = slugify(title);
     let suggestion = base;
     for (let copy = 2; copy < 100; copy++) {
-      const { valid, available } = this.validateSlug(suggestion, username);
+      const { valid, available } = this.validateSlug(suggestion);
       if (!valid || available) break;
       suggestion = `${trimHyphens(base.slice(0, 46))}-${copy}`;
     }
@@ -594,11 +617,28 @@ export class ProjectImportService {
   // Project Creation
   // ─────────────────────────────────────────────────────────────────────────────
 
+  /** Create the project, and say so if its address is taken by now. */
+  private async createProject(
+    archive: ProjectArchive,
+    slug: string
+  ): Promise<Project> {
+    try {
+      return await this.createEmptyProject(archive, slug);
+    } catch (err) {
+      if (!isSlugTaken(err)) throw err;
+      throw new ProjectArchiveError(
+        ProjectArchiveErrorType.SlugTaken,
+        'A project with this slug already exists',
+        err
+      );
+    }
+  }
+
   /**
    * Create a new project (offline or server mode), without what a deleted one
    * has left at its address on this device.
    */
-  private async createProject(
+  private async createEmptyProject(
     archive: ProjectArchive,
     slug: string
   ): Promise<Project> {
@@ -614,7 +654,7 @@ export class ProjectImportService {
       return project;
     }
 
-    const username = this.userService.currentUser()?.username ?? '';
+    const username = this.ownUsername();
     const isLeftBehind = await this.localProjectData.isLeftBehind(
       username,
       slug

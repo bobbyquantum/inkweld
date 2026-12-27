@@ -1076,28 +1076,24 @@ export class HomeComponent implements OnInit, OnDestroy {
   }
 
   importProject(): void {
-    const user = this.userService.currentUser();
-    void this.dialogGateway
-      .openImportProjectDialog(user?.username)
-      .then(result => {
-        if (result?.success && result.slug) {
-          this.snackBar
-            .open(
-              this.transloco.translate('home.snackbar.projectImported'),
-              this.transloco.translate('home.snackbar.view'),
-              {
-                duration: 5000,
-              }
-            )
-            .onAction()
-            .subscribe(() => {
-              const username = user?.username ?? 'offline';
-              void this.router.navigate(['/', username, result.slug]);
-            });
-          // Reload project list
-          void this.loadProjects();
-        }
-      });
+    void this.dialogGateway.openImportProjectDialog().then(result => {
+      if (result?.success && result.slug) {
+        this.snackBar
+          .open(
+            this.transloco.translate('home.snackbar.projectImported'),
+            this.transloco.translate('home.snackbar.view'),
+            {
+              duration: 5000,
+            }
+          )
+          .onAction()
+          .subscribe(() => {
+            void this.router.navigate(['/', result.username, result.slug]);
+          });
+        // Reload project list
+        void this.loadProjects();
+      }
+    });
   }
 
   openLoginDialog(): void {

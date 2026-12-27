@@ -532,9 +532,7 @@ describe('HomeComponent', () => {
 
   it('should open import project dialog when importProject is called', () => {
     component.importProject();
-    expect(dialogGateway.openImportProjectDialog).toHaveBeenCalledWith(
-      'testuser'
-    );
+    expect(dialogGateway.openImportProjectDialog).toHaveBeenCalled();
   });
 
   it('should reload projects after successful import', async () => {
