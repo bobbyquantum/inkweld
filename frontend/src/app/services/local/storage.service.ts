@@ -77,6 +77,17 @@ export class StorageService {
     );
   }
 
+  /** The keys alone, for a store whose values are large. */
+  getAllKeys<K extends IDBValidKey>(
+    db: IDBDatabase,
+    storeName: string,
+    range?: IDBKeyRange
+  ): Promise<K[]> {
+    return this.read<K[]>(db, storeName, 'get all keys', store =>
+      store.getAllKeys(range)
+    );
+  }
+
   put<T>(
     db: IDBDatabase,
     storeName: string,

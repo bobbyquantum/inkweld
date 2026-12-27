@@ -162,6 +162,15 @@ describe('StorageService', () => {
       expect(await service.getAll(db, STORE_NAME, range)).toEqual(['one']);
     });
 
+    it('should get the keys in a range without the values', async () => {
+      await service.put(db, STORE_NAME, 'one', 'a:1');
+      await service.put(db, STORE_NAME, 'two', 'b:1');
+      const range = IDBKeyRange.bound('a:', 'a:\uffff');
+
+      expect(await service.getAllKeys(db, STORE_NAME, range)).toEqual(['a:1']);
+      expect(await service.getAllKeys(db, STORE_NAME)).toEqual(['a:1', 'b:1']);
+    });
+
     it('should return empty array when store has no values', async () => {
       const results = await service.getAll(db, STORE_NAME);
       expect(results).toEqual([]);

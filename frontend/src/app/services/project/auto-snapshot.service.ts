@@ -1,13 +1,11 @@
 import { inject, Injectable, type OnDestroy } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
+import { type Project } from '@inkweld/index';
 import { type Subscription } from 'rxjs';
 
 import { LoggerService } from '../core/logger.service';
 import { SettingsService } from '../core/settings.service';
-import {
-  LocalSnapshotService,
-  type StoredSnapshot,
-} from '../local/local-snapshot.service';
+import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { UserService } from '../user/user.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { DocumentService } from './document.service';
@@ -215,7 +213,7 @@ export class AutoSnapshotService implements OnDestroy {
       minute: '2-digit',
     });
 
-    let created = 0;
+    const created: string[] = [];
     let skipped = 0;
 
     // Sequential: snapshots are created one document at a time, since each
@@ -253,7 +251,7 @@ export class AutoSnapshotService implements OnDestroy {
         );
 
         this.lastAutoSnapshotTime.set(elementId, now);
-        created++;
+        created.push(elementId);
 
         this.logger.debug(
           'AutoSnapshot',
@@ -271,15 +269,17 @@ export class AutoSnapshotService implements OnDestroy {
     // Clear dirty state after processing
     this.dirtyDocuments.clear();
 
-    if (created > 0 || skipped > 0) {
+    if (created.length > 0 || skipped > 0) {
       this.logger.info(
         'AutoSnapshot',
-        `Session end: created ${created} auto-snapshot(s), skipped ${skipped} (throttled)`
+        `Session end: created ${created.length} auto-snapshot(s), skipped ${skipped} (throttled)`
       );
     }
 
-    // Prune old auto-snapshots in the background
-    void this.pruneOldAutoSnapshots();
+    // Prune in background. Sequential: one delete at a time.
+    void forEachSequential(created, elementId =>
+      this.pruneOldAutoSnapshots(project, elementId)
+    );
   }
 
   /**
@@ -348,7 +348,7 @@ export class AutoSnapshotService implements OnDestroy {
       );
 
       // Prune in background
-      void this.pruneOldAutoSnapshots();
+      void this.pruneOldAutoSnapshots(project, elementId);
     } catch (err) {
       this.logger.warn(
         'AutoSnapshot',
@@ -359,71 +359,45 @@ export class AutoSnapshotService implements OnDestroy {
   }
 
   /**
-   * Prune old auto-snapshots to prevent unbounded storage growth.
+   * Prune an element's old auto-snapshots to prevent unbounded storage growth.
    *
-   * Keeps the most recent MAX_AUTO_SNAPSHOTS_PER_DOC auto-snapshots per document.
+   * Keeps the most recent MAX_AUTO_SNAPSHOTS_PER_DOC auto-snapshots.
    * Manual snapshots are never pruned.
    */
-  private async pruneOldAutoSnapshots(): Promise<void> {
+  private async pruneOldAutoSnapshots(
+    project: Project,
+    elementId: string
+  ): Promise<void> {
     try {
-      const project = this.projectState.project();
-      if (!project) return;
-
-      const projectKey = `${project.username}/${project.slug}`;
-      const allSnapshots =
-        await this.localSnapshots.getSnapshotsForExport(projectKey);
-
-      // Filter to auto-snapshots only
-      const autoSnapshots = allSnapshots.filter(s =>
-        AutoSnapshotService.isMadeByApp(s)
+      // The newest first
+      const snapshots = await this.localSnapshots.listSnapshotsForDocument(
+        `${project.username}/${project.slug}`,
+        elementId
       );
-
-      // Group by documentId
-      const byDocument = new Map<string, StoredSnapshot[]>();
-      for (const snap of autoSnapshots) {
-        const existing = byDocument.get(snap.documentId) ?? [];
-        existing.push(snap);
-        byDocument.set(snap.documentId, existing);
-      }
-
-      let pruned = 0;
+      const old = snapshots
+        .filter(snapshot => AutoSnapshotService.isMadeByApp(snapshot))
+        .slice(MAX_AUTO_SNAPSHOTS_PER_DOC);
 
       // Sequential: one delete at a time.
-      await forEachSequential(byDocument, async ([docId, snapshots]) => {
-        // Sort newest first
-        snapshots.sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        );
-
-        // Delete excess snapshots (beyond the limit)
-        if (snapshots.length > MAX_AUTO_SNAPSHOTS_PER_DOC) {
-          const toDelete = snapshots.slice(MAX_AUTO_SNAPSHOTS_PER_DOC);
-          await forEachSequential(toDelete, async snap => {
-            try {
-              // Drops the server's copy as well, or they would pile up there.
-              // When that fails, the local record stays for the next run.
-              await this.snapshotService.deleteSnapshot(snap.id, project);
-              pruned++;
-            } catch (err) {
-              this.logger.warn(
-                'AutoSnapshot',
-                `Failed to prune auto-snapshot ${snap.id} for ${docId}`,
-                err
-              );
-            }
-          });
+      await forEachSequential(old, async ({ id }) => {
+        try {
+          // Drops the server's copy as well, or they would pile up there.
+          // When that fails, the local record stays for the next run.
+          await this.snapshotService.deleteSnapshot(id, project);
+        } catch (err) {
+          this.logger.warn(
+            'AutoSnapshot',
+            `Failed to prune auto-snapshot ${id}`,
+            err
+          );
         }
       });
-
-      if (pruned > 0) {
-        this.logger.info(
-          'AutoSnapshot',
-          `Pruned ${pruned} old auto-snapshot(s)`
-        );
-      }
     } catch (err) {
-      this.logger.warn('AutoSnapshot', 'Failed to prune auto-snapshots', err);
+      this.logger.warn(
+        'AutoSnapshot',
+        `Failed to prune auto-snapshots of ${elementId}`,
+        err
+      );
     }
   }
 

@@ -340,7 +340,7 @@ export class ProjectUploadService {
     const media = await this.localStorage.listMedia(projectKey);
     const files = media.filter(item => !isPublishedFile(item)).length;
     const { length: snapshots } =
-      await this.localSnapshots.listSnapshotsForProject(projectKey);
+      await this.localSnapshots.listIdsForProject(projectKey);
     return [
       ...this.unsentDetails(projectKey),
       ...(files > 0 ? [this.text('files', { count: files })] : []),

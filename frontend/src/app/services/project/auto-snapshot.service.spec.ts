@@ -8,10 +8,7 @@ import { translocoTestProvider } from '../../../testing/transloco-test-provider'
 import { type ProjectElement } from '../../models/project-element';
 import { LoggerService } from '../core/logger.service';
 import { SettingsService } from '../core/settings.service';
-import {
-  LocalSnapshotService,
-  type StoredSnapshot,
-} from '../local/local-snapshot.service';
+import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { UserService } from '../user/user.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import {
@@ -41,7 +38,7 @@ describe('AutoSnapshotService', () => {
     deleteSnapshot: ReturnType<typeof vi.fn>;
   };
   let localSnapshots: {
-    getSnapshotsForExport: ReturnType<typeof vi.fn>;
+    listSnapshotsForDocument: ReturnType<typeof vi.fn>;
   };
   let logger: {
     debug: ReturnType<typeof vi.fn>;
@@ -97,7 +94,7 @@ describe('AutoSnapshotService', () => {
     };
 
     localSnapshots = {
-      getSnapshotsForExport: vi.fn().mockResolvedValue([]),
+      listSnapshotsForDocument: vi.fn().mockResolvedValue([]),
     };
 
     logger = {
@@ -295,86 +292,95 @@ describe('AutoSnapshotService', () => {
   });
 
   describe('pruneOldAutoSnapshots', () => {
-    it('should prune excess auto-snapshots per document', async () => {
-      // Create 12 auto-snapshots for the same document
-      const snapshots: Partial<StoredSnapshot>[] = Array.from(
-        { length: 12 },
-        (_, i) => ({
-          id: `snap-${i}`,
-          documentId: 'doc1',
-          name: `${AUTO_SNAPSHOT_NAME_PREFIX} Chapter 1 — Jan ${i + 1}, 2025`,
-          description: 'Automatic snapshot created on tab close',
-          createdAt: new Date(2025, 0, i + 1).toISOString(),
-        })
+    /** An element's automatic snapshots as they are listed, the newest first. */
+    const autoSnapshots = (count: number, elementId = 'doc1') =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `${elementId}-${count - i}`,
+        documentId: elementId,
+        name: `${AUTO_SNAPSHOT_NAME_PREFIX} Chapter — Jan ${count - i}, 2025`,
+        description: 'Automatic snapshot created on tab close',
+        createdAt: new Date(2025, 0, count - i).toISOString(),
+      }));
+
+    /** The ids of what was deleted, once that is over. */
+    const pruned = async (): Promise<unknown[]> => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      return snapshotService.deleteSnapshot.mock.calls.map(([id]) => id);
+    };
+
+    it('should prune excess auto-snapshots of each changed element', async () => {
+      const stored = new Map([
+        ['doc1', autoSnapshots(12)],
+        ['doc2', autoSnapshots(11, 'doc2')],
+      ]);
+      localSnapshots.listSnapshotsForDocument.mockImplementation(
+        (_projectKey: string, elementId: string): unknown =>
+          Promise.resolve(stored.get(elementId))
       );
-
-      localSnapshots.getSnapshotsForExport.mockResolvedValue(snapshots);
-
-      // Trigger pruning by creating auto-snapshots (pruning runs after)
       service.markDirty('doc1');
+      service.markDirty('doc2');
+
       await service.createAutoSnapshots();
 
-      // Flush microtasks to let fire-and-forget pruning complete
-      await new Promise(resolve => setTimeout(resolve, 0));
-
-      // Should delete the 2 oldest (12 - 10 = 2)
-      expect(snapshotService.deleteSnapshot).toHaveBeenCalledTimes(2);
-      // Oldest snapshots (snap-0, snap-1) should be deleted
+      // The oldest
+      expect(await pruned()).toEqual(['doc1-2', 'doc1-1', 'doc2-1']);
       expect(snapshotService.deleteSnapshot).toHaveBeenCalledWith(
-        'snap-0',
-        mockProject
-      );
-      expect(snapshotService.deleteSnapshot).toHaveBeenCalledWith(
-        'snap-1',
+        'doc1-1',
         mockProject
       );
     });
 
+    it('should prune after a tab is closed, whatever one deletion does', async () => {
+      localSnapshots.listSnapshotsForDocument.mockResolvedValue(
+        autoSnapshots(12)
+      );
+      snapshotService.deleteSnapshot.mockRejectedValueOnce(new Error('down'));
+      service.markDirty('doc1');
+
+      await service.createAutoSnapshotForElement('doc1');
+
+      expect(await pruned()).toEqual(['doc1-2', 'doc1-1']);
+      expect(localSnapshots.listSnapshotsForDocument).toHaveBeenCalledWith(
+        'testuser/test-project',
+        'doc1'
+      );
+    });
+
     it('should not prune manual snapshots', async () => {
-      const snapshots: Partial<StoredSnapshot>[] = [
+      const mine = [
+        { name: 'My manual save' },
         {
-          id: 'manual-1',
-          documentId: 'doc1',
-          name: 'My manual save',
-          createdAt: new Date(2020, 0, 1).toISOString(),
-        },
-        {
-          id: 'manual-2',
-          documentId: 'doc1',
           name: `${AUTO_SNAPSHOT_NAME_PREFIX} the good ending`,
           description: 'Named like an auto-save, but mine',
-          createdAt: new Date(2020, 0, 2).toISOString(),
         },
-        {
-          id: 'manual-3',
-          documentId: 'doc1',
-          name: `${AUTO_SNAPSHOT_NAME_PREFIX} milestone`,
-          createdAt: new Date(2020, 0, 3).toISOString(),
-        },
-        ...Array.from({ length: 11 }, (_, i) => ({
-          id: `auto-${i}`,
-          documentId: 'doc1',
-          name: `${AUTO_SNAPSHOT_NAME_PREFIX} Chapter 1 — Jan ${i + 1}, 2025`,
-          description: 'Automatic snapshot created on tab close',
-          createdAt: new Date(2025, 0, i + 1).toISOString(),
-        })),
-      ];
-
-      localSnapshots.getSnapshotsForExport.mockResolvedValue(snapshots);
-
+        { name: `${AUTO_SNAPSHOT_NAME_PREFIX} milestone` },
+      ].map((snapshot, i) => ({
+        ...snapshot,
+        id: `manual-${i}`,
+        documentId: 'doc1',
+        createdAt: new Date(2020, 0, 3 - i).toISOString(),
+      }));
+      localSnapshots.listSnapshotsForDocument.mockResolvedValue([
+        ...autoSnapshots(11),
+        ...mine,
+      ]);
       service.markDirty('doc1');
+
       await service.createAutoSnapshots();
 
-      // Flush microtasks to let fire-and-forget pruning complete
-      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(await pruned()).toEqual(['doc1-1']);
+    });
 
-      // Should only delete 1 excess auto-snapshot (11 - 10)
-      expect(snapshotService.deleteSnapshot).toHaveBeenCalledTimes(1);
-      // Manual snapshot should NOT be deleted
-      expect(snapshotService.deleteSnapshot).not.toHaveBeenCalledWith(
-        'manual-1',
-        expect.anything()
+    it('should only log that the snapshots could not be listed', async () => {
+      localSnapshots.listSnapshotsForDocument.mockRejectedValue(
+        new Error('closed')
       );
+      service.markDirty('doc1');
+
+      await service.createAutoSnapshots();
+
+      expect(await pruned()).toEqual([]);
+      expect(logger.warn).toHaveBeenCalled();
     });
   });
 

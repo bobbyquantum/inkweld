@@ -297,16 +297,20 @@ describe('UnifiedSnapshotService', () => {
     it('should not send what a running pass has sent already', async () => {
       documentService.getYDoc.mockResolvedValue(new Y.Doc());
       localSnapshots.createSnapshot.mockResolvedValue(mockStoredSnapshot);
-      localSnapshots.getUnsyncedSnapshots
-        .mockResolvedValueOnce([mockStoredSnapshot])
-        .mockResolvedValue([]);
+      localSnapshots.getUnsyncedSnapshots.mockResolvedValue([
+        mockStoredSnapshot,
+      ]);
+      localSnapshots.getSnapshotById.mockResolvedValue({
+        ...mockStoredSnapshot,
+        synced: true,
+      });
 
       await Promise.all([
         service.sendPendingSnapshots('testuser/test-project'),
         service.createSnapshot('doc-123', 'Test Snapshot'),
       ]);
       await vi.waitFor(() =>
-        expect(localSnapshots.getUnsyncedSnapshots).toHaveBeenCalledTimes(2)
+        expect(localSnapshots.getSnapshotById).toHaveBeenCalledOnce()
       );
 
       expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalledTimes(1);
@@ -1454,9 +1458,7 @@ describe('UnifiedSnapshotService', () => {
     });
 
     it('should only log that it could not be sent', async () => {
-      localSnapshots.getUnsyncedSnapshots.mockRejectedValue(
-        new Error('closed')
-      );
+      localSnapshots.getSnapshotById.mockRejectedValue(new Error('closed'));
 
       await service.createSnapshot('doc-123', 'New');
 

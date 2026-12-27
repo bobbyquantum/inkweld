@@ -657,6 +657,12 @@ export class UnifiedSnapshotService {
     return this.localSnapshots.getUnsyncedSnapshots(projectKey);
   }
 
+  /** The snapshot itself if only this device has it, or nothing. */
+  private async findIfUnsent(id: string): Promise<StoredSnapshot[]> {
+    const snapshot = await this.localSnapshots.getSnapshotById(id);
+    return snapshot && !snapshot.synced ? [snapshot] : [];
+  }
+
   private oneAtATime<T>(send: () => Promise<T>): Promise<T> {
     const pass = this.lastPass.then(() =>
       withLock('inkweld-send-snapshots', send)
@@ -681,9 +687,11 @@ export class UnifiedSnapshotService {
       onProgress?: (done: number, total: number) => void;
     }
   ): Promise<StoredSnapshot[]> {
-    const unsynced = (await this.findUnsentSnapshots(projectKey))
-      .filter(s => onlyId === undefined || s.id === onlyId)
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const unsynced = onlyId
+      ? await this.findIfUnsent(onlyId)
+      : (await this.findUnsentSnapshots(projectKey)).sort((a, b) =>
+          a.createdAt.localeCompare(b.createdAt)
+        );
     const failed: StoredSnapshot[] = [];
 
     // Sequential: snapshots are sent to the server one at a time, in order,

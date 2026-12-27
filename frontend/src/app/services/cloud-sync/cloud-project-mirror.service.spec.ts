@@ -193,10 +193,15 @@ describe('CloudProjectMirrorService', () => {
     };
 
     const snapshotsMock = {
-      getSnapshotsForExport: vi.fn((projectKey: string) =>
+      listIdsForProject: vi.fn((projectKey: string) =>
         Promise.resolve(
-          [...snapshotStore.values()].filter(s => s.projectKey === projectKey)
+          [...snapshotStore.values()]
+            .filter(s => s.projectKey === projectKey)
+            .map(s => s.id)
         )
+      ),
+      getSnapshotById: vi.fn((id: string) =>
+        Promise.resolve(snapshotStore.get(id))
       ),
       importSnapshot: vi.fn(
         (

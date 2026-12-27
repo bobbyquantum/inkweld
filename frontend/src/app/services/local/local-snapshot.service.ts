@@ -129,8 +129,13 @@ function keysOf(projectKey: string): IDBKeyRange {
 }
 
 /** The last part of a snapshot's composite id. */
-function uuidOf(snapshot: { id: string }): string {
-  return snapshot.id.slice(snapshot.id.lastIndexOf(':') + 1);
+export function snapshotUuid(id: string): string {
+  return id.slice(id.lastIndexOf(':') + 1);
+}
+
+/** The part of a snapshot's composite id that names the document. */
+function documentIdOf(projectKey: string, id: string): string {
+  return id.slice(projectKey.length + 1, id.lastIndexOf(':'));
 }
 
 function byCreatedAtDesc(a: SnapshotInfo, b: SnapshotInfo): number {
@@ -287,42 +292,32 @@ export class LocalSnapshotService {
     projectKey: string,
     documentId: string
   ): Promise<SnapshotInfo[]> {
-    const db = await this.ensureDb();
-    const all = await this.storageService.getAll<StoredSnapshot>(
-      db,
-      STORE_NAME
-    );
-    const prefix = `${projectKey}:`;
     const elementId = snapshotElementId(documentId);
-
-    return all
-      .filter(
-        s =>
-          s.id.startsWith(prefix) &&
-          snapshotElementId(s.documentId) === elementId
-      )
+    // By id first: each snapshot holds a whole text, and there can be thousands
+    const ids = (await this.listIdsForProject(projectKey)).filter(
+      id => snapshotElementId(documentIdOf(projectKey, id)) === elementId
+    );
+    const snapshots = await Promise.all(
+      ids.map(id => this.getSnapshotById(id))
+    );
+    return snapshots
+      .filter(snapshot => snapshot !== undefined)
       .map(toSnapshotInfo)
       .sort(byCreatedAtDesc);
   }
 
   /**
-   * List all snapshots for a project.
+   * The ids of all snapshots of a project.
    *
    * @param projectKey Project key
-   * @returns Array of snapshot info
+   * @returns Array of composite snapshot IDs
    */
-  async listSnapshotsForProject(projectKey: string): Promise<SnapshotInfo[]> {
-    const db = await this.ensureDb();
-    const all = await this.storageService.getAll<StoredSnapshot>(
-      db,
-      STORE_NAME
+  async listIdsForProject(projectKey: string): Promise<string[]> {
+    return this.storageService.getAllKeys<string>(
+      await this.ensureDb(),
+      STORE_NAME,
+      keysOf(projectKey)
     );
-    const prefix = `${projectKey}:`;
-
-    return all
-      .filter(s => s.id.startsWith(prefix))
-      .map(toSnapshotInfo)
-      .sort(byCreatedAtDesc);
   }
 
   /**
@@ -473,52 +468,34 @@ export class LocalSnapshotService {
       ...this.dbConfig,
       dbName,
     });
-    const all = await this.storageService.getAll<StoredSnapshot>(
+    const snapshots = await this.storageService.getAll<StoredSnapshot>(
       source,
-      STORE_NAME
+      STORE_NAME,
+      keysOf(fromProjectKey)
     );
     const here = new Set(
-      (await this.listSnapshotsForProject(toProjectKey)).map(uuidOf)
+      (await this.listIdsForProject(toProjectKey)).map(snapshotUuid)
     );
     // Sequential: one IndexedDB write at a time; the first failure stops it.
-    await forEachSequential(all, async snapshot => {
-      const snapshotId = uuidOf(snapshot);
-      if (!snapshot.id.startsWith(`${fromProjectKey}:`)) return;
+    await forEachSequential(snapshots, async snapshot => {
+      const snapshotId = snapshotUuid(snapshot.id);
       if (here.has(snapshotId)) return;
       await this.importSnapshot(toProjectKey, snapshot, { snapshotId });
     });
   }
 
   /**
-   * Get all snapshots for export (full data).
+   * Get all snapshots for export (full data), the oldest first.
    *
    * @param projectKey Project key
    * @returns Array of full snapshot records
    */
   async getSnapshotsForExport(projectKey: string): Promise<StoredSnapshot[]> {
-    const db = await this.ensureDb();
-
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readonly');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.getAll();
-
-      request.onsuccess = () => {
-        const all = request.result as StoredSnapshot[];
-        const prefix = `${projectKey}:`;
-        const filtered = all
-          .filter(s => s.id.startsWith(prefix))
-          .sort(
-            (a, b) =>
-              new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-          );
-        resolve(filtered);
-      };
-
-      request.onerror = () =>
-        reject(new Error(request.error?.message ?? 'Request failed'));
-      transaction.onerror = () =>
-        reject(new Error(transaction.error?.message ?? 'Transaction failed'));
-    });
+    const snapshots = await this.storageService.getAll<StoredSnapshot>(
+      await this.ensureDb(),
+      STORE_NAME,
+      keysOf(projectKey)
+    );
+    return snapshots.sort((a, b) => byCreatedAtDesc(b, a));
   }
 }

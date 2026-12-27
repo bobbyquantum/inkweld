@@ -57,7 +57,11 @@ describe('LocalSnapshotService', () => {
       real.put(db, 'snapshots', { ...mockSnapshot, id })
     );
     storageService.initializeDatabase.mockResolvedValue(db);
+    storageService.get.mockImplementation((...args) => real.get(...args));
     storageService.getAll.mockImplementation((...args) => real.getAll(...args));
+    storageService.getAllKeys.mockImplementation((...args) =>
+      real.getAllKeys(...args)
+    );
     storageService.delete.mockImplementation((...args) => real.delete(...args));
     storageService.update.mockImplementation((...args) => real.update(...args));
     return db;
@@ -222,33 +226,30 @@ describe('LocalSnapshotService', () => {
   });
 
   describe('copyFromProfile', () => {
-    const sourceDb = {} as IDBDatabase;
-    const chapterSnapshot = (uuid: string): StoredSnapshot => ({
-      ...mockSnapshot,
-      id: `writer/draft:writer:draft:doc-1:${uuid}`,
-      projectKey: 'writer/draft',
-      documentId: 'writer:draft:doc-1',
-      synced: true,
-      serverId: 'id-on-the-old-server',
-    });
-
     it('should copy a project under its new address, to be sent from there', async () => {
+      const source = await storeForReal(['writer/draft-2:doc-1:c']);
+      const chapterSnapshot = (uuid: string): StoredSnapshot => ({
+        ...mockSnapshot,
+        id: `writer/draft:writer:draft:doc-1:${uuid}`,
+        projectKey: 'writer/draft',
+        documentId: 'writer:draft:doc-1',
+        synced: true,
+        serverId: 'id-on-the-old-server',
+      });
+      await real.put(source, 'snapshots', chapterSnapshot('a'));
+      await real.put(source, 'snapshots', chapterSnapshot('b'));
       storageService.initializeDatabase.mockImplementation(({ dbName }) =>
         Promise.resolve(
-          dbName === 'cloud-1:inkweld-snapshots' ? sourceDb : mockDb
+          dbName === 'cloud-1:inkweld-snapshots' ? source : mockDb
         )
       );
       vi.spyOn(
         TestBed.inject(StorageContextService),
         'getPrefixForConfig'
       ).mockImplementation(configId => `${configId}:`);
-      storageService.getAll.mockImplementation(db =>
-        Promise.resolve(
-          db === sourceDb
-            ? [chapterSnapshot('a'), chapterSnapshot('b'), mockSnapshot]
-            : [{ ...mockSnapshot, id: 'jane/book:jane:book:doc-1:b' }]
-        )
-      );
+      storageService.getAllKeys.mockResolvedValue([
+        'jane/book:jane:book:doc-1:b',
+      ]);
 
       await service.copyFromProfile('cloud-1', 'writer/draft', 'jane/book');
 
@@ -295,48 +296,33 @@ describe('LocalSnapshotService', () => {
   });
 
   describe('listSnapshotsForDocument', () => {
-    it('should return snapshots filtered by document', async () => {
-      const snapshots: StoredSnapshot[] = [
-        { ...mockSnapshot, id: 'testuser/test-project:doc-1:snap-1' },
-        {
-          ...mockSnapshot,
-          id: 'testuser/test-project:doc-1:snap-2',
-          name: 'Second Snapshot',
-        },
-        {
-          ...mockSnapshot,
-          id: 'testuser/test-project:doc-2:snap-3',
-          documentId: 'doc-2',
-        },
-      ];
-
-      storageService.getAll.mockResolvedValue(snapshots);
+    it('should load only the snapshots of the document', async () => {
+      await storeForReal(snapshotsOfThreeProjects);
 
       const result = await service.listSnapshotsForDocument(
         'testuser/test-project',
         'doc-1'
       );
 
-      expect(result).toHaveLength(2);
-      expect(result[0].id).toContain('doc-1');
-      expect(result[1].id).toContain('doc-1');
+      const [id] = snapshotsOfThreeProjects;
+      expect(result.map(s => s.id)).toEqual([id]);
+      expect(result[0]).not.toHaveProperty('xmlContent');
+      // Each holds a whole text, and there can be thousands
+      expect(storageService.getAll).not.toHaveBeenCalled();
+      expect(storageService.get.mock.calls.map(([, , key]) => key)).toEqual([
+        id,
+      ]);
     });
 
     it('finds what is filed under any id of the element', async () => {
-      const filedAs = (documentId: string, projectKey = 'ann/tides') => ({
-        ...mockSnapshot,
-        id: `${projectKey}:${documentId}:snap`,
-        projectKey,
-        documentId,
-      });
-      storageService.getAll.mockResolvedValue([
-        filedAs('ch1'),
-        filedAs('ann:tides:ch1'),
+      await storeForReal([
+        'ann/tides:ch1:snap',
+        'ann/tides:ann:tides:ch1:snap',
         // From before the project was renamed
-        filedAs('ann:waves:ch1'),
-        filedAs('ch11'),
-        filedAs('ann:tides:ch2'),
-        filedAs('ch1', 'ann/tides-2'),
+        'ann/tides:ann:waves:ch1:snap',
+        'ann/tides:ch11:snap',
+        'ann/tides:ann:tides:ch2:snap',
+        'ann/tides-2:ch1:snap',
       ]);
 
       for (const documentId of ['ch1', 'ann:tides:ch1']) {
@@ -344,16 +330,36 @@ describe('LocalSnapshotService', () => {
           'ann/tides',
           documentId
         );
-        expect(result.map(s => s.documentId)).toEqual([
-          'ch1',
-          'ann:tides:ch1',
-          'ann:waves:ch1',
+        expect(result.map(s => s.id)).toEqual([
+          'ann/tides:ann:tides:ch1:snap',
+          'ann/tides:ann:waves:ch1:snap',
+          'ann/tides:ch1:snap',
         ]);
       }
     });
 
+    it('should list the newest first, without one that is deleted meanwhile', async () => {
+      const ids = ['a', 'b', 'c'].map(snap => `ann/tides:ch1:${snap}`);
+      storageService.getAllKeys.mockResolvedValue(ids);
+      storageService.get.mockImplementation((_db, _store, key) =>
+        Promise.resolve(
+          key === ids[1]
+            ? undefined
+            : {
+                ...mockSnapshot,
+                id: key as string,
+                createdAt: `2024-01-0${ids.indexOf(key as string) + 1}T00:00:00.000Z`,
+              }
+        )
+      );
+
+      const result = await service.listSnapshotsForDocument('ann/tides', 'ch1');
+
+      expect(result.map(s => s.id)).toEqual([ids[2], ids[0]]);
+    });
+
     it('should handle request errors', async () => {
-      storageService.getAll.mockRejectedValue(new Error('Test error'));
+      storageService.getAllKeys.mockRejectedValue(new Error('Test error'));
 
       await expect(
         service.listSnapshotsForDocument('testuser/test-project', 'doc-1')
@@ -361,24 +367,15 @@ describe('LocalSnapshotService', () => {
     });
   });
 
-  describe('listSnapshotsForProject', () => {
-    it('should return all snapshots for a project', async () => {
-      const snapshots: StoredSnapshot[] = [
-        { ...mockSnapshot, id: 'testuser/test-project:doc-1:snap-1' },
-        { ...mockSnapshot, id: 'testuser/test-project:doc-2:snap-2' },
-        { ...mockSnapshot, id: 'other/project:doc-1:snap-3' },
-      ];
+  describe('listIdsForProject', () => {
+    it('should return the ids of a project without loading the texts', async () => {
+      await storeForReal(snapshotsOfThreeProjects);
 
-      storageService.getAll.mockResolvedValue(snapshots);
-
-      const result = await service.listSnapshotsForProject(
-        'testuser/test-project'
-      );
-
-      expect(result).toHaveLength(2);
-      expect(result.every(s => s.id.startsWith('testuser/test-project:'))).toBe(
-        true
-      );
+      expect(await service.listIdsForProject('testuser/test-project')).toEqual([
+        'testuser/test-project:doc-1:snap-1',
+        'testuser/test-project:doc-2:snap-2',
+      ]);
+      expect(storageService.getAll).not.toHaveBeenCalled();
     });
   });
 
@@ -448,51 +445,21 @@ describe('LocalSnapshotService', () => {
   });
 
   describe('getSnapshotsForExport', () => {
-    it('should return all snapshots for export', async () => {
-      const snapshots: StoredSnapshot[] = [
-        {
-          ...mockSnapshot,
-          id: 'testuser/test-project:doc-1:snap-1',
-          createdAt: '2024-01-02T00:00:00.000Z',
-        },
-        {
-          ...mockSnapshot,
-          id: 'testuser/test-project:doc-1:snap-2',
-          createdAt: '2024-01-01T00:00:00.000Z',
-        },
-        { ...mockSnapshot, id: 'other/project:doc-1:snap-3' },
-      ];
+    it('should return all snapshots of a project, the oldest first', async () => {
+      const [first, second] = snapshotsOfThreeProjects;
+      const db = await storeForReal(snapshotsOfThreeProjects);
+      await real.put(db, 'snapshots', {
+        ...mockSnapshot,
+        id: first,
+        createdAt: '2024-01-02T00:00:00.000Z',
+      });
 
-      const mockRequest = {
-        onsuccess: null as ((ev: Event) => void) | null,
-        onerror: null as ((ev: Event) => void) | null,
-        result: snapshots,
-      };
-      const mockStore = {
-        getAll: vi.fn(() => mockRequest),
-      };
-      const mockTransaction = {
-        objectStore: vi.fn(() => mockStore),
-        onerror: null as ((ev: Event) => void) | null,
-      };
-      (mockDb.transaction as ReturnType<typeof vi.fn>).mockReturnValue(
-        mockTransaction
+      const result = await service.getSnapshotsForExport(
+        'testuser/test-project'
       );
 
-      const promise = service.getSnapshotsForExport('testuser/test-project');
-
-      setTimeout(() => {
-        if (mockRequest.onsuccess) {
-          mockRequest.onsuccess({} as Event);
-        }
-      }, 0);
-
-      const result = await promise;
-
-      expect(result).toHaveLength(2);
-      // Should be sorted by createdAt ascending (oldest first for export)
-      expect(result[0].createdAt).toBe('2024-01-01T00:00:00.000Z');
-      expect(result[1].createdAt).toBe('2024-01-02T00:00:00.000Z');
+      expect(result.map(s => s.id)).toEqual([second, first]);
+      expect(result[0].xmlContent).toBe(mockSnapshot.xmlContent);
     });
   });
 });
