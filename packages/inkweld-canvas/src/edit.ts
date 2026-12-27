@@ -19,6 +19,7 @@ import {
   type CanvasPageSettings,
   withMissingLayers,
 } from './model';
+import { readStoredEntries } from './stored-values';
 
 /**
  * The synced contents of a canvas — everything except which element owns it.
@@ -77,15 +78,17 @@ export function parseCanvasContents(
   if (!serialized) return null;
   try {
     const parsed = JSON.parse(serialized) as Partial<CanvasContents>;
-    const layers = Array.isArray(parsed.layers) ? parsed.layers : [];
-    const objects = Array.isArray(parsed.objects) ? parsed.objects : [];
+    const layers = readStoredEntries<CanvasLayer>(parsed.layers);
+    const objects = readStoredEntries<CanvasObject>(parsed.objects);
     const contents: CanvasContents = {
       layers: withMissingLayers(layers, objects),
       objects,
     };
     // Absent stays absent — a snapshot without frames must not be
     // mistaken for one that deleted them.
-    if (Array.isArray(parsed.frames)) contents.frames = parsed.frames;
+    if (Array.isArray(parsed.frames)) {
+      contents.frames = readStoredEntries<CanvasFrame>(parsed.frames);
+    }
     if (typeof parsed.background === 'string') {
       contents.background = parsed.background;
     }

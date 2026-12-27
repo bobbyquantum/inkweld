@@ -21,6 +21,7 @@ import {
 import { buildInkOutline, buildPathData, pathHullPoints } from './ink-stroke';
 import { arrowHead, lineInk, MITER_LIMIT } from './line-ink';
 import {
+  CANVAS_BLEND_MODES,
   type CanvasConfig,
   type CanvasImage,
   type CanvasLayer,
@@ -368,10 +369,13 @@ function objectEffects(
   options: SvgOptions,
 ): { defs: string; attrs: string } {
   const opacity = obj.opacity ?? 1;
-  // Pins are annotations with a fixed look.
+  // Pins are annotations with a fixed look. Anything but a blend mode could
+  // style the drawing in other ways.
   const blend =
-    obj.blendMode && obj.type !== 'pin'
-      ? ` style="mix-blend-mode:${svgEsc(obj.blendMode)}"`
+    obj.blendMode &&
+    obj.type !== 'pin' &&
+    CANVAS_BLEND_MODES.includes(obj.blendMode)
+      ? ` style="mix-blend-mode:${obj.blendMode}"`
       : '';
   const shadow = pageShadow(obj);
   const painted = shadow && canvasPaintedBounds(obj, options.measureText);

@@ -568,6 +568,18 @@ describe('render_canvas', () => {
     expect(await pixelAt(imageOf(json), 50, 50)).toEqual([0, 0, 255]);
   });
 
+  it('finds its way around an object with text where a number belongs', async () => {
+    const damaged = {
+      ...rect('b', 0, 0, '#0000ff'),
+      x: '0,0)"/><g x="',
+    } as unknown as CanvasObject;
+    seed({ background: '#ffffff', upserts: [rect('a', 100, 100, '#ff0000'), damaged] });
+    // All there is, 0 to 200 each way, and a margin of 20
+    const png = imageOf(await call('render_canvas', { maxSize: 240 }));
+    expect(await pixelAt(png, 170, 170)).toEqual([255, 0, 0]);
+    expect(await pixelAt(png, 70, 70)).toEqual([0, 0, 255]);
+  });
+
   describe('pins', () => {
     const pin = (extra: Partial<CanvasPin> = {}): CanvasPin => ({
       ...base,

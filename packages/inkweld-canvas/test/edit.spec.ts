@@ -327,7 +327,7 @@ describe('a snapshot whose layer list lacks a layer', () => {
       objects: [null, {}, makePath('a')],
     });
     const parsed = parseCanvasContents(damaged);
-    expect(parsed?.objects).toHaveLength(3);
+    expect(parsed?.objects).toEqual([{}, makePath('a')]);
     expect(parsed?.layers).toEqual([makeLayer()]);
   });
 });
