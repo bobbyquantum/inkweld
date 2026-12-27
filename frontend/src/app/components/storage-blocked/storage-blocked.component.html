@@ -1,0 +1,22 @@
+<main data-testid="storage-blocked">
+  <h1>{{ 'app.storageBlocked.title' | transloco }}</h1>
+  <p>{{ 'app.storageBlocked.message' | transloco }}</p>
+  <p>{{ 'app.storageBlocked.allow' | transloco: { address } }}</p>
+  <div class="actions">
+    <button
+      mat-flat-button
+      type="button"
+      data-testid="storage-blocked-reload"
+      (click)="reload()">
+      {{ 'app.storageBlocked.reload' | transloco }}
+    </button>
+    <a
+      mat-button
+      target="_blank"
+      rel="noopener"
+      data-testid="storage-blocked-guide"
+      [href]="guideUrl">
+      {{ 'app.storageBlocked.guide' | transloco }}
+    </a>
+  </div>
+</main>

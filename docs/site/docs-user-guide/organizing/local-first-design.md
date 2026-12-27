@@ -185,6 +185,8 @@ A browser can also delete what a website has stored without anybody asking for i
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | Safari, and every browser on an iPhone or iPad | You have used the browser on 30 days without opening Inkweld (7 days in Safari 17 and older)         |
 | Chrome, Edge and Firefox                       | The disk is nearly full. The websites that you haven't opened for the longest time are deleted first |
+| A private or incognito window of any browser   | You close it                                                                                         |
+| A browser set to delete site data on closing   | You close the browser                                                                                |
 
 With a Cloud Sync or Server profile you only lose what wasn't synced yet. The projects of a Browser profile exist nowhere else, so they are gone for good.
 
@@ -214,6 +216,20 @@ A bar that says **Another window renamed or removed this project** is about some
 ### When Something Can't Be Opened
 
 If the browser can't read what it has stored, Inkweld says **This browser can't open this project right now** (or this document, or this entry) instead of showing it empty. Nothing has been deleted. Close other Inkweld windows, free some disk space or restart the browser, and choose **Try Again**. With a Server profile it also opens once you're connected.
+
+### When the Browser Blocks Storage
+
+Every browser has a setting that lets websites store nothing. Inkweld can't work like that, and says **Inkweld can't store anything in this browser** instead of showing your projects. Change the setting for all websites, or only for your Inkweld address, and reload the page:
+
+| Browser                | Where the setting is                                                                                                                                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chrome                 | **Settings > Privacy and security > Site settings > Additional content settings > On-device site data**: choose **Allow sites to save data on your device**, or add your address to **Allowed to save data on your device** |
+| Edge                   | **Settings > Privacy, search, and services > Cookies**: switch on **Allow sites to save and read cookie data**, or add your address to **Allowed to save cookies**                                                          |
+| Firefox                | **Settings > Privacy & Security > Enhanced Tracking Protection**: choose **Standard**, or **Custom** without blocking all cookies                                                                                           |
+| Safari on a Mac        | **Safari > Settings > Advanced**: switch off **Block all cookies**                                                                                                                                                          |
+| Safari on iPhone, iPad | **Settings > Apps > Safari > Advanced**: switch off **Block All Cookies**                                                                                                                                                   |
+
+On a computer that belongs to a school or a company, the administrator may have made this choice for you.
 
 ### If the App Gets Stuck
 

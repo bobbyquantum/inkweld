@@ -101,6 +101,15 @@ describe('ThemeService', () => {
     expect(addClassSpy).toHaveBeenCalledWith(document.body, 'dark-theme');
   });
 
+  it('should follow the system when the browser blocks its storage', () => {
+    getItemSpy.mockImplementation(() => {
+      throw new DOMException('Access is denied', 'SecurityError');
+    });
+    service.initTheme();
+    expect(addClassSpy).toHaveBeenCalledWith(document.body, 'dark-theme');
+    getItemSpy.mockRestore();
+  });
+
   it('should update theme and persist in localStorage', () => {
     service.update('dark-theme');
     expect(setItemSpy).toHaveBeenCalledWith('user-theme', 'dark-theme');

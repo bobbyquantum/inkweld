@@ -2,9 +2,9 @@
  * Browser Storage Tests - Local Mode
  *
  * What the app does while the browser stores nothing (a full disk), after the
- * system has closed its databases (an iPhone does so in the background), and
- * when another window deletes them. No browser does this on demand, so the
- * page's own IndexedDB is told to.
+ * system has closed its databases (an iPhone does so in the background), when
+ * another window deletes them, and when the user has blocked them. No browser
+ * does this on demand, so the page's own storage is told to.
  */
 import { type Page } from '@playwright/test';
 
@@ -227,5 +227,25 @@ test.describe('Browser storage', () => {
     const databases = await page.evaluate(() => indexedDB.databases());
     const names = databases.map(database => database.name);
     expect(names.filter(name => name?.includes('two-windows'))).toEqual([]);
+  });
+
+  test('says why it cannot start when the user has blocked storing', async ({
+    page,
+  }) => {
+    // As in Chrome with "Don't allow sites to save data on your device"
+    await page.addInitScript(() => {
+      Object.defineProperty(globalThis, 'localStorage', {
+        get: () => {
+          throw new DOMException('Access is denied.', 'SecurityError');
+        },
+      });
+    });
+    await page.goto('/');
+
+    const notice = page.getByTestId('storage-blocked');
+    await expect(notice).toContainText("can't store anything in this browser");
+    await expect(page.locator('router-outlet')).toHaveCount(0);
+    await page.getByTestId('storage-blocked-reload').click();
+    await expect(notice).toBeVisible();
   });
 });

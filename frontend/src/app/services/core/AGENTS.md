@@ -56,6 +56,9 @@ The person has to know when that happens:
   writing.
 - Store a picture that somebody adds with `InsertImageService.store()`, and add
   it only if that resolves with `true`. It has told the person if not.
+- In a browser that blocks its storage altogether the word `localStorage`
+  throws. Then the app doesn't start at all (`start-app.ts` shows a notice), so
+  only code that runs before or inside that notice has to expect it.
 
 ## Public project browsing
 

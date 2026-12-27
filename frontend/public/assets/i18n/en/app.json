@@ -49,6 +49,13 @@
     "serverHint": "It also opens once you're connected to the server. If you are, close other Inkweld windows, free some disk space or restart the browser. Then try again.",
     "tryAgain": "Try Again"
   },
+  "storageBlocked": {
+    "title": "Inkweld can't store anything in this browser",
+    "message": "Your projects, your sign-in and your settings are kept in the browser's storage. This browser doesn't let Inkweld use it, so the app can't start.",
+    "allow": "In the browser's settings, look for cookies and site data. Allow them for all websites or only for {{address}}, then reload this page.",
+    "reload": "Reload",
+    "guide": "Where to find the setting"
+  },
   "whatsNew": {
     "updated": "Updated to Inkweld {{version}}",
     "action": "What's new"

@@ -27,6 +27,10 @@ export const APPLE_INSTALL_GUIDE_PATH =
 export const STORAGE_REFUSAL_GUIDE_PATH =
   '/user-guide/organizing/local-first-design#when-the-browser-doesnt-save';
 
+/** Where each browser has the setting that keeps websites from storing */
+export const STORAGE_BLOCKED_GUIDE_PATH =
+  '/user-guide/organizing/local-first-design#when-the-browser-blocks-storage';
+
 /** When a browser deletes projects by itself, and how to keep a second copy */
 export const STORAGE_DELETION_GUIDE_PATH =
   '/user-guide/organizing/local-first-design#when-the-browser-deletes-by-itself';
