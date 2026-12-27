@@ -241,7 +241,7 @@ Some calendars the app accepts still won't work as meant, so the library's `chec
 
 An override in `unitSubdivisionOverrides` can make a unit value shorter or longer than the regular length: a 40-day month in a calendar of 36-day months has days 1 to 40, and day 1 of the next month follows day 40. The length belongs to the value, so that month has 40 days in every year (there are no leap-year rules). Dates are checked against their own month's length, and the timeline orders and spaces them by the real lengths.
 
-Some MCP clients show an agent only a tool's `structuredContent`, not its text, so anything an agent needs, such as a `note`, a `warnings` list or how to start on an empty list, goes in the structured result too.
+Some MCP clients show an agent only a tool's `structuredContent`, others only its text, so anything an agent needs, such as what a search found, a `note`, a `warnings` list or how to start on an empty list, goes in both. Only the bytes of a file that is neither a picture nor text (`get_media_content` as `base64`) are in the structured part alone.
 
 A template is installed under its own id, as in the app, so timelines can refer to well-known calendars by id. `update_time_system` doesn't touch dates already entered, so adding or removing units, or shortening one or one of its overrides, can leave timeline events and date fields invalid; the tool's description says so.
 

@@ -262,6 +262,11 @@ describe('update_worldbuilding and the template of the entry', () => {
       'There is no identity field "eyes", only description and image.',
     ],
     [{ image: ['a.png'] }, '"image" must be a string.'],
+    [
+      // What get_element_full shows in place of a picture that is stored inside the entry
+      { image: '[picture stored inside the entry, image/png, 204 KB]' },
+      '"image" must be the address of a picture: a media:// URL from list_project_media, or an https:// one.',
+    ],
   ])('refuses %p, which the app would not show', async (fields, reason) => {
     const doc = seedDocs({ copy: hero });
 
@@ -272,6 +277,18 @@ describe('update_worldbuilding and the template of the entry', () => {
     expect(doc.worldbuilding()).toEqual({});
     expect(doc.identity()).toEqual({});
   });
+
+  it.each(['https://pictures.example/mara.png', 'data:image/png;base64,AAAA', ''])(
+    'takes "%s" for the picture',
+    async (image) => {
+      const doc = seedDocs({ copy: hero });
+
+      const { result } = await updateWorldbuilding({ image });
+
+      expect(result?.isError).toBeUndefined();
+      expect(doc.identity()).toEqual({ image });
+    }
+  );
 
   it('takes any key for an entry without a template', async () => {
     const doc = seedDocs({});

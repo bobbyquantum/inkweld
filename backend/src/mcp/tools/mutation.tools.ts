@@ -1545,6 +1545,7 @@ registerTool({
             'A dotted key is one field of a group ("personality.traits"); the group itself only takes an object with some of its fields, and keeps the others. ' +
             'A bare "description" or "image" writes the identity field unless the element\'s template defines a field with that key. ' +
             '"identity.description" / "identity.image" always write the identity field; "worldbuilding.<key>" always writes the template field. ' +
+            'The image is the address of a picture, such as a media:// URL from list_project_media. ' +
             'Relationship fields take an element id or an array of element ids.',
           additionalProperties: true,
         },
@@ -2052,7 +2053,7 @@ registerTool({
         content: [
           {
             type: 'text',
-            text: `Created "${type.name}" relationship from ${sourceId} to ${targetId}`,
+            text: `Created "${type.name}" relationship from ${sourceId} to ${targetId} with ID ${newRelationship.id}`,
           },
         ],
         structuredContent: {

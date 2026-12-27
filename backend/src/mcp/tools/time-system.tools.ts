@@ -37,6 +37,7 @@ import {
   type LibraryRow,
   assertMaxLength,
   deleteRow,
+  jsonResult,
   optionalString,
   projectProperty,
   readRows,
@@ -401,7 +402,7 @@ registerTool({
             })),
             ...(systems.length === 0 ? { note: NO_SYSTEMS_NOTE } : {}),
           };
-          return textResult(JSON.stringify(payload, null, 2), payload);
+          return jsonResult(payload);
         },
         { commit: false }
       )

@@ -177,6 +177,14 @@ export function textResult(text: string, structured: Record<string, unknown>): M
   return { content: [{ type: 'text', text }], structuredContent: structured };
 }
 
+/**
+ * An answer with all of its data in both halves. Some clients pass on only the
+ * text to the agent, others only the structured part.
+ */
+export function jsonResult(payload: Record<string, unknown>): McpToolResult {
+  return textResult(JSON.stringify(payload, null, 2), payload);
+}
+
 function errorResult(message: string): McpToolResult {
   return { content: [{ type: 'text', text: `Error: ${message}` }], isError: true };
 }

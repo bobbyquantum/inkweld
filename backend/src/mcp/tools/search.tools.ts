@@ -28,7 +28,7 @@ import { YjsWorkerService, rethrowDocumentReadError } from '../../services/yjs-w
 import { getStorageService } from '../../services/storage.service';
 import { projectService } from '../../services/project.service';
 import { ELEMENT_TYPES, type Element } from '../../schemas/element.schemas';
-import { buildVisualTree, treeToText } from './tree-helpers';
+import { buildVisualTree, getSubtree, limitTree, treeToText } from './tree-helpers';
 import {
   getProjectTags as runtimeGetProjectTags,
   getRelationships as runtimeGetRelationships,
@@ -37,7 +37,7 @@ import {
   type Relationship,
   type RelationshipType,
 } from './yjs-runtime';
-import { resolveFilter } from './library-store';
+import { jsonResult, resolveFilter, textResult } from './library-store';
 import { withRelationshipFieldValues } from './worldbuilding-fields';
 import { presentTag, tagsForElement } from './tag-store';
 import {
@@ -189,6 +189,12 @@ function getElements(ctx: McpContext, username: string, slug: string): Promise<E
   return service.getElements(username, slug);
 }
 
+function noSuchElement(elementId: string): ToolArgumentError {
+  return new ToolArgumentError(
+    `There is no element "${elementId}" in this project. search_elements finds the ID of an element by its name.`
+  );
+}
+
 /** An element doc's worldbuilding and identity maps, its own schema copy (if any) and its prose tabs. */
 interface WorldbuildingContent {
   worldbuilding: Record<string, unknown>;
@@ -274,10 +280,23 @@ async function getWorldbuildingData(
   }
 }
 
+/**
+ * Earlier versions stored the picture of an entry inside it, as a `data:` URL
+ * of some hundred thousand characters. No agent can see a picture in that form,
+ * and a search would find short words in it by chance.
+ */
+function withoutPictureData(value: string): string {
+  const type = /^data:(image\/[\w.+-]+)[;,]/i.exec(value)?.[1];
+  if (!type) return value;
+  return `[picture stored inside the entry, ${type}, ${Math.round((value.length * 3) / 4 / 1024)} KB]`;
+}
+
+/** A stored value as plain JSON. */
 function convertYjsValue(value: unknown): unknown {
   if (value === null || value === undefined) return value;
+  if (typeof value === 'string') return withoutPictureData(value);
   if (typeof value === 'object' && 'toJSON' in value && typeof value.toJSON === 'function') {
-    return (value as { toJSON: () => unknown }).toJSON();
+    return convertYjsValue((value as { toJSON: () => unknown }).toJSON());
   }
   if (Array.isArray(value)) return value.map(convertYjsValue);
   if (typeof value === 'object') {
@@ -455,7 +474,8 @@ determines hierarchy by POSITION, not by parentId.`,
         },
         maxDepth: {
           type: 'number',
-          description: 'Maximum depth to traverse (default: unlimited)',
+          description:
+            'How many levels to show below the first one (0: only the first level; default: all of them)',
         },
       },
       required: ['project'],
@@ -471,62 +491,24 @@ determines hierarchy by POSITION, not by parentId.`,
     if ('error' in result) return result.error;
     const { username, slug } = result.project;
 
-    const parentId = typeof args.parentId === 'string' ? args.parentId : null;
-    const maxDepth = args.maxDepth ? Number(args.maxDepth) : Infinity;
+    const parentId = typeof args.parentId === 'string' ? args.parentId : '';
+    const depth = typeof args.maxDepth === 'number' ? args.maxDepth : Infinity;
 
     const elements = await getElements(ctx, username, slug);
+    const index = elements.findIndex((e) => e.id === parentId);
+    if (parentId && index < 0) throw noSuchElement(parentId);
+    const part = parentId ? getSubtree(elements, index).slice(1) : elements;
 
-    // Build visual tree using positional hierarchy
-    const fullTree = buildVisualTree(elements);
+    // The tree follows the positions and levels of the elements
+    const tree = limitTree(buildVisualTree(part), depth);
+    const title = parentId
+      ? `Elements in "${elements[index].name}" (${part.length} of ${elements.length} in the project)`
+      : `Project tree (${elements.length} elements total)`;
 
-    // If parentId specified, find that subtree
-    let tree = fullTree;
-    if (parentId) {
-      const findSubtree = (
-        nodes: ReturnType<typeof buildVisualTree>
-      ): ReturnType<typeof buildVisualTree> | null => {
-        for (const node of nodes) {
-          if (node.id === parentId) return node.children;
-          const found = findSubtree(node.children);
-          if (found) return found;
-        }
-        return null;
-      };
-      tree = findSubtree(fullTree) ?? [];
-    }
-
-    // Apply maxDepth
-    const limitDepth = (
-      nodes: ReturnType<typeof buildVisualTree>,
-      currentDepth: number
-    ): ReturnType<typeof buildVisualTree> => {
-      if (currentDepth >= maxDepth) return nodes.map((n) => ({ ...n, children: [] }));
-      return nodes.map((n) => ({
-        ...n,
-        children: limitDepth(n.children, currentDepth + 1),
-      }));
-    };
-
-    if (maxDepth !== Infinity) {
-      tree = limitDepth(tree, 0);
-    }
-
-    // Generate text representation
-    const treeText = treeToText(elements);
-    const totalCount = elements.length;
-
-    return {
-      content: [
-        {
-          type: 'text',
-          text: `Project tree (${totalCount} elements total):\n\n${treeText || '(empty project)'}\n\nNote: Tree structure is determined by array position + level, not parentId.`,
-        },
-      ],
-      structuredContent: {
-        total: totalCount,
-        tree,
-      },
-    };
+    return textResult(
+      `${title}:\n\n${treeToText(tree) || '(empty)'}\n\nNote: Tree structure is determined by array position + level, not parentId.`,
+      { total: elements.length, tree }
+    );
   },
 });
 
@@ -656,23 +638,7 @@ registerTool({
     results.sort((a, b) => b.score - a.score);
     const topResults = results.slice(0, limit);
 
-    const filterSuffix = types.length > 0 ? ` (filtered by: ${types.join(', ')})` : '';
-    const matchedLines = topResults
-      .map((r) => `- ${r.elementName} (${r.schemaName ?? r.elementType})`)
-      .join('\n');
-    const namesText = topResults.length > 0 ? `\n\n${matchedLines}` : '';
-    return {
-      content: [
-        {
-          type: 'text',
-          text: `Found ${results.length} elements matching "${query}"${filterSuffix}${namesText}`,
-        },
-      ],
-      structuredContent: {
-        total: results.length,
-        results: topResults,
-      },
-    };
+    return jsonResult({ total: results.length, results: topResults });
   },
 });
 
@@ -868,18 +834,7 @@ registerTool({
       }
     }
 
-    return {
-      content: [
-        {
-          type: 'text',
-          text: `Found ${matches.length} worldbuilding entries matching "${query}"${includeFullContent ? ' (with full content)' : ''}`,
-        },
-      ],
-      structuredContent: {
-        total: matches.length,
-        results: sortedResults,
-      },
-    };
+    return jsonResult({ total: matches.length, results: sortedResults });
   },
 });
 
@@ -959,9 +914,7 @@ registerTool({
 
     const elementMap = new Map(elements.map((e) => [e.id, e]));
     if (matching.length === 0 && !elementMap.has(elementId)) {
-      throw new ToolArgumentError(
-        `There is no element "${elementId}" in this project. search_elements finds the ID of an element by its name.`
-      );
+      throw noSuchElement(elementId);
     }
 
     const enriched = matching.map((r) => ({
@@ -973,19 +926,7 @@ registerTool({
       targetType: elementMap.get(r.targetElementId)?.type ?? 'Unknown',
     }));
 
-    return {
-      content: [
-        {
-          type: 'text',
-          text: `Found ${matching.length} relationships for element ${elementId}`,
-        },
-      ],
-      structuredContent: {
-        elementId,
-        total: matching.length,
-        relationships: enriched,
-      },
-    };
+    return jsonResult({ elementId, total: matching.length, relationships: enriched });
   },
 });
 
@@ -1736,28 +1677,19 @@ registerTool({
       if (adjacency[edge.target]) adjacency[edge.target].incoming.push(edge.source);
     }
 
-    return {
-      content: [
-        {
-          type: 'text',
-          text: `Relationship graph: ${nodes.length} nodes, ${edges.length} edges\n\nRelationship types: ${relationshipTypes.map((t) => `"${t.name}" (${t.id})`).join(', ') || 'none yet'}`,
-        },
-      ],
-      structuredContent: {
-        nodes,
-        edges,
-        adjacency,
-        relationshipTypes: relationshipTypes.map(
-          ({ id, name, sourceEndpoint, targetEndpoint }) => ({
-            id,
-            name,
-            // Templates and element types that a link can start from and point to; any when empty
-            from: sourceEndpoint?.allowedSchemas ?? [],
-            to: targetEndpoint?.allowedSchemas ?? [],
-          })
-        ),
-      },
+    const graph = {
+      nodes,
+      edges,
+      relationshipTypes: relationshipTypes.map(({ id, name, sourceEndpoint, targetEndpoint }) => ({
+        id,
+        name,
+        // Templates and element types that a link can start from and point to; any when empty
+        from: sourceEndpoint?.allowedSchemas ?? [],
+        to: targetEndpoint?.allowedSchemas ?? [],
+      })),
     };
+    // The text leaves out `adjacency`, which only says again what the edges say
+    return textResult(JSON.stringify(graph, null, 2), { ...graph, adjacency });
   },
 });
 
@@ -1853,15 +1785,7 @@ registerTool({
       ...dbFields,
     };
 
-    return {
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify(projectInfo, null, 2),
-        },
-      ],
-      structuredContent: projectInfo,
-    };
+    return jsonResult(projectInfo);
   },
 });
 
@@ -1924,43 +1848,13 @@ registerTool({
             isError: true,
           };
         }
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(plan, null, 2),
-            },
-          ],
-          structuredContent: plan,
-        };
+        return jsonResult(plan);
       }
 
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Found ${allPlans.length} publish plan(s)`,
-          },
-        ],
-        structuredContent: {
-          total: allPlans.length,
-          plans: allPlans,
-        },
-      };
+      return jsonResult({ total: allPlans.length, plans: allPlans });
     } catch (err) {
       rethrowDocumentReadError(err);
-      return {
-        content: [
-          {
-            type: 'text',
-            text: 'No publish plans found',
-          },
-        ],
-        structuredContent: {
-          total: 0,
-          plans: [],
-        },
-      };
+      return jsonResult({ total: 0, plans: [] });
     }
   },
 });

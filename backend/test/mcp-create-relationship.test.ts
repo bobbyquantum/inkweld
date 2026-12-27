@@ -113,8 +113,12 @@ describe('create_relationship', () => {
     const byName = await link('mara', 'parent of', 'ivo');
     await link('chapter', 'Friend', 'harbour');
 
-    expect(byId.text).toBe('Created "Friend" relationship from mara to elara');
-    expect(byId.structuredContent?.relationship.note).toBe('Since the flood');
+    const created = byId.structuredContent?.relationship;
+    expect(created?.note).toBe('Since the flood');
+    // delete_relationship needs the ID
+    expect(byId.text).toBe(
+      `Created "Friend" relationship from mara to elara with ID ${created?.id}`
+    );
     expect(byName.isError).toBeUndefined();
     expect(project.links()).toEqual([
       'mara friend elara',

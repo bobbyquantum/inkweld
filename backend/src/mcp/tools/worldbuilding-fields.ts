@@ -162,6 +162,9 @@ export function readTemplateFields(
   return { values, problems };
 }
 
+/** What the app can show as the picture of an entry; an empty text takes it away. */
+const PICTURE_ADDRESS = /^(media:\/\/|https?:\/\/|data:image\/|$)/i;
+
 /** What can't be written to the identity map, whose keys are the same for every entry. */
 export function identityProblems(updates: Record<string, unknown>): string[] {
   return Object.entries(updates).flatMap(([key, value]) => {
@@ -171,7 +174,12 @@ export function identityProblems(updates: Record<string, unknown>): string[] {
         `There is no identity field "${key}", only ${[...IDENTITY_FIELD_KEYS].join(' and ')}.`,
       ];
     }
-    return value === null || typeof value === 'string' ? [] : [`"${key}" must be a string.`];
+    if (value === null) return [];
+    if (typeof value !== 'string') return [`"${key}" must be a string.`];
+    if (key !== 'image' || PICTURE_ADDRESS.test(value)) return [];
+    return [
+      '"image" must be the address of a picture: a media:// URL from list_project_media, or an https:// one.',
+    ];
   });
 }
 

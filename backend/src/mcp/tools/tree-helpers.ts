@@ -514,6 +514,8 @@ export interface TreeNode {
   level: number;
   order: number;
   children: TreeNode[];
+  /** How many children there are, where `limitTree` left them out. */
+  childCount?: number;
 }
 
 export function buildVisualTree(elements: Element[]): TreeNode[] {
@@ -544,21 +546,26 @@ export function buildVisualTree(elements: Element[]): TreeNode[] {
       result.push(node);
     }
 
-    // Push this node onto stack if it could have children
-    if (el.expandable || el.type === 'FOLDER') {
-      stack.push({ node, level: el.level });
-    }
+    // Whatever comes next one level deeper is below this one, whether or not it is a folder
+    stack.push({ node, level: el.level });
   }
 
   return result;
 }
 
+/** The tree with only `depth` more levels below its first one. */
+export function limitTree(nodes: TreeNode[], depth: number): TreeNode[] {
+  return nodes.map((node) => {
+    if (depth > 0) return { ...node, children: limitTree(node.children, depth - 1) };
+    const { length } = node.children;
+    return { ...node, children: [], ...(length > 0 ? { childCount: length } : {}) };
+  });
+}
+
 /**
  * Generate a text representation of the tree.
  */
-export function treeToText(elements: Element[]): string {
-  const tree = buildVisualTree(elements);
-
+export function treeToText(tree: TreeNode[]): string {
   function renderNodes(nodes: TreeNode[], indent: string = ''): string {
     let text = '';
 
@@ -566,10 +573,9 @@ export function treeToText(elements: Element[]): string {
       const isLast = i === nodes.length - 1;
       const prefix = isLast ? '└── ' : '├── ';
 
-      const TYPE_ICONS: Record<string, string> = { FOLDER: '📁', ITEM: '📄', WORLDBUILDING: '📦' };
-      const typeIcon = TYPE_ICONS[node.type] ?? '📋';
+      const hidden = node.childCount ? ` [${node.childCount} inside, not shown]` : '';
 
-      text += `${indent}${prefix}${typeIcon} ${node.name} (${node.id})\n`;
+      text += `${indent}${prefix}${node.name} (${node.type}, ${node.id})${hidden}\n`;
 
       if (node.children.length > 0) {
         const childIndent = indent + (isLast ? '    ' : '│   ');

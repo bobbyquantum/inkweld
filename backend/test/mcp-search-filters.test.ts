@@ -169,10 +169,7 @@ describe('search filters', () => {
     const inside = await call('search_worldbuilding', { query: 'elara' });
 
     expect(byName.structuredContent?.results).toContainEqual(expect.objectContaining(wanted));
-    expect(byName.text).toBe(
-      'Found 3 elements matching "elara" (filtered by: character, item)\n\n' +
-        '- Elara (Character)\n- Elara chapter (ITEM)\n- Elara lamp (Item)'
-    );
+    expect(JSON.parse(byName.text)).toEqual(byName.structuredContent);
     expect(inside.structuredContent?.results).toContainEqual(expect.objectContaining(wanted));
   });
 
@@ -271,12 +268,14 @@ describe('search filters', () => {
     seedProject();
 
     const { text, structuredContent } = await call('get_relationships_graph', {});
+    const { adjacency, ...graph } = structuredContent as Record<string, unknown>;
 
-    expect(text).toEndWith('Relationship types: "Parent of" (parent), "Friend" (friend)');
-    expect(structuredContent?.relationshipTypes).toEqual([
+    expect(graph.relationshipTypes).toEqual([
       { id: 'parent', name: 'Parent of', from: ['character-v1'], to: [] },
       { id: 'friend', name: 'Friend', from: [], to: [] },
     ]);
+    expect(adjacency).toMatchObject({ gone: { outgoing: [], incoming: ['Elara'] } });
+    expect(JSON.parse(text)).toEqual(graph);
   });
 
   it('says so when a project has none yet', async () => {
@@ -284,6 +283,6 @@ describe('search filters', () => {
 
     const graph = await call('get_relationships_graph', {});
 
-    expect(graph.text).toEndWith('Relationship types: none yet');
+    expect(graph.structuredContent?.relationshipTypes).toEqual([]);
   });
 });
