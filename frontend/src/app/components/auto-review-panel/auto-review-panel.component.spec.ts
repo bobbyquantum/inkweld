@@ -2,11 +2,14 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { extendedSchema as schema } from '@components/element-ref/extended-schema';
 import { AutoReviewSuggestionSeverity } from '@inkweld/index';
 import {
   AutoReviewApiService,
   type AutoReviewSuggestion,
 } from '@services/lint/auto-review.service';
+import { EditorState } from 'prosemirror-state';
+import { EditorView } from 'prosemirror-view';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { AutoReviewPanelComponent } from './auto-review-panel.component';
@@ -301,6 +304,79 @@ describe('AutoReviewPanelComponent', () => {
       'sug-1',
       'fixed'
     );
+  });
+
+  describe('taking back what was accepted', () => {
+    const suggestion: AutoReviewSuggestion = {
+      id: 'sug-1',
+      message: 'fix',
+      suggestion: 'the',
+      category: 'grammar',
+      severity: AutoReviewSuggestionSeverity.Suggestion,
+      paragraphStart: 1,
+      paragraphEnd: 4,
+      originalText: 'teh',
+    };
+    const mark = schema.marks['auto_review'].create(suggestion);
+    let view: EditorView;
+    let open: ReturnType<typeof vi.spyOn>;
+
+    /** What the server did reaches the text as a change from outside. */
+    const arrive = () => view.dispatch(view.state.tr.insertText('the', 1, 4));
+
+    beforeEach(async () => {
+      view = new EditorView(null, {
+        state: EditorState.create({
+          doc: schema.node('doc', null, [
+            schema.node('paragraph', null, [
+              schema.text('teh', [mark]),
+              schema.text(' boat'),
+            ]),
+          ]),
+        }),
+      });
+      open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+      fixture.componentRef.setInput('editorView', view);
+      await component.onAccept(suggestion, new Event('click'));
+    });
+
+    afterEach(() => view.destroy());
+
+    it('should put the words and the suggestion back', () => {
+      arrive();
+      expect(view.state.doc.textContent).toBe('the boat');
+
+      component.onUndo(suggestion, new Event('click'));
+
+      expect(view.state.doc.textContent).toBe('teh boat');
+      expect(component.totalCount()).toBe(0);
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it('should stay possible when the change takes longer to arrive', () => {
+      component.onUndo(suggestion, new Event('click'));
+
+      expect(open.mock.lastCall![0]).toBe(
+        'The change is still on its way here. Try again in a moment.'
+      );
+      expect(component.totalCount()).toBe(1);
+
+      arrive();
+      component.onUndo(suggestion, new Event('click'));
+      expect(view.state.doc.textContent).toBe('teh boat');
+    });
+
+    it('should say so when the words were rewritten since', () => {
+      view.dispatch(view.state.tr.insertText('One', 1, 9));
+
+      component.onUndo(suggestion, new Event('click'));
+
+      expect(open.mock.lastCall![0]).toBe(
+        "This can't be undone: the text has changed since."
+      );
+      expect(view.state.doc.textContent).toBe('One');
+      expect(component.totalCount()).toBe(1);
+    });
   });
 
   it('should keep a suggestion whose words were changed since, and say why', async () => {

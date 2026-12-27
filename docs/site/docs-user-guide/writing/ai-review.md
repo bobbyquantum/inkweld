@@ -65,6 +65,8 @@ Suggestions you resolve in the panel stay there, labelled **Accepted** or **Reje
 
 You can go on writing while suggestions are open. What you type before or after the highlighted words is not part of the suggestion. If you change the highlighted words themselves, **Accept** leaves them alone and says so: edit them yourself, or review again.
 
+Suggestions that an older version of Inkweld has left open don't know which words they were for, so **Accept** replaces whatever is highlighted now. After an update, run a new review before you accept any.
+
 :::note
 Use this **Undo** to take back an Accept; the editor's own undo does not cover it. If that text has changed since, or its place can't be told apart from other text that reads the same, Inkweld says it can't be undone: edit the text yourself or restore a [snapshot](./snapshots). To let rejected suggestions appear again in later reviews, use [Reset](#rejected-suggestions-are-remembered).
 :::

@@ -28,7 +28,7 @@ import type { EditorView } from 'prosemirror-view';
 import {
   type CapturedSuggestion,
   captureSuggestion,
-  restoreSuggestion,
+  undoResolved,
 } from './auto-review-undo';
 
 /** A suggestion with its computed display position in the gutter. */
@@ -394,12 +394,11 @@ export class AutoReviewPanelComponent {
     if (!entry || !view) return;
 
     const { captured } = entry;
-    const tr = captured && restoreSuggestion(view.state, captured);
-    if (!tr) {
-      this.showMessage('editor.autoReview.undoFailed');
+    const failure = captured ? undoResolved(view, captured) : 'changed';
+    if (failure) {
+      this.showMessage(`editor.autoReview.undoFailed.${failure}`);
       return;
     }
-    view.dispatch(tr);
 
     const store = new Map(this.resolvedStore());
     store.delete(suggestion.id);

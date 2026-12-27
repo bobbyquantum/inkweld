@@ -120,7 +120,11 @@
       "accept": "Suggestion accepted",
       "reject": "Suggestion rejected"
     },
-    "undoFailed": "This can't be undone: the text has changed since.",
+    "undoFailed": {
+      "changed": "This can't be undone: the text has changed since.",
+      "early": "The change is still on its way here. Try again in a moment.",
+      "readOnly": "This can't be undone: you can only read this text now."
+    },
     "severityError": "Error",
     "severityWarning": "Warning",
     "severitySuggestion": "Suggestion"

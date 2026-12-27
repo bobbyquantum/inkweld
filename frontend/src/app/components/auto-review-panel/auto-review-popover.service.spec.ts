@@ -71,9 +71,12 @@ describe('AutoReviewPopoverService', () => {
         return Promise.resolve(true);
       }),
     };
-    undo = new Subject<void>();
     dismiss = vi.fn();
-    open = vi.fn(() => ({ onAction: () => undo.asObservable(), dismiss }));
+    open = vi.fn(() => {
+      const clicks = new Subject<void>();
+      undo = clicks;
+      return { onAction: () => clicks.asObservable(), dismiss };
+    });
 
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
@@ -142,6 +145,39 @@ describe('AutoReviewPopoverService', () => {
     expect(view.state.doc.textContent).toBe('She knocksknock.');
     expect(open.mock.lastCall![0]).toBe(
       "This can't be undone: the text has changed since."
+    );
+  });
+
+  it('offers the Undo again when the change takes longer to arrive', async () => {
+    const before = view.state.doc;
+    const arrive = api.acceptSuggestion.getMockImplementation()!;
+    api.acceptSuggestion.mockResolvedValue(true);
+    await resolve('accept');
+
+    undo.next();
+    expect(view.state.doc.eq(before)).toBe(true);
+    expect(open).toHaveBeenLastCalledWith(
+      'The change is still on its way here. Try again in a moment.',
+      'Undo',
+      expect.objectContaining({ duration: 8000 })
+    );
+
+    await arrive();
+    expect(view.state.doc.textContent).toBe("He doesn't knock.");
+    undo.next();
+    expect(view.state.doc.toJSON()).toEqual(before.toJSON());
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves a text alone that can only be read by then', async () => {
+    await resolve('accept');
+    view.setProps({ editable: () => false });
+
+    undo.next();
+
+    expect(view.state.doc.textContent).toBe("He doesn't knock.");
+    expect(open.mock.lastCall![0]).toBe(
+      "This can't be undone: you can only read this text now."
     );
   });
 

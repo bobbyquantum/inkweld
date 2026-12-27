@@ -15,7 +15,7 @@ import { type EditorView } from 'prosemirror-view';
 import {
   type CapturedSuggestion,
   captureSuggestion,
-  restoreSuggestion,
+  undoResolved,
 } from './auto-review-undo';
 
 /** How long the Undo of a suggestion resolved in the small box stays up */
@@ -94,7 +94,7 @@ export class AutoReviewPopoverService {
       this.resolving.set(false);
     }
     if (captured && !view.isDestroyed) {
-      this.offerUndo(action, captured, view);
+      this.offerUndo(`editor.autoReview.resolved.${action}`, captured, view);
     }
     return true;
   }
@@ -107,20 +107,22 @@ export class AutoReviewPopoverService {
   }
 
   private offerUndo(
-    action: 'accept' | 'reject',
+    messageKey: string,
     captured: CapturedSuggestion,
     view: EditorView
   ): void {
     const ref = this.snackBar.open(
-      this.transloco.translate(`editor.autoReview.resolved.${action}`),
+      this.transloco.translate(messageKey),
       this.transloco.translate('editor.autoReview.undo'),
       { duration: POPOVER_UNDO_DURATION_MS }
     );
     this.undoSnackBar = { ref, view };
     ref.onAction().subscribe(() => {
-      const tr = restoreSuggestion(view.state, captured);
-      if (tr) view.dispatch(tr);
-      else this.showMessage('editor.autoReview.undoFailed');
+      const failure = undoResolved(view, captured);
+      if (!failure) return;
+      const failureKey = `editor.autoReview.undoFailed.${failure}`;
+      if (failure === 'early') this.offerUndo(failureKey, captured, view);
+      else this.showMessage(failureKey);
     });
   }
 

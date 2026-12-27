@@ -1,9 +1,14 @@
 import { extendedSchema as schema } from '@components/element-ref/extended-schema';
 import { type Node } from 'prosemirror-model';
 import { EditorState } from 'prosemirror-state';
-import { describe, expect, it } from 'vitest';
+import { EditorView } from 'prosemirror-view';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import { captureSuggestion, restoreSuggestion } from './auto-review-undo';
+import {
+  captureSuggestion,
+  restoreSuggestion,
+  undoResolved,
+} from './auto-review-undo';
 
 const mark = schema.marks['auto_review'].create({
   id: 's1',
@@ -104,6 +109,51 @@ describe('auto-review undo', () => {
     const accepted = stateOf(paragraph(schema.text('First.')), paragraph());
     const tr = restoreSuggestion(accepted, captured)!;
     expect(tr.doc.toJSON()).toEqual(state.doc.toJSON());
+  });
+
+  describe('in an open text', () => {
+    let view: EditorView;
+    const accepted = reviewed.apply(reviewed.tr.insertText('the', 13, 16));
+    const rejected = reviewed.apply(reviewed.tr.removeMark(13, 16, mark));
+
+    const show = (state: EditorState, editable = true) => {
+      view = new EditorView(null, { state, editable: () => editable });
+    };
+
+    afterEach(() => view.destroy());
+
+    it.each([
+      ['an accept', 'the', accepted],
+      ['a reject', undefined, rejected],
+    ])(
+      'waits until %s has arrived there',
+      (_action, replacement, afterwards) => {
+        const captured = captureSuggestion(reviewed, 's1', replacement)!;
+        show(reviewed);
+
+        expect(undoResolved(view, captured)).toBe('early');
+        expect(view.state).toBe(reviewed);
+
+        view.updateState(afterwards);
+        expect(undoResolved(view, captured)).toBeNull();
+        expect(view.state.doc.toJSON()).toEqual(reviewed.doc.toJSON());
+      }
+    );
+
+    it('changes nothing that can only be read', () => {
+      show(accepted, false);
+      const captured = captureSuggestion(reviewed, 's1', 'the')!;
+
+      expect(undoResolved(view, captured)).toBe('readOnly');
+      expect(view.state).toBe(accepted);
+    });
+
+    it('gives up when the place has been rewritten', () => {
+      show(stateOf(paragraph(schema.text('They rowed home.'))));
+      const captured = captureSuggestion(reviewed, 's1', 'the')!;
+
+      expect(undoResolved(view, captured)).toBe('changed');
+    });
   });
 
   it('captures nothing for a suggestion without a mark', () => {
