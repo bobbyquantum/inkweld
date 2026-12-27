@@ -199,7 +199,7 @@ Everything lives inside the provider app folder:
 /projects/<username>/<slug>/elements.yjs        full Yjs state of the elements doc
 /projects/<username>/<slug>/documents/<id>.yjs  prose documents (ITEM elements)
 /projects/<username>/<slug>/worldbuilding/<id>.yjs
-/projects/<username>/<slug>/snapshots/<docId>/<snapshotId>.json  version history entries
+/projects/<username>/<slug>/snapshots/<id>/<snapshotId>.json  version history entries
 /projects/<username>/<slug>/media.json          media index: mime type, filename, size
 /projects/<username>/<slug>/media/<mediaId>     raw blob bytes
 ```
@@ -213,6 +213,11 @@ Usernames, slugs and ids become path segments through `safePathSegment`
 (`cloud-sync-layout.ts`), which throws on an empty segment, `.`, `..`, or one
 containing `/`, `\` or NUL, so a crafted id can't reach outside its project
 folder.
+
+Names must also be ones that Windows allows, so no colon, because a Nextcloud
+can be set to refuse any other. Earlier versions kept snapshots under
+`snapshots/<username>:<slug>:<id>/`. Those files stay there, and are found by
+their own id.
 
 ### The sync protocol marker
 
@@ -272,7 +277,14 @@ vector, and a Yjs snapshot, which also covers deletions.
    IndexedDB load).
 2. If the local snapshot differs from what the remote now holds, upload the
    full state. The state vector alone would miss an edit that only deletes.
-3. Media is content-addressed by id, so it is a set difference each way.
+   The upload names the version it is based on (`ifVersion`). When another
+   device has uploaded the same document since the files were listed, its state
+   is merged first, and the upload tried again up to twice.
+3. Media is content-addressed by id, so it is a set difference each way. The
+   files are uploaded before `media.json`, so a device can download one that
+   isn't described there yet. It then tells the type by the bytes, and takes
+   type and name from the index once they are in it. A device that knows more
+   about a file than the index completes the entry.
 4. Snapshots (version history) are immutable and keyed by UUID, so they are a
    set difference each way too. Deleting a snapshot is not propagated yet.
 5. `project.json` is last writer wins by `updatedDate`; of two versions with
@@ -353,7 +365,7 @@ path to file:
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Version tag     | `headRevisionId`, which only moves on content changes; `version` as fallback                                                                                                                                                                                                                                                                                                                                                                          |
 | Duplicate names | Drive allows them, so two devices creating one path at once leave two files. Everyone reads and writes the oldest (`createdTime`, then id); a successful write deletes the rest. The device that wrote a removed copy still has the data and re-pushes it when it sees the version move. Writes to one path are serialized on each device, and a path missing from the index is re-polled before creating, so a device never duplicates its own files |
-| `ifVersion`     | Drive v3 has no conditional update. The live version is fetched just before the write and compared; a write landing in between is not detected, which the manifest merge tolerates                                                                                                                                                                                                                                                                    |
+| `ifVersion`     | Drive v3 has no conditional update. The live version is fetched just before the write and compared; a write landing in between is not detected, which merging tolerates                                                                                                                                                                                                                                                                               |
 | Uploads         | Multipart (create) or media (update) up to 5 MB; larger bodies use a resumable session sent in one `PUT`                                                                                                                                                                                                                                                                                                                                              |
 | Folder delete   | Every file whose name has the folder prefix, four at a time                                                                                                                                                                                                                                                                                                                                                                                           |
 | Errors          | 401 → `RemoteReauthRequiredError` (the token is marked expired, so sync pauses and the next request renews it; never a disconnect); 429 or 403 `rateLimitExceeded`/`userRateLimitExceeded` → `RemoteRateLimitError` (Retry-After, else 10 s); 404 → `RemoteFileNotFoundError`                                                                                                                                                                         |

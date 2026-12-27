@@ -82,7 +82,7 @@ function compareCanonical(a: DriveFile, b: DriveFile): number {
  *
  * Drive v3 has no conditional update, so `ifVersion` is a check of the live
  * version immediately before the write. A write landing between the check
- * and ours is not detected; the manifest merge tolerates that.
+ * and ours is not detected; merging tolerates that.
  */
 export class GoogleDriveRemoteStore implements RemoteStore {
   private readonly byId = new Map<string, DriveFile>();

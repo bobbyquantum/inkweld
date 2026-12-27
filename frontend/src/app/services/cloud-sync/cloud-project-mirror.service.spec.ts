@@ -31,6 +31,10 @@ import {
   type CloudFileRecord,
   CloudSyncStateService,
 } from './cloud-sync-state.service';
+import {
+  RemoteConflictError,
+  RemoteRateLimitError,
+} from './remote-store.interface';
 import { InMemoryRemoteStore } from './testing/in-memory-remote-store';
 import { type AcquiredDoc, YDocAccessService } from './ydoc-access.service';
 
@@ -764,6 +768,181 @@ describe('CloudProjectMirrorService', () => {
     expect(await service.pullCover(store, username, slug, 'nope')).toBe(false);
   });
 
+  describe('media and the list that describes it', () => {
+    const PNG = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
+    const key = `${username}/${slug}:img-1`;
+    const indexPath = mediaIndexPath(username, slug);
+
+    function seedIndex(entry: { mimeType: string; filename?: string }): void {
+      store.seed(
+        indexPath,
+        JSON.stringify({
+          version: 1,
+          items: {
+            'img-1': {
+              size: PNG.length,
+              createdAt: '2026-01-01T00:00:00.000Z',
+              ...entry,
+            },
+          },
+        })
+      );
+    }
+
+    function indexEntry(): { mimeType: string; filename?: string } {
+      const { items } = JSON.parse(store.text(indexPath)!) as {
+        items: Record<string, { mimeType: string; filename?: string }>;
+      };
+      return items['img-1'];
+    }
+
+    it('knows a picture by its bytes until its entry arrives', async () => {
+      // Another device is still uploading: the list comes last
+      store.seed(mediaPath(username, slug, 'img-1'), PNG);
+      await service.syncProject(store, username, slug);
+      expect(mediaBlobs.get(key)?.blob.type).toBe('image/png');
+      expect(mediaBlobs.get(key)?.filename).toBeUndefined();
+
+      seedIndex({ mimeType: 'image/png', filename: 'map.png' });
+      const shown = mediaSyncVersion();
+      await service.syncProject(store, username, slug);
+
+      expect(mediaBlobs.get(key)?.filename).toBe('map.png');
+      expect(mediaSyncVersion()).toBeGreaterThan(shown);
+    });
+
+    it('puts right what an earlier version stored without a type', async () => {
+      mediaBlobs.set(key, {
+        blob: new Blob(['????'], { type: 'application/octet-stream' }),
+      });
+      store.seed(mediaPath(username, slug, 'img-1'), '????');
+      seedIndex({ mimeType: 'image/avif', filename: 'map.avif' });
+
+      await service.syncProject(store, username, slug);
+
+      const stored = mediaBlobs.get(key);
+      expect(stored?.blob.type).toBe('image/avif');
+      expect(stored?.filename).toBe('map.avif');
+      expect(await stored?.blob.text()).toBe('????');
+    });
+
+    it('completes an entry that another device wrote without knowing', async () => {
+      mediaBlobs.set(key, {
+        blob: new Blob([PNG], { type: 'image/png' }),
+        filename: 'map.png',
+      });
+      store.seed(mediaPath(username, slug, 'img-1'), PNG);
+      seedIndex({ mimeType: 'application/octet-stream' });
+
+      await service.syncProject(store, username, slug);
+
+      expect(indexEntry()).toMatchObject({
+        mimeType: 'image/png',
+        filename: 'map.png',
+      });
+    });
+
+    it('leaves both alone when neither knows more', async () => {
+      mediaBlobs.set(key, { blob: new Blob([PNG], { type: 'image/png' }) });
+      store.seed(mediaPath(username, slug, 'img-1'), PNG);
+      seedIndex({ mimeType: 'image/png' });
+      const stored = mediaBlobs.get(key);
+
+      await service.syncProject(store, username, slug);
+
+      expect(mediaBlobs.get(key)).toBe(stored);
+      expect(store.log).not.toContain(`put ${indexPath}`);
+    });
+
+    it('ends the sync when the list cannot be read', async () => {
+      mediaBlobs.set(key, { blob: new Blob([PNG], { type: 'image/png' }) });
+      seedIndex({ mimeType: 'image/png', filename: 'map.png' });
+      const before = store.text(indexPath);
+      const get = store.get.bind(store);
+      vi.spyOn(store, 'get').mockImplementation(path =>
+        path === indexPath
+          ? Promise.reject(new RemoteRateLimitError(5000))
+          : get(path)
+      );
+
+      await expect(
+        service.syncProject(store, username, slug)
+      ).rejects.toBeInstanceOf(RemoteRateLimitError);
+      expect(store.text(indexPath)).toBe(before);
+    });
+  });
+
+  describe('a document that another device uploads during the sync', () => {
+    const path = elementsPath(username, slug);
+
+    /** Another device uploads its state just before this one does */
+    function uploadBetween(times: number, words: string[]): void {
+      const put = store.put.bind(store);
+      let left = times;
+      vi.spyOn(store, 'put').mockImplementation(async (target, content, o) => {
+        if (target === path && left > 0) {
+          left--;
+          const other = new Y.Doc();
+          Y.applyUpdate(other, store.files.get(path)!.content);
+          other.getText('note').insert(0, words[left]);
+          store.seed(path, Y.encodeStateAsUpdate(other));
+        }
+        return put(target, content, o);
+      });
+    }
+
+    function remoteText(): string {
+      const doc = new Y.Doc();
+      Y.applyUpdate(doc, store.files.get(path)!.content);
+      return doc.getText('note').toJSON();
+    }
+
+    beforeEach(async () => {
+      docs.doc(elementsId).getText('note').insert(0, 'start ');
+      await service.syncProject(store, username, slug);
+      docs.doc(elementsId).getText('note').insert(6, 'mine ');
+    });
+
+    it('is merged, and goes up with both changes', async () => {
+      uploadBetween(1, ['theirs ']);
+
+      await service.syncProject(store, username, slug);
+
+      expect(remoteText()).toContain('theirs ');
+      expect(remoteText()).toContain('mine ');
+      expect(docs.doc(elementsId).getText('note').toJSON()).toContain(
+        'theirs '
+      );
+      store.log.length = 0;
+      const next = await service.syncProject(store, username, slug);
+      expect(next.pushed + next.pulled).toBe(0);
+    });
+
+    it('ends the sync when it keeps changing', async () => {
+      uploadBetween(3, ['a ', 'b ', 'c ']);
+
+      await expect(
+        service.syncProject(store, username, slug)
+      ).rejects.toBeInstanceOf(RemoteConflictError);
+      expect(records.has(syncCompletePath(username, slug))).toBe(false);
+    });
+
+    it('is not put back when it was deleted meanwhile', async () => {
+      const put = store.put.bind(store);
+      vi.spyOn(store, 'put').mockImplementation(async (target, content, o) => {
+        await store.delete(`/projects/${username}/${slug}`);
+        return put(target, content, o);
+      });
+
+      await expect(
+        service.syncProject(store, username, slug)
+      ).rejects.toBeInstanceOf(RemoteConflictError);
+      expect(store.files.size).toBe(0);
+    });
+  });
+
   it('deleteRemoteProject removes the folder and forgets local records', async () => {
     seedElements([{ id: 'e1', type: ElementType.Item }]);
     await service.syncProject(store, username, slug);
@@ -807,6 +986,33 @@ describe('CloudProjectMirrorService', () => {
       });
       // synced/serverId bookkeeping must not leak into the cloud copy
       expect(remote.synced).toBeUndefined();
+    });
+
+    it('names the folder after the element alone', async () => {
+      // Windows, and a Nextcloud set to suit it, allow no colon in a name
+      seedLocalSnapshot('s1', `${username}:${slug}:e1`);
+
+      await service.syncProject(store, username, slug);
+
+      const text = store.text(snapshotPath(username, slug, 'e1', 's1'));
+      expect(JSON.parse(text!)).toMatchObject({
+        documentId: `${username}:${slug}:e1`,
+      });
+      expect([...store.files.keys()].filter(p => p.includes(':'))).toEqual([]);
+    });
+
+    it('does not upload an entry again that an earlier version filed', async () => {
+      seedLocalSnapshot('s1', `${username}:${slug}:e1`);
+      store.seed(
+        `/projects/${username}/${slug}/snapshots/${username}:${slug}:e1/s1.json`,
+        '{}'
+      );
+
+      await service.syncProject(store, username, slug);
+
+      expect(store.files.has(snapshotPath(username, slug, 'e1', 's1'))).toBe(
+        false
+      );
     });
 
     it('pulls remote snapshots under their original id and is idempotent', async () => {

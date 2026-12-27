@@ -1,11 +1,16 @@
 import { inject, Injectable } from '@angular/core';
-import { forEachSequential } from '@inkweld/async';
+import {
+  firstResultSequential,
+  forEachSequential,
+  mapSequential,
+} from '@inkweld/async';
 import { type Element, ElementType, type Project } from '@inkweld/index';
 import { elementsIncludingTrash } from '@models/trash';
 import { LoggerService } from '@services/core/logger.service';
 import { LocalProjectService } from '@services/local/local-project.service';
 import {
   LocalSnapshotService,
+  snapshotElementId,
   type StoredSnapshot,
 } from '@services/local/local-snapshot.service';
 import {
@@ -13,6 +18,10 @@ import {
   type MediaInfo,
 } from '@services/local/local-storage.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
+import {
+  knownMediaType,
+  resolveMediaType,
+} from '@services/project/archive-media';
 import { yjsStateDigest } from '@utils/yjs-state-digest';
 import * as Y from 'yjs';
 
@@ -36,6 +45,7 @@ import {
 import { CLOUD_SYNC_ORIGIN } from './cloud-sync-origin';
 import { CloudSyncStateService } from './cloud-sync-state.service';
 import {
+  RemoteConflictError,
   type RemoteFile,
   type RemoteFileInfo,
   RemoteFileNotFoundError,
@@ -45,13 +55,17 @@ import { type AcquiredDoc, YDocAccessService } from './ydoc-access.service';
 
 export { CLOUD_SYNC_ORIGIN };
 
+interface RemoteMediaDetails {
+  mimeType: string;
+  size: number;
+  filename?: string;
+  createdAt: string;
+}
+
 /** Remote media index: everything needed to recreate a Blob locally */
 export interface RemoteMediaIndex {
   version: 1;
-  items: Record<
-    string,
-    { mimeType: string; size: number; filename?: string; createdAt: string }
-  >;
+  items: Record<string, RemoteMediaDetails>;
 }
 
 /** One version-history entry as stored remotely */
@@ -71,6 +85,14 @@ interface RemoteSnapshotJson {
 /** Last segment of a local composite snapshot key "projectKey:documentId:snapshotId" */
 function snapshotIdOf(compositeId: string): string {
   return compositeId.slice(compositeId.lastIndexOf(':') + 1);
+}
+
+/** Whether this device knows a file's type or name, and the media index doesn't */
+function completes(item: MediaInfo, entry: RemoteMediaDetails): boolean {
+  return (
+    (!!knownMediaType(item.mimeType) && !knownMediaType(entry.mimeType)) ||
+    (!!item.filename && !entry.filename)
+  );
 }
 
 function toRemoteSnapshot(
@@ -354,14 +376,11 @@ export class CloudProjectMirrorService {
     try {
       const file = await store.get(mediaPath(username, slug, coverMediaId));
       const index = await this.readMediaIndex(store, username, slug);
-      const meta = index.items[coverMediaId];
-      await this.media.saveMedia(
+      await this.saveRemoteMedia(
         projectKey,
         coverMediaId,
-        new Blob([file.content as BlobPart], {
-          type: meta?.mimeType ?? 'image/png',
-        }),
-        meta?.filename
+        file,
+        index.items[coverMediaId]
       );
       this.mediaSync.mediaSyncVersion.update(v => v + 1);
       return true;
@@ -434,6 +453,31 @@ export class CloudProjectMirrorService {
     files: Map<string, RemoteFileInfo>,
     summary: ProjectSyncSummary
   ): Promise<void> {
+    // Another device can upload the same document after the files were listed.
+    // Sequential: each retry merges what that device uploaded.
+    const done = await firstResultSequential([1, 2, 3], async () => {
+      try {
+        await this.exchangeYDoc(store, path, acquired, files, summary);
+        return true;
+      } catch (error) {
+        if (!(error instanceof RemoteConflictError)) throw error;
+        const current = await store.stat(path);
+        // Deleted, perhaps with its project. The next sync finds out.
+        if (!current) throw error;
+        files.set(path, current);
+        return undefined;
+      }
+    });
+    if (!done) throw new RemoteConflictError(path);
+  }
+
+  private async exchangeYDoc(
+    store: RemoteStore,
+    path: string,
+    acquired: AcquiredDoc,
+    files: Map<string, RemoteFileInfo>,
+    summary: ProjectSyncSummary
+  ): Promise<void> {
     const { doc } = acquired;
     const record = await this.state.get(path);
     const remote = files.get(path);
@@ -462,7 +506,11 @@ export class CloudProjectMirrorService {
       : !!remote && record?.snapshotDigest === snapshotDigest;
 
     if (!remoteHasEverything && !isEmptyDoc(doc)) {
-      const info = await store.put(path, Y.encodeStateAsUpdate(doc));
+      const info = await store.put(
+        path,
+        Y.encodeStateAsUpdate(doc),
+        remote && remoteVersion ? { ifVersion: remoteVersion } : undefined
+      );
       remoteVersion = info.version;
       files.set(path, info);
       summary.pushed++;
@@ -486,9 +534,11 @@ export class CloudProjectMirrorService {
     files: Map<string, RemoteFileInfo>,
     summary: ProjectSyncSummary
   ): Promise<void> {
-    const projectKey = projectKeyOf(username, slug);
-    const local = await this.media.listMedia(projectKey);
     const index = await this.readMediaIndex(store, username, slug);
+    const local = await this.describeLocalMedia(
+      projectKeyOf(username, slug),
+      index
+    );
     const remoteIds = new Set(
       remoteEntriesOfKind(files, username, slug, 'media').map(p => p.id!)
     );
@@ -522,7 +572,46 @@ export class CloudProjectMirrorService {
     }
   }
 
-  /** Upload media the remote lacks; also backfill index entries. Returns whether the index changed. */
+  /**
+   * The project's media on this device. A file can arrive before the index that
+   * describes it: it gets its type and name now, if they are known by now.
+   */
+  private async describeLocalMedia(
+    projectKey: string,
+    index: RemoteMediaIndex
+  ): Promise<MediaInfo[]> {
+    const local = await this.media.listMedia(projectKey);
+    let changed = false;
+    // Sequential: every file is read and stored as a whole.
+    const described = await mapSequential(local, async item => {
+      const entry = index.items[item.mediaId];
+      const filename = item.filename ?? entry?.filename;
+      const hasType = !!knownMediaType(item.mimeType);
+      if (hasType && filename === item.filename) return item;
+      const blob = await this.media.getMedia(projectKey, item.mediaId);
+      if (!blob) return item;
+      const mimeType = hasType
+        ? item.mimeType
+        : await resolveMediaType(
+            { mimeType: entry?.mimeType ?? '', archivePath: '', filename },
+            blob
+          );
+      if (mimeType === item.mimeType && filename === item.filename) return item;
+      await this.media.saveMedia(
+        projectKey,
+        item.mediaId,
+        new Blob([blob], { type: mimeType }),
+        filename,
+        item.generation
+      );
+      changed = true;
+      return { ...item, mimeType, filename };
+    });
+    if (changed) this.mediaSync.mediaSyncVersion.update(v => v + 1);
+    return described;
+  }
+
+  /** Upload media the remote lacks; also complete the index. Returns whether the index changed. */
   private async uploadLocalOnlyMedia(
     ctx: ProjectSyncContext,
     local: MediaInfo[],
@@ -546,12 +635,13 @@ export class CloudProjectMirrorService {
         files.set(info.path, info);
         summary.pushed++;
       }
-      if (!alreadyRemote || !index.items[item.mediaId]) {
+      const entry = index.items[item.mediaId];
+      if (!alreadyRemote || !entry || completes(item, entry)) {
         index.items[item.mediaId] = {
           mimeType: item.mimeType,
           size: item.size,
           filename: item.filename,
-          createdAt: item.createdAt,
+          createdAt: entry?.createdAt ?? item.createdAt,
         };
         indexChanged = true;
       }
@@ -575,14 +665,11 @@ export class CloudProjectMirrorService {
     await forEachSequential(mediaIds, async mediaId => {
       try {
         const file = await store.get(mediaPath(username, slug, mediaId));
-        const meta = index.items[mediaId];
-        await this.media.saveMedia(
+        await this.saveRemoteMedia(
           projectKey,
           mediaId,
-          new Blob([file.content as BlobPart], {
-            type: meta?.mimeType ?? 'application/octet-stream',
-          }),
-          meta?.filename
+          file,
+          index.items[mediaId]
         );
         downloaded++;
         summary.pulled++;
@@ -591,6 +678,30 @@ export class CloudProjectMirrorService {
       }
     });
     return downloaded;
+  }
+
+  /** Files are uploaded before the index, so it can still lack this one */
+  private async saveRemoteMedia(
+    projectKey: string,
+    mediaId: string,
+    file: RemoteFile,
+    entry: RemoteMediaDetails | undefined
+  ): Promise<void> {
+    const blob = new Blob([file.content as BlobPart]);
+    const type = await resolveMediaType(
+      {
+        mimeType: entry?.mimeType ?? '',
+        archivePath: file.path,
+        filename: entry?.filename,
+      },
+      blob
+    );
+    await this.media.saveMedia(
+      projectKey,
+      mediaId,
+      new Blob([blob], { type }),
+      entry?.filename
+    );
   }
 
   /**
@@ -621,7 +732,12 @@ export class CloudProjectMirrorService {
     await forEachSequential(localBySnapshotId, async ([snapshotId, snap]) => {
       if (remotePaths.has(snapshotId)) return;
       const info = await store.put(
-        snapshotPath(username, slug, snap.documentId, snapshotId),
+        snapshotPath(
+          username,
+          slug,
+          snapshotElementId(snap.documentId),
+          snapshotId
+        ),
         JSON.stringify(toRemoteSnapshot(snapshotId, snap))
       );
       files.set(info.path, info);
@@ -682,8 +798,14 @@ export class CloudProjectMirrorService {
     username: string,
     slug: string
   ): Promise<RemoteMediaIndex> {
+    let file: RemoteFile;
     try {
-      const file = await store.get(mediaIndexPath(username, slug));
+      file = await store.get(mediaIndexPath(username, slug));
+    } catch (error) {
+      if (!(error instanceof RemoteFileNotFoundError)) throw error;
+      return { version: 1, items: {} };
+    }
+    try {
       const parsed = JSON.parse(
         new TextDecoder().decode(file.content)
       ) as Partial<RemoteMediaIndex>;
@@ -695,13 +817,11 @@ export class CloudProjectMirrorService {
         return { version: 1, items: parsed.items };
       }
     } catch (error) {
-      if (!(error instanceof RemoteFileNotFoundError)) {
-        this.logger.warn(
-          'CloudSync',
-          `Unreadable media index for ${username}/${slug}; rebuilding`,
-          error
-        );
-      }
+      this.logger.warn(
+        'CloudSync',
+        `Unreadable media index for ${username}/${slug}; rebuilding`,
+        error
+      );
     }
     return { version: 1, items: {} };
   }

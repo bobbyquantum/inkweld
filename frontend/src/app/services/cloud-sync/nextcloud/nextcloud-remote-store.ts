@@ -43,8 +43,8 @@ export class NextcloudUnreachableError extends Error {
  * RemoteStore backed by a folder in the user's Nextcloud via WebDAV.
  *
  * Versions are ETags. Nextcloud honours `If-Match` on PUT, which gives the
- * manifest its optimistic concurrency. Folders are created lazily on the
- * first PUT that fails with 409.
+ * manifest and the documents their optimistic concurrency. Folders are created
+ * lazily on the first PUT that fails with 409.
  */
 export class NextcloudRemoteStore implements RemoteStore {
   /**
