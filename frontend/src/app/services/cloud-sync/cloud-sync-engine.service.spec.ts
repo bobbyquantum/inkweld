@@ -360,6 +360,113 @@ describe('CloudSyncEngineService', () => {
     ).toEqual(['bobby/from-phone', 'bobby/novel']);
   });
 
+  describe('a project that is only listed on this device', () => {
+    const listedHere = (overrides: Partial<Project> = {}) =>
+      project('storm', { title: 'Untitled Project', ...overrides });
+
+    function changedElsewhere(
+      overrides: Partial<CloudManifestProject> = {}
+    ): void {
+      const manifest = createCloudManifest(
+        { provider: 'dropbox', accountId: 'dbid:abc' },
+        { name: 'Bobby', username: 'bobby' }
+      );
+      manifest.projects.push({
+        key: 'bobby/storm',
+        slug: 'storm',
+        title: 'The Storm',
+        coverMediaId: 'cover-9',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-03T00:00:00.000Z',
+        ...overrides,
+      });
+      store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+      store.seed('/projects/bobby/storm/project.json', '{}');
+    }
+
+    beforeEach(() => {
+      localProjects.importProjects.mockImplementation((imported: Project[]) =>
+        projects.update(list => [
+          ...list.filter(p => !imported.some(i => i.slug === p.slug)),
+          ...imported,
+        ])
+      );
+      engine.initialize({ runStartupPass: false });
+    });
+
+    it('shows the title and cover it got on another device', async () => {
+      projects.set([listedHere()]);
+      changedElsewhere();
+
+      await engine.syncNow();
+
+      expect(projects()).toEqual([
+        {
+          ...listedHere(),
+          title: 'The Storm',
+          coverImage: 'cover-9',
+          updatedDate: '2026-01-03T00:00:00.000Z',
+        },
+      ]);
+      expect(mirror.pullCover).toHaveBeenCalledWith(
+        expect.anything(),
+        'bobby',
+        'storm',
+        'cover-9'
+      );
+
+      await engine.syncNow();
+      expect(localProjects.importProjects).toHaveBeenCalledOnce();
+    });
+
+    it('loses a cover that was removed on another device', async () => {
+      projects.set([listedHere({ coverImage: 'cover-9' })]);
+      changedElsewhere({ coverMediaId: '' });
+
+      await engine.syncNow();
+
+      expect(projects()[0].coverImage).toBeNull();
+      expect(mirror.pullCover).not.toHaveBeenCalled();
+    });
+
+    it('keeps what is newer here', async () => {
+      const newer = listedHere({ updatedDate: '2026-01-04T00:00:00.000Z' });
+      projects.set([newer]);
+      changedElsewhere();
+
+      await engine.syncNow();
+
+      expect(projects()).toEqual([newer]);
+    });
+
+    it('is left to its own files once it is downloaded', async () => {
+      projects.set([listedHere()]);
+      activated.add('bobby/storm');
+      changedElsewhere();
+
+      await engine.syncNow();
+
+      expect(localProjects.importProjects).not.toHaveBeenCalled();
+      expect(mirror.syncProject).toHaveBeenCalled();
+    });
+  });
+
+  it('lists a cover that got into the project after the date of the change', async () => {
+    engine.initialize({ runStartupPass: false });
+    mirror.syncProject.mockResolvedValueOnce({
+      ...summaryFor('bobby/novel'),
+      coverMediaId: undefined,
+    });
+    await engine.syncNow();
+    expect(remoteManifest()!.projects[0].coverMediaId).toBeUndefined();
+
+    await engine.syncNow();
+    expect(remoteManifest()!.projects[0]).toMatchObject({
+      coverMediaId: 'cover-1',
+      updatedAt: '2026-01-02T00:00:00.001Z',
+    });
+  });
+
   it('lists its new projects before it uploads them', async () => {
     projects.set([project('novel'), project('dormant')]);
     const during: unknown[] = [];

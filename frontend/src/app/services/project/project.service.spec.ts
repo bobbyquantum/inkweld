@@ -1479,6 +1479,22 @@ describe('ProjectService', () => {
       // Verify error was set with correct code
       expect(service.error()?.code).toBe('PROJECT_NOT_FOUND');
     });
+
+    it.each(['local', 'cloud'] as const)(
+      "clears the project's record in %s mode, which no server does",
+      async mode => {
+        setup.getMode.mockReturnValue(mode);
+
+        await service.deleteProjectCover('alice', 'project-1');
+
+        expect(localProjects.updateProject).toHaveBeenCalledWith(
+          'alice',
+          'project-1',
+          { coverImage: null }
+        );
+        expect(imagesApi.deleteProjectCover).not.toHaveBeenCalled();
+      }
+    );
   });
 
   // uploadProjectCover tests removed - the method uses http.post() directly instead of

@@ -139,6 +139,15 @@ describe('BookCoverService', () => {
     expect(await cover()).toBe(stored);
   });
 
+  it('leaves out a removed cover that the record still names', async () => {
+    coverMediaId.set('');
+    project.update(p => ({ ...p, coverImage: 'cover-1.jpg' }));
+    onDevice['alice/novel/cover-1'] = image('removed');
+
+    expect(await cover()).toBeNull();
+    expect(warnings).toEqual([]);
+  });
+
   it('fetches a stored cover that this device does not have yet', async () => {
     coverMediaId.set('cover-2');
     project.update(p => ({ ...p, coverImage: 'cover-1.jpg' }));

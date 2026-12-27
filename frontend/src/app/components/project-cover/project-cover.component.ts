@@ -44,7 +44,7 @@ export class ProjectCoverComponent implements OnChanges, OnDestroy {
 
   /**
    * Optional cover media ID (from Yjs sync). When absent, the id is derived
-   * from `project.coverImage`.
+   * from `project.coverImage`. Empty after the cover was removed.
    */
   @Input() coverMediaId?: string;
 
@@ -143,13 +143,13 @@ export class ProjectCoverComponent implements OnChanges, OnDestroy {
     try {
       let url: string | null = null;
 
+      // The record can still name a cover that was removed
+      const recorded = this.coverMediaId === '' ? null : project.coverImage;
+
       // Determine the effective media ID: prefer coverMediaId (from Yjs),
       // then derive from project.coverImage filename
       const effectiveMediaId =
-        this.coverMediaId ||
-        (project.coverImage
-          ? project.coverImage.replace(/\.[^.]+$/, '')
-          : undefined);
+        this.coverMediaId || recorded?.replace(/\.[^.]+$/, '');
 
       // Try loading from IndexedDB using the effective media ID
       if (effectiveMediaId) {
@@ -158,12 +158,12 @@ export class ProjectCoverComponent implements OnChanges, OnDestroy {
 
       // If not in cache and we're online, try to fetch from server
       // Only fetch if server is configured (online mode) and project has a cover
-      if (!url && !this.isOffline() && project.coverImage) {
+      if (!url && !this.isOffline() && recorded) {
         const blob = await this.fetchCoverFromServer(project);
         if (blob) {
           // Save to IndexedDB using the effective media ID (or derive from coverImage)
           const saveMediaId =
-            effectiveMediaId || project.coverImage.replace(/\.[^.]+$/, '');
+            effectiveMediaId || recorded.replace(/\.[^.]+$/, '');
           await this.localStorage.saveMedia(projectKey, saveMediaId, blob);
           url = await this.localStorage.getMediaUrl(projectKey, saveMediaId);
         }

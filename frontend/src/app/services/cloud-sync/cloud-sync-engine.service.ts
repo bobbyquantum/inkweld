@@ -107,6 +107,24 @@ function checkedStore(store: RemoteStore, check: () => void): RemoteStore {
   };
 }
 
+/**
+ * Of two entries with the same date the one in the cloud stays. A cover that is
+ * set while a sync is running gets into the project after its new date did, so
+ * its entry needs a later one.
+ */
+function datedAfter(
+  existing: CloudManifestProject | undefined,
+  entry: CloudManifestProject
+): CloudManifestProject {
+  const isSame =
+    existing?.title === entry.title &&
+    (existing.description ?? '') === (entry.description ?? '') &&
+    (existing.coverMediaId ?? '') === (entry.coverMediaId ?? '');
+  if (isSame || existing?.updatedAt !== entry.updatedAt) return entry;
+  const updatedAt = new Date(Date.parse(entry.updatedAt) + 1).toISOString();
+  return { ...entry, updatedAt };
+}
+
 /** Whether a deletion in the cloud also counts for the copy on this device */
 function isDeletedElsewhere(
   local: { updatedDate: string },
@@ -611,8 +629,12 @@ export class CloudSyncEngineService {
       }
       return;
     }
-    if (!local) this.adoptRemoteProject(entry, parts);
-    if (entry.coverMediaId && !this.activation.isActivated(entry.key)) {
+    // A project that is on this device gets its title and cover from its files
+    const isOnlyListed = !this.activation.isActivated(entry.key);
+    if (!local || (isOnlyListed && entry.updatedAt > local.updatedDate)) {
+      this.adoptRemoteProject(entry, parts, local);
+    }
+    if (entry.coverMediaId && isOnlyListed) {
       await this.mirror.pullCover(
         store,
         parts.username,
@@ -622,19 +644,21 @@ export class CloudSyncEngineService {
     }
   }
 
+  /** List a project as the cloud has it, or bring its entry up to date */
   private adoptRemoteProject(
     entry: CloudManifestProject,
-    parts: { username: string; slug: string }
+    parts: { username: string; slug: string },
+    local: Project | null
   ): void {
     this.localProjects.importProjects([
       {
-        id: `cloud-${crypto.randomUUID()}`,
+        id: local?.id ?? `cloud-${crypto.randomUUID()}`,
         slug: parts.slug,
         username: parts.username,
         title: entry.title,
         description: entry.description ?? null,
-        coverImage: entry.coverMediaId ?? null,
-        createdDate: entry.createdAt,
+        coverImage: entry.coverMediaId || null,
+        createdDate: local?.createdDate ?? entry.createdAt,
         updatedDate: entry.updatedAt,
       },
     ]);
@@ -753,7 +777,7 @@ export class CloudSyncEngineService {
     const entries: CloudManifestProject[] = summaries.map(s => {
       const parts = splitProjectKey(s.projectKey)!;
       const existing = manifest.projects.find(p => p.key === s.projectKey);
-      return {
+      return datedAfter(existing, {
         key: s.projectKey,
         slug: parts.slug,
         title: s.title,
@@ -761,16 +785,9 @@ export class CloudSyncEngineService {
         coverMediaId: s.coverMediaId,
         createdAt: existing?.createdAt ?? s.updatedAt,
         updatedAt: s.updatedAt,
-      };
+      });
     });
-    const merged = mergeManifestProjects(manifest.projects, entries);
-    // mergeManifestProjects is LWW by clock; an unchanged clock keeps the old
-    // entry, so overwrite fields explicitly for entries we just synced.
-    const byKey = new Map(entries.map(e => [e.key, e]));
-    const projects = merged.map(p => {
-      const fresh = byKey.get(p.key);
-      return fresh && !p.deletedAt ? { ...p, ...fresh } : p;
-    });
+    const projects = mergeManifestProjects(manifest.projects, entries);
     // Make sure this author is listed so other devices can offer the profile
     const profile = this.storageContext.getActiveConfig()?.userProfile;
     const withProfile = profile

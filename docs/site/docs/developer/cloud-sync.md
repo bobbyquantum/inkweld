@@ -275,7 +275,11 @@ vector, and a Yjs snapshot, which also covers deletions.
 3. Media is content-addressed by id, so it is a set difference each way.
 4. Snapshots (version history) are immutable and keyed by UUID, so they are a
    set difference each way too. Deleting a snapshot is not propagated yet.
-5. `project.json` is last writer wins by `updatedDate`.
+5. `project.json` is last writer wins by `updatedDate`; of two versions with
+   the same date every device keeps the same one. The cover isn't in it: the
+   elements doc names it, and the device's own project record, which the
+   bookshelf shows, follows that. A device that only lists a project takes its
+   title, description and cover from the manifest.
 
 A device uploads the elements doc before the documents, so a worldbuilding
 element without a file may be one that another device has filled in and not

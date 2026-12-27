@@ -937,6 +937,7 @@ export class ProjectService {
     try {
       // In offline mode the caller has already removed the local blob
       if (isLocalOrCloudMode(this.setupService.getMode())) {
+        await this.recordCoverFilename(username, slug, null);
         return;
       }
 
@@ -1079,7 +1080,8 @@ export class ProjectService {
   }
 
   /**
-   * Point the project record at a cover that only exists on this device.
+   * Point the project record at a cover that only exists on this device, or at
+   * none.
    *
    * Which record that is depends on the mode. In local and cloud mode it is
    * the local project store. In server mode it is the cached copy of the
@@ -1094,7 +1096,7 @@ export class ProjectService {
   private async recordCoverFilename(
     username: string,
     slug: string,
-    coverImage: string
+    coverImage: string | null
   ): Promise<void> {
     try {
       if (isLocalOrCloudMode(this.setupService.getMode())) {

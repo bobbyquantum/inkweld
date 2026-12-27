@@ -610,6 +610,133 @@ describe('CloudProjectMirrorService', () => {
     expect(summary.title).toBe('Local Wins');
   });
 
+  describe('a project.json that another device wrote', () => {
+    const path = projectJsonPath(username, slug);
+
+    function writtenElsewhere(overrides: Record<string, unknown> = {}): void {
+      store.seed(
+        path,
+        JSON.stringify({
+          version: 1,
+          id: 'other',
+          slug,
+          title: 'My Novel',
+          description: 'A story',
+          createdDate: '2026-01-01T00:00:00.000Z',
+          updatedDate: '2026-01-02T00:00:00.000Z',
+          ...overrides,
+        })
+      );
+    }
+
+    it('is downloaded once when it says the same', async () => {
+      writtenElsewhere();
+      await service.syncProject(store, username, slug);
+      store.log.length = 0;
+
+      await service.syncProject(store, username, slug);
+
+      expect(store.log).not.toContain(`get ${path}`);
+      expect(store.log).not.toContain(`put ${path}`);
+    });
+
+    it('is replaced when it holds an older version', async () => {
+      await service.syncProject(store, username, slug);
+      writtenElsewhere({
+        title: 'Older title',
+        updatedDate: '2026-01-01T12:00:00.000Z',
+      });
+
+      await service.syncProject(store, username, slug);
+
+      expect(projects[0].title).toBe('My Novel');
+      expect(JSON.parse(store.text(path)!).title).toBe('My Novel');
+    });
+
+    it.each([
+      ['A title', 'My Novel'],
+      ['Zebra', 'Zebra'],
+    ])(
+      'with the same date and the title "%s" ends as "%s" on both sides',
+      async (title, expected) => {
+        writtenElsewhere({ title });
+
+        await service.syncProject(store, username, slug);
+
+        expect(projects[0].title).toBe(expected);
+        expect(JSON.parse(store.text(path)!).title).toBe(expected);
+      }
+    );
+
+    it('passes on its date when nothing else has changed', async () => {
+      const updatedDate = '2026-02-01T00:00:00.000Z';
+      writtenElsewhere({ updatedDate });
+
+      const summary = await service.syncProject(store, username, slug);
+
+      expect(projects[0]).toMatchObject({ id: 'p1', updatedDate });
+      expect(summary.pulled).toBe(0);
+    });
+  });
+
+  describe('the cover on the bookshelf', () => {
+    function shareCover(coverMediaId: string): void {
+      docs
+        .doc(elementsId)
+        .getMap('projectMeta')
+        .set('coverMediaId', coverMediaId);
+    }
+
+    it('is the one that was set on another device', async () => {
+      shareCover('cover-2');
+
+      const summary = await service.syncProject(store, username, slug);
+
+      expect(projects[0]).toMatchObject({
+        coverImage: 'cover-2',
+        updatedDate: '2026-01-02T00:00:00.000Z',
+      });
+      expect(summary.coverMediaId).toBe('cover-2');
+    });
+
+    it('goes when it was removed on another device', async () => {
+      projects[0] = makeProject({ coverImage: 'cover-1.jpg' });
+      shareCover('');
+
+      const summary = await service.syncProject(store, username, slug);
+
+      expect(projects[0].coverImage).toBeNull();
+      expect(summary.coverMediaId).toBe('');
+    });
+
+    it.each([
+      ['the project shares the same one', () => shareCover('cover-1')],
+      ['the project shares none, as in old projects', () => undefined],
+    ])('stays when %s', async (_, share) => {
+      projects[0] = makeProject({ coverImage: 'cover-1.jpg' });
+      share();
+
+      await service.syncProject(store, username, slug);
+
+      expect(projects[0].coverImage).toBe('cover-1.jpg');
+      expect(localProjects.importProjects).not.toHaveBeenCalled();
+    });
+
+    it('stays when it is set during the sync', async () => {
+      projects[0] = makeProject({ coverImage: 'cover-1.jpg' });
+      shareCover('cover-1');
+      const put = store.put.bind(store);
+      vi.spyOn(store, 'put').mockImplementation((path, content, options) => {
+        projects[0] = { ...projects[0], coverImage: 'cover-2.jpg' };
+        return put(path, content, options);
+      });
+
+      await service.syncProject(store, username, slug);
+
+      expect(projects[0].coverImage).toBe('cover-2.jpg');
+    });
+  });
+
   it('pullCover stores only the cover blob and bumps the media version', async () => {
     store.seed(mediaPath(username, slug, 'cover-1'), new Uint8Array([9]));
     store.seed(

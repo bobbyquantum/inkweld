@@ -133,11 +133,28 @@ interface RemoteProjectJson {
   updatedDate: string;
 }
 
+function projectDigest(p: RemoteProjectJson): string {
+  return JSON.stringify([p.title, p.description ?? null, p.updatedDate]);
+}
+
+/**
+ * Whether one version of project.json replaces another: the later one, and of
+ * two with the same date the same one on every device.
+ */
+function replaces(a: RemoteProjectJson, b: RemoteProjectJson): boolean {
+  return a.updatedDate === b.updatedDate
+    ? projectDigest(a) > projectDigest(b)
+    : a.updatedDate > b.updatedDate;
+}
+
 export interface ProjectSyncSummary {
   projectKey: string;
   pushed: number;
   pulled: number;
-  /** Cover media id read from the project's elements doc, for the manifest */
+  /**
+   * Cover media id read from the project's elements doc, for the manifest.
+   * Empty when the cover was removed.
+   */
   coverMediaId?: string;
   title: string;
   description?: string;
@@ -250,6 +267,10 @@ export class CloudProjectMirrorService {
       files,
       summary
     );
+    const shownCover = this.localProjects.getProject(
+      username,
+      slug
+    )?.coverImage;
 
     // 2. Prose documents and worldbuilding docs
     // Sequential: remote stores are rate limited and updates are ordered.
@@ -286,7 +307,8 @@ export class CloudProjectMirrorService {
     // 3b. Version history (immutable snapshots, set difference each way)
     await this.syncSnapshots(store, username, slug, files, summary);
 
-    // 4. Project metadata
+    // 4. Project metadata, and the cover now that its image is here
+    this.takeOverCover(username, slug, summary.coverMediaId, shownCover);
     const project = await this.syncProjectJson(
       store,
       username,
@@ -684,6 +706,29 @@ export class CloudProjectMirrorService {
     return { version: 1, items: {} };
   }
 
+  /**
+   * The bookshelf shows the cover that the project's record names. The shared
+   * elements doc says which one that is.
+   *
+   * @param shownCover - What the record named when the elements doc was read. A
+   *   cover that was set since then gets into that doc a moment later.
+   */
+  private takeOverCover(
+    username: string,
+    slug: string,
+    coverMediaId: string | undefined,
+    shownCover: string | null | undefined
+  ): void {
+    const project = this.localProjects.getProject(username, slug);
+    if (!project || coverMediaId === undefined) return;
+    if (project.coverImage !== shownCover) return;
+    const shownId = shownCover?.replace(/\.[^.]+$/, '') ?? '';
+    if (shownId === coverMediaId) return;
+    this.localProjects.importProjects([
+      { ...project, coverImage: coverMediaId || null },
+    ]);
+  }
+
   private async syncProjectJson(
     store: RemoteStore,
     username: string,
@@ -708,38 +753,7 @@ export class CloudProjectMirrorService {
       }
     }
 
-    // Remote is newer (or we have no local entry): adopt it
-    if (remote && remote.updatedDate > (local?.updatedDate ?? '')) {
-      const changed =
-        local?.title !== remote.title ||
-        (local.description ?? null) !== (remote.description ?? null);
-      if (changed) {
-        this.localProjects.importProjects([
-          {
-            id: local?.id ?? remote.id,
-            slug,
-            username,
-            title: remote.title,
-            description: remote.description ?? null,
-            coverImage: local?.coverImage ?? null,
-            createdDate: local?.createdDate ?? remote.createdDate,
-            updatedDate: remote.updatedDate,
-          },
-        ]);
-        summary.pulled++;
-      }
-      await this.state.set({
-        path,
-        remoteVersion: remoteInfo?.version ?? '',
-        localDigest: this.projectDigest(remote),
-        syncedAt: new Date().toISOString(),
-      });
-      return this.localProjects.getProject(username, slug);
-    }
-
-    if (!local) return null;
-
-    const payload: RemoteProjectJson = {
+    const own: RemoteProjectJson | null = local && {
       version: 1,
       id: local.id,
       slug: local.slug,
@@ -748,9 +762,46 @@ export class CloudProjectMirrorService {
       createdDate: local.createdDate,
       updatedDate: local.updatedDate,
     };
-    const digest = this.projectDigest(payload);
-    if (!remoteInfo || record?.localDigest !== digest) {
-      const info = await store.put(path, JSON.stringify(payload, null, 2));
+
+    // Remote is newer (or we have no local entry): adopt it
+    if (remote && (!own || replaces(remote, own))) {
+      // Also when only the date differs: a later change here has to be dated
+      // after it
+      this.localProjects.importProjects([
+        {
+          id: local?.id ?? remote.id,
+          slug,
+          username,
+          title: remote.title,
+          description: remote.description ?? null,
+          coverImage: local?.coverImage ?? null,
+          createdDate: local?.createdDate ?? remote.createdDate,
+          updatedDate: remote.updatedDate,
+        },
+      ]);
+      if (
+        own?.title !== remote.title ||
+        own.description !== (remote.description ?? null)
+      ) {
+        summary.pulled++;
+      }
+      await this.state.set({
+        path,
+        remoteVersion: remoteInfo?.version ?? '',
+        localDigest: projectDigest(remote),
+        syncedAt: new Date().toISOString(),
+      });
+      return this.localProjects.getProject(username, slug);
+    }
+
+    if (!own) return null;
+
+    const digest = projectDigest(own);
+    // Changed here, or replaced in the cloud by an older version
+    const isOutdated =
+      (remote ? projectDigest(remote) : record?.localDigest) !== digest;
+    if (!remoteInfo || isOutdated) {
+      const info = await store.put(path, JSON.stringify(own, null, 2));
       files.set(path, info);
       summary.pushed++;
       await this.state.set({
@@ -759,7 +810,8 @@ export class CloudProjectMirrorService {
         localDigest: digest,
         syncedAt: new Date().toISOString(),
       });
-    } else if (remote === null && remoteInfo && !record) {
+    } else if (remoteInfo.version !== record?.remoteVersion) {
+      // The same as here: remembered, or every sync would download it again
       await this.state.set({
         path,
         remoteVersion: remoteInfo.version,
@@ -768,9 +820,5 @@ export class CloudProjectMirrorService {
       });
     }
     return local;
-  }
-
-  private projectDigest(p: RemoteProjectJson): string {
-    return JSON.stringify([p.title, p.description ?? null, p.updatedDate]);
   }
 }

@@ -241,6 +241,19 @@ describe('ProjectCoverComponent', () => {
     });
   });
 
+  describe('after the cover was removed', () => {
+    it('shows none, although the record still names one', async () => {
+      mockOfflineStorage.getMediaUrl.mockResolvedValue('blob:old-cover');
+      component.coverMediaId = '';
+
+      setProjectAndTriggerChanges(mockProject);
+      await new Promise(resolve => setTimeout(resolve, 10));
+
+      expect(component.hasCover).toBe(false);
+      httpTestingController.expectNone(() => true);
+    });
+  });
+
   describe('project without coverImage', () => {
     it('should not fetch from server when coverImage is null', async () => {
       mockSetupService.getMode.mockReturnValue('server');
