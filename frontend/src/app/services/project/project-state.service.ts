@@ -73,6 +73,8 @@ import {
 } from '../core/storage-context.service';
 import { StoragePersistenceService } from '../core/storage-persistence.service';
 import { BackgroundSyncService } from '../local/background-sync.service';
+import { UnreadableDocumentError } from '../local/document-persistence';
+import { DocumentStorageService } from '../local/document-storage.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { ProjectRenameMigrationService } from '../local/project-rename-migration.service';
 import { ProjectSyncService } from '../local/project-sync.service';
@@ -162,6 +164,7 @@ export class ProjectStateService implements OnDestroy {
   private readonly recentFilesService = inject(RecentFilesService);
   private readonly storageService = inject(StorageService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly storagePersistence = inject(StoragePersistenceService);
   private readonly logger = inject(LoggerService);
   private readonly popout = inject(PopoutService);
@@ -300,6 +303,8 @@ export class ProjectStateService implements OnDestroy {
   readonly isLoading = signal<boolean>(false);
   readonly isSaving = signal<boolean>(false);
   readonly error = signal<string | undefined>(undefined);
+  /** The browser can't read its copy, and there is no other to be had. */
+  readonly isUnreadable = signal(false);
 
   /**
    * Check if the current user is the project owner by comparing usernames.
@@ -867,6 +872,8 @@ export class ProjectStateService implements OnDestroy {
         'ProjectState',
         `Sync provider failed: ${result.error}`
       );
+      // Without its tree the project would look like an empty one
+      if (result.cause instanceof UnreadableDocumentError) throw result.cause;
       return false;
     }
 
@@ -1106,10 +1113,16 @@ export class ProjectStateService implements OnDestroy {
 
     // Clear error state
     this.error.set(undefined);
+    this.isUnreadable.set(false);
   }
 
   private handleLoadError(err: unknown): void {
     this.logger.error('ProjectState', 'Failed to load project', err);
+    this.docSyncState.set(DocumentSyncState.Unavailable);
+    if (err instanceof UnreadableDocumentError) {
+      this.isUnreadable.set(true);
+      return;
+    }
 
     let errorMessage = 'Failed to load project';
 
@@ -1133,7 +1146,6 @@ export class ProjectStateService implements OnDestroy {
     }
 
     this.error.set(errorMessage);
-    this.docSyncState.set(DocumentSyncState.Unavailable);
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -2131,10 +2143,9 @@ export class ProjectStateService implements OnDestroy {
     elementType: 'document' | 'worldbuilding' = 'document'
   ): Promise<boolean> {
     if (this.publicContext.active()) return false;
-    // In local mode, all documents are available locally
-    const mode = this.setupService.getMode();
+    // Without a server, all chapters are available locally
     const isWorldbuilding = elementType === 'worldbuilding';
-    if (mode !== 'server' && !(mode === 'cloud' && isWorldbuilding)) {
+    if (this.setupService.getMode() !== 'server' && !isWorldbuilding) {
       return false;
     }
 
@@ -2158,52 +2169,11 @@ export class ProjectStateService implements OnDestroy {
     const dbName = this.storageContext.prefixDocumentId(
       `${username}:${slug}:${elementId}`
     );
-    const hasContent = await this.checkDocumentInIndexedDB(dbName);
-    return !hasContent;
-  }
-
-  /**
-   * Check if a Yjs document has been persisted to IndexedDB.
-   * A document with object stores has been synced at least once.
-   *
-   * IMPORTANT: We must NOT allow IndexedDB to commit a version-1 database with
-   * zero object stores. If we do, y-indexeddb will later open the same database,
-   * see that it is already at version 1, skip the `onupgradeneeded` handler, and
-   * then crash with "NotFoundError: … object store was not found" when it tries to
-   * access the 'updates' store that was never created.
-   *
-   * To prevent this we intercept `onupgradeneeded` (which fires only when the
-   * database does not yet exist) and immediately abort the version-change
-   * transaction.  The abort causes `request.onerror` to fire (with an
-   * AbortError), so we resolve `false` — the document has not been synced.
-   * Because the transaction was aborted, no database is written to disk and
-   * y-indexeddb can safely create it (with its own stores) the first time the
-   * editor opens the document.
-   */
-  private checkDocumentInIndexedDB(documentId: string): Promise<boolean> {
-    return new Promise(resolve => {
-      try {
-        const request = indexedDB.open(documentId);
-
-        // `onupgradeneeded` fires when the DB does not yet exist (version 0 → 1).
-        // Aborting here prevents an empty shell DB from being committed, which
-        // would block y-indexeddb from running its own upgrade later.
-        request.onupgradeneeded = event => {
-          (event.target as IDBOpenDBRequest).transaction?.abort();
-        };
-
-        request.onsuccess = () => {
-          const db = request.result;
-          const hasData = db.objectStoreNames.length > 0;
-          db.close();
-          resolve(hasData);
-        };
-        // Covers both real errors and the AbortError from onupgradeneeded above.
-        request.onerror = () => resolve(false);
-      } catch {
-        resolve(false);
-      }
-    });
+    // The editor says so when a document is here but can't be read
+    const isHere = await this.documentStorage
+      .isStored(dbName)
+      .catch(() => true);
+    return !isHere;
   }
 
   // ─────────────────────────────────────────────────────────────────────────────

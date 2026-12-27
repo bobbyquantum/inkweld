@@ -6,6 +6,7 @@ import { LocalProjectElementsService } from '@services/local/local-project-eleme
 import { LiveDocumentRegistryService } from '@services/project/live-document-registry.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
+import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
@@ -46,7 +47,10 @@ describe('YDocAccessService', () => {
         YDocAccessService,
         {
           provide: StorageContextService,
-          useValue: { prefixDocumentId: (id: string) => `cloud-x:${id}` },
+          useValue: {
+            prefixDocumentId: (id: string) => `cloud-x:${id}`,
+            databaseRemoval$: new Subject(),
+          },
         },
         { provide: LocalProjectElementsService, useValue: localElements },
         { provide: LiveDocumentRegistryService, useValue: documentService },

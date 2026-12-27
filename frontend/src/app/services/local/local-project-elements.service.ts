@@ -29,7 +29,6 @@ import {
   uniqueTagDefinitions,
 } from '@utils/unique-tags';
 import { nanoid } from 'nanoid';
-import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
 import { type MediaProjectTag } from '../../models/media-project-tag.model';
@@ -42,6 +41,8 @@ import { StorageContextService } from '../core/storage-context.service';
 import { ElementTreeService } from '../project/element-tree.service';
 import { BroadcastSyncProvider } from '../sync/broadcast-sync.provider';
 import { type ProjectMeta } from '../sync/element-sync-provider.interface';
+import { type DocumentPersistence } from './document-persistence';
+import { DocumentStorageService } from './document-storage.service';
 
 /**
  * Connection to a single Yjs document for a project.
@@ -51,7 +52,7 @@ import { type ProjectMeta } from '../sync/element-sync-provider.interface';
  */
 interface YjsProjectConnection {
   doc: Y.Doc;
-  provider: IndexeddbPersistence;
+  provider: DocumentPersistence;
   /**
    * Mirrors this project's metadata between windows of the same browser, so a
    * rename or a new element in the main window reaches a popped-out document
@@ -103,6 +104,7 @@ interface YjsProjectConnection {
 export class LocalProjectElementsService {
   private readonly logger = inject(LoggerService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly elementTree = inject(ElementTreeService);
 
   readonly elements = signal<Element[]>([]);
@@ -142,8 +144,8 @@ export class LocalProjectElementsService {
    * Load elements for a specific project using Yjs + IndexedDB.
    * Also sets up observers for all project data arrays.
    *
-   * @returns Whether the signals show this project now. They don't when it
-   * could not be opened, or when another one was asked for meanwhile.
+   * @returns Whether the signals show this project now. They don't when another
+   * one was asked for meanwhile. Rejects when the browser can't read it.
    */
   async loadElements(username: string, slug: string): Promise<boolean> {
     const projectKey = `${username}:${slug}`;
@@ -193,7 +195,7 @@ export class LocalProjectElementsService {
         error
       );
       if (this.shownProject !== projectKey) return false;
-      // Fall back to empty arrays on error
+      // Nor may they go on showing the project before
       this.elements.set([]);
       this.publishPlans.set([]);
       this.relationships.set([]);
@@ -207,10 +209,19 @@ export class LocalProjectElementsService {
       this.mediaProjectTags.set([]);
       this.trash.set([]);
       this.projectMeta.set(undefined);
-      return false;
+      throw error;
     } finally {
       if (this.shownProject === projectKey) this.isLoading.set(false);
     }
+  }
+
+  /**
+   * Resolves when the browser has stored all that was saved of a project here,
+   * and rejects when it refuses to.
+   */
+  async flush(username: string, slug: string): Promise<void> {
+    const { provider } = await this.getOrCreateConnection(username, slug);
+    await provider.flush();
   }
 
   /** Whether the signals show this project, or no project yet. */
@@ -748,12 +759,16 @@ export class LocalProjectElementsService {
 
     // Create new Yjs document and IndexedDB provider
     const doc = new Y.Doc();
-    const provider = new IndexeddbPersistence(docId, doc);
+    const provider = this.documentStorage.open(docId, doc);
 
-    // Wait for IndexedDB to sync before proceeding. That never ends when the
-    // database can't be opened: let the next caller try again.
-    provider._db.catch(() => this.openingConnections.delete(projectKey));
-    await provider.whenSynced;
+    // Wait for IndexedDB to sync before proceeding
+    try {
+      await provider.whenSynced;
+    } catch (error) {
+      // The next caller opens it anew
+      doc.destroy();
+      throw error;
+    }
 
     // Get all arrays from the unified document
     const elementsArray = doc.getArray<Element>('elements');
@@ -990,7 +1005,7 @@ export class LocalProjectElementsService {
         // get a connection that no longer stores anything.
         this.yjsConnections.delete(projectKey);
         connection.broadcastProvider.destroy();
-        await connection.provider.destroy();
+        await connection.provider.close();
         connection.doc.destroy();
         this.logger.debug(
           'LocalProjectElements',

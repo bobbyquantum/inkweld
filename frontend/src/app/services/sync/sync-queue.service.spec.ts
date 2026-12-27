@@ -1,14 +1,17 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ElementType, type Project, ProjectsService } from '@inkweld/index';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
-import { StorageContextService } from '../core/storage-context.service';
+import {
+  type DatabaseRemoval,
+  StorageContextService,
+} from '../core/storage-context.service';
 import {
   MediaSyncService,
   type MediaSyncState,
@@ -29,7 +32,10 @@ describe('SyncQueueService', () => {
     syncDocumentsToServer: Mock;
     syncWorldbuildingToServerBatch: Mock;
   };
-  let mockStorageContext: { getPrefix: Mock };
+  let mockStorageContext: {
+    getPrefix: Mock;
+    databaseRemoval$: Subject<DatabaseRemoval>;
+  };
   let mockSetupService: { getMode: Mock };
   let mockLogger: { info: Mock; warn: Mock; error: Mock; debug: Mock };
   let mockSyncPlanner: { plan: Mock; record: Mock };
@@ -89,6 +95,7 @@ describe('SyncQueueService', () => {
     };
 
     mockStorageContext = {
+      databaseRemoval$: new Subject(),
       getPrefix: vi.fn().mockReturnValue('srv:abc12345:'),
     };
 

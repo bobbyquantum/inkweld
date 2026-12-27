@@ -60,7 +60,6 @@ import { Plugin, PluginKey } from 'prosemirror-state';
 import { columnResizing, goToNextCell, tableEditing } from 'prosemirror-tables';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { Observable, type Subject } from 'rxjs';
-import { IndexeddbPersistence, storeState } from 'y-indexeddb';
 import {
   absolutePositionToRelativePosition,
   ySyncPlugin,
@@ -84,6 +83,8 @@ import { StorageContextService } from '../core/storage-context.service';
 import { SystemConfigService } from '../core/system-config.service';
 import { VersionCompatibilityService } from '../core/version-compatibility.service';
 import { AutoReviewApiService } from '../lint/auto-review.service';
+import { type DocumentPersistence } from '../local/document-persistence';
+import { DocumentStorageService } from '../local/document-storage.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { PresenceService } from '../presence/presence.service';
 import {
@@ -202,7 +203,7 @@ export interface DocumentConnection {
   /** XML fragment used for ProseMirror content */
   type: Y.XmlFragment;
   /** IndexedDB provider for offline persistence */
-  indexeddbProvider: IndexeddbPersistence | null;
+  indexeddbProvider: DocumentPersistence | null;
   /**
    * Cross-window provider, so a popped-out document window and the main
    * window see each other's edits. In server mode y-websocket already
@@ -286,6 +287,7 @@ export class DocumentService {
   private readonly insertLinkService = inject(InsertLinkService);
   private readonly logger = inject(LoggerService);
   private readonly userService = inject(UnifiedUserService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly storageContext = inject(StorageContextService);
   private readonly versionCompatibility = inject(VersionCompatibilityService);
   private readonly commentService = inject(CommentService);
@@ -373,7 +375,10 @@ export class DocumentService {
     // probe, see LiveDocumentRegistryService.hasLocalContent). A live
     // connection cannot exist yet at this point, so this is purely the
     // IndexedDB check.
-    const hasContent = await this.liveDocs.hasLocalContent(documentId);
+    const hasContent = await this.liveDocs
+      .hasLocalContent(documentId, 'reject')
+      // It can't be read, and that is for the opening to deal with
+      .catch(() => true);
     if (hasContent) {
       return;
     }
@@ -406,26 +411,14 @@ export class DocumentService {
   }
 
   /**
-   * Check if a Yjs document has content in IndexedDB without creating it.
-   *
-   * Uses the abort-on-upgrade technique: if the database doesn't exist,
-   * the onupgradeneeded event fires and we immediately abort the transaction.
-   * This prevents creating an empty database shell.
-   *
-   * A database with object stores but no persisted Yjs updates (a "schema shell")
-   * is treated as empty. We check the y-indexeddb `updates` store for actual records.
-   *
-   * @param documentId - The document ID to check
-   * @returns True if the document exists and has persisted Yjs update records
-   */
-  /**
    * Whether a document has persisted content available locally (open
    * connection or Yjs updates in IndexedDB). Delegates to
    * LiveDocumentRegistryService; see there.
    *
-   * To be asked before a document's database is opened to read it. Opening one
-   * that isn't there creates it, with a record of an empty document, and from
-   * then on a chapter that never reached this device would count as here.
+   * To be asked before `DocumentStorageService.open` is used to read a
+   * document. That makes a database for one that isn't there, with a record of
+   * an empty document, and from then on a chapter that never reached this
+   * device would count as here.
    */
   hasLocalContent(documentId: string): Promise<boolean> {
     return this.liveDocs.hasLocalContent(documentId);
@@ -440,16 +433,16 @@ export class DocumentService {
    * matches the one captured at the last sync — the digest is the cheap,
    * local proof that this device has no unsynced edits.
    *
-   * Never rejects: any IndexedDB failure (opening, loading or closing) returns
-   * `null`, which callers treat as "must sync".
+   * Never rejects: when the local copy can't be read it returns `null`, which
+   * callers treat as "must sync".
    */
   async getLocalStateDigest(documentId: string): Promise<string | null> {
-    const ydoc = new Y.Doc();
-    let provider: IndexeddbPersistence | null = null;
     try {
-      provider = new IndexeddbPersistence(this.localDbName(documentId), ydoc);
-      await provider.whenSynced;
-      return yjsStateDigest(ydoc);
+      return await this.documentStorage.use(
+        this.localDbName(documentId),
+        new Y.Doc(),
+        ({ doc }) => yjsStateDigest(doc)
+      );
     } catch (error) {
       this.logger.warn(
         'DocumentService',
@@ -457,17 +450,6 @@ export class DocumentService {
         error
       );
       return null;
-    } finally {
-      try {
-        await provider?.destroy();
-      } catch (error) {
-        this.logger.warn(
-          'DocumentService',
-          `Could not close local store for ${documentId}`,
-          error
-        );
-      }
-      ydoc.destroy();
     }
   }
 
@@ -568,43 +550,27 @@ export class DocumentService {
     if (!(await this.hasLocalContent(documentId))) return null;
 
     const ydoc = new Y.Doc();
-    const provider = new IndexeddbPersistence(
-      this.localDbName(documentId),
-      ydoc
-    );
-
     try {
-      await provider.whenSynced;
+      // Not only for a moment: the caller may write into it, and closes it by
+      // destroying the document.
+      await this.documentStorage.open(this.localDbName(documentId), ydoc)
+        .whenSynced;
 
       // Check if we actually have content
-      const prosemirror = ydoc.getXmlFragment('prosemirror');
-      if (prosemirror.length === 0) {
-        this.logger.debug(
-          'DocumentService',
-          `No content found in IndexedDB for ${documentId}`
-        );
-        await provider.destroy();
-        ydoc.destroy();
-        return null;
-      }
-
-      // Note: We return the ydoc here - caller is responsible for cleanup
-      // The provider is attached to the ydoc, so destroying ydoc will cleanup
-      return ydoc;
+      if (ydoc.getXmlFragment('prosemirror').length > 0) return ydoc;
+      this.logger.debug(
+        'DocumentService',
+        `No content found in IndexedDB for ${documentId}`
+      );
     } catch (error) {
       this.logger.warn(
         'DocumentService',
         `Error loading Yjs doc from IndexedDB: ${documentId}`,
         error
       );
-      try {
-        await provider.destroy();
-        ydoc.destroy();
-      } catch {
-        // Ignore cleanup errors
-      }
-      return null;
     }
+    ydoc.destroy();
+    return null;
   }
 
   /**
@@ -628,10 +594,14 @@ export class DocumentService {
   /** Profile-scoped IndexedDB copy; none while browsing a public project. */
   private openLocalPersistence(
     documentId: string,
-    ydoc: Y.Doc
-  ): IndexeddbPersistence | null {
+    connection: DocumentConnection
+  ): DocumentPersistence | null {
     if (this.publicContext.active()) return null;
-    return new IndexeddbPersistence(this.localDbName(documentId), ydoc);
+    return this.documentStorage.open(
+      this.localDbName(documentId),
+      connection.ydoc,
+      { isSent: () => !!connection.provider?.synced }
+    );
   }
 
   /** Cross-window sync; none while browsing a public project. */
@@ -800,58 +770,44 @@ export class DocumentService {
     }
     if (!(await this.hasLocalContent(documentId))) return null;
 
-    const ydoc = new Y.Doc();
-    const provider = new IndexeddbPersistence(
+    return this.documentStorage.use(
       this.localDbName(documentId),
-      ydoc
+      new Y.Doc(),
+      ({ doc }) => this.readContent(doc, documentId)
     );
+  }
 
-    try {
-      await provider.whenSynced;
-
-      // First check for imported content (from project import)
-      const importedContentMap = ydoc.getMap<unknown>('importedContent');
-      const importedContent = importedContentMap.get('content');
-      if (importedContent) {
-        this.logger.debug(
-          'DocumentService',
-          `Found imported content for ${documentId}, returning it`
-        );
-        return importedContent;
-      }
-
-      // Otherwise load from prosemirror XmlFragment
-      const fragment = ydoc.getXmlFragment('prosemirror');
-
-      if (fragment.length === 0) {
-        this.logger.debug(
-          'DocumentService',
-          `Document ${documentId} has no content in IndexedDB`
-        );
-        return null;
-      }
-
-      // Use y-prosemirror to convert XmlFragment to ProseMirror JSON format
-      const json = yXmlFragmentToProsemirrorJSON(fragment); // NOSONAR
-      const content = (json?.['content'] ?? []) as unknown[];
+  /** The content of a document as ProseMirror JSON, null if it is empty. */
+  private readContent(ydoc: Y.Doc, documentId: string): unknown {
+    // First check for imported content (from project import)
+    const importedContent = ydoc
+      .getMap<unknown>('importedContent')
+      .get('content');
+    if (importedContent) {
       this.logger.debug(
         'DocumentService',
-        `Loaded content from IndexedDB: ${documentId}`
+        `Found imported content for ${documentId}, returning it`
       );
-      return content;
-    } finally {
-      // Clean up temporary resources
-      try {
-        await provider.destroy();
-        ydoc.destroy();
-      } catch (error) {
-        this.logger.warn(
-          'DocumentService',
-          `Error cleaning up temp IndexedDB provider for ${documentId}`,
-          error
-        );
-      }
+      return importedContent;
     }
+
+    // Otherwise load from prosemirror XmlFragment
+    const fragment = ydoc.getXmlFragment('prosemirror');
+    if (fragment.length === 0) {
+      this.logger.debug(
+        'DocumentService',
+        `Document ${documentId} has no content in IndexedDB`
+      );
+      return null;
+    }
+
+    // Use y-prosemirror to convert XmlFragment to ProseMirror JSON format
+    const json = yXmlFragmentToProsemirrorJSON(fragment); // NOSONAR
+    this.logger.debug(
+      'DocumentService',
+      `Loaded content from IndexedDB: ${documentId}`
+    );
+    return (json?.['content'] ?? []) as unknown[];
   }
 
   /**
@@ -1157,19 +1113,26 @@ export class DocumentService {
 
     const ydoc = new Y.Doc();
     const type = ydoc.getXmlFragment('prosemirror');
+    const connection: DocumentConnection = {
+      ydoc,
+      provider: null,
+      type,
+      indexeddbProvider: null,
+      broadcastProvider: null,
+    };
     // Initialize IndexedDB provider first. The local database is
     // profile-scoped; the WebSocket document id stays unprefixed.
-    const indexeddbProvider = this.openLocalPersistence(documentId, ydoc);
+    const indexeddbProvider = this.openLocalPersistence(documentId, connection);
+    connection.indexeddbProvider = indexeddbProvider;
     this.logger.debug('DocumentService', 'Waiting for IndexedDB sync...');
 
     // Set state to Offline while waiting for IndexedDB
     this.updateSyncStatus(documentId, DocumentSyncState.Local);
 
     // Wait for initial IndexedDB sync
-    await indexeddbProvider?.whenSynced;
+    await this.loadStoredCopy(documentId, connection);
     this.logger.debug('DocumentService', 'IndexedDB sync complete');
     if (editors.size === 0) {
-      await indexeddbProvider?.destroy();
       ydoc.destroy();
       return null;
     }
@@ -1184,17 +1147,11 @@ export class DocumentService {
     // Scoped like the database, so a tab on another profile with the same
     // username:slug never exchanges edits with this one.
     const broadcastProvider = this.openBroadcast(documentId, ydoc);
+    connection.broadcastProvider = broadcastProvider;
 
-    // CRITICAL: Create connection and store it BEFORE awaiting WebSocket
+    // CRITICAL: Store the connection BEFORE awaiting WebSocket
     // This allows us to add Yjs plugins immediately so content appears
     // WebSocket connection happens in background (non-blocking)
-    const connection: DocumentConnection = {
-      ydoc,
-      provider: null,
-      type,
-      indexeddbProvider,
-      broadcastProvider,
-    };
     this.connections.set(documentId, connection);
     this.liveDocs.register(documentId, ydoc);
 
@@ -1227,6 +1184,28 @@ export class DocumentService {
       connection
     );
     return connection;
+  }
+
+  /**
+   * Resolves once a document has this device's copy. When the browser can't
+   * read that, the server's has to do, and the other one is added later.
+   */
+  private async loadStoredCopy(
+    documentId: string,
+    { ydoc, indexeddbProvider }: DocumentConnection
+  ): Promise<void> {
+    try {
+      await indexeddbProvider?.whenSynced;
+    } catch (error) {
+      try {
+        const copy = await this.readServerCopy(documentId);
+        Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(copy));
+        copy.destroy();
+      } catch {
+        ydoc.destroy();
+        throw error;
+      }
+    }
   }
 
   /**
@@ -2601,46 +2580,7 @@ export class DocumentService {
       // Remove the window 'online' listener before tearing the provider down
       // so a stale handler can't reconnect a destroyed provider (leak fix).
       this.removeOnlineHandler(connection);
-      connection.broadcastProvider?.destroy();
-
-      if (connection.provider) {
-        try {
-          connection.provider.destroy();
-        } catch (error) {
-          this.logger.warn(
-            'DocumentService',
-            `Error destroying provider for ${docId}`,
-            error
-          );
-        }
-      }
-
-      let flushPromise: Promise<unknown>;
-      try {
-        flushPromise = connection.indexeddbProvider
-          ? storeState(connection.indexeddbProvider, true)
-          : Promise.resolve();
-      } catch (error) {
-        this.logger.warn(
-          'DocumentService',
-          `Error starting IndexedDB flush for ${docId}`,
-          error
-        );
-        this.cleanupSyncState(docId);
-        continue;
-      }
-
-      void flushPromise
-        .then(() => connection.indexeddbProvider?.destroy())
-        .then(() => connection.ydoc.destroy())
-        .catch(error => {
-          this.logger.warn(
-            'DocumentService',
-            `Error flushing/destroying IndexedDB or Yjs doc for ${docId}`,
-            error
-          );
-        });
-
+      this.cleanupProviders(docId, connection);
       this.cleanupSyncState(docId);
     }
   }
@@ -2667,6 +2607,9 @@ export class DocumentService {
     documentId: string,
     connection: DocumentConnection
   ): void {
+    // Before the socket goes, which tells whether the server has everything
+    const closing = Promise.resolve(connection.indexeddbProvider?.close());
+    void closing.then(() => connection.ydoc.destroy());
     connection.broadcastProvider?.destroy();
 
     if (connection.provider) {
@@ -2681,31 +2624,6 @@ export class DocumentService {
         );
       }
     }
-
-    let flushPromise: Promise<unknown>;
-    try {
-      flushPromise = connection.indexeddbProvider
-        ? storeState(connection.indexeddbProvider, true)
-        : Promise.resolve();
-    } catch (error) {
-      this.logger.warn(
-        'DocumentService',
-        `Error starting IndexedDB flush for ${documentId}`,
-        error
-      );
-      flushPromise = Promise.resolve();
-    }
-
-    void flushPromise
-      .then(() => connection.indexeddbProvider?.destroy())
-      .then(() => connection.ydoc.destroy())
-      .catch(error => {
-        this.logger.warn(
-          'DocumentService',
-          `Error flushing/destroying IndexedDB provider or Yjs doc for ${documentId}`,
-          error
-        );
-      });
   }
 
   private cleanupSyncState(documentId: string): void {
@@ -3014,66 +2932,51 @@ export class DocumentService {
       return null;
     }
 
-    const isStored = await this.liveDocs.databaseHasContent(
-      localDocId,
-      'reject'
-    );
-
-    // Create a new Yjs doc for this sync operation
-    const ydoc = new Y.Doc();
-    const type = ydoc.getXmlFragment('prosemirror');
-
-    // The LOCAL document ID (may differ from server ID during migration). A
-    // document that isn't on this device yet gets its database only once the
-    // server has answered (see hasLocalContent).
-    const indexeddbProvider = isStored
-      ? new IndexeddbPersistence(localDocId, ydoc)
-      : undefined;
-    await indexeddbProvider?.whenSynced;
-
-    this.logger.debug(
-      'DocumentService',
-      `syncDocumentToServer: IndexedDB synced for ${localDocId}, XmlFragment length: ${type.length}`
-    );
-
-    this.applyImportedContent(ydoc, type, documentId);
-
     // Format documentId for WebSocket URL
     const formattedDocId = documentId.replace(/^\/+/, '');
     const wsUrl = `${websocketUrl}/api/v1/ws/yjs?documentId=${formattedDocId}`;
 
-    return this.syncViaWebSocket({
-      wsUrl,
-      ydoc,
-      authToken,
-      localDocId,
-      indexeddbProvider,
-      timeoutMs,
-      confirm,
-      description: `syncDocumentToServer: document ${documentId}`,
+    // The LOCAL document ID (may differ from server ID during migration)
+    return this.documentStorage.use(localDocId, new Y.Doc(), async stored => {
+      const type = stored.doc.getXmlFragment('prosemirror');
+      this.logger.debug(
+        'DocumentService',
+        `syncDocumentToServer: IndexedDB synced for ${localDocId}, XmlFragment length: ${type.length}`
+      );
+      if (this.applyImportedContent(stored.doc, type, documentId)) {
+        // Or the next sync would convert it again, and send it a second time
+        await stored.flush();
+      }
+      return this.syncViaWebSocket(stored, {
+        wsUrl,
+        authToken,
+        timeoutMs,
+        confirm,
+        description: `syncDocumentToServer: document ${documentId}`,
+      });
     });
   }
 
   /**
    * Content of a project import is stored as JSON in the document's
    * `importedContent` map. The first time the document is opened it is written
-   * to the text with forward CRDT operations.
+   * to the text with forward CRDT operations. Returns whether that was done.
    */
   private applyImportedContent(
     ydoc: Y.Doc,
     type: Y.XmlFragment,
     documentId: string
-  ): void {
+  ): boolean {
     const importedContentMap = ydoc.getMap<unknown>('importedContent');
     const importedContent = importedContentMap.get('content');
-    if (!importedContent || type.length !== 0) return;
+    if (!importedContent || type.length !== 0) return false;
 
     this.logger.info(
       'DocumentService',
       `Found imported content for ${documentId}, applying to XmlFragment`
     );
     const xmlContent = this.prosemirrorJsonToXml(importedContent);
-    if (!xmlContent) return;
+    if (!xmlContent) return false;
 
     this.importXmlString(ydoc, type, xmlContent);
     ydoc.transact(() => {
@@ -3084,6 +2987,7 @@ export class DocumentService {
       'DocumentService',
       `Applied imported content and cleared importedContentMap`
     );
+    return true;
   }
 
   /**
@@ -3229,38 +3133,28 @@ export class DocumentService {
       return null;
     }
 
-    // Create a new Yjs doc for this sync operation
-    const ydoc = createEntryDoc(() => rowName);
-
-    // Initialize IndexedDB provider with LOCAL document ID (may differ from server ID during migration)
-    const indexeddbProvider = new IndexeddbPersistence(localDocId, ydoc);
-    await indexeddbProvider.whenSynced;
-
-    // Access the worldbuilding map to ensure it's loaded
-    const worldbuildingMap = ydoc.getMap<unknown>('worldbuilding');
-    this.logger.debug(
-      'DocumentService',
-      `syncWorldbuildingToServer: IndexedDB synced for ${localDocId}, map size: ${worldbuildingMap.size}`
-    );
-
     // Convert IndexedDB key format (worldbuilding:username:slug:elementId)
     // to server document ID format (username:slug:elementId)
     const serverDocId = worldbuildingId.replace(/^worldbuilding:/, '');
     const wsUrl = `${websocketUrl}/api/v1/ws/yjs?documentId=${serverDocId}`;
 
-    return this.syncViaWebSocket({
-      wsUrl,
-      ydoc,
-      authToken,
-      localDocId,
-      indexeddbProvider,
-      timeoutMs,
-      confirm: true,
-      description: `syncWorldbuildingToServer: worldbuilding element ${worldbuildingId}`,
-      onSynced: async () => {
-        // So the element opens as an empty one without a connection too
-        if (!hasContent(ydoc)) await noteKnownEmpty(indexeddbProvider);
-      },
+    // The LOCAL document ID (may differ from server ID during migration)
+    const entry = createEntryDoc(() => rowName);
+    return this.documentStorage.use(localDocId, entry, async stored => {
+      this.logger.debug(
+        'DocumentService',
+        `syncWorldbuildingToServer: IndexedDB synced for ${localDocId}, map size: ${entry.getMap('worldbuilding').size}`
+      );
+      const digest = await this.syncViaWebSocket(stored, {
+        wsUrl,
+        authToken,
+        timeoutMs,
+        confirm: true,
+        description: `syncWorldbuildingToServer: worldbuilding element ${worldbuildingId}`,
+      });
+      // So the element opens as an empty one without a connection too
+      if (!hasContent(entry)) await noteKnownEmpty(stored);
+      return digest;
     });
   }
 
@@ -3395,35 +3289,24 @@ export class DocumentService {
       );
     }
 
-    // Create a new Yjs doc for this sync operation
-    const ydoc = new Y.Doc();
-
-    // Initialize IndexedDB provider with the LOCAL (prefixed) document ID
-    const indexeddbProvider = new IndexeddbPersistence(localDocId, ydoc);
-    await indexeddbProvider.whenSynced;
-
-    // Check what data we have locally
-    const elementsArray = ydoc.getArray<unknown>('elements');
-    const publishPlansArray = ydoc.getArray<unknown>('publishPlans');
-    const schemasArray = ydoc.getArray<unknown>('schemas');
-
-    this.logger.debug(
-      'DocumentService',
-      `syncElementsToServer: IndexedDB synced for ${localDocId}, ` +
-        `elements: ${elementsArray.length}, publishPlans: ${publishPlansArray.length}, schemas: ${schemasArray.length}`
-    );
-
     // Connect to WebSocket with the SERVER (unprefixed) document ID
     const wsUrl = `${websocketUrl}/api/v1/ws/yjs?documentId=${serverDocId}`;
 
-    await this.syncViaWebSocket({
-      wsUrl,
-      ydoc,
-      authToken,
-      localDocId,
-      indexeddbProvider,
-      timeoutMs,
-      description: `syncElementsToServer: elements ${serverDocId}`,
+    // The LOCAL (prefixed) document ID
+    await this.documentStorage.use(localDocId, new Y.Doc(), stored => {
+      // Check what data we have locally
+      const count = (list: string) => stored.doc.getArray(list).length;
+      this.logger.debug(
+        'DocumentService',
+        `syncElementsToServer: IndexedDB synced for ${localDocId}, ` +
+          `elements: ${count('elements')}, publishPlans: ${count('publishPlans')}, schemas: ${count('schemas')}`
+      );
+      return this.syncViaWebSocket(stored, {
+        wsUrl,
+        authToken,
+        timeoutMs,
+        description: `syncElementsToServer: elements ${serverDocId}`,
+      });
     });
   }
 
@@ -3495,94 +3378,83 @@ export class DocumentService {
   }
 
   /**
-   * Shared WebSocket sync+cleanup logic used by syncDocumentToServer,
-   * syncWorldbuildingToServer, and syncElementsToServer.
+   * Exchange a stored document with the server and store what came from there.
+   * Used by syncDocumentToServer, syncWorldbuildingToServer and
+   * syncElementsToServer. Returns the digest of what both have after that.
    */
-  private async syncViaWebSocket(params: {
-    wsUrl: string;
-    ydoc: Y.Doc;
-    authToken: string;
-    localDocId: string;
-    /** The open local database; without it, one is made for the answer. */
-    indexeddbProvider?: IndexeddbPersistence;
-    timeoutMs: number;
-    confirm?: boolean;
-    description: string;
-    onSynced?: () => Promise<void>;
-  }): Promise<string> {
-    let { indexeddbProvider } = params;
-    try {
-      await this.withServerConnection(params, async provider => {
-        await new Promise<void>((resolve, reject) => {
-          const settle = (error?: Error) => {
-            clearTimeout(timeout);
-            provider.off('sync', checkSynced);
-            provider.off('status', checkStatus);
-            if (error) reject(error);
-            else resolve();
-          };
+  private async syncViaWebSocket(
+    stored: DocumentPersistence,
+    params: {
+      wsUrl: string;
+      authToken: string;
+      timeoutMs: number;
+      confirm?: boolean;
+      description: string;
+    }
+  ): Promise<string> {
+    const ydoc = stored.doc;
+    await this.withServerConnection({ ...params, ydoc }, async provider => {
+      await new Promise<void>((resolve, reject) => {
+        const settle = (error?: Error) => {
+          clearTimeout(timeout);
+          provider.off('sync', checkSynced);
+          provider.off('status', checkStatus);
+          if (error) reject(error);
+          else resolve();
+        };
 
-          const timeout = globalThis.setTimeout(() => {
-            settle(new Error(`Sync timeout for ${params.description}`));
-          }, params.timeoutMs);
+        const timeout = globalThis.setTimeout(() => {
+          settle(new Error(`Sync timeout for ${params.description}`));
+        }, params.timeoutMs);
 
-          const checkSynced = (isSynced: boolean) => {
-            if (isSynced) settle();
-          };
+        const checkSynced = (isSynced: boolean) => {
+          if (isSynced) settle();
+        };
 
-          // A headless provider has no re-authentication handler, so if the
-          // server closes the socket before the sync completes (e.g. its
-          // reconnect rate limit), y-websocket's reconnects never authenticate
-          // and would sit out the whole timeout. Fail now instead.
-          const checkStatus = ({ status }: { status: string }) => {
-            if (status === 'disconnected') {
-              settle(
-                new Error(
-                  `Connection closed before sync for ${params.description}`
-                )
-              );
-            }
-          };
-
-          if (provider.synced) {
-            settle();
-            return;
+        // A headless provider has no re-authentication handler, so if the
+        // server closes the socket before the sync completes (e.g. its
+        // reconnect rate limit), y-websocket's reconnects never authenticate
+        // and would sit out the whole timeout. Fail now instead.
+        const checkStatus = ({ status }: { status: string }) => {
+          if (status === 'disconnected') {
+            settle(
+              new Error(
+                `Connection closed before sync for ${params.description}`
+              )
+            );
           }
+        };
 
-          provider.on('sync', checkSynced);
-          provider.on('status', checkStatus);
-        });
-
-        // Asked only now: another tab may have added something meanwhile.
-        if (
-          params.confirm &&
-          params.ydoc.store.clients.size > 0 &&
-          !(await serverHoldsDocument(provider, params.timeoutMs))
-        ) {
-          throw new Error(`The server did not keep ${params.description}`);
+        if (provider.synced) {
+          settle();
+          return;
         }
+
+        provider.on('sync', checkSynced);
+        provider.on('status', checkStatus);
       });
 
-      // Digest AFTER the merge, so it reflects exactly the state this device
-      // now shares with the server. Callers persist it as the sync checkpoint.
-      const digest = yjsStateDigest(params.ydoc);
-      indexeddbProvider ??= new IndexeddbPersistence(
-        params.localDocId,
-        params.ydoc
-      );
-      await indexeddbProvider.whenSynced;
-      await storeState(indexeddbProvider);
-      await params.onSynced?.();
+      // Asked only now: another tab may have added something meanwhile.
+      if (
+        params.confirm &&
+        ydoc.store.clients.size > 0 &&
+        !(await serverHoldsDocument(provider, params.timeoutMs))
+      ) {
+        throw new Error(`The server did not keep ${params.description}`);
+      }
+    });
 
-      this.logger.info(
-        'DocumentService',
-        `${params.description}: Successfully synced`
-      );
-      return digest;
-    } finally {
-      await indexeddbProvider?.destroy();
-      params.ydoc.destroy();
-    }
+    // Digest AFTER the merge, so it reflects exactly the state this device
+    // now shares with the server. Callers persist it as the sync checkpoint.
+    const digest = yjsStateDigest(ydoc);
+    // Only what this device has counts as synced
+    await stored.flush();
+
+    this.logger.info(
+      'DocumentService',
+      `${params.description}: Successfully synced`
+    );
+    return digest;
   }
 
   /**

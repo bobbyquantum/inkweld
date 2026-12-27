@@ -106,6 +106,8 @@ export interface SyncConnectionConfig {
 export interface SyncConnectionResult {
   success: boolean;
   error?: string;
+  /** What went wrong, where the caller tells the reasons apart. */
+  cause?: unknown;
 }
 
 /**

@@ -10,11 +10,9 @@ import {
 import { TranslocoService } from '@jsverse/transloco';
 import { elementsIncludingTrash } from '@models/trash';
 import { LoggerService } from '@services/core/logger.service';
-import {
-  openExistingDatabase,
-  StorageContextService,
-} from '@services/core/storage-context.service';
+import { StorageContextService } from '@services/core/storage-context.service';
 import { BackgroundSyncService } from '@services/local/background-sync.service';
+import { DocumentStorageService } from '@services/local/document-storage.service';
 import { LocalSnapshotService } from '@services/local/local-snapshot.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import {
@@ -27,7 +25,6 @@ import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
 import { DocumentService } from '@services/project/document.service';
 import { UnifiedSnapshotService } from '@services/project/unified-snapshot.service';
 import { firstValueFrom, timeout } from 'rxjs';
-import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
 import { withLock } from '../../utils/with-lock';
@@ -108,6 +105,7 @@ export interface ProjectUploadResult {
 @Injectable({ providedIn: 'root' })
 export class ProjectUploadService {
   private readonly storageContext = inject(StorageContextService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly projectsApi = inject(ProjectsService);
   private readonly projectSync = inject(ProjectSyncService);
   private readonly backgroundSync = inject(BackgroundSyncService);
@@ -624,17 +622,10 @@ export class ProjectUploadService {
     return new Map(all.filter((_, i) => stored[i]));
   }
 
-  /**
-   * Whether this device has a document. A database without stores can hold
-   * none, and y-indexeddb would never finish loading it.
-   */
-  private async isStored(documentId: string): Promise<boolean> {
-    const db = await openExistingDatabase(
+  private isStored(documentId: string): Promise<boolean> {
+    return this.documentStorage.isStored(
       this.storageContext.prefixDocumentId(documentId)
     );
-    const isStored = db !== null && db.objectStoreNames.length > 0;
-    db?.close();
-    return isStored;
   }
 
   private async readElements(treeId: string): Promise<Element[]> {
@@ -643,12 +634,11 @@ export class ProjectUploadService {
 
   private async readTree(treeId: string): Promise<Y.Doc> {
     const doc = new Y.Doc();
-    const stored = new IndexeddbPersistence(
+    const stored = await this.documentStorage.openBriefly(
       this.storageContext.prefixDocumentId(treeId),
       doc
     );
-    await stored.whenSynced;
-    await stored.destroy();
+    await stored.close();
     return doc;
   }
 

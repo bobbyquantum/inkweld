@@ -291,7 +291,7 @@ test.describe('Online Publishing Workflow', () => {
     ).toHaveClass(/synced/);
 
     // "Synced" means the server has the update, but PDF generation may read
-    // the content back from the document's local y-indexeddb mirror (the
+    // the content back from the document's local copy (the
     // document loses its live connection once we switch to the plan tab).
     // Typing is per-character, so the text never appears as one contiguous
     // byte run — instead wait until the persisted update count stops

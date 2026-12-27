@@ -8,12 +8,12 @@ import {
 } from '@inkweld/index';
 import { elementsWithDocuments } from '@models/trash';
 import { firstValueFrom } from 'rxjs';
-import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { StorageContextService } from '../core/storage-context.service';
+import { DocumentStorageService } from '../local/document-storage.service';
 import { MediaSyncService } from '../local/media-sync.service';
 import { DocumentService } from '../project/document.service';
 import { DocumentSyncPlannerService } from './document-sync-planner.service';
@@ -87,6 +87,7 @@ export class SyncQueueService {
   private readonly mediaSyncService = inject(MediaSyncService);
   private readonly documentService = inject(DocumentService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly syncPlanner = inject(DocumentSyncPlannerService);
 
   /** Queue of project keys waiting to be synced */
@@ -568,28 +569,17 @@ export class SyncQueueService {
     );
   }
 
-  /**
-   * Load the elements array from IndexedDB for a project.
-   * Creates a temporary Yjs doc, loads the elements document from local storage,
-   * reads the elements array, then cleans up.
-   */
-  private async loadElementsFromIndexedDB(
+  /** Load the elements array from IndexedDB for a project. */
+  private loadElementsFromIndexedDB(
     username: string,
     slug: string
   ): Promise<Element[]> {
     const serverDocId = `${username}:${slug}:elements`;
     const localDocId = `${this.storageContext.getPrefix()}${serverDocId}`;
 
-    const ydoc = new Y.Doc();
-    const idbProvider = new IndexeddbPersistence(localDocId, ydoc);
-
-    try {
-      await idbProvider.whenSynced;
-      return elementsWithDocuments(ydoc);
-    } finally {
-      await idbProvider.destroy();
-      ydoc.destroy();
-    }
+    return this.documentStorage.use(localDocId, new Y.Doc(), ({ doc }) =>
+      elementsWithDocuments(doc)
+    );
   }
 
   /**

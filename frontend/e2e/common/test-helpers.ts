@@ -60,10 +60,10 @@ export async function documentDbName(
 }
 
 /**
- * Poll the y-indexeddb `updates` object store for a database until the
+ * Poll the `updates` object store of a document's database until the
  * concatenated Yjs update bytes contain all of the given UTF-8 strings.
  *
- * y-indexeddb persists every Yjs document update as a raw `Uint8Array` in an
+ * The app stores every Yjs document update as a raw `Uint8Array` in an
  * auto-incremented `updates` store keyed by the document name. The Yjs state
  * encodes each value verbatim, so once a value has been written and flushed it
  * appears as a UTF-8 substring of the stored bytes. This lets tests synchronise
@@ -127,14 +127,14 @@ export async function waitForIndexedDBPersisted(
  * Yjs doc that carries the element tree, publish plans, relationships, tags,
  * etc.).
  *
- * The elements doc is stored by y-indexeddb under
+ * The elements doc is stored under
  * `{storagePrefix}{username}:{slug}:elements`, where the prefix depends on
  * the active app configuration (`local:` in local mode, `srv:{configId}:` in
  * server mode) — note there is no trailing slash locally (the trailing-slash
  * form from AGENTS.md is a server-side WebSocket room name only). The
  * database is created when the project's sync provider first connects, so
  * this helper resolves the exact database name from the live IndexedDB list,
- * polling until it appears. y-indexeddb writes every Yjs update to its
+ * polling until it appears. Every Yjs update is written to its
  * `updates` store immediately, so byte presence is a true observable of
  * persistence.
  *
@@ -295,9 +295,9 @@ export async function waitForElementsDocSettled(
 }
 
 /**
- * Return the number of `updates` records currently stored for a y-indexeddb
- * database. y-indexeddb appends one record per applied update, so this count
- * grows whenever a Yjs change is persisted.
+ * Return the number of `updates` records currently stored in a document's
+ * database. One record is added per applied update, so this count grows
+ * whenever a Yjs change is persisted.
  */
 export async function countIndexedDBUpdates(
   page: Page,

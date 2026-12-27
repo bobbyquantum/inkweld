@@ -29,6 +29,7 @@ import {
 import { BehaviorSubject, EMPTY, of, Subject, Subscription } from 'rxjs';
 import { type Mock, type MockedObject, vi } from 'vitest';
 
+import { seedDatabase } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { type Generator } from '../../models/generator';
@@ -1689,60 +1690,45 @@ describe('ProjectStateService', () => {
       expect(result).toBe(false);
     });
 
-    it('should return true for remote elements with no IndexedDB content', async () => {
-      // Mock indexedDB.open to simulate empty database
-      const mockDb = {
-        objectStoreNames: { length: 0 },
-        close: vi.fn(),
-      };
-      const mockRequest = {
-        onsuccess: null as ((event: Event) => void) | null,
-        onerror: null as ((event: Event) => void) | null,
-        result: mockDb,
-      };
-      vi.spyOn(indexedDB, 'open').mockReturnValue(
-        mockRequest as unknown as IDBOpenDBRequest
-      );
+    /** Under the active profile's prefix, "local:" without a configuration. */
+    const databaseOf = (elementId: string) =>
+      `local:testuser:test-project:${elementId}`;
 
-      // Trigger onsuccess callback asynchronously
-      const promise = service.isDocumentUnavailable('remote-element');
-      queueMicrotask(() => mockRequest.onsuccess?.({} as Event));
-
-      const result = await promise;
-      expect(result).toBe(true);
-
-      vi.restoreAllMocks();
+    it('should return true for a chapter that is not on this device, and make no database for it', async () => {
+      expect(await service.isDocumentUnavailable('remote-element')).toBe(true);
+      // An empty one would pass for a chapter that was synced
+      const names = (await indexedDB.databases()).map(({ name }) => name);
+      expect(names).not.toContain(databaseOf('remote-element'));
     });
 
-    it('should return false for remote elements with IndexedDB content', async () => {
-      // Mock indexedDB.open to simulate database with object stores
-      const mockDb = {
-        objectStoreNames: { length: 2 },
-        close: vi.fn(),
-      };
-      const mockRequest = {
-        onsuccess: null as ((event: Event) => void) | null,
-        onerror: null as ((event: Event) => void) | null,
-        result: mockDb,
-      };
-      vi.spyOn(indexedDB, 'open').mockReturnValue(
-        mockRequest as unknown as IDBOpenDBRequest
-      );
+    it('should return true for a chapter whose database is only a shell', async () => {
+      const request = indexedDB.open(databaseOf('shell'));
+      await new Promise(resolve => (request.onsuccess = resolve));
+      request.result.close();
 
-      const promise = service.isDocumentUnavailable('synced-element');
-      queueMicrotask(() => mockRequest.onsuccess?.({} as Event));
+      expect(await service.isDocumentUnavailable('shell')).toBe(true);
+    });
 
-      const result = await promise;
-      expect(result).toBe(false);
+    it('should return false for a chapter that is on this device', async () => {
+      await seedDatabase(databaseOf('synced-element'), 1);
 
-      vi.restoreAllMocks();
+      expect(await service.isDocumentUnavailable('synced-element')).toBe(false);
+    });
+
+    it('leaves it to the editor to say that a chapter cannot be read', async () => {
+      const open = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+        throw new Error('no storage');
+      });
+
+      expect(await service.isDocumentUnavailable('unreadable')).toBe(false);
+      open.mockRestore();
     });
 
     describe('for a worldbuilding element', () => {
       const isUnavailable = () =>
         service.isDocumentUnavailable('wb-element', 'worldbuilding');
 
-      it.each(['server', 'cloud'] as const)(
+      it.each(['server', 'cloud', 'local'] as const)(
         'goes by whether its content is known (%s)',
         async mode => {
           mockSetupService.getMode.mockReturnValue(mode);
@@ -1761,115 +1747,6 @@ describe('ProjectStateService', () => {
           expect(await isUnavailable()).toBe(false);
         }
       );
-
-      it('never is unavailable in a Browser profile', async () => {
-        mockSetupService.getMode.mockReturnValue('local');
-
-        expect(await isUnavailable()).toBe(false);
-      });
-    });
-
-    it('should use default document DB key format when elementType is document', async () => {
-      const mockDb = {
-        objectStoreNames: { length: 2 },
-        close: vi.fn(),
-      };
-      const mockRequest = {
-        onsuccess: null as ((event: Event) => void) | null,
-        onerror: null as ((event: Event) => void) | null,
-        result: mockDb,
-      };
-      const openSpy = vi
-        .spyOn(indexedDB, 'open')
-        .mockReturnValue(mockRequest as unknown as IDBOpenDBRequest);
-
-      const promise = service.isDocumentUnavailable('doc-element', 'document');
-      queueMicrotask(() => mockRequest.onsuccess?.({} as Event));
-
-      await promise;
-      // Prose documents live under the active profile's prefix ("local:"
-      // with no stored configuration)
-      expect(openSpy).toHaveBeenCalledWith(
-        'local:testuser:test-project:doc-element'
-      );
-
-      vi.restoreAllMocks();
-    });
-
-    /**
-     * REGRESSION: MCP-created documents failed to sync to the browser
-     * because `checkDocumentInIndexedDB` called `indexedDB.open(name)`
-     * with no `onupgradeneeded` handler. When the database did not exist,
-     * the browser COMMITTED an empty version-1 database with zero object
-     * stores. y-indexeddb later opened the same name, found v1 already
-     * present, skipped its own schema creation, and crashed with
-     * "NotFoundError: One of the specified object stores was not found"
-     * the moment the editor mounted — leaving the user staring at the
-     * "This document has not been synced to your browser yet" warning.
-     *
-     * The fix attaches an `onupgradeneeded` handler that immediately
-     * aborts the version-change transaction, preventing the empty shell
-     * DB from being persisted. y-indexeddb is then free to create the
-     * database itself with the correct `updates` and `custom` stores.
-     *
-     * This test asserts:
-     *  1. The probe wires an `onupgradeneeded` handler on the open request.
-     *  2. The handler aborts the version-change transaction.
-     *  3. The probe still resolves (treating the AbortError → false:
-     *     "no synced data on this device").
-     */
-    it('aborts the IndexedDB upgrade transaction so an empty shell DB is never committed (regression)', async () => {
-      const abortSpy = vi.fn();
-      const mockTransaction = { abort: abortSpy };
-      const mockRequest: {
-        onsuccess: ((event: Event) => void) | null;
-        onerror: ((event: Event) => void) | null;
-        onupgradeneeded: ((event: Event) => void) | null;
-        result: { objectStoreNames: { length: number }; close: () => void };
-        transaction: typeof mockTransaction;
-      } = {
-        onsuccess: null,
-        onerror: null,
-        onupgradeneeded: null,
-        result: { objectStoreNames: { length: 0 }, close: () => {} },
-        transaction: mockTransaction,
-      };
-
-      vi.spyOn(indexedDB, 'open').mockReturnValue(
-        mockRequest as unknown as IDBOpenDBRequest
-      );
-
-      const promise = service.isDocumentUnavailable('mcp-created-element');
-
-      // Simulate the browser firing onupgradeneeded for a fresh DB.
-      // The handler must abort the transaction synchronously.
-      queueMicrotask(() => {
-        expect(
-          mockRequest.onupgradeneeded,
-          'checkDocumentInIndexedDB must wire an onupgradeneeded handler ' +
-            'to prevent committing an empty version-1 database'
-        ).toBeTypeOf('function');
-        const event = {
-          target: mockRequest as unknown as IDBOpenDBRequest,
-        } as unknown as Event;
-        mockRequest.onupgradeneeded?.(event);
-        // The browser then fires onerror (with AbortError) when the
-        // version-change transaction is aborted.
-        mockRequest.onerror?.({} as Event);
-      });
-
-      const result = await promise;
-
-      expect(
-        abortSpy,
-        'onupgradeneeded handler must abort the transaction so the ' +
-          'empty DB shell is never persisted to disk'
-      ).toHaveBeenCalledTimes(1);
-      // Aborted upgrade ⇒ no data ⇒ document is "unavailable" so the UI
-      // can prompt the user to wait for WebSocket sync.
-      expect(result).toBe(true);
-
-      vi.restoreAllMocks();
     });
   });
 

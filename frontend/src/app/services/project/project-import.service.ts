@@ -228,6 +228,8 @@ export class ProjectImportService {
           'Importing project data...'
         );
         await this.importProjectData(archive, project.username, project.slug);
+        // Its tree is only in memory if there is no room for it
+        await this.localElements.flush(project.username, project.slug);
 
         // Phase 9: Import snapshots
         if (archive.snapshots && archive.snapshots.length > 0) {

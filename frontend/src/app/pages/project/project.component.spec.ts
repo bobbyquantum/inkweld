@@ -351,6 +351,7 @@ describe('ProjectComponent', () => {
             isCloudMode: cloudMode,
             prefixDbName: vi.fn((name: string) => name),
             getActiveConfig: vi.fn(() => ({ id: 'test-config' })),
+            databaseRemoval$: new Subject(),
           },
         },
         { provide: AutoSnapshotService, useValue: autoSnapshotService },

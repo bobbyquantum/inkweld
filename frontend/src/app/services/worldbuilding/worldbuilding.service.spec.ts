@@ -9,9 +9,9 @@ import {
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import { BehaviorSubject, EMPTY, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
+import { fakeClock } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { type Generator } from '../../models/generator';
@@ -26,6 +26,8 @@ import { PublicProjectContextService } from '../core/public-project-context.serv
 import { SetupService } from '../core/setup.service';
 import { StorageContextService } from '../core/storage-context.service';
 import { VersionCompatibilityService } from '../core/version-compatibility.service';
+import { type DocumentPersistence } from '../local/document-persistence';
+import { DocumentStorageService } from '../local/document-storage.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import {
   type IElementSyncProvider,
@@ -1974,7 +1976,7 @@ describe('WorldbuildingService', () => {
       }
 
       beforeEach(() => {
-        vi.useFakeTimers();
+        fakeClock();
         createAuthWsProvider.mockReset();
         Object.assign(onlineService, { createAuthWsProvider });
         vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -2118,8 +2120,16 @@ describe('WorldbuildingService', () => {
         return onlineService.isContentKnown(elementId, username, slug);
       }
 
+      /** Resolves once a stored copy is read, and the server is asked. */
+      function serverIsAsked(): Promise<void> {
+        return vi.waitFor(
+          () => expect(createAuthWsProvider).toHaveBeenCalled(),
+          { interval: 1 }
+        );
+      }
+
       beforeEach(() => {
-        vi.useFakeTimers();
+        fakeClock();
         createAuthWsProvider
           .mockReset()
           .mockRejectedValue(new Error('WebSocket connection error'));
@@ -2143,19 +2153,16 @@ describe('WorldbuildingService', () => {
       });
 
       describe('and does not say so', () => {
-        /** Elements opened from now on have content on this device. */
-        async function storeContent(): Promise<void> {
-          await service.getWorldbuildingData('any', username, slug);
-          const { indexeddbProvider } = (service as any).connections.get(
-            `${username}:${slug}:any`
+        function storeContent(elementId: string): Promise<void> {
+          const name = `local:worldbuilding:${username}:${slug}:${elementId}`;
+          return TestBed.inject(DocumentStorageService).use(
+            name,
+            new Y.Doc(),
+            stored => {
+              stored.doc.getMap('worldbuilding').set('age', 42);
+              return stored.flush();
+            }
           );
-          vi.spyOn(
-            Object.getPrototypeOf(indexeddbProvider) as IndexeddbPersistence,
-            'get'
-          ).mockImplementation(function (this: IndexeddbPersistence) {
-            this.doc.getMap('worldbuilding').set('age', 42);
-            return Promise.resolve(undefined);
-          });
         }
 
         beforeEach(() => {
@@ -2169,9 +2176,11 @@ describe('WorldbuildingService', () => {
         });
 
         it('opens what is on this device after a moment, and the next at once', async () => {
-          await storeContent();
+          await storeContent('here');
+          await storeContent('here-too');
           const onOpen = vi.fn();
           void open('here').then(onOpen);
+          await serverIsAsked();
           await vi.advanceTimersByTimeAsync(2900);
           expect(onOpen).not.toHaveBeenCalled();
           await vi.advanceTimersByTimeAsync(200);
@@ -2187,10 +2196,11 @@ describe('WorldbuildingService', () => {
         it('says after a while that an element is not here, and of the next at once', async () => {
           const onAnswer = vi.fn();
           void isKnown('elsewhere').then(onAnswer);
+          await serverIsAsked();
           await vi.advanceTimersByTimeAsync(9900);
           expect(onAnswer).not.toHaveBeenCalled();
           await vi.advanceTimersByTimeAsync(200);
-          expect(onAnswer).toHaveBeenCalledWith(false);
+          await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledWith(false));
 
           expect(await isKnown('elsewhere-too')).toBe(false);
           expect(await isKnown('elsewhere')).toBe(false);
@@ -2324,12 +2334,9 @@ describe('WorldbuildingService', () => {
         const socket = openSocket();
         createAuthWsProvider.mockResolvedValue(socket);
         const known = isKnown('blank');
-        await vi.advanceTimersByTimeAsync(100);
+        await serverIsAsked();
         socket.sync();
         await known;
-        const { indexeddbProvider } = (onlineService as any).connections.get(
-          `${username}:${slug}:blank`
-        );
 
         // The next session, without a connection.
         createAuthWsProvider.mockRejectedValue(new Error('offline'));
@@ -2337,10 +2344,6 @@ describe('WorldbuildingService', () => {
           () => new WorldbuildingService()
         );
         Object.assign(later, { createAuthWsProvider });
-        vi.spyOn(
-          Object.getPrototypeOf(indexeddbProvider) as IndexeddbPersistence,
-          'get'
-        ).mockImplementation(key => indexeddbProvider._custom.get(key));
 
         expect(await later.isContentKnown('blank', username, slug)).toBe(true);
       });
@@ -2362,7 +2365,21 @@ describe('WorldbuildingService', () => {
     });
   });
 
+  it('knows in a Browser profile that an element without content is empty', async () => {
+    expect(await service.isContentKnown('blank', username, slug)).toBe(true);
+  });
+
+  it('knows nothing of an element that this browser cannot read', async () => {
+    const isKnown = () => service.isContentKnown('unreadable', username, slug);
+    const open = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('no storage');
+    });
+    expect(await isKnown()).toBe(false);
+    open.mockRestore();
+  });
+
   it('opens an empty sheet for an element without content when somebody wants one', async () => {
+    vi.mocked(setupService.getMode!).mockReturnValue('cloud');
     const isKnown = () => service.isContentKnown('arriving', username, slug);
     expect(await isKnown()).toBe(false);
     const arrivals = service.contentArrivals();
@@ -2443,6 +2460,8 @@ describe('WorldbuildingService', () => {
         () => new WorldbuildingService()
       );
       other.setSyncProvider(mockSyncProvider);
+      const prefixDocumentId = (id: string) => `other-device:${id}`;
+      Object.assign(other, { storageContext: { prefixDocumentId } });
       return other;
     }
 
@@ -2605,34 +2624,14 @@ describe('WorldbuildingService', () => {
   });
 
   describe('the stored copy of an element', () => {
-    /**
-     * Lets the databases opened from now on answer and load like this. A
-     * transaction of ours gets its turn once theirs is over.
-     */
-    async function openDatabases(
-      answer: () => Promise<unknown>,
-      whenSynced: Promise<IndexeddbPersistence>,
-      isOver: Promise<unknown> = whenSynced
-    ): Promise<void> {
-      await service.getWorldbuildingData('any', username, slug);
-      const { indexeddbProvider } = (service as any).connections.get(
-        `${username}:${slug}:any`
-      );
-      vi.spyOn(
-        Object.getPrototypeOf(indexeddbProvider) as IndexeddbPersistence,
-        'get'
-      ).mockImplementation(function (this: IndexeddbPersistence) {
-        this.whenSynced = whenSynced;
-        const count = () => {
-          const request = { onsuccess: () => {} };
-          void isOver.then(() => request.onsuccess());
-          return request;
-        };
-        this.db = {
-          transaction: () => ({ objectStore: () => ({ count }) }),
-        } as unknown as IDBDatabase;
-        return answer();
-      });
+    /** The next element that is opened has a copy that is read like this. */
+    function readNextCopy(whenSynced: Promise<void>): void {
+      const storage = TestBed.inject(DocumentStorageService);
+      vi.spyOn(storage, 'open').mockReturnValueOnce({
+        name: 'local:slow',
+        whenSynced,
+        get: () => whenSynced,
+      } as unknown as DocumentPersistence);
     }
 
     afterEach(() => {
@@ -2642,10 +2641,7 @@ describe('WorldbuildingService', () => {
 
     it('is waited for, however long it takes to load', async () => {
       vi.useFakeTimers();
-      await openDatabases(
-        () => Promise.resolve(undefined),
-        new Promise(resolve => setTimeout(resolve, 20_000))
-      );
+      readNextCopy(new Promise(resolve => setTimeout(resolve, 20_000)));
       const onOpen = vi.fn();
       void service.getWorldbuildingData('slow', username, slug).then(onOpen);
 
@@ -2656,25 +2652,10 @@ describe('WorldbuildingService', () => {
     });
 
     it('does not hold the element up when it cannot be read', async () => {
-      await openDatabases(
-        () => Promise.resolve(undefined),
-        new Promise(() => {}),
-        Promise.resolve()
-      );
+      readNextCopy(Promise.reject(new Error('no storage')));
 
       expect(
         await service.getWorldbuildingData('unreadable', username, slug)
-      ).toEqual({});
-    });
-
-    it('does not hold the element up when it cannot be opened', async () => {
-      await openDatabases(
-        () => Promise.reject(new Error('no storage')),
-        new Promise(() => {})
-      );
-
-      expect(
-        await service.getWorldbuildingData('no-storage', username, slug)
       ).toEqual({});
     });
   });
@@ -2780,7 +2761,7 @@ describe('WorldbuildingService', () => {
       vi.spyOn(
         service['connections'].get(`${username}:${slug}:${id}`)!
           .indexeddbProvider!,
-        'destroy'
+        'close'
       );
 
     it('lets go of its entries, so that they are read anew', async () => {

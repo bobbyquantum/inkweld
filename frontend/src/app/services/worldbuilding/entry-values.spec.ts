@@ -1,9 +1,11 @@
+import { TestBed } from '@angular/core/testing';
 import type { ElementTypeSchema } from '@models/schema-types';
+import { DocumentStorageService } from '@services/local/document-storage.service';
 import { schemaContentHash } from '@utils/schema-hash';
-import { describe, expect, it, vi } from 'vitest';
-import { IndexeddbPersistence } from 'y-indexeddb';
+import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
+import { deleteDatabase } from '../../../testing/document-database';
 import {
   createEntryDoc,
   enterValue,
@@ -13,7 +15,6 @@ import {
   noteReplaced,
   openGroup,
   PREPARED_ORIGIN,
-  readingIsOver,
   replaceValues,
   restoreValues,
   SCHEMA_BASE_HASH_KEY,
@@ -886,27 +887,16 @@ describe('entry values', () => {
   });
 
   it('notes in the local database that the server has no content', async () => {
-    const database = new IndexeddbPersistence('entry', new Y.Doc());
+    await deleteDatabase('entry');
+    const storage = TestBed.inject(DocumentStorageService);
+    const database = storage.open('entry', new Y.Doc());
 
     expect(await isKnownEmpty(database)).toBe(false);
     await noteKnownEmpty(database);
-    expect(await isKnownEmpty(database)).toBe(true);
-  });
+    await database.close();
 
-  it('knows when y-indexeddb has read a database', async () => {
-    const library =
-      await vi.importActual<typeof import('y-indexeddb')>('y-indexeddb');
-    const ydoc = device({ age: '42' });
-    const database = new library.IndexeddbPersistence('stored', ydoc);
-    await database.whenSynced;
-    await database.destroy();
-
-    const later = new library.IndexeddbPersistence('stored', new Y.Doc());
-    expect(await isKnownEmpty(later)).toBe(false);
-    await readingIsOver(later);
-
-    expect(later.synced).toBe(true);
-    expect(valuesOf(later.doc).toJSON()).toEqual({ age: '42' });
-    await later.destroy();
+    const later = storage.open('entry', new Y.Doc());
+    expect(await isKnownEmpty(later)).toBe(true);
+    await later.close();
   });
 });

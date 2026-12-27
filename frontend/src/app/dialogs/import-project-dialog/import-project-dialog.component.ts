@@ -33,6 +33,7 @@ import {
   ProjectArchiveErrorType,
 } from '../../models/project-archive';
 import { ProjectImportService } from '../../services/project/project-import.service';
+import { isStorageFull } from '../../utils/storage-full';
 
 export interface ImportProjectDialogResult {
   success: boolean;
@@ -295,13 +296,20 @@ export class ImportProjectDialogComponent {
         this.refuseSlug(slug);
         return;
       }
-      this.importError.set(
-        error instanceof Error
-          ? error.message
-          : this.transloco.translate('dialogs.importProject.nothingImported')
-      );
+      this.importError.set(this.describeError(error));
       this.step.set('complete');
     }
+  }
+
+  /** What went wrong, for the writer. Some errors of a browser say nothing. */
+  private describeError(error: unknown): string {
+    if (isStorageFull(error)) {
+      return this.transloco.translate('dialogs.importProject.storageFull');
+    }
+    return (
+      (error as Error | undefined)?.message ||
+      this.transloco.translate('dialogs.importProject.nothingImported')
+    );
   }
 
   /** Back to the address, which another device has taken in the meantime. */

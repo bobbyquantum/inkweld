@@ -17,7 +17,7 @@ import {
 } from '@services/local/project-sync.service';
 import { DocumentService } from '@services/project/document.service';
 import { UnifiedSnapshotService } from '@services/project/unified-snapshot.service';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
@@ -136,6 +136,7 @@ describe('ProjectUploadService', () => {
           useValue: {
             prefixDocumentId: (id: string) => `srv:x:${id}`,
             prefixDbName: (name: string) => `srv:x:${name}`,
+            databaseRemoval$: new Subject(),
           },
         },
         { provide: ProjectsService, useValue: projectsApi },

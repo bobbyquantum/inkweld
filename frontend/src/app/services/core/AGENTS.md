@@ -8,8 +8,8 @@ and the command palette (`CommandRegistryService`). The rules in the root and
 
 ## Local document storage is profile-scoped
 
-Prose documents and worldbuilding docs are cached in IndexedDB (y-indexeddb)
-under `storageContext.prefixDocumentId(docId)` — e.g. `local:alice:novel:<id>`,
+Prose documents and worldbuilding docs are kept in IndexedDB
+(`DocumentStorageService`) under `storageContext.prefixDocumentId(docId)` — e.g. `local:alice:novel:<id>`,
 `srv:<configId>:alice:novel:<id>` or `local:worldbuilding:alice:novel:<id>` —
 just like the elements doc. **Only the local database name carries the prefix;
 the WebSocket document id stays the bare `username:slug:elementId`** (for
@@ -92,8 +92,8 @@ into its new name with `cloneDatabase` and deletes the original, then rekeys
 media/snapshots/activations/what still has to be sent (`inkweld-sync`)/saved
 tabs (`documentCache`)/project cache, the project list and the project tree's
 saved state (`projectTreeStateKey`).
-`cloneDatabase` never overwrites an existing target: y-indexeddb `updates`
-records are appended under fresh keys, other records only fill free keys.
+`cloneDatabase` never overwrites an existing target: the `updates` records of a
+document are appended under fresh keys, other records only fill free keys.
 Don't add a second copy step in front of it. The server side of a rename is
 described in `backend/AGENTS.md`.
 

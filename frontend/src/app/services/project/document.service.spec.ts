@@ -19,13 +19,13 @@ import {
   vi,
 } from 'vitest';
 import { type DeepMockProxy } from 'vitest-mock-extended';
-import { type IndexeddbPersistence } from 'y-indexeddb';
 import { type WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
 
 import templateDocuments from '../../../../public/assets/project-templates/worldbuilding-empty/documents.json';
 import {
   deleteDatabase,
+  refuseWrites,
   seedDatabase,
 } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -34,6 +34,11 @@ import { AuthTokenService } from '../auth/auth-token.service';
 import { CLOUD_SYNC_ORIGIN } from '../cloud-sync/cloud-sync-origin';
 import { SetupService } from '../core/setup.service';
 import { SystemConfigService } from '../core/system-config.service';
+import {
+  type DocumentPersistence,
+  UnreadableDocumentError,
+} from '../local/document-persistence';
+import { DocumentStorageService } from '../local/document-storage.service';
 import { type BroadcastSyncProvider } from '../sync/broadcast-sync.provider';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { isKnownEmpty } from '../worldbuilding/entry-values';
@@ -41,7 +46,7 @@ import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { type DocumentConnection, DocumentService } from './document.service';
 import { ProjectStateService } from './project-state.service';
 
-// y-indexeddb and y-websocket are mocked globally in setup-vitest.ts
+// y-websocket is mocked globally in setup-vitest.ts
 // @bobbyquantum/ngx-editor is only used as a type import — no mock needed
 // authenticated-websocket-provider is mocked via service instance properties
 // (vi.mock can't intercept local source files bundled by esbuild)
@@ -64,7 +69,7 @@ describe('DocumentService', () => {
   let mockProjectStateService: DeepMockProxy<ProjectStateService>;
   let mockDocumentsService: DeepMockProxy<DocumentsService>;
   let mockWebSocketProvider: DeepMockProxy<WebsocketProvider>;
-  let _mockIndexedDbProvider: DeepMockProxy<IndexeddbPersistence>;
+  let _mockIndexedDbProvider: DeepMockProxy<DocumentPersistence>;
   let mockBroadcastProvider: BroadcastSyncProvider;
   let mockEditor: DeepMockProxy<Editor>;
   let mockSetupService: DeepMockProxy<SetupService>;
@@ -96,8 +101,8 @@ describe('DocumentService', () => {
 
     _mockIndexedDbProvider = {
       whenSynced: Promise.resolve(),
-      destroy: vi.fn(),
-    } as unknown as DeepMockProxy<IndexeddbPersistence>;
+      close: vi.fn().mockResolvedValue(undefined),
+    } as unknown as DeepMockProxy<DocumentPersistence>;
 
     mockBroadcastProvider = {
       destroy: vi.fn(),
@@ -121,7 +126,7 @@ describe('DocumentService', () => {
         reconfigure: vi.fn().mockReturnValue({}),
       },
     } as unknown as DeepMockProxy<Editor>;
-    // Note: WebsocketProvider and IndexeddbPersistence are already mocked in setup-vitest.ts
+    // Note: WebsocketProvider is already mocked in setup-vitest.ts
 
     // Mock ProjectStateService
     // isLocallyCreatedElement returns true to bypass the empty-document guard
@@ -218,13 +223,7 @@ describe('DocumentService', () => {
 
   afterEach(() => {
     // Clean up all document connections to prevent memory leaks and async issues.
-    // Wrapped in try-catch because with isolate:false, storeState may reference
-    // the real y-indexeddb module (instead of the mock) depending on fork ordering.
-    try {
-      service.disconnect();
-    } catch {
-      // Ignore disconnect errors in cleanup
-    }
+    service.disconnect();
     vi.restoreAllMocks();
   });
 
@@ -519,15 +518,14 @@ describe('DocumentService', () => {
       });
     });
 
-    it('still returns the digest when closing the local store fails', async () => {
-      const { IndexeddbPersistence } = await import('y-indexeddb');
-      vi.spyOn(IndexeddbPersistence.prototype, 'destroy').mockRejectedValueOnce(
-        new Error('close failed')
-      );
+    it('returns no digest of a copy that can not be read', async () => {
+      vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+        throw new DOMException('Internal error', 'UnknownError');
+      });
 
       await expect(
         service.getLocalStateDigest(testDocumentId)
-      ).resolves.toEqual(expect.any(String));
+      ).resolves.toBeNull();
     });
 
     it('should initialize and update word count signals', () => {
@@ -1069,9 +1067,7 @@ describe('DocumentService', () => {
         disconnect: vi.fn(),
         destroy: vi.fn(),
       };
-      const indexeddbProvider = {
-        destroy: vi.fn().mockResolvedValue(undefined),
-      } as unknown as DeepMockProxy<IndexeddbPersistence>;
+      const indexeddbProvider = { close: vi.fn().mockResolvedValue(undefined) };
       const privateService = service as unknown as {
         connections: Map<string, unknown>;
         reconnectTimeouts: Map<string, number>;
@@ -1103,62 +1099,15 @@ describe('DocumentService', () => {
       expect(provider.awareness.setLocalState).not.toHaveBeenCalled();
       expect(provider.disconnect).toHaveBeenCalledTimes(1);
       expect(provider.destroy).toHaveBeenCalledTimes(1);
+      // While the socket still tells whether the server has everything
+      expect(indexeddbProvider.close).toHaveBeenCalledBefore(
+        provider.disconnect
+      );
       expect(service.isConnected(testDocumentId)).toBe(false);
       expect(privateService.reconnectTimeouts.has(testDocumentId)).toBe(false);
       expect(privateService.syncStatusSignals.has(testDocumentId)).toBe(false);
       expect(privateService.unsyncedChanges.has(testDocumentId)).toBe(false);
       expect(privateService.wordCountSignals.has(testDocumentId)).toBe(false);
-    });
-
-    it('should handle synchronous storeState error on single-document disconnect', () => {
-      const ydoc = new Y.Doc();
-      const provider = {
-        awareness: { setLocalState: vi.fn(), clientID: 123 },
-        disconnect: vi.fn(),
-        destroy: vi.fn(),
-      };
-      const privateService = service as unknown as {
-        connections: Map<string, unknown>;
-      };
-
-      // A throwing getter on indexeddbProvider triggers the try/catch that
-      // wraps `storeState(connection.indexeddbProvider, …)` in cleanupProviders,
-      // because JS evaluates the argument expression before calling the function.
-      privateService.connections.set(testDocumentId, {
-        ydoc,
-        provider,
-        type: ydoc.getXmlFragment('prosemirror'),
-        broadcastProvider: { destroy: vi.fn() },
-        get indexeddbProvider(): never {
-          throw new Error('Provider already destroyed');
-        },
-      });
-
-      // Should not throw — the catch block handles it
-      expect(() => service.disconnect(testDocumentId)).not.toThrow();
-      expect(service.isConnected(testDocumentId)).toBe(false);
-    });
-
-    it('should handle synchronous storeState error on disconnect-all', () => {
-      const ydoc = new Y.Doc();
-      const privateService = service as unknown as {
-        connections: Map<string, unknown>;
-      };
-
-      // Same throwing-getter trick, but exercising the disconnectAll path
-      privateService.connections.set(testDocumentId, {
-        ydoc,
-        provider: null,
-        type: ydoc.getXmlFragment('prosemirror'),
-        broadcastProvider: { destroy: vi.fn() },
-        get indexeddbProvider(): never {
-          throw new Error('Provider already destroyed');
-        },
-      });
-
-      // Should not throw — the catch block handles it
-      expect(() => service.disconnect()).not.toThrow();
-      expect(service.isConnected(testDocumentId)).toBe(false);
     });
 
     it('should connect websocket in the background and react to status changes', async () => {
@@ -1965,14 +1914,15 @@ describe('DocumentService', () => {
       function holdLocalCopies() {
         const copies: {
           load: () => void;
-          destroy: ReturnType<typeof vi.fn>;
+          close: ReturnType<typeof vi.fn>;
         }[] = [];
-        service['openLocalPersistence'] = () => {
+        service['openLocalPersistence'] = (_documentId, { ydoc }) => {
           let load!: () => void;
           const whenSynced = new Promise<void>(resolve => (load = resolve));
-          const destroy = vi.fn().mockResolvedValue(undefined);
-          copies.push({ load, destroy });
-          return { whenSynced, destroy } as unknown as IndexeddbPersistence;
+          const close = vi.fn().mockResolvedValue(undefined);
+          ydoc.on('destroy', close);
+          copies.push({ load, close });
+          return { whenSynced, close } as unknown as DocumentPersistence;
         };
         return copies;
       }
@@ -2039,7 +1989,7 @@ describe('DocumentService', () => {
         copies[0].load();
         await setup;
 
-        expect(copies[0].destroy).toHaveBeenCalledOnce();
+        expect(copies[0].close).toHaveBeenCalledOnce();
         expect(service.isConnected(testDocumentId)).toBe(false);
         expect(mockCreateAuthWsProvider).not.toHaveBeenCalled();
         expect(types()).toEqual([]);
@@ -2058,8 +2008,8 @@ describe('DocumentService', () => {
         copies.forEach(({ load }) => load());
         await Promise.all([setup, again]);
 
-        expect(copies[0].destroy).toHaveBeenCalledOnce();
-        expect(copies[1].destroy).not.toHaveBeenCalled();
+        expect(copies[0].close).toHaveBeenCalledOnce();
+        expect(copies[1].close).not.toHaveBeenCalled();
         expect(service.isConnected(testDocumentId)).toBe(true);
         expect(first.types()).toEqual([]);
         expect(second.types()).toHaveLength(1);
@@ -2077,6 +2027,48 @@ describe('DocumentService', () => {
         await setup;
 
         expect(service.isConnected(testDocumentId)).toBe(false);
+      });
+    });
+
+    describe('when this browser cannot read its copy', () => {
+      let unreadable: ReturnType<typeof vi.spyOn>;
+
+      beforeEach(() => {
+        unreadable = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+          throw new Error('no storage');
+        });
+      });
+
+      it("opens the server's", async () => {
+        const copy = new Y.Doc();
+        copy
+          .getXmlFragment('prosemirror')
+          .insert(0, [new Y.XmlElement('paragraph')]);
+        const readServerCopy = vi
+          .spyOn(service, 'readServerCopy')
+          .mockResolvedValue(copy);
+
+        await service.setupCollaboration(mockEditor, testDocumentId);
+
+        expect(readServerCopy).toHaveBeenCalledExactlyOnceWith(testDocumentId);
+        const connection = service['connections'].get(testDocumentId)!;
+        expect(connection.type.toJSON()).toBe('<paragraph></paragraph>');
+      });
+
+      it('does not open an empty chapter in its place', async () => {
+        vi.spyOn(service, 'readServerCopy').mockRejectedValue(
+          new Error('The server is away')
+        );
+
+        await expect(
+          service.setupCollaboration(mockEditor, testDocumentId)
+        ).rejects.toThrow(UnreadableDocumentError);
+        expect(service.isConnected(testDocumentId)).toBe(false);
+
+        // The next try opens it
+        unreadable.mockRestore();
+        await service.setupCollaboration(mockEditor, testDocumentId);
+        expect(service.isConnected(testDocumentId)).toBe(true);
       });
     });
 
@@ -2644,30 +2636,43 @@ describe('DocumentService', () => {
         }
       });
 
-      it('opens the local database first only for a document that is here', async () => {
+      // With an empty database it would count as one that is on this device
+      it('keeps a document only once the server has answered', async () => {
+        const storage = TestBed.inject(DocumentStorageService);
+        const name = `local:${testDocumentId}`;
+        mockCreateAuthWsProvider.mockRejectedValueOnce(new Error('refused'));
+
+        await expect(
+          service.syncDocumentToServer(testDocumentId, 1000)
+        ).rejects.toThrow('refused');
+        expect(await storage.isStored(name)).toBe(false);
+
         mockWebSocketProvider.on.mockImplementation(
           (event: string, callback: any) => {
             if (event === 'sync') callback(true);
             return () => {};
           }
         );
-        const sync = vi.spyOn(
-          service as unknown as {
-            syncViaWebSocket: (params: {
-              indexeddbProvider?: IndexeddbPersistence;
-            }) => Promise<string>;
-          },
-          'syncViaWebSocket'
+        await service.syncDocumentToServer(testDocumentId, 1000);
+        expect(await storage.isStored(name)).toBe(true);
+        await deleteDatabase(name);
+      });
+
+      it('does not count as synced what this device can not store', async () => {
+        const name = `local:${testDocumentId}`;
+        mockWebSocketProvider.on.mockImplementation(
+          (event: string, callback: any) => {
+            if (event === 'sync') callback(true);
+            return () => {};
+          }
         );
+        const full = refuseWrites();
 
-        await service.syncDocumentToServer(testDocumentId, 1000);
-        await seedDatabase(`local:${testDocumentId}`, 1);
-        await service.syncDocumentToServer(testDocumentId, 1000);
-        await deleteDatabase(`local:${testDocumentId}`);
-
-        const [[elsewhere], [here]] = sync.mock.calls;
-        expect(elsewhere.indexeddbProvider).toBeUndefined();
-        expect(here.indexeddbProvider).toBeDefined();
+        await expect(
+          service.syncDocumentToServer(testDocumentId, 1000)
+        ).rejects.toThrow();
+        full.mockRestore();
+        await deleteDatabase(name);
       });
 
       it('returns the post-sync state digest', async () => {
@@ -3154,27 +3159,24 @@ describe('DocumentService', () => {
       );
 
       it('notes an element that has no content here nor there', async () => {
-        const sync = vi.spyOn(
-          service as unknown as {
-            syncViaWebSocket: (params: {
-              indexeddbProvider: IndexeddbPersistence;
-            }) => Promise<string>;
-          },
-          'syncViaWebSocket'
-        );
+        const isNotedEmpty = () =>
+          TestBed.inject(DocumentStorageService).use(
+            `local:${entryId}`,
+            new Y.Doc(),
+            isKnownEmpty
+          );
         connectTo('keeps');
         await send.entry();
+        expect(await isNotedEmpty()).toBe(true);
+        await deleteDatabase(`local:${entryId}`);
         const connect = service['createAuthWsProvider'];
         service['createAuthWsProvider'] = (url, room, ydoc, ...rest) => {
           ydoc.getMap('worldbuilding').set('age', '42');
           return connect(url, room, ydoc, ...rest);
         };
         await send.entry();
-
-        const noted = sync.mock.calls.map(([{ indexeddbProvider }]) =>
-          isKnownEmpty(indexeddbProvider)
-        );
-        expect(await Promise.all(noted)).toEqual([true, false]);
+        expect(await isNotedEmpty()).toBe(false);
+        await deleteDatabase(`local:${entryId}`);
       });
 
       // A viewer's device can have such edits, and in a bulk sync the chapters

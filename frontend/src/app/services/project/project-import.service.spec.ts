@@ -1363,6 +1363,20 @@ describe('ProjectImportService', () => {
       );
     });
 
+    it('fails when the browser refuses to store the project tree', async () => {
+      localElements.flush.mockRejectedValue(new Error('full'));
+      const file = await createTestArchive(mockArchive);
+
+      await expect(
+        service.importProject(file, { slug: 'imported-project' })
+      ).rejects.toMatchObject({ type: ProjectArchiveErrorType.StorageError });
+
+      expect(localElements.flush).toHaveBeenCalledAfter(
+        localElements.saveElements
+      );
+      expect(localProjectData.removeDeleted).toHaveBeenCalledOnce();
+    });
+
     it('leaves what was at the address before an import that failed', async () => {
       localProjectData.hasContent.mockResolvedValue(true);
       documentImport.writeDocumentContent.mockRejectedValue(new Error('full'));

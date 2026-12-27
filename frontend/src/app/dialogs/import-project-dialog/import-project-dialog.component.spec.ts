@@ -452,6 +452,26 @@ describe('ImportProjectDialogComponent', () => {
       expect(component.importError()).toBe('Import failed');
     });
 
+    it.each([
+      ['has no room for it', 'QuotaExceededError', /has no room/],
+      // As some errors of a browser are
+      ['fails without a reason', 'UnknownError', /nothing was imported/],
+    ])('says so when the browser %s', async (_what, name, message) => {
+      const reason = new DOMException('', name);
+      importService.importProject.mockRejectedValue(
+        new ProjectArchiveError(
+          ProjectArchiveErrorType.StorageError,
+          reason.message,
+          reason
+        )
+      );
+      component.validationResult.set({ available: true });
+
+      await component.onStartImport();
+
+      expect(component.importError()).toMatch(message);
+    });
+
     describe('when the address is taken by now', () => {
       const slugInput = () =>
         (fixture.nativeElement as HTMLElement).querySelector(

@@ -1,0 +1,227 @@
+import {
+  computed,
+  DestroyRef,
+  inject,
+  Injectable,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { forEachSequential } from '@inkweld/async';
+import * as Y from 'yjs';
+
+import { LoggerService } from '../core/logger.service';
+import {
+  type DatabaseRemoval,
+  openExistingDatabase,
+  StorageContextService,
+} from '../core/storage-context.service';
+import {
+  type DocumentKeeper,
+  DocumentPersistence,
+  type HeldText,
+  type PersistenceOptions,
+  storeHeldText,
+  type StoringState,
+} from './document-persistence';
+
+/** Time between two tries to store the texts of closed documents. */
+export const HELD_RETRY_MS = 30_000;
+
+/**
+ * Opens the databases in which this browser keeps documents, one for each, and
+ * looks after what the browser refuses to store.
+ */
+@Injectable({ providedIn: 'root' })
+export class DocumentStorageService implements DocumentKeeper {
+  private readonly logger = inject(LoggerService);
+  private readonly storageContext = inject(StorageContextService);
+
+  private readonly opened = signal<readonly DocumentPersistence[]>([]);
+  /** Texts of closed documents, by the name of their database. */
+  private readonly held = signal<ReadonlyMap<string, HeldText>>(new Map());
+  private heldTimer?: ReturnType<typeof setInterval>;
+
+  /** Whether the browser refuses to store something, or to read it. */
+  readonly isRefusing = computed(
+    () =>
+      this.held().size > 0 ||
+      this.opened().some(document =>
+        ['refused', 'unreadable'].includes(document.state())
+      )
+  );
+
+  constructor() {
+    this.storageContext.databaseRemoval$
+      .pipe(takeUntilDestroyed())
+      .subscribe(removal => this.followRemoval(removal));
+    globalThis.addEventListener('beforeunload', this.askBeforeLeaving);
+    inject(DestroyRef).onDestroy(() => {
+      globalThis.removeEventListener('beforeunload', this.askBeforeLeaving);
+      clearInterval(this.heldTimer);
+    });
+  }
+
+  /**
+   * Keep a document in the database `name` until it is closed. Wait for
+   * `whenSynced` before the document is shown or changed.
+   */
+  open(
+    name: string,
+    doc: Y.Doc,
+    options: Pick<PersistenceOptions, 'isSent'> = {}
+  ): DocumentPersistence {
+    const document = DocumentPersistence.open(name, doc, this, options);
+    this.opened.update(others => [...others, document]);
+    return document;
+  }
+
+  /**
+   * Open a document only to read it or to write into it. It is closed when the
+   * document is destroyed. Rejects when the browser can't read it. What is
+   * written is safe once `flush` has resolved.
+   */
+  async openBriefly(name: string, doc: Y.Doc): Promise<DocumentPersistence> {
+    const document = DocumentPersistence.open(name, doc, this, {
+      isBrief: true,
+    });
+    try {
+      await document.whenSynced;
+      return document;
+    } catch (error) {
+      await document.close();
+      throw error;
+    }
+  }
+
+  /** Open a document briefly for `work`, and destroy it after that. */
+  async use<T>(
+    name: string,
+    doc: Y.Doc,
+    work: (stored: DocumentPersistence) => T | Promise<T>
+  ): Promise<T> {
+    try {
+      return await work(await this.openBriefly(name, doc));
+    } finally {
+      doc.destroy();
+    }
+  }
+
+  /**
+   * Whether this browser has a document, or gets it as soon as it accepts it.
+   * Never creates its database. One without stores has none. Rejects when it
+   * can't be opened.
+   */
+  async isStored(name: string): Promise<boolean> {
+    if (this.held().has(name)) return true;
+    const db = await openExistingDatabase(name);
+    const isStored = !!db?.objectStoreNames.length;
+    db?.close();
+    return isStored;
+  }
+
+  /** Whether the browser can't read its copy of an open document. */
+  isUnreadable(name: string): boolean {
+    return this.isIn(name, 'unreadable');
+  }
+
+  /**
+   * Whether another window deleted the database of an open document, or renamed
+   * its project. What is written here from then on is not kept.
+   */
+  isRemoved(name: string): boolean {
+    return this.isIn(name, 'removed');
+  }
+
+  private isIn(name: string, state: StoringState): boolean {
+    return this.opened().some(
+      document => document.name === name && document.state() === state
+    );
+  }
+
+  heldText(name: string): HeldText | undefined {
+    return this.held().get(name);
+  }
+
+  hold(name: string, text: HeldText): HeldText {
+    const other = this.held().get(name);
+    // Neither has to have all of the other
+    const held = other
+      ? {
+          text: Y.mergeUpdates([other.text, text.text]),
+          isWhole: other.isWhole || text.isWhole,
+          isSent: other.isSent && text.isSent,
+        }
+      : text;
+    this.held.update(all => new Map(all).set(name, held));
+    this.heldTimer ??= setInterval(
+      () => void this.storeAllHeld(),
+      HELD_RETRY_MS
+    );
+    return held;
+  }
+
+  release(name: string, held: HeldText): void {
+    if (this.held().get(name) === held) this.forget(name);
+  }
+
+  refused(document: DocumentPersistence, reason: unknown): void {
+    this.logger.warn(
+      'DocumentStorage',
+      `The browser refuses to store ${document.name}`,
+      reason
+    );
+  }
+
+  closed(document: DocumentPersistence): void {
+    this.opened.update(all => all.filter(other => other !== document));
+  }
+
+  private forget(name: string): void {
+    if (!this.held().has(name)) return;
+    const others = new Map(this.held());
+    others.delete(name);
+    this.held.set(others);
+    if (others.size > 0) return;
+    clearInterval(this.heldTimer);
+    this.heldTimer = undefined;
+  }
+
+  /** This window deletes databases, or moves them to other names. */
+  private followRemoval({ prefix, newPrefix }: DatabaseRemoval): void {
+    for (const document of this.opened()) {
+      if (document.name.startsWith(prefix)) document.abandon();
+    }
+    for (const [name, held] of this.held()) {
+      if (!name.startsWith(prefix)) continue;
+      this.forget(name);
+      if (newPrefix === undefined) continue;
+      this.hold(newPrefix + name.slice(prefix.length), held);
+    }
+  }
+
+  /**
+   * Store what is held of a closed document, before its database is copied.
+   * Rejects when the browser refuses it.
+   */
+  async storeHeld(name: string): Promise<void> {
+    const held = this.held().get(name);
+    if (!held) return;
+    await storeHeldText(name, held.text);
+    this.release(name, held);
+  }
+
+  private async storeAllHeld(): Promise<void> {
+    // Sequential: a browser that has just recovered shouldn't get all at once.
+    // What it refuses is tried again the next time.
+    await forEachSequential([...this.held().keys()], name =>
+      this.storeHeld(name).catch(() => undefined)
+    );
+  }
+
+  private readonly askBeforeLeaving = (event: Event): void => {
+    const isUnsaved =
+      [...this.held().values()].some(held => !held.isSent) ||
+      this.opened().some(document => document.hasUnsavedText());
+    if (isUnsaved) event.preventDefault();
+  };
+}

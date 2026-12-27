@@ -43,7 +43,7 @@ graph TB
 
 - **Framework**: Angular with standalone components
 - **State Management**: Services holding Angular signals, with RxJS for HTTP and event streams
-- **Offline Storage**: IndexedDB via y-indexeddb
+- **Offline Storage**: IndexedDB, one database per document (`DocumentStorageService`)
 - **Real-Time**: Yjs + y-websocket provider
 - **Editor**: ProseMirror with y-prosemirror binding
 - **Build**: Angular CLI (`@angular/build` application builder, esbuild + Vite dev server)
@@ -293,7 +293,7 @@ graph TD
     YPM --> YDoc["Yjs Document<br/>(CRDT)"]
 
     YDoc --> YWS["y-websocket<br/>(to server)"]
-    YDoc --> YIdb["y-indexeddb<br/>(local cache)"]
+    YDoc --> YIdb["IndexedDB<br/>(local copy)"]
 
     YWS --> WSServer["WebSocket Server"]
     WSServer --> YLevel["y-leveldb<br/>(persistence)"]
