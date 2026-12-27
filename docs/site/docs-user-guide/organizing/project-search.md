@@ -49,6 +49,10 @@ Filters combine with each other and with the text query — for example you can 
 
 Click a chip in the panel to turn that filter on or off. To remove every filter at once, click **Clear all filters** at the bottom of the panel (it appears while a filter is active).
 
+On a phone, each kind of filter is a single row: swipe it sideways to see the rest, or tap **Find a tag** or **Find a schema** to look one up in a list.
+
+The filters are still on when you open Project Search again in the same project, until you reload Inkweld.
+
 <ThemedImage
   src="/img/features/project-search-results"
   alt="Project Search dialog showing results across multiple documents"

@@ -74,6 +74,12 @@ export interface ProjectSearchFilters {
   schemaIds?: string[];
 }
 
+/** The filters as the search dialog was left, to open it with them again. */
+export interface RememberedFilters extends ProjectSearchFilters {
+  /** Whether the filter panel was open */
+  panelOpen: boolean;
+}
+
 /**
  * Initial state passed to the project search dialog when opening it.
  */
@@ -118,6 +124,10 @@ export class ProjectSearchService {
 
   private dialogRef: MatDialogRef<ProjectSearchDialogComponent> | null = null;
 
+  /** Kept until the app is reloaded, for the project searched last */
+  private lastFilters: { project: string; filters: RememberedFilters } | null =
+    null;
+
   /**
    * Open the project search dialog.
    *
@@ -132,7 +142,7 @@ export class ProjectSearchService {
       data: options ?? {},
       width: '680px',
       maxWidth: '92vw',
-      maxHeight: '85vh',
+      maxHeight: 'calc(var(--visual-viewport-height, 100vh) - 16px)',
       panelClass: 'project-search-dialog',
       autoFocus: 'dialog',
       hasBackdrop: true,
@@ -142,6 +152,24 @@ export class ProjectSearchService {
       this.isOpen.set(false);
       this.dialogRef = null;
     });
+  }
+
+  /** Keep the dialog's filters for the next time it opens in this project. */
+  rememberFilters(filters: RememberedFilters): void {
+    const project = this.projectKey();
+    this.lastFilters = project ? { project, filters } : null;
+  }
+
+  /** The filters the dialog was last closed with in this project. */
+  rememberedFilters(): RememberedFilters | null {
+    return this.lastFilters?.project === this.projectKey()
+      ? (this.lastFilters?.filters ?? null)
+      : null;
+  }
+
+  private projectKey(): string | null {
+    const project = this.projectState.project();
+    return project ? `${project.username}/${project.slug}` : null;
   }
 
   /**

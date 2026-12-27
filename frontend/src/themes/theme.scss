@@ -750,6 +750,12 @@ body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
   }
 }
 
+// An iPhone's keyboard covers the page without shrinking it, so the dialog is
+// centred in what is left. Android shrinks the page, and the height is 0.
+.cdk-overlay-pane.project-search-dialog {
+  margin-bottom: var(--keyboard-height, 0px);
+}
+
 // Multiline tooltip support for relationship panel
 .multiline-tooltip {
   white-space: pre-line !important;
