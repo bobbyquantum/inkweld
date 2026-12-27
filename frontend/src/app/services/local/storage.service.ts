@@ -103,7 +103,14 @@ export class StorageService {
       const store = transaction.objectStore(storeName);
       const request = key ? store.put(value, key) : store.put(value);
 
-      request.onsuccess = () => resolve();
+      // Not on the request's success: when the storage is full, the browser
+      // takes the write back only while the transaction completes.
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () =>
+        reject(
+          transaction.error ??
+            new StorageError('Transaction aborted', 'TRANSACTION_ERROR')
+        );
       request.onerror = () =>
         reject(
           new StorageError(
@@ -118,6 +125,36 @@ export class StorageService {
             `Transaction failed: ${transaction.error?.message}`,
             'TRANSACTION_ERROR'
           )
+        );
+    });
+  }
+
+  /**
+   * Read a value, change it and write it back in one transaction, so that
+   * nothing written meanwhile, here or in another window, is lost. Resolves
+   * to the new value once it is stored.
+   */
+  update<T>(
+    db: IDBDatabase,
+    storeName: string,
+    key: IDBValidKey,
+    change: (stored: T | undefined) => T
+  ): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const transaction = db.transaction(storeName, 'readwrite');
+      const store = transaction.objectStore(storeName);
+      const request = store.get(key);
+      let updated: T;
+
+      request.onsuccess = () => {
+        updated = change(request.result as T | undefined);
+        store.put(updated);
+      };
+      transaction.oncomplete = () => resolve(updated);
+      transaction.onabort = () =>
+        reject(
+          transaction.error ??
+            new StorageError('Transaction aborted', 'TRANSACTION_ERROR')
         );
     });
   }

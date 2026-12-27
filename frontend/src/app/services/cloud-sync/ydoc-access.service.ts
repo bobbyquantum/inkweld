@@ -56,20 +56,22 @@ export class YDocAccessService {
   /**
    * Whether a prose document has any persisted content, without creating its
    * database. Takes the bare `user:slug:elementId` id; the local database
-   * name is profile-scoped.
+   * name is profile-scoped. Rejects when it can't be read: left out of a sync
+   * without a word, it would count as saved.
    */
   documentExists(docId: string): Promise<boolean> {
-    return this.liveDocs.hasLocalContent(docId);
+    return this.liveDocs.hasLocalContent(docId, 'reject');
   }
 
   /**
    * Whether a worldbuilding doc has any persisted content, without creating
    * its database. Takes the bare `worldbuilding:user:slug:elementId` id; the
-   * local database name is profile-scoped.
+   * local database name is profile-scoped. Rejects like {@link documentExists}.
    */
   worldbuildingExists(docId: string): Promise<boolean> {
     return this.liveDocs.databaseHasContent(
-      this.storageContext.prefixDocumentId(docId)
+      this.storageContext.prefixDocumentId(docId),
+      'reject'
     );
   }
 

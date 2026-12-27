@@ -425,6 +425,14 @@ describe('SyncQueueService', () => {
         'testuser:project-1:doc-1',
         'testuser:project-1:doc-2',
       ]);
+      // Kept with the id of the server's project, not only its address
+      expect(mockSyncPlanner.record).toHaveBeenCalledWith(
+        'testuser',
+        'project-1',
+        null,
+        expect.any(Map),
+        '1'
+      );
       expect(service.queueState().completedProjects).toBe(1);
     });
 

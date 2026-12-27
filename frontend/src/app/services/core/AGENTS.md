@@ -17,8 +17,8 @@ worldbuilding too — the `worldbuilding:` marker is local-only). Every path
 that opens a document database must use the prefixed name: the editor and
 `WorldbuildingService` connections, headless reads (`getLocalStateDigest`,
 `getDocumentContent`, `getYDoc`), headless sync (`syncDocumentToServer` /
-`syncWorldbuildingToServer`, which take a `sourceConfigId` for migrations and
-are called with bare ids), `LiveDocumentRegistryService.hasLocalContent`,
+`syncWorldbuildingToServer`, which are called with bare ids),
+`LiveDocumentRegistryService.hasLocalContent`,
 `ProjectStateService.isDocumentUnavailable`, import, Cloud Sync's
 `YDocAccessService` (which takes bare ids and prefixes them), the project
 reset/purge paths, and the project rename/migration services. Because of this,
@@ -89,8 +89,9 @@ key, so it is fixed for good and a profile never moves to another server.
 `ProjectRenameMigrationService` for the active profile). It merges each
 old-slug Yjs database — `<prefix>u:s:*` and `<prefix>worldbuilding:u:s:*` —
 into its new name with `cloneDatabase` and deletes the original, then rekeys
-media/snapshots/activations/saved tabs (`documentCache`)/project cache, the
-project list and the project tree's saved state (`projectTreeStateKey`).
+media/snapshots/activations/what still has to be sent (`inkweld-sync`)/saved
+tabs (`documentCache`)/project cache, the project list and the project tree's
+saved state (`projectTreeStateKey`).
 `cloneDatabase` never overwrites an existing target: y-indexeddb `updates`
 records are appended under fresh keys, other records only fill free keys.
 Don't add a second copy step in front of it. The server side of a rename is
@@ -131,11 +132,17 @@ described in `backend/AGENTS.md`.
   A Cloud Sync project moves only once its last sync pass on this device has
   finished (`syncCompletePath` marker; activation alone is recorded before
   the download runs), else it fails instead of copying empty or partial
-  databases. The move queues the
-  project's cover for upload and activates it in the server profile. The
-  source is marked migrated last, so a failed step leaves the project to
-  pick again. Cancelling returns to the profile that was active, which may
-  not be the source.
+  databases. The copy queues the project's creation and its cover and
+  activates it in the server profile. `ProjectUploadService` then sends it
+  (`services/sync/AGENTS.md`), and **only a project that the server has
+  completely is marked migrated** and leaves the source's list. Until then it
+  is in both profiles, and the server profile goes on sending it. Cancelling
+  returns to the profile that was active, which may not be the source; once
+  something was copied, closing goes on in the server profile instead.
+- Two projects at one address are mixed into one. `slugProblem()` refuses an
+  address that the account, a project waiting in the server profile, or
+  another project of the same move has, and the list is read again when the
+  move starts.
 - A switch without a reload can leave this tab's connections to the old
   profile's databases open. Services drop theirs on their next use, and
   removing a profile (`ProfileManagerService.releaseConnections`) closes the

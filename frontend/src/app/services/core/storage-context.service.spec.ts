@@ -1629,6 +1629,14 @@ describe('StorageContextService', () => {
       });
       await write(acts, 'activations', { projectKey: 'a/novel' });
       acts.close();
+      const sync = await open('local:inkweld-sync', db => {
+        db.createObjectStore('sync-state', { keyPath: 'projectKey' });
+      });
+      await write(sync, 'sync-state', {
+        projectKey: 'a/novel',
+        contentPending: true,
+      });
+      sync.close();
 
       await service.renameProjectInContext(
         LOCAL_CONFIG_ID,
@@ -1646,6 +1654,9 @@ describe('StorageContextService', () => {
       expect(await keysOf('local:inkweld-activations', 'activations')).toEqual([
         'a/my-novel',
       ]);
+      expect(await keysOf('local:inkweld-sync', 'sync-state')).toEqual([
+        'a/my-novel',
+      ]);
       const list = JSON.parse(mockStorage['local:inkweld-local-projects']) as {
         slug: string;
       }[];
@@ -1655,9 +1666,44 @@ describe('StorageContextService', () => {
         'local:a:my-novel:elements',
         'local:inkweld-media',
         'local:inkweld-activations',
+        'local:inkweld-sync',
       ]) {
         await drop(name);
       }
+    });
+
+    it('removes the content of one project and nothing else', async () => {
+      const names = [
+        'local:a:novel:elements',
+        'local:worldbuilding:a:novel:hero',
+        'local:a:novel-two:elements',
+        'srv:x:a:novel:elements',
+      ];
+      for (const name of names) {
+        (await open(name, db => db.createObjectStore('updates'))).close();
+      }
+      const media = await open('local:inkweld-media', db =>
+        db.createObjectStore('media', { keyPath: 'id' })
+      );
+      for (const id of ['a/novel:m1', 'a/novel:m2', 'a/novel-two:m1']) {
+        await write(media, 'media', { id });
+      }
+      media.close();
+
+      const has = (slug: string) =>
+        service.hasProjectInContext(LOCAL_CONFIG_ID, 'a', slug);
+      expect(await has('novel')).toBe(true);
+
+      await service.removeProjectInContext(LOCAL_CONFIG_ID, 'a', 'novel');
+      expect(await has('novel')).toBe(false);
+      await drop('local:a:novel-two:elements');
+      expect(await has('novel-two')).toBe(true); // The picture
+
+      const left = await Promise.all(names.map(dbExists));
+      expect(left).toEqual([false, false, false, true]);
+      expect(await keysOf('local:inkweld-media', 'media')).toEqual([
+        'a/novel-two:m1',
+      ]);
     });
 
     function yDoc(name: string, bytes: number[]): Promise<void> {

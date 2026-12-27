@@ -197,13 +197,16 @@ export class CloudSyncEngineService {
     return this.syncAll('manual', { force: true });
   }
 
-  /** Sync one project as soon as the queue allows */
-  syncProject(projectKey: string): Promise<void> {
+  /**
+   * Sync one project as soon as the queue allows. Never rejects: resolves to
+   * whether the folder has all of the project now.
+   */
+  syncProject(projectKey: string): Promise<boolean> {
     return this.enqueue(async () => {
       // Only an app update or "Sync now" moves past an outdated folder.
-      if (!this.store || this.status() === 'outdated') return;
+      if (!this.store || this.status() === 'outdated') return false;
       const parts = splitProjectKey(projectKey);
-      if (!parts) return;
+      if (!parts) return false;
       this.status.set('syncing');
       try {
         if (Date.now() - this.protocolCheckedAt > PERIODIC_MS) {
@@ -220,8 +223,10 @@ export class CloudSyncEngineService {
           `Project ${projectKey}: ${summary.pushed} pushed, ${summary.pulled} pulled`
         );
         this.markSynced();
+        return true;
       } catch (error) {
         this.handleError(error);
+        return false;
       }
     });
   }

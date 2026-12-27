@@ -23,6 +23,7 @@ import {
   profileRemovalMessageKey,
 } from '@services/core/profile-manager.service';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { appUrl } from '@utils/app-base';
 import { firstValueFrom } from 'rxjs';
 
@@ -56,6 +57,7 @@ import {
 export class ConnectionSettingsComponent {
   private readonly profileManager = inject(ProfileManagerService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly localCopyCheck = inject(LocalCopyCheckService);
   private readonly dialogGateway = inject(DialogGatewayService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
@@ -131,7 +133,9 @@ export class ConnectionSettingsComponent {
           keys: data.localStorageKeys.length,
         }),
       ],
-      requireConfirmationText: info.kind === 'local' ? 'DELETE' : undefined,
+      ...(info.kind === 'local'
+        ? { requireConfirmationText: 'DELETE' }
+        : { check: step => this.localCopyCheck.checkProfile(info, step) }),
     });
     if (!confirmed) return;
 

@@ -13,10 +13,10 @@ import {
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
-import { DocumentService } from '../project/document.service';
 import { DocumentImportService } from '../project/document-import.service';
 import { ProjectService } from '../project/project.service';
 import { ProjectTemplateService } from '../project/project-template.service';
+import { ProjectUploadService } from '../sync/project-upload.service';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { LocalProjectService } from './local-project.service';
 import { LocalProjectElementsService } from './local-project-elements.service';
@@ -116,13 +116,8 @@ describe('UnifiedProjectService', () => {
       debug: vi.fn(),
     };
 
-    const mockDocumentService = {
-      syncDocumentsToServer: vi
-        .fn()
-        .mockResolvedValue({ success: [], failed: [] }),
-      syncWorldbuildingToServerBatch: vi
-        .fn()
-        .mockResolvedValue({ success: [], failed: [] }),
+    const mockProjectUploadService = {
+      send: vi.fn().mockResolvedValue({ reached: true, missing: [] }),
     };
 
     const mockTemplateService = {
@@ -176,7 +171,7 @@ describe('UnifiedProjectService', () => {
         { provide: UnifiedUserService, useValue: mockUserService },
         { provide: ProjectSyncService, useValue: mockProjectSyncService },
         { provide: LoggerService, useValue: mockLoggerService },
-        { provide: DocumentService, useValue: mockDocumentService },
+        { provide: ProjectUploadService, useValue: mockProjectUploadService },
         { provide: ProjectTemplateService, useValue: mockTemplateService },
         { provide: DocumentImportService, useValue: mockDocumentImportService },
         {
@@ -431,7 +426,7 @@ describe('UnifiedProjectService', () => {
   });
 
   describe('template sync in server mode', () => {
-    it('resolves DocumentService lazily and syncs template documents to the server', async () => {
+    it('sends the project completely once the template is applied', async () => {
       setupService.getMode.mockReturnValue('server');
 
       const mockTemplateService = TestBed.inject(
@@ -455,23 +450,18 @@ describe('UnifiedProjectService', () => {
         snapshots: [],
         media: [],
       });
-      const documentService = TestBed.inject(
-        DocumentService
-      ) as unknown as MockedObject<DocumentService>;
+      const documentImport = vi.mocked(TestBed.inject(DocumentImportService));
+      const upload = vi.mocked(TestBed.inject(ProjectUploadService));
 
-      await service.createProject(
+      const { username, slug } = await service.createProject(
         { title: 'New Project', slug: 'new-project' },
         'worldbuilding-demo'
       );
 
-      expect(documentService.syncDocumentsToServer).toHaveBeenCalledWith([
-        expect.stringMatching(/:el-1$/),
-      ]);
+      expect(upload.send).toHaveBeenCalledWith(`${username}/${slug}`);
       expect(
-        documentService.syncWorldbuildingToServerBatch
-      ).toHaveBeenCalledWith([
-        expect.stringMatching(/^worldbuilding:.*:wb-1$/),
-      ]);
+        documentImport.writeWorldbuildingData.mock.invocationCallOrder[0]
+      ).toBeLessThan(upload.send.mock.invocationCallOrder[0]);
     });
   });
 

@@ -78,6 +78,7 @@ export class MyComponent {
 - **WorldbuildingService** - Template/schema system
 - **UserService** (`services/user/`) - Current user, sign-in state and account actions; passkey, recovery, password-reset and policy-acceptance helpers live in `services/auth/`
 - **DocumentSyncPlannerService** (`services/sync/`) - Decides which documents "Sync All" can skip (see [Bulk Sync Fast Path](#bulk-sync-fast-path))
+- **ProjectUploadService** (`services/sync/`) - Sends a whole project to the server and names what is missing there (see [Sending a Whole Project](#sending-a-whole-project))
 
 ### Public live project sharing
 
@@ -444,6 +445,41 @@ document. Instead it first asks the server which documents have changed:
 
 The planner is deliberately conservative: a bug can only cause an extra sync,
 never a missed edit. The priority (currently open) document is always synced.
+
+### Sending a Whole Project
+
+A move to a server, an import and the deletion of a copy on this device all
+need the server to have everything. `ProjectUploadService` (`services/sync/`)
+sends a project whether or not it is open:
+
+1. the project itself, its details and its cover, if they still wait
+   (`BackgroundSyncService`),
+2. the tree and every chapter and entry on this device, also those in the
+   Trash,
+3. the media files and snapshots that only this device has. Published files
+   are kept among the media, but aren't sent: they have a route of their own.
+
+It returns what the server still lacks, in words for the writer.
+
+- A document counts as sent when the server's own copy, asked for on the same
+  socket after the sync, contains every insertion and every deletion of the
+  local one (`server-copy.ts`). The finished handshake doesn't prove that: the
+  server drops a viewer's edits and messages over its limits without a reply.
+- What the server confirmed is remembered in the checkpoint of the bulk sync,
+  with the id of the server's project. A document that hasn't changed since
+  isn't opened again, so a second run takes a few requests however long the
+  project is.
+- A project that isn't complete on the server keeps a mark in its sync state
+  (`contentPending`). The app goes on with those when it starts, when the
+  connection returns and after a sign-in. This also covers projects made
+  offline or from a template, and projects moved by versions that didn't send
+  their content.
+
+**Deactivate on this device**, **Reset Local Data** and the removal of a
+profile run `LocalCopyCheckService` before they ask. If everything is safe, the
+question is the plain one. Otherwise it lists what exists only on this device
+and asks for `DELETE` to be typed. With Cloud Sync the check syncs the project
+with the cloud folder instead.
 
 ## Database Schema
 

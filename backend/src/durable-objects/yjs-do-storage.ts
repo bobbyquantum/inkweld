@@ -411,6 +411,11 @@ export interface StorageLogger {
  */
 export class YjsDocStorage {
   private sequence = 0;
+  /**
+   * Documents with an update that could not be stored, and the number of the
+   * latest one. The next load misses it, unless a snapshot is written first.
+   */
+  private readonly failedWrites = new Map<string, number>();
 
   constructor(
     private readonly storage: DoStorage,
@@ -644,6 +649,7 @@ export class YjsDocStorage {
 
     const storagePrefix = `doc:${documentId}:`;
     const snapKey = snapshotKey(storagePrefix);
+    const failedWrite = this.failedWrites.get(documentId);
 
     // Regression guard: when supplied, ask whether writing `encodedState` would
     // destroy a populated stored tree (e.g. the in-memory doc is a blank
@@ -672,6 +678,10 @@ export class YjsDocStorage {
     // inflates stored size ~8x (one boxed number per byte) and the in-memory
     // load cost likewise.
     await this.storage.put(snapKey, encodedState);
+    // It holds all of the document, but not what failed to be stored since.
+    if (this.failedWrites.get(documentId) === failedWrite) {
+      this.failedWrites.delete(documentId);
+    }
     // A fresh marker per snapshot write, so the revision token never repeats
     // (see readRevision). Written after the snapshot: a crash in between leaves
     // the update rows in place, and those still supply the token.
@@ -772,8 +782,19 @@ export class YjsDocStorage {
     try {
       await this.storage.put(key, frame);
     } catch (err) {
+      this.failedWrites.set(documentId, this.sequence);
       this.log.error(`Failed to persist update for ${documentId}`, err);
     }
     return key;
+  }
+
+  /** Documents whose latest changes are only in memory. */
+  getUnsavedDocuments(): string[] {
+    return [...this.failedWrites.keys()];
+  }
+
+  /** For when the documents in memory are dropped and loaded again. */
+  forgetFailedWrites(): void {
+    this.failedWrites.clear();
   }
 }

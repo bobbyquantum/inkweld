@@ -35,6 +35,7 @@ describe('ImportProjectDialogComponent', () => {
     progress: ReturnType<typeof signal<ArchiveProgress>>;
     isImporting: ReturnType<typeof signal<boolean>>;
     error: ReturnType<typeof signal<string | undefined>>;
+    unsent: ReturnType<typeof signal<string | undefined>>;
     previewArchive: ReturnType<typeof vi.fn>;
     validateSlug: ReturnType<typeof vi.fn>;
     suggestSlug: ReturnType<typeof vi.fn>;
@@ -91,6 +92,7 @@ describe('ImportProjectDialogComponent', () => {
       }),
       isImporting: signal(false),
       error: signal<string | undefined>(undefined),
+      unsent: signal<string | undefined>(undefined),
       previewArchive: vi.fn().mockResolvedValue(mockPreview),
       validateSlug: vi.fn().mockReturnValue({
         valid: true,
@@ -398,6 +400,23 @@ describe('ImportProjectDialogComponent', () => {
 
       expect(component.step()).toBe('complete');
       expect(component.importedSlug()).toBe('my-project');
+    });
+
+    it('should name what the server did not get', async () => {
+      component.form.slug().value.set('my-project');
+      component.validationResult.set({ available: true });
+      const line = () =>
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '[data-testid="import-unsent"]'
+        );
+
+      await component.onStartImport();
+      await fixture.whenStable();
+      expect(line()).toBeNull();
+
+      importService.unsent.set('My Novel: Chapter Five');
+      await fixture.whenStable();
+      expect(line()?.textContent).toContain('My Novel: Chapter Five');
     });
 
     it('should set error on import failure', async () => {
