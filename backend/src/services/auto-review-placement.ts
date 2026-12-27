@@ -76,8 +76,8 @@ export function findQuote(text: string, quote: string, near: number): number | n
   const [nearest, next] = (whole.length > 0 ? whole : places).toSorted(
     (a, b) => distance(a) - distance(b)
   );
-  // A model that gives no position makes both distances NaN
-  if (next !== undefined && !(distance(nearest) < distance(next))) return null;
+  const undecided = Number.isNaN(near) || distance(nearest) === distance(next);
+  if (next !== undefined && undecided) return null;
   return nearest ?? null;
 }
 

@@ -337,7 +337,7 @@ The JSON must follow this format:
 
       const parsed = parseJsonAnswer(content) as T;
       if (!Array.isArray(parsed.corrections)) {
-        throw new Error('No list of corrections in the response from lint API');
+        throw new TypeError('No list of corrections in the response from lint API');
       }
       parsed.source = 'openai';
       return parsed;
